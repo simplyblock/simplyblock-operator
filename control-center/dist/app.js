@@ -20496,7 +20496,9 @@ const HEADLINES = {
       type: "number"
     }), row("spec.socketId"), row("spec.nodeIndex", {
       type: "number"
-    }), ro("spec.nodeSet"), ro("spec.config.mgmtInterface"), ro("spec.config.dataInterfaces", {
+    }), ro("spec.nodeSet"), row("spec.config.sizing.vcpuCount", {
+      type: "number"
+    }), row("spec.config.sizing.minHugePagesSize"), ro("spec.config.mgmtInterface"), ro("spec.config.dataInterfaces", {
       type: "list",
       fmt: F.list
     }), row("spec.config.pcieAllowList", {
@@ -20511,6 +20513,14 @@ const HEADLINES = {
     }), ro("spec.config.failureDomain"), ro("spec.config.site"), ro("spec.config.expand", {
       type: "bool",
       fmt: F.bool
+    }), ro("spec.config.journalManager.count", {
+      type: "number"
+    }), ro("spec.config.journalManager.percentPerDevice", {
+      type: "number"
+    }), row("spec.config.reservedSystemCPU"), row("spec.config.spdkSystemMemory"), row("spec.config.spdkImage"), row("spec.config.spdkImagePullPolicy", {
+      type: "select"
+    }), row("spec.config.spdkProxyImage"), row("spec.config.spdkProxyImagePullPolicy", {
+      type: "select"
     }), ro("spec.stretched.remote", {
       type: "bool",
       fmt: F.bool
@@ -21027,28 +21037,6 @@ const HEADLINES = {
   }
 };
 
-// Fields the console does not show in either tier: paths that carry nothing a
-// user reads or changes through the console, such as the per-node sizing and
-// image overrides the deployment writes. The CRD keeps them, and the YAML view
-// shows the object as it is. A path hides itself and everything under it.
-const HIDDEN = {
-  StorageNode: ["spec.config.sizing.vcpuCount", "spec.config.sizing.minHugePagesSize", "spec.config.reservedSystemCPU", "spec.config.spdkSystemMemory", "spec.config.spdkImage", "spec.config.spdkImagePullPolicy", "spec.config.spdkProxyImage", "spec.config.spdkProxyImagePullPolicy", "spec.config.journalManager"]
-};
-const hiddenPath = (kind, path) => (HIDDEN[kind] || []).some(h => path === h || path.startsWith(h + "."));
-// pruneHidden returns the object without its hidden paths, dropping a parent that ends up empty
-function pruneHidden(kind, data, path) {
-  if (!data || typeof data !== "object" || Array.isArray(data)) return data;
-  const out = {};
-  Object.entries(data).forEach(([k, v]) => {
-    const p = path ? `${path}.${k}` : k;
-    if (hiddenPath(kind, p)) return;
-    const pv = pruneHidden(kind, v, p);
-    if (pv && typeof pv === "object" && !Array.isArray(pv) && !Object.keys(pv).length && v && Object.keys(v).length) return;
-    out[k] = pv;
-  });
-  return out;
-}
-
 // static immutability, from the CRDs' `self == oldSelf` rules on main, used
 // only when the CRD itself cannot be read
 const STATIC_IMMUTABLE = {
@@ -21134,9 +21122,6 @@ const RELATIONS = {
 };
 Object.assign(window, {
   HEADLINES,
-  HIDDEN,
-  hiddenPath,
-  pruneHidden,
   STATIC_IMMUTABLE,
   VM_CR_KIND,
   RELATIONS,
@@ -21154,8 +21139,9 @@ Object.assign(window, {
 //   Essentials   the headline fields of the kind (cr-headlines.jsx), spec
 //                editable in place where the CRD allows it, status read-only,
 //                the active operation, generation drift
-//   Everything   the full spec and status as trees, immutable fields marked,
-//                descriptions from the CRD on hover, and the object as YAML
+//   Everything   the spec as the CRD describes it, every field set or not and
+//                editable in place, the status as a read-only tree, locked
+//                fields marked, descriptions on hover, and the object as YAML
 //   Kubernetes   owners, labels and annotations, events, the raw metadata
 //
 // Field names are the CRD's own; descriptions, enums, and immutability come
@@ -21277,6 +21263,8 @@ async function readCrdSchema(kind) {
       if (node.additionalProperties && typeof node.additionalProperties === "object") walk(node.additionalProperties, path, true);
     };
     walk(schema, "");
+    out.specNode = (schema.properties || {}).spec || null;
+    out.fieldByPath = Object.fromEntries(out.fields.map(f => [f.path, f]));
     return out;
   })();
   CRD_CACHE.set(kind, p);
@@ -21303,6 +21291,8 @@ const emptySchema = kind => ({
   known: new Set(),
   fields: [],
   order: [],
+  fieldByPath: {},
+  specNode: null,
   descriptions: {},
   enums: {},
   types: {},
@@ -21356,16 +21346,19 @@ function essentialSpecRows(curated, schema) {
     }
     const f = fields[path];
     if (!f) return;
-    rows.push({
-      path,
-      label: path.replace(/^spec\./, ""),
-      mutable: true,
-      fmt: f.type === "boolean" ? F.bool : F.raw,
-      type: f.type === "boolean" ? "bool" : f.type === "integer" || f.type === "number" ? "number" : f.list ? "list" : f.kv ? "kv" : "text"
-    });
+    rows.push(rowOfField(path, f));
   });
   return rows.filter(r => !offEssentials(schema, r.path)).sort(essentialOrder);
 }
+// the editable row of a CRD field no headline decorates, as Essentials and the
+// Everything tree both edit it
+const rowOfField = (path, f) => ({
+  path,
+  label: path.replace(/^spec\./, ""),
+  mutable: true,
+  fmt: f.type === "boolean" ? F.bool : F.raw,
+  type: f.type === "boolean" ? "bool" : f.type === "integer" || f.type === "number" ? "number" : f.list ? "list" : f.kv ? "kv" : "text"
+});
 const naturally = new Intl.Collator(undefined, {
   numeric: true,
   sensitivity: "base"
@@ -21476,12 +21469,16 @@ const coerce = (type, raw) => {
   return raw;
 };
 const editable = (type, value) => type === "list" ? Array.isArray(value) ? value.join(", ") : "" : type === "kv" ? Object.entries(value || {}).map(([k, v]) => `${k}=${v}`).join(", ") : value === undefined || value === null ? "" : String(value);
+
+// quiet leaves the badge of a locked field to the caller, which shows it next
+// to the field's name (the Everything tree), and shows only the value.
 function InlineField({
   r,
   value,
   lock,
   patch,
-  schema
+  schema,
+  quiet
 }) {
   const [editing, setEditing] = React.useState(false);
   const [draft, setDraft] = React.useState("");
@@ -21497,7 +21494,7 @@ function InlineField({
       style: {
         color: "var(--dim2)"
       }
-    }, "unset") : String(shown)), badge ? /*#__PURE__*/React.createElement("span", {
+    }, "unset") : String(shown)), badge ? quiet ? null : /*#__PURE__*/React.createElement("span", {
       className: "immut",
       title: LOCK_TITLE[badge]
     }, badge) : /*#__PURE__*/React.createElement("button", {
@@ -21870,6 +21867,85 @@ function JsonTree({
     }));
   })));
 }
+// SpecTree is the Everything tab's spec: every field the CRD has, set or not,
+// in natural order, beside every field the object holds that the CRD does not
+// name. A field Essentials can edit is edited here in place, an advanced one
+// too, since this is where it is shown; a locked one carries its badge and no
+// edit. What the inline editor cannot take, a list of objects or a map of
+// them, is shown as the object holds it. An invisible field is left out.
+function SpecTree({
+  node,
+  data,
+  path,
+  schema,
+  depth,
+  patch
+}) {
+  const [open, setOpen] = React.useState((depth || 0) < 2 && data !== undefined);
+  const props = node && node.properties || {};
+  const value = data && typeof data === "object" && !Array.isArray(data) ? data : {};
+  const keys = [...new Set([...Object.keys(props), ...Object.keys(value)])].filter(k => !isInvisible(schema, `${path}.${k}`)).sort(naturally.compare);
+  if (!keys.length) return /*#__PURE__*/React.createElement("span", {
+    className: "v",
+    style: {
+      color: "var(--dim2)"
+    }
+  }, "{}");
+  return /*#__PURE__*/React.createElement("div", {
+    className: "jt"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "tg",
+    onClick: () => setOpen(!open)
+  }, open ? "▾" : "▸", " ", `{${keys.length}}`, data === undefined && /*#__PURE__*/React.createElement("span", {
+    style: {
+      color: "var(--dim2)"
+    }
+  }, " unset")), open && /*#__PURE__*/React.createElement("div", {
+    className: "n"
+  }, keys.map(k => {
+    const p = `${path}.${k}`,
+      v = value[k],
+      child = props[k],
+      f = schema.fieldByPath[p];
+    const lock = lockOf(schema, p);
+    const badge = lock && /*#__PURE__*/React.createElement("span", {
+      className: "immut",
+      title: LOCK_TITLE[lock]
+    }, lock);
+    const desc = schema.descriptions[p] || p;
+    const shown = f ? /*#__PURE__*/React.createElement(InlineField, {
+      r: rowOfField(p, f),
+      value: v,
+      lock: lock,
+      patch: patch,
+      schema: schema,
+      quiet: true
+    }) : child && child.type === "object" && child.properties ? /*#__PURE__*/React.createElement(SpecTree, {
+      node: child,
+      data: v,
+      path: p,
+      schema: schema,
+      depth: (depth || 0) + 1,
+      patch: patch
+    }) : v === undefined ? /*#__PURE__*/React.createElement("span", {
+      className: "v",
+      style: {
+        color: "var(--dim2)"
+      }
+    }, "unset") : /*#__PURE__*/React.createElement(JsonTree, {
+      data: v,
+      path: p,
+      schema: schema,
+      depth: (depth || 0) + 1
+    });
+    return /*#__PURE__*/React.createElement("div", {
+      key: k,
+      title: desc
+    }, /*#__PURE__*/React.createElement("span", {
+      className: "k"
+    }, k), badge, ": ", shown);
+  })));
+}
 function toYaml(v, indent) {
   const pad = "  ".repeat(indent || 0);
   if (v === null || v === undefined) return "null";
@@ -21922,34 +21998,36 @@ function YamlBlock({
 }
 function EverythingTab({
   obj,
-  cref: ref
+  cref: ref,
+  onChanged
 }) {
   const schema = useCrdSchema(ref.kind);
-  const raw = obj.spec !== undefined ? obj.spec : Object.fromEntries(Object.entries(obj).filter(([k]) => !["apiVersion", "kind", "metadata", "status"].includes(k)));
-  const spec = pruneHidden(ref.kind, raw, "spec");
-  const hidden = (HIDDEN[ref.kind] || []).filter(p => getPath(obj, p) !== undefined);
+  const patch = useSpecPatch(ref, onChanged);
+  const spec = obj.spec !== undefined ? obj.spec : Object.fromEntries(Object.entries(obj).filter(([k]) => !["apiVersion", "kind", "metadata", "status"].includes(k)));
   return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
     className: "dcols"
   }, /*#__PURE__*/React.createElement("div", {
     className: "card"
   }, /*#__PURE__*/React.createElement("h3", null, "spec"), /*#__PURE__*/React.createElement("div", {
     className: "bd"
-  }, /*#__PURE__*/React.createElement(JsonTree, {
+  }, schema.source === "crd" && schema.specNode ? /*#__PURE__*/React.createElement(SpecTree, {
+    node: schema.specNode,
+    data: obj.spec || {},
+    path: "spec",
+    schema: schema,
+    depth: 0,
+    patch: patch
+  }) : /*#__PURE__*/React.createElement(JsonTree, {
     data: spec,
     path: "spec",
     schema: schema,
     depth: 0
-  }), hidden.length > 0 && /*#__PURE__*/React.createElement("div", {
-    className: "mdesc",
-    style: {
-      marginTop: 8
-    }
-  }, hidden.length, " set field", hidden.length === 1 ? "" : "s", " the console does not show: ", hidden.map(p => p.replace(/^spec\./, "")).join(", "), ". The YAML below carries ", hidden.length === 1 ? "it" : "them", "."))), /*#__PURE__*/React.createElement("div", {
+  }))), /*#__PURE__*/React.createElement("div", {
     className: "card"
   }, /*#__PURE__*/React.createElement("h3", null, "status"), /*#__PURE__*/React.createElement("div", {
     className: "bd"
   }, /*#__PURE__*/React.createElement(JsonTree, {
-    data: pruneHidden(ref.kind, obj.status || {}, "status"),
+    data: obj.status || {},
     path: "status",
     schema: schema,
     depth: 0
@@ -22154,7 +22232,8 @@ function CRPanel({
     onChanged: () => setRev(r => r + 1)
   }), tab === "everything" && /*#__PURE__*/React.createElement(EverythingTab, {
     obj: obj,
-    cref: ref
+    cref: ref,
+    onChanged: () => setRev(r => r + 1)
   }), tab === "k8s" && /*#__PURE__*/React.createElement(KubernetesTab, {
     obj: obj,
     cref: ref,
@@ -22317,6 +22396,7 @@ Object.assign(window, {
   downloadText,
   useCrdSchema,
   readCrdSchema,
+  isInvisible,
   isLocked,
   useSpecPatch,
   refOfVm,
@@ -22936,6 +23016,8 @@ function NodeDetail({
   const res = n.resources,
     ports = n.ports,
     cap = n.capacity;
+  // the StorageNode CRD's field markers decide which spec.config fields the card shows (cr-view.jsx)
+  const schema = window.useCrdSchema ? useCrdSchema("StorageNode") : null;
   const items = [{
     k: "overview",
     label: "Overview",
@@ -23044,9 +23126,7 @@ function NodeDetail({
       paddingBottom: 2
     }
   }, /*#__PURE__*/React.createElement(Props, {
-    rows: [["mgmtInterface", n.config.mgmtInterface], ["dataInterfaces", (n.config.dataInterfaces || []).join(", ")], ["pcieAllowList", (n.config.pcieAllowList || []).join(", ")], ["failureDomain", n.config.failureDomain], ["site", n.config.site], ["expand", n.config.expand === undefined ? null : String(n.config.expand)]
-    // the same exception list as the CR tiers (cr-headlines.jsx HIDDEN) keeps this card in step with them
-    ].filter(([k]) => !(window.hiddenPath && hiddenPath("StorageNode", "spec.config." + k))).map(([k, v]) => [/*#__PURE__*/React.createElement("span", {
+    rows: [["mgmtInterface", n.config.mgmtInterface], ["dataInterfaces", (n.config.dataInterfaces || []).join(", ")], ["pcieAllowList", (n.config.pcieAllowList || []).join(", ")], ["failureDomain", n.config.failureDomain], ["site", n.config.site], ["expand", n.config.expand === undefined ? null : String(n.config.expand)]].filter(([k]) => !(schema && isInvisible(schema, "spec.config." + k))).map(([k, v]) => [/*#__PURE__*/React.createElement("span", {
       className: "mono"
     }, k), v === undefined || v === null || v === "" ? null : /*#__PURE__*/React.createElement("span", {
       className: "mono"
