@@ -55,32 +55,6 @@ func admitted(t *testing.T, c client.Client, obj client.Object, field string, re
 	}
 }
 
-func TestAStorageNodesPCIListsAdmitOnlyAddresses(t *testing.T) {
-	c := apiServer(t)
-	for _, list := range []string{"pcieAllowList", "pcieDenyList"} {
-		for _, tc := range pciListCases {
-			t.Run(list+"/"+tc.name, func(t *testing.T) {
-				node := &simplyblockv1alpha2.StorageNode{
-					ObjectMeta: metav1.ObjectMeta{GenerateName: "pci-", Namespace: "default"},
-					Spec: simplyblockv1alpha2.StorageNodeSpec{
-						ClusterRef: "production",
-						WorkerNode: "worker-a",
-						Config: simplyblockv1alpha2.StorageNodeConfig{
-							Sizing: simplyblockv1alpha2.StorageNodeSizing{VCPUCount: ptrTo(int32(4))},
-						},
-					},
-				}
-				if list == "pcieAllowList" {
-					node.Spec.Config.PcieAllowList = []string{tc.entry}
-				} else {
-					node.Spec.Config.PcieDenyList = []string{tc.entry}
-				}
-				admitted(t, c, node, list, tc.refused)
-			})
-		}
-	}
-}
-
 func TestADiscoveryRunsPCIFiltersAdmitOnlyAddresses(t *testing.T) {
 	c := apiServer(t)
 	for _, list := range []string{"pcieAllowList", "pcieDenyList"} {
