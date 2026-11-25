@@ -1019,6 +1019,13 @@ spec:
                     - action
                     - nodeRef
                     type: object
+                    x-kubernetes-validations:
+                    - message: 'spec.remove is immutable: Validating, MigratingVolumes,
+                        and Verifying each read the system-volume pattern, and Verifying
+                        deletes the volumes it matches, so a pattern changed mid-drain
+                        deletes volumes the drain should have moved'
+                      rule: has(self.remove) == has(oldSelf.remove) && (!has(self.remove)
+                        || self.remove == oldSelf.remove)
                   storagePoolOps:
                     description: StoragePoolOps runs a pool-level operation.
                     properties:
