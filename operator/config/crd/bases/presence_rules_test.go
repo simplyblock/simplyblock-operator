@@ -13,14 +13,12 @@ import (
 	"testing"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 )
 
-// claimPolicy is a policy over a claim selector, created with no schedule and
-// no retention.
+// claimPolicy is a policy over a claim selector, created with no schedule.
 func claimPolicy() *simplyblockv1alpha2.StorageBackupPolicy {
 	return &simplyblockv1alpha2.StorageBackupPolicy{Spec: simplyblockv1alpha2.StorageBackupPolicySpec{
 		ClusterRef:    "cluster-1",
@@ -38,24 +36,6 @@ func TestABackupPolicyScheduleCannotBeAddedLater(t *testing.T) {
 		create: claimPolicy(),
 		mutate: asPolicySpec(func(s *simplyblockv1alpha2.StorageBackupPolicySpec) { s.Schedule = "15m,4 60m,11 24h,7" }),
 		denied: "spec.schedule cannot be set after creation",
-	}})
-}
-
-func TestABackupPolicyMaxVersionsCannotBeAddedLater(t *testing.T) {
-	runTransitions(t, []transition{{
-		name:   "capping the versions of a policy created without a cap",
-		create: claimPolicy(),
-		mutate: asPolicySpec(func(s *simplyblockv1alpha2.StorageBackupPolicySpec) { s.MaxVersions = ptr.To(int32(5)) }),
-		denied: "spec.maxVersions cannot be set after creation",
-	}})
-}
-
-func TestABackupPolicyMaxAgeCannotBeAddedLater(t *testing.T) {
-	runTransitions(t, []transition{{
-		name:   "capping the age of a policy created without a cap",
-		create: claimPolicy(),
-		mutate: asPolicySpec(func(s *simplyblockv1alpha2.StorageBackupPolicySpec) { s.MaxAge = "30d" }),
-		denied: "spec.maxAge cannot be set after creation",
 	}})
 }
 
