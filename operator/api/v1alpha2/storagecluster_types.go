@@ -256,10 +256,10 @@ func (b *BackupStoreSpec) EffectiveCredentials() (BackupCredentials, bool) {
 // where they go. It is both the target copies are written to and the inventory
 // the operator walks to produce StorageBackup objects.
 //
-// The whole block is mutable. A cluster can be created without a store and
-// given one later, and what changes when it changes is which backups have
-// objects, since the object set is derived from the location rather than
-// accumulated.
+// A cluster can be created without a store and given one later (the field's
+// own +k8s:immutable marker enforces exactly that transition, once), and what
+// changes when it is first set is which backups have objects, since the
+// object set is derived from the location rather than accumulated.
 //
 // A ClusterDeploymentConfig's template embeds this type, and a draft takes any
 // edit until it is approved, so the update rules are the
@@ -1179,10 +1179,12 @@ type StorageClusterSpec struct {
 
 	// Backup is the S3 location this cluster's backups live in, and it is both
 	// the target copies are written to and the inventory the operator walks to
-	// produce StorageBackup objects. Mutable: a cluster that has never had a
-	// store gains one by acquiring the field, and every backup already in that
-	// bucket becomes visible.
+	// produce StorageBackup objects. Settable once: a cluster that has never
+	// had a store gains one by acquiring the field, and every backup already in
+	// that bucket becomes visible, but once set it cannot be changed or cleared
+	// -- the control plane itself refuses that change.
 	// +optional
+	// +k8s:immutable
 	Backup *BackupStoreSpec `json:"backup,omitempty"`
 
 	// DisableDataRealignment turns off the post-migration data realignment,

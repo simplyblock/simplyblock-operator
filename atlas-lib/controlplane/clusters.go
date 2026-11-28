@@ -141,6 +141,28 @@ func (c *Client) CreateCluster(ctx context.Context, params CreateClusterParams) 
 	return clusterFromDTO(d), nil
 }
 
+// SetClusterBackupConfig sets a cluster's backup location. The control plane
+// accepts this only once per cluster: refused with a 400 (surfaced as
+// *StatusError) if the cluster already has a backup configuration. There is
+// no call to change or clear one that is already set.
+func (c *Client) SetClusterBackupConfig(ctx context.Context, clusterID string, backup ClusterBackup) error {
+	cluster, err := parseUUID("cluster id", clusterID)
+	if err != nil {
+		return err
+	}
+	what := fmt.Sprintf("set backup config of cluster %s", clusterID)
+	resp, err := c.api.ClustersUpdateApiV2ClustersClusterIdPutWithResponse(ctx, cluster, cpapi.UpdatableClusterParameters{
+		BackupConfig: backupConfigOf(&backup),
+	})
+	if err != nil {
+		return fmt.Errorf("%s: %w", what, err)
+	}
+	if code := resp.StatusCode(); code < 200 || code >= 300 {
+		return respError(what, code, resp.Body)
+	}
+	return nil
+}
+
 // GetCluster returns one cluster by id. It wraps errs.ErrNotFound when the
 // cluster does not exist.
 func (c *Client) GetCluster(ctx context.Context, clusterID string) (Cluster, error) {

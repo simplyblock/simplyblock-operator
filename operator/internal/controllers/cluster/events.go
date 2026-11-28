@@ -61,6 +61,12 @@ const (
 	// LeaderSiteRecorded says the leader wrote its site to the cluster record.
 	LeaderSiteRecorded = "LeaderSiteRecorded"
 
+	// BackupConfigured says spec.backup was sent to the control plane and
+	// accepted: the cluster had no backup configuration, and now does. It
+	// never fires again for a given cluster, because the control plane
+	// refuses a second one.
+	BackupConfigured = "BackupConfigured"
+
 	// WorkerUnreachable holds a follower one of whose workers the control plane
 	// cannot reach.
 	WorkerUnreachable = "WorkerUnreachable"
