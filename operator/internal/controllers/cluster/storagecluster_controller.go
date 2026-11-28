@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -828,6 +829,7 @@ func (r *StorageClusterReconciler) sync(
 		return ctrl.Result{RequeueAfter: clusterResync}, nil
 	}
 	r.recordLeaderSite(readCtx, cluster, reading)
+	r.recordBackupConfig(readCtx, cluster)
 	before := cluster.Status.Stretched.DeepCopy()
 
 	ftt := int32(reading.MaxFaultTolerance) //nolint:gosec // a fault tolerance is a small count
@@ -1240,6 +1242,42 @@ func (r *StorageClusterReconciler) backupConfig(
 		BucketName:      store.Bucket,
 		Region:          store.Region,
 	}, nil
+}
+
+// recordBackupConfig sends spec.backup to the control plane. Whether that is
+// still necessary is not tracked anywhere of this reconciler's own: spec.backup
+// is +k8s:immutable, so its presence already says everything there is to say --
+// set, or not -- and a cluster that had it sent already (at creation, or by an
+// earlier pass of this one) answers with the control plane's own refusal,
+// which is swallowed below rather than treated as a failure.
+func (r *StorageClusterReconciler) recordBackupConfig(
+	ctx context.Context, cluster *simplyblockv1alpha2.StorageCluster,
+) {
+	if cluster.Spec.Backup == nil {
+		return
+	}
+	backup, err := r.backupConfig(ctx, cluster)
+	if err != nil {
+		logf.FromContext(ctx).Error(err, "spec.backup could not be resolved",
+			"cluster", cluster.Name)
+		return
+	}
+	if backup == nil {
+		return
+	}
+	if err := r.API.SetClusterBackupConfig(ctx, cluster.Status.UUID, *backup); err != nil {
+		// 400 is the control plane already having one -- the ordinary outcome
+		// of every pass after the first that sent it successfully.
+		var refusal *atlascp.StatusError
+		if errors.As(err, &refusal) && refusal.StatusCode == http.StatusBadRequest {
+			return
+		}
+		logf.FromContext(ctx).Error(err, "the backup location could not be sent to the control plane",
+			"cluster", cluster.Name)
+		return
+	}
+	r.Recorder.Eventf(cluster, nil, corev1.EventTypeNormal, BackupConfigured, BackupConfigured,
+		"the cluster's backup location is now configured")
 }
 
 // kmsConfig is the key store's endpoint. The regrouping under spec.kms is

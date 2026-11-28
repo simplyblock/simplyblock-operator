@@ -3373,6 +3373,7 @@ type UnresolvedBackupConfig struct {
 
 // UpdatableClusterParameters defines model for UpdatableClusterParameters.
 type UpdatableClusterParameters struct {
+	BackupConfig            *UnresolvedBackupConfig                            `json:"backup_config,omitempty"`
 	LeaderSite              *string                                            `json:"leader_site,omitempty"`
 	Name                    *string                                            `json:"name,omitempty"`
 	TwoNodeArbitration      *bool                                              `json:"two_node_arbitration,omitempty"`

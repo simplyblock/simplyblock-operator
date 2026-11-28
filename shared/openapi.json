@@ -19706,6 +19706,16 @@
               }
             ],
             "title": "Two Node Host Fencing"
+          },
+          "backup_config": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UnresolvedBackupConfig"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",

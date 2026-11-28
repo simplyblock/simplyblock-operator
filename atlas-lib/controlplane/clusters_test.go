@@ -142,6 +142,53 @@ func TestClientCreateClusterRefusalCarriesTheAnswer(t *testing.T) {
 	}
 }
 
+func TestClientSetClusterBackupConfigSendsTheLocation(t *testing.T) {
+	var body map[string]any
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPut || r.URL.Path != "/api/v2/clusters/"+testCluster+"/" {
+			t.Errorf("request = %s %s, want PUT /api/v2/clusters/%s/", r.Method, r.URL.Path, testCluster)
+		}
+		raw, _ := io.ReadAll(r.Body)
+		if err := json.Unmarshal(raw, &body); err != nil {
+			t.Errorf("decode the body: %v", err)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	err := c.SetClusterBackupConfig(context.Background(), testCluster, ClusterBackup{
+		Endpoint: "http://minio:9000", BucketName: "backups", AccessKeyID: "AKID", SecretAccessKey: "SK",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	backup, _ := body["backup_config"].(map[string]any)
+	credentials, _ := backup["credentials"].(map[string]any)
+	if backup["endpoint"] != "http://minio:9000" || backup["bucket_name"] != "backups" ||
+		credentials["access_key_id"] != "AKID" {
+		t.Errorf("backup_config = %v", body["backup_config"])
+	}
+	if _, sent := body["name"]; sent {
+		t.Errorf("body[name] sent = %v, want left out", body["name"])
+	}
+}
+
+// The control plane refuses this once the cluster already has a backup
+// configuration; the refusal's status and body are what an event quotes.
+func TestClientSetClusterBackupConfigRefusalCarriesTheAnswer(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"message":"Cluster ` + testCluster + ` already has a backup configuration"}`))
+	})
+
+	err := c.SetClusterBackupConfig(context.Background(), testCluster, ClusterBackup{BucketName: "backups"})
+
+	var refusal *StatusError
+	if !errors.As(err, &refusal) || refusal.StatusCode != http.StatusBadRequest {
+		t.Fatalf("err = %v, want a 400 StatusError", err)
+	}
+}
+
 func TestClientGetClusterReadsItsWorkloadNames(t *testing.T) {
 	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

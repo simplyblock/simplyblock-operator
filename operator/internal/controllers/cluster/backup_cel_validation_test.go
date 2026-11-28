@@ -8,10 +8,12 @@
 package cluster
 
 import (
+	"context"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/simplyblock/atlas/ptr"
 
@@ -108,6 +110,64 @@ func TestBackupStoreCredentialsSourceRules(t *testing.T) {
 				wantAccepted(t, err)
 				return
 			}
+			wantRejected(t, err, tc.reason)
+		})
+	}
+}
+
+// TestStorageClusterBackupIsImmutableOnceSet pins the +k8s:immutable rule on
+// spec.backup: a cluster created without a store gains one by acquiring the
+// field, which is the once-set transition this is for, and the field is then
+// locked -- not even a second location, and not clearing it back to none.
+func TestStorageClusterBackupIsImmutableOnceSet(t *testing.T) {
+	apiClient := apiServer(t)
+	ctx := context.Background()
+
+	cluster := clusterWithBackup(nil)
+	if err := apiClient.Create(ctx, cluster); err != nil {
+		t.Fatalf("creating the cluster: %v", err)
+	}
+	t.Cleanup(func() { _ = apiClient.Delete(ctx, cluster) })
+
+	// Filling it in later is the case the rule allows.
+	cluster.Spec.Backup = &simplyblockv1alpha2.BackupStoreSpec{
+		Endpoint: "https://s3.example.com",
+		Bucket:   "backups",
+		Credentials: &simplyblockv1alpha2.BackupCredentials{
+			Source:    simplyblockv1alpha2.BackupCredentialsSourceSecret,
+			SecretRef: &corev1.LocalObjectReference{Name: "creds"},
+		},
+	}
+	if err := apiClient.Update(ctx, cluster); err != nil {
+		t.Fatalf("a first assignment of spec.backup should be accepted, got: %v", err)
+	}
+
+	for name, tc := range map[string]struct {
+		mutate func(*simplyblockv1alpha2.StorageCluster)
+		reason string
+	}{
+		"changing the bucket": {
+			mutate: func(c *simplyblockv1alpha2.StorageCluster) { c.Spec.Backup.Bucket = "other-bucket" },
+			reason: "field is immutable",
+		},
+		"changing the endpoint": {
+			mutate: func(c *simplyblockv1alpha2.StorageCluster) {
+				c.Spec.Backup.Endpoint = "https://s3.elsewhere.com"
+			},
+			reason: "field is immutable",
+		},
+		"clearing the block": {
+			mutate: func(c *simplyblockv1alpha2.StorageCluster) { c.Spec.Backup = nil },
+			reason: "field backup is immutable once set",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var stored simplyblockv1alpha2.StorageCluster
+			if err := apiClient.Get(ctx, client.ObjectKeyFromObject(cluster), &stored); err != nil {
+				t.Fatalf("reading the cluster back: %v", err)
+			}
+			tc.mutate(&stored)
+			err := apiClient.Update(ctx, &stored)
 			wantRejected(t, err, tc.reason)
 		})
 	}
