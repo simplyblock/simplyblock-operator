@@ -47,9 +47,11 @@ spec:
             # VolumeGroupSnapshot / VolumeGroupSnapshotContent objects. This
             # controller release watches v1beta1 only, so the gate is on only
             # where v1beta1 is served or the chart installs the CRDs; elsewhere
-            # the watch would fail and log on every retry (GitHub #978).
+            # the watch would fail and log on every retry (GitHub #978). That
+            # includes an OpenShift cluster serving no version, where the chart
+            # leaves the CRDs to the platform.
             {{- $groupSnapshotAPI := include "simplyblock.groupSnapshotAPIVersion" . }}
-            - "--feature-gates=CSIVolumeGroupSnapshot={{ or (eq $groupSnapshotAPI "v1beta1") (eq $groupSnapshotAPI "") }}"
+            - "--feature-gates=CSIVolumeGroupSnapshot={{ or (eq $groupSnapshotAPI "v1beta1") (eq (include "simplyblock.installGroupSnapshotCRDs" .) "true") }}"
             - "--worker-threads=10"
             - "--kube-api-qps=50"
             - "--kube-api-burst=100"

@@ -173,8 +173,8 @@ simplyblock-csi-link-tls
 The newest version of groupsnapshot.storage.k8s.io the cluster serves (v1,
 v1beta2, or v1beta1), or empty when it serves none. OpenShift 5 serves v1 only,
 and a cluster on the external-snapshotter 8.2 CRDs serves v1beta1 only. The
-chart installs its own group snapshot CRDs only where this is empty, so they
-never collide with a platform's, and its snapshot-controller (8.2, which
+chart installs its own group snapshot CRDs only where this is empty (see
+simplyblock.installGroupSnapshotCRDs), and its snapshot-controller (8.2, which
 watches v1beta1) turns group snapshots on only where v1beta1 is what is served.
 */}}
 {{- define "simplyblock.groupSnapshotAPIVersion" -}}
@@ -185,5 +185,29 @@ v1
 v1beta2
 {{- else if $api.Has "groupsnapshot.storage.k8s.io/v1beta1/VolumeGroupSnapshotClass" -}}
 v1beta1
+{{- end -}}
+{{- end -}}
+
+{{/*
+"true" where the chart installs its own group snapshot CRDs (v1beta1): the
+cluster serves no version of the group, and it is not OpenShift.
+
+Serving none is read when the chart is rendered, and a platform can start
+serving the group later. OpenShift does: its csi-snapshot-controller operator
+owns groupsnapshot.storage.k8s.io and applies it at v1 from OpenShift 5.0. CRDs
+this chart installed on 4.x hold v1beta1 as their stored version, the operator
+cannot replace them with ones that no longer have that version, and the
+platform upgrade stops on csi-snapshot-controller until they are deleted by
+hand (OpenShift 4.22 to 5.0.1, 2026-11-30). So on OpenShift the group is left
+to the platform, whatever it serves today. An administrator who wants group
+snapshots on OpenShift 4 enables the platform's own, or applies the v1beta1 CRDs
+and removes them before the upgrade to 5
+(operator/docs/runbooks/openshift-group-snapshot-crds.md).
+*/}}
+{{- define "simplyblock.installGroupSnapshotCRDs" -}}
+{{- if and .Values.snapshotcontroller.create
+      (not (include "simplyblock.groupSnapshotAPIVersion" .))
+      (not (.Capabilities.APIVersions.Has "config.openshift.io/v1/ClusterVersion")) -}}
+true
 {{- end -}}
 {{- end -}}

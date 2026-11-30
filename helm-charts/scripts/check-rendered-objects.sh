@@ -212,6 +212,62 @@ checkVendoredCRDs() {
   fi
 }
 
+# checkGroupSnapshotCRDs asserts where the chart installs its own group snapshot
+# CRDs and where its snapshot controller reconciles group snapshots.
+#
+# The CRDs are v1beta1, and the controller release watches v1beta1 only. A
+# cluster that serves the group already keeps its own CRDs. OpenShift is left
+# alone even while it serves none: it applies the group at v1 from 5.0 and
+# cannot replace CRDs whose stored version is v1beta1, so chart-installed ones
+# stop the platform upgrade (OpenShift 4.22 to 5.0.1, 2026-11-30).
+checkGroupSnapshotCRDs() {
+  local group="groupsnapshot.storage.k8s.io"
+  local openshift="config.openshift.io/v1/ClusterVersion"
+  local ok=1
+
+  # expect <label> <crds: yes|no> <gate: true|false> [--api-versions ...]
+  expect() {
+    local label="$1" crds="$2" gate="$3"
+    shift 3
+    local out count got
+    if ! out="$(chart_template --namespace simplyblock "${CAPABILITIES[@]}" \
+      --set deployment.profile=standalone "$@" 2>/dev/null)"; then
+      echo "  group snapshots: ${label}: RENDER FAILED"
+      ok=0
+      return
+    fi
+    count="$(objects <<<"$out" | grep -c "^CustomResourceDefinition/volumegroupsnapshot.*\.${group}\$")"
+    if [ "$crds" = yes ] && [ "$count" -ne 3 ]; then
+      echo "  group snapshots: ${label}: ${count} of the 3 CRDs rendered"
+      ok=0
+    fi
+    if [ "$crds" = no ] && [ "$count" -ne 0 ]; then
+      echo "  group snapshots: ${label}: ${count} CRDs rendered, want none"
+      ok=0
+    fi
+    got="$(grep -o 'CSIVolumeGroupSnapshot=[a-z]*' <<<"$out" | sort -u | tr '\n' ' ')"
+    if [ "$got" != "CSIVolumeGroupSnapshot=${gate} " ]; then
+      echo "  group snapshots: ${label}: the controller runs with [${got}], want CSIVolumeGroupSnapshot=${gate}"
+      ok=0
+    fi
+  }
+
+  expect "a cluster serving none" yes true
+  expect "a cluster serving v1beta1" no true --api-versions "${group}/v1beta1/VolumeGroupSnapshotClass"
+  expect "a cluster serving v1" no false --api-versions "${group}/v1/VolumeGroupSnapshotClass"
+  expect "OpenShift serving none" no false --api-versions "$openshift"
+  expect "OpenShift serving v1beta1" no true --api-versions "$openshift" \
+    --api-versions "${group}/v1beta1/VolumeGroupSnapshotClass"
+  expect "OpenShift serving v1" no false --api-versions "$openshift" \
+    --api-versions "${group}/v1/VolumeGroupSnapshotClass"
+
+  if [ "$ok" -eq 1 ]; then
+    echo "  group snapshots: CRDs only where none is served and the platform is not OpenShift"
+  else
+    fail=1
+  fi
+}
+
 # checkEmpty asserts that the empty profile renders the operator and nothing it
 # would act on.
 #
@@ -660,6 +716,7 @@ check managed "${COMMON[@]}"
 check empty "${OPERATOR[@]}"
 checkEmpty
 checkVendoredCRDs
+checkGroupSnapshotCRDs
 checkLogCollector
 checkDriverPNFS
 checkClusterStorageClasses

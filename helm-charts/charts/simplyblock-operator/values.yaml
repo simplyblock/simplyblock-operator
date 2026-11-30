@@ -61,7 +61,8 @@ rbac:
 
 snapshotcontroller:
   # -- Installs the CSI snapshot controller, its RBAC, and the volume group snapshot CRDs where the
-  # cluster does not serve them.
+  # cluster does not serve them. On OpenShift the group snapshot CRDs are never installed: the
+  # platform owns them.
   create: true
 
 csiaddons:
