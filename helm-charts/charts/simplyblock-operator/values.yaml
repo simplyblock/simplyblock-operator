@@ -1018,6 +1018,16 @@ siteLink:
   address: simplyblock-site-link.open-cluster-management-agent-addon.svc:9443
   agentNamespace: open-cluster-management-agent-addon
 
+# The account the hub's ManifestWorks are applied under on this cluster. The
+# operator-managed-fields webhook admits it as the "hub" writer, the one that
+# may change a stretched cluster's role and peer besides the operator. The
+# default is a standard klusterlet's work agent. A hosted-mode klusterlet or a
+# renamed agent namespace runs it under another account, and without the right
+# name here the hub's role swap is refused.
+hubWorkAgent:
+  # -- Username of the hub's work agent on this cluster.
+  username: system:serviceaccount:open-cluster-management-agent:klusterlet-work-sa
+
 csiLink:
   # Port the operator listens on, and the Service that fronts it.
   # -- Port the operator listens on, and the port of its Service.

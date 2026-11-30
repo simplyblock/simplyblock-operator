@@ -64,6 +64,7 @@ spec:
             - --site-link-address={{ .Values.siteLink.address }}
             - --site-link-namespace={{ .Values.siteLink.agentNamespace }}
             {{- end }}
+            - --hub-work-agent-username={{ .Values.hubWorkAgent.username }}
             {{- if and .Values.tls.enabled .Values.tls.mutual_enabled }}
             # The CA in the operator's own TLS volume is the one that issued
             # the CSI plugins' client certificates.
