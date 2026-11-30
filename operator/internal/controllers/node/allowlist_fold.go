@@ -26,14 +26,14 @@ import (
 func (r *StorageNodeReconciler) foldAllowList(
 	ctx context.Context, node *simplyblockv1alpha2.StorageNode, cluster *simplyblockv1alpha2.StorageCluster,
 ) error {
-	allow := node.Spec.Config.PcieAllowList
+	allow := node.Spec.Config.PcieAllowList //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
 	if len(allow) == 0 || cluster == nil ||
 		cluster.Spec.DeviceClass == simplyblockv1alpha2.StorageClusterDeviceClassLogicalBlock {
 		return nil
 	}
 	patch := client.MergeFromWithOptions(node.DeepCopy(), client.MergeFromWithOptimisticLock{})
 	node.Spec.Config.DeviceNames = mergePCIAddresses(slices.Clone(allow), node.Spec.Config.DeviceNames)
-	node.Spec.Config.PcieAllowList = nil
+	node.Spec.Config.PcieAllowList = nil //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
 	if err := r.Patch(ctx, node, patch); err != nil {
 		return fmt.Errorf("fold node %s's pcieAllowList into deviceNames: %w", node.Name, err)
 	}

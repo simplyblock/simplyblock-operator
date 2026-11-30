@@ -206,8 +206,8 @@ func renderNodeConfig(
 	// are one allow list. The controller folds the allow list into the device
 	// names, and until it has, neither may silently drop the other.
 	fmt.Fprintf(&entry, "PCI_ALLOWED=%s\n",
-		utils.ShellQuote(strings.Join(mergePCIAddresses(config.PcieAllowList, addresses), ",")))
-	fmt.Fprintf(&entry, "PCI_BLOCKED=%s\n", utils.ShellQuote(strings.Join(config.PcieDenyList, ",")))
+		utils.ShellQuote(strings.Join(mergePCIAddresses(config.PcieAllowList, addresses), ","))) //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
+	fmt.Fprintf(&entry, "PCI_BLOCKED=%s\n", utils.ShellQuote(strings.Join(config.PcieDenyList, ","))) //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
 
 	// Which channel the device names leave through is the cluster's class, not
 	// the spelling of the names. Both classes name a device by a string the
@@ -259,8 +259,8 @@ func renderNodeConfig(
 		fmt.Fprintf(&entry, "RESERVED_SYSTEM_CPUS=%s\n", utils.ShellQuote(config.ReservedSystemCPU))
 	}
 	// Deprecated filters, still rendered for the release they are kept.
-	fmt.Fprintf(&entry, "DEVICE_MODEL=%s\n", utils.ShellQuote(config.PcieModel))
-	fmt.Fprintf(&entry, "SIZE_RANGE=%s\n", utils.ShellQuote(config.DriveSizeRange))
+	fmt.Fprintf(&entry, "DEVICE_MODEL=%s\n", utils.ShellQuote(config.PcieModel))    //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
+	fmt.Fprintf(&entry, "SIZE_RANGE=%s\n", utils.ShellQuote(config.DriveSizeRange)) //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
 	// The journal share leaves through the variable its class is read by, for
 	// the reason the device names do. --jm-percent is passed from
 	// LBLK_JM_PERCENT, and the block branch of the init script never looks at

@@ -703,7 +703,7 @@ func TestTheGroupsReservedCPUsReachEveryNodeOfIt(t *testing.T) {
 // would otherwise come back with the control plane's default after a rebuild.
 func TestTheGroupsSPDKMemoryReachesEveryNodeOfIt(t *testing.T) {
 	config := aDocument(func(c *simplyblockv1alpha2.ClusterDeploymentConfig) {
-		c.Spec.NodeSets[0].Groups[0].SpdkSystemMemory = "8G"
+		c.Spec.NodeSets[0].Groups[0].SpdkSystemMemory = "8G" //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
 	})
 	cluster := aCluster(nil)
 	r := reconcilerFor(t)
@@ -711,7 +711,7 @@ func TestTheGroupsSPDKMemoryReachesEveryNodeOfIt(t *testing.T) {
 	node := r.buildNode(config, cluster,
 		config.Spec.NodeSets[0], config.Spec.NodeSets[0].Groups[0], "worker-1", 0)
 
-	if got := node.Spec.Config.SpdkSystemMemory; got != "8G" {
+	if got := node.Spec.Config.SpdkSystemMemory; got != "8G" { //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
 		t.Errorf("the node starts SPDK with %q, want the group's %q", got, "8G")
 	}
 }

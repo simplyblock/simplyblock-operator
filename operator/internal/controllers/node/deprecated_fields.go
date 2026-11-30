@@ -24,19 +24,19 @@ const ConditionDeprecated = "Deprecated"
 // deprecatedFieldsOf names the deprecated fields the node's spec sets.
 func deprecatedFieldsOf(config *simplyblockv1alpha2.StorageNodeConfig) []string {
 	var fields []string
-	if config.SpdkSystemMemory != "" {
+	if config.SpdkSystemMemory != "" { //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
 		fields = append(fields, "spec.config.spdkSystemMemory")
 	}
-	if len(config.PcieAllowList) > 0 {
+	if len(config.PcieAllowList) > 0 { //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
 		fields = append(fields, "spec.config.pcieAllowList")
 	}
-	if len(config.PcieDenyList) > 0 {
+	if len(config.PcieDenyList) > 0 { //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
 		fields = append(fields, "spec.config.pcieDenyList")
 	}
-	if config.PcieModel != "" {
+	if config.PcieModel != "" { //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
 		fields = append(fields, "spec.config.pcieModel")
 	}
-	if config.DriveSizeRange != "" {
+	if config.DriveSizeRange != "" { //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
 		fields = append(fields, "spec.config.driveSizeRange")
 	}
 	return fields

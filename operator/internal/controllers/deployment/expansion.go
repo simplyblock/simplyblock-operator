@@ -811,7 +811,7 @@ func (r *ClusterDeploymentConfigReconciler) buildNode(
 				FailureDomain:  group.FailureDomain,
 				Site:           groupSite(group, cluster),
 				// Deprecated, and still carried for the release it is kept.
-				SpdkSystemMemory: group.SpdkSystemMemory,
+				SpdkSystemMemory: group.SpdkSystemMemory, //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
 				// The core ids this group's machines hold back. It reaches the
 				// node's own entry in the per-node ConfigMap, which is where a
 				// per-node value has somewhere to go: the pod's environment

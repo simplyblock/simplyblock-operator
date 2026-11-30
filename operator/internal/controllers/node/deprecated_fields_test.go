@@ -18,8 +18,8 @@ import (
 func TestANodeWithDeprecatedFieldsReportsThem(t *testing.T) {
 	r, apiClient := aSteadyNode(t, aControlPlane())
 	node := nodeRead(t, apiClient)
-	node.Spec.Config.PcieDenyList = []string{"0000:09:00.0"}
-	node.Spec.Config.SpdkSystemMemory = "8G"
+	node.Spec.Config.PcieDenyList = []string{"0000:09:00.0"} //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
+	node.Spec.Config.SpdkSystemMemory = "8G"                 //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
 	if err := apiClient.Update(context.Background(), node); err != nil {
 		t.Fatal(err)
 	}
@@ -50,14 +50,14 @@ func TestANodeWithDeprecatedFieldsReportsThem(t *testing.T) {
 func TestANodeWithoutDeprecatedFieldsCarriesNoCondition(t *testing.T) {
 	r, apiClient := aSteadyNode(t, aControlPlane())
 	node := nodeRead(t, apiClient)
-	node.Spec.Config.PcieModel = "Samsung PM1733"
+	node.Spec.Config.PcieModel = "Samsung PM1733" //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
 	if err := apiClient.Update(context.Background(), node); err != nil {
 		t.Fatal(err)
 	}
 	settle(t, r)
 
 	node = nodeRead(t, apiClient)
-	node.Spec.Config.PcieModel = ""
+	node.Spec.Config.PcieModel = "" //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
 	if err := apiClient.Update(context.Background(), node); err != nil {
 		t.Fatal(err)
 	}

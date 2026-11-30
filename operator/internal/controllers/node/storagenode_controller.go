@@ -1697,7 +1697,7 @@ func (r *StorageNodeReconciler) addParams(
 		CRPlural:       "storageclusters",
 		Format4K:       ptr.BoolFromOrFalse(workload.EnableFormat4K),
 		// Deprecated, and still sent for the release it is kept.
-		SpdkSystemMemory: config.SpdkSystemMemory,
+		SpdkSystemMemory: config.SpdkSystemMemory, //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
 		Expand:           ptr.BoolFromOrFalse(config.Expand),
 		Site:             config.Site,
 	}

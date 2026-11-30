@@ -388,7 +388,7 @@ func TestGroupsMergedByAnEditKeepTheirHiddenSettings(t *testing.T) {
 	first, second := *g.DeepCopy(), *g.DeepCopy()
 	first.Name, first.Workers, first.ReservedSystemCPU = "group-a", []string{"worker-01"}, "0,1"
 	second.Name, second.Workers, second.ReservedSystemCPU = "group-b", []string{"worker-02", "worker-03"}, "0,1"
-	first.SpdkSystemMemory, second.SpdkSystemMemory = "8G", "8G"
+	first.SpdkSystemMemory, second.SpdkSystemMemory = "8G", "8G" //nolint:staticcheck // SA1019: the deprecated field is kept, and carried, for one release
 	b.CDC.Spec.NodeSets[0].Groups = []simplyblockv1alpha2.NodeGroup{first, second}
 
 	built, err := Build(b, Prefill(b))
@@ -396,7 +396,7 @@ func TestGroupsMergedByAnEditKeepTheirHiddenSettings(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 	groups := built.Spec.NodeSets[0].Groups
-	if len(groups) != 1 || groups[0].ReservedSystemCPU != "0,1" || groups[0].SpdkSystemMemory != "8G" {
+	if len(groups) != 1 || groups[0].ReservedSystemCPU != "0,1" || groups[0].SpdkSystemMemory != "8G" { //nolint:staticcheck // SA1019: the deprecated field is kept, and carried, for one release
 		t.Errorf("two groups with the same choices and settings came back as %+v", groups)
 	}
 

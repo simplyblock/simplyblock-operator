@@ -437,8 +437,8 @@ func TestStorageNodeSPDKMemoryReachesTheHubsField(t *testing.T) {
 	if err := stored.ConvertTo(&hub); err != nil {
 		t.Fatalf("ConvertTo: %v", err)
 	}
-	if hub.Spec.Config.SpdkSystemMemory != "4G" {
-		t.Errorf("the hub's spec.config.spdkSystemMemory = %q, want 4G", hub.Spec.Config.SpdkSystemMemory)
+	if hub.Spec.Config.SpdkSystemMemory != "4G" { //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
+		t.Errorf("the hub's spec.config.spdkSystemMemory = %q, want 4G", hub.Spec.Config.SpdkSystemMemory) //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
 	}
 }
 
@@ -463,9 +463,9 @@ func TestStorageNodeDeviceSelectorsReachTheHubsFields(t *testing.T) {
 		t.Fatalf("ConvertTo: %v", err)
 	}
 	config := hub.Spec.Config
-	if !slices.Equal(config.PcieAllowList, []string{"0000:5e:00.0"}) ||
-		!slices.Equal(config.PcieDenyList, []string{"0000:60:00.0"}) ||
-		config.PcieModel != "Samsung PM1733" || config.DriveSizeRange != "1T-4T" {
+	if !slices.Equal(config.PcieAllowList, []string{"0000:5e:00.0"}) || //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
+		!slices.Equal(config.PcieDenyList, []string{"0000:60:00.0"}) || //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
+		config.PcieModel != "Samsung PM1733" || config.DriveSizeRange != "1T-4T" { //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
 		t.Errorf("the hub's selectors are %+v", config)
 	}
 	if len(hub.Annotations) != 0 {
