@@ -27,6 +27,7 @@ import (
 	"net/http"
 	"sync"
 
+	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/controlplane"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
 	"github.com/simplyblock/simplyblock-operator/internal/webapi"
@@ -89,7 +90,7 @@ const (
 	nodeStatusOnline     = "online"
 	nodeStatusSuspended  = "suspended"
 	nodeStatusOffline    = "offline"
-	nodeStatusInCreation = "in_creation"
+	nodeStatusInCreation = simplyblockv1alpha2.StorageNodeStatusInCreation
 	nodeStatusInRestart  = "in_restart"
 	nodeStatusInShutdown = "in_shutdown"
 	nodeStatusDown       = "down"
