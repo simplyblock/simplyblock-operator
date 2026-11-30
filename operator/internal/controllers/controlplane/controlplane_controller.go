@@ -158,6 +158,17 @@ func (r *ControlPlaneReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		return ctrl.Result{}, err
 	}
 
+	// The task runner's budget is written before anything else a pass applies,
+	// and by itself, so that the hold on the runner is released on time whatever
+	// the rest of the pass runs into (taskshold.go). Everything below can return
+	// early: the NUMA plugin, a missing prerequisite, and the host maintenance
+	// that runs exactly while a worker is being drained.
+	if isLocal(&cp) {
+		if err := r.applyTasksBudget(ctx, &cp); err != nil {
+			return ctrl.Result{}, err
+		}
+	}
+
 	if err := r.applyNUMAPlugin(ctx, &cp); err != nil {
 		return ctrl.Result{}, err
 	}
@@ -374,11 +385,6 @@ func (r *ControlPlaneReconciler) performInstallStep(
 func (r *ControlPlaneReconciler) steadyState(
 	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane,
 ) (ctrl.Result, error) {
-	// First and by itself, so that the hold on the task runner is released on
-	// time whatever else this pass runs into (taskshold.go).
-	if err := r.applyTasksBudget(ctx, cp); err != nil {
-		return ctrl.Result{}, err
-	}
 	if err := r.applyEverything(ctx, cp); err != nil {
 		return ctrl.Result{}, err
 	}

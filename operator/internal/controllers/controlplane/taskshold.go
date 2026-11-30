@@ -101,10 +101,10 @@ func heldAt(into time.Duration) bool {
 	return into%(tasksHoldLimit+tasksHoldRelease) < tasksHoldLimit
 }
 
-// applyTasksBudget writes the task runner's budget by itself, ahead of
-// everything else a pass applies. Releasing the hold must not depend on the rest
-// of the pass going through: a budget left at no disruption by a pass that
-// failed further on is a drain refused with nothing counting its turn.
+// applyTasksBudget writes the task runner's budget by itself. Reconcile calls it
+// ahead of everything else a pass applies. Releasing the hold must not depend on
+// the rest of the pass going through: a budget left at no disruption by a pass
+// that failed further on is a drain refused with nothing counting its turn.
 func (r *ControlPlaneReconciler) applyTasksBudget(
 	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane,
 ) error {

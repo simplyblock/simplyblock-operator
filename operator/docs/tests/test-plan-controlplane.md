@@ -284,6 +284,7 @@ File: `operator/internal/controllers/controlplane/controlplaneops_controller_uni
 | U-529 | A node with a UUID is still being added while the control plane reports `in_creation`, and not after | Boundary | `TestANodeIsBeingAddedUntilTheControlPlaneHasFinishedCreatingIt` |
 | U-530 | A node add in another namespace holds the task runner and wakes the ControlPlane that holds the install | Positive | `TestANodeAddInAnotherNamespaceHoldsTheTaskRunner` |
 | U-531 | The budget is written by itself, with `unhealthyPodEvictionPolicy: AlwaysAllow`, and follows the turns with nothing else applied | Positive | `TestTheBudgetIsWrittenByItself` |
+| U-532 | A pass that fails on something else it applies still opens the hold: the budget is written before the NUMA plugin, the prerequisites, and the host maintenance | Regression | `TestAPassThatFailsElsewhereStillOpensTheHold` |
 | U-57  | `Upgrade`: the image is applied and `Verifying` waits for the rollout                                                                              | Positive   | —                                                 |
 | U-58  | `Upgrade` whose rollout stalls: `ProgressDeadlineExceeded` fails it                                                                                | Negative   | —                                                 |
 | U-59  | `Upgrade` succeeding: `spec.source.managed.image` is updated to match                                                                              | Positive   | —                                                 |

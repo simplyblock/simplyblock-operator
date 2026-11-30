@@ -5,12 +5,18 @@ package controlplane
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	policyv1 "k8s.io/api/policy/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 
 	"github.com/simplyblock/atlas/statemachine"
@@ -392,5 +398,46 @@ func TestTheBudgetIsWrittenByItself(t *testing.T) {
 	}
 	if got := tasksBudget(t, c).Spec.MaxUnavailable.IntValue(); got != 0 {
 		t.Errorf("in the next turn the budget allows %d disruptions; the hold comes back", got)
+	}
+}
+
+// A pass that fails on anything else it applies must still open the hold. The
+// steps ahead of steady state return early on an error, and one of them is the
+// host maintenance that runs while a worker is being drained: a budget written
+// after them stayed at no disruption for as long as they kept failing.
+func TestAPassThatFailsElsewhereStillOpensTheHold(t *testing.T) {
+	ctx := context.Background()
+	began := time.Date(2026, 11, 25, 19, 50, 0, 0, time.UTC)
+	now := began.Add(tasksHoldLimit + time.Minute)
+
+	cp := localControlPlane()
+	cp.Status.Phase = simplyblockv1alpha2.ControlPlanePhaseAvailable
+	held := tasksDisruptionBudget(testNamespace, tasksHold{since: &began, held: true})
+
+	isBudget := func(obj runtime.ApplyConfiguration) bool {
+		raw, err := json.Marshal(obj)
+		return err == nil && strings.Contains(string(raw), `"kind":"PodDisruptionBudget"`)
+	}
+	c := windowClient(t, interceptor.Funcs{
+		Apply: func(
+			ctx context.Context, cl client.WithWatch, obj runtime.ApplyConfiguration, opts ...client.ApplyOption,
+		) error {
+			if !isBudget(obj) {
+				return errors.New("nothing but the budget is applied today")
+			}
+			return cl.Apply(ctx, obj, opts...)
+		},
+	}, cp, held, storageNodeIn(simplyblockv1alpha2.StorageNodeStepResolving))
+	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t), Now: func() time.Time { return now }}
+
+	if got := tasksBudget(t, c).Spec.MaxUnavailable.IntValue(); got != 0 {
+		t.Fatalf("the budget starts at %d disruptions, want the hold on", got)
+	}
+	if _, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(cp)}); err == nil {
+		t.Fatal("the pass went through; the test needs one that fails after the budget")
+	}
+	if got := tasksBudget(t, c).Spec.MaxUnavailable.IntValue(); got != 1 {
+		t.Errorf("in the open window the budget allows %d disruptions after a pass that failed "+
+			"elsewhere; the drain is refused with nothing counting its turn", got)
 	}
 }
