@@ -54,6 +54,12 @@ const (
 	// have different fixes.
 	CredentialsError = "CredentialsError"
 
+	// NodeAddsRunningLong is a run of storage node adds that has held the task
+	// runner, in turns, for longer than adds usually take. It names a node still
+	// being added, which is the one to look at when the run is not a fleet being
+	// deployed but a node the control plane never finished creating.
+	NodeAddsRunningLong = "NodeAddsRunningLong"
+
 	// PrerequisiteMissing is an install held on something the cluster has to
 	// provide and does not, such as the FoundationDB CRDs.
 	PrerequisiteMissing = "PrerequisiteMissing"
@@ -160,4 +166,16 @@ const (
 	// budget or a label, which is the one event a worker that will not drain
 	// is explained by.
 	MaintenanceMarkersLeft = "MaintenanceMarkersLeft"
+)
+
+// Reasons the FoundationDB rebalance emits on the ControlPlane
+// (design-fdb-host-maintenance.md §5.13).
+const (
+	// FoundationDBRebalanceRequested is a process group of a class that shares
+	// a worker with another of its class handed to the FoundationDB operator to
+	// replace, so that the replacement lands on a worker that has none.
+	FoundationDBRebalanceRequested = "FoundationDBRebalanceRequested"
+	// FoundationDBRebalanceHeld is such a crowding seen and left as it is for
+	// now, and the message says what holds it.
+	FoundationDBRebalanceHeld = "FoundationDBRebalanceHeld"
 )

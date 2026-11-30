@@ -27,6 +27,7 @@ import (
 	"net/http"
 	"sync"
 
+	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/controlplane"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
 	"github.com/simplyblock/simplyblock-operator/internal/webapi"
@@ -60,6 +61,11 @@ type NodeReading struct {
 	LvolPort           int32  `json:"lvol_subsys_port"`
 	NVMeOFPort         int32  `json:"nvmf_port"`
 
+	// Socket is the NUMA socket the node runs on, nil from a control plane that
+	// does not report it. It is what says which of a multi-socket worker's nodes
+	// fills which slot.
+	Socket *int32 `json:"socket,omitempty"`
+
 	// FailureDomain is the group the control plane actually assigned. It is an
 	// integer on the wire and a label on the object, so the status write renders
 	// the digits: the control plane's own vocabulary is what it is, and the
@@ -84,7 +90,7 @@ const (
 	nodeStatusOnline     = "online"
 	nodeStatusSuspended  = "suspended"
 	nodeStatusOffline    = "offline"
-	nodeStatusInCreation = "in_creation"
+	nodeStatusInCreation = simplyblockv1alpha2.StorageNodeStatusInCreation
 	nodeStatusInRestart  = "in_restart"
 	nodeStatusInShutdown = "in_shutdown"
 	nodeStatusDown       = "down"
