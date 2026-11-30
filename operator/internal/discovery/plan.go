@@ -78,6 +78,12 @@ type Plan struct {
 	// the reason. It is the run's account of itself.
 	Refusals []Refusal
 
+	// NoJournalDevice is why the run, asked for a dedicated journal device,
+	// drafted without the whole disk it would have kept beside each worker's
+	// partitions. It is the decision made over the fleet with those disks, and
+	// is kept because the fleet without them no longer shows the reason.
+	NoJournalDevice string
+
 	// Unattached reports whether the kept workers are drafted with no network
 	// attachment, so the template states their network itself.
 	Unattached bool
@@ -557,8 +563,9 @@ func (p Planner) Plan(reports []nodeprobe.Report, run *simplyblockv1alpha2.Disco
 	journalDisk := journalDiskBesidePartitions(run, ClassOf(run))
 	plan := p.plan(reports, run, journalDisk)
 	if journalDisk {
-		if propose, _, _ := blockJournalDeviceFor(plan, true); !propose {
-			return p.plan(reports, run, false)
+		if propose, why, _ := blockJournalDeviceFor(plan, true); !propose {
+			plan = p.plan(reports, run, false)
+			plan.NoJournalDevice = why
 		}
 	}
 	return plan

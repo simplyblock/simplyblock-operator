@@ -906,6 +906,9 @@ func blockJournalDeviceFor(plan Plan, force bool) (bool, string, error) {
 			"every disk carries data. Set spec.discover.forceJournalDevice to dedicate the " +
 			"smallest disk of every node to the journal instead", nil
 	}
+	if plan.NoJournalDevice != "" {
+		return false, plan.NoJournalDevice, nil
+	}
 	var smallest uint64
 	var onWorker, named string
 	for _, worker := range plan.Workers {
