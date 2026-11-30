@@ -809,7 +809,6 @@ type StorageNodesSpec struct {
 
 	// InitContainerResources does the same for the init container.
 	// +optional
-	// +k8s:immutable
 	InitContainerResources corev1.ResourceRequirements `json:"initContainerResources,omitempty"`
 }
 

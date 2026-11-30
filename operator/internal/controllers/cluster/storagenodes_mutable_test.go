@@ -57,6 +57,12 @@ func TestTheStorageNodesKnobsTakeAnEditOnARunningCluster(t *testing.T) {
 				s.ContainerResources.Requests = corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("4Gi")}
 			},
 		},
+		{
+			name: "the init container is resized",
+			edit: func(s *simplyblockv1alpha2.StorageNodesSpec) {
+				s.InitContainerResources.Requests = corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("500m")}
+			},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cluster := &simplyblockv1alpha2.StorageCluster{

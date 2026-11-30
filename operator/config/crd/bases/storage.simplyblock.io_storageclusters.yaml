@@ -1369,9 +1369,6 @@ spec:
                             More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
                           type: object
                       type: object
-                      x-kubernetes-validations:
-                        - message: field is immutable
-                          rule: self == oldSelf
                     mgmtInterface:
                       description: MgmtInterface is the management network interface storage nodes bind.
                       type: string
@@ -1667,8 +1664,6 @@ spec:
                       rule: '!has(oldSelf.talosctlImage) || has(self.talosctlImage)'
                     - message: field talosMachineConfig is immutable once set
                       rule: '!has(oldSelf.talosMachineConfig) || has(self.talosMachineConfig)'
-                    - message: field initContainerResources is immutable once set
-                      rule: '!has(oldSelf.initContainerResources) || has(self.initContainerResources)'
                     - message: dataInterfaces are allowed only with network.spdkOnHostNetwork
                       rule: '!has(self.dataInterfaces) || !has(self.network) || (has(self.network.spdkOnHostNetwork) && self.network.spdkOnHostNetwork)'
                     - message: spec.storageNodes.openshift.machineConfigPool is immutable once set
