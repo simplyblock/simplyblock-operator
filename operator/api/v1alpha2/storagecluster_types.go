@@ -800,7 +800,6 @@ type StorageNodesSpec struct {
 
 	// Tolerations are applied to the storage-node pods.
 	// +optional
-	// +k8s:immutable
 	Tolerations []corev1.Toleration `json:"tolerations,omitempty"`
 
 	// ContainerResources sets requests and limits for the storage-node container.

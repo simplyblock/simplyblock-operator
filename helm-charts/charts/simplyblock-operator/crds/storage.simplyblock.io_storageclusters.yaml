@@ -1628,9 +1628,6 @@ spec:
                             type: string
                         type: object
                       type: array
-                      x-kubernetes-validations:
-                        - message: field is immutable
-                          rule: self == oldSelf
                     ubuntuHost:
                       description: |-
                         UbuntuHost states that the worker's host OS is Ubuntu, which changes how
@@ -1673,8 +1670,6 @@ spec:
                       rule: '!has(oldSelf.talosctlImage) || has(self.talosctlImage)'
                     - message: field talosMachineConfig is immutable once set
                       rule: '!has(oldSelf.talosMachineConfig) || has(self.talosMachineConfig)'
-                    - message: field tolerations is immutable once set
-                      rule: '!has(oldSelf.tolerations) || has(self.tolerations)'
                     - message: field containerResources is immutable once set
                       rule: '!has(oldSelf.containerResources) || has(self.containerResources)'
                     - message: field initContainerResources is immutable once set

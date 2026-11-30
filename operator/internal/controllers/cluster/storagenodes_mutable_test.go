@@ -11,6 +11,7 @@ import (
 	"context"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/simplyblock/atlas/ptr"
@@ -39,6 +40,15 @@ func TestTheStorageNodesKnobsTakeAnEditOnARunningCluster(t *testing.T) {
 		{
 			name: "an unpinned cluster pins an image",
 			edit: func(s *simplyblockv1alpha2.StorageNodesSpec) { s.Image = "registry.example/node:26.4.1" },
+		},
+		{
+			name: "a worker tainted later is tolerated",
+			initial: func(s *simplyblockv1alpha2.StorageNodesSpec) {
+				s.Tolerations = []corev1.Toleration{{Key: "storage", Operator: corev1.TolerationOpExists}}
+			},
+			edit: func(s *simplyblockv1alpha2.StorageNodesSpec) {
+				s.Tolerations = append(s.Tolerations, corev1.Toleration{Key: "gpu", Operator: corev1.TolerationOpExists})
+			},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
