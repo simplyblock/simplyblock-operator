@@ -668,6 +668,14 @@ type StorageNodeStatus struct {
 	// +optional
 	Remediation *NodeRemediationStatus `json:"remediation,omitempty"`
 
+	// Conditions are the node's standard conditions. Deprecated is True while
+	// the spec sets a field that is removed in the next release, and names
+	// them.
+	// +listType=map
+	// +listMapKey=type
+	// +optional
+	Conditions []metav1.Condition `json:"conditions,omitempty"`
+
 	// ObservedGeneration is the generation the rest of this status was computed
 	// from, so a stale status can be told from a current one.
 	// +optional

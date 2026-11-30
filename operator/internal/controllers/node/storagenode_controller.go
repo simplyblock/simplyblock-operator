@@ -283,6 +283,9 @@ func (r *StorageNodeReconciler) Reconcile(
 	if err := r.foldAllowList(ctx, &node, cluster); err != nil {
 		return ctrl.Result{}, err
 	}
+	if err := r.reportDeprecated(ctx, &node); err != nil {
+		return ctrl.Result{}, err
+	}
 
 	// A pod the scheduler has refused holds a provisioning node in CheckingHost
 	// and takes a running one offline, and neither path can name the cause from
