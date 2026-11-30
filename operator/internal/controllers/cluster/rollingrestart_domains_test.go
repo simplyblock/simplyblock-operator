@@ -521,3 +521,92 @@ func TestEachShutdownOfABatchStartsTheStepsBudgetAgain(t *testing.T) {
 			left.Round(time.Second), nodeShutdownDeadline)
 	}
 }
+
+// stubbornFleet is a fleet whose named node answers a shutdown and stays
+// online, which is what a call that did not move its node looks like.
+func stubbornFleet(t *testing.T, stubborn string) (*domainFleet, *fakeControlPlane) {
+	t.Helper()
+	fleet := newDomainFleet(3)
+	api := domainAPI(fleet)
+	accept := api.shutdownNode
+	api.shutdownNode = func(cluster, id string) error {
+		if id == stubborn {
+			fleet.shutdowns = append(fleet.shutdowns, id)
+			return nil
+		}
+		return accept(cluster, id)
+	}
+	return fleet, api
+}
+
+// untilAsked reconciles until the walk has asked for count shutdowns.
+func untilAsked(
+	t *testing.T, r *StorageClusterOpsReconciler, fleet *domainFleet, count int,
+) *simplyblockv1alpha2.StorageClusterOps {
+	t.Helper()
+	var ops *simplyblockv1alpha2.StorageClusterOps
+	for pass := 0; pass < 20 && len(fleet.shutdowns) < count; pass++ {
+		ops, _ = reconcileOps(t, r, 1)
+	}
+	if len(fleet.shutdowns) != count {
+		t.Fatalf("shutdowns = %v, want %d asked", fleet.shutdowns, count)
+	}
+	return ops
+}
+
+// The budget starts again for a node's first shutdown and not for a call made
+// again because the first did not move the node. A shutdown that never takes
+// would otherwise push the deadline out on every lease, and the step, which
+// cannot be aborted, would hold part of a failure domain down for good.
+func TestAShutdownAskedAgainDoesNotStartTheBudgetAgain(t *testing.T) {
+	fleet, api := stubbornFleet(t, "a-2")
+	r := newOpsReconciler(t, api, &recorder{}, domainCluster(),
+		newTestOps(simplyblockv1alpha2.StorageClusterOpsActionRollingRestart))
+
+	ops := untilAsked(t, r, fleet, 2)
+	// The lease of the call for a-2 has run out, and so has most of the budget.
+	past := metav1.NewTime(time.Now().Add(-time.Minute))
+	for i := range ops.Status.RollingRestart.Calls {
+		ops.Status.RollingRestart.Calls[i].LeaseUntil = past
+	}
+	nearly := metav1.NewTime(time.Now().Add(time.Minute))
+	ops.Status.Step.Deadline = &nearly
+	if err := r.Status().Update(context.Background(), ops); err != nil {
+		t.Fatalf("running the lease out: %v", err)
+	}
+
+	ops = untilAsked(t, r, fleet, 3)
+	if fleet.shutdowns[2] != "a-2" {
+		t.Fatalf("shutdowns = %v, want a-2 asked again", fleet.shutdowns)
+	}
+	deadline, bounded := ops.Status.Step.KubeDeadline()
+	if !bounded {
+		t.Fatal("the step carries no deadline")
+	}
+	if left := time.Until(deadline); left > 2*time.Minute {
+		t.Errorf("asking a-2 again left the step %s, want the minute it had",
+			left.Round(time.Second))
+	}
+}
+
+// A node the walk has already asked to shut down is on its way down, whatever
+// its status still reads on the pass after the call. A peer that fails then
+// does not cut it out of the batch: it would go down outside any batch, and
+// nothing would restart it until the walk came round to it again.
+func TestANodeAlreadyAskedIsNotCutOutOfTheBatch(t *testing.T) {
+	fleet, api := stubbornFleet(t, "a-2")
+	rec := &recorder{}
+	r := newOpsReconciler(t, api, rec, domainCluster(),
+		newTestOps(simplyblockv1alpha2.StorageClusterOpsActionRollingRestart))
+
+	untilAsked(t, r, fleet, 2)
+	fleet.status["b-1"] = utils.NodeStatusOffline
+
+	ops, _ := reconcileOps(t, r, 3)
+	if got := ops.Status.RollingRestart.BatchSize; got != 2 {
+		t.Errorf("batch size = %d, want the 2 nodes the walk asked to shut down", got)
+	}
+	if rec.has(BatchShortened) {
+		t.Error("the batch was cut before a node that had already been asked to shut down")
+	}
+}

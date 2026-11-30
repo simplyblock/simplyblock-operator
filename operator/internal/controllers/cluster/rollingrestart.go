@@ -507,6 +507,14 @@ func (r *StorageClusterOpsReconciler) shutDownBatch(
 		case utils.NodeStatusInShutdown:
 			return false, nil
 		}
+		// A node already asked is on its way down, whatever its status still
+		// reads on the pass after the call, and it is not this pass's to
+		// decide about any more. Cutting it out of the batch for a peer that
+		// failed since would take it down outside any batch, with nothing to
+		// restart it until the walk came round to it again.
+		if asked(ops, stepShuttingDownNode, nodeID) {
+			return false, nil
+		}
 		if offline := peersNotOnline(nodes, batch); len(offline) > 0 {
 			if slices.Index(batch, nodeID) > 0 {
 				return false, r.shortenBatch(ctx, ops, batch, nodeID,
@@ -558,6 +566,19 @@ func (r *StorageClusterOpsReconciler) shortenBatch(
 	return nil
 }
 
+// asked reports whether the walk has a call for the node in the given step
+// whose lease has not run out.
+func asked(ops *simplyblockv1alpha2.StorageClusterOps, current step, nodeID string) bool {
+	if ops.Status.RollingRestart == nil {
+		return false
+	}
+	now := time.Now()
+	return slices.ContainsFunc(ops.Status.RollingRestart.Calls,
+		func(made simplyblockv1alpha2.RollingRestartCall) bool {
+			return made.Node == nodeID && made.Step == current && now.Before(made.LeaseUntil.Time)
+		})
+}
+
 // onceOf makes call for one node of the batch once, and reports whether this
 // pass made it.
 //
@@ -594,12 +615,17 @@ func (r *StorageClusterOpsReconciler) onceOf(
 // no call. A record whose lease ran out is one whose call did not move the
 // node, and the call is made again.
 //
-// A budget, where one is given, is what the step has from this call on, and it
-// is written with the record. The step's deadline is set once, on entering the
-// step, for the one call a step used to make. The shutdowns of a batch follow
-// one another, so the last of them would be left with whatever the others had
-// not used, and a step that ran out there failed with part of a failure domain
-// down and nothing set to bring it back.
+// A budget, where one is given, is what the step has from a node's first call
+// on, and it is written with the record. The step's deadline is set once, on
+// entering the step, for the one call a step used to make. The shutdowns of a
+// batch follow one another, so the last of them would be left with whatever
+// the others had not used, and a step that ran out there failed with part of a
+// failure domain down and nothing set to bring it back.
+//
+// A call made again, because the lease of the first ran out with the node
+// unmoved, starts no budget. It would otherwise start one on every lease, and
+// a shutdown that never takes would keep a step that cannot be aborted alive
+// for good.
 func (r *StorageClusterOpsReconciler) onceNode(
 	ctx context.Context,
 	ops *simplyblockv1alpha2.StorageClusterOps,
@@ -609,10 +635,15 @@ func (r *StorageClusterOpsReconciler) onceNode(
 	call func() error,
 ) (bool, error) {
 	now := time.Now()
+	first := true
 	for _, made := range ops.Status.RollingRestart.Calls {
-		if made.Node == nodeID && made.Step == current && now.Before(made.LeaseUntil.Time) {
+		if made.Node != nodeID || made.Step != current {
+			continue
+		}
+		if now.Before(made.LeaseUntil.Time) {
 			return false, nil
 		}
+		first = false
 	}
 
 	read := ops.DeepCopy()
@@ -622,7 +653,7 @@ func (r *StorageClusterOpsReconciler) onceNode(
 	calls := slices.DeleteFunc(slices.Clone(ops.Status.RollingRestart.Calls),
 		func(made simplyblockv1alpha2.RollingRestartCall) bool { return made.Node == nodeID })
 	ops.Status.RollingRestart.Calls = append(calls, record)
-	if budget > 0 {
+	if budget > 0 && first {
 		deadline := metav1.NewTime(now.Add(budget))
 		ops.Status.Step.Deadline = &deadline
 	}

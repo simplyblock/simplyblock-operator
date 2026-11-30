@@ -1439,7 +1439,11 @@ node of another failure domain that fails in between is a chunk gone from stripe
 the next node of the batch holds a chunk of. `ShuttingDownNode` therefore asks
 the same question before each call: with nodes of the batch already down the
 batch ends there, as it does on a refusal, and with none down the walk holds
-with `PeerNodeNotOnline`.
+with `PeerNodeNotOnline`. That hold is on the budget of `ShuttingDownNode`, and
+a peer that stays down past it fails the operation with nothing of the batch
+down, which is where a refused first shutdown ends too. A node the walk has
+already asked to shut down is not asked about again: it is on its way down, and
+it stays in its batch.
 
 **A refused shutdown ends the batch at the nodes already down.** The control plane
 can refuse a later node of a batch for a reason that was not there when the batch
@@ -1451,11 +1455,13 @@ next as a batch of its own, where a refusal holds the walk with nothing down, as
 does for any first node. A call that failed for a passing reason is treated the
 same way, because the two cannot be told apart and a shorter batch costs only time.
 
-The budget of `ShuttingDownNode` is that of one shutdown, and each shutdown a
-batch asks for starts it again: the deadline is written with the record of the
-call. A batch whose shutdowns shared one budget failed on a late node with part
-of a failure domain down and nothing set to bring it back. The other step
-deadlines are per batch, and the restarts of a batch are asked for together.
+The budget of `ShuttingDownNode` is that of one shutdown, and the first call
+for each node of a batch starts it again: the deadline is written with the
+record of the call. A batch whose shutdowns shared one budget failed on a late
+node with part of a failure domain down and nothing set to bring it back. A
+call made again for the same node, after its lease ran out, starts no budget,
+so a shutdown that never takes still fails the step. The other step deadlines
+are per batch, and the restarts of a batch are asked for together.
 
 ---
 
