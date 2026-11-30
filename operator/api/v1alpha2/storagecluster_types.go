@@ -941,8 +941,11 @@ const (
 type StorageClusterSpec struct {
 	// MaxSubsystemCount is the maximum number of NVMe-oF subsystems per storage
 	// node. It is the cluster's and no node carries a copy: every node's
-	// configuration is generated from this field, so changing it reaches the
-	// nodes that already exist as each of them next restarts.
+	// configuration is generated from this field. It is fixed at creation,
+	// because the operator sends it to the control plane only in the request
+	// that creates the cluster. A later value would reach each node's
+	// configuration as the node restarts while the control plane kept the
+	// original, so nodes and the cluster record would disagree.
 	// Required on every cluster except a supercluster: it sizes huge pages, and
 	// a node that receives no value fails config generation outright rather
 	// than falling back to a default.
