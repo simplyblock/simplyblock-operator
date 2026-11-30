@@ -63,6 +63,10 @@ func TestTheStorageNodesKnobsTakeAnEditOnARunningCluster(t *testing.T) {
 				s.InitContainerResources.Requests = corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("500m")}
 			},
 		},
+		{
+			name: "the provisioning budget is raised after a stuck rollout",
+			edit: func(s *simplyblockv1alpha2.StorageNodesSpec) { s.NodeProvisioningBudget = ptr.To(int32(3)) },
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cluster := &simplyblockv1alpha2.StorageCluster{

@@ -1491,9 +1491,6 @@ spec:
                       format: int32
                       minimum: 1
                       type: integer
-                      x-kubernetes-validations:
-                        - message: field is immutable
-                          rule: self == oldSelf
                     nodesPerSocket:
                       default: 1
                       description: NodesPerSocket is how many storage nodes run per NUMA socket.
@@ -1644,8 +1641,6 @@ spec:
                       rule: '!has(oldSelf.socketsToUse) || has(self.socketsToUse)'
                     - message: field nodesPerSocket is immutable once set
                       rule: '!has(oldSelf.nodesPerSocket) || has(self.nodesPerSocket)'
-                    - message: field nodeProvisioningBudget is immutable once set
-                      rule: '!has(oldSelf.nodeProvisioningBudget) || has(self.nodeProvisioningBudget)'
                     - message: field enableJournalDevice is immutable once set
                       rule: '!has(oldSelf.enableJournalDevice) || has(self.enableJournalDevice)'
                     - message: field enableFormat4K is immutable once set
