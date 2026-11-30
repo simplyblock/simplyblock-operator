@@ -718,6 +718,13 @@ Files: `operator/internal/controllers/node/hostmaintenance_test.go`,
 | U-544 | A cluster degraded by another failure domain holds the window                       | Negative   | `TestAWindowWaitsOnAClusterAnotherDomainDegraded`           |
 | U-545 | A degraded cluster with too few failure domains holds the window                    | Boundary   | `TestAWindowWaitsOnADegradedClusterWithTooFewDomains`       |
 | U-546 | A relocation is still held on a cluster its own failure domain degraded             | Negative   | `TestOnlyAMaintenanceWindowIsAdmittedToADegradedCluster`    |
+| U-547 | A degraded cluster with every node online holds the window                          | Negative   | `TestAWindowWaitsOnADegradedClusterWithEveryNodeOnline`     |
+| U-548 | A device of another failure domain that is out holds the window                     | Negative   | `TestAWindowWaitsWhileADeviceOfAnotherDomainIsOut`          |
+| U-549 | Devices of the own domain, given up, or not taken in do not hold the window         | Boundary   | `TestAWindowIsNotHeldByDevicesThatCostNothingMore`          |
+| U-550 | A node the control plane has not registered is no failure domain                    | Boundary   | `TestANodeThatNeverJoinedIsNoFailureDomain`                 |
+| U-551 | A node that has not joined and declares no domain does not hide the domains         | Boundary   | `TestANodeThatNeverJoinedDoesNotHideTheDomains`             |
+| U-552 | A window holds at `Holding` while another node is `in_shutdown` or `in_restart`     | Negative   | `TestAWindowWaitsInHoldingForAPeerOnItsWayBack`             |
+| U-553 | A window does not wait at `Holding` for a node that is offline                      | Positive   | `TestAWindowDoesNotWaitForAPeerThatIsDown`                  |
 
 ### Ops Shape: The Step Machine (design §6.3)
 

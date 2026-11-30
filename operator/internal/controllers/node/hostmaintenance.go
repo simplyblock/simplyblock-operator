@@ -141,6 +141,15 @@ func (r *StorageNodeOpsReconciler) maintenanceHold(
 			"%v of failure domain %s is still being shut down; this window follows it",
 			goingDown, layout.unitOf(node))
 	}
+	// The same wait for a node on its way down or back that no window of this
+	// domain is shutting down: one that is restarting after its own reboot, or
+	// one another operation has in hand. ShuttingDown waits for it too, on the
+	// budget of one shutdown, and a window that spent that budget waiting
+	// failed and gave its worker to the drain with the node still up.
+	if peer, busy := layout.inTransition(node); busy {
+		return false, blockedf(MaintenanceQueued,
+			"node %s is on its way down or back; this window follows it", peer)
+	}
 	return true, nil
 }
 

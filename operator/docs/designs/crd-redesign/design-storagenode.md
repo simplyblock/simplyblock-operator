@@ -1483,12 +1483,22 @@ admitted when the cluster is ready. It applies to the two actions that move data
 
 **A maintenance window is admitted to a cluster its own failure domain degraded.**
 On a cluster where a failure domain is the unit of unavailability (§10), a window
-is admitted to a `degraded` cluster when every node that is not `online` belongs
-to the failure domain of the window's own node. The first worker of a domain to
-be shut down is what degrades the cluster, and a gate that held the second
-worker's window on that reading made the maintenance of a failure domain one
-worker at a time. A cluster that is rebalancing still holds the window, and so
-does one degraded by a node of another domain.
+is admitted to a `degraded` cluster when a node of the window's own failure
+domain is not `online`, no node of another domain is, and no device of another
+domain is out. The first worker of a domain to be shut down is what degrades the
+cluster, and a gate that held the second worker's window on that reading made
+the maintenance of a failure domain one worker at a time. A cluster that is
+rebalancing still holds the window, and so does one degraded by a node of
+another domain.
+
+A cluster is degraded by more than nodes being down. With every node `online`
+nothing ties the reading to the window's own domain, and the window is held. A
+device of another domain that is `unavailable`, `failed`, `read_only`, or
+`cannot_allocate`, or whose status is not reported, is a chunk already missing
+from stripes the window's node holds a chunk of, and holds the window too. A
+device that is `removed`, `failed_and_migrated`, or `new` holds no chunk and does
+not. A journal still replicating shows in neither the nodes nor the devices, and
+the control plane's refusal of the shutdown is what covers that case.
 
 **The gate is an admission check, asked once and never of an admitted
 operation.** A held operation stays `Pending` and holds nothing: it has not taken
@@ -2049,7 +2059,10 @@ worker's worth of unavailability.
 
 **A failure domain is counted as one unit where it holds one chunk of a stripe at
 most.** That is a cluster with `enableFailureDomains` set, whose every node
-declares a failure domain, and which has at least `ndcs + npcs` domains. Every
+declares a failure domain, and which has at least `ndcs + npcs` domains. Only
+the nodes the control plane has registered are counted: a node still being
+provisioned holds no chunk, and its domain is not one the stripes are spread
+over. Every
 worker of one domain being down then costs a stripe what one worker being down
 costs it, so the workers of a domain are admitted together and the limit counts
 domains: at a fault tolerance of one, one whole failure domain may be in
@@ -2060,8 +2073,12 @@ cordoned at once is what the drain decides, a MachineConfigPool's
 
 The workers of a domain still go down one after another, because the control
 plane takes one node through a shutdown at a time. A window waits at `Holding`
-while another window of its domain is at `ShuttingDown`, and `ShuttingDown` sends
-no shutdown while any other node of the cluster is `in_shutdown` or `in_restart`.
+while another window of its domain is at `ShuttingDown`, and while any other
+node of the cluster is `in_shutdown` or `in_restart`. `ShuttingDown` sends no
+shutdown in that state either, and the wait is taken at `Holding` first because
+`ShuttingDown` has the budget of one shutdown: a window that spent it waiting
+for a peer to restart failed, and its worker went to the drain with the node
+still up.
 
 **The PodDisruptionBudget is the throttle, and it runs backward from the usual
 one.** A per-node PDB with no disruption allowed is created *before* the shutdown,

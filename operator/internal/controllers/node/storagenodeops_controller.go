@@ -920,7 +920,12 @@ func (r *StorageNodeOpsReconciler) clusterReady(
 // domain holds one chunk of a stripe at most (maintenancedomains.go).
 //
 // Such a cluster can take one more node of that domain down: the stripes the
-// node holds a chunk of have lost nothing to the nodes already down. Holding
+// node holds a chunk of have lost nothing to the nodes already down. That is
+// read from the nodes, of which one of the window's own domain has to be down
+// and none of another, and from the devices, of which none of another domain
+// may be out (maintenancedomains.go). A journal still replicating degrades a
+// cluster too and shows in neither; the control plane's refusal of the
+// shutdown is what stands behind this for that case. Holding
 // the window on it is what made the maintenance of a failure domain one worker
 // at a time, because the first worker's shutdown is what degrades the cluster
 // the second worker's window is then held on.
@@ -942,7 +947,15 @@ func (r *StorageNodeOpsReconciler) degradedByOwnDomain(
 	if err != nil {
 		return false, err
 	}
-	return layout.downOnlyIn(node), nil
+	if !layout.downOnlyIn(node) {
+		return false, nil
+	}
+	var devices simplyblockv1alpha2.StorageDeviceList
+	if err := r.List(ctx, &devices, client.InNamespace(cluster.Namespace)); err != nil {
+		return false, fmt.Errorf("list the devices of cluster %s: %w", cluster.Name, err)
+	}
+	_, out := layout.deviceOutElsewhere(node, devices.Items)
+	return !out, nil
 }
 
 // clusterLabel is the metric label for the operation's cluster. It is the object

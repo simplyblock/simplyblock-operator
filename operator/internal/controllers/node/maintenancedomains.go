@@ -59,16 +59,39 @@ func (r *StorageNodeOpsReconciler) maintenanceLayout(
 		layout.nodes = append(layout.nodes, *node)
 	}
 	layout.byDomain = ptr.BoolFromOrFalse(cluster.Spec.EnableFailureDomains) &&
-		oneChunkPerDomain(cluster.Status.ErasureCodingScheme, layout.nodes)
+		oneChunkPerDomain(cluster.Status.ErasureCodingScheme, joined(layout.nodes))
 	return layout, nil
+}
+
+// joined are the nodes the control plane has registered.
+//
+// Only they hold chunks, so only their failure domains are domains the stripes
+// are spread over. A node still being provisioned is a StorageNode object and
+// nothing more: counting its domain made a cluster of two populated racks and
+// a third on its way read as three, and a rack holding two chunks of a 2+1
+// stripe read as one unit.
+func joined(nodes []simplyblockv1alpha2.StorageNode) []simplyblockv1alpha2.StorageNode {
+	var registered []simplyblockv1alpha2.StorageNode
+	for i := range nodes {
+		if nodes[i].Status.UUID != "" {
+			registered = append(registered, nodes[i])
+		}
+	}
+	return registered
 }
 
 // oneChunkPerDomain reports whether the nodes' failure domains are enough for
 // a domain to hold one chunk of a stripe at most.
 //
-// A layout that cannot be read, one with no parity, and a node that declares
-// no domain all answer no. Each is a cluster whose placement this cannot vouch
-// for, and counting workers is what is safe on one of those.
+// A layout that cannot be read, one with no parity, a cluster with no node in
+// it yet, and a node that declares no domain all answer no. Each is a cluster
+// whose placement this cannot vouch for, and counting workers is what is safe
+// on one of those.
+//
+// The domains are the ones the nodes were asked to join. A domain that gained
+// its first node after stripes were placed holds none of their chunks until
+// they are placed again, and this does not see that: the control plane's own
+// refusal of a shutdown is what stands behind it.
 func oneChunkPerDomain(scheme string, nodes []simplyblockv1alpha2.StorageNode) bool {
 	chunks, err := utils.RequiredNodesFromErasureCodingScheme(scheme)
 	if err != nil {
@@ -99,18 +122,22 @@ func (l maintenanceLayout) unitOf(node *simplyblockv1alpha2.StorageNode) string 
 	return node.Spec.WorkerNode
 }
 
-// downOnlyIn reports whether every node of the cluster that is not online
-// belongs to the given node's failure domain, on a cluster where a domain is
-// the unit.
+// downOnlyIn reports whether nodes of the given node's failure domain are down
+// and no node of any other is, on a cluster where a domain is the unit.
 //
 // It is what tells a cluster degraded by this window's own domain from one
 // degraded by another. A node whose status is unknown is not online, and it
 // counts against the answer wherever it is: a node this cannot vouch for is
 // not one to take a second domain down beside.
+//
+// A node of the window's own domain has to be down for the answer to be yes.
+// With every node online the cluster is degraded by something else, a device
+// out or a journal still replicating, and nothing ties that to this domain.
 func (l maintenanceLayout) downOnlyIn(node *simplyblockv1alpha2.StorageNode) bool {
 	if !l.byDomain {
 		return false
 	}
+	ownDomainDown := false
 	for i := range l.nodes {
 		other := &l.nodes[i]
 		if other.Name == node.Name || other.Status.Status == nodeStatusOnline {
@@ -119,8 +146,44 @@ func (l maintenanceLayout) downOnlyIn(node *simplyblockv1alpha2.StorageNode) boo
 		if other.Spec.Config.FailureDomain != node.Spec.Config.FailureDomain {
 			return false
 		}
+		ownDomainDown = true
 	}
-	return true
+	return ownDomainDown
+}
+
+// deviceOutElsewhere names a device of another failure domain that holds
+// chunks and is not serving them.
+//
+// A node down in the window's own domain accounts for a degraded cluster and
+// says nothing about a device out on an online host of another domain, which
+// is a chunk already missing from stripes the window's node holds a chunk of.
+// A device the cluster has given up, removed or failed and migrated, holds no
+// chunk any more, and one it has not taken in yet never did. A status this
+// cannot read counts as out.
+func (l maintenanceLayout) deviceOutElsewhere(
+	node *simplyblockv1alpha2.StorageNode, devices []simplyblockv1alpha2.StorageDevice,
+) (string, bool) {
+	domainOf := map[string]string{}
+	for i := range l.nodes {
+		domainOf[l.nodes[i].Name] = l.nodes[i].Spec.Config.FailureDomain
+	}
+	for i := range devices {
+		device := &devices[i]
+		owner := device.Spec.NodeRef
+		if owner == "" {
+			owner = device.Labels[simplyblockv1alpha2.DeviceLabelNode]
+		}
+		domain, ofThisCluster := domainOf[owner]
+		if !ofThisCluster || domain == node.Spec.Config.FailureDomain {
+			continue
+		}
+		switch device.Status.DeviceStatus {
+		case cpDeviceOnline, cpDeviceJournal, cpDeviceNew, cpDeviceRemoved, cpDeviceFailedAndMigrated:
+		default:
+			return device.Name, true
+		}
+	}
+	return "", false
 }
 
 // inTransition names a node of the cluster, other than the given one, that the

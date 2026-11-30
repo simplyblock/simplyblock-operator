@@ -297,3 +297,152 @@ func TestOnlyAMaintenanceWindowIsAdmittedToADegradedCluster(t *testing.T) {
 		t.Error("a relocation was admitted to a degraded cluster")
 	}
 }
+
+// aDeviceOf is a StorageDevice of the named node reporting a control-plane
+// status.
+func aDeviceOf(nodeName, name, status string) *simplyblockv1alpha2.StorageDevice {
+	device := aNodeDevice(name, status)
+	device.Labels[simplyblockv1alpha2.DeviceLabelNode] = nodeName
+	device.Spec.NodeRef = nodeName
+	return device
+}
+
+// degradedWith runs one pass of a new window against a cluster the control
+// plane reports degraded, beside the given nodes and devices, and reports
+// whether the cluster gate held the window.
+func degradedWith(t *testing.T, scheme string, objects ...client.Object) bool {
+	t.Helper()
+	ops := aWindow("a-window")
+	ops.Finalizers = []string{OpsFinalizer}
+	r, apiClient := anOpsWorld(t, aControlPlane(), append([]client.Object{ops}, objects...)...)
+	laidOutInDomains(t, apiClient, scheme)
+	r.Clusters = &deliveredCluster{synced: true, reading: subscriptions.ClusterDTO{
+		ID: opsClusterID, Status: utils.ClusterStatusDegraded,
+	}}
+
+	pass(t, r, "a-window")
+	return announcedReason(r, ClusterNotReady)
+}
+
+// A cluster is degraded by more than nodes being down: a device out on a host
+// that is online degrades it too. With every node online, nothing says the
+// window's own failure domain is what degraded the cluster, so the window
+// waits as it does on any degraded cluster.
+func TestAWindowWaitsOnADegradedClusterWithEveryNodeOnline(t *testing.T) {
+	if !degradedWith(t, "2x1", aNodeIn("node-a2", "worker-a2", rackA),
+		aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC)) {
+		t.Error("the window was admitted to a degraded cluster that no node of its " +
+			"own failure domain being down accounts for")
+	}
+}
+
+// A node down in the window's own failure domain accounts for the cluster
+// being degraded and does not account for a device out in another: that device
+// is a chunk already missing from stripes the window's node holds a chunk of.
+func TestAWindowWaitsWhileADeviceOfAnotherDomainIsOut(t *testing.T) {
+	down := aNodeIn("node-a2", "worker-a2", rackA)
+	down.Status.Status = nodeStatusOffline
+
+	for _, status := range []string{cpDeviceUnavailable, cpDeviceFailed, cpDeviceReadOnly, ""} {
+		t.Run("device "+status, func(t *testing.T) {
+			if !degradedWith(t, "2x1", down.DeepCopy(),
+				aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC),
+				aDeviceOf("node-b", "device-b1", status)) {
+				t.Errorf("the window was admitted although a device of another "+
+					"failure domain is %q", status)
+			}
+		})
+	}
+}
+
+// The devices of the window's own failure domain are out with their nodes,
+// and a device the cluster has given up or not taken in yet holds no chunk.
+// Neither holds the window.
+func TestAWindowIsNotHeldByDevicesThatCostNothingMore(t *testing.T) {
+	down := aNodeIn("node-a2", "worker-a2", rackA)
+	down.Status.Status = nodeStatusOffline
+
+	if degradedWith(t, "2x1", down,
+		aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC),
+		aDeviceOf("node-a2", "device-a2", cpDeviceUnavailable),
+		aDeviceOf("node-b", "device-b1", cpDeviceOnline),
+		aDeviceOf("node-b", "device-b-journal", cpDeviceJournal),
+		aDeviceOf("node-b", "device-b-gone", cpDeviceFailedAndMigrated),
+		aDeviceOf("node-c", "device-c-removed", cpDeviceRemoved),
+		aDeviceOf("node-c", "device-c-new", cpDeviceNew)) {
+		t.Error("the window was held by devices that are down with its own domain, " +
+			"given up, or not in the cluster yet")
+	}
+}
+
+// A StorageNode the control plane has not registered holds no chunk, and its
+// failure domain is not one the stripes are spread over. Two domains with
+// nodes in the cluster and a third whose node is still provisioning are two
+// domains: a 2+1 stripe has two chunks in one of them, and the unit stays the
+// worker.
+func TestANodeThatNeverJoinedIsNoFailureDomain(t *testing.T) {
+	other, itsNode := aWindowIn("another-window", "another-node", opsElsewhere, rackA)
+	provisioning := aNodeIn("node-c", "worker-c", rackC)
+	provisioning.Status.UUID = ""
+	provisioning.Status.Status = ""
+	r, apiClient := anOpsWorld(t, aControlPlane(), other, itsNode,
+		aNodeIn("node-b", "worker-b", rackB), provisioning)
+	laidOutInDomains(t, apiClient, "2x1")
+
+	if !held(t, r, aWindow("a-window")) {
+		t.Error("two workers of one failure domain entered maintenance together although " +
+			"the cluster's nodes are in two domains and a stripe has three chunks")
+	}
+}
+
+// A node that has not joined does not make the cluster's layout unreadable
+// either: it has no domain to declare yet, and the nodes that hold the data
+// all have one.
+func TestANodeThatNeverJoinedDoesNotHideTheDomains(t *testing.T) {
+	other, itsNode := aWindowIn("another-window", "another-node", opsElsewhere, rackA)
+	provisioning := aNodeIn("node-d", "worker-d", "")
+	provisioning.Status.UUID = ""
+	provisioning.Status.Status = ""
+	r, apiClient := anOpsWorld(t, aControlPlane(), other, itsNode,
+		aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC), provisioning)
+	laidOutInDomains(t, apiClient, "2x1")
+
+	if held(t, r, aWindow("a-window")) {
+		t.Error("a worker waited for another worker of its own failure domain because " +
+			"a node that has not joined declares no domain")
+	}
+}
+
+// The control plane takes one node down or up at a time. A window that left
+// Holding while a peer was restarting spent the budget of its own shutdown
+// waiting for it, and at the end of that budget the drain got its worker with
+// the node still up. The wait is taken in Holding, where a window has hours.
+func TestAWindowWaitsInHoldingForAPeerOnItsWayBack(t *testing.T) {
+	for _, status := range []string{nodeStatusInRestart, nodeStatusInShutdown} {
+		t.Run(status, func(t *testing.T) {
+			peer := aNodeIn("node-a2", "worker-a2", rackA)
+			peer.Status.Status = status
+			r, apiClient := anOpsWorld(t, aControlPlane(), peer,
+				aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC))
+			laidOutInDomains(t, apiClient, "2x1")
+
+			if !held(t, r, aWindow("a-window")) {
+				t.Errorf("the window left Holding while a node of the cluster is %s", status)
+			}
+		})
+	}
+}
+
+// A peer that is down and staying down is not on its way anywhere, and the
+// workers of one failure domain still go into maintenance together.
+func TestAWindowDoesNotWaitForAPeerThatIsDown(t *testing.T) {
+	peer := aNodeIn("node-a2", "worker-a2", rackA)
+	peer.Status.Status = nodeStatusOffline
+	r, apiClient := anOpsWorld(t, aControlPlane(), peer,
+		aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC))
+	laidOutInDomains(t, apiClient, "2x1")
+
+	if held(t, r, aWindow("a-window")) {
+		t.Error("the window waited in Holding for a node that is offline")
+	}
+}
