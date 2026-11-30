@@ -25,26 +25,23 @@ import (
 const clusterFileHashAnnotation = "storage.simplyblock.io/cluster-file-hash"
 
 // managementAPIStamped is managementAPIObjects with the cluster-file hash on
-// every workload that mounts the file, and with the task runner's budget. A file
-// that does not exist yet stamps nothing: the FoundationDB operator writes it,
-// and the next pass stamps it. A file that vanishes leaves the stamp the
-// workload already carries, so its absence is not a template change.
+// every workload that mounts the file. A file that does not exist yet stamps
+// nothing: the FoundationDB operator writes it, and the next pass stamps it. A
+// file that vanishes leaves the stamp the workload already carries, so its
+// absence is not a template change.
 //
-// The task runner keeps the stamp it carries while it is adding a storage node
-// (taskshold.go): a coordinator move in the middle of an add is not a reason to
-// start the add again. It is stamped on the first pass after the add settles.
+// The task runner keeps the stamp it carries while the hold is on
+// (taskshold.go): a coordinator move in the middle of a node add is not a
+// reason to start the add again. It is stamped on the first pass after the hold
+// is off. The hold is handed in, and is the one the pass wrote the runner's
+// budget from, so the budget and the stamp cannot disagree within a pass.
 func (r *ControlPlaneReconciler) managementAPIStamped(
-	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane,
+	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane, hold tasksHold,
 ) ([]client.Object, error) {
-	hold, err := r.tasksHoldNow(ctx, cp.Namespace)
-	if err != nil {
-		return nil, err
-	}
 	objects, err := r.prometheusGated(ctx, cp, managementAPIObjects(cp))
 	if err != nil {
 		return nil, err
 	}
-	objects = append(objects, tasksDisruptionBudget(cp.Namespace, hold))
 
 	var file corev1.ConfigMap
 	key := client.ObjectKey{Namespace: cp.Namespace, Name: clusterFileConfigMapName}

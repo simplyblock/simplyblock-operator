@@ -169,8 +169,13 @@ func (r *ControlPlaneReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	// the rest of the pass runs into (taskshold.go). Everything below can return
 	// early: the NUMA plugin, a missing prerequisite, and the host maintenance
 	// that runs exactly while a worker is being drained.
+	//
+	// The hold is worked out here once and handed down, so the budget and the
+	// cluster-file stamp of one pass are decided on the same reading of the
+	// nodes and of the clock.
+	var hold tasksHold
 	if isLocal(&cp) {
-		if err := r.applyTasksBudget(ctx, &cp); err != nil {
+		if hold, err = r.applyTasksBudget(ctx, &cp); err != nil {
 			return ctrl.Result{}, err
 		}
 	}
@@ -183,7 +188,7 @@ func (r *ControlPlaneReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	case isManaged(&cp):
 		return r.reconcileManaged(ctx, &cp)
 	case isLocal(&cp):
-		return r.reconcileLocal(ctx, &cp)
+		return r.reconcileLocal(ctx, &cp, hold)
 	default:
 		// The API's CEL rule refuses this at admission, so reaching it means an
 		// object written before the rule shipped or one a conversion produced.
@@ -234,6 +239,7 @@ func (r *ControlPlaneReconciler) reconcileManaged(
 // settles into.
 func (r *ControlPlaneReconciler) reconcileLocal(
 	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane,
+	hold tasksHold,
 ) (ctrl.Result, error) {
 	// The add-ons the install depends on are detected before the first step.
 	// Missing ones are installed where allowed, and the install holds until the
@@ -258,14 +264,15 @@ func (r *ControlPlaneReconciler) reconcileLocal(
 
 	if cp.Status.Phase != simplyblockv1alpha2.ControlPlanePhaseInstalling &&
 		cp.Status.Phase != "" {
-		return r.steadyState(ctx, cp)
+		return r.steadyState(ctx, cp, hold)
 	}
-	return r.install(ctx, cp)
+	return r.install(ctx, cp, hold)
 }
 
 // install advances the installation machine by at most one step.
 func (r *ControlPlaneReconciler) install(
 	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane,
+	hold tasksHold,
 ) (ctrl.Result, error) {
 	machine, err := statemachine.NewFromSnapshot(ctx, installGraph(),
 		statemachine.FromKube[installStep](cp.Status.Step))
@@ -299,7 +306,7 @@ func (r *ControlPlaneReconciler) install(
 			simplyblockv1alpha2.ControlPlanePhaseInstalling, message)
 	}
 
-	done, held, err := r.performInstallStep(ctx, cp, current)
+	done, held, err := r.performInstallStep(ctx, cp, current, hold)
 	var failure *installFailure
 	if errorsAs(err, &failure) {
 		// The install stops here. No requeue is scheduled because nothing a
@@ -323,7 +330,7 @@ func (r *ControlPlaneReconciler) install(
 	if !ok {
 		// AwaitingAPI is the last install step, and finishing it is what makes
 		// the control plane Available. Steady state records the step Installed.
-		return r.steadyState(ctx, cp)
+		return r.steadyState(ctx, cp, hold)
 	}
 	if err := machine.TransitionTo(ctx, next); err != nil {
 		return ctrl.Result{}, fmt.Errorf("enter step %s: %w", next, err)
@@ -339,6 +346,7 @@ func (r *ControlPlaneReconciler) install(
 // dependency rather than the operator.
 func (r *ControlPlaneReconciler) performInstallStep(
 	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane, current installStep,
+	hold tasksHold,
 ) (done bool, held string, err error) {
 	switch current {
 	case stepApplyingFoundationDB:
@@ -358,7 +366,7 @@ func (r *ControlPlaneReconciler) performInstallStep(
 		return r.buildIndices(ctx, cp)
 
 	case stepApplyingAPI:
-		objects, err := r.managementAPIStamped(ctx, cp)
+		objects, err := r.managementAPIStamped(ctx, cp, hold)
 		if err != nil {
 			return false, "", err
 		}
@@ -387,8 +395,9 @@ func (r *ControlPlaneReconciler) performInstallStep(
 // that way, and it is why no operation exists for checking the install (§6).
 func (r *ControlPlaneReconciler) steadyState(
 	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane,
+	hold tasksHold,
 ) (ctrl.Result, error) {
-	if err := r.applyEverything(ctx, cp); err != nil {
+	if err := r.applyEverything(ctx, cp, hold); err != nil {
 		return ctrl.Result{}, err
 	}
 	// A worker that returned from an outage gets its share of the database
@@ -431,9 +440,9 @@ func (r *ControlPlaneReconciler) steadyState(
 // steady state performs. The order is the installation's, because the
 // dependencies between the objects do not change once they exist.
 func (r *ControlPlaneReconciler) applyEverything(
-	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane,
+	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane, hold tasksHold,
 ) error {
-	api, err := r.managementAPIStamped(ctx, cp)
+	api, err := r.managementAPIStamped(ctx, cp, hold)
 	if err != nil {
 		return err
 	}

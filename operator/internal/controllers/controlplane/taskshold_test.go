@@ -81,14 +81,14 @@ func TestACoordinatorMoveDuringANodeAddDoesNotRollTheTaskRunner(t *testing.T) {
 		storageNodeIn(simplyblockv1alpha2.StorageNodeStepAwaitingSlot))
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
 
-	if err := r.applyEverything(ctx, cp); err != nil {
+	if err := onePass(ctx, r, cp); err != nil {
 		t.Fatalf("first apply: %v", err)
 	}
 	before := stampOf(t, c, ComponentTasks)
 
 	setStep(t, c, simplyblockv1alpha2.StorageNodeStepResolving)
 	moveCoordinators(t, c, "sb:def@10.0.0.2:4500")
-	if err := r.applyEverything(ctx, cp); err != nil {
+	if err := onePass(ctx, r, cp); err != nil {
 		t.Fatalf("apply during the add: %v", err)
 	}
 
@@ -102,7 +102,7 @@ func TestACoordinatorMoveDuringANodeAddDoesNotRollTheTaskRunner(t *testing.T) {
 
 	// The add settles, and the runner catches up with the file.
 	setStep(t, c, "")
-	if err := r.applyEverything(ctx, cp); err != nil {
+	if err := onePass(ctx, r, cp); err != nil {
 		t.Fatalf("apply after the add: %v", err)
 	}
 	if got, want := stampOf(t, c, ComponentTasks), stampOf(t, c, ComponentWebAPI); got != want {
@@ -120,7 +120,7 @@ func TestTheTaskRunnerIsNotEvictedWhileItAddsANode(t *testing.T) {
 		storageNodeIn(simplyblockv1alpha2.StorageNodeStepAwaitingSlot))
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
 
-	if err := r.applyEverything(ctx, cp); err != nil {
+	if err := onePass(ctx, r, cp); err != nil {
 		t.Fatalf("first apply: %v", err)
 	}
 	idle := tasksBudget(t, c)
@@ -136,7 +136,7 @@ func TestTheTaskRunnerIsNotEvictedWhileItAddsANode(t *testing.T) {
 		simplyblockv1alpha2.StorageNodeStepPosting, simplyblockv1alpha2.StorageNodeStepResolving,
 	} {
 		setStep(t, c, step)
-		if err := r.applyEverything(ctx, cp); err != nil {
+		if err := onePass(ctx, r, cp); err != nil {
 			t.Fatalf("apply in %s: %v", step, err)
 		}
 		if got := tasksBudget(t, c).Spec.MaxUnavailable.IntValue(); got != 0 {
@@ -145,7 +145,7 @@ func TestTheTaskRunnerIsNotEvictedWhileItAddsANode(t *testing.T) {
 	}
 
 	setStep(t, c, "")
-	if err := r.applyEverything(ctx, cp); err != nil {
+	if err := onePass(ctx, r, cp); err != nil {
 		t.Fatalf("apply after the add: %v", err)
 	}
 	settled := tasksBudget(t, c)
@@ -190,7 +190,7 @@ func TestTheHoldOpensAfterItsLimit(t *testing.T) {
 		storageNodeIn(simplyblockv1alpha2.StorageNodeStepResolving))
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t), Now: func() time.Time { return now }}
 
-	if err := r.applyEverything(ctx, cp); err != nil {
+	if err := onePass(ctx, r, cp); err != nil {
 		t.Fatalf("first apply: %v", err)
 	}
 	began := tasksBudget(t, c).Annotations[holdSinceAnnotation]
@@ -203,7 +203,7 @@ func TestTheHoldOpensAfterItsLimit(t *testing.T) {
 	// the turns are counted from it.
 	now = now.Add(tasksHoldLimit - time.Minute)
 	moveCoordinators(t, c, "sb:def@10.0.0.2:4500")
-	if err := r.applyEverything(ctx, cp); err != nil {
+	if err := onePass(ctx, r, cp); err != nil {
 		t.Fatalf("apply within the limit: %v", err)
 	}
 	budget := tasksBudget(t, c)
@@ -216,7 +216,7 @@ func TestTheHoldOpensAfterItsLimit(t *testing.T) {
 	}
 
 	now = now.Add(2 * time.Minute)
-	if err := r.applyEverything(ctx, cp); err != nil {
+	if err := onePass(ctx, r, cp); err != nil {
 		t.Fatalf("apply past the limit: %v", err)
 	}
 	budget = tasksBudget(t, c)
@@ -350,7 +350,7 @@ func TestANodeAddInAnotherNamespaceHoldsTheTaskRunner(t *testing.T) {
 	c := newClient(t, cp, clusterFileConfigMap("sb:abc@10.0.0.1:4500"), elsewhere)
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
 
-	if err := r.applyEverything(ctx, cp); err != nil {
+	if err := onePass(ctx, r, cp); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
 	if got := tasksBudget(t, c).Spec.MaxUnavailable.IntValue(); got != 0 {
@@ -372,7 +372,7 @@ func TestTheBudgetIsWrittenByItself(t *testing.T) {
 	c := newClient(t, cp, storageNodeIn(simplyblockv1alpha2.StorageNodeStepResolving))
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t), Now: func() time.Time { return now }}
 
-	if err := r.applyTasksBudget(ctx, cp); err != nil {
+	if _, err := r.applyTasksBudget(ctx, cp); err != nil {
 		t.Fatalf("apply the budget: %v", err)
 	}
 	budget := tasksBudget(t, c)
@@ -385,7 +385,7 @@ func TestTheBudgetIsWrittenByItself(t *testing.T) {
 	}
 
 	now = now.Add(tasksHoldLimit + time.Minute)
-	if err := r.applyTasksBudget(ctx, cp); err != nil {
+	if _, err := r.applyTasksBudget(ctx, cp); err != nil {
 		t.Fatalf("apply the budget in the open window: %v", err)
 	}
 	if got := tasksBudget(t, c).Spec.MaxUnavailable.IntValue(); got != 1 {
@@ -393,7 +393,7 @@ func TestTheBudgetIsWrittenByItself(t *testing.T) {
 	}
 
 	now = now.Add(tasksHoldRelease)
-	if err := r.applyTasksBudget(ctx, cp); err != nil {
+	if _, err := r.applyTasksBudget(ctx, cp); err != nil {
 		t.Fatalf("apply the budget in the next turn: %v", err)
 	}
 	if got := tasksBudget(t, c).Spec.MaxUnavailable.IntValue(); got != 0 {
@@ -439,5 +439,124 @@ func TestAPassThatFailsElsewhereStillOpensTheHold(t *testing.T) {
 	if got := tasksBudget(t, c).Spec.MaxUnavailable.IntValue(); got != 1 {
 		t.Errorf("in the open window the budget allows %d disruptions after a pass that failed "+
 			"elsewhere; the drain is refused with nothing counting its turn", got)
+	}
+}
+
+// onePass does what a reconcile pass does with the hold: work it out once,
+// write the runner's budget from it, and apply everything else on that reading.
+func onePass(ctx context.Context, r *ControlPlaneReconciler, cp *simplyblockv1alpha2.ControlPlane) error {
+	hold, err := r.applyTasksBudget(ctx, cp)
+	if err != nil {
+		return err
+	}
+	return r.applyEverything(ctx, cp, hold)
+}
+
+// A run that began in the future is a clock that went back, or a leader change
+// to a replica whose clock is behind. Left as it was, the hold stayed on until
+// the clock caught up with the annotation and for a turn after that.
+func TestARunThatBeganInTheFutureStartsAgainFromNow(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 11, 25, 19, 50, 0, 0, time.UTC)
+	ahead := now.Add(time.Hour)
+
+	cp := localControlPlane()
+	c := newClient(t, cp,
+		tasksDisruptionBudget(testNamespace, tasksHold{since: &ahead, held: true}),
+		storageNodeIn(simplyblockv1alpha2.StorageNodeStepResolving))
+	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t), Now: func() time.Time { return now }}
+
+	if _, err := r.applyTasksBudget(ctx, cp); err != nil {
+		t.Fatalf("apply the budget: %v", err)
+	}
+	budget := tasksBudget(t, c)
+	if got, want := budget.Annotations[holdSinceAnnotation], now.Format(time.RFC3339); got != want {
+		t.Errorf("the run began at %q; want it moved to now, %q, or the hold lasts until the clock "+
+			"catches up with it", got, want)
+	}
+	if got := budget.Spec.MaxUnavailable.IntValue(); got != 0 {
+		t.Errorf("the budget allows %d disruptions at the start of the run, want the hold on", got)
+	}
+
+	// One turn later the window opens, counted from the moved start. Counted
+	// from the annotation it would still be an hour off.
+	now = now.Add(tasksHoldLimit + time.Minute)
+	if _, err := r.applyTasksBudget(ctx, cp); err != nil {
+		t.Fatalf("apply the budget a turn later: %v", err)
+	}
+	if got := tasksBudget(t, c).Spec.MaxUnavailable.IntValue(); got != 1 {
+		t.Errorf("a turn after the run was moved the budget allows %d disruptions; the window has to open", got)
+	}
+}
+
+// The budget and the stamp of one pass come from one reading of the hold. Read
+// twice, a pass that straddled the end of a turn could write the budget open
+// and keep the runner's stamp held, or the other way round.
+func TestTheStampFollowsTheHoldThePassWasHandedIn(t *testing.T) {
+	ctx := context.Background()
+	cp := localControlPlane()
+	c := newClient(t, cp, clusterFileConfigMap("sb:abc@10.0.0.1:4500"),
+		storageNodeIn(simplyblockv1alpha2.StorageNodeStepResolving))
+	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+
+	if err := r.applyEverything(ctx, cp, tasksHold{}); err != nil {
+		t.Fatalf("first apply: %v", err)
+	}
+	before := stampOf(t, c, ComponentTasks)
+	moveCoordinators(t, c, "sb:def@10.0.0.2:4500")
+
+	// A node is being added, and the pass is handed a hold that is on.
+	if err := r.applyEverything(ctx, cp, tasksHold{held: true}); err != nil {
+		t.Fatalf("apply with the hold on: %v", err)
+	}
+	if got := stampOf(t, c, ComponentTasks); got != before {
+		t.Errorf("the runner was restamped %s -> %s on a pass handed a hold that is on", before, got)
+	}
+
+	// The same node is still being added, and the pass is handed one that is off.
+	if err := r.applyEverything(ctx, cp, tasksHold{}); err != nil {
+		t.Fatalf("apply with the hold off: %v", err)
+	}
+	if got, want := stampOf(t, c, ComponentTasks), stampOf(t, c, ComponentWebAPI); got != want {
+		t.Errorf("the runner carries %s and the management API %s on a pass handed a hold that is off; "+
+			"the pass worked the hold out again for itself", got, want)
+	}
+}
+
+// Every turn of the hold is bounded and the run of them is not. A node the
+// control plane never finishes creating keeps the turns coming for good, and
+// the control plane says so, naming the node.
+func TestARunOfAddsThatGoesOnIsReported(t *testing.T) {
+	ctx := context.Background()
+	began := time.Date(2026, 11, 25, 19, 50, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name     string
+		into     time.Duration
+		reported bool
+	}{
+		{"within what adds take", tasksHoldRunReport - time.Minute, false},
+		{"past it", tasksHoldRunReport + time.Minute, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cp := localControlPlane()
+			c := newClient(t, cp,
+				tasksDisruptionBudget(testNamespace, tasksHold{since: &began, held: true}),
+				storageNodeIn(simplyblockv1alpha2.StorageNodeStepResolving))
+			recorder := &recordingRecorder{}
+			r := &ControlPlaneReconciler{
+				Client: c, Scheme: testScheme(t), Recorder: recorder,
+				Now: func() time.Time { return began.Add(tc.into) },
+			}
+			if _, err := r.applyTasksBudget(ctx, cp); err != nil {
+				t.Fatalf("apply the budget: %v", err)
+			}
+			message := recorder.last(NodeAddsRunningLong)
+			if (message != "") != tc.reported {
+				t.Fatalf("%v into a run of adds: reported %q, want reported = %v", tc.into, message, tc.reported)
+			}
+			if tc.reported && !strings.Contains(message, testNamespace+"/"+theNode) {
+				t.Errorf("the report is %q, want it to name the node still being added", message)
+			}
+		})
 	}
 }

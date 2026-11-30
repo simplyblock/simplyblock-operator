@@ -216,7 +216,7 @@ func TestAnUpgradeCopiesTheOldPrometheusBeforeReplacingIt(t *testing.T) {
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
 	apply := func() {
 		t.Helper()
-		if err := r.applyEverything(ctx, cp); err != nil {
+		if err := r.applyEverything(ctx, cp, tasksHold{}); err != nil {
 			t.Fatalf("apply: %v", err)
 		}
 	}
@@ -277,7 +277,7 @@ func TestAnUpgradeRemovesTheObjectStore(t *testing.T) {
 	c := monitoringClient(t, append([]client.Object{cp}, leftovers...)...)
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
 
-	if err := r.applyEverything(ctx, cp); err != nil {
+	if err := r.applyEverything(ctx, cp, tasksHold{}); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
 	for _, obj := range leftovers {

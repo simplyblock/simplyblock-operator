@@ -54,6 +54,12 @@ const (
 	// have different fixes.
 	CredentialsError = "CredentialsError"
 
+	// NodeAddsRunningLong is a run of storage node adds that has held the task
+	// runner, in turns, for longer than adds usually take. It names a node still
+	// being added, which is the one to look at when the run is not a fleet being
+	// deployed but a node the control plane never finished creating.
+	NodeAddsRunningLong = "NodeAddsRunningLong"
+
 	// PrerequisiteMissing is an install held on something the cluster has to
 	// provide and does not, such as the FoundationDB CRDs.
 	PrerequisiteMissing = "PrerequisiteMissing"

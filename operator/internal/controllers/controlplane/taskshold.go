@@ -25,8 +25,10 @@ package controlplane
 
 import (
 	"context"
+	"fmt"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	policyv1 "k8s.io/api/policy/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
@@ -51,6 +53,14 @@ const (
 	// itself degraded.
 	tasksHoldLimit = 20 * time.Minute
 
+	// tasksHoldRunReport is how long a run of adds lasts before the control
+	// plane says so. Every turn is bounded, but nothing bounds the run: a node
+	// the control plane never takes out of in_creation keeps the turns coming
+	// for good, and with them a runner that cannot be drained for twenty minutes
+	// of every twenty-seven. A fleet's adds can legitimately run for hours, so
+	// this is a notice and not a limit.
+	tasksHoldRunReport = 2 * time.Hour
+
 	// tasksHoldRelease is how long the hold then stays open before the next
 	// turn. A drain that has been failing retries every five minutes and gives
 	// each attempt a minute and a half, so the window has to be longer than
@@ -65,13 +75,17 @@ type tasksHold struct {
 	since *time.Time
 	// held is whether the runner is to be left alone on this pass.
 	held bool
+	// node is a storage node whose add is in flight, as namespace/name, and
+	// into is how long the run has lasted. Both are for what the pass reports.
+	node string
+	into time.Duration
 }
 
 // tasksHoldNow reads whether a node add is in flight and which turn of the hold
 // the runner in the given namespace is in.
 func (r *ControlPlaneReconciler) tasksHoldNow(ctx context.Context, namespace string) (tasksHold, error) {
-	inFlight, err := r.nodeAddInFlight(ctx)
-	if err != nil || !inFlight {
+	node, err := r.nodeAddInFlight(ctx)
+	if err != nil || node == "" {
 		return tasksHold{}, err
 	}
 
@@ -89,11 +103,20 @@ func (r *ControlPlaneReconciler) tasksHoldNow(ctx context.Context, namespace str
 			since = began
 		}
 	}
-	return tasksHold{since: &since, held: heldAt(now.Sub(since))}, nil
+	// A run cannot have begun after now. A clock that went back, or a leader
+	// change to a replica whose clock is behind, would otherwise leave the run
+	// starting in the future, and the hold on until the clock caught up with it
+	// and for a turn after that. The run starts again from now, and the budget
+	// is written with that.
+	if since.After(now) {
+		since = now
+	}
+	into := now.Sub(since)
+	return tasksHold{since: &since, held: heldAt(into), node: node, into: into}, nil
 }
 
-// heldAt reports whether the hold is on, that long into a run of adds. A clock
-// that went backward reads as the start of the run.
+// heldAt reports whether the hold is on, that long into a run of adds. A time
+// before the run began reads as its start; tasksHoldNow never hands one in.
 func heldAt(into time.Duration) bool {
 	if into < 0 {
 		return true
@@ -101,35 +124,47 @@ func heldAt(into time.Duration) bool {
 	return into%(tasksHoldLimit+tasksHoldRelease) < tasksHoldLimit
 }
 
-// applyTasksBudget writes the task runner's budget by itself. Reconcile calls it
-// ahead of everything else a pass applies. Releasing the hold must not depend on
-// the rest of the pass going through: a budget left at no disruption by a pass
-// that failed further on is a drain refused with nothing counting its turn.
+// applyTasksBudget works out the hold for this pass, writes the task runner's
+// budget from it by itself, and returns it for the rest of the pass to use.
+// Reconcile calls it ahead of everything else a pass applies. Releasing the hold
+// must not depend on the rest of the pass going through: a budget left at no
+// disruption by a pass that failed further on is a drain refused with nothing
+// counting its turn.
+//
+// It is also where a run of adds that has gone on for long is reported, once a
+// pass, which the event recorder folds into one event with a count.
 func (r *ControlPlaneReconciler) applyTasksBudget(
 	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane,
-) error {
+) (tasksHold, error) {
 	hold, err := r.tasksHoldNow(ctx, cp.Namespace)
 	if err != nil {
-		return err
+		return tasksHold{}, err
 	}
-	return applyOne(ctx, r.Client, cp, r.Scheme, tasksDisruptionBudget(cp.Namespace, hold))
+	if hold.into >= tasksHoldRunReport {
+		r.emit(cp, corev1.EventTypeWarning, NodeAddsRunningLong, fmt.Sprintf(
+			"Storage nodes have been in the middle of being added since %s, and StorageNode %s still is; "+
+				"the task runner is held for %s of every %s for as long as that lasts",
+			hold.since.UTC().Format(time.RFC3339), hold.node,
+			tasksHoldLimit, tasksHoldLimit+tasksHoldRelease))
+	}
+	return hold, applyOne(ctx, r.Client, cp, r.Scheme, tasksDisruptionBudget(cp.Namespace, hold))
 }
 
-// nodeAddInFlight reports whether the control plane is adding a storage node
-// (StorageNode.AddInFlight). The nodes of every namespace count: a
-// StorageCluster in any namespace belongs to this installation, and its adds
-// are driven by the one task runner.
-func (r *ControlPlaneReconciler) nodeAddInFlight(ctx context.Context) (bool, error) {
+// nodeAddInFlight names a storage node the control plane is adding
+// (StorageNode.AddInFlight), as namespace/name, or "" when there is none. The
+// nodes of every namespace count: a StorageCluster in any namespace belongs to
+// this installation, and its adds are driven by the one task runner.
+func (r *ControlPlaneReconciler) nodeAddInFlight(ctx context.Context) (string, error) {
 	var nodes simplyblockv1alpha2.StorageNodeList
 	if err := r.List(ctx, &nodes); err != nil {
-		return false, err
+		return "", err
 	}
 	for i := range nodes.Items {
 		if nodes.Items[i].AddInFlight() {
-			return true, nil
+			return nodes.Items[i].Namespace + "/" + nodes.Items[i].Name, nil
 		}
 	}
-	return false, nil
+	return "", nil
 }
 
 // tasksDisruptionBudget is the task runner's budget. It always exists, so that

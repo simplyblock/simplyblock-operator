@@ -34,7 +34,7 @@ func TestOnOpenShiftTheLeftoverAnyUIDBindingIsDeleted(t *testing.T) {
 	c := newClient(t, cp, leftoverAnyUIDBinding(cp.Namespace))
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t), OpenShift: true}
 
-	if err := r.applyEverything(context.Background(), cp); err != nil {
+	if err := r.applyEverything(context.Background(), cp, tasksHold{}); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
 
@@ -51,7 +51,7 @@ func TestOnOpenShiftNoAnyUIDBindingIsNotAnError(t *testing.T) {
 	cp := localControlPlane()
 	r := &ControlPlaneReconciler{Client: newClient(t, cp), Scheme: testScheme(t), OpenShift: true}
 
-	if err := r.applyEverything(context.Background(), cp); err != nil {
+	if err := r.applyEverything(context.Background(), cp, tasksHold{}); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
 }
