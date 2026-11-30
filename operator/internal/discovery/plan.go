@@ -12,6 +12,7 @@ package discovery
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -687,54 +688,107 @@ func admitDevices(report nodeprobe.Report, rules []DeviceRule) ([]nodeprobe.Devi
 			Rule: rule, Reason: reason, PreFilter: pre,
 		})
 	}
-	admitted, overlapped := refuseDisksWithAnAdmittedPartition(report.Node, admitted)
+	admitted, overlapped := disksOrOnePartitionPerDisk(report.Node, admitted)
 	return admitted, append(refusals, overlapped...)
 }
 
-// OverlapRule names the refusal of a disk one of whose partitions the same run
-// proposes.
-const OverlapRule = "disk and partition"
+// OverlapRule names the refusal of a whole disk on a worker that hands over
+// partitions, and OnePartitionRule the refusal of a partition whose disk
+// already gives a larger one.
+const (
+	OverlapRule      = "disk and partition"
+	OnePartitionRule = "one partition per disk"
+)
 
-// refuseDisksWithAnAdmittedPartition drops a whole disk from the admitted
-// devices when a partition of it is admitted too, so that a draft never names
-// the same storage twice.
+// disksOrOnePartitionPerDisk makes a worker hand over whole disks or
+// partitions, never both, and no more than one partition of a disk. It is a
+// pass over the admitted devices and not a DeviceRule because it is about
+// devices that each passed every rule: a partition the deny list refused is
+// not admitted, and then it decides nothing here.
 //
-// Both can pass the rules of one run. A logical block device run takes a blank
-// partition, and enablePartitionedDevices, which the chart sets, waives the
-// partition table of the disk the partition is on: on the lab this was found
-// on (2026-11-25) every drive carried a blank 200 GiB partition, and the draft
-// listed the drive by id and the partition by PARTUUID, eight devices for four
-// drives.
+// Both kinds can pass the rules of one run. A logical block device run takes a
+// blank partition, and enablePartitionedDevices, which the chart sets, waives
+// the partition table of the disk the partition is on: on the lab this was
+// found on (2026-11-25) every drive carried a blank 200 GiB partition, and the
+// draft listed the drive by id and the partition by PARTUUID, eight devices
+// for four drives.
 //
-// The partition is the one kept. Taking it leaves the rest of the disk as it
-// is, and taking the disk destroys the partition the same draft hands over.
-// It is a pass over the admitted devices and not a DeviceRule because it is
-// about two devices that each passed every rule: a partition the deny list
-// refused is not admitted, and then its disk is not dropped.
-func refuseDisksWithAnAdmittedPartition(worker string, admitted []nodeprobe.Device) ([]nodeprobe.Device, []Refusal) {
+// A worker with an admitted partition hands over partitions. Its whole disks
+// are refused: the one a proposed partition is on because taking it destroys
+// the partition the same draft hands over, and the others because a storage
+// node runs on disks or on partitions, which sbcli refuses to mix.
+//
+// Of the partitions of one disk the largest is kept, the first by name among
+// equals. The partitions of a disk are lost together, while everything that
+// places data and mirrors the journal counts each device as a failure unit of
+// its own, so a second partition of a disk would add capacity that fails with
+// the first. Denying the kept partition is how another one is proposed.
+func disksOrOnePartitionPerDisk(worker string, admitted []nodeprobe.Device) ([]nodeprobe.Device, []Refusal) {
+	largest := map[string]nodeprobe.Device{}
+	for _, device := range admitted {
+		if device.Kind != string(blockdev.KindPartition) {
+			continue
+		}
+		disk := diskOf(device.Name)
+		best, found := largest[disk]
+		if !found || device.SizeBytes > best.SizeBytes ||
+			(device.SizeBytes == best.SizeBytes && device.Name < best.Name) {
+			largest[disk] = device
+		}
+	}
+	if len(largest) == 0 {
+		return admitted, nil
+	}
+	example := largest[slices.Sorted(maps.Keys(largest))[0]].Name
+
 	var refusals []Refusal
 	kept := make([]nodeprobe.Device, 0, len(admitted))
 	for _, device := range admitted {
-		partition := ""
-		if device.Kind == string(blockdev.KindDisk) {
-			for _, other := range admitted {
-				if other.Kind == string(blockdev.KindPartition) && isPartitionOf(other.Name, device.Name) {
-					partition = other.Name
-					break
-				}
+		switch device.Kind {
+		case string(blockdev.KindPartition):
+			best := largest[diskOf(device.Name)]
+			if best.Name == device.Name {
+				kept = append(kept, device)
+				continue
 			}
-		}
-		if partition == "" {
+			refusals = append(refusals, Refusal{
+				Worker: worker, Device: device.Name, Rule: OnePartitionRule,
+				Reason: fmt.Sprintf("%s of the same disk is proposed by this run, the largest of its "+
+					"partitions, and the partitions of a disk are lost together; deny %s to have "+
+					"another one proposed", best.Name, best.Name),
+			})
+		case string(blockdev.KindDisk):
+			reason := fmt.Sprintf("this run proposes partitions of %s (%s among them), and a worker "+
+				"hands over whole disks or partitions, never both; deny the partitions to have "+
+				"its whole disks proposed", worker, example)
+			if own, found := largest[device.Name]; found {
+				reason = fmt.Sprintf("its partition %s is proposed by this run, and a draft names a disk or "+
+					"its partitions, never both; deny the partition to have the whole disk proposed", own.Name)
+			}
+			refusals = append(refusals, Refusal{
+				Worker: worker, Device: device.Name, Rule: OverlapRule, Reason: reason,
+			})
+		default:
 			kept = append(kept, device)
-			continue
 		}
-		refusals = append(refusals, Refusal{
-			Worker: worker, Device: device.Name, Rule: OverlapRule,
-			Reason: fmt.Sprintf("its partition %s is proposed by this run, and a draft names a disk or "+
-				"its partitions, never both; deny the partition to have the whole disk proposed", partition),
-		})
 	}
 	return kept, refusals
+}
+
+// diskOf returns the kernel name of the disk the partition named partition is
+// on: the name without its partition number, and without the "p" that
+// separates the number from a disk name ending in a digit (sda1 is on sda,
+// nvme0n1p1 on nvme0n1, mmcblk0p2 on mmcblk0). It is the inverse of
+// isPartitionOf.
+func diskOf(partition string) string {
+	disk := strings.TrimRight(partition, "0123456789")
+	if disk == partition {
+		return ""
+	}
+	if rest, found := strings.CutSuffix(disk, "p"); found && isPartitionOf(partition, rest) {
+		return rest
+	}
+	return disk
 }
 
 // isPartitionOf reports whether the kernel name partition is a partition of

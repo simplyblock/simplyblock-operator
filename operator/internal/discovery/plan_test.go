@@ -513,8 +513,8 @@ func TestPlanProposesABlankPartitionInABlockRun(t *testing.T) {
 		t.Fatalf("built %+v, refusals %+v", plan.NodeSets, plan.Refusals)
 	}
 	got := plan.NodeSets[0].Groups[0].Devices.Block
-	if !slices.Equal(got, []string{"/dev/vdb1", "/dev/vdc"}) {
-		t.Errorf("the group names %v, want the blank partition and the disk", got)
+	if !slices.Equal(got, []string{"/dev/vdb1"}) {
+		t.Errorf("the group names %v, want the blank partition alone", got)
 	}
 
 	// An NVMe run never takes a partition, read or not.
@@ -529,6 +529,9 @@ func TestPlanProposesABlankPartitionInABlockRun(t *testing.T) {
 // sets, a disk carrying a blank partition passed the rules twice: once whole,
 // its partition table waived, and once as the partition. The draft named four
 // drives as eight devices.
+//
+// A worker hands over whole disks or partitions: with a partition proposed,
+// every whole disk of the worker is refused, its own and the others.
 func TestPlanNeverProposesADiskAndItsPartitionTogether(t *testing.T) {
 	partition := func(name string) nodeprobe.Device {
 		d := refused(blockDisk(name, tb), blockdev.ReasonNotAWholeDisk)
@@ -542,8 +545,8 @@ func TestPlanNeverProposesADiskAndItsPartitionTogether(t *testing.T) {
 			partition("nvme0n1p1"),
 			refused(blockDisk("sdb", 4*tb), blockdev.ReasonPartitioned),
 			partition("sdb1"),
-			// A partition table nothing is proposed from: the waiver still
-			// hands the whole disk over.
+			// A partition table nothing is proposed from: the waiver would
+			// hand the whole disk over, on a worker that hands over no partition.
 			refused(blockDisk("sdc", 4*tb), blockdev.ReasonPartitioned),
 			// Not a partition of sdb, whatever its name starts with.
 			blockDisk("sdb10x", 2*tb),
@@ -566,7 +569,7 @@ func TestPlanNeverProposesADiskAndItsPartitionTogether(t *testing.T) {
 		got = append(got, group.Devices.Block...)
 	}
 	slices.Sort(got)
-	if want := []string{"/dev/nvme0n1p1", "/dev/sdb1", "/dev/sdb10x", "/dev/sdc"}; !slices.Equal(got, want) {
+	if want := []string{"/dev/nvme0n1p1", "/dev/sdb1"}; !slices.Equal(got, want) {
 		t.Errorf("the draft names %v, want %v", got, want)
 	}
 	var refusedDisks []string
@@ -579,20 +582,104 @@ func TestPlanNeverProposesADiskAndItsPartitionTogether(t *testing.T) {
 		}
 	}
 	slices.Sort(refusedDisks)
-	if !slices.Equal(refusedDisks, []string{"nvme0n1", "sdb"}) {
-		t.Errorf("the disks refused for a proposed partition are %v, want nvme0n1 and sdb", refusedDisks)
+	if !slices.Equal(refusedDisks, []string{"nvme0n1", "sdb", "sdb10x", "sdc"}) {
+		t.Errorf("the whole disks refused on a worker of partitions are %v, want all four", refusedDisks)
 	}
 
-	// Denying the partition is how the administrator takes the whole disk.
-	denied := Planner{}.Plan(fleet(), run(&simplyblockv1alpha2.DeviceFilter{BlockDenyList: []string{"/dev/sdb1"}}))
-	got = nil
-	for _, set := range denied.NodeSets {
-		for _, group := range set.Groups {
-			got = append(got, group.Devices.Block...)
+	// Denying one partition leaves a worker of partitions: sdb is still not
+	// proposed whole.
+	names := func(plan Plan) []string {
+		var out []string
+		for _, set := range plan.NodeSets {
+			for _, group := range set.Groups {
+				out = append(out, group.Devices.Block...)
+			}
+		}
+		slices.Sort(out)
+		return out
+	}
+	one := names(Planner{}.Plan(fleet(), run(&simplyblockv1alpha2.DeviceFilter{BlockDenyList: []string{"/dev/sdb1"}})))
+	if want := []string{"/dev/nvme0n1p1"}; !slices.Equal(one, want) {
+		t.Errorf("with one partition denied the draft names %v, want %v", one, want)
+	}
+
+	// Denying the partitions is how the administrator takes the whole disks.
+	all := names(Planner{}.Plan(fleet(), run(&simplyblockv1alpha2.DeviceFilter{
+		BlockDenyList: []string{"/dev/sdb1", "/dev/nvme0n1p1"}})))
+	if want := []string{"/dev/nvme0n1", "/dev/sdb", "/dev/sdb10x", "/dev/sdc"}; !slices.Equal(all, want) {
+		t.Errorf("with the partitions denied the draft names %v, want the whole disks %v", all, want)
+	}
+}
+
+// The partitions of a disk are lost together, so a draft names one of them:
+// the largest, and the first by name among equals.
+func TestPlanProposesOnePartitionOfADisk(t *testing.T) {
+	partition := func(name string, size uint64) nodeprobe.Device {
+		d := refused(blockDisk(name, size), blockdev.ReasonNotAWholeDisk)
+		d.Kind = string(blockdev.KindPartition)
+		d.Content = "Blank"
+		return d
+	}
+	fleet := func() []nodeprobe.Report {
+		return []nodeprobe.Report{report("worker-1",
+			refused(blockDisk("nvme0n1", 4*tb), blockdev.ReasonPartitioned),
+			partition("nvme0n1p1", tb),
+			partition("nvme0n1p2", 2*tb),
+			partition("nvme0n1p3", tb),
+			refused(blockDisk("sdb", 4*tb), blockdev.ReasonPartitioned),
+			partition("sdb2", tb),
+			partition("sdb1", tb),
+			partition("sdb11", tb),
+		)}
+	}
+	run := func(deny ...string) *simplyblockv1alpha2.DiscoverSpec {
+		spec := &simplyblockv1alpha2.DiscoverSpec{EnableLogicalBlockDevices: ptr.To(true)}
+		if len(deny) > 0 {
+			spec.DeviceFilter = &simplyblockv1alpha2.DeviceFilter{BlockDenyList: deny}
+		}
+		return spec
+	}
+	names := func(plan Plan) []string {
+		var out []string
+		for _, set := range plan.NodeSets {
+			for _, group := range set.Groups {
+				out = append(out, group.Devices.Block...)
+			}
+		}
+		slices.Sort(out)
+		return out
+	}
+
+	plan := Planner{}.Plan(fleet(), run())
+	if got, want := names(plan), []string{"/dev/nvme0n1p2", "/dev/sdb1"}; !slices.Equal(got, want) {
+		t.Fatalf("the draft names %v, want %v; refusals %+v", got, want, plan.Refusals)
+	}
+	var refusedPartitions []string
+	for _, refusal := range plan.Refusals {
+		if refusal.Rule == OnePartitionRule {
+			refusedPartitions = append(refusedPartitions, refusal.Device)
 		}
 	}
-	if !slices.Contains(got, "/dev/sdb") || slices.Contains(got, "/dev/sdb1") {
-		t.Errorf("with the partition denied the draft names %v, want the whole disk sdb", got)
+	slices.Sort(refusedPartitions)
+	if want := []string{"nvme0n1p1", "nvme0n1p3", "sdb11", "sdb2"}; !slices.Equal(refusedPartitions, want) {
+		t.Errorf("the partitions refused for a larger one of their disk are %v, want %v", refusedPartitions, want)
+	}
+
+	// Denying the kept partition is how another one of the disk is proposed.
+	denied := Planner{}.Plan(fleet(), run("/dev/nvme0n1p2"))
+	if got, want := names(denied), []string{"/dev/nvme0n1p1", "/dev/sdb1"}; !slices.Equal(got, want) {
+		t.Errorf("with the largest partition denied the draft names %v, want %v", got, want)
+	}
+}
+
+func TestDiskOf(t *testing.T) {
+	for partition, want := range map[string]string{
+		"sda1": "sda", "sda12": "sda", "sdp1": "sdp", "nvme0n1p1": "nvme0n1",
+		"nvme10n1p12": "nvme10n1", "mmcblk0p2": "mmcblk0", "sda": "", "": "",
+	} {
+		if got := diskOf(partition); got != want {
+			t.Errorf("diskOf(%q) = %q, want %q", partition, got, want)
+		}
 	}
 }
 
