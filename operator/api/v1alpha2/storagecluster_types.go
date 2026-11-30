@@ -629,8 +629,10 @@ type OpenShiftSpec struct {
 type StorageNodesSpec struct {
 	// Image is the storage-node container image. Defaults to the ControlPlane
 	// singleton's spec.image when unset, so a deployment states the version once.
+	// A pin takes precedence over the ControlPlane's image, so it stays
+	// editable: changing it moves the nodes to another release, and clearing
+	// it hands the version back to the ControlPlane.
 	// +optional
-	// +k8s:immutable
 	// +simplyblock:advanced
 	Image crdtypes.ImageReference `json:"image,omitempty"`
 

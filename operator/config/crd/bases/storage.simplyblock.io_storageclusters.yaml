@@ -1291,11 +1291,11 @@ spec:
                       description: |-
                         Image is the storage-node container image. Defaults to the ControlPlane
                         singleton's spec.image when unset, so a deployment states the version once.
+                        A pin takes precedence over the ControlPlane's image, so it stays
+                        editable: changing it moves the nodes to another release, and clearing
+                        it hands the version back to the ControlPlane.
                       pattern: ^($|(([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)*|\[[a-fA-F0-9:]+\])(:[0-9]+)?/)?[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*)*(:[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}(@sha256:[a-f0-9]{64})?|@sha256:[a-f0-9]{64}))$
                       type: string
-                      x-kubernetes-validations:
-                        - message: field is immutable
-                          rule: self == oldSelf
                     imagePullPolicy:
                       default: Always
                       description: |-
@@ -1641,8 +1641,6 @@ spec:
                           rule: self == oldSelf
                   type: object
                   x-kubernetes-validations:
-                    - message: field image is immutable once set
-                      rule: '!has(oldSelf.image) || has(self.image)'
                     - message: field imagePullPolicy is immutable once set
                       rule: '!has(oldSelf.imagePullPolicy) || has(self.imagePullPolicy)'
                     - message: field mgmtInterface is immutable once set
