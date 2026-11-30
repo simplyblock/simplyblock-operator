@@ -536,7 +536,7 @@ func TestPlanNeverProposesADiskAndItsPartitionTogether(t *testing.T) {
 	partition := func(name string) nodeprobe.Device {
 		d := refused(blockDisk(name, tb), blockdev.ReasonNotAWholeDisk)
 		d.Kind = string(blockdev.KindPartition)
-		d.Content = "Blank"
+		d.Content = blockdev.ContentBlank.String()
 		return d
 	}
 	fleet := func() []nodeprobe.Report {
@@ -617,7 +617,7 @@ func TestPlanProposesOnePartitionOfADisk(t *testing.T) {
 	partition := func(name string, size uint64) nodeprobe.Device {
 		d := refused(blockDisk(name, size), blockdev.ReasonNotAWholeDisk)
 		d.Kind = string(blockdev.KindPartition)
-		d.Content = "Blank"
+		d.Content = blockdev.ContentBlank.String()
 		return d
 	}
 	fleet := func() []nodeprobe.Report {
@@ -678,7 +678,7 @@ func TestPlanKeepsOneJournalDiskBesidePartitions(t *testing.T) {
 	partition := func(name string, size uint64) nodeprobe.Device {
 		d := refused(blockDisk(name, size), blockdev.ReasonNotAWholeDisk)
 		d.Kind = string(blockdev.KindPartition)
-		d.Content = "Blank"
+		d.Content = blockdev.ContentBlank.String()
 		return d
 	}
 	fleet := func(extra ...nodeprobe.Device) []nodeprobe.Report {
