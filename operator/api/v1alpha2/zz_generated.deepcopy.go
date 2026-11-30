@@ -5014,6 +5014,16 @@ func (in *StorageNodeConfig) DeepCopyInto(out *StorageNodeConfig) {
 		*out = make([]string, len(*in))
 		copy(*out, *in)
 	}
+	if in.PcieAllowList != nil {
+		in, out := &in.PcieAllowList, &out.PcieAllowList
+		*out = make([]string, len(*in))
+		copy(*out, *in)
+	}
+	if in.PcieDenyList != nil {
+		in, out := &in.PcieDenyList, &out.PcieDenyList
+		*out = make([]string, len(*in))
+		copy(*out, *in)
+	}
 	if in.DataInterfaces != nil {
 		in, out := &in.DataInterfaces, &out.DataInterfaces
 		*out = make([]string, len(*in))

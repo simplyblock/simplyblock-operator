@@ -277,3 +277,53 @@ func entryOf(entry string) map[string]string {
 	}
 	return out
 }
+
+// A node's deprecated allow list and the PCI addresses in its device list are
+// one allow list, not two, for the release the allow list is kept. A node
+// migrated on a beta has the target's drives in pcieAllowList only.
+func TestTheDeprecatedAllowListAndTheDeviceListAreMerged(t *testing.T) {
+	cluster := &simplyblockv1alpha2.StorageCluster{
+		Spec: simplyblockv1alpha2.StorageClusterSpec{DeviceClass: simplyblockv1alpha2.StorageClusterDeviceClassNVMe},
+	}
+	node := &simplyblockv1alpha2.StorageNode{
+		Spec: simplyblockv1alpha2.StorageNodeSpec{
+			Config: simplyblockv1alpha2.StorageNodeConfig{
+				PcieAllowList: []string{"0000:02:00.0"},
+				DeviceNames:   []string{"0000:01:00.0"},
+			},
+		},
+	}
+	entry := renderNodeConfig(cluster, node)
+	if !strings.Contains(entry, "PCI_ALLOWED='0000:01:00.0,0000:02:00.0'") &&
+		!strings.Contains(entry, "PCI_ALLOWED='0000:02:00.0,0000:01:00.0'") {
+		t.Errorf("the allow list and the device list did not merge:\n%s", entry)
+	}
+}
+
+// The deprecated deny list, model, and size filters are still rendered for the
+// release they are kept. Without them a node whose deny list kept a boot or
+// foreign NVMe out is configured unfiltered and can claim that device.
+func TestTheDeprecatedDeviceFiltersAreRendered(t *testing.T) {
+	cluster := &simplyblockv1alpha2.StorageCluster{
+		Spec: simplyblockv1alpha2.StorageClusterSpec{DeviceClass: simplyblockv1alpha2.StorageClusterDeviceClassNVMe},
+	}
+	node := &simplyblockv1alpha2.StorageNode{
+		Spec: simplyblockv1alpha2.StorageNodeSpec{
+			Config: simplyblockv1alpha2.StorageNodeConfig{
+				PcieDenyList:   []string{"0000:09:00.0"},
+				PcieModel:      "Samsung PM1733",
+				DriveSizeRange: "50G-2T",
+			},
+		},
+	}
+	entry := renderNodeConfig(cluster, node)
+	for _, want := range []string{
+		"PCI_BLOCKED='0000:09:00.0'",
+		"DEVICE_MODEL='Samsung PM1733'",
+		"SIZE_RANGE='50G-2T'",
+	} {
+		if !strings.Contains(entry, want) {
+			t.Errorf("the entry does not carry %s:\n%s", want, entry)
+		}
+	}
+}

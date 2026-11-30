@@ -44,6 +44,7 @@ var generatedOperatorManagedFields = map[schema.GroupVersionKind][]OperatorManag
 	},
 	{Group: "storage.simplyblock.io", Version: "v1alpha2", Kind: "StorageNode"}: {
 		{Path: "spec.config.deviceNames", Segments: []string{"spec", "config", "deviceNames"}},
+		{Path: "spec.config.pcieAllowList", Segments: []string{"spec", "config", "pcieAllowList"}},
 		{Path: "spec.nodeIndex", Segments: []string{"spec", "nodeIndex"}},
 		{Path: "spec.socketId", Segments: []string{"spec", "socketId"}},
 		{Path: "spec.workerNode", Segments: []string{"spec", "workerNode"}},

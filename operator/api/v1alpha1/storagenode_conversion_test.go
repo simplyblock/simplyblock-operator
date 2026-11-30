@@ -441,3 +441,34 @@ func TestStorageNodeSPDKMemoryReachesTheHubsField(t *testing.T) {
 		t.Errorf("the hub's spec.config.spdkSystemMemory = %q, want 4G", hub.Spec.Config.SpdkSystemMemory)
 	}
 }
+
+// The device selectors are deprecated fields of the hub, kept for one release,
+// so a v1alpha1 node's selectors land in them rather than in annotations: the
+// operator renders them from the hub's fields.
+func TestStorageNodeDeviceSelectorsReachTheHubsFields(t *testing.T) {
+	stored := &StorageNode{
+		ObjectMeta: metav1.ObjectMeta{Name: "n", Namespace: "sb"},
+		Spec: StorageNodeSpec{
+			WorkerNode: "worker-3",
+			Overrides: &StorageNodeOverrides{
+				PcieAllowList:  []string{"0000:5e:00.0"},
+				PcieDenyList:   []string{"0000:60:00.0"},
+				PcieModel:      "Samsung PM1733",
+				DriveSizeRange: "1T-4T",
+			},
+		},
+	}
+	var hub v1alpha2.StorageNode
+	if err := stored.ConvertTo(&hub); err != nil {
+		t.Fatalf("ConvertTo: %v", err)
+	}
+	config := hub.Spec.Config
+	if !slices.Equal(config.PcieAllowList, []string{"0000:5e:00.0"}) ||
+		!slices.Equal(config.PcieDenyList, []string{"0000:60:00.0"}) ||
+		config.PcieModel != "Samsung PM1733" || config.DriveSizeRange != "1T-4T" {
+		t.Errorf("the hub's selectors are %+v", config)
+	}
+	if len(hub.Annotations) != 0 {
+		t.Errorf("the selectors were stashed in annotations as well: %v", hub.Annotations)
+	}
+}

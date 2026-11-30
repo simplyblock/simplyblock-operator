@@ -259,15 +259,61 @@ type StorageNodeConfig struct {
 	// as a path under /dev. One list carries both spellings, and every entry is of
 	// the class its cluster declares in StorageCluster.spec.deviceClass: a list
 	// mixing the two, or naming the class the cluster is not, is rejected by the
-	// StorageNode validating webhook. It is the node's whole device selection,
-	// and only the operator changes it: a migration adds the drives it bound on
-	// the target host, so they survive a later rebuild of the node. The webhook
+	// StorageNode validating webhook. It is where a node states its devices, and
+	// only the operator changes it: a migration adds the drives it bound on the
+	// target host, so they survive a later rebuild of the node, and the
+	// controller folds the deprecated pcieAllowList into it. The webhook
 	// refuses a change from anyone else; an immutability marker would refuse the
 	// migration too.
 	// +kubebuilder:validation:items:Pattern=`^([0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]|/dev/[a-zA-Z0-9._/-]+|[a-zA-Z0-9._-]+)$`
 	// +optional
 	// +simplyblock:operatorManaged
 	DeviceNames []string `json:"deviceNames,omitempty"`
+
+	// PcieAllowList selects devices by PCI address. Each entry is a PCI address
+	// in domain:bus:device.function form, such as 0000:3b:00.0.
+	//
+	// Deprecated: a node states its devices in deviceNames, and the field is
+	// removed in the next release. The StorageNode controller folds it into
+	// deviceNames and clears it, which is why it is operator-managed rather
+	// than immutable, and until then it is merged into PCI_ALLOWED. A node
+	// migrated on a v26.4.0 beta has its target's drives here.
+	// +kubebuilder:validation:items:Pattern=`^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$`
+	// +optional
+	// +simplyblock:operatorManaged
+	// +simplyblock:invisible
+	PcieAllowList []string `json:"pcieAllowList,omitempty"`
+
+	// PcieDenyList excludes devices by PCI address, in the same form as
+	// pcieAllowList. It and the two filters below belong to an NVMe cluster:
+	// the webhook refuses them on a cluster whose deviceClass is LogicalBlock,
+	// because a logical block device has no PCI address to match.
+	//
+	// Deprecated: removed in the next release. It is still rendered, and the
+	// node reports a Deprecated condition while it is set.
+	// +kubebuilder:validation:items:Pattern=`^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$`
+	// +optional
+	// +k8s:immutable
+	// +simplyblock:invisible
+	PcieDenyList []string `json:"pcieDenyList,omitempty"`
+
+	// PcieModel filters devices by PCI model string.
+	//
+	// Deprecated: removed in the next release. It is still rendered, and the
+	// node reports a Deprecated condition while it is set.
+	// +optional
+	// +k8s:immutable
+	// +simplyblock:invisible
+	PcieModel string `json:"pcieModel,omitempty"`
+
+	// DriveSizeRange filters devices by size.
+	//
+	// Deprecated: removed in the next release. It is still rendered, and the
+	// node reports a Deprecated condition while it is set.
+	// +optional
+	// +k8s:immutable
+	// +simplyblock:invisible
+	DriveSizeRange string `json:"driveSizeRange,omitempty"`
 
 	// MgmtInterface is the management NIC this node binds. Unset, the cluster's
 	// spec.storageNodes.mgmtInterface applies, which is what a node created before
