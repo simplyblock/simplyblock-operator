@@ -301,7 +301,7 @@ func (r *ReplicationPairReconciler) reconcileDelete(
 		body, status, err := apiClient.Do(ctx, http.MethodDelete, endpoint, nil)
 		if err != nil || (status >= 300 && status != http.StatusNotFound) {
 			if err == nil {
-				err = fmt.Errorf("status %d: %s", status, string(body))
+				err = fmt.Errorf("status %d: %s", status, webapi.ErrorDetail(body))
 			}
 			log.Error(err, "failed to delete backend ReplicationTarget", "id", pair.Status.BackendTargetID)
 			return ctrl.Result{RequeueAfter: replPairRequeueError}, nil
@@ -338,7 +338,7 @@ func (r *ReplicationPairReconciler) ensureBackendTarget(
 	body, status, err := apiClient.Do(ctx, http.MethodGet, listEndpoint, nil)
 	if err != nil || status >= 300 {
 		if err == nil {
-			err = fmt.Errorf("status %d: %s", status, string(body))
+			err = fmt.Errorf("status %d: %s", status, webapi.ErrorDetail(body))
 		}
 		return "", fmt.Errorf("list replication targets: %w", err)
 	}
@@ -369,7 +369,7 @@ func (r *ReplicationPairReconciler) ensureBackendTarget(
 	body, status, err = apiClient.Do(ctx, http.MethodPost, listEndpoint, reqBody)
 	if err != nil || status >= 300 {
 		if err == nil {
-			err = fmt.Errorf("status %d: %s", status, string(body))
+			err = fmt.Errorf("status %d: %s", status, webapi.ErrorDetail(body))
 		}
 		return "", fmt.Errorf("create replication target: %w", err)
 	}
@@ -378,7 +378,7 @@ func (r *ReplicationPairReconciler) ensureBackendTarget(
 		return "", fmt.Errorf("unmarshal create-target response: %w", err)
 	}
 	if created.ID == "" {
-		return "", fmt.Errorf("create replication target: empty id in response: %s", string(body))
+		return "", fmt.Errorf("create replication target: empty id in response: %s", webapi.ErrorDetail(body))
 	}
 	return created.ID, nil
 }

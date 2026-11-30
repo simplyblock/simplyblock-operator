@@ -3,6 +3,7 @@ package webapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -117,33 +118,34 @@ func TestCreateMigrationCancelsInFlightMigrationOnConflict(t *testing.T) {
 func TestCreateMigrationReportsDeferralSeparately(t *testing.T) {
 	cases := []struct {
 		name        string
-		body        string
+		detail      string
 		wantDeferId bool
 	}{
-		{"cluster rebalancing", `{"detail":"Cluster c1 is rebalancing; wait for it to finish before migrating"}`, true},
-		{"node busy with a data migration", `{"detail":"Node n1 has a data migration in progress; wait for it to finish"}`, true},
-		{"volume already on the target node", `{"detail":"LVol v1 is already on node n1; cannot migrate to the same node"}`, false},
-		{"unknown target node", `{"detail":"Target node n9 not found"}`, false},
+		{"cluster rebalancing", "Cluster c1 is rebalancing; wait for it to finish before migrating", true},
+		{"node busy with a data migration", "Node n1 has a data migration in progress; wait for it to finish", true},
+		{"volume already on the target node", "LVol v1 is already on node n1; cannot migrate to the same node", false},
+		{"unknown target node", "Target node n9 not found", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(http.StatusBadRequest)
-				_, _ = w.Write([]byte(tc.body))
+				_, _ = fmt.Fprintf(w, `{"detail":%q}`, tc.detail)
 			}))
 			defer srv.Close()
 
 			_, err := NewClient(srv.URL).CreateMigration(context.Background(), "c1", testNQN, "n1")
 			if err == nil {
-				t.Fatalf("expected an error for %s", tc.body)
+				t.Fatalf("expected an error for %q", tc.detail)
 			}
 			if got := errors.Is(err, ErrMigrationNotAcceptingYet); got != tc.wantDeferId {
 				t.Errorf("errors.Is(err, ErrMigrationNotAcceptingYet) = %v, want %v (err: %v)",
 					got, tc.wantDeferId, err)
 			}
-			// The control plane's own wording must survive into the error either way.
-			if !strings.Contains(err.Error(), "detail") {
-				t.Errorf("error %q does not carry the API detail", err)
+			// The control plane's own wording must survive into the error either
+			// way, without the JSON it arrived in.
+			if !strings.Contains(err.Error(), tc.detail) || strings.Contains(err.Error(), `"detail"`) {
+				t.Errorf("error %q does not carry the API detail as text", err)
 			}
 		})
 	}

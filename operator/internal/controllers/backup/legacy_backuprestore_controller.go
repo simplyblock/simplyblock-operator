@@ -683,7 +683,7 @@ func (r *BackupRestoreReconciler) lookupPoolUUID(
 		return "", err
 	}
 	if status >= 300 {
-		return "", fmt.Errorf("list storage pools failed: status=%d body=%s", status, string(body))
+		return "", fmt.Errorf("list storage pools failed: status=%d body=%s", status, webapi.ErrorDetail(body))
 	}
 	var pools []storagePoolAPIResponse
 	if err := json.Unmarshal(body, &pools); err != nil {
@@ -715,7 +715,7 @@ func (r *BackupRestoreReconciler) callRestoreAPI(
 		return "", err
 	}
 	if status >= 300 {
-		return "", apiError{StatusCode: status, Message: fmt.Sprintf("restore API failed: status=%d body=%s", status, string(body))}
+		return "", apiError{StatusCode: status, Message: fmt.Sprintf("restore API failed: status=%d body=%s", status, webapi.ErrorDetail(body))}
 	}
 	var resp restoreAPIResponse
 	if err := json.Unmarshal(body, &resp); err != nil {
@@ -739,7 +739,7 @@ func (r *BackupRestoreReconciler) pollLvolStatus(
 		return "", err
 	}
 	if status >= 300 {
-		return "", fmt.Errorf("get lvol status failed: status=%d body=%s", status, string(body))
+		return "", fmt.Errorf("get lvol status failed: status=%d body=%s", status, webapi.ErrorDetail(body))
 	}
 	var resp restoreLvolStatusResponse
 	if err := json.Unmarshal(body, &resp); err != nil {
@@ -888,7 +888,7 @@ func (r *BackupRestoreReconciler) restoreVolumeAttributes(
 		return nil, fmt.Errorf("get volume connect info: %w", err)
 	}
 	if status >= 300 {
-		return nil, fmt.Errorf("get volume connect info failed: status=%d body=%s", status, string(body))
+		return nil, fmt.Errorf("get volume connect info failed: status=%d body=%s", status, webapi.ErrorDetail(body))
 	}
 
 	var connectInfo []restoreVolumeConnectResponse

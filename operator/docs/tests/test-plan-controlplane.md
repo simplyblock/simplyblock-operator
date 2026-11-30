@@ -49,7 +49,7 @@ File: `operator/internal/controllers/controlplane/controlplane_controller_unit_t
 |------|-------------------------------------------------------------------------------|----------|--------------------------------------------------|
 | U-04 | The probe returns 200: the phase becomes `Available` and `message` is cleared | Positive | `TestControlPlaneReconcileRecordsAvailablePhase` |
 | U-05 | The probe returns 503: the phase becomes `Unavailable`                        | Negative | —                                                |
-| U-06 | The probe returns 500 with a body: the body reaches `status.message` verbatim | Negative | —                                                |
+| U-06 | The probe returns 500 with a body: its message reaches `status.message`       | Negative | —                                                |
 | U-07 | The probe times out: the phase becomes `Unavailable` with the transport error | Negative | —                                                |
 | U-08 | Connection refused: the phase becomes `Unavailable`, not `Installing`         | Boundary | —                                                |
 | U-09 | A probe that never succeeded: the phase stays `Installing`, not `Unavailable` | Boundary | —                                                |

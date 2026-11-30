@@ -54,9 +54,9 @@ type SyncRefusedError struct {
 
 func (e *SyncRefusedError) Error() string {
 	if len(e.Volumes) > 0 {
-		return fmt.Sprintf("%s (volumes %s)", e.Message, strings.Join(e.Volumes, ", "))
+		return fmt.Sprintf("%s (volumes %s)", boundedMessage(e.Message), strings.Join(e.Volumes, ", "))
 	}
-	return e.Message
+	return boundedMessage(e.Message)
 }
 
 // ErrSyncPeerSiteOffline is a planned promote refused because the site the
@@ -87,7 +87,7 @@ func syncError(what string, code int, body []byte) error {
 	case http.StatusConflict:
 		return &SyncRefusedError{Message: d.Detail.Message, Volumes: d.Detail.Volumes, Problems: d.Detail.Problems}
 	case http.StatusPreconditionFailed:
-		return fmt.Errorf("%s: %s: %w", what, d.Detail.Message, ErrSyncPeerSiteOffline)
+		return fmt.Errorf("%s: %s: %w", what, boundedMessage(d.Detail.Message), ErrSyncPeerSiteOffline)
 	default:
 		return respError(what, code, body)
 	}
