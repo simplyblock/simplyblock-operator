@@ -995,9 +995,9 @@ type StorageClusterSpec struct {
 	FabricType string `json:"fabricType,omitempty"`
 
 	// ClientDataIfname is the network interface clients reach the data plane
-	// on. It is mutable: the control plane reads it on every connect rather than
-	// once at cluster-add, so an edit moves the next attach onto the named
-	// interface.
+	// on. It is fixed at creation: the operator sends it to the control plane
+	// only in the request that creates the cluster, so an edit here would
+	// change nothing the clients connect over.
 	// +optional
 	// +k8s:immutable
 	// +simplyblock:advanced
