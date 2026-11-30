@@ -100,8 +100,8 @@ func TestAStaleStuckRolloutLeavesAReadyStoreReady(t *testing.T) {
 }
 
 // U-33: a store Degraded because its pods were no longer Available returns to
-// Provisioning once the Deployment is Available again, for example after the
-// node its only replica ran on came back. Nothing else changes in that case,
+// Provisioning once the Deployment is Available again, for example, after
+// the node its only replica ran on came back. Nothing else changes in that case,
 // so without reading the Deployment the store stays Degraded until someone
 // edits it.
 func TestAStoreDegradedOnItsDeploymentRecoversWhenThePodsReturn(t *testing.T) {
