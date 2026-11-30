@@ -1,0 +1,77 @@
+// What of a control-plane error response reaches an error message, and through
+// it a Kubernetes event or an object's status.
+//
+// Regression: simplyblock-operator#201 — every failed call embedded the whole
+// response body, so a stack trace, an HTML error page from a proxy in front of
+// the API, or a multi-kilobyte JSON document went into events and status that
+// anyone who can read the object can read.
+
+package webapi
+
+import (
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
+
+func TestErrorDetail(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+		want string
+	}{
+		{name: "an HTTPException", body: `{"detail":"LVol not found"}`, want: "LVol not found"},
+		{
+			name: "a handler's error and detail",
+			body: `{"error":"Preconditions are not met","detail":"site is required"}`,
+			want: "Preconditions are not met: site is required",
+		},
+		{
+			name: "a v1 response",
+			body: `{"status":false,"error":"Pool not found","results":null}`,
+			want: "Pool not found",
+		},
+		{
+			name: "a request validation failure",
+			body: `{"detail":[{"loc":["body","name"],"msg":"field required","type":"missing"},` +
+				`{"loc":["body","size"],"msg":"value is not a valid integer","type":"int_parsing"}]}`,
+			want: "field required; value is not a valid integer",
+		},
+		{
+			name: "an exception with its stack trace",
+			body: `{"exception":"KeyError: 'uuid'","stacktrace":[["/app/simplyblock_core/db.py",42,"get","x"]]}`,
+			want: "KeyError: 'uuid'",
+		},
+		{name: "plain text", body: "Internal Server Error\n", want: "Internal Server Error"},
+		{name: "an HTML page", body: "<html><body><h1>502 Bad Gateway</h1>nginx</body></html>", want: "HTML response omitted"},
+		{name: "an empty body", body: "  ", want: "empty response"},
+		{name: "JSON without a message", body: `{"results":[1,2,3]}`, want: `{"results":[1,2,3]}`},
+		{name: "lines folded into one", body: "first line\r\n\tsecond line", want: "first line second line"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := ErrorDetail([]byte(tc.body)); got != tc.want {
+				t.Errorf("ErrorDetail(%q) = %q, want %q", tc.body, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestErrorDetailIsBounded(t *testing.T) {
+	for name, body := range map[string]string{
+		"plain text": strings.Repeat("x", 10_000),
+		"a detail":   `{"detail":"` + strings.Repeat("é", 10_000) + `"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := ErrorDetail([]byte(body))
+			if n := utf8.RuneCountInString(got); n > maxErrorDetail+1 {
+				t.Errorf("%d characters, want at most %d", n, maxErrorDetail+1)
+			}
+			if !utf8.ValidString(got) {
+				t.Errorf("cut inside a character: %q", got[len(got)-8:])
+			}
+			if !strings.HasSuffix(got, "…") {
+				t.Errorf("a cut detail does not say so: %q", got[len(got)-8:])
+			}
+		})
+	}
+}

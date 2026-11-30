@@ -292,7 +292,7 @@ func (r *ReplicationOpsReconciler) reconcileTargetFailover(
 	body, status, err := apiClient.Do(ctx, http.MethodPost, endpoint, nil)
 	if err != nil || status >= 300 {
 		if err == nil {
-			err = fmt.Errorf("status %d: %s", status, string(body))
+			err = fmt.Errorf("status %d: %s", status, webapi.ErrorDetail(body))
 		}
 		log.Error(err, "POST target failover failed")
 		return r.failOps(ctx, ops, fmt.Sprintf("target failover failed: %v", err))
@@ -388,7 +388,7 @@ func (r *ReplicationOpsReconciler) reconcileFailover(
 		body, status, err := apiClient.Do(ctx, http.MethodPost, endpoint, nil)
 		if err != nil || status >= 300 {
 			if err == nil {
-				err = fmt.Errorf("status %d: %s", status, string(body))
+				err = fmt.Errorf("status %d: %s", status, webapi.ErrorDetail(body))
 			}
 			log.Error(err, "POST policy failover failed")
 			return r.failOps(ctx, ops, fmt.Sprintf("policy failover failed: %v", err))
@@ -421,7 +421,7 @@ func (r *ReplicationOpsReconciler) reconcileFailover(
 		body, status, err := apiClient.Do(ctx, http.MethodPost, endpoint, nil)
 		if err != nil || status >= 300 {
 			if err == nil {
-				err = fmt.Errorf("status %d: %s", status, string(body))
+				err = fmt.Errorf("status %d: %s", status, webapi.ErrorDetail(body))
 			}
 			log.Error(err, "POST replication/failover failed", "slot", slot.Name)
 			return r.failOps(ctx, ops, fmt.Sprintf("volume failover failed: %v", err))
@@ -557,7 +557,7 @@ func (r *ReplicationOpsReconciler) reconcileFailback(
 		body, status, fbErr := apiClient.Do(ctx, http.MethodPost, fbEndpoint, fbBody)
 		if fbErr != nil || status >= 300 {
 			if fbErr == nil {
-				fbErr = fmt.Errorf("status %d: %s", status, string(body))
+				fbErr = fmt.Errorf("status %d: %s", status, webapi.ErrorDetail(body))
 			}
 			log.Error(fbErr, "replication/failback failed", "slot", slot.Name)
 			anyFailed = true

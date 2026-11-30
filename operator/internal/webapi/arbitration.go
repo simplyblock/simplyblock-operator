@@ -110,7 +110,7 @@ func (c *Client) GetClusterArbitration(ctx context.Context, clusterUUID string) 
 		return nil, nil
 	}
 	if status >= 300 {
-		return nil, fmt.Errorf("get arbitration for cluster %s: status %d: %s", clusterUUID, status, string(body))
+		return nil, fmt.Errorf("get arbitration for cluster %s: status %d: %s", clusterUUID, status, ErrorDetail(body))
 	}
 	var rec ClusterArbitration
 	if err := json.Unmarshal(body, &rec); err != nil {
@@ -129,7 +129,7 @@ func (c *Client) ReportArbitrationRemediation(ctx context.Context, clusterUUID, 
 		return fmt.Errorf("report remediation for cluster %s: %w", clusterUUID, err)
 	}
 	if status >= 300 {
-		return fmt.Errorf("report remediation for cluster %s: status %d: %s", clusterUUID, status, string(body))
+		return fmt.Errorf("report remediation for cluster %s: status %d: %s", clusterUUID, status, ErrorDetail(body))
 	}
 	return nil
 }
@@ -147,7 +147,7 @@ func (c *Client) SetArbitrationClientHosts(ctx context.Context, clusterUUID, nod
 		return fmt.Errorf("report client hosts for cluster %s: %w", clusterUUID, err)
 	}
 	if status >= 300 {
-		return fmt.Errorf("report client hosts for cluster %s: status %d: %s", clusterUUID, status, string(body))
+		return fmt.Errorf("report client hosts for cluster %s: status %d: %s", clusterUUID, status, ErrorDetail(body))
 	}
 	return nil
 }
@@ -162,7 +162,7 @@ func (c *Client) ReleaseHostFence(ctx context.Context, clusterUUID, nodeUUID str
 		return fmt.Errorf("release host fence for cluster %s: %w", clusterUUID, err)
 	}
 	if status >= 300 {
-		return fmt.Errorf("release host fence for cluster %s: status %d: %s", clusterUUID, status, string(body))
+		return fmt.Errorf("release host fence for cluster %s: status %d: %s", clusterUUID, status, ErrorDetail(body))
 	}
 	return nil
 }
@@ -177,7 +177,7 @@ func (c *Client) SetTwoNodeSettings(ctx context.Context, clusterUUID string, arb
 		return fmt.Errorf("set two-node settings for cluster %s: %w", clusterUUID, err)
 	}
 	if status >= 300 {
-		return fmt.Errorf("set two-node settings for cluster %s: status %d: %s", clusterUUID, status, string(body))
+		return fmt.Errorf("set two-node settings for cluster %s: status %d: %s", clusterUUID, status, ErrorDetail(body))
 	}
 	return nil
 }

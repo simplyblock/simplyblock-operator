@@ -415,7 +415,7 @@ func (r *StoragePoolReconciler) reconcileCreate(
 			"status", status, "response", string(body))
 		r.event(p, corev1.EventTypeWarning, PoolCreationFailed,
 			"the control plane refused to create pool %q (status %d): %s",
-			p.Name, status, string(body))
+			p.Name, status, webapi.ErrorDetail(body))
 		return ctrl.Result{RequeueAfter: requeueBackend}, nil
 	}
 
@@ -674,7 +674,7 @@ func (r *StoragePoolReconciler) callHost(
 	body, status, err := api.Do(ctx, method, endpoint, poolHostParams{HostNQN: host})
 	if err != nil || status >= 300 {
 		if err == nil {
-			err = fmt.Errorf("unexpected status %d: %s", status, string(body))
+			err = fmt.Errorf("unexpected status %d: %s", status, webapi.ErrorDetail(body))
 		}
 		return fmt.Errorf("%s host %s: %w", strings.ToLower(method), host, err)
 	}
@@ -796,7 +796,7 @@ func (r *StoragePoolReconciler) applyLimits(
 	body, status, err := api.Do(ctx, http.MethodPut, endpoint, params)
 	if err != nil || status >= 300 {
 		if err == nil {
-			err = fmt.Errorf("unexpected status %d: %s", status, string(body))
+			err = fmt.Errorf("unexpected status %d: %s", status, webapi.ErrorDetail(body))
 		}
 		return fmt.Errorf("update pool %s: %w", p.Name, err)
 	}
@@ -813,7 +813,7 @@ func (r *StoragePoolReconciler) readPool(
 	body, status, err := api.Do(ctx, http.MethodGet, endpoint, nil)
 	if err != nil || status >= 300 {
 		if err == nil {
-			err = fmt.Errorf("unexpected status %d: %s", status, string(body))
+			err = fmt.Errorf("unexpected status %d: %s", status, webapi.ErrorDetail(body))
 		}
 		return poolDTO{}, fmt.Errorf("read pool %s: %w", poolUUID, err)
 	}
