@@ -60,10 +60,26 @@ rbac:
 
 
 snapshotcontroller:
-  # -- Installs the CSI snapshot controller, its RBAC, and the volume group snapshot CRDs where the
-  # cluster does not serve them. On OpenShift the group snapshot CRDs are never installed: the
-  # platform owns them.
+  # -- Installs the CSI snapshot controller, its RBAC, and the volume group snapshot CRDs (see
+  # `groupSnapshotCRDs`).
   create: true
+
+  # Whether the chart installs the volume group snapshot CRDs
+  # (groupsnapshot.storage.k8s.io, v1beta1) beside the snapshot controller.
+  #
+  # auto installs them where the cluster serves no version of the group and is
+  # not OpenShift. OpenShift owns the group and applies it at v1 from 5.0, and
+  # cannot replace v1beta1 CRDs it finds there: a cluster carrying them stops in
+  # the middle of the upgrade to OpenShift 5.
+  #
+  # true installs them whatever the cluster serves. On OpenShift 4 that is group
+  # snapshots now and three CRDs to remove before the upgrade to 5.
+  #
+  # false never installs them. Use it for a render that has no cluster to ask,
+  # such as `helm template` applied to an OpenShift cluster.
+  # -- Installs the volume group snapshot CRDs: `auto` (where the cluster serves none and is not
+  # OpenShift), `true`, or `false`.
+  groupSnapshotCRDs: auto
 
 csiaddons:
   # Deploy the kubernetes-csi-addons machinery: the CRDs (VolumeReplication

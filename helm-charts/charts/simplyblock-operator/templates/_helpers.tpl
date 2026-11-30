@@ -189,8 +189,21 @@ v1beta1
 {{- end -}}
 
 {{/*
-"true" where the chart installs its own group snapshot CRDs (v1beta1): the
-cluster serves no version of the group, and it is not OpenShift.
+"true" on OpenShift, read from the one kind only OpenShift serves. Empty on a
+render with no cluster behind it, which states no capabilities.
+*/}}
+{{- define "simplyblock.isOpenShift" -}}
+{{- if .Capabilities.APIVersions.Has "config.openshift.io/v1/ClusterVersion" -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{/*
+"true" where the chart installs its own group snapshot CRDs (v1beta1).
+
+snapshotcontroller.groupSnapshotCRDs decides: "true" installs them, "false"
+does not, and "auto", the default, installs them where the cluster serves no
+version of the group and is not OpenShift.
 
 Serving none is read when the chart is rendered, and a platform can start
 serving the group later. OpenShift does: its csi-snapshot-controller operator
@@ -198,16 +211,25 @@ owns groupsnapshot.storage.k8s.io and applies it at v1 from OpenShift 5.0. CRDs
 this chart installed on 4.x hold v1beta1 as their stored version, the operator
 cannot replace them with ones that no longer have that version, and the
 platform upgrade stops on csi-snapshot-controller until they are deleted by
-hand (OpenShift 4.22 to 5.0.1, 2026-11-30). So on OpenShift the group is left
-to the platform, whatever it serves today. An administrator who wants group
-snapshots on OpenShift 4 enables the platform's own, or applies the v1beta1 CRDs
-and removes them before the upgrade to 5
-(operator/docs/runbooks/openshift-group-snapshot-crds.md).
+hand (OpenShift 4.22 to 5.0.1, 2026-11-30). So on OpenShift "auto" leaves the
+group to the platform, whatever it serves today. "true" is for an administrator
+who wants group snapshots on OpenShift 4 and removes the CRDs before the
+upgrade to 5 (operator/docs/runbooks/openshift-group-snapshot-crds.md), and
+"false" for a render that has no cluster to ask, such as `helm template` piped
+to an OpenShift cluster.
 */}}
 {{- define "simplyblock.installGroupSnapshotCRDs" -}}
-{{- if and .Values.snapshotcontroller.create
-      (not (include "simplyblock.groupSnapshotAPIVersion" .))
-      (not (.Capabilities.APIVersions.Has "config.openshift.io/v1/ClusterVersion")) -}}
+{{- $mode := toString .Values.snapshotcontroller.groupSnapshotCRDs -}}
+{{- if not (has $mode (list "auto" "true" "false")) -}}
+{{- fail (printf "snapshotcontroller.groupSnapshotCRDs is %q; it is auto, true, or false" $mode) -}}
+{{- end -}}
+{{- if .Values.snapshotcontroller.create -}}
+{{- if eq $mode "true" -}}
 true
+{{- else if and (eq $mode "auto")
+      (not (include "simplyblock.groupSnapshotAPIVersion" .))
+      (not (include "simplyblock.isOpenShift" .)) -}}
+true
+{{- end -}}
 {{- end -}}
 {{- end -}}
