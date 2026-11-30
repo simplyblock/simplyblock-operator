@@ -30,7 +30,10 @@ type Guest struct {
 	Revision  string
 	Ready     bool
 	NodeReady bool
-	Deleting  bool
+	// NodeSilent is a node whose silence was already measured: the node
+	// controller marked it Unknown, its Lease went stale, or it is gone.
+	NodeSilent bool
+	Deleting   bool
 	// HasSession is whether a csi-link session of the pod exists now.
 	HasSession bool
 	// Role and Epoch are the guest's answer to Describe, and zero when it has no
@@ -129,9 +132,12 @@ const (
 	// starts: about 45 seconds after the node's last heartbeat, given the node
 	// controller's 40-second grace period.
 	detectionWindow = 20 * time.Second
-	parallelism     = 8
-	fenceBackoff    = 5 * time.Second
-	maxFenceBackoff = 2 * time.Minute
+	// silentDetectionWindow replaces it when the active's node is silent,
+	// whose loss its signal already confirmed.
+	silentDetectionWindow = 3 * time.Second
+	parallelism           = 8
+	fenceBackoff          = 5 * time.Second
+	maxFenceBackoff       = 2 * time.Minute
 )
 
 // Cause is why a takeover started.

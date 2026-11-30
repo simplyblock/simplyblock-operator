@@ -53,6 +53,40 @@ func TestO18ALossShorterThanTheWindowIsHeld(t *testing.T) {
 	}
 }
 
+// Regression: SFAM-2868. A node already silent for the node controller's grace
+// or half its Lease was confirmed lost before the window began; 20 s more only
+// delayed the takeover.
+func TestALossOnASilentNodeWaitsOnlyTheShortWindow(t *testing.T) {
+	clk := newFakeClock()
+	d := NewDetector(20 * time.Second)
+	silent := lostConditions
+	silent.Silent = true
+
+	if got := d.Judge(clk.Now(), silent); got != VerdictHeld {
+		t.Fatalf("first observation = %v, want held", got)
+	}
+	clk.advance(silentDetectionWindow)
+	if got := d.Judge(clk.Now(), silent); got != VerdictHeld {
+		t.Errorf("exactly at the short window = %v, want held", got)
+	}
+	clk.advance(time.Nanosecond)
+	if got := d.Judge(clk.Now(), silent); got != VerdictLost {
+		t.Errorf("one tick past the short window = %v, want lost", got)
+	}
+}
+
+// A loss nothing has confirmed yet (a dropped session and a pod failing its
+// readiness probe) still waits the full window.
+func TestALossOnANodeNotSilentStillWaitsTheFullWindow(t *testing.T) {
+	clk := newFakeClock()
+	d := NewDetector(20 * time.Second)
+	d.Judge(clk.Now(), lostConditions)
+	clk.advance(silentDetectionWindow + time.Second)
+	if got := d.Judge(clk.Now(), lostConditions); got != VerdictHeld {
+		t.Errorf("past the short window without silence = %v, want held", got)
+	}
+}
+
 func TestO19TheWindowIsExclusiveAtItsEnd(t *testing.T) {
 	clk := newFakeClock()
 	d := NewDetector(20 * time.Second)

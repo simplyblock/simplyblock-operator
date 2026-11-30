@@ -20,6 +20,9 @@ type Conditions struct {
 	NoSession bool
 	// Unready is the active's pod or its node not being Ready.
 	Unready bool
+	// Silent is the active's node silent for a span already measured (see
+	// Guest.NodeSilent), which the short window then follows.
+	Silent bool
 	// Unresponsive is an active that holds a session and does not answer Describe.
 	Unresponsive bool
 	// StandbyUp is a standby with a session that reports the standby role.
@@ -70,8 +73,18 @@ func (d *Detector) Judge(now time.Time, c Conditions) Verdict {
 	if d.since.IsZero() {
 		d.since = now
 	}
-	if now.Sub(d.since) > d.window {
+	if now.Sub(d.since) > d.Window(c) {
 		return VerdictLost
 	}
 	return VerdictHeld
+}
+
+// Window is the span a loss with conditions c has to hold. A silent node's
+// loss was confirmed by the silence already measured, so it waits only the
+// short window, never longer than the configured one.
+func (d *Detector) Window(c Conditions) time.Duration {
+	if c.Silent && silentDetectionWindow < d.window {
+		return silentDetectionWindow
+	}
+	return d.window
 }

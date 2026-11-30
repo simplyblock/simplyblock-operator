@@ -13,6 +13,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -123,42 +124,140 @@ func TestObserverTreatsAMissingNodeAsNotReady(t *testing.T) {
 	}
 }
 
-func nodeLease(node string, renewed time.Time) *coordinationv1.Lease {
+func nodeLease(node string, renewed time.Time, durationSeconds int32) *coordinationv1.Lease {
 	at := metav1.NewMicroTime(renewed)
-	return &coordinationv1.Lease{
+	l := &coordinationv1.Lease{
 		ObjectMeta: metav1.ObjectMeta{Name: node, Namespace: corev1.NamespaceNodeLease},
 		Spec:       coordinationv1.LeaseSpec{RenewTime: &at},
 	}
+	if durationSeconds > 0 {
+		l.Spec.LeaseDurationSeconds = &durationSeconds
+	}
+	return l
 }
 
-// Regression: SFAM-2868. A dead node's Ready condition stays True for the node
-// controller's 40 s grace, which held an MDS takeover ~73 s. The kubelet's
-// Lease stops renewing at once, so a stale Lease reads as a node not Ready.
-func TestObserverTreatsAStaleNodeLeaseAsNotReady(t *testing.T) {
-	clk := newFakeClock()
-	objs := append(observerFixture(), nodeLease("n2", clk.Now().Add(-30*time.Second)))
-	cl := fake.NewClientBuilder().WithObjects(objs...).Build()
-	obs := &KubeObserver{Client: cl, Namespace: "ns", StatefulSet: stsName, Clock: clk}
+func renewLease(t *testing.T, cl client.Client, node string, at time.Time) {
+	t.Helper()
+	var l coordinationv1.Lease
+	if err := cl.Get(context.Background(), client.ObjectKey{Namespace: corev1.NamespaceNodeLease, Name: node}, &l); err != nil {
+		t.Fatal(err)
+	}
+	mt := metav1.NewMicroTime(at)
+	l.Spec.RenewTime = &mt
+	if err := cl.Update(context.Background(), &l); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func observeGuest(t *testing.T, obs *KubeObserver, i int) Guest {
+	t.Helper()
 	got, err := obs.Observe(context.Background())
 	if err != nil {
 		t.Fatalf("Observe: %v", err)
 	}
-	if got.Guests[1].NodeReady {
-		t.Error("a node whose Lease was last renewed 30 s ago reads Ready")
+	return got.Guests[i]
+}
+
+// Regression: SFAM-2868. A dead node's Ready stays True for the node
+// controller's grace (50 s on 1.36), which held an MDS takeover ~73 s. A Lease
+// the operator has seen unchanged for half its duration reads as a silent node.
+func TestObserverTreatsALeaseUnchangedForHalfItsDurationAsSilent(t *testing.T) {
+	clk := newFakeClock()
+	cl := fake.NewClientBuilder().WithObjects(append(observerFixture(), nodeLease("n2", clk.Now(), 40))...).Build()
+	obs := &KubeObserver{Client: cl, Namespace: "ns", StatefulSet: stsName, Clock: clk}
+
+	if g := observeGuest(t, obs, 1); !g.NodeReady || g.NodeSilent {
+		t.Fatalf("first sight of a Lease = %+v, want Ready and not silent", g)
+	}
+	clk.advance(20 * time.Second)
+	if g := observeGuest(t, obs, 1); !g.NodeReady || g.NodeSilent {
+		t.Errorf("Lease unchanged for exactly 20 s = %+v, want Ready", g)
+	}
+	clk.advance(time.Second)
+	if g := observeGuest(t, obs, 1); g.NodeReady || !g.NodeSilent {
+		t.Errorf("Lease unchanged for 21 s = %+v, want not Ready and silent", g)
 	}
 }
 
-func TestObserverKeepsANodeWithAFreshLeaseReady(t *testing.T) {
+// A node whose clock runs an hour behind the operator's still renews: its
+// Lease changes, so it is judged by when the operator saw it change.
+func TestObserverJudgesALeaseByTheOperatorsClockNotTheNodes(t *testing.T) {
 	clk := newFakeClock()
-	objs := append(observerFixture(), nodeLease("n2", clk.Now().Add(-5*time.Second)))
-	cl := fake.NewClientBuilder().WithObjects(objs...).Build()
+	behind := clk.Now().Add(-time.Hour)
+	cl := fake.NewClientBuilder().WithObjects(append(observerFixture(), nodeLease("n2", behind, 40))...).Build()
+	obs := &KubeObserver{Client: cl, Namespace: "ns", StatefulSet: stsName, Clock: clk}
+
+	for i := 1; i <= 6; i++ {
+		clk.advance(10 * time.Second)
+		renewLease(t, cl, "n2", behind.Add(time.Duration(i)*10*time.Second))
+		if g := observeGuest(t, obs, 1); !g.NodeReady || g.NodeSilent {
+			t.Fatalf("renewal %d of a node an hour behind = %+v, want Ready", i, g)
+		}
+	}
+}
+
+// A kubelet configured for a 120 s Lease renews every 30 s; a fixed threshold
+// below that would call every such node silent.
+func TestObserverDerivesTheStaleThresholdFromTheLeaseDuration(t *testing.T) {
+	clk := newFakeClock()
+	cl := fake.NewClientBuilder().WithObjects(append(observerFixture(), nodeLease("n2", clk.Now(), 120))...).Build()
+	obs := &KubeObserver{Client: cl, Namespace: "ns", StatefulSet: stsName, Clock: clk}
+	observeGuest(t, obs, 1)
+
+	clk.advance(30 * time.Second)
+	if g := observeGuest(t, obs, 1); !g.NodeReady {
+		t.Errorf("a 120 s Lease unchanged for 30 s = %+v, want Ready", g)
+	}
+	clk.advance(31 * time.Second)
+	if g := observeGuest(t, obs, 1); g.NodeReady || !g.NodeSilent {
+		t.Errorf("a 120 s Lease unchanged for 61 s = %+v, want silent", g)
+	}
+}
+
+// Failover worked before it read Leases; a Lease it cannot read must not stop it.
+func TestObserverFallsBackToTheNodeConditionWhenTheLeaseCannotBeRead(t *testing.T) {
+	clk := newFakeClock()
+	objs := append(observerFixture(), nodeLease("n2", clk.Now(), 40))
+	cl := fake.NewClientBuilder().WithObjects(objs...).WithInterceptorFuncs(interceptor.Funcs{
+		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			if _, ok := obj.(*coordinationv1.Lease); ok {
+				return apierrors.NewForbidden(coordinationv1.Resource("leases"), key.Name, errors.New("no grant"))
+			}
+			return c.Get(ctx, key, obj, opts...)
+		},
+	}).Build()
 	obs := &KubeObserver{Client: cl, Namespace: "ns", StatefulSet: stsName, Clock: clk}
 	got, err := obs.Observe(context.Background())
 	if err != nil {
-		t.Fatalf("Observe: %v", err)
+		t.Fatalf("Observe with an unreadable Lease: %v, want the node condition to stand", err)
 	}
-	if !got.Guests[1].NodeReady {
-		t.Error("a Ready node whose Lease was renewed 5 s ago reads not Ready")
+	if g := got.Guests[1]; !g.NodeReady || g.NodeSilent {
+		t.Errorf("guest on a Ready node with an unreadable Lease = %+v, want Ready", g)
+	}
+}
+
+// Ready Unknown is the node controller's verdict after its grace: silence it
+// already measured. Ready False is the kubelet itself reporting, so the node
+// is alive.
+func TestObserverTellsASilentNodeFromOneReportingNotReady(t *testing.T) {
+	for _, tc := range []struct {
+		status corev1.ConditionStatus
+		silent bool
+	}{
+		{corev1.ConditionUnknown, true},
+		{corev1.ConditionFalse, false},
+	} {
+		objs := observerFixture()
+		for _, o := range objs {
+			if n, ok := o.(*corev1.Node); ok && n.Name == "n2" {
+				n.Status.Conditions[0].Status = tc.status
+			}
+		}
+		cl := fake.NewClientBuilder().WithObjects(objs...).Build()
+		obs := &KubeObserver{Client: cl, Namespace: "ns", StatefulSet: stsName, Clock: newFakeClock()}
+		if g := observeGuest(t, obs, 1); g.NodeReady || g.NodeSilent != tc.silent {
+			t.Errorf("Ready=%s: guest = %+v, want not Ready and silent=%v", tc.status, g, tc.silent)
+		}
 	}
 }
 

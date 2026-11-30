@@ -10,6 +10,7 @@ package mdsfailover
 import (
 	"context"
 	"fmt"
+	"sync"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -31,9 +32,9 @@ const (
 
 	revisionLabel = "controller-revision-hash"
 
-	// nodeLeaseStaleAfter is two missed kubelet renewals (every 10 s), well
-	// before the node controller's 40 s grace turns the node's Ready false.
-	nodeLeaseStaleAfter = 20 * time.Second
+	// defaultLeaseDuration is the kubelet's default, used for a Lease that
+	// does not state its own.
+	defaultLeaseDuration = 40 * time.Second
 )
 
 // Sessions says which pods have a csi-link session now.
@@ -48,6 +49,16 @@ type KubeObserver struct {
 	StatefulSet string
 	Sessions    Sessions
 	Clock       Clock
+
+	// leases is when this observer last saw each node's Lease renewal change,
+	// on its own clock, so a node's clock skew never makes a Lease look stale.
+	mu     sync.Mutex
+	leases map[string]leaseSeen
+}
+
+type leaseSeen struct {
+	renewed time.Time // the Lease's renewTime, as the node wrote it
+	seenAt  time.Time // when this observer first saw that value
 }
 
 // Observe reads the StatefulSet, its pods, and each pod's node.
@@ -120,38 +131,59 @@ func (o *KubeObserver) guest(ctx context.Context, pod *corev1.Pod) (Guest, error
 	})
 	switch {
 	case apierrors.IsNotFound(err):
-		// A node that is gone is not Ready.
+		// A node that is gone is not Ready, and is silent.
+		g.NodeSilent = true
 		return g, nil
 	case err != nil:
 		return Guest{}, fmt.Errorf("reading node %s: %w", g.Node, err)
 	}
-	g.NodeReady = nodeReady(node)
-	if !g.NodeReady {
+	switch nodeReadyStatus(node) {
+	case corev1.ConditionTrue:
+		g.NodeReady = true
+	case corev1.ConditionUnknown:
+		// The node controller's verdict after its grace: silence it measured.
+		g.NodeSilent = true
+		return g, nil
+	default:
+		// The kubelet itself reporting not Ready: the node is alive.
 		return g, nil
 	}
-	lease, err := readWithRetry(ctx, o.Clock, func() (*coordinationv1.Lease, error) {
-		var l coordinationv1.Lease
-		err := o.Client.Get(ctx, client.ObjectKey{Namespace: corev1.NamespaceNodeLease, Name: g.Node}, &l)
-		return &l, err
-	})
-	switch {
-	case apierrors.IsNotFound(err):
-		// No Lease to judge by: the node's condition stands.
-	case err != nil:
-		return Guest{}, fmt.Errorf("reading the Lease of node %s: %w", g.Node, err)
-	case leaseStale(lease, o.Clock.Now()):
-		g.NodeReady = false
+	if o.leaseStale(ctx, g.Node) {
+		g.NodeReady, g.NodeSilent = false, true
 	}
 	return g, nil
 }
 
-// leaseStale is a kubelet Lease not renewed within nodeLeaseStaleAfter. A
-// renewal stamped ahead of now (clock skew) counts as fresh.
-func leaseStale(l *coordinationv1.Lease, now time.Time) bool {
+// leaseStale is a node whose kubelet Lease this observer has seen unchanged
+// for half the Lease's duration: two missed renewals, since the kubelet renews
+// every quarter. A Lease it cannot read says nothing, so the node's condition
+// stands, as it did before Leases were read. A Lease seen for the first time
+// is fresh: an observer never counts silence it did not watch.
+func (o *KubeObserver) leaseStale(ctx context.Context, node string) bool {
+	var l coordinationv1.Lease
+	if err := o.Client.Get(ctx, client.ObjectKey{Namespace: corev1.NamespaceNodeLease, Name: node}, &l); err != nil {
+		return false
+	}
 	if l.Spec.RenewTime == nil {
 		return false
 	}
-	return now.Sub(l.Spec.RenewTime.Time) > nodeLeaseStaleAfter
+	renewed := l.Spec.RenewTime.Time
+	now := o.Clock.Now()
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.leases == nil {
+		o.leases = map[string]leaseSeen{}
+	}
+	seen, ok := o.leases[node]
+	if !ok || !seen.renewed.Equal(renewed) {
+		o.leases[node] = leaseSeen{renewed: renewed, seenAt: now}
+		return false
+	}
+	duration := defaultLeaseDuration
+	if d := l.Spec.LeaseDurationSeconds; d != nil && *d > 0 {
+		duration = time.Duration(*d) * time.Second
+	}
+	return now.Sub(seen.seenAt) > duration/2
 }
 
 // Instance names one boot of a metadata server's guest: the pod's UID and its
@@ -191,11 +223,11 @@ func podReady(pod *corev1.Pod) bool {
 	return false
 }
 
-func nodeReady(node *corev1.Node) bool {
+func nodeReadyStatus(node *corev1.Node) corev1.ConditionStatus {
 	for _, c := range node.Status.Conditions {
 		if c.Type == corev1.NodeReady {
-			return c.Status == corev1.ConditionTrue
+			return c.Status
 		}
 	}
-	return false
+	return corev1.ConditionFalse
 }
