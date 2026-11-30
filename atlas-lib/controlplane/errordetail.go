@@ -122,6 +122,13 @@ func validationProblem(item any) string {
 	return strings.Join(path, ".") + ": " + msg
 }
 
+// boundedMessage is a message already parsed out of a response, cut the way
+// ErrorDetail cuts one: on one line and to maxErrorDetail characters. A refusal
+// type keeps its parsed message whole in its field and calls this from Error.
+func boundedMessage(message string) string {
+	return bounded(oneLine(message))
+}
+
 // oneLine folds every run of whitespace and control characters into one space,
 // so a message stays one line in an event and in a status column.
 func oneLine(s string) string {
