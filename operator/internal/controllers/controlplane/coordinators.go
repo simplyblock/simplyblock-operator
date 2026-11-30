@@ -77,6 +77,14 @@ type coordinatorChoice struct {
 // cannot extend without guessing.
 var errMixedPorts = errors.New("the cluster file names coordinators on different ports")
 
+// errMixedTransports is a cluster file with TLS entries beside plain ones. The
+// window gives an address it adds the transport the file's entries have, and a
+// file that has both is one it cannot extend without guessing.
+var errMixedTransports = errors.New("the cluster file names coordinators with and without TLS")
+
+// tlsSuffix marks a cluster-file entry whose process listens on TLS.
+const tlsSuffix = ":tls"
+
 // classRank orders the stateful classes the way the choice takes them. A class
 // absent from the map is not stateful and is never a candidate.
 var classRank = map[string]int{
@@ -90,7 +98,7 @@ var classRank = map[string]int{
 func chooseCoordinators(in coordinatorInput) (coordinatorChoice, error) {
 	unchanged := coordinatorChoice{Placement: simplyblockv1alpha2.HostMaintenanceCoordinatorPlacementUnchanged}
 
-	entries, port, err := parseClusterFile(in.ClusterFile)
+	entries, endpoint, err := parseClusterFile(in.ClusterFile)
 	if err != nil {
 		return unchanged, err
 	}
@@ -135,7 +143,7 @@ func chooseCoordinators(in coordinatorInput) (coordinatorChoice, error) {
 		if g.FaultDomain == in.Zone || in.LeavingZones[g.FaultDomain] {
 			continue
 		}
-		if kept[in.address(g.ID, port)] {
+		if kept[in.address(g.ID, endpoint)] {
 			continue
 		}
 		candidates = append(candidates, g)
@@ -180,10 +188,10 @@ func chooseCoordinators(in coordinatorInput) (coordinatorChoice, error) {
 	set := make([]string, 0, len(entries))
 	set = append(set, keep...)
 	for _, g := range spread {
-		set = append(set, in.address(g.ID, port))
+		set = append(set, in.address(g.ID, endpoint))
 	}
 	for _, g := range shared {
-		set = append(set, in.address(g.ID, port))
+		set = append(set, in.address(g.ID, endpoint))
 	}
 	placement := simplyblockv1alpha2.HostMaintenanceCoordinatorPlacementSpread
 	if len(shared) > 0 {
@@ -201,9 +209,10 @@ func (in coordinatorInput) hostname(id string) string {
 	return fmt.Sprintf("%s-%s.%s.%s.svc.%s", in.ClusterName, id, in.ClusterName, in.Namespace, in.DNSDomain)
 }
 
-// address is a process group's cluster-file entry on the port the file uses.
-func (in coordinatorInput) address(id, port string) string {
-	return in.hostname(id) + ":" + port
+// address is a process group's cluster-file entry at the endpoint the file's
+// entries share: their port, and `:tls` where they carry it.
+func (in coordinatorInput) address(id, endpoint string) string {
+	return in.hostname(id) + ":" + endpoint
 }
 
 // clusterFileEntry is one coordinator of a cluster file: its host, and the
@@ -214,8 +223,15 @@ type clusterFileEntry struct {
 }
 
 // parseClusterFile reads `<description>:<id>@<entry>,<entry>,...` and returns the
-// entries and the one port they share. An entry is `<host>:<port>` with an
-// optional `:tls` suffix.
+// entries and the one endpoint they share. An entry is `<host>:<port>` with an
+// optional `:tls` suffix, and the endpoint is what follows the host: `<port>`,
+// or `<port>:tls` under mutual TLS.
+//
+// The suffix is part of the address. A coordinator named without it is one
+// fdbcli dials in plain text, and a process that listens on TLS only never
+// answers: with the chart's default mutual TLS every coordinator move wrote
+// `a:4500:tls b:4500:tls c:4500`, the command failed, and each drained host
+// took its coordinator down with it (OpenShift, 2026-11-30).
 func parseClusterFile(file string) ([]clusterFileEntry, string, error) {
 	file = strings.TrimSpace(file)
 	if file == "" {
@@ -227,12 +243,13 @@ func parseClusterFile(file string) ([]clusterFileEntry, string, error) {
 	}
 	var entries []clusterFileEntry
 	port := ""
+	overTLS := false
 	for _, raw := range strings.Split(list, ",") {
 		raw = strings.TrimSpace(raw)
 		if raw == "" {
 			continue
 		}
-		hostPort := strings.TrimSuffix(raw, ":tls")
+		hostPort, entryTLS := strings.CutSuffix(raw, tlsSuffix)
 		host, p, ok := strings.Cut(hostPort, ":")
 		if !ok || host == "" || p == "" {
 			return nil, "", fmt.Errorf("the cluster file entry %q is not host:port", raw)
@@ -240,8 +257,14 @@ func parseClusterFile(file string) ([]clusterFileEntry, string, error) {
 		if port != "" && p != port {
 			return nil, "", fmt.Errorf("%w: %s and %s", errMixedPorts, port, p)
 		}
-		port = p
+		if len(entries) > 0 && entryTLS != overTLS {
+			return nil, "", fmt.Errorf("%w: %s", errMixedTransports, raw)
+		}
+		port, overTLS = p, entryTLS
 		entries = append(entries, clusterFileEntry{host: host, raw: raw})
+	}
+	if overTLS {
+		return entries, port + tlsSuffix, nil
 	}
 	return entries, port, nil
 }
