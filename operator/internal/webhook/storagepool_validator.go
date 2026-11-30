@@ -1,6 +1,6 @@
 // The StoragePool admission guard: a validating webhook that refuses a pool
-// naming a StorageCluster that does not exist, and a striped pool its cluster
-// cannot serve.
+// naming a StorageCluster that does not exist, a striped pool its cluster
+// cannot serve, and a size ceiling the operator cannot read.
 //
 // It answers exactly one question — whether the named object is there — and
 // leaves everything about the cluster's readiness to the reconcile. The line
@@ -35,6 +35,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
 // matchPolicy=Equivalent is load-bearing rather than a default worth inheriting.
@@ -85,6 +86,9 @@ func (v *StoragePoolValidator) Handle(ctx context.Context, req admission.Request
 	if err := v.Decoder.Decode(req, pool); err != nil {
 		return admission.Errored(http.StatusBadRequest, err)
 	}
+	if refusal := unreadableLimit(pool, nil); refusal != "" {
+		return admission.Denied(refusal)
+	}
 
 	namespace := pool.Namespace
 	if namespace == "" {
@@ -122,22 +126,26 @@ func (v *StoragePoolValidator) Handle(ctx context.Context, req admission.Request
 	return admission.Allowed("")
 }
 
-// handleUpdate checks an update that stripes the pool, as a create would be. One
-// that leaves the stripe as it was, and one whose cluster is gone, are admitted.
+// handleUpdate checks an update that stripes the pool, or changes a size
+// ceiling, as a create would be. One that leaves both as they were, and one
+// whose cluster is gone, are admitted.
 func (v *StoragePoolValidator) handleUpdate(ctx context.Context, req admission.Request) admission.Response {
 	pool := &simplyblockv1alpha2.StoragePool{}
 	if err := v.Decoder.Decode(req, pool); err != nil {
 		return admission.Errored(http.StatusBadRequest, err)
 	}
-	width := stripeWidth(pool)
-	if width < 2 || len(req.OldObject.Raw) == 0 {
+	if len(req.OldObject.Raw) == 0 {
 		return admission.Allowed("")
 	}
 	old := &simplyblockv1alpha2.StoragePool{}
 	if err := v.Decoder.DecodeRaw(req.OldObject, old); err != nil {
 		return admission.Errored(http.StatusBadRequest, err)
 	}
-	if stripeWidth(old) == width {
+	if refusal := unreadableLimit(pool, old); refusal != "" {
+		return admission.Denied(refusal)
+	}
+	width := stripeWidth(pool)
+	if width < 2 || stripeWidth(old) == width {
 		return admission.Allowed("")
 	}
 
@@ -161,6 +169,36 @@ func (v *StoragePoolValidator) handleUpdate(ctx context.Context, req admission.R
 		return admission.Denied(reason)
 	}
 	return admission.Allowed("")
+}
+
+// unreadableLimit is the refusal for a size ceiling the operator cannot read,
+// and empty when both can be read. The controller reads one it cannot parse as
+// zero, which the control plane takes as unlimited, so admitting it would create
+// a pool without the ceiling it was written with. On an update, old is the
+// stored pool, and a ceiling the update leaves as it was is not checked, so a
+// pool written before this rule stays editable.
+func unreadableLimit(pool, old *simplyblockv1alpha2.StoragePool) string {
+	var limits, oldLimits simplyblockv1alpha2.PoolLimits
+	if pool.Spec.Limits != nil {
+		limits = *pool.Spec.Limits
+	}
+	if old != nil && old.Spec.Limits != nil {
+		oldLimits = *old.Spec.Limits
+	}
+	for _, field := range []struct{ path, value, was string }{
+		{"spec.limits.capacity", limits.Capacity, oldLimits.Capacity},
+		{"spec.limits.maxVolumeSize", limits.MaxVolumeSize, oldLimits.MaxVolumeSize},
+	} {
+		if field.value == "" || (old != nil && field.value == field.was) {
+			continue
+		}
+		if size := utils.ParseSize(field.value, "si/iec", "", false); size == nil || *size < 0 {
+			return fmt.Sprintf("%s is %q, which is not a size. Write a number of bytes, "+
+				"optionally with a decimal or binary unit such as 500G, 10T, or 512Gi; "+
+				"leave it empty for no limit", field.path, field.value)
+		}
+	}
+	return ""
 }
 
 // stripeWidth is the stripe width a pool's volumes are created with, and 0 for

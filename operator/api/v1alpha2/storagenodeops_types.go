@@ -117,7 +117,9 @@ type MigrateSpec struct {
 
 	// NewSsdPcie lists additional NVMe PCI addresses to bind on the target host,
 	// passed through to the control-plane restart as new_ssd_pcie and merged into
-	// the node's effective allow list so they survive a later rebuild.
+	// the node's effective allow list so they survive a later rebuild. Each entry
+	// is a PCI address in domain:bus:device.function form, such as 0000:3b:00.0.
+	// +kubebuilder:validation:items:Pattern=`^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$`
 	// +optional
 	NewSsdPcie []string `json:"newSsdPcie,omitempty"`
 }
