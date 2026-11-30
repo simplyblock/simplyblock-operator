@@ -40,7 +40,11 @@ func (r *ControlPlaneReconciler) managementAPIStamped(
 	if err != nil {
 		return nil, err
 	}
-	objects := append(managementAPIObjects(cp), tasksDisruptionBudget(cp.Namespace, hold))
+	objects, err := r.prometheusGated(ctx, cp, managementAPIObjects(cp))
+	if err != nil {
+		return nil, err
+	}
+	objects = append(objects, tasksDisruptionBudget(cp.Namespace, hold))
 
 	var file corev1.ConfigMap
 	key := client.ObjectKey{Namespace: cp.Namespace, Name: clusterFileConfigMapName}
