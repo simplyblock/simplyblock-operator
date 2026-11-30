@@ -83,14 +83,17 @@ type DeviceFilter struct {
 	// PcieAllowList restricts candidates to these PCI addresses. This and the two
 	// PCI filters below narrow the NVMe class alone, because a logical block
 	// device has no PCI address to match, so setting any of them on a run that
-	// scans the block class is rejected by the rule on this type.
+	// scans the block class is rejected by the rule on this type. Each entry is a
+	// PCI address in domain:bus:device.function form, such as 0000:3b:00.0.
+	// +kubebuilder:validation:items:Pattern=`^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$`
 	// +listType=set
 	// +optional
 	PcieAllowList []string `json:"pcieAllowList,omitempty"`
 
 	// PcieDenyList excludes these PCI addresses. On a fleet that is uniform
 	// about which slot holds the boot device, this is what keeps that device out
-	// of every group of every draft.
+	// of every group of every draft. Entries take the same form as pcieAllowList.
+	// +kubebuilder:validation:items:Pattern=`^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$`
 	// +listType=set
 	// +optional
 	PcieDenyList []string `json:"pcieDenyList,omitempty"`

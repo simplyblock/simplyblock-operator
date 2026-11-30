@@ -176,11 +176,13 @@ spec:
                     pcieAllowList:
                       description: PcieAllowList overrides the list of PCI addresses allowed for use on this node.
                       items:
+                        pattern: ^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$
                         type: string
                       type: array
                     pcieDenyList:
                       description: PcieDenyList overrides the list of PCI addresses excluded from use on this node.
                       items:
+                        pattern: ^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$
                         type: string
                       type: array
                     pcieModel:
@@ -571,17 +573,22 @@ spec:
                       description: |-
                         PcieAllowList selects devices by PCI address. It is the one device field a
                         migration writes, merging spec.migrate.newSsdPcie into it so devices added
-                        on the target host survive a later rebuild, so it is guarded by the
-                        StorageNode validating webhook rather than by a marker. This and the two
+                        on the target host survive a later rebuild, so it stays writable and is
+                        guarded by the StorageNode validating webhook. Each entry is a PCI address
+                        in domain:bus:device.function form, such as 0000:3b:00.0. This and the two
                         PCI filters below belong to an NVMe cluster: the webhook rejects them on a
                         cluster whose deviceClass is LogicalBlock, because a logical block device
                         has no PCI address to match.
                       items:
+                        pattern: ^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$
                         type: string
                       type: array
                     pcieDenyList:
-                      description: PcieDenyList excludes devices by PCI address.
+                      description: |-
+                        PcieDenyList excludes devices by PCI address, in the same form as
+                        pcieAllowList.
                       items:
+                        pattern: ^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$
                         type: string
                       type: array
                       x-kubernetes-validations:
