@@ -1,12 +1,17 @@
 // What of a control-plane error response reaches an error message, and through
 // it a Kubernetes event or an object's status.
 //
-// Regression: simplyblock-operator#201 — every failed call embedded the whole
+// Regression: simplyblock-operator#201. Every failed call embedded the whole
 // response body, so a stack trace, an HTML error page from a proxy in front of
 // the API, or a multi-kilobyte JSON document went into events and status that
 // anyone who can read the object can read.
+//
+// Regression: simplyblock-operator#1014 review. A sync-replication refusal
+// (detail as an object) arrived as raw JSON, a body with a stack trace and no
+// message field passed the stack trace through, a validation failure lost the
+// field it named, and an error its detail repeated was printed twice.
 
-package webapi
+package controlplane
 
 import (
 	"strings"
@@ -35,8 +40,24 @@ func TestErrorDetail(t *testing.T) {
 			name: "a request validation failure",
 			body: `{"detail":[{"loc":["body","name"],"msg":"field required","type":"missing"},` +
 				`{"loc":["body","size"],"msg":"value is not a valid integer","type":"int_parsing"}]}`,
-			want: "field required; value is not a valid integer",
+			want: "body.name: field required; body.size: value is not a valid integer",
 		},
+		{
+			name: "a sync-replication refusal, whose detail is an object",
+			body: `{"detail":{"message":"site is required on a sync-replication cluster","task_id":"t1"}}`,
+			want: "site is required on a sync-replication cluster",
+		},
+		{
+			name: "an error the detail repeats",
+			body: `{"error":"Control plane unavailable","detail":"Control plane unavailable"}`,
+			want: "Control plane unavailable",
+		},
+		{
+			name: "a stack trace without a message",
+			body: `{"exception":null,"stacktrace":"Traceback (most recent call last):\n  File \"/app/x.py\""}`,
+			want: noErrorMessage,
+		},
+		{name: "a JSON array", body: `[{"detail":"x"}]`, want: noErrorMessage},
 		{
 			name: "an exception with its stack trace",
 			body: `{"exception":"KeyError: 'uuid'","stacktrace":[["/app/simplyblock_core/db.py",42,"get","x"]]}`,
@@ -45,7 +66,7 @@ func TestErrorDetail(t *testing.T) {
 		{name: "plain text", body: "Internal Server Error\n", want: "Internal Server Error"},
 		{name: "an HTML page", body: "<html><body><h1>502 Bad Gateway</h1>nginx</body></html>", want: "HTML response omitted"},
 		{name: "an empty body", body: "  ", want: "empty response"},
-		{name: "JSON without a message", body: `{"results":[1,2,3]}`, want: `{"results":[1,2,3]}`},
+		{name: "JSON without a message", body: `{"results":[1,2,3]}`, want: noErrorMessage},
 		{name: "lines folded into one", body: "first line\r\n\tsecond line", want: "first line second line"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

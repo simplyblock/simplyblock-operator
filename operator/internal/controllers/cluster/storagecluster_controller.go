@@ -491,7 +491,7 @@ func (r *StorageClusterReconciler) postCluster(
 				r.Recorder.Eventf(cluster, nil, corev1.EventTypeWarning,
 					ClusterCreationFailed, ClusterCreationFailed,
 					"The control plane refused the cluster (status=%d): %s",
-					refusal.StatusCode, refusal.Body)
+					refusal.StatusCode, atlascp.ErrorDetail([]byte(refusal.Body)))
 			} else {
 				r.Recorder.Eventf(cluster, nil, corev1.EventTypeWarning,
 					ClusterCreationFailed, ClusterCreationFailed,

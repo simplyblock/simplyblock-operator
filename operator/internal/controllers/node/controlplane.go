@@ -483,14 +483,16 @@ func ignoreGone(err error) error {
 }
 
 // ControlPlaneError is a request the control plane refused. It carries the status
-// and the whole body, because the body is where the control plane says why.
+// and the whole body, because the body is where the control plane says why, and
+// refusalReason reads it whole. Error carries only the control plane's message
+// from it, through webapi.ErrorDetail, because the text reaches events and status.
 type ControlPlaneError struct {
 	Status int
 	Body   string
 }
 
 func (e *ControlPlaneError) Error() string {
-	return fmt.Sprintf("the control plane answered %d: %s", e.Status, e.Body)
+	return fmt.Sprintf("the control plane answered %d: %s", e.Status, webapi.ErrorDetail([]byte(e.Body)))
 }
 
 // clientFor is the client this call goes out on.

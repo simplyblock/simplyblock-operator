@@ -181,7 +181,7 @@ func parsePoolResponse(data []byte) (poolDTO, error) {
 		return legacy.toDTO(), nil
 	default:
 		return poolDTO{}, fmt.Errorf(
-			"the pool response carries neither an id nor a uuid: %s", string(data))
+			"the pool response carries neither an id nor a uuid: %s", webapi.ErrorDetail(data))
 	}
 }
 
