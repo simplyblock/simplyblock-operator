@@ -93,7 +93,7 @@ func (r *ControlPlaneReconciler) tasksHoldNow(ctx context.Context, namespace str
 }
 
 // heldAt reports whether the hold is on, that long into a run of adds. A clock
-// that went backwards reads as the start of the run.
+// that went backward reads as the start of the run.
 func heldAt(into time.Duration) bool {
 	if into < 0 {
 		return true

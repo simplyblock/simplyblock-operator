@@ -79,8 +79,8 @@ type ControlPlaneReconciler struct {
 	// the embedded manifest names.
 	NUMAPluginImage string
 
-	// Now is the clock the tasks hold is measured against. Nil is time.Now; a
-	// test sets it to move time without waiting.
+	// Now, when set, is the clock the tasks hold is measured against. Nil is
+	// time.Now; a test sets it to move time without waiting.
 	Now func() time.Time
 
 	// OpenShift is whether the cluster is an OpenShift one. It decides the
