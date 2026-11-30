@@ -44,6 +44,10 @@ spec:
     # It is the only availability condition that can be waived: a mounted or
     # otherwise busy device is never reported, because simplyblock taking it
     # would corrupt whatever is using it.
+    #
+    # That is an NVMe run, which this one is. In a logical block device run
+    # (enableLogicalBlockDevices) the same field chooses partitions over whole
+    # disks: set, the run proposes partitions and no whole disk.
     enablePartitionedDevices: true
 
     # The network the draft proposes, overriding the one discovery chooses.

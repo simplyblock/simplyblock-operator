@@ -537,6 +537,21 @@ checkDiscovery() {
     ok=0
   fi
 
+  # A logical-block-device run proposes whole disks unless partitions are asked for.
+  got="$(operatorOps standalone --set discovery.enableLogicalBlockDevices=true |
+    "$yq" '(.spec.discover.enablePartitionedDevices | tostring)')"
+  if [ "$got" != "false" ]; then
+    echo "  discovery: a block run rendered enablePartitionedDevices=[${got}], want [false]"
+    ok=0
+  fi
+  got="$(operatorOps standalone --set discovery.enableLogicalBlockDevices=true \
+    --set discovery.enablePartitionedDevices=true |
+    "$yq" '(.spec.discover.enablePartitionedDevices | tostring)')"
+  if [ "$got" != "true" ]; then
+    echo "  discovery: a block run asking for partitions rendered [${got}], want [true]"
+    ok=0
+  fi
+
   doc="$(operatorOps standalone \
     --set discovery.nodeSelector.node-role\\.kubernetes\\.io/simplyblock-storage="" \
     --set discovery.enableControlPlaneNodes=true \

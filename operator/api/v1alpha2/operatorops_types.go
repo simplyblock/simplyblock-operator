@@ -240,17 +240,27 @@ type DiscoverSpec struct {
 	// +optional
 	EnableLogicalBlockDevices *bool `json:"enableLogicalBlockDevices,omitempty"`
 
-	// EnablePartitionedDevices reports devices carrying a partition table
-	// alongside the available ones, for the administrator who knows the table is
-	// stale and intends to hand the device over anyway. It is the only one of the
-	// three availability conditions that can be waived: a mounted or otherwise
-	// busy device is never reported, because simplyblock taking it would corrupt
-	// whatever is using it.
+	// EnablePartitionedDevices says what a device carrying a partition table is to
+	// the run, and that depends on the class the run scans.
+	//
+	// An NVMe run reports such a device alongside the available ones, for the
+	// administrator who knows the table is stale and intends to hand the device
+	// over anyway. It is the only one of the three availability conditions that
+	// can be waived: a mounted or otherwise busy device is never reported, because
+	// simplyblock taking it would corrupt whatever is using it.
+	//
+	// A logical block device run takes it as the choice between partitions and
+	// whole disks, which a cluster does not mix. Set, the run proposes partitions
+	// and no whole disk: the usable partitions it finds, one of each disk, the
+	// largest. The one exception is a run that also sets ForceJournalDevice, which
+	// keeps one whole disk per worker beside the partitions, for the journal.
+	// Unset, the run proposes whole disks and no partition, and a disk carrying a
+	// partition table is refused unless every partition on it is what a previous
+	// simplyblock deployment left.
 	//
 	// It is a statement about the run rather than a member of DeviceFilter for
-	// the reason EnableLogicalBlockDevices is: it waives an availability
-	// condition for whichever class is scanned, and so widens what is reported,
-	// where every member of the filter narrows it.
+	// the reason EnableLogicalBlockDevices is: it decides which devices are looked
+	// at, where every member of the filter narrows them.
 	// +optional
 	EnablePartitionedDevices *bool `json:"enablePartitionedDevices,omitempty"`
 

@@ -262,16 +262,23 @@ discovery:
   # selects the class rather than adding one.
   enableLogicalBlockDevices: false
 
-  # Report devices carrying a partition table alongside the available ones. On,
-  # because a machine that has held data before carries one on every disk and
-  # refusing them makes the run meant to show a fleet what it has report that it
-  # has nothing. It waives the table and nothing else: a device that is also
-  # mounted, held by the kernel, or carrying swap stays out. It widens what the
-  # run reports for either class, which is why it sits here rather than among
-  # the filters.
-  # -- Reports devices that carry a partition table. Devices that are mounted, in use, or carry swap
-  # stay excluded.
-  enablePartitionedDevices: true
+  # What a device carrying a partition table is to the run. It depends on the
+  # class, and so does the default, which is why the key is left unset here.
+  #
+  # An NVMe run reports such a device alongside the available ones. On by
+  # default, because a machine that has held data before carries a table on
+  # every disk and refusing them makes the run meant to show a fleet what it has
+  # report that it has nothing. It waives the table and nothing else: a device
+  # that is also mounted, held by the kernel, or carrying swap stays out.
+  #
+  # A logical block device run (enableLogicalBlockDevices) takes it as the
+  # choice between partitions and whole disks. Off by default: the run proposes
+  # whole disks. On, it proposes partitions and no whole disk, one partition of
+  # each disk, and with forceJournalDevice one whole disk per worker beside
+  # them for the journal.
+  # -- NVMe: reports devices that carry a partition table (default true). Logical block devices:
+  # proposes partitions instead of whole disks (default false).
+  # enablePartitionedDevices: true
 
   # Dedicate a journal device on a fleet whose disks do not say which one.
   #
