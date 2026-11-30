@@ -406,16 +406,17 @@ func TestALeaderWaitingForThePeerSiteDoesNotRunOutItsDeadline(t *testing.T) {
 	}
 }
 
-// The deadline still bounds the leader's own work: its own nodes not coming
-// online is not a wait on the other site.
-func TestALeaderWhoseOwnNodesAreNotOnlineStillRunsOutItsDeadline(t *testing.T) {
+// The deadline still bounds the leader's own work: one of its own nodes having
+// stopped short of Online is not a wait on the other site, and not a node on
+// its way either.
+func TestALeaderWhoseOwnNodeFailedStillRunsOutItsDeadline(t *testing.T) {
 	ctx := context.Background()
 	config, r := anExpandedStretchedDocument(t, simplyblockv1alpha2.StretchedRoleLeader, 0, 0)
 	var node simplyblockv1alpha2.StorageNode
 	if err := r.Get(ctx, client.ObjectKey{Namespace: theNamespace, Name: config.Status.NodeRefs[0]}, &node); err != nil {
 		t.Fatalf("reading the node: %v", err)
 	}
-	node.Status.Phase = simplyblockv1alpha2.StorageNodePhaseProvisioning
+	node.Status.Phase = simplyblockv1alpha2.StorageNodePhaseFailed
 	if err := r.Update(ctx, &node); err != nil {
 		t.Fatalf("writing the node: %v", err)
 	}
@@ -426,5 +427,58 @@ func TestALeaderWhoseOwnNodesAreNotOnlineStillRunsOutItsDeadline(t *testing.T) {
 	}
 	if got := reread(t, r, config); got.Status.Phase != simplyblockv1alpha2.ClusterDeploymentConfigPhaseFailed {
 		t.Errorf("phase = %q, want Failed when the leader's own nodes outlive the deadline", got.Status.Phase)
+	}
+}
+
+// A leader that failed in Activating is still a leader: the late activation
+// goes through the same step, so it holds until the other site can take a
+// stripe and asks only then.
+func TestALeaderThatFailedStillWaitsForThePeerSiteBeforeActivatingLate(t *testing.T) {
+	ctx := context.Background()
+	config, r := anExpandedStretchedDocument(t, simplyblockv1alpha2.StretchedRoleLeader, 3, 1)
+	config = withActivatingStep(t, r, config, time.Now().Add(-time.Minute))
+	config.Status.Phase = simplyblockv1alpha2.ClusterDeploymentConfigPhaseFailed
+	config.Status.Message = outlivedActivating
+	if err := r.Status().Update(ctx, config); err != nil {
+		t.Fatalf("fail the document: %v", err)
+	}
+
+	result, err := r.Reconcile(ctx, requestFor(config))
+	if err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+	if n := raisedOps(t, r.Client); n != 0 {
+		t.Errorf("a failed leader raised %d operations while its peer site was not ready", n)
+	}
+	if result.RequeueAfter == 0 {
+		t.Error("a failed leader waiting for its peer site is never looked at again")
+	}
+	if got := reread(t, r, config).Status.Phase; got != simplyblockv1alpha2.ClusterDeploymentConfigPhaseFailed {
+		t.Errorf("phase = %q while the peer site is not ready, want the failure kept", got)
+	}
+
+	var nodes simplyblockv1alpha2.StorageNodeList
+	if err := r.List(ctx, &nodes); err != nil {
+		t.Fatalf("list the nodes: %v", err)
+	}
+	for i := range nodes.Items {
+		node := &nodes.Items[i]
+		if node.Spec.Stretched == nil || !node.Spec.Stretched.Remote {
+			continue
+		}
+		node.Status.Status = "online"
+		if err := r.Update(ctx, node); err != nil {
+			t.Fatalf("bring %s online: %v", node.Name, err)
+		}
+	}
+
+	if _, err := r.Reconcile(ctx, requestFor(config)); err != nil {
+		t.Fatalf("reconcile once the peer site is ready: %v", err)
+	}
+	if n := raisedOps(t, r.Client); n != 1 {
+		t.Errorf("raised %d operations once the peer site was ready, want the one activation", n)
+	}
+	if got := reread(t, r, config).Status.Phase; got != simplyblockv1alpha2.ClusterDeploymentConfigPhaseExpanded {
+		t.Errorf("phase = %q, want Expanded", got)
 	}
 }

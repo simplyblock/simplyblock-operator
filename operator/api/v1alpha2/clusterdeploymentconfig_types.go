@@ -55,7 +55,10 @@ const (
 	ClusterDeploymentConfigPhaseExpanded ClusterDeploymentConfigPhase = "Expanded"
 
 	// ClusterDeploymentConfigPhaseFailed is a document the expansion refused or
-	// could not finish.
+	// could not finish. It is final, with one exception: a document that failed
+	// in its last step, waiting for nodes it had already created, becomes
+	// Expanded if those nodes come online within a day and the activation it
+	// owed is asked for.
 	ClusterDeploymentConfigPhaseFailed ClusterDeploymentConfigPhase = "Failed"
 )
 
