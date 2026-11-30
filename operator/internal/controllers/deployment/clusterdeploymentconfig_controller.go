@@ -76,6 +76,14 @@ const (
 	// nodes looks at them again. Nothing is waiting on the answer but the
 	// cluster, so it is slower than a step in progress.
 	lateActivationRetry = time.Minute
+
+	// lateActivationWindow is how long after its Activating deadline a failed
+	// document is still looked at. It bounds the polling, which nothing else
+	// ends for a document whose nodes never all come online, and it keeps the
+	// operator from activating a cluster long after anybody expected it to: a
+	// document that failed days ago, on a cluster somebody has since left
+	// inactive on purpose, is left as it is.
+	lateActivationWindow = 24 * time.Hour
 )
 
 // ClusterDeploymentConfigReconciler reconciles a ClusterDeploymentConfig.
@@ -134,14 +142,17 @@ func (r *ClusterDeploymentConfigReconciler) Reconcile(
 		return ctrl.Result{}, nil
 	}
 
-	// Expanded and Failed are terminal. A document is the record of one
-	// deployment action, so re-running it is writing another document rather than
-	// editing this one.
+	// Expanded and Failed are where the expansion ends. A document is the
+	// record of one deployment action, so re-running it is writing another
+	// document rather than editing this one. The one way out of Failed is not a
+	// re-run: a document that failed in its last step, waiting for nodes it had
+	// already created, still asks for the activation it owes if they come
+	// online within lateActivationWindow, and ends Expanded (activateLate).
 	if terminalConfig(config.Status.Phase) {
 		if config.Status.Phase == simplyblockv1alpha2.ClusterDeploymentConfigPhaseExpanded {
 			return ctrl.Result{}, r.carryStretchedRole(ctx, &config)
 		}
-		if failedAwaitingNodes(&config) {
+		if failedAwaitingNodes(&config, time.Now()) {
 			return r.activateLate(ctx, &config)
 		}
 		return ctrl.Result{}, nil
@@ -238,7 +249,7 @@ func (r *ClusterDeploymentConfigReconciler) expand(
 		// supercluster's members are activated one by one, each as soon as its
 		// own nodes are online, and a member that is ready does not wait for
 		// another member's nodes. The step emits AwaitingNodes itself.
-		node, phase, err := r.nodeBeingProvisioned(ctx, config)
+		node, err := r.nodeBeingProvisioned(ctx, config)
 		if err != nil {
 			return ctrl.Result{RequeueAfter: configRetry}, r.note(ctx, config,
 				simplyblockv1alpha2.ClusterDeploymentConfigPhaseExpanding, err.Error())
@@ -247,7 +258,7 @@ func (r *ClusterDeploymentConfigReconciler) expand(
 			if err := r.rearmActivating(ctx, config); err != nil {
 				return ctrl.Result{}, err
 			}
-			awaitingNodes = fmt.Sprintf("waiting on %s: StorageNode %s is %s", current, node, phase)
+			awaitingNodes = fmt.Sprintf("waiting on %s: %s", current, node)
 		}
 	}
 	// The machine was read before the deadline was moved, so what it says about
@@ -446,14 +457,24 @@ func (r *ClusterDeploymentConfigReconciler) everyUnfinishedDocument(
 	return requests
 }
 
-// succeed records the expansion's outcome.
+// succeed records the expansion's outcome and how long it took.
 func (r *ClusterDeploymentConfigReconciler) succeed(
+	ctx context.Context, config *simplyblockv1alpha2.ClusterDeploymentConfig,
+) error {
+	observeExpansion(config)
+	return r.recordExpanded(ctx, config)
+}
+
+// recordExpanded writes the outcome of an expansion that finished. It observes
+// no duration: succeed does that for an expansion that ran straight through,
+// and a late activation's elapsed time is mostly the time the document spent
+// Failed, which is not how long an expansion takes.
+func (r *ClusterDeploymentConfigReconciler) recordExpanded(
 	ctx context.Context, config *simplyblockv1alpha2.ClusterDeploymentConfig,
 ) error {
 	message := fmt.Sprintf("expanded into cluster %s and %d node(s)",
 		config.Status.ClusterRef, len(config.Status.NodeRefs))
 	r.emit(config, corev1.EventTypeNormal, NodesCreated, message)
-	observeExpansion(config)
 	// Success records the terminal step Completed. A failure keeps its step,
 	// which says where the expansion stopped.
 	return r.writeStatus(ctx, config,
@@ -467,12 +488,21 @@ func (r *ClusterDeploymentConfigReconciler) succeed(
 }
 
 // failedAwaitingNodes reports a document that failed in its last step, with
-// everything it was to create already created. What it still owes is the
-// activation, and that is not re-running the deployment.
-func failedAwaitingNodes(config *simplyblockv1alpha2.ClusterDeploymentConfig) bool {
-	return config.Status.Phase == simplyblockv1alpha2.ClusterDeploymentConfigPhaseFailed &&
-		configStep(config.Status.Step.State) == stepActivating &&
-		config.Status.ClusterRef != "" && len(config.Status.NodeRefs) > 0
+// everything it was to create already created, no longer ago than
+// lateActivationWindow. What it still owes is the activation, and that is not
+// re-running the deployment.
+//
+// A failure keeps its step and the step's deadline, so the deadline is when the
+// document failed. One that records none cannot be placed in time and is left
+// alone.
+func failedAwaitingNodes(config *simplyblockv1alpha2.ClusterDeploymentConfig, now time.Time) bool {
+	if config.Status.Phase != simplyblockv1alpha2.ClusterDeploymentConfigPhaseFailed ||
+		configStep(config.Status.Step.State) != stepActivating ||
+		config.Status.ClusterRef == "" || len(config.Status.NodeRefs) == 0 {
+		return false
+	}
+	deadline, has := config.Status.Step.KubeDeadline()
+	return has && now.Before(deadline.Add(lateActivationWindow))
 }
 
 // activateLate asks for the activation of a document that failed while it was
@@ -486,7 +516,13 @@ func failedAwaitingNodes(config *simplyblockv1alpha2.ClusterDeploymentConfig) bo
 //
 // Nothing is written while the nodes are not there, so the document keeps the
 // failure it recorded. When they are, the activation is asked for as the step
-// would have, and the document ends Expanded.
+// would have, and the document ends Expanded. An activation asked of a cluster
+// that is already active, or being activated, makes no call to the control
+// plane (StorageClusterOpsReconciler.request), so a cluster somebody activated
+// by hand in the meantime is not activated twice.
+//
+// The document is looked at once a minute until lateActivationWindow has
+// passed, and then no more: failedAwaitingNodes stops reporting it.
 func (r *ClusterDeploymentConfigReconciler) activateLate(
 	ctx context.Context, config *simplyblockv1alpha2.ClusterDeploymentConfig,
 ) (ctrl.Result, error) {
@@ -514,7 +550,7 @@ func (r *ClusterDeploymentConfigReconciler) activateLate(
 	r.emit(config, corev1.EventTypeNormal, ActivatedLate, fmt.Sprintf(
 		"Every node of cluster %s came online after step %s had outlived its deadline; the activation was asked for",
 		config.Status.ClusterRef, stepActivating))
-	return ctrl.Result{}, r.succeed(ctx, config)
+	return ctrl.Result{}, r.recordExpanded(ctx, config)
 }
 
 // fail records a terminal refusal.
@@ -677,7 +713,9 @@ func (r *ClusterDeploymentConfigReconciler) carryStretchedRole(
 	return nil
 }
 
-// terminalConfig reports a phase the document can never leave.
+// terminalConfig reports a phase the expansion ends in. Expanded is never left.
+// Failed is left one way only: a document that failed in Activating, waiting for
+// nodes it had created, ends Expanded if they come online in time (activateLate).
 func terminalConfig(phase simplyblockv1alpha2.ClusterDeploymentConfigPhase) bool {
 	switch phase {
 	case simplyblockv1alpha2.ClusterDeploymentConfigPhaseExpanded,

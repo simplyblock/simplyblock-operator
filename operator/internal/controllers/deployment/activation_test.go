@@ -22,6 +22,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/simplyblock/atlas/statemachine"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
@@ -165,6 +166,16 @@ func setPhaseOf(
 // controller is working on looks like.
 func underADeadline(t *testing.T, r *ClusterDeploymentConfigReconciler, deadline time.Time) {
 	t.Helper()
+	onAStep(t, r, simplyblockv1alpha2.StorageNodeStepResolving, "", deadline)
+}
+
+// onAStep puts every node that is not Online on the given step of its
+// provisioning, with the given deadline and the message the node reports.
+func onAStep(
+	t *testing.T, r *ClusterDeploymentConfigReconciler,
+	step simplyblockv1alpha2.StorageNodeStep, message string, deadline time.Time,
+) {
+	t.Helper()
 	ctx := context.Background()
 	var nodes simplyblockv1alpha2.StorageNodeList
 	if err := r.List(ctx, &nodes); err != nil {
@@ -176,9 +187,8 @@ func underADeadline(t *testing.T, r *ClusterDeploymentConfigReconciler, deadline
 		if node.Status.Phase == simplyblockv1alpha2.StorageNodePhaseOnline {
 			continue
 		}
-		node.Status.Step = statemachine.KubeSnapshot{
-			State: string(simplyblockv1alpha2.StorageNodeStepResolving), Deadline: &when,
-		}
+		node.Status.Step = statemachine.KubeSnapshot{State: string(step), Deadline: &when}
+		node.Status.Message = message
 		if err := r.Update(ctx, node); err != nil {
 			t.Fatalf("put %s on a step: %v", node.Name, err)
 		}
@@ -425,5 +435,166 @@ func TestTheActivationDeadlineIsNotRewrittenOnEveryPass(t *testing.T) {
 	}
 	if deadline, _ := reread(t, r, config).Status.Step.KubeDeadline(); !deadline.Equal(entered) {
 		t.Errorf("the deadline moved from %v to %v with most of it left", entered, deadline)
+	}
+}
+
+// Only the steps of a node add hold the deadline. A node held in a
+// configuration or network check waits on something an administrator has yet to
+// supply, under a deadline of a day, and a document that waited with it would
+// stay Expanding for a day where it used to say after an hour that the
+// deployment was not finishing.
+func TestOnlyTheStepsOfANodeAddHoldTheActivationDeadline(t *testing.T) {
+	for _, tc := range []struct {
+		step  simplyblockv1alpha2.StorageNodeStep
+		holds bool
+	}{
+		{simplyblockv1alpha2.StorageNodeStepAwaitingSlot, true},
+		{simplyblockv1alpha2.StorageNodeStepPosting, true},
+		{simplyblockv1alpha2.StorageNodeStepResolving, true},
+		{simplyblockv1alpha2.StorageNodeStepAwaitingWorker, true},
+		{simplyblockv1alpha2.StorageNodeStepCheckingHost, false},
+		{simplyblockv1alpha2.StorageNodeStepCheckingConfig, false},
+		{simplyblockv1alpha2.StorageNodeStepCheckingNetwork, false},
+		{simplyblockv1alpha2.StorageNodeStepAdopting, false},
+	} {
+		t.Run(string(tc.step), func(t *testing.T) {
+			ctx := context.Background()
+			config, r := anExpandedDocument(t, simplyblockv1alpha2.StorageNodePhaseProvisioning)
+			// The node's own deadline is a day ahead, as the checks' is.
+			onAStep(t, r, tc.step, "", time.Now().Add(24*time.Hour))
+			config = withActivatingStep(t, r, config, time.Now().Add(-time.Minute))
+
+			if _, err := r.expand(ctx, config); err != nil {
+				t.Fatalf("expand: %v", err)
+			}
+			failed := reread(t, r, config).Status.Phase == simplyblockv1alpha2.ClusterDeploymentConfigPhaseFailed
+			if failed == tc.holds {
+				t.Errorf("with a node in %s past the Activating deadline, failed = %v; want %v",
+					tc.step, failed, !tc.holds)
+			}
+		})
+	}
+}
+
+// The document is where an administrator looks first during a wait that can run
+// for hours, so it says why the node is waiting and not only that it is.
+func TestTheDocumentSaysWhyTheNodeItWaitsOnIsWaiting(t *testing.T) {
+	ctx := context.Background()
+	const why = "the cluster is at its limit of 1 node add at a time"
+	config, r := anExpandedDocument(t, simplyblockv1alpha2.StorageNodePhaseProvisioning)
+	onAStep(t, r, simplyblockv1alpha2.StorageNodeStepAwaitingSlot, why, time.Now().Add(time.Hour))
+	config = withActivatingStep(t, r, config, time.Now().Add(-time.Minute))
+
+	if _, err := r.expand(ctx, config); err != nil {
+		t.Fatalf("expand: %v", err)
+	}
+	message := reread(t, r, config).Status.Message
+	for _, want := range []string{
+		config.Status.NodeRefs[0], string(simplyblockv1alpha2.StorageNodeStepAwaitingSlot), why,
+	} {
+		if !strings.Contains(message, want) {
+			t.Errorf("message = %q, want it to carry %q", message, want)
+		}
+	}
+}
+
+// failedAt moves the deadline a failed document's Activating step ran out, which
+// is when it failed.
+func failedAt(
+	t *testing.T, r *ClusterDeploymentConfigReconciler,
+	config *simplyblockv1alpha2.ClusterDeploymentConfig, when time.Time,
+) {
+	t.Helper()
+	fresh := reread(t, r, config)
+	deadline := metav1.NewTime(when)
+	fresh.Status.Step.Deadline = &deadline
+	if err := r.Status().Update(context.Background(), fresh); err != nil {
+		t.Fatalf("date the failure: %v", err)
+	}
+}
+
+// The look at a failed document's nodes ends. Without a bound a document whose
+// nodes never all come online is polled for the rest of its life, and a
+// document that failed long ago, on a cluster somebody has since left inactive
+// on purpose, is activated by whichever operator version first looks at it.
+func TestADocumentThatFailedLongAgoIsNotActivatedLate(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		failedAgo time.Duration
+		activates bool
+	}{
+		{"inside the window", lateActivationWindow - time.Hour, true},
+		{"outside the window", lateActivationWindow + time.Hour, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			config, r := failedInActivating(t, simplyblockv1alpha2.StorageNodePhaseOnline)
+			failedAt(t, r, config, time.Now().Add(-tc.failedAgo))
+
+			result, err := r.Reconcile(ctx, requestFor(config))
+			if err != nil {
+				t.Fatalf("reconcile: %v", err)
+			}
+			want := 0
+			if tc.activates {
+				want = 1
+			}
+			if n := activationsAsked(t, r); n != want {
+				t.Errorf("%d activations asked for a document that failed %v ago, want %d", n, tc.failedAgo, want)
+			}
+			if !tc.activates {
+				if result.RequeueAfter != 0 {
+					t.Errorf("a document outside the window is looked at again in %v; the polling has to end",
+						result.RequeueAfter)
+				}
+				if got := reread(t, r, config).Status.Phase; got != simplyblockv1alpha2.ClusterDeploymentConfigPhaseFailed {
+					t.Errorf("phase = %q, want the document left Failed", got)
+				}
+			}
+		})
+	}
+}
+
+// A document that records no deadline for the step it failed in cannot be
+// placed in time, and is left alone.
+func TestAFailedDocumentWithNoDeadlineIsNotActivatedLate(t *testing.T) {
+	ctx := context.Background()
+	config, r := failedInActivating(t, simplyblockv1alpha2.StorageNodePhaseOnline)
+	fresh := reread(t, r, config)
+	fresh.Status.Step.Deadline = nil
+	if err := r.Status().Update(ctx, fresh); err != nil {
+		t.Fatalf("drop the deadline: %v", err)
+	}
+
+	result, err := r.Reconcile(ctx, requestFor(config))
+	if err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+	if n := activationsAsked(t, r); n != 0 || result.RequeueAfter != 0 {
+		t.Errorf("%d activations asked for and a requeue in %v, for a failure with no date", n, result.RequeueAfter)
+	}
+}
+
+// The expansion-duration histogram measures an expansion that ran through. A
+// late activation's elapsed time is mostly the hours the document spent Failed.
+func TestALateActivationIsNotObservedAsAnExpansion(t *testing.T) {
+	ctx := context.Background()
+	config, r := failedInActivating(t, simplyblockv1alpha2.StorageNodePhaseOnline)
+	fresh := reread(t, r, config)
+	started := metav1.NewTime(time.Now().Add(-3 * time.Hour))
+	fresh.Status.ExpansionStartedAt = &started
+	if err := r.Status().Update(ctx, fresh); err != nil {
+		t.Fatalf("record when the expansion started: %v", err)
+	}
+	expansionDurationSeconds.Reset()
+
+	if _, err := r.Reconcile(ctx, requestFor(config)); err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+	if got := reread(t, r, config).Status.Phase; got != simplyblockv1alpha2.ClusterDeploymentConfigPhaseExpanded {
+		t.Fatalf("phase = %q, want the late activation to have ended Expanded", got)
+	}
+	if count := testutil.CollectAndCount(expansionDurationSeconds); count != 0 {
+		t.Errorf("a late activation recorded %d expansion durations; it would count the time spent Failed", count)
 	}
 }
