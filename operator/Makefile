@@ -101,6 +101,11 @@ manifests: controller-gen yq ## Generate WebhookConfiguration, ClusterRole and C
 	@# register what it declares.
 	@go run ./hack/fieldmarkers -webhook internal/webhook/zz_generated.operatormanaged.go config/crd/bases
 	"$(CONTROLLER_GEN)" webhook paths="./..."
+	@# Those webhooks fail closed and read only spec, so a matchCondition keeps
+	@# every metadata-only update off them: removing a finalizer while the
+	@# operator is down must not wait for the operator. A webhook marker cannot
+	@# express matchConditions, so they are set on the generated file.
+	@"$(YQ)" -i '(select(.kind == "ValidatingWebhookConfiguration") | .webhooks[] | select(.name | test("^voperatormanaged-")) | .matchConditions) = [{"name": "spec-changed", "expression": "!has(object.spec) || !has(oldObject.spec) || object.spec != oldObject.spec"}]' config/webhook/manifests.yaml
 
 .PHONY: generate
 generate: controller-gen openapi ## Generate code containing DeepCopy, DeepCopyInto, and DeepCopyObject method implementations.
