@@ -74,7 +74,8 @@ type coordinatorChoice struct {
 
 // errMixedPorts is a cluster file whose entries do not agree on a port. The
 // window builds addresses from that port, so a file that carries two is one it
-// cannot extend without guessing.
+// cannot extend without guessing. The window completes its step with the set
+// unchanged on this and on errMixedTransports (windowMoveCoordinators).
 var errMixedPorts = errors.New("the cluster file names coordinators on different ports")
 
 // errMixedTransports is a cluster file with TLS entries beside plain ones. The
@@ -232,7 +233,7 @@ type clusterFileEntry struct {
 // answers: with the chart's default mutual TLS every coordinator move wrote
 // `a:4500:tls b:4500:tls c:4500`, the command failed, and each drained host
 // took its coordinator down with it (OpenShift, 2026-11-30).
-func parseClusterFile(file string) ([]clusterFileEntry, string, error) {
+func parseClusterFile(file string) (entries []clusterFileEntry, endpoint string, err error) {
 	file = strings.TrimSpace(file)
 	if file == "" {
 		return nil, "", nil
@@ -241,7 +242,6 @@ func parseClusterFile(file string) ([]clusterFileEntry, string, error) {
 	if !found {
 		return nil, "", fmt.Errorf("the cluster file %q carries no coordinator list", file)
 	}
-	var entries []clusterFileEntry
 	port := ""
 	overTLS := false
 	for _, raw := range strings.Split(list, ",") {

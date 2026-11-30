@@ -3,7 +3,7 @@
 // Every case is a cluster shape and a leaving host, and what is asserted is the
 // set the window writes and how it is placed. The function reads nothing from
 // the API, so the table is the whole of its proof; the rows are U-01 through
-// U-16 and U-85 in test-plan-fdb-host-maintenance.md.
+// U-16, U-85, U-124, and U-125 in test-plan-fdb-host-maintenance.md.
 
 package controlplane
 
@@ -290,12 +290,13 @@ func withTLS(file string) string {
 // the window adds carries `:tls` as the entries it keeps do.
 //
 // Regression: 2026-11-30-coordinator-move-drops-tls. The window built the
-// address it added from the host and the port alone, so the command it ran was
-// `coordinators a:4500:tls b:4500:tls c:4500`. fdbcli cannot reach a
-// coordinator that listens on TLS at a plain address, the Job failed after its
-// attempts, and every drained worker took its coordinator down with it, with
-// "CoordinatorsNotMoved ... Job failed" as the only trace (OpenShift 5.0.1
-// worker rollout). No test built a cluster file with the suffix.
+// address it added from the host and the port alone, so the set it handed
+// fdbcli was two entries ending in `:tls` and one without. The Job failed on
+// six worker drains in a row, each worker took its coordinator down with it,
+// and "CoordinatorsNotMoved ... Job failed" was the only trace; the Jobs'
+// output was gone before anyone read it (OpenShift 5.0.1 worker rollout). With
+// the suffix on the added entry the same drain moved the coordinator. No test
+// built a cluster file with the suffix.
 func TestAnAddedCoordinatorKeepsTheTransportOfTheClusterFile(t *testing.T) {
 	file := withTLS(clusterFile("log-1", "log-2", "log-3"))
 	choice := choose(t, coordinatorInput{ClusterFile: file, Groups: fourHosts(), Zone: vm11})
@@ -310,21 +311,25 @@ func TestAnAddedCoordinatorKeepsTheTransportOfTheClusterFile(t *testing.T) {
 }
 
 // U-124: a process that is a coordinator already is recognised as one under
-// TLS too, and is not written a second time.
-func TestACoordinatorUnderTLSIsNotAddedTwice(t *testing.T) {
+// TLS too. Every stateful process off the host is a coordinator here, so there
+// is nothing to fill the vacated slot with, and nothing is written. A window
+// that compared `<host>:<port>` against entries ending in `:tls` saw log-2 as a
+// free process and wrote it a second time.
+func TestACoordinatorUnderTLSIsNotACandidate(t *testing.T) {
 	groups := []fdbProcessGroup{
 		group("log-1", "log", vm11), group("log-2", "log", "vm12"), group("log-3", "log", "vm13"),
 	}
 	file := withTLS(clusterFile("log-1", "log-2", "log-3"))
 	choice := choose(t, coordinatorInput{ClusterFile: file, Groups: groups, Zone: vm11})
-	seen := map[string]int{}
-	for _, entry := range choice.Set {
-		seen[entry]++
+
+	if choice.Placement != simplyblockv1alpha2.HostMaintenanceCoordinatorPlacementUnchanged {
+		t.Errorf("placement = %s, want Unchanged", choice.Placement)
 	}
-	for entry, count := range seen {
-		if count > 1 {
-			t.Errorf("%s is written %d times in %v", entry, count, choice.Set)
-		}
+	if choice.Set != nil {
+		t.Errorf("set = %v, want nothing written", choice.Set)
+	}
+	if choice.Wanted != 1 || choice.Available != 0 {
+		t.Errorf("wanted %d, available %d; want 1 slot and 0 candidates", choice.Wanted, choice.Available)
 	}
 }
 
