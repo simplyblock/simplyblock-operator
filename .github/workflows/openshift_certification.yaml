@@ -2,7 +2,7 @@
 # cluster, install OpenShift Virtualization and simplyblock from this commit,
 # run Level 2 and Level 1, and destroy the cluster again.
 #
-# The work is one job, on the self-hosted runner vm23: a full run takes five to
+# The work is one job, on a self-hosted x64 runner: a full run takes five to
 # six hours, which is the ceiling of a GitHub-hosted runner, while a
 # self-hosted job may run for days. Each step has its own deadline, and the
 # first step that fails ends the run: a later level on a cluster that already
@@ -63,10 +63,7 @@ env:
 jobs:
   certify:
     name: Certify
-    # A runner's name is not a label: vm23 carries a vm23 label for this.
-    runs-on:
-      group: Default
-      labels: [self-hosted, Linux, X64, vm23]
+    runs-on: [self-hosted, Linux, X64]
     environment: openshift-certification
     timeout-minutes: 720
     outputs:
