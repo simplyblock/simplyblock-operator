@@ -544,7 +544,29 @@ func allowListFor(class DeviceClass, filter *simplyblockv1alpha2.DeviceFilter) [
 // The reports are taken in whatever order they arrived and the output does not
 // depend on it: workers are sorted by name before grouping, so two runs over
 // one fleet produce the same draft.
+//
+// A run that asks for a dedicated journal device keeps one whole disk beside
+// the partitions of a worker (disksOrOnePartitionPerDisk), and whether the
+// draft dedicates a journal device at all is decided over the whole fleet
+// (blockJournalDeviceFor): one worker that cannot give up a disk leaves it
+// unset for all of them. The pipeline then runs again without those disks,
+// because a draft naming a whole disk beside partitions with no journal device
+// set is one sbcli refuses. Found on the lab, 2026-11-30: three workers of four
+// partitions and one small disk each, and a fourth worker of one disk alone.
 func (p Planner) Plan(reports []nodeprobe.Report, run *simplyblockv1alpha2.DiscoverSpec) Plan {
+	journalDisk := journalDiskBesidePartitions(run, ClassOf(run))
+	plan := p.plan(reports, run, journalDisk)
+	if journalDisk {
+		if propose, _, _ := blockJournalDeviceFor(plan, true); !propose {
+			return p.plan(reports, run, false)
+		}
+	}
+	return plan
+}
+
+// plan is one run of the pipeline. journalDisk keeps a whole disk beside the
+// partitions of a worker, for its journal.
+func (p Planner) plan(reports []nodeprobe.Report, run *simplyblockv1alpha2.DiscoverSpec, journalDisk bool) Plan {
 	class := ClassOf(run)
 
 	deviceRules := p.DeviceRules
@@ -578,7 +600,7 @@ func (p Planner) Plan(reports []nodeprobe.Report, run *simplyblockv1alpha2.Disco
 	for _, report := range ordered {
 		report.Devices = append(report.Devices, claimableControllers(report, class)...)
 
-		admitted, refusals := admitDevices(report, deviceRules, journalDiskBesidePartitions(run, class))
+		admitted, refusals := admitDevices(report, deviceRules, journalDisk)
 		plan.Refusals = append(plan.Refusals, refusals...)
 
 		if refused, why := refuseWorker(report, admitted, workerRules); refused != "" {

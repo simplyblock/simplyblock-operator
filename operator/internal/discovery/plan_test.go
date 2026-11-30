@@ -736,6 +736,19 @@ func TestPlanKeepsOneJournalDiskBesidePartitions(t *testing.T) {
 	if propose, note, err := journalDeviceFor(asked, true); err != nil || !propose {
 		t.Errorf("journalDeviceFor = %v, %q, %v; want the kept disk dedicated", propose, note, err)
 	}
+
+	// Regression: lab, 2026-11-30. A second worker with one disk alone leaves
+	// the journal device unset for the fleet, and the first worker's draft then
+	// names no whole disk beside its partitions.
+	mixedFleet := append(fleet(disks...), report("worker-2", blockDisk("sdb", tb)))
+	unset := Planner{}.Plan(mixedFleet, run(true))
+	if propose, _, _ := journalDeviceFor(unset, true); propose {
+		t.Errorf("a fleet with a single-disk worker proposes a journal device")
+	}
+	if got, want := names(unset), []string{"/dev/sdb", "/dev/sdb1", "/dev/sdc1"}; !slices.Equal(got, want) {
+		t.Errorf("with the journal device left unset the draft names %v, want %v (worker-2's disk and "+
+			"worker-1's partitions alone)", got, want)
+	}
 }
 
 func TestDiskOf(t *testing.T) {
