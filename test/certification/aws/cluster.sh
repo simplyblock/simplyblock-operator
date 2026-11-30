@@ -632,6 +632,13 @@ cmd_status() {
 
 cmd_destroy() {
   [[ -e "$INSTALL_DIR/metadata.json" ]] || die "no cluster $CLUSTER_NAME in $STATE_DIR"
+  # A machine other than the one that created the cluster (the cleanup job of
+  # the CI workflow) has only the metadata and the recorded release, and
+  # fetches that release's installer.
+  if [[ ! -x "$(tools_dir)/openshift-install" ]]; then
+    [[ -r "$STATE_DIR/ocp-version" ]] || die "no recorded OpenShift release in $STATE_DIR"
+    OCP_VERSION="$(cat "$STATE_DIR/ocp-version")" download_tools
+  fi
   installer destroy cluster --dir "$INSTALL_DIR" --log-level=info
   keep_installer_log
   trap - EXIT
