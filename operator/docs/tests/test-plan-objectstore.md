@@ -82,6 +82,7 @@ File: `internal/controllers/objectstore/objectstore_ready_rollout_unit_test.go`
 | U-33 | `Degraded` on `DeploymentAvailable`, the Deployment `Available` again → `Provisioning`                                    | Positive | `TestAStoreDegradedOnItsDeploymentRecoversWhenThePodsReturn`        |
 | U-34 | `Degraded` on a stuck rollout, the rollout progressing again → `Provisioning`                                             | Positive | `TestAStoreDegradedOnAStuckRolloutRecoversWhenTheRolloutProgresses` |
 | U-35 | `Degraded` on a stuck rollout, still `ProgressDeadlineExceeded` with old pods `Available` → stays `Degraded`              | Negative | `TestAStoreDegradedOnAStuckRolloutStaysWhileItIsStillStuck`         |
+| U-36 | `Provisioning` with a `DeploymentProgressing` `False` left by an earlier stuck rollout → `Ready` sets it `True`           | Positive | `TestEnteringReadyClearsAnEarlierStuckRollout`                      |
 
 ### Object Construction (§4, §5)
 
@@ -190,7 +191,7 @@ repository's concern entirely (`design-objectstore.md` Open Question 2).
 
 | Class       | Scenarios                            | Covered | Not covered |
 |-------------|--------------------------------------|---------|-------------|
-| Unit        | 34 (U-16 dropped, U-17 … U-35 added) | 34      | —           |
+| Unit        | 35 (U-16 dropped, U-17 … U-36 added) | 35      | —           |
 | Integration | 9                                    | 7       | I-05, I-07  |
 | E2E         | 3                                    | 0       | E-01 … E-03 |
 

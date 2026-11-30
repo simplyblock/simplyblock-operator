@@ -227,6 +227,12 @@ func (r *ObjectStoreReconciler) reconcileProvisioning(
 		meta.SetStatusCondition(&s.Conditions, metav1.Condition{
 			Type: conditionCertificateReady, Status: metav1.ConditionTrue, Reason: "CertificateIssued",
 		})
+		// A False left by an earlier stuck rollout would otherwise keep its
+		// transition time through the next one, and degradedSince would read
+		// a Secret written in between as a change that recovers the store.
+		meta.SetStatusCondition(&s.Conditions, metav1.Condition{
+			Type: conditionDeploymentProgressing, Status: metav1.ConditionTrue, Reason: "RolloutProgressing",
+		})
 	}); err != nil {
 		return ctrl.Result{}, err
 	}

@@ -144,3 +144,29 @@ func TestAStoreDegradedOnAStuckRolloutStaysWhileItIsStillStuck(t *testing.T) {
 		t.Errorf("phase = %q, want Degraded", got.Status.Phase)
 	}
 }
+
+// U-36: entering Ready clears a DeploymentProgressing False left by an earlier
+// stuck rollout. A False condition that survived would keep the first
+// degrade's transition time through a second one, and a Secret written since
+// then would read as a change that recovers the store, which then loops
+// Degraded, Provisioning, Ready, and Degraded again.
+func TestEnteringReadyClearsAnEarlierStuckRollout(t *testing.T) {
+	store := testStore(func(o *simplyblockv1alpha2.ObjectStore) {
+		o.Status.Phase = osPhaseProvisioning
+		o.Spec.TLSProvider = utils.TLSProviderOpenShift
+		o.Status.Conditions = []metav1.Condition{{
+			Type: conditionDeploymentProgressing, Status: metav1.ConditionFalse, Reason: rolloutDeadlineExceeded,
+			LastTransitionTime: metav1.NewTime(time.Now().Add(-time.Hour)),
+		}}
+	})
+	cli := newTestClient(t, store, servingSecret(store, utils.TLSProviderOpenShift),
+		rolloutDeployment(store, true, true, "NewReplicaSetAvailable"))
+
+	got := reconcileStore(t, cli, store)
+	if got.Status.Phase != osPhaseReady {
+		t.Fatalf("phase = %q, want Ready", got.Status.Phase)
+	}
+	if cond := findCondition(got.Status.Conditions, conditionDeploymentProgressing); cond != nil && cond.Status == metav1.ConditionFalse {
+		t.Errorf("%s is still False after entering Ready: %+v", conditionDeploymentProgressing, cond)
+	}
+}
