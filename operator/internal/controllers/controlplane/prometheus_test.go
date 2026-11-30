@@ -286,3 +286,61 @@ func TestAnUpgradeRemovesTheObjectStore(t *testing.T) {
 		}
 	}
 }
+
+// openShiftMonitoringClient serves the prometheus-operator kinds OpenShift's
+// monitoring stack serves: Prometheus, ServiceMonitor, and PodMonitor, not
+// ScrapeConfig.
+func openShiftMonitoringClient(t *testing.T, objects ...client.Object) client.Client {
+	t.Helper()
+	mapper := meta.NewDefaultRESTMapper(nil)
+	for _, gvk := range []schema.GroupVersionKind{prometheusGVK, serviceMonitorGVK, podMonitorGVK} {
+		mapper.Add(gvk, meta.RESTScopeNamespace)
+	}
+	return fake.NewClientBuilder().WithScheme(testScheme(t)).WithRESTMapper(mapper).WithObjects(objects...).Build()
+}
+
+// noMonitoringObjects fails the test for every prometheus-operator object the
+// install wrote.
+func noMonitoringObjects(t *testing.T, c client.Client) {
+	t.Helper()
+	for _, gvk := range []schema.GroupVersionKind{prometheusGVK, scrapeConfigGVK, serviceMonitorGVK, podMonitorGVK} {
+		list := &unstructured.UnstructuredList{}
+		list.SetGroupVersionKind(gvk.GroupVersion().WithKind(gvk.Kind + "List"))
+		if err := c.List(context.Background(), list, client.InNamespace(testNamespace)); err == nil && len(list.Items) > 0 {
+			t.Errorf("the install wrote %d %s objects", len(list.Items), gvk.Kind)
+		}
+	}
+}
+
+// Regression: 2026-11-30-openshift-prometheus-operator — OpenShift serves the
+// Prometheus kind, but its prometheus-operator reconciles Prometheus resources
+// only in openshift-monitoring and the cluster serves no ScrapeConfig. The
+// install applied the ScrapeConfig on every pass and failed, so the management
+// API never got its serving certificate and no storage cluster could be
+// created; an upgrade also stopped the 26.3 Prometheus for one nothing runs.
+func TestOpenShiftKeepsThePrometheusOperatorOutOfTheInstall(t *testing.T) {
+	ctx := context.Background()
+	cp := localControlPlane()
+	oldClaim := &corev1.PersistentVolumeClaim{
+		ObjectMeta: metav1.ObjectMeta{Name: "storage-volume-simplyblock-prometheus-0", Namespace: testNamespace},
+	}
+	oldPod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "simplyblock-prometheus-0", Namespace: testNamespace}}
+	oldSet := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: ComponentPrometheus, Namespace: testNamespace}}
+	c := openShiftMonitoringClient(t, cp, oldClaim, oldPod, oldSet)
+	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t), OpenShift: true}
+
+	if err := r.applyEverything(ctx, cp, tasksHold{}); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	noMonitoringObjects(t, c)
+	if err := c.Get(ctx, client.ObjectKeyFromObject(oldSet), &appsv1.StatefulSet{}); err != nil {
+		t.Errorf("the 26.3 Prometheus StatefulSet was removed (%v), with no Prometheus to replace it", err)
+	}
+	if err := c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: prometheusCopyJob}, &batchv1.Job{}); err == nil {
+		t.Error("the copy into a Prometheus nothing runs was started")
+	}
+	findTyped[*appsv1.Deployment](t, managementAPIObjects(cp), ComponentWebAPI)
+	if err := c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: ComponentWebAPI}, &appsv1.Deployment{}); err != nil {
+		t.Errorf("the management API was not applied: %v", err)
+	}
+}
