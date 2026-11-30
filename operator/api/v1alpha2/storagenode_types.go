@@ -207,6 +207,20 @@ type StorageNodeConfig struct {
 	// +simplyblock:invisible
 	SpdkProxyImagePullPolicy corev1.PullPolicy `json:"spdkProxyImagePullPolicy,omitempty"`
 
+	// SpdkSystemMemory is the memory the control plane starts this node's SPDK
+	// with, as a size string such as 4G or 512M. It can be raised, because a
+	// node whose device count grew legitimately needs more, and who may raise it
+	// is decided at admission.
+	//
+	// Deprecated: the control plane sizes SPDK's memory itself, and the field is
+	// removed in the next release. It is still sent when the node is added, so a
+	// node that had it raised keeps that memory through a rebuild or a
+	// migration, and the node reports a Deprecated condition while it is set.
+	// +kubebuilder:validation:Pattern=`^[0-9]+(G|GI|GB|GiB|M|MI|MB|MiB|g|gi|gb|gib|m|mi|mb|mib)?$`
+	// +optional
+	// +simplyblock:invisible
+	SpdkSystemMemory string `json:"spdkSystemMemory,omitempty"`
+
 	// ReservedSystemCPU is the CPU set held back from SPDK for the system, as a
 	// core list such as 0,1 or 0-3.
 	//

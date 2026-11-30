@@ -5,7 +5,7 @@ metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.21.0
     simplyblock.io/advanced-fields: '{"v1alpha2":["spec.nodeIndex","spec.slot","spec.socketId","spec.stretched.remote"]}'
-    simplyblock.io/invisible-fields: '{"v1alpha2":["spec.config.journalManager","spec.config.reservedSystemCPU","spec.config.sizing","spec.config.spdkImage","spec.config.spdkImagePullPolicy","spec.config.spdkProxyImage","spec.config.spdkProxyImagePullPolicy","spec.stretched"]}'
+    simplyblock.io/invisible-fields: '{"v1alpha2":["spec.config.journalManager","spec.config.reservedSystemCPU","spec.config.sizing","spec.config.spdkImage","spec.config.spdkImagePullPolicy","spec.config.spdkProxyImage","spec.config.spdkProxyImagePullPolicy","spec.config.spdkSystemMemory","spec.stretched"]}'
     simplyblock.io/operator-managed-fields: '{"v1alpha2":["spec.config.deviceNames","spec.nodeIndex","spec.socketId","spec.workerNode"]}'
   name: storagenodes.storage.simplyblock.io
 spec:
@@ -667,6 +667,19 @@ spec:
                         - Always
                         - Never
                         - IfNotPresent
+                      type: string
+                    spdkSystemMemory:
+                      description: |-
+                        SpdkSystemMemory is the memory the control plane starts this node's SPDK
+                        with, as a size string such as 4G or 512M. It can be raised, because a
+                        node whose device count grew legitimately needs more, and who may raise it
+                        is decided at admission.
+
+                        Deprecated: the control plane sizes SPDK's memory itself, and the field is
+                        removed in the next release. It is still sent when the node is added, so a
+                        node that had it raised keeps that memory through a rebuild or a
+                        migration, and the node reports a Deprecated condition while it is set.
+                      pattern: ^[0-9]+(G|GI|GB|GiB|M|MI|MB|MiB|g|gi|gb|gib|m|mi|mb|mib)?$
                       type: string
                   required:
                     - sizing

@@ -421,3 +421,23 @@ func TestStorageNodeWithoutASiteGainsNoStretchedBlock(t *testing.T) {
 		t.Errorf("a standalone node came back with site %q, stretched %v", back.Spec.Config.Site, back.Spec.Stretched)
 	}
 }
+
+// spdkSystemMemory is a deprecated field of the hub, kept for one release, so a
+// v1alpha1 node's value lands in it rather than in an annotation: the operator
+// reads the hub's field when it adds the node.
+func TestStorageNodeSPDKMemoryReachesTheHubsField(t *testing.T) {
+	stored := &StorageNode{
+		ObjectMeta: metav1.ObjectMeta{Name: "n", Namespace: "sb"},
+		Spec: StorageNodeSpec{
+			WorkerNode: "worker-3",
+			Overrides:  &StorageNodeOverrides{SpdkSystemMemory: "4G"},
+		},
+	}
+	var hub v1alpha2.StorageNode
+	if err := stored.ConvertTo(&hub); err != nil {
+		t.Fatalf("ConvertTo: %v", err)
+	}
+	if hub.Spec.Config.SpdkSystemMemory != "4G" {
+		t.Errorf("the hub's spec.config.spdkSystemMemory = %q, want 4G", hub.Spec.Config.SpdkSystemMemory)
+	}
+}

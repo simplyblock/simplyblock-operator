@@ -810,6 +810,8 @@ func (r *ClusterDeploymentConfigReconciler) buildNode(
 				DataInterfaces: group.DataInterfaces,
 				FailureDomain:  group.FailureDomain,
 				Site:           groupSite(group, cluster),
+				// Deprecated, and still carried for the release it is kept.
+				SpdkSystemMemory: group.SpdkSystemMemory,
 				// The core ids this group's machines hold back. It reaches the
 				// node's own entry in the per-node ConfigMap, which is where a
 				// per-node value has somewhere to go: the pod's environment

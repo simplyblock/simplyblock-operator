@@ -62,9 +62,8 @@ const (
 	annoV1Alpha1NodeCPUTopology  = "storage.simplyblock.io/v1alpha1-spec.overrides.enableCpuTopology"
 	annoV1Alpha1NodeReservedCPUs = "storage.simplyblock.io/v1alpha1-spec.overrides.reservedSystemCPU"
 	annoV1Alpha1NodePostedAt     = "storage.simplyblock.io/v1alpha1-status.postedAt"
-	// The node's own device selectors and memory budget left the hub: a
+	// The node's own device selectors left the hub: a
 	// v1alpha2 node states its devices in spec.config.deviceNames.
-	annoV1Alpha1NodeSpdkMemory = "storage.simplyblock.io/v1alpha1-spec.overrides.spdkSystemMemory"
 	annoV1Alpha1NodePcieAllow  = "storage.simplyblock.io/v1alpha1-spec.overrides.pcieAllowList"
 	annoV1Alpha1NodePcieDeny   = "storage.simplyblock.io/v1alpha1-spec.overrides.pcieDenyList"
 	annoV1Alpha1NodePcieModel  = "storage.simplyblock.io/v1alpha1-spec.overrides.pcieModel"
@@ -103,7 +102,6 @@ func (src *StorageNode) ConvertTo(dstRaw conversion.Hub) error {
 	stashRemovedBool(&dst.ObjectMeta, annoV1Alpha1NodeSkipKubelet, overrides.SkipKubeletConfiguration)
 	stashRemovedBool(&dst.ObjectMeta, annoV1Alpha1NodeCPUTopology, overrides.EnableCpuTopology)
 	stashRemoved(&dst.ObjectMeta, annoV1Alpha1NodeReservedCPUs, overrides.ReservedSystemCPU)
-	stashRemoved(&dst.ObjectMeta, annoV1Alpha1NodeSpdkMemory, overrides.SpdkSystemMemory)
 	stashRemoved(&dst.ObjectMeta, annoV1Alpha1NodePcieModel, overrides.PcieModel)
 	stashRemoved(&dst.ObjectMeta, annoV1Alpha1NodeDriveSizes, overrides.DriveSizeRange)
 	if err := stash(&dst.ObjectMeta, annoV1Alpha1NodePcieAllow, overrides.PcieAllowList); err != nil {
@@ -124,11 +122,12 @@ func (src *StorageNode) ConvertTo(dstRaw conversion.Hub) error {
 		NodeIndex:  src.Spec.NodeIndex,
 		Slot:       src.Spec.SocketIndex,
 		Config: v1alpha2.StorageNodeConfig{
-			SpdkImage:      overrides.SpdkImage,
-			SpdkProxyImage: overrides.SpdkProxyImage,
-			DeviceNames:    overrides.DeviceNames,
-			FailureDomain:  formatInt32(overrides.FailureDomain),
-			Expand:         overrides.Expand,
+			SpdkImage:        overrides.SpdkImage,
+			SpdkProxyImage:   overrides.SpdkProxyImage,
+			SpdkSystemMemory: overrides.SpdkSystemMemory,
+			DeviceNames:      overrides.DeviceNames,
+			FailureDomain:    formatInt32(overrides.FailureDomain),
+			Expand:           overrides.Expand,
 		},
 	}
 	if jm := overrides.JournalManagerSpec; jm != nil {
@@ -198,7 +197,7 @@ func (dst *StorageNode) ConvertFrom(srcRaw conversion.Hub) error {
 		Overrides: &StorageNodeOverrides{
 			SpdkImage:                config.SpdkImage,
 			SpdkProxyImage:           config.SpdkProxyImage,
-			SpdkSystemMemory:         unstashRemoved(&dst.ObjectMeta, annoV1Alpha1NodeSpdkMemory),
+			SpdkSystemMemory:         config.SpdkSystemMemory,
 			PcieModel:                unstashRemoved(&dst.ObjectMeta, annoV1Alpha1NodePcieModel),
 			DriveSizeRange:           unstashRemoved(&dst.ObjectMeta, annoV1Alpha1NodeDriveSizes),
 			DeviceNames:              config.DeviceNames,

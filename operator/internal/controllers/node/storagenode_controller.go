@@ -1690,8 +1690,10 @@ func (r *StorageNodeReconciler) addParams(
 		CRNameSpace:    cluster.Namespace,
 		CRPlural:       "storageclusters",
 		Format4K:       ptr.BoolFromOrFalse(workload.EnableFormat4K),
-		Expand:         ptr.BoolFromOrFalse(config.Expand),
-		Site:           config.Site,
+		// Deprecated, and still sent for the release it is kept.
+		SpdkSystemMemory: config.SpdkSystemMemory,
+		Expand:           ptr.BoolFromOrFalse(config.Expand),
+		Site:             config.Site,
 	}
 
 	// The control plane's failure domain is an integer, and this API's is a label.

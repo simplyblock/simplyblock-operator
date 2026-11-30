@@ -5,7 +5,7 @@ metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.21.0
     simplyblock.io/advanced-fields: '{"v1alpha2":["spec.cluster.network.podNetwork","spec.cluster.network.spdkOnHostNetwork","spec.cluster.openshift.machineConfigPool"]}'
-    simplyblock.io/invisible-fields: '{"v1alpha2":["spec.cluster.stretched"]}'
+    simplyblock.io/invisible-fields: '{"v1alpha2":["spec.cluster.stretched","spec.nodeSets.groups.spdkSystemMemory"]}'
     simplyblock.io/operator-managed-fields: '{"v1alpha2":["spec.cluster.stretched.peerCluster","spec.cluster.stretched.role"]}'
   name: clusterdeploymentconfigs.storage.simplyblock.io
 spec:
@@ -1339,6 +1339,16 @@ spec:
                                 It expands into StorageNode.spec.config.site, whose shape it shares.
                               maxLength: 63
                               pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$
+                              type: string
+                            spdkSystemMemory:
+                              description: |-
+                                SpdkSystemMemory is the memory the control plane starts SPDK with on these
+                                nodes.
+
+                                Deprecated: the control plane sizes SPDK's memory itself, and the field is
+                                removed in the next release. It still reaches every node of the group.
+                              maxLength: 32
+                              pattern: ^[0-9]+(G|GI|GB|GiB|M|MI|MB|MiB|g|gi|gb|gib|m|mi|mb|mib)?$
                               type: string
                             workers:
                               description: Workers are the Kubernetes worker hostnames in this group.

@@ -320,6 +320,17 @@ type NodeGroup struct {
 	// +optional
 	Site string `json:"site,omitempty"`
 
+	// SpdkSystemMemory is the memory the control plane starts SPDK with on these
+	// nodes.
+	//
+	// Deprecated: the control plane sizes SPDK's memory itself, and the field is
+	// removed in the next release. It still reaches every node of the group.
+	// +kubebuilder:validation:Pattern=`^[0-9]+(G|GI|GB|GiB|M|MI|MB|MiB|g|gi|gb|gib|m|mi|mb|mib)?$`
+	// +kubebuilder:validation:MaxLength=32
+	// +optional
+	// +simplyblock:invisible
+	SpdkSystemMemory string `json:"spdkSystemMemory,omitempty"`
+
 	// ReservedSystemCPU is the CPU set held back from SPDK for the system on
 	// these nodes, as a core list such as 0,1 or 0-3.
 	//

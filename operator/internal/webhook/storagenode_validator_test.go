@@ -150,6 +150,9 @@ func TestTheOperatorOnlyFieldsAreRefusedToEveryoneElse(t *testing.T) {
 		{"spec.config.reservedSystemCPU", func(n *simplyblockv1alpha2.StorageNode) {
 			n.Spec.Config.ReservedSystemCPU = "0-3"
 		}},
+		{"spec.config.spdkSystemMemory", func(n *simplyblockv1alpha2.StorageNode) {
+			n.Spec.Config.SpdkSystemMemory = "8G"
+		}},
 		{"spec.config.spdkImage", func(n *simplyblockv1alpha2.StorageNode) {
 			n.Spec.Config.SpdkImage = "spdk:rebuilt"
 		}},
