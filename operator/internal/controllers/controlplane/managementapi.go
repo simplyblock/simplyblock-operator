@@ -164,6 +164,32 @@ func controlPlaneClusterRole() *rbacv1.ClusterRole {
 				Verbs: []string{"get", "patch", "update"},
 			},
 			{
+				// rbac-justified: activating a cluster narrows the storage
+				// MachineConfigPool's maxUnavailable from its bring-up width to
+				// what the storage can lose at once (set_storage_mcp_max_unavailable
+				// in the control plane's cluster_activate). The call is a
+				// patch. Refused, it logs a 403 and the pool keeps the bring-up
+				// width, so a MachineConfig rollout takes that many workers at
+				// once whatever the cluster can afford. get is for the read
+				// that precedes the patch once the pool carries the limit its
+				// workers were under before simplyblock.
+				//
+				// Containment: this is patch on every pool and every field of
+				// one, the master and worker pools and spec.paused and the
+				// selectors included. It cannot be named down to the storage
+				// pool, which is called after a cluster id that does not exist
+				// when the role is written, and a rule takes no name prefix.
+				// What bounds it is the rest of this role: the account already
+				// execs into privileged pods and patches nodes. It gets no
+				// create or delete, and nothing on MachineConfigs or
+				// KubeletConfigs, which stay with the node-bootstrap Job's
+				// account. The group does not exist off OpenShift, where the
+				// rule grants nothing.
+				APIGroups: []string{"machineconfiguration.openshift.io"},
+				Resources: []string{"machineconfigpools"},
+				Verbs:     []string{"get", "patch"},
+			},
+			{
 				// A TokenReview is how the control plane authenticates a caller
 				// presenting a service-account token instead of the static
 				// cluster secret.
