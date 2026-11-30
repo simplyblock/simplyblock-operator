@@ -300,6 +300,10 @@ func TestANodeNobodyIsBoundingStillRunsOutTheActivationDeadline(t *testing.T) {
 	}
 }
 
+// outlivedActivating is the message a document records when its Activating step
+// runs out its deadline.
+const outlivedActivating = "step Activating outlived its deadline"
+
 // failedInActivating is a document whose Activating step ran out its deadline.
 func failedInActivating(
 	t *testing.T, phase simplyblockv1alpha2.StorageNodePhase,
@@ -308,7 +312,7 @@ func failedInActivating(
 	config, r := anExpandedDocument(t, phase)
 	config = withActivatingStep(t, r, config, time.Now().Add(-time.Minute))
 	config.Status.Phase = simplyblockv1alpha2.ClusterDeploymentConfigPhaseFailed
-	config.Status.Message = "step Activating outlived its deadline"
+	config.Status.Message = outlivedActivating
 	if err := r.Status().Update(context.Background(), config); err != nil {
 		t.Fatalf("fail the document: %v", err)
 	}
@@ -344,7 +348,7 @@ func TestADocumentThatFailedWaitingForItsNodesActivatesWhenTheyArrive(t *testing
 	}
 	waiting := reread(t, r, config)
 	if waiting.Status.Phase != simplyblockv1alpha2.ClusterDeploymentConfigPhaseFailed ||
-		waiting.Status.Message != "step Activating outlived its deadline" {
+		waiting.Status.Message != outlivedActivating {
 		t.Errorf("the document is %s (%s) while its nodes are not online; it keeps the failure it recorded",
 			waiting.Status.Phase, waiting.Status.Message)
 	}

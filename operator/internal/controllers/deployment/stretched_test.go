@@ -438,7 +438,7 @@ func TestALeaderThatFailedStillWaitsForThePeerSiteBeforeActivatingLate(t *testin
 	config, r := anExpandedStretchedDocument(t, simplyblockv1alpha2.StretchedRoleLeader, 3, 1)
 	config = withActivatingStep(t, r, config, time.Now().Add(-time.Minute))
 	config.Status.Phase = simplyblockv1alpha2.ClusterDeploymentConfigPhaseFailed
-	config.Status.Message = "step Activating outlived its deadline"
+	config.Status.Message = outlivedActivating
 	if err := r.Status().Update(ctx, config); err != nil {
 		t.Fatalf("fail the document: %v", err)
 	}
