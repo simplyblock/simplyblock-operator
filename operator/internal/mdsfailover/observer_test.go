@@ -8,8 +8,10 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
+	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -118,6 +120,45 @@ func TestObserverTreatsAMissingNodeAsNotReady(t *testing.T) {
 	}
 	if got.Guests[0].NodeReady {
 		t.Error("a deleted node reads Ready")
+	}
+}
+
+func nodeLease(node string, renewed time.Time) *coordinationv1.Lease {
+	at := metav1.NewMicroTime(renewed)
+	return &coordinationv1.Lease{
+		ObjectMeta: metav1.ObjectMeta{Name: node, Namespace: corev1.NamespaceNodeLease},
+		Spec:       coordinationv1.LeaseSpec{RenewTime: &at},
+	}
+}
+
+// Regression: SFAM-2868. A dead node's Ready condition stays True for the node
+// controller's 40 s grace, which held an MDS takeover ~73 s. The kubelet's
+// Lease stops renewing at once, so a stale Lease reads as a node not Ready.
+func TestObserverTreatsAStaleNodeLeaseAsNotReady(t *testing.T) {
+	clk := newFakeClock()
+	objs := append(observerFixture(), nodeLease("n2", clk.Now().Add(-30*time.Second)))
+	cl := fake.NewClientBuilder().WithObjects(objs...).Build()
+	obs := &KubeObserver{Client: cl, Namespace: "ns", StatefulSet: stsName, Clock: clk}
+	got, err := obs.Observe(context.Background())
+	if err != nil {
+		t.Fatalf("Observe: %v", err)
+	}
+	if got.Guests[1].NodeReady {
+		t.Error("a node whose Lease was last renewed 30 s ago reads Ready")
+	}
+}
+
+func TestObserverKeepsANodeWithAFreshLeaseReady(t *testing.T) {
+	clk := newFakeClock()
+	objs := append(observerFixture(), nodeLease("n2", clk.Now().Add(-5*time.Second)))
+	cl := fake.NewClientBuilder().WithObjects(objs...).Build()
+	obs := &KubeObserver{Client: cl, Namespace: "ns", StatefulSet: stsName, Clock: clk}
+	got, err := obs.Observe(context.Background())
+	if err != nil {
+		t.Fatalf("Observe: %v", err)
+	}
+	if !got.Guests[1].NodeReady {
+		t.Error("a Ready node whose Lease was renewed 5 s ago reads not Ready")
 	}
 }
 

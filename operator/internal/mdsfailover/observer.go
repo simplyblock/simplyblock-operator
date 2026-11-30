@@ -10,8 +10,10 @@ package mdsfailover
 import (
 	"context"
 	"fmt"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
+	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/labels"
@@ -28,6 +30,10 @@ const (
 	ContainerName = "mds-runner"
 
 	revisionLabel = "controller-revision-hash"
+
+	// nodeLeaseStaleAfter is two missed kubelet renewals (every 10 s), well
+	// before the node controller's 40 s grace turns the node's Ready false.
+	nodeLeaseStaleAfter = 20 * time.Second
 )
 
 // Sessions says which pods have a csi-link session now.
@@ -120,7 +126,32 @@ func (o *KubeObserver) guest(ctx context.Context, pod *corev1.Pod) (Guest, error
 		return Guest{}, fmt.Errorf("reading node %s: %w", g.Node, err)
 	}
 	g.NodeReady = nodeReady(node)
+	if !g.NodeReady {
+		return g, nil
+	}
+	lease, err := readWithRetry(ctx, o.Clock, func() (*coordinationv1.Lease, error) {
+		var l coordinationv1.Lease
+		err := o.Client.Get(ctx, client.ObjectKey{Namespace: corev1.NamespaceNodeLease, Name: g.Node}, &l)
+		return &l, err
+	})
+	switch {
+	case apierrors.IsNotFound(err):
+		// No Lease to judge by: the node's condition stands.
+	case err != nil:
+		return Guest{}, fmt.Errorf("reading the Lease of node %s: %w", g.Node, err)
+	case leaseStale(lease, o.Clock.Now()):
+		g.NodeReady = false
+	}
 	return g, nil
+}
+
+// leaseStale is a kubelet Lease not renewed within nodeLeaseStaleAfter. A
+// renewal stamped ahead of now (clock skew) counts as fresh.
+func leaseStale(l *coordinationv1.Lease, now time.Time) bool {
+	if l.Spec.RenewTime == nil {
+		return false
+	}
+	return now.Sub(l.Spec.RenewTime.Time) > nodeLeaseStaleAfter
 }
 
 // Instance names one boot of a metadata server's guest: the pod's UID and its
