@@ -1427,6 +1427,20 @@ record per node, written before the call at the version the pass read the
 operation at, with the same lease a step's claim has. The records go when the walk
 advances.
 
+A batch of one node keeps no record and makes its call under the step's own
+claim, as every walk did before batches. A cluster without failure domains walks
+one node at a time, and it has to go on doing so against an API server whose CRD
+predates `calls` and drops the field, where a record per node is never stored
+and the call would not be made.
+
+**The peers are asked about before every shutdown.** `CheckingPeers` passes once
+for the batch, and the shutdowns of a batch follow one another, minutes apart. A
+node of another failure domain that fails in between is a chunk gone from stripes
+the next node of the batch holds a chunk of. `ShuttingDownNode` therefore asks
+the same question before each call: with nodes of the batch already down the
+batch ends there, as it does on a refusal, and with none down the walk holds
+with `PeerNodeNotOnline`.
+
 **A refused shutdown ends the batch at the nodes already down.** The control plane
 can refuse a later node of a batch for a reason that was not there when the batch
 was sized: a rebalance that started, a journal still replicating, a migration
@@ -1437,9 +1451,11 @@ next as a batch of its own, where a refusal holds the walk with nothing down, as
 does for any first node. A call that failed for a passing reason is treated the
 same way, because the two cannot be told apart and a shorter batch costs only time.
 
-The step deadlines are per batch. A batch's shutdowns run in sequence inside one
-`ShuttingDownNode` budget, which is the limit on how large a failure domain one
-walk takes down together before that budget has to grow with the batch.
+The budget of `ShuttingDownNode` is that of one shutdown, and each shutdown a
+batch asks for starts it again: the deadline is written with the record of the
+call. A batch whose shutdowns shared one budget failed on a late node with part
+of a failure domain down and nothing set to bring it back. The other step
+deadlines are per batch, and the restarts of a batch are asked for together.
 
 ---
 

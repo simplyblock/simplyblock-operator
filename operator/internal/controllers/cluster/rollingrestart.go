@@ -124,7 +124,7 @@ func (r *StorageClusterOpsReconciler) performNodeStep(
 			return r.awaitPod(ctx, ops, clusterID, nodes, nodeID)
 		})
 	case stepRestartingNode:
-		return r.restartBatch(ctx, ops, clusterID, nodes, active)
+		return r.restartBatch(ctx, ops, clusterID, nodes, batch, active)
 	case stepRebalancing:
 		return r.awaitRebalance(ctx, clusterID)
 	default:
@@ -410,6 +410,21 @@ func (r *StorageClusterOpsReconciler) checkPeers(
 	nodes []utils.NodeStatusResponse,
 	batch []string,
 ) (bool, error) {
+	offline := peersNotOnline(nodes, batch)
+	if len(offline) == 0 {
+		r.observePeerHold(ops)
+		return true, nil
+	}
+
+	r.Recorder.Eventf(ops, nil, corev1.EventTypeWarning,
+		PeerNodeNotOnline, PeerNodeNotOnline,
+		"The walk is holding before %s: %s", describeBatch(batch), strings.Join(offline, ", "))
+	return false, nil
+}
+
+// peersNotOnline lists the nodes outside the batch that are not online, each
+// with the status it reports.
+func peersNotOnline(nodes []utils.NodeStatusResponse, batch []string) []string {
 	var offline []string
 	for _, node := range nodes {
 		// A removed node is gone from the cluster, whatever its record says,
@@ -422,15 +437,7 @@ func (r *StorageClusterOpsReconciler) checkPeers(
 			offline = append(offline, fmt.Sprintf("%s (%s)", node.UUID, node.Status))
 		}
 	}
-	if len(offline) == 0 {
-		r.observePeerHold(ops)
-		return true, nil
-	}
-
-	r.Recorder.Eventf(ops, nil, corev1.EventTypeWarning,
-		PeerNodeNotOnline, PeerNodeNotOnline,
-		"The walk is holding before %s: %s", describeBatch(batch), strings.Join(offline, ", "))
-	return false, nil
+	return offline
 }
 
 // describeBatch names a batch in an event: the node, or how many nodes and the
@@ -478,6 +485,13 @@ func (r *StorageClusterOpsReconciler) observePeerHold(
 // the refusal lasted. A call that failed for a passing reason is treated the
 // same way, because the two cannot be told apart from here and a shorter batch
 // costs only time.
+//
+// The peers are asked about before every shutdown, as CheckingPeers asked
+// before the batch. The shutdowns of a batch are minutes apart, and a node of
+// another failure domain that failed in between is a chunk gone from stripes
+// the next node of the batch holds a chunk of: with one parity chunk, taking
+// that node down loses them. The batch ends at the nodes already down, exactly
+// as it does on a refusal, and with nothing of it down yet the walk holds.
 func (r *StorageClusterOpsReconciler) shutDownBatch(
 	ctx context.Context,
 	ops *simplyblockv1alpha2.StorageClusterOps,
@@ -493,7 +507,17 @@ func (r *StorageClusterOpsReconciler) shutDownBatch(
 		case utils.NodeStatusInShutdown:
 			return false, nil
 		}
-		claimed, err := r.onceNode(ctx, ops, stepShuttingDownNode, nodeID, func() error {
+		if offline := peersNotOnline(nodes, batch); len(offline) > 0 {
+			if slices.Index(batch, nodeID) > 0 {
+				return false, r.shortenBatch(ctx, ops, batch, nodeID,
+					fmt.Errorf("not online: %s", strings.Join(offline, ", ")))
+			}
+			r.Recorder.Eventf(ops, nil, corev1.EventTypeWarning,
+				PeerNodeNotOnline, PeerNodeNotOnline,
+				"The walk is holding before %s: %s", describeBatch(batch), strings.Join(offline, ", "))
+			return false, nil
+		}
+		claimed, err := r.onceOf(ctx, ops, stepShuttingDownNode, batch, nodeID, nodeShutdownDeadline, func() error {
 			if err := r.API.ShutdownNode(ctx, clusterID, nodeID); err != nil {
 				return fmt.Errorf("shut down node %s: %w", nodeID, err)
 			}
@@ -534,6 +558,30 @@ func (r *StorageClusterOpsReconciler) shortenBatch(
 	return nil
 }
 
+// onceOf makes call for one node of the batch once, and reports whether this
+// pass made it.
+//
+// A batch of one node makes one call per step, which is what the step's own
+// claim is for (actions.go, once), and it is how every walk made its calls
+// before batches. It stays that way on purpose: a cluster without failure
+// domains walks one node at a time, and against an API server whose CRD
+// predates status.rollingRestart.calls the record per node is dropped and
+// onceNode refuses to call at all.
+func (r *StorageClusterOpsReconciler) onceOf(
+	ctx context.Context,
+	ops *simplyblockv1alpha2.StorageClusterOps,
+	current step,
+	batch []string,
+	nodeID string,
+	budget time.Duration,
+	call func() error,
+) (bool, error) {
+	if len(batch) <= 1 {
+		return r.once(ctx, ops, call)
+	}
+	return r.onceNode(ctx, ops, current, nodeID, budget, call)
+}
+
 // onceNode makes call for one node of the batch under a record of it in
 // status.rollingRestart.calls, and reports whether this pass made it.
 //
@@ -545,11 +593,19 @@ func (r *StorageClusterOpsReconciler) shortenBatch(
 // version this pass read the operation at, so a pass that lost that race made
 // no call. A record whose lease ran out is one whose call did not move the
 // node, and the call is made again.
+//
+// A budget, where one is given, is what the step has from this call on, and it
+// is written with the record. The step's deadline is set once, on entering the
+// step, for the one call a step used to make. The shutdowns of a batch follow
+// one another, so the last of them would be left with whatever the others had
+// not used, and a step that ran out there failed with part of a failure domain
+// down and nothing set to bring it back.
 func (r *StorageClusterOpsReconciler) onceNode(
 	ctx context.Context,
 	ops *simplyblockv1alpha2.StorageClusterOps,
 	current step,
 	nodeID string,
+	budget time.Duration,
 	call func() error,
 ) (bool, error) {
 	now := time.Now()
@@ -566,6 +622,10 @@ func (r *StorageClusterOpsReconciler) onceNode(
 	calls := slices.DeleteFunc(slices.Clone(ops.Status.RollingRestart.Calls),
 		func(made simplyblockv1alpha2.RollingRestartCall) bool { return made.Node == nodeID })
 	ops.Status.RollingRestart.Calls = append(calls, record)
+	if budget > 0 {
+		deadline := metav1.NewTime(now.Add(budget))
+		ops.Status.Step.Deadline = &deadline
+	}
 
 	err := r.Status().Patch(ctx, ops,
 		client.MergeFromWithOptions(read, client.MergeFromWithOptimisticLock{}))
@@ -682,7 +742,7 @@ func (r *StorageClusterOpsReconciler) restartBatch(
 	ops *simplyblockv1alpha2.StorageClusterOps,
 	clusterID string,
 	nodes []utils.NodeStatusResponse,
-	active []string,
+	batch, active []string,
 ) (bool, error) {
 	finished := true
 	var failures []error
@@ -695,7 +755,7 @@ func (r *StorageClusterOpsReconciler) restartBatch(
 		if status == utils.NodeStatusInRestart {
 			continue
 		}
-		claimed, err := r.onceNode(ctx, ops, stepRestartingNode, nodeID, func() error {
+		claimed, err := r.onceOf(ctx, ops, stepRestartingNode, batch, nodeID, 0, func() error {
 			if err := r.API.RestartNode(ctx, clusterID, nodeID); err != nil {
 				return fmt.Errorf("restart node %s: %w", nodeID, err)
 			}

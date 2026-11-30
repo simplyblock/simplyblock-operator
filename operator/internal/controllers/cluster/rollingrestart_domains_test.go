@@ -8,11 +8,15 @@
 package cluster
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	atlascp "github.com/simplyblock/atlas/controlplane"
 	"github.com/simplyblock/atlas/ptr"
@@ -371,5 +375,149 @@ func TestAWalkPlannedBeforeBatchesIsWalkedOneNodeAtATime(t *testing.T) {
 	if fleet.mostDown != 1 {
 		t.Errorf("%d nodes were down at once, want 1: the planned order does not list a "+
 			"failure domain's nodes together", fleet.mostDown)
+	}
+}
+
+// The peer gate is asked before every shutdown, not once per batch. A batch
+// takes its nodes down one after another, minutes apart, and a node of another
+// failure domain that fails in between is a chunk gone from stripes the next
+// node of the batch holds a chunk of. The batch ends at the nodes already down.
+func TestAPeerThatFailsMidBatchEndsTheBatch(t *testing.T) {
+	fleet := newDomainFleet(3)
+	api := domainAPI(fleet)
+	accept, restart := api.shutdownNode, api.restartNode
+	shutDownBesideAFailedPeer := false
+	api.shutdownNode = func(cluster, id string) error {
+		if id == "a-2" && fleet.status["b-1"] != utils.NodeStatusOnline {
+			shutDownBesideAFailedPeer = true
+		}
+		err := accept(cluster, id)
+		if id == "a-1" {
+			// b-1 fails as soon as a-1 has gone down.
+			fleet.status["b-1"] = utils.NodeStatusOffline
+		}
+		return err
+	}
+	api.restartNode = func(cluster, id string) error {
+		if id == "a-1" {
+			// b-1 is back by the time the walk brings a-1 back.
+			fleet.status["b-1"] = utils.NodeStatusOnline
+		}
+		return restart(cluster, id)
+	}
+	rec := &recorder{}
+	r := newOpsReconciler(t, api, rec, domainCluster(),
+		newTestOps(simplyblockv1alpha2.StorageClusterOpsActionRollingRestart))
+
+	ops := walkDomains(t, r, fleet, 3)
+	if ops.Status.Phase != simplyblockv1alpha2.StorageClusterOpsPhaseSucceeded {
+		t.Fatalf("phase = %q, want Succeeded (step %q, message %q)",
+			ops.Status.Phase, ops.Status.Step.State, ops.Status.Message)
+	}
+	if shutDownBesideAFailedPeer {
+		t.Error("a-2 was shut down while b-1, a node of another failure domain, was offline")
+	}
+	if !rec.has(BatchShortened) {
+		t.Error("the batch was cut short and nothing said so")
+	}
+}
+
+// The same question before the first shutdown of a batch: the gate was passed
+// on the pass before, and a peer that failed since holds the walk with nothing
+// of the batch down.
+func TestAPeerThatFailsBeforeTheFirstShutdownHoldsTheBatch(t *testing.T) {
+	fleet := newDomainFleet(3)
+	rec := &recorder{}
+	r := newOpsReconciler(t, domainAPI(fleet), rec, domainCluster(),
+		newTestOps(simplyblockv1alpha2.StorageClusterOpsActionRollingRestart))
+
+	entered := false
+	for pass := 0; pass < 20 && !entered; pass++ {
+		ops, _ := reconcileOps(t, r, 1)
+		entered = ops.Status.Step.State == string(stepShuttingDownNode)
+	}
+	if !entered || len(fleet.shutdowns) != 0 {
+		t.Fatalf("the walk did not reach ShuttingDownNode with nothing down (shutdowns %v)",
+			fleet.shutdowns)
+	}
+	fleet.status["c-1"] = utils.NodeStatusOffline
+
+	reconcileOps(t, r, 4)
+	if len(fleet.shutdowns) != 0 {
+		t.Errorf("the walk shut down %v after a node of another failure domain went offline",
+			fleet.shutdowns)
+	}
+	if !rec.has(PeerNodeNotOnline) {
+		t.Error("the walk held for a peer and said nothing")
+	}
+}
+
+// A walk of one node at a time keeps no record per node. It is what a cluster
+// without failure domains gets, and it has to go on working against an API
+// server whose CRD predates status.rollingRestart.calls and drops the field:
+// the step's own claim is enough for one call per step, as it was before
+// batches.
+func TestAWalkOfOneNodeAtATimeKeepsNoCallRecords(t *testing.T) {
+	fleet := newDomainFleet(3)
+	r := newOpsReconciler(t, domainAPI(fleet), &recorder{}, newTestCluster(),
+		newTestOps(simplyblockv1alpha2.StorageClusterOpsActionRollingRestart))
+
+	for pass := 1; pass <= 400; pass++ {
+		ops, _ := reconcileOps(t, r, 1)
+		if walk := ops.Status.RollingRestart; walk != nil && len(walk.Calls) != 0 {
+			t.Fatalf("pass %d recorded a call per node (%v) for a batch of one", pass, walk.Calls)
+		}
+		if terminalOps(ops.Status.Phase) {
+			if ops.Status.Phase != simplyblockv1alpha2.StorageClusterOpsPhaseSucceeded {
+				t.Fatalf("phase = %q, want Succeeded (message %q)", ops.Status.Phase, ops.Status.Message)
+			}
+			if len(fleet.shutdowns) != 6 || len(fleet.restarts) != 6 {
+				t.Errorf("shutdowns %v, restarts %v: want each of the six nodes once",
+					fleet.shutdowns, fleet.restarts)
+			}
+			return
+		}
+		fleet.settle()
+	}
+	t.Fatal("the walk did not finish")
+}
+
+// The budget of ShuttingDownNode is that of one shutdown. A batch makes one
+// per node, one after another, and the step that had spent most of its budget
+// on the first nodes failed on a later one with part of a failure domain down
+// and nothing set to bring it back. Each shutdown the walk asks for starts the
+// budget again.
+func TestEachShutdownOfABatchStartsTheStepsBudgetAgain(t *testing.T) {
+	fleet := newDomainFleet(3)
+	r := newOpsReconciler(t, domainAPI(fleet), &recorder{}, domainCluster(),
+		newTestOps(simplyblockv1alpha2.StorageClusterOpsActionRollingRestart))
+
+	var ops *simplyblockv1alpha2.StorageClusterOps
+	for pass := 0; pass < 20 && len(fleet.shutdowns) < 1; pass++ {
+		ops, _ = reconcileOps(t, r, 1)
+	}
+	if len(fleet.shutdowns) != 1 {
+		t.Fatalf("shutdowns = %v, want the first node of the batch down", fleet.shutdowns)
+	}
+	// Most of the budget has gone on the first node.
+	nearly := metav1.NewTime(time.Now().Add(time.Minute))
+	ops.Status.Step.Deadline = &nearly
+	if err := r.Status().Update(context.Background(), ops); err != nil {
+		t.Fatalf("moving the step's deadline: %v", err)
+	}
+
+	for pass := 0; pass < 20 && len(fleet.shutdowns) < 2; pass++ {
+		ops, _ = reconcileOps(t, r, 1)
+	}
+	if len(fleet.shutdowns) != 2 {
+		t.Fatalf("shutdowns = %v, want the second node of the batch asked", fleet.shutdowns)
+	}
+	deadline, bounded := ops.Status.Step.KubeDeadline()
+	if !bounded {
+		t.Fatal("the step carries no deadline")
+	}
+	if left := time.Until(deadline); left < nodeShutdownDeadline-time.Minute {
+		t.Errorf("the second shutdown has %s of the step's budget left, want about %s",
+			left.Round(time.Second), nodeShutdownDeadline)
 	}
 }
