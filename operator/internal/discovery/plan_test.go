@@ -672,6 +672,72 @@ func TestPlanProposesOnePartitionOfADisk(t *testing.T) {
 	}
 }
 
+// A dedicated journal device is a whole disk, also on a worker of partitions:
+// a run that asks for one keeps the smallest whole disk beside them.
+func TestPlanKeepsOneJournalDiskBesidePartitions(t *testing.T) {
+	partition := func(name string, size uint64) nodeprobe.Device {
+		d := refused(blockDisk(name, size), blockdev.ReasonNotAWholeDisk)
+		d.Kind = string(blockdev.KindPartition)
+		d.Content = "Blank"
+		return d
+	}
+	fleet := func(extra ...nodeprobe.Device) []nodeprobe.Report {
+		devices := append([]nodeprobe.Device{
+			refused(blockDisk("sdb", 4*tb), blockdev.ReasonPartitioned),
+			partition("sdb1", 2*tb),
+			refused(blockDisk("sdc", 4*tb), blockdev.ReasonPartitioned),
+			partition("sdc1", 2*tb),
+		}, extra...)
+		return []nodeprobe.Report{report("worker-1", devices...)}
+	}
+	run := func(journal bool) *simplyblockv1alpha2.DiscoverSpec {
+		return &simplyblockv1alpha2.DiscoverSpec{
+			EnableLogicalBlockDevices: ptr.To(true),
+			EnablePartitionedDevices:  ptr.To(true),
+			ForceJournalDevice:        ptr.To(journal),
+		}
+	}
+	names := func(plan Plan) []string {
+		var out []string
+		for _, set := range plan.NodeSets {
+			for _, group := range set.Groups {
+				out = append(out, group.Devices.Block...)
+			}
+		}
+		slices.Sort(out)
+		return out
+	}
+	// sdd is as large as the partitions, sde and sdf smaller and equal, sdg
+	// larger than a partition, and sdb carries a proposed partition.
+	disks := []nodeprobe.Device{
+		blockDisk("sdd", 2*tb), blockDisk("sdf", tb), blockDisk("sde", tb), blockDisk("sdg", 3*tb),
+	}
+
+	asked := Planner{}.Plan(fleet(disks...), run(true))
+	if got, want := names(asked), []string{"/dev/sdb1", "/dev/sdc1", "/dev/sde"}; !slices.Equal(got, want) {
+		t.Errorf("a run asking for a journal device drafts %v, want %v; refusals %+v", got, want, asked.Refusals)
+	}
+
+	notAsked := Planner{}.Plan(fleet(disks...), run(false))
+	if got, want := names(notAsked), []string{"/dev/sdb1", "/dev/sdc1"}; !slices.Equal(got, want) {
+		t.Errorf("a run not asking for a journal device drafts %v, want %v", got, want)
+	}
+
+	// No whole disk small enough: the partitions alone, and the template says
+	// why it sets no journal device.
+	tooLarge := Planner{}.Plan(fleet(blockDisk("sdg", 3*tb)), run(true))
+	if got, want := names(tooLarge), []string{"/dev/sdb1", "/dev/sdc1"}; !slices.Equal(got, want) {
+		t.Errorf("with no disk small enough the draft names %v, want %v", got, want)
+	}
+	propose, note, err := journalDeviceFor(tooLarge, true)
+	if err != nil || propose || !strings.Contains(note, "partition is never the dedicated journal device") {
+		t.Errorf("journalDeviceFor = %v, %q, %v; want it left unset for the missing whole disk", propose, note, err)
+	}
+	if propose, note, err := journalDeviceFor(asked, true); err != nil || !propose {
+		t.Errorf("journalDeviceFor = %v, %q, %v; want the kept disk dedicated", propose, note, err)
+	}
+}
+
 func TestDiskOf(t *testing.T) {
 	for partition, want := range map[string]string{
 		"sda1": "sda", "sda12": "sda", "sdp1": "sdp", "nvme0n1p1": "nvme0n1",

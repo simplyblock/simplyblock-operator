@@ -578,7 +578,7 @@ func (p Planner) Plan(reports []nodeprobe.Report, run *simplyblockv1alpha2.Disco
 	for _, report := range ordered {
 		report.Devices = append(report.Devices, claimableControllers(report, class)...)
 
-		admitted, refusals := admitDevices(report, deviceRules)
+		admitted, refusals := admitDevices(report, deviceRules, journalDiskBesidePartitions(run, class))
 		plan.Refusals = append(plan.Refusals, refusals...)
 
 		if refused, why := refuseWorker(report, admitted, workerRules); refused != "" {
@@ -664,7 +664,7 @@ func (p Planner) Plan(reports []nodeprobe.Report, run *simplyblockv1alpha2.Disco
 // admitDevices applies the device rules to one report, stopping at the first
 // rule that declines a device: a device has one reason for not being in the
 // draft, and it is the first thing wrong with it.
-func admitDevices(report nodeprobe.Report, rules []DeviceRule) ([]nodeprobe.Device, []Refusal) {
+func admitDevices(report nodeprobe.Report, rules []DeviceRule, journalDisk bool) ([]nodeprobe.Device, []Refusal) {
 	admitted := make([]nodeprobe.Device, 0, len(report.Devices))
 	var refusals []Refusal
 
@@ -688,7 +688,7 @@ func admitDevices(report nodeprobe.Report, rules []DeviceRule) ([]nodeprobe.Devi
 			Rule: rule, Reason: reason, PreFilter: pre,
 		})
 	}
-	admitted, overlapped := disksOrOnePartitionPerDisk(report.Node, admitted)
+	admitted, overlapped := disksOrOnePartitionPerDisk(report.Node, admitted, journalDisk)
 	return admitted, append(refusals, overlapped...)
 }
 
@@ -718,12 +718,21 @@ const (
 // the partition the same draft hands over, and the others because a storage
 // node runs on disks or on partitions, which sbcli refuses to mix.
 //
+// The exception is the dedicated journal device of a run that asks for one
+// (journalDisk, spec.discover.forceJournalDevice on a logical block device
+// run). A journal device is a device of its own, so that the journal is not
+// lost with a drive that also holds data, and a partition is not one. Such a
+// run keeps one whole disk beside the partitions of a worker: the smallest
+// that carries no proposed partition and is no larger than the smallest
+// proposed partition, the first by name among equals. sbcli takes exactly
+// that disk as the journal and refuses any other mix.
+//
 // Of the partitions of one disk the largest is kept, the first by name among
 // equals. The partitions of a disk are lost together, while everything that
 // places data and mirrors the journal counts each device as a failure unit of
 // its own, so a second partition of a disk would add capacity that fails with
 // the first. Denying the kept partition is how another one is proposed.
-func disksOrOnePartitionPerDisk(worker string, admitted []nodeprobe.Device) ([]nodeprobe.Device, []Refusal) {
+func disksOrOnePartitionPerDisk(worker string, admitted []nodeprobe.Device, journalDisk bool) ([]nodeprobe.Device, []Refusal) {
 	largest := map[string]nodeprobe.Device{}
 	for _, device := range admitted {
 		if device.Kind != string(blockdev.KindPartition) {
@@ -740,6 +749,11 @@ func disksOrOnePartitionPerDisk(worker string, admitted []nodeprobe.Device) ([]n
 		return admitted, nil
 	}
 	example := largest[slices.Sorted(maps.Keys(largest))[0]].Name
+
+	journal := ""
+	if journalDisk {
+		journal = journalDiskOf(admitted, largest)
+	}
 
 	var refusals []Refusal
 	kept := make([]nodeprobe.Device, 0, len(admitted))
@@ -758,6 +772,10 @@ func disksOrOnePartitionPerDisk(worker string, admitted []nodeprobe.Device) ([]n
 					"another one proposed", best.Name, best.Name),
 			})
 		case string(blockdev.KindDisk):
+			if device.Name == journal {
+				kept = append(kept, device)
+				continue
+			}
 			reason := fmt.Sprintf("this run proposes partitions of %s (%s among them), and a worker "+
 				"hands over whole disks or partitions, never both; deny the partitions to have "+
 				"its whole disks proposed", worker, example)
@@ -773,6 +791,41 @@ func disksOrOnePartitionPerDisk(worker string, admitted []nodeprobe.Device) ([]n
 		}
 	}
 	return kept, refusals
+}
+
+// journalDiskBesidePartitions reports whether the run keeps a whole disk beside
+// the partitions of a worker, for the journal: a logical block device run that
+// asks for a dedicated journal device.
+func journalDiskBesidePartitions(run *simplyblockv1alpha2.DiscoverSpec, class DeviceClass) bool {
+	return class == ClassBlock && run != nil &&
+		run.ForceJournalDevice != nil && *run.ForceJournalDevice
+}
+
+// journalDiskOf names the whole disk kept for the journal beside the proposed
+// partitions (the largest of each disk), or "" when no admitted disk can be
+// it: the smallest disk of known size that carries none of those partitions
+// and is no larger than the smallest of them, the first by name among equals.
+func journalDiskOf(admitted []nodeprobe.Device, partitions map[string]nodeprobe.Device) string {
+	var limit uint64
+	for _, partition := range partitions {
+		if limit == 0 || partition.SizeBytes < limit {
+			limit = partition.SizeBytes
+		}
+	}
+	var best nodeprobe.Device
+	for _, device := range admitted {
+		if device.Kind != string(blockdev.KindDisk) || device.SizeBytes == 0 || device.SizeBytes > limit {
+			continue
+		}
+		if _, carries := partitions[device.Name]; carries {
+			continue
+		}
+		if best.Name == "" || device.SizeBytes < best.SizeBytes ||
+			(device.SizeBytes == best.SizeBytes && device.Name < best.Name) {
+			best = device
+		}
+	}
+	return best.Name
 }
 
 // diskOf returns the kernel name of the disk the partition named partition is

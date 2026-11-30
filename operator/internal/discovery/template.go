@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/simplyblock/atlas/blockdev"
 	"github.com/simplyblock/atlas/ptr"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 
@@ -894,6 +895,10 @@ func journalDeviceFor(plan Plan, force bool) (bool, string, error) {
 // to the journal instead. It is honored only where every worker hands over at
 // least two disks of known size; otherwise the draft keeps the split and says
 // which worker could not give up a disk.
+//
+// A worker of partitions carries the journal on the one whole disk the plan
+// kept beside them (disksOrOnePartitionPerDisk). Without that disk the draft
+// keeps the split too: a partition is never the dedicated journal device.
 func blockJournalDeviceFor(plan Plan, force bool) (bool, string, error) {
 	if !force {
 		return false, "enableJournalDevice is left unset: the journal of every storage node " +
@@ -904,6 +909,14 @@ func blockJournalDeviceFor(plan Plan, force bool) (bool, string, error) {
 	var smallest uint64
 	var onWorker, named string
 	for _, worker := range plan.Workers {
+		if partitions, disks := kindsOf(worker); partitions > 0 && disks != 1 {
+			return false, fmt.Sprintf(
+				"enableJournalDevice is left unset although spec.discover.forceJournalDevice "+
+					"asks for it: %s hands over partitions and no whole disk, no larger than "+
+					"them, to carry the journal, and a partition is never the dedicated journal "+
+					"device. The journal of every storage node is carved from its partitions "+
+					"instead", worker.Name), nil
+		}
 		size, address, verdict := smallestDisk(worker)
 		if verdict == journalDiskImpossible {
 			return false, fmt.Sprintf(
@@ -958,6 +971,19 @@ const (
 // A tie is broken by address, ascending, so that two runs over one unchanged
 // fleet name the same disk. Two drafts differing in which disk they give up is a
 // diff nobody can account for, and the ordering costs nothing.
+// kindsOf counts the partitions and the whole disks a worker hands over.
+func kindsOf(worker Worker) (partitions, disks int) {
+	for _, device := range worker.Devices {
+		switch device.Kind {
+		case string(blockdev.KindPartition):
+			partitions++
+		case string(blockdev.KindDisk):
+			disks++
+		}
+	}
+	return partitions, disks
+}
+
 func smallestDisk(worker Worker) (uint64, string, journalVerdict) {
 	capacity := map[string]uint64{}
 	for _, device := range worker.Devices {
