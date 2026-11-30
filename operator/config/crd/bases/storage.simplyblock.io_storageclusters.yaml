@@ -1224,9 +1224,6 @@ spec:
                             More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
                           type: object
                       type: object
-                      x-kubernetes-validations:
-                        - message: field is immutable
-                          rule: self == oldSelf
                     dataInterfaces:
                       description: DataInterfaces are the data-plane network interfaces.
                       items:
@@ -1670,8 +1667,6 @@ spec:
                       rule: '!has(oldSelf.talosctlImage) || has(self.talosctlImage)'
                     - message: field talosMachineConfig is immutable once set
                       rule: '!has(oldSelf.talosMachineConfig) || has(self.talosMachineConfig)'
-                    - message: field containerResources is immutable once set
-                      rule: '!has(oldSelf.containerResources) || has(self.containerResources)'
                     - message: field initContainerResources is immutable once set
                       rule: '!has(oldSelf.initContainerResources) || has(self.initContainerResources)'
                     - message: dataInterfaces are allowed only with network.spdkOnHostNetwork

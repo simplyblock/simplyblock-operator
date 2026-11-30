@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/simplyblock/atlas/ptr"
@@ -48,6 +49,12 @@ func TestTheStorageNodesKnobsTakeAnEditOnARunningCluster(t *testing.T) {
 			},
 			edit: func(s *simplyblockv1alpha2.StorageNodesSpec) {
 				s.Tolerations = append(s.Tolerations, corev1.Toleration{Key: "gpu", Operator: corev1.TolerationOpExists})
+			},
+		},
+		{
+			name: "the storage-node container is resized",
+			edit: func(s *simplyblockv1alpha2.StorageNodesSpec) {
+				s.ContainerResources.Requests = corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("4Gi")}
 			},
 		},
 	} {

@@ -805,7 +805,6 @@ type StorageNodesSpec struct {
 	// ContainerResources sets requests and limits for the storage-node container.
 	// Unset enforces no limits.
 	// +optional
-	// +k8s:immutable
 	ContainerResources corev1.ResourceRequirements `json:"containerResources,omitempty"`
 
 	// InitContainerResources does the same for the init container.
