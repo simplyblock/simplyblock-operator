@@ -1,5 +1,6 @@
 // The StorageNode CRD as the API server enforces it: spec.config.deviceNames
-// carries no immutability rule, because migration writes it. A CEL rule binds
+// and the deprecated spec.config.pcieAllowList carry no immutability rule,
+// because migration and the allow-list fold write them. A CEL rule binds
 // the operator as much as a user, so the rule would refuse the migration's
 // patch; users are kept out by the StorageNode webhook instead.
 
@@ -34,17 +35,21 @@ func TestMigrationCanWriteTheDeviceNames(t *testing.T) {
 			continue
 		}
 		config := dig(v, "schema", "openAPIV3Schema", "properties", "spec", "properties", "config")
-		field, _ := dig(config, "properties", "deviceNames").(map[string]any)
-		if field == nil {
-			t.Fatal("the v1alpha2 schema has no spec.config.deviceNames")
-		}
-		if rules, _ := field["x-kubernetes-validations"].([]any); len(rules) > 0 {
-			t.Errorf("spec.config.deviceNames carries %v, which refuses the migration's patch", rules)
-		}
 		configRules, _ := dig(config, "x-kubernetes-validations").([]any)
-		for _, r := range configRules {
-			if rule, _ := r.(map[string]any)["rule"].(string); rule == "!has(oldSelf.deviceNames) || has(self.deviceNames)" {
-				t.Errorf("spec.config carries %q, the once-set half of the immutability marker", rule)
+		// deviceNames is written by migration and by the allow-list fold, and
+		// the deprecated pcieAllowList is cleared by the fold.
+		for _, name := range []string{"deviceNames", "pcieAllowList"} {
+			field, _ := dig(config, "properties", name).(map[string]any)
+			if field == nil {
+				t.Fatalf("the v1alpha2 schema has no spec.config.%s", name)
+			}
+			if rules, _ := field["x-kubernetes-validations"].([]any); len(rules) > 0 {
+				t.Errorf("spec.config.%s carries %v, which refuses the operator's patch", name, rules)
+			}
+			for _, r := range configRules {
+				if rule, _ := r.(map[string]any)["rule"].(string); rule == "!has(oldSelf."+name+") || has(self."+name+")" {
+					t.Errorf("spec.config carries %q, the once-set half of the immutability marker", rule)
+				}
 			}
 		}
 		return
