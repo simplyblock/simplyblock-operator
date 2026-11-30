@@ -2,16 +2,19 @@
 # cluster, install OpenShift Virtualization and simplyblock from this commit,
 # run Level 2 and Level 1, and destroy the cluster again.
 #
-# The work is one job. Each step has its own deadline, and the first step that
-# fails ends the run: a later level on a cluster that already failed one says
-# nothing new. The job's 360 minutes are the ceiling GitHub-hosted runners
-# allow, so the step deadlines are sized to finish under it with time left for
-# the destroy step.
+# The work is one job, on the self-hosted runner vm23: a full run takes five to
+# six hours, which is the ceiling of a GitHub-hosted runner, while a
+# self-hosted job may run for days. Each step has its own deadline, and the
+# first step that fails ends the run: a later level on a cluster that already
+# failed one says nothing new.
 #
 # The cleanup job is the safety net for a run that never reached its own
-# destroy: a job canceled or past its deadline. It destroys the cluster from
-# the installer's metadata, which the certify job uploads right after create.
-# A cluster left behind costs three metal instances by the hour.
+# destroy: a job canceled or past its deadline, or a runner that went away. It
+# destroys the cluster from the installer's metadata.json, which the certify
+# job uploads as the run's cluster-metadata artifact right after create. It
+# runs on a GitHub-hosted runner, so it does not depend on the runner whose
+# loss it may be cleaning up after. A cluster left behind costs three metal
+# instances by the hour.
 #
 # Secrets (repository or the openshift-certification environment):
 #   OCP_CERT_AWS_ACCESS_KEY_ID      an IAM user's static key; temporary credentials
@@ -56,16 +59,16 @@ env:
   AWS_SECRET_ACCESS_KEY: ${{ secrets.OCP_CERT_AWS_SECRET_ACCESS_KEY }}
   AWS_DEFAULT_REGION: us-east-1
   OWNER: github-actions/${{ github.actor }}
-  # The storage cluster goes active in about an hour on three metal workers;
-  # the script's default of two hours does not fit the job.
-  STORAGE_WAIT: "4500"
 
 jobs:
   certify:
     name: Certify
-    runs-on: ubuntu-latest
+    # A runner's name is not a label: vm23 carries a vm23 label for this.
+    runs-on:
+      group: Default
+      labels: [self-hosted, Linux, X64, vm23]
     environment: openshift-certification
-    timeout-minutes: 360
+    timeout-minutes: 720
     outputs:
       destroyed: ${{ steps.destroy.outcome == 'success' || inputs.keep_cluster }}
     defaults:
@@ -74,6 +77,19 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      # A self-hosted runner has what was installed on it, and a missing tool
+      # found here costs a minute rather than a cluster.
+      - name: Check the runner's tools
+        run: |
+          missing=""
+          for tool in bash curl dig gh git helm make perl python3 ssh-keygen tar; do
+            command -v "$tool" >/dev/null || missing="$missing $tool"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::not on the runner:$missing"
+            exit 1
+          fi
 
       - name: Compute image tag
         id: tag
@@ -192,6 +208,12 @@ jobs:
           path: test/certification/aws/logs/
           if-no-files-found: ignore
           retention-days: 90
+
+      # The runner outlives the job, so the pull secret and the node key do not
+      # stay on it for the next one.
+      - name: Remove the credentials from the runner
+        if: always()
+        run: rm -f "$RUNNER_TEMP/pull-secret.json" "$RUNNER_TEMP/id_ed25519" "$RUNNER_TEMP/id_ed25519.pub"
 
   cleanup:
     name: Destroy a cluster the run left behind
