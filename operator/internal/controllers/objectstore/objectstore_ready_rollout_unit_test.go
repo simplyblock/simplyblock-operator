@@ -7,6 +7,7 @@ package objectstore
 
 import (
 	"testing"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -95,5 +96,51 @@ func TestAStaleStuckRolloutLeavesAReadyStoreReady(t *testing.T) {
 
 	if got := reconcileStore(t, cli, store); got.Status.Phase != osPhaseReady {
 		t.Errorf("phase = %q, want Ready", got.Status.Phase)
+	}
+}
+
+// U-33: a store Degraded because its pods were no longer Available returns to
+// Provisioning once the Deployment is Available again, for example after the
+// node its only replica ran on came back. Nothing else changes in that case,
+// so without reading the Deployment the store stays Degraded until someone
+// edits it.
+func TestAStoreDegradedOnItsDeploymentRecoversWhenThePodsReturn(t *testing.T) {
+	degradedAt := time.Now().Add(-time.Minute)
+	store := degradedStore(degradedAt, conditionDeploymentAvailable, "DeploymentNotAvailable",
+		func(o *simplyblockv1alpha2.ObjectStore) { o.Spec.TLSProvider = utils.TLSProviderOpenShift })
+	cli := newTestClient(t, store, servingSecret(store, utils.TLSProviderOpenShift),
+		rolloutDeployment(store, true, true, "NewReplicaSetAvailable"))
+
+	if got := reconcileStore(t, cli, store); got.Status.Phase != osPhaseProvisioning {
+		t.Errorf("phase = %q, want Provisioning", got.Status.Phase)
+	}
+}
+
+// U-34: a store Degraded on a stuck rollout returns to Provisioning once the
+// rollout progresses again by itself, after a registry outage or a capacity
+// shortage clears.
+func TestAStoreDegradedOnAStuckRolloutRecoversWhenTheRolloutProgresses(t *testing.T) {
+	degradedAt := time.Now().Add(-time.Minute)
+	store := degradedStore(degradedAt, conditionDeploymentProgressing, rolloutDeadlineExceeded,
+		func(o *simplyblockv1alpha2.ObjectStore) { o.Spec.TLSProvider = utils.TLSProviderOpenShift })
+	cli := newTestClient(t, store, servingSecret(store, utils.TLSProviderOpenShift),
+		rolloutDeployment(store, true, true, "NewReplicaSetAvailable"))
+
+	if got := reconcileStore(t, cli, store); got.Status.Phase != osPhaseProvisioning {
+		t.Errorf("phase = %q, want Provisioning", got.Status.Phase)
+	}
+}
+
+// U-35: a store Degraded on a stuck rollout stays Degraded while the rollout
+// is still stuck, although the old pods are Available.
+func TestAStoreDegradedOnAStuckRolloutStaysWhileItIsStillStuck(t *testing.T) {
+	degradedAt := time.Now().Add(-time.Minute)
+	store := degradedStore(degradedAt, conditionDeploymentProgressing, rolloutDeadlineExceeded,
+		func(o *simplyblockv1alpha2.ObjectStore) { o.Spec.TLSProvider = utils.TLSProviderOpenShift })
+	cli := newTestClient(t, store, servingSecret(store, utils.TLSProviderOpenShift),
+		rolloutDeployment(store, true, false, rolloutDeadlineExceeded), envSecret(degradedAt.Add(-time.Hour)))
+
+	if got := reconcileStore(t, cli, store); got.Status.Phase != osPhaseDegraded {
+		t.Errorf("phase = %q, want Degraded", got.Status.Phase)
 	}
 }

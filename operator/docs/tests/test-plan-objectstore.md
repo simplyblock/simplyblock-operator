@@ -73,12 +73,15 @@ File: `internal/controllers/objectstore/objectstore_tls_switch_unit_test.go`
 
 File: `internal/controllers/objectstore/objectstore_ready_rollout_unit_test.go`
 
-| #    | Scenario                                                                                                                  | Type     | Test                                             |
-|------|---------------------------------------------------------------------------------------------------------------------------|----------|--------------------------------------------------|
-| U-29 | `Ready`, the Deployment no longer `Available` → `Provisioning` with a fresh deadline                                      | Positive | `TestAReadyStoreWhosePodsAreGoneProvisionsAgain` |
-| U-30 | `Ready`, the rollout `ProgressDeadlineExceeded`, old pods still `Available` → `Degraded`, `DeploymentProgressing` `False` | Negative | `TestAReadyStoreWithAStuckRolloutDegrades`       |
-| U-31 | `Ready`, a rollout in progress with pods `Available` → stays `Ready`                                                      | Positive | `TestAReadyStoreStaysReadyThroughARollout`       |
-| U-32 | `Ready`, a `ProgressDeadlineExceeded` reported before the Deployment controller observed the current spec → stays `Ready` | Boundary | `TestAStaleStuckRolloutLeavesAReadyStoreReady`   |
+| #    | Scenario                                                                                                                  | Type     | Test                                                                |
+|------|---------------------------------------------------------------------------------------------------------------------------|----------|---------------------------------------------------------------------|
+| U-29 | `Ready`, the Deployment no longer `Available` → `Provisioning` with a fresh deadline                                      | Positive | `TestAReadyStoreWhosePodsAreGoneProvisionsAgain`                    |
+| U-30 | `Ready`, the rollout `ProgressDeadlineExceeded`, old pods still `Available` → `Degraded`, `DeploymentProgressing` `False` | Negative | `TestAReadyStoreWithAStuckRolloutDegrades`                          |
+| U-31 | `Ready`, a rollout in progress with pods `Available` → stays `Ready`                                                      | Positive | `TestAReadyStoreStaysReadyThroughARollout`                          |
+| U-32 | `Ready`, a `ProgressDeadlineExceeded` reported before the Deployment controller observed the current spec → stays `Ready` | Boundary | `TestAStaleStuckRolloutLeavesAReadyStoreReady`                      |
+| U-33 | `Degraded` on `DeploymentAvailable`, the Deployment `Available` again → `Provisioning`                                    | Positive | `TestAStoreDegradedOnItsDeploymentRecoversWhenThePodsReturn`        |
+| U-34 | `Degraded` on a stuck rollout, the rollout progressing again → `Provisioning`                                             | Positive | `TestAStoreDegradedOnAStuckRolloutRecoversWhenTheRolloutProgresses` |
+| U-35 | `Degraded` on a stuck rollout, still `ProgressDeadlineExceeded` with old pods `Available` → stays `Degraded`              | Negative | `TestAStoreDegradedOnAStuckRolloutStaysWhileItIsStillStuck`         |
 
 ### Object Construction (§4, §5)
 
@@ -187,7 +190,7 @@ repository's concern entirely (`design-objectstore.md` Open Question 2).
 
 | Class       | Scenarios                            | Covered | Not covered |
 |-------------|--------------------------------------|---------|-------------|
-| Unit        | 31 (U-16 dropped, U-17 … U-32 added) | 31      | —           |
+| Unit        | 34 (U-16 dropped, U-17 … U-35 added) | 34      | —           |
 | Integration | 9                                    | 7       | I-05, I-07  |
 | E2E         | 3                                    | 0       | E-01 … E-03 |
 

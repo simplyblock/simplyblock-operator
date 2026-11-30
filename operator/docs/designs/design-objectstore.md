@@ -255,7 +255,8 @@ Reaching this Service from outside the cluster is not this design's concern (§2
 
   Degraded         ← reached by refusing to act; not retried on a timer
     │  a Secret/ConfigMap named in spec.envFrom is created or changes,
-    │  or the owned Certificate reports Ready
+    │  the owned Certificate reports Ready, or, for a Deployment cause,
+    │  the Deployment is Available again with no rollout stuck
     ▼
   Provisioning     (fresh phaseDeadline)
 
@@ -275,6 +276,7 @@ Reaching this Service from outside the cluster is not this design's concern (§2
 | The TLS provider cannot issue a certificate (cert-manager `Issuer` missing, OpenShift serving-cert controller not running)                    | Provisioning | `Degraded`, `CertificateReady` `False` naming the cause                                                                                                                                                                           |
 | Operator restarts mid-`Provisioning`                                                                                                          | Provisioning | Resumes from `status`: re-reads the Deployment, Service, and Certificate rather than restarting from `Pending`                                                                                                                    |
 | The cause of a `Degraded` is fixed (missing `envFrom` reference created, `Issuer` created so the `Certificate` turns Ready)                   | Degraded     | Returns to `Provisioning` with a fresh deadline, noticed by the watch on the `envFrom` reference or a once-a-minute read of the `Certificate`                                                                                     |
+| The cause of a `Degraded` on the Deployment clears by itself (a node comes back, a registry outage ends)                                      | Degraded     | Returns to `Provisioning` with a fresh deadline once the Deployment is `Available` with no rollout stuck, noticed by the watch on the owned Deployment                                                                            |
 | `ObjectStore` deleted while `S3Bucket`s still reference it                                                                                    | Any          | Finalizer held, phase unchanged, `BucketsRemaining` `True` naming the buckets, gateway keeps serving until the last one is deleted                                                                                                |
 | `spec.replicas` lowered while gateway pods are serving traffic                                                                                | Ready        | Ordinary `Deployment` rolling scale-down. This design adds no draining beyond what the gateway's own readiness probe already gives kubelet                                                                                        |
 | The Deployment is no longer `Available`                                                                                                       | Ready        | Back to `Provisioning` with a fresh deadline, `DeploymentAvailable` `False`, event `DeploymentUnavailable`; the deadline degrades it if the pods do not return                                                                    |

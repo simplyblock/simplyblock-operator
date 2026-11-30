@@ -778,14 +778,19 @@ const objectStoreDegradedCertificatePoll = time.Minute
 // reconcileDegraded returns the ObjectStore to Provisioning when the cause it
 // degraded on may be gone: its spec changed since it degraded, which may be
 // the fix (a corrected image, for one), a Secret or ConfigMap named in
-// spec.envFrom was created or changed after it degraded, or, when it degraded
-// on its certificate, the Certificate now reports Ready. Otherwise, it stays
+// spec.envFrom was created or changed after it degraded, when it degraded on
+// its certificate, the Certificate now reports Ready, or, when it degraded on
+// its Deployment, the Deployment is Available again with no rollout stuck. The
+// last one covers a cause that clears by itself, such as a node that comes
+// back or a registry outage that ends, where nothing else changes. The
+// Deployment is owned, so its events reach this pass. Otherwise, it stays
 // Degraded, so the event that explains the refusal is not buried under
 // retries.
 func (r *ObjectStoreReconciler) reconcileDegraded(
 	ctx context.Context, store *simplyblockv1alpha2.ObjectStore,
 ) (ctrl.Result, error) {
-	since, onCertificate := degradedSince(store)
+	since, cause := degradedSince(store)
+	onCertificate := cause == conditionCertificateReady
 	recovered := store.Generation > store.Status.ObservedGeneration
 	var err error
 	if !recovered {
@@ -795,6 +800,11 @@ func (r *ObjectStoreReconciler) reconcileDegraded(
 	}
 	if !recovered && onCertificate {
 		if recovered, err = r.certificateReady(ctx, store); err != nil {
+			return ctrl.Result{}, err
+		}
+	}
+	if !recovered && (cause == conditionDeploymentAvailable || cause == conditionDeploymentProgressing) {
+		if recovered, err = r.deploymentRecovered(ctx, store); err != nil {
 			return ctrl.Result{}, err
 		}
 	}
@@ -826,15 +836,29 @@ func (r *ObjectStoreReconciler) reconcileDegraded(
 }
 
 // degradedSince is when the ObjectStore degraded, read from the condition
-// toDegraded set False, and whether that condition is the certificate's.
-func degradedSince(store *simplyblockv1alpha2.ObjectStore) (since time.Time, onCertificate bool) {
+// toDegraded set False, and that condition's type, the cause.
+func degradedSince(store *simplyblockv1alpha2.ObjectStore) (since time.Time, cause string) {
 	for _, condType := range []string{conditionDeploymentAvailable, conditionDeploymentProgressing, conditionCertificateReady} {
 		cond := meta.FindStatusCondition(store.Status.Conditions, condType)
 		if cond != nil && cond.Status == metav1.ConditionFalse && cond.LastTransitionTime.After(since) {
-			since, onCertificate = cond.LastTransitionTime.Time, condType == conditionCertificateReady
+			since, cause = cond.LastTransitionTime.Time, condType
 		}
 	}
-	return since, onCertificate
+	return since, cause
+}
+
+// deploymentRecovered reports whether the gateway Deployment is Available
+// with no rollout stuck past its progress deadline, the state a store
+// degraded on its Deployment waits for.
+func (r *ObjectStoreReconciler) deploymentRecovered(
+	ctx context.Context, store *simplyblockv1alpha2.ObjectStore,
+) (bool, error) {
+	available, _, err := r.deploymentAvailable(ctx, store)
+	if err != nil || !available {
+		return false, err
+	}
+	stuck, err := r.rolloutStuck(ctx, store)
+	return !stuck, err
 }
 
 // envFromChangedSince reports whether a Secret or ConfigMap named in
