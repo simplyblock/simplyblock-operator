@@ -783,3 +783,48 @@ func TestAReadyActiveThatMissesAnAnswerIsNotReplaced(t *testing.T) {
 		t.Errorf("replaced a Ready active over a missed answer: writes=%+v promotes=%+v", s.writes, s.promotes)
 	}
 }
+
+// A guest on a silent node with no session is taken over after the short
+// window, and the held event names that window.
+func TestALostActiveOnASilentNodeIsReplacedAfterTheShortWindow(t *testing.T) {
+	s := lostActiveSim(t, 1)
+	s.guest(pod0).NodeSilent = true
+
+	s.tick()
+	e, ok := s.lastEvent("MDSFailoverHeld")
+	if !ok || !strings.Contains(e.message, "the 3s detection window") {
+		t.Fatalf("held event = %+v, want the 3s window named", e)
+	}
+	s.clock.advance(silentDetectionWindow)
+	s.tick()
+	if len(s.writes) != 0 {
+		t.Fatal("took over at exactly the short window")
+	}
+	s.clock.advance(time.Millisecond)
+	s.tick()
+	if len(s.writes) != 1 {
+		t.Fatalf("writes = %+v, want the takeover one tick past the short window", s.writes)
+	}
+}
+
+// A hung guest that keeps its session on a silent node waits the full window.
+func TestAHungActiveOnASilentNodeStillWaitsTheFullWindow(t *testing.T) {
+	s := newSim(t)
+	s.serving(pod0, 1)
+	s.bind(2)
+	s.hang(pod0)
+	g := s.guest(pod0)
+	g.NodeReady, g.NodeSilent = false, true
+
+	s.tick()
+	s.clock.advance(silentDetectionWindow + time.Second)
+	s.tick()
+	if len(s.writes) != 0 {
+		t.Fatalf("took over a guest holding its session after %s: %+v", silentDetectionWindow+time.Second, s.writes)
+	}
+	s.clock.advance(17 * time.Second)
+	s.tick()
+	if len(s.writes) != 1 {
+		t.Errorf("writes = %+v, want the takeover once the full window elapsed", s.writes)
+	}
+}

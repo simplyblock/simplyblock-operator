@@ -387,3 +387,14 @@ func TestAHungActiveNeedsEachOfItsSignalsAndAStandby(t *testing.T) {
 		}
 	}
 }
+
+// Review of PR #1011: a guest that holds its session shows its node reaches
+// the operator. A node under pressure can miss Lease renewals and Describe
+// answers together, and that must not cut the window to 3 s.
+func TestASilentNodeWhoseGuestHoldsItsSessionWaitsTheFullWindow(t *testing.T) {
+	d := NewDetector(20 * time.Second)
+	c := Conditions{Unresponsive: true, Unready: true, Silent: true, StandbyUp: true}
+	if got := d.Window(c); got != 20*time.Second {
+		t.Errorf("window for a silent node whose guest holds its session = %s, want 20s", got)
+	}
+}

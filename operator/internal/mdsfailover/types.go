@@ -129,11 +129,10 @@ type Events interface {
 // The timings of a pass.
 const (
 	// detectionWindow is how long the loss conditions hold before a takeover
-	// starts: about 45 seconds after the node's last heartbeat, given the node
-	// controller's 40-second grace period.
+	// starts, when nothing marked the active's node silent.
 	detectionWindow = 20 * time.Second
-	// silentDetectionWindow replaces it when the active's node is silent,
-	// whose loss its signal already confirmed.
+	// silentDetectionWindow replaces it when the active's node is silent and
+	// its guest has no session: about 25 s after the node's last renewal.
 	silentDetectionWindow = 3 * time.Second
 	parallelism           = 8
 	fenceBackoff          = 5 * time.Second

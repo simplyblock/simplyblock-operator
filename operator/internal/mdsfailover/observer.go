@@ -44,7 +44,10 @@ type Sessions interface {
 
 // KubeObserver observes one StatefulSet of the metadata server.
 type KubeObserver struct {
-	Client      client.Client
+	Client client.Client
+	// LeaseReader reads the kubelet Leases uncached (mgr.GetAPIReader), so a
+	// stalled watch never freezes them. Nil reads no Lease.
+	LeaseReader client.Reader
 	Namespace   string
 	StatefulSet string
 	Sessions    Sessions
@@ -158,10 +161,13 @@ func (o *KubeObserver) guest(ctx context.Context, pod *corev1.Pod) (Guest, error
 // for half the Lease's duration: two missed renewals, since the kubelet renews
 // every quarter. A Lease it cannot read says nothing, so the node's condition
 // stands, as it did before Leases were read. A Lease seen for the first time
-// is fresh: an observer never counts silence it did not watch.
+// is fresh.
 func (o *KubeObserver) leaseStale(ctx context.Context, node string) bool {
+	if o.LeaseReader == nil {
+		return false
+	}
 	var l coordinationv1.Lease
-	if err := o.Client.Get(ctx, client.ObjectKey{Namespace: corev1.NamespaceNodeLease, Name: node}, &l); err != nil {
+	if err := o.LeaseReader.Get(ctx, client.ObjectKey{Namespace: corev1.NamespaceNodeLease, Name: node}, &l); err != nil {
 		return false
 	}
 	if l.Spec.RenewTime == nil {
