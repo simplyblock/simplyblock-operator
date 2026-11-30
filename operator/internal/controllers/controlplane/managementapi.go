@@ -164,6 +164,25 @@ func controlPlaneClusterRole() *rbacv1.ClusterRole {
 				Verbs: []string{"get", "patch", "update"},
 			},
 			{
+				// rbac-justified: activating a cluster narrows the storage
+				// MachineConfigPool's maxUnavailable from its bring-up width to
+				// what the storage can lose at once (set_storage_mcp_max_unavailable
+				// in the control plane's cluster_activate). It reads the pool
+				// for the limit its workers inherited, then patches the value.
+				// Refused, the call logs a 403 and the pool keeps the bring-up
+				// width, so a MachineConfig rollout takes that many workers at
+				// once whatever the cluster can afford.
+				//
+				// Containment: get and patch on pools alone. MachineConfigs and
+				// KubeletConfigs stay with the node-bootstrap Job's account, so
+				// this account can change how many workers a rollout takes and
+				// not what the rollout installs. The group does not exist off
+				// OpenShift, where the rule grants nothing.
+				APIGroups: []string{"machineconfiguration.openshift.io"},
+				Resources: []string{"machineconfigpools"},
+				Verbs:     []string{"get", "patch"},
+			},
+			{
 				// A TokenReview is how the control plane authenticates a caller
 				// presenting a service-account token instead of the static
 				// cluster secret.
