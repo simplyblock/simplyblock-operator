@@ -446,3 +446,52 @@ func TestAWindowDoesNotWaitForAPeerThatIsDown(t *testing.T) {
 		t.Error("the window waited in Holding for a node that is offline")
 	}
 }
+
+// A node the control plane has not registered is not online, and it is not
+// down either: it never held a chunk. Beside the window's own domain it does
+// not account for a degraded cluster, so the window waits, and in another
+// domain it does not hold a window its own domain accounts for.
+func TestANodeThatNeverJoinedIsNotANodeThatIsDown(t *testing.T) {
+	unregistered := func(name, worker, domain string) *simplyblockv1alpha2.StorageNode {
+		node := aNodeIn(name, worker, domain)
+		node.Status.UUID = ""
+		node.Status.Status = ""
+		return node
+	}
+
+	if !degradedWith(t, "2x1", unregistered("node-a2", "worker-a2", rackA),
+		aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC)) {
+		t.Error("the window was admitted to a degraded cluster on the strength of a node of " +
+			"its own failure domain that has not joined")
+	}
+
+	down := aNodeIn("node-a2", "worker-a2", rackA)
+	down.Status.Status = nodeStatusOffline
+	if degradedWith(t, "2x1", down, unregistered("node-b2", "worker-b2", rackB),
+		aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC)) {
+		t.Error("the window was held by a node of another failure domain that has not joined")
+	}
+}
+
+// A node being removed is not online and is still serving until its removal
+// takes it down. In the window's own domain it does not account for a degraded
+// cluster. In another domain it holds the window like any node this cannot
+// vouch for.
+func TestANodeBeingRemovedDoesNotAccountForADegradedCluster(t *testing.T) {
+	leaving := aNodeIn("node-a2", "worker-a2", rackA)
+	leaving.Status.Status = utils.NodeStatusPendingRemoval
+	if !degradedWith(t, "2x1", leaving,
+		aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC)) {
+		t.Error("the window was admitted to a degraded cluster on the strength of a node of " +
+			"its own failure domain that is being removed")
+	}
+
+	down := aNodeIn("node-a2", "worker-a2", rackA)
+	down.Status.Status = nodeStatusOffline
+	elsewhere := aNodeIn("node-b2", "worker-b2", rackB)
+	elsewhere.Status.Status = utils.NodeStatusPendingRemoval
+	if !degradedWith(t, "2x1", down, elsewhere,
+		aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC)) {
+		t.Error("the window was admitted beside a node of another failure domain that is being removed")
+	}
+}

@@ -133,20 +133,28 @@ func (l maintenanceLayout) unitOf(node *simplyblockv1alpha2.StorageNode) string 
 // A node of the window's own domain has to be down for the answer to be yes.
 // With every node online the cluster is degraded by something else, a device
 // out or a journal still replicating, and nothing ties that to this domain.
+//
+// Down is a node that held chunks and is not serving them. A node the control
+// plane has not registered never held one, so it is neither a reason in the
+// window's own domain nor an obstacle in another. A node being removed is
+// still serving until its removal takes it down: it is no reason in the
+// window's own domain, and in another it counts against the answer like any
+// node this cannot vouch for.
 func (l maintenanceLayout) downOnlyIn(node *simplyblockv1alpha2.StorageNode) bool {
 	if !l.byDomain {
 		return false
 	}
 	ownDomainDown := false
-	for i := range l.nodes {
-		other := &l.nodes[i]
+	for _, other := range joined(l.nodes) {
 		if other.Name == node.Name || other.Status.Status == nodeStatusOnline {
 			continue
 		}
 		if other.Spec.Config.FailureDomain != node.Spec.Config.FailureDomain {
 			return false
 		}
-		ownDomainDown = true
+		if !utils.NodeIsLeaving(other.Status.Status) {
+			ownDomainDown = true
+		}
 	}
 	return ownDomainDown
 }
@@ -169,11 +177,7 @@ func (l maintenanceLayout) deviceOutElsewhere(
 	}
 	for i := range devices {
 		device := &devices[i]
-		owner := device.Spec.NodeRef
-		if owner == "" {
-			owner = device.Labels[simplyblockv1alpha2.DeviceLabelNode]
-		}
-		domain, ofThisCluster := domainOf[owner]
+		domain, ofThisCluster := domainOf[device.Spec.NodeRef]
 		if !ofThisCluster || domain == node.Spec.Config.FailureDomain {
 			continue
 		}

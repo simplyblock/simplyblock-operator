@@ -1492,7 +1492,10 @@ rebalancing still holds the window, and so does one degraded by a node of
 another domain.
 
 A cluster is degraded by more than nodes being down. With every node `online`
-nothing ties the reading to the window's own domain, and the window is held. A
+nothing ties the reading to the window's own domain, and the window is held.
+Only a node the control plane has registered counts either way, and a node
+being removed, which serves until its removal takes it down, is no reason in
+the window's own domain and still an obstacle in another. A
 device of another domain that is `unavailable`, `failed`, `read_only`, or
 `cannot_allocate`, or whose status is not reported, is a chunk already missing
 from stripes the window's node holds a chunk of, and holds the window too. A

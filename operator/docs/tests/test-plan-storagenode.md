@@ -725,6 +725,8 @@ Files: `operator/internal/controllers/node/hostmaintenance_test.go`,
 | U-551 | A node that has not joined and declares no domain does not hide the domains         | Boundary   | `TestANodeThatNeverJoinedDoesNotHideTheDomains`             |
 | U-552 | A window holds at `Holding` while another node is `in_shutdown` or `in_restart`     | Negative   | `TestAWindowWaitsInHoldingForAPeerOnItsWayBack`             |
 | U-553 | A window does not wait at `Holding` for a node that is offline                      | Positive   | `TestAWindowDoesNotWaitForAPeerThatIsDown`                  |
+| U-560 | A node that has not joined neither accounts for a degraded cluster nor holds a window | Boundary   | `TestANodeThatNeverJoinedIsNotANodeThatIsDown`              |
+| U-561 | A node being removed does not account for a degraded cluster, and holds a window from another domain | Boundary   | `TestANodeBeingRemovedDoesNotAccountForADegradedCluster`    |
 
 ### Ops Shape: The Step Machine (design §6.3)
 
