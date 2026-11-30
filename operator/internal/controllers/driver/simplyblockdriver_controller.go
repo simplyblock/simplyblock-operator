@@ -867,9 +867,10 @@ func (r *SimplyblockDriverReconciler) pruneSnapshotClass(
 }
 
 // ownedClusterScoped is everything the finalizer has to consider: the
-// cluster-scoped half of the object set, and the snapshot class whether or not
-// the toggle currently asks for it. A class applied while snapshots were
-// enabled is one nothing else would ever remove.
+// cluster-scoped half of the object set, and the snapshot class and the
+// csi-addons auth-delegator binding whether or not their toggles currently ask
+// for them. A class applied while snapshots were enabled, or a binding applied
+// while csi-addons was on, is one nothing else would ever remove.
 //
 // It is built here rather than filtered out of desired, because the two answer
 // different questions. desired is what to apply now, and on a cluster serving no
@@ -887,7 +888,7 @@ func (r *SimplyblockDriverReconciler) ownedClusterScoped(
 	for _, crb := range clusterRoleBindings(d) {
 		out = append(out, crb)
 	}
-	return append(out, csiDriver(d), volumeSnapshotClass(d))
+	return append(out, csiDriver(d), volumeSnapshotClass(d), csiAddonsAuthDelegatorBinding(d))
 }
 
 // deploymentHolder is the object that owns the deployment: the oldest in the
