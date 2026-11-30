@@ -281,6 +281,65 @@ func TestMixedPortsAreRefused(t *testing.T) {
 	}
 }
 
+// withTLS is a cluster file as mutual TLS writes it: every entry ends in :tls.
+func withTLS(file string) string {
+	return strings.ReplaceAll(file, ":4501", ":4501:tls")
+}
+
+// U-124: under mutual TLS the coordinators listen on TLS only, and the entry
+// the window adds carries `:tls` as the entries it keeps do.
+//
+// Regression: 2026-11-30-coordinator-move-drops-tls. The window built the
+// address it added from the host and the port alone, so the command it ran was
+// `coordinators a:4500:tls b:4500:tls c:4500`. fdbcli cannot reach a
+// coordinator that listens on TLS at a plain address, the Job failed after its
+// attempts, and every drained worker took its coordinator down with it, with
+// "CoordinatorsNotMoved ... Job failed" as the only trace (OpenShift 5.0.1
+// worker rollout). No test built a cluster file with the suffix.
+func TestAnAddedCoordinatorKeepsTheTransportOfTheClusterFile(t *testing.T) {
+	file := withTLS(clusterFile("log-1", "log-2", "log-3"))
+	choice := choose(t, coordinatorInput{ClusterFile: file, Groups: fourHosts(), Zone: vm11})
+
+	want := []string{addr("log-2") + ":tls", addr("log-3") + ":tls", addr("storage-4") + ":tls"}
+	if !slices.Equal(choice.Set, want) {
+		t.Errorf("set = %v, want %v", choice.Set, want)
+	}
+	if choice.Placement != simplyblockv1alpha2.HostMaintenanceCoordinatorPlacementSpread {
+		t.Errorf("placement = %s, want Spread", choice.Placement)
+	}
+}
+
+// U-124: a process that is a coordinator already is recognised as one under
+// TLS too, and is not written a second time.
+func TestACoordinatorUnderTLSIsNotAddedTwice(t *testing.T) {
+	groups := []fdbProcessGroup{
+		group("log-1", "log", vm11), group("log-2", "log", "vm12"), group("log-3", "log", "vm13"),
+	}
+	file := withTLS(clusterFile("log-1", "log-2", "log-3"))
+	choice := choose(t, coordinatorInput{ClusterFile: file, Groups: groups, Zone: vm11})
+	seen := map[string]int{}
+	for _, entry := range choice.Set {
+		seen[entry]++
+	}
+	for entry, count := range seen {
+		if count > 1 {
+			t.Errorf("%s is written %d times in %v", entry, count, choice.Set)
+		}
+	}
+}
+
+// U-125: TLS entries beside plain ones are an error, not a guess.
+func TestMixedTransportsAreRefused(t *testing.T) {
+	file := "simplyblock_fdb_cluster:x@" + addr("log-1") + ":tls," + addr("log-2") + "," + addr("log-3") + ":tls"
+	_, err := chooseCoordinators(coordinatorInput{
+		ClusterFile: file, Groups: fourHosts(), Zone: vm11,
+		ClusterName: testFDBCluster, Namespace: testFDBNamespace, DNSDomain: testDNSDomain,
+	})
+	if !errors.Is(err, errMixedTransports) {
+		t.Errorf("err = %v, want errMixedTransports", err)
+	}
+}
+
 // U-15: the host is matched on the fault domain, so a group whose fault domain
 // is the hostname label rather than the Node name is still the host's.
 func TestTheHostIsMatchedOnTheFaultDomain(t *testing.T) {

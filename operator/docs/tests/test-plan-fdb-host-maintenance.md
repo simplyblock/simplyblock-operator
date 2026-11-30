@@ -61,6 +61,8 @@ File: `operator/internal/controllers/controlplane/coordinators_test.go`
 | U-12 | Fewer stateful processes off the host than entries to fill: placement `Unchanged`, nothing is written                                                          | Negative | `TestTooFewCandidatesWriteNothing`                    |
 | U-13 | The address is `<cluster>-<id>.<cluster>.<namespace>.svc.<dnsDomain>:<port>` with the port read from the current cluster file                                  | Positive | `TestTheAddressIsBuiltFromTheClusterFilePort`         |
 | U-14 | A cluster file whose entries carry different ports is rejected rather than guessed                                                                             | Negative | `TestMixedPortsAreRefused`                            |
+| U-124 | A cluster file whose entries end in `:tls` (mutual TLS): the added entry ends in `:tls` too, and a process already a coordinator is not added again | Positive | `TestAnAddedCoordinatorKeepsTheTransportOfTheClusterFile`, `TestACoordinatorUnderTLSIsNotAddedTwice` |
+| U-125 | A cluster file with `:tls` entries beside plain ones is rejected rather than guessed | Negative | `TestMixedTransportsAreRefused` |
 | U-15 | The drained host's zone is matched on `faultDomain`, not on the Node name, so a Node whose hostname label differs is handled                                   | Positive | `TestTheHostIsMatchedOnTheFaultDomain`                |
 | U-16 | An empty process-group list, and an empty cluster file, each produce `Unchanged` and no panic                                                                  | Boundary | `TestEmptyInputsChangeNothing`                        |
 
@@ -465,7 +467,7 @@ Struck rows are not counted.
 | §5.2 Holding             | U-23 … U-26, U-81, U-91, I-01, U-99                                 |
 | §5.3 Observing the drain | U-75 … U-82, U-94, U-96 … U-98, I-08, E-11, E-12, M-04, M-05        |
 | §5.4 Commands            | U-17 … U-22, U-89, U-90, U-114, U-115                               |
-| §5.5 Choosing            | U-01 … U-16, U-43, U-45, U-85, E-01, E-05, E-08, E-13               |
+| §5.5 Choosing            | U-01 … U-16, U-43, U-45, U-85, U-124, U-125, E-01, E-05, E-08, E-13 |
 | §5.6 Verifying           | U-41, U-42, I-02, I-05, M-01                                        |
 | §5.7 Maintenance mode    | U-34 … U-39, U-86 … U-88, U-95, E-02, E-04, M-02, U-101             |
 | §5.8 Releasing           | U-27, U-28, I-02                                                    |
