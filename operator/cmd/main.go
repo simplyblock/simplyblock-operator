@@ -40,6 +40,7 @@ import (
 	"github.com/simplyblock/simplyblock-operator/internal/autoplacement"
 	"github.com/simplyblock/simplyblock-operator/internal/cpinformer"
 	"github.com/simplyblock/simplyblock-operator/internal/cpinformer/subscriptions"
+	"github.com/simplyblock/simplyblock-operator/internal/groupsnapshot"
 	"github.com/simplyblock/simplyblock-operator/internal/metricsapi"
 	"github.com/simplyblock/simplyblock-operator/internal/prerequisites"
 	"github.com/simplyblock/simplyblock-operator/internal/sitelink"
@@ -574,6 +575,20 @@ func main() {
 		return storageNodeWorkload.ClearStaleSelfBudget(ctx, operatorNamespace)
 	})); err != nil {
 		setupLog.Error(err, "unable to schedule the stale self-budget cleanup")
+		os.Exit(1)
+	}
+
+	// The VolumeGroupSnapshot CRDs an earlier release installed store their
+	// objects at v1beta1, which a platform that owns the group at v1 cannot
+	// take over (internal/groupsnapshot/migrate.go). It runs beside the
+	// controllers, not in one: the CRDs are there whether or not a ControlPlane is.
+	groupSnapshotHandover, err := groupsnapshot.NewHandover(mgr.GetClient(), operatorNamespace)
+	if err != nil {
+		setupLog.Error(err, "unable to read the VolumeGroupSnapshot CRDs this release ships")
+		os.Exit(1)
+	}
+	if err := mgr.Add(groupSnapshotHandover); err != nil {
+		setupLog.Error(err, "unable to schedule the migration of the VolumeGroupSnapshot CRDs")
 		os.Exit(1)
 	}
 

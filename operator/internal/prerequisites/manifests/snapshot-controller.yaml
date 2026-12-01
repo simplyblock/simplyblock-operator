@@ -1,5 +1,10 @@
-# The CSI snapshot and volume group snapshot CRDs and snapshot-controller v8.2.0,
-# rendered from the chart's snapshot templates; the controller exits without the group CRDs. The operator applies them where snapshot.storage.k8s.io/v1 is not served.
+# The CSI snapshot and volume group snapshot CRDs and snapshot-controller v8.7.0,
+# rendered from the chart's snapshot templates. The operator applies them where snapshot.storage.k8s.io/v1 is not served.
+#
+# The volume group snapshot CRDs are those of external-snapshotter v8.7.0 with one
+# change: v1 is the storage version, where upstream stores v1beta2. A platform that
+# owns the group applies it at v1 only (OpenShift from 5.0), and can take over CRDs
+# whose objects are stored at v1 and no others (internal/groupsnapshot/migrate.go).
 ---
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
@@ -2909,7 +2914,7 @@ spec:
       serviceAccountName: simplyblock-snapshot-controller
       containers:
         - name: snapshot-controller
-          image: "quay.io/simplyblock-io/snapshot-controller:v8.2.0@sha256:9dade8f2f3ab29e3919c41b343f8d77b12178ac51f25574d7ed2d45a3e3ef69d"
+          image: "quay.io/simplyblock-io/snapshot-controller:v8.7.0@sha256:8511f417d0072efcd937aedd7cc79a937d5066e64ee17beb6097301c92742f19"
           imagePullPolicy: Always
           args:
             - "--v=5"

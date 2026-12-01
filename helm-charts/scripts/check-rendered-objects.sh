@@ -654,6 +654,59 @@ checkNUMAPlugin() {
   fi
 }
 
+# The volume group snapshot CRDs and the snapshot controller's group snapshot
+# gate, by what the cluster serves of groupsnapshot.storage.k8s.io.
+#
+# The CRDs are rendered where the cluster serves no version, on every platform,
+# and store v1: a platform that owns the group applies it at v1 only and can
+# take over CRDs whose objects are stored at v1 and no others. The controller
+# speaks v1, so its gate is off only where v1beta2 is all the cluster serves.
+checkGroupSnapshots() {
+  local served out crds gate storage wantCRDs wantGate
+  for served in none v1beta1 v1beta2 v1; do
+    local api=()
+    [ "$served" = none ] || api=(--api-versions "groupsnapshot.storage.k8s.io/$served/VolumeGroupSnapshotClass")
+    if ! out="$(chart_template --namespace simplyblock "${CAPABILITIES[@]}"       --set deployment.profile=standalone "${api[@]}" 2>&1)"; then
+      echo "  group snapshots ($served served): render failed"
+      echo "$out" | sed 's/^/    /' | tail -5
+      fail=1
+      continue
+    fi
+    crds="$(grep -c '^  name: volumegroupsnapshot[a-z]*\.groupsnapshot\.storage\.k8s\.io$' <<<"$out")"
+    gate="$(grep -o 'CSIVolumeGroupSnapshot=[a-z]*' <<<"$out" | head -1)"
+    wantCRDs=0; [ "$served" = none ] && wantCRDs=3
+    wantGate=true; [ "$served" = v1beta2 ] && wantGate=false
+    if [ "$crds" != "$wantCRDs" ] || [ "$gate" != "CSIVolumeGroupSnapshot=$wantGate" ]; then
+      echo "  group snapshots ($served served): $crds CRDs and $gate, want $wantCRDs and CSIVolumeGroupSnapshot=$wantGate"
+      fail=1
+      continue
+    fi
+    if [ "$served" = none ]; then
+      # Per CRD: v1 is the one stored version, and the three versions an
+      # object of an earlier release may be written at are all served.
+      storage="$(awk '
+        /^---/ { crd = "" }
+        /^  name: volumegroupsnapshot/ { crd = $2 }
+        crd != "" && /^  - .*name: v1/ || crd != "" && /^    name: v1/ { version = $NF }
+        crd != "" && /^    served: true/  { served[crd] = served[crd] " " version }
+        crd != "" && /^    storage: true/ { stored[crd] = stored[crd] " " version }
+        END { for (c in stored) print c ":" stored[c] " |" served[c] }' <<<"$out" | sort)"
+      if [ "$(grep -c ': v1 | v1 v1beta1 v1beta2$' <<<"$storage")" != 3 ]; then
+        echo "  group snapshots (none served): the CRDs do not store v1 and serve v1, v1beta1, v1beta2:"
+        echo "$storage" | sed 's/^/    /'
+        fail=1
+        continue
+      fi
+      if [ "$(grep -c 'helm.sh/resource-policy: keep' <<<"$(grep -B4 '^  name: volumegroupsnapshot' <<<"$out")")" != 3 ]; then
+        echo "  group snapshots (none served): a CRD lacks helm.sh/resource-policy: keep; the upgrade that stops rendering it would delete it"
+        fail=1
+        continue
+      fi
+    fi
+    echo "  group snapshots ($served served): $crds CRDs, $gate"
+  done
+}
+
 checkBootstrapNotRendered
 check standalone "${COMMON[@]}"
 check managed "${COMMON[@]}"
@@ -666,5 +719,6 @@ checkClusterStorageClasses
 checkDiscovery
 checkOperatorOpsWebhook
 checkNUMAPlugin
+checkGroupSnapshots
 
 exit "$fail"

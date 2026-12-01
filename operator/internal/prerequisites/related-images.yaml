@@ -15,7 +15,7 @@
 - name: cert-manager-webhook
   image: quay.io/simplyblock-io/cert-manager-webhook:v1.16.2@sha256:64c4d5dd55d7d00e5b162e21887f9bffbf1e531ee0668eaf801fae9bd54e536d
 - name: snapshot-controller
-  image: quay.io/simplyblock-io/snapshot-controller:v8.2.0@sha256:9dade8f2f3ab29e3919c41b343f8d77b12178ac51f25574d7ed2d45a3e3ef69d
+  image: quay.io/simplyblock-io/snapshot-controller:v8.7.0@sha256:8511f417d0072efcd937aedd7cc79a937d5066e64ee17beb6097301c92742f19
 - name: fdb-kubernetes-operator
   image: quay.io/simplyblock-io/fdb-kubernetes-operator:v2.13.0@sha256:880d19f6d15198c54b5b03073768d1f8231430c7bbcb4fcb7247eece8e0b7687
 # Mirror this one with its tag: the FoundationDB operator pulls it by tag, not digest.
