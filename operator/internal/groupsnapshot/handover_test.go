@@ -145,3 +145,54 @@ func TestCRDsAlreadyAtV1AreNotReported(t *testing.T) {
 		t.Errorf("progress = %+v, err = %v", progress, err)
 	}
 }
+
+// Only the reference to a group snapshot at another version is touched: other
+// owners, and members already naming v1, are as they were.
+func TestOnlyGroupSnapshotOwnersAtAnotherVersionAreRetargeted(t *testing.T) {
+	snapshot := func(name string, owners ...metav1.OwnerReference) *unstructured.Unstructured {
+		u := &unstructured.Unstructured{}
+		u.SetAPIVersion("snapshot.storage.k8s.io/v1")
+		u.SetKind("VolumeSnapshot")
+		u.SetNamespace("default")
+		u.SetName(name)
+		u.SetOwnerReferences(owners)
+		return u
+	}
+	group := func(version string) metav1.OwnerReference {
+		return metav1.OwnerReference{APIVersion: Group + "/" + version, Kind: KindVolumeGroupSnapshot, Name: "gs", UID: "group-uid"}
+	}
+	other := metav1.OwnerReference{APIVersion: "v1", Kind: "ConfigMap", Name: "cm", UID: "cm-uid"}
+	c := fake.NewClientBuilder().WithScheme(scheme.Scheme).WithObjects(
+		snapshot("old-member", group("v1beta1"), other),
+		snapshot("beta2-member", group("v1beta2")),
+		snapshot("new-member", group(StorageVersion)),
+		snapshot("standalone", other),
+		snapshot("no-owner"),
+	).Build()
+
+	retargeted, err := Migration{Client: c}.retargetOwners(context.Background())
+	if err != nil || retargeted != 2 {
+		t.Fatalf("retargeted = %d, err = %v; want the two members named at an older version", retargeted, err)
+	}
+	for name, want := range map[string][]metav1.OwnerReference{
+		"old-member":   {group(StorageVersion), other},
+		"beta2-member": {group(StorageVersion)},
+		"new-member":   {group(StorageVersion)},
+		"standalone":   {other},
+		"no-owner":     nil,
+	} {
+		got := snapshot(name)
+		if err := c.Get(context.Background(), client.ObjectKeyFromObject(got), got); err != nil {
+			t.Fatal(err)
+		}
+		if owners := got.GetOwnerReferences(); len(owners) != len(want) {
+			t.Errorf("%s: owners = %+v, want %+v", name, owners, want)
+		} else {
+			for i := range want {
+				if owners[i].APIVersion != want[i].APIVersion || owners[i].UID != want[i].UID || owners[i].Kind != want[i].Kind {
+					t.Errorf("%s: owner %d = %+v, want %+v", name, i, owners[i], want[i])
+				}
+			}
+		}
+	}
+}

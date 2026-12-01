@@ -14,6 +14,7 @@ import (
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/kubernetes/scheme"
@@ -32,6 +33,61 @@ const (
 )
 
 var crdGVK = schema.GroupVersionKind{Group: "apiextensions.k8s.io", Version: "v1", Kind: "CustomResourceDefinition"}
+
+var volumeSnapshotGVK = schema.GroupVersionKind{Group: "snapshot.storage.k8s.io", Version: "v1", Kind: "VolumeSnapshot"}
+
+const volumeSnapshotCRD = "volumesnapshots.snapshot.storage.k8s.io"
+
+// installVolumeSnapshots gives the cluster a VolumeSnapshot kind, with no
+// schema to speak of: the migration reads and writes its metadata only.
+func installVolumeSnapshots(ctx context.Context, t *testing.T, c client.Client) {
+	t.Helper()
+	crd := &unstructured.Unstructured{}
+	crd.SetGroupVersionKind(crdGVK)
+	crd.SetName(volumeSnapshotCRD)
+	// A CRD in a *.k8s.io group is refused without this annotation.
+	crd.SetAnnotations(map[string]string{"api-approved.kubernetes.io": "unapproved, a test fixture"})
+	crd.Object["spec"] = map[string]any{
+		"group": volumeSnapshotGVK.Group,
+		"scope": "Namespaced",
+		"names": map[string]any{
+			"kind": "VolumeSnapshot", "listKind": "VolumeSnapshotList",
+			"plural": "volumesnapshots", "singular": "volumesnapshot",
+		},
+		"versions": []any{map[string]any{
+			"name": "v1", "served": true, "storage": true,
+			"schema": map[string]any{"openAPIV3Schema": map[string]any{
+				"type": "object", "x-kubernetes-preserve-unknown-fields": true}},
+		}},
+	}
+	if err := c.Create(ctx, crd); err != nil && !apierrors.IsAlreadyExists(err) {
+		t.Fatalf("installing the VolumeSnapshot kind: %v", err)
+	}
+	eventually(t, "VolumeSnapshots to be served", func() error {
+		l := &unstructured.UnstructuredList{}
+		l.SetGroupVersionKind(volumeSnapshotGVK.GroupVersion().WithKind("VolumeSnapshotList"))
+		return c.List(ctx, l)
+	})
+}
+
+// member is a VolumeSnapshot owned by the group snapshot, named as the
+// snapshot controller of the old release names it: at v1beta1.
+func member(ctx context.Context, t *testing.T, c client.Client, owner *unstructured.Unstructured) *unstructured.Unstructured {
+	t.Helper()
+	snapshot := &unstructured.Unstructured{}
+	snapshot.SetGroupVersionKind(volumeSnapshotGVK)
+	snapshot.SetNamespace(owner.GetNamespace())
+	snapshot.SetName("member")
+	snapshot.SetOwnerReferences([]metav1.OwnerReference{{
+		APIVersion: groupsnapshot.Group + "/v1beta1", Kind: groupsnapshot.KindVolumeGroupSnapshot,
+		Name: owner.GetName(), UID: owner.GetUID(),
+	}})
+	snapshot.Object["spec"] = map[string]any{"source": map[string]any{"persistentVolumeClaimName": "data"}}
+	if err := c.Create(ctx, snapshot); err != nil {
+		t.Fatalf("creating the member snapshot: %v", err)
+	}
+	return snapshot
+}
 
 // envtestAssets is KUBEBUILDER_ASSETS, or the first version under the
 // repository's .bin/k8s, which is what lets the test run from an editor.
@@ -91,9 +147,7 @@ func cluster(t *testing.T, ours bool) client.Client {
 			t.Fatalf("installing %s: %v", name, err)
 		}
 	}
-	eventually(t, "the v1beta1 kinds to be served", func() error {
-		return c.List(ctx, list(groupsnapshot.KindVolumeGroupSnapshotContent, "v1beta1"))
-	})
+	eventually(t, "the v1beta1 kinds to be served", func() error { return served(ctx, c, "v1beta1") })
 	return c
 }
 
@@ -101,7 +155,7 @@ func cluster(t *testing.T, ours bool) client.Client {
 // run against a cluster that outlives it starts from none.
 func removeCRDs(ctx context.Context, t *testing.T, c client.Client) {
 	t.Helper()
-	for _, name := range groupsnapshot.CRDNames() {
+	for _, name := range append(groupsnapshot.CRDNames(), volumeSnapshotCRD) {
 		crd := &unstructured.Unstructured{}
 		crd.SetGroupVersionKind(crdGVK)
 		crd.SetName(name)
@@ -123,6 +177,20 @@ func removeCRDs(ctx context.Context, t *testing.T, c client.Client) {
 		}
 		return nil
 	})
+}
+
+// served reports an error until the cluster serves all three kinds at version.
+func served(ctx context.Context, c client.Client, version string) error {
+	for _, kind := range []string{
+		groupsnapshot.KindVolumeGroupSnapshot,
+		groupsnapshot.KindVolumeGroupSnapshotContent,
+		groupsnapshot.KindVolumeGroupSnapshotClass,
+	} {
+		if err := c.List(ctx, list(kind, version)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func eventually(t *testing.T, what string, try func() error) {
@@ -285,6 +353,12 @@ func TestTheCRDsSimplyblockInstalledAreHandedOverWithTheirGroupSnapshots(t *test
 	ctx := context.Background()
 	c := cluster(t, true)
 	pairs := seed(ctx, t, c)
+	installVolumeSnapshots(ctx, t, c)
+	owner := object(groupsnapshot.KindVolumeGroupSnapshot, "v1beta1", "default", "gs")
+	if err := c.Get(ctx, client.ObjectKeyFromObject(owner), owner); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := member(ctx, t, c, owner)
 	m := migration(t, c)
 
 	// The fault this exists for.
@@ -303,9 +377,7 @@ func TestTheCRDsSimplyblockInstalledAreHandedOverWithTheirGroupSnapshots(t *test
 
 	// Between the passes the content has no members for a v1 reader: this is
 	// what a rewrite without the conversion would store.
-	eventually(t, "v1 to be served", func() error {
-		return c.List(ctx, list(groupsnapshot.KindVolumeGroupSnapshotContent, "v1"))
-	})
+	eventually(t, "v1 to be served", func() error { return served(ctx, c, "v1") })
 	before := object(groupsnapshot.KindVolumeGroupSnapshotContent, "v1", "", "content")
 	if err := c.Get(ctx, client.ObjectKeyFromObject(before), before); err != nil {
 		t.Fatal(err)
@@ -319,8 +391,16 @@ func TestTheCRDsSimplyblockInstalledAreHandedOverWithTheirGroupSnapshots(t *test
 		second, err = m.Run(ctx)
 		return err
 	})
-	if second.Converted != 1 || second.Rewritten != 3 || len(second.Pruned) != 3 || !second.Done() {
-		t.Fatalf("second pass = %+v, want 1 content converted, 3 objects rewritten, 3 CRDs pruned", second)
+	if second.Converted != 1 || second.Retargeted != 1 || second.Rewritten != 3 || len(second.Pruned) != 3 || !second.Done() {
+		t.Fatalf("second pass = %+v, want 1 content converted, 1 owner retargeted, 3 objects rewritten, 3 CRDs pruned", second)
+	}
+	// The member names its group snapshot at v1, the same object as before.
+	if err := c.Get(ctx, client.ObjectKeyFromObject(snapshot), snapshot); err != nil {
+		t.Fatal(err)
+	}
+	owners := snapshot.GetOwnerReferences()
+	if len(owners) != 1 || owners[0].APIVersion != groupsnapshot.Group+"/v1" || owners[0].UID != owner.GetUID() {
+		t.Fatalf("owners of the member after the migration = %+v", owners)
 	}
 	if got := storedVersions(ctx, t, c); !reflect.DeepEqual(got, everyCRD("v1")) {
 		t.Fatalf("storedVersions = %v", got)
@@ -389,9 +469,7 @@ func TestPruningWithoutRewritingLosesTheObjects(t *testing.T) {
 	if _, err := m.Run(ctx); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "v1 to be served", func() error {
-		return c.List(ctx, list(groupsnapshot.KindVolumeGroupSnapshot, "v1"))
-	})
+	eventually(t, "v1 to be served", func() error { return served(ctx, c, "v1") })
 
 	for _, name := range groupsnapshot.CRDNames() {
 		crd := &unstructured.Unstructured{}

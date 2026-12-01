@@ -21,6 +21,7 @@ import (
 
 // +kubebuilder:rbac:groups=groupsnapshot.storage.k8s.io,resources=volumegroupsnapshots;volumegroupsnapshotcontents;volumegroupsnapshotclasses,verbs=get;list;update
 // +kubebuilder:rbac:groups=groupsnapshot.storage.k8s.io,resources=volumegroupsnapshotcontents/status,verbs=update
+// +kubebuilder:rbac:groups=snapshot.storage.k8s.io,resources=volumesnapshots,verbs=get;list;update
 // +kubebuilder:rbac:groups=apiextensions.k8s.io,resources=customresourcedefinitions/status,verbs=update,resourceNames=volumegroupsnapshotclasses.groupsnapshot.storage.k8s.io;volumegroupsnapshotcontents.groupsnapshot.storage.k8s.io;volumegroupsnapshots.groupsnapshot.storage.k8s.io
 
 const (
@@ -143,6 +144,7 @@ func (h *Handover) pass(ctx context.Context, reported map[string]bool) time.Dura
 	if progress.Changed() {
 		logger.Info("migrating the VolumeGroupSnapshot CRDs to "+StorageVersion,
 			"applied", progress.Applied, "contentsConverted", progress.Converted,
+			"snapshotOwnersRetargeted", progress.Retargeted,
 			"objectsRewritten", progress.Rewritten, "pruned", progress.Pruned)
 	}
 	for _, name := range progress.Foreign {
