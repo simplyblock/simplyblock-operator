@@ -307,15 +307,15 @@ func aDeviceOf(nodeName, name, status string) *simplyblockv1alpha2.StorageDevice
 	return device
 }
 
-// degradedWith runs one pass of a new window against a cluster the control
+// degradedWith runs one pass of a new window against a 2+1 cluster the control
 // plane reports degraded, beside the given nodes and devices, and reports
 // whether the cluster gate held the window.
-func degradedWith(t *testing.T, scheme string, objects ...client.Object) bool {
+func degradedWith(t *testing.T, objects ...client.Object) bool {
 	t.Helper()
 	ops := aWindow("a-window")
 	ops.Finalizers = []string{OpsFinalizer}
 	r, apiClient := anOpsWorld(t, aControlPlane(), append([]client.Object{ops}, objects...)...)
-	laidOutInDomains(t, apiClient, scheme)
+	laidOutInDomains(t, apiClient, "2x1")
 	r.Clusters = &deliveredCluster{synced: true, reading: subscriptions.ClusterDTO{
 		ID: opsClusterID, Status: utils.ClusterStatusDegraded,
 	}}
@@ -329,7 +329,7 @@ func degradedWith(t *testing.T, scheme string, objects ...client.Object) bool {
 // window's own failure domain is what degraded the cluster, so the window
 // waits as it does on any degraded cluster.
 func TestAWindowWaitsOnADegradedClusterWithEveryNodeOnline(t *testing.T) {
-	if !degradedWith(t, "2x1", aNodeIn("node-a2", "worker-a2", rackA),
+	if !degradedWith(t, aNodeIn("node-a2", "worker-a2", rackA),
 		aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC)) {
 		t.Error("the window was admitted to a degraded cluster that no node of its " +
 			"own failure domain being down accounts for")
@@ -345,7 +345,7 @@ func TestAWindowWaitsWhileADeviceOfAnotherDomainIsOut(t *testing.T) {
 
 	for _, status := range []string{cpDeviceUnavailable, cpDeviceFailed, cpDeviceReadOnly, ""} {
 		t.Run("device "+status, func(t *testing.T) {
-			if !degradedWith(t, "2x1", down.DeepCopy(),
+			if !degradedWith(t, down.DeepCopy(),
 				aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC),
 				aDeviceOf("node-b", "device-b1", status)) {
 				t.Errorf("the window was admitted although a device of another "+
@@ -362,7 +362,7 @@ func TestAWindowIsNotHeldByDevicesThatCostNothingMore(t *testing.T) {
 	down := aNodeIn("node-a2", "worker-a2", rackA)
 	down.Status.Status = nodeStatusOffline
 
-	if degradedWith(t, "2x1", down,
+	if degradedWith(t, down,
 		aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC),
 		aDeviceOf("node-a2", "device-a2", cpDeviceUnavailable),
 		aDeviceOf("node-b", "device-b1", cpDeviceOnline),
@@ -459,7 +459,7 @@ func TestANodeThatNeverJoinedIsNotANodeThatIsDown(t *testing.T) {
 		return node
 	}
 
-	if !degradedWith(t, "2x1", unregistered("node-a2", "worker-a2", rackA),
+	if !degradedWith(t, unregistered("node-a2", "worker-a2", rackA),
 		aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC)) {
 		t.Error("the window was admitted to a degraded cluster on the strength of a node of " +
 			"its own failure domain that has not joined")
@@ -467,7 +467,7 @@ func TestANodeThatNeverJoinedIsNotANodeThatIsDown(t *testing.T) {
 
 	down := aNodeIn("node-a2", "worker-a2", rackA)
 	down.Status.Status = nodeStatusOffline
-	if degradedWith(t, "2x1", down, unregistered("node-b2", "worker-b2", rackB),
+	if degradedWith(t, down, unregistered("node-b2", "worker-b2", rackB),
 		aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC)) {
 		t.Error("the window was held by a node of another failure domain that has not joined")
 	}
@@ -480,7 +480,7 @@ func TestANodeThatNeverJoinedIsNotANodeThatIsDown(t *testing.T) {
 func TestANodeBeingRemovedDoesNotAccountForADegradedCluster(t *testing.T) {
 	leaving := aNodeIn("node-a2", "worker-a2", rackA)
 	leaving.Status.Status = utils.NodeStatusPendingRemoval
-	if !degradedWith(t, "2x1", leaving,
+	if !degradedWith(t, leaving,
 		aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC)) {
 		t.Error("the window was admitted to a degraded cluster on the strength of a node of " +
 			"its own failure domain that is being removed")
@@ -490,7 +490,7 @@ func TestANodeBeingRemovedDoesNotAccountForADegradedCluster(t *testing.T) {
 	down.Status.Status = nodeStatusOffline
 	elsewhere := aNodeIn("node-b2", "worker-b2", rackB)
 	elsewhere.Status.Status = utils.NodeStatusPendingRemoval
-	if !degradedWith(t, "2x1", down, elsewhere,
+	if !degradedWith(t, down, elsewhere,
 		aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC)) {
 		t.Error("the window was admitted beside a node of another failure domain that is being removed")
 	}
