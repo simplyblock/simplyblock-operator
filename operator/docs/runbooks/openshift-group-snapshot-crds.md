@@ -31,14 +31,18 @@ version** migrates the CRDs of an earlier release by itself (`internal/groupsnap
    `status.volumeSnapshotHandlePairList`; `v1beta2` and `v1` list them in `status.volumeSnapshotInfoList`, and the
    CRDs convert between versions by changing `apiVersion` only. A content stored at `v1beta1` and read at `v1`
    therefore has no members until they are written in the new place.
-3. It writes every object of the three kinds again, unchanged, so each is stored at `v1`.
-4. It sets `storedVersions` to `[v1]`, per CRD, and only in a pass that rewrote every object of that kind.
-5. It restarts `kube-system/simplyblock-snapshot-controller`, which looks for the CRDs when it starts.
+3. It names the owner of every member `VolumeSnapshot` at `v1`. A member names its group snapshot as its owner, at
+   the version the group snapshot had when the member was made. On a cluster that serves `v1` only, an owner named at
+   `v1beta1` cannot be resolved: the garbage collector leaves the members behind when the group snapshot is deleted,
+   and the snapshot controller no longer takes them for members of a group.
+4. It writes every object of the three kinds again, unchanged, so each is stored at `v1`.
+5. It sets `storedVersions` to `[v1]`, per CRD, and only in a pass that rewrote every object of that kind.
+6. It restarts `kube-system/simplyblock-snapshot-controller`, which looks for the CRDs when it starts.
 
 It does this only for CRDs simplyblock installed: those the operator applied as a prerequisite, and those a Helm
 release in the operator's namespace installed. CRDs of a platform or of a cluster administrator are never touched.
 
-After step 4 the platform's `v1`-only CRDs are an update the API server accepts. Group snapshots, their contents and
+After step 5 the platform's `v1`-only CRDs are an update the API server accepts. Group snapshots, their contents and
 their classes stay, and so do the `VolumeSnapshot` objects of their members.
 
 ## Checking a cluster
@@ -69,6 +73,20 @@ kubectl -n simplyblock logs deploy/simplyblock-operator | grep groupsnapshot-han
 
 Upgrade simplyblock to a release with the migration first, and wait for `STORED` to read `[v1]` on all three CRDs.
 Then upgrade OpenShift. Nothing has to be deleted.
+
+The snapshot controller has to move with the CRDs. `helm upgrade --reuse-values` keeps the defaults of the chart
+the release was installed with, the snapshot controller's image tag among them, so the controller stays on the
+release that speaks `v1beta1`. Upgrade with `--reset-then-reuse-values` (Helm 3.14 or later), which takes the new
+chart's defaults and keeps the values that were set, or set `image.csiSnapshotterController.tag` to the new chart's.
+Check afterward:
+
+```bash
+kubectl -n kube-system get deployment simplyblock-snapshot-controller     -o jsonpath='{.spec.template.spec.containers[0].image}{"
+"}'
+```
+
+A controller left on 8.2 keeps working for as long as the CRDs serve `v1beta1`, and stops when a platform takes them
+over at `v1`.
 
 ## A cluster that already stopped in the upgrade
 

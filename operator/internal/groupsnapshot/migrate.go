@@ -21,6 +21,13 @@
 //     the info list at v1. It is the mapping the upstream conversion webhook
 //     applies (external-snapshotter pkg/webhook/convert.go).
 //
+//   - The members of a group snapshot name it as their owner, with the version
+//     it had when they were made. A platform that serves v1 only cannot resolve
+//     an owner at v1beta1: the garbage collector then leaves the members behind
+//     when their group snapshot is deleted, and a snapshot controller that
+//     speaks v1 no longer takes them for members. Each such owner reference is
+//     moved to v1 before the CRD is declared migrated.
+//
 //   - Saying "nothing is stored at v1beta1" while something is makes that
 //     object unreadable the moment the version is dropped. storedVersions is
 //     pruned only in a pass that rewrote every object of the kind itself.
@@ -33,6 +40,7 @@ import (
 	"slices"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -51,6 +59,9 @@ const (
 )
 
 var crdGVK = schema.GroupVersionKind{Group: "apiextensions.k8s.io", Version: "v1", Kind: "CustomResourceDefinition"}
+
+// volumeSnapshotListGVK is the kind whose objects are owned by group snapshots.
+var volumeSnapshotListGVK = schema.GroupVersionKind{Group: "snapshot.storage.k8s.io", Version: "v1", Kind: "VolumeSnapshotList"}
 
 // migratedCRD is one CRD of the group and the kind it defines.
 type migratedCRD struct {
@@ -100,6 +111,9 @@ type Progress struct {
 	Applied []string
 	// Converted counts the contents whose members were moved to the info list.
 	Converted int
+	// Retargeted counts the VolumeSnapshots whose owner, a group snapshot, is
+	// now named at StorageVersion.
+	Retargeted int
 	// Rewritten counts the objects written again so they are stored at StorageVersion.
 	Rewritten int
 	// Pruned names the CRDs whose storedVersions now list StorageVersion alone.
@@ -113,7 +127,7 @@ func (p Progress) Done() bool { return len(p.Applied) == 0 }
 
 // Changed reports whether the pass wrote anything.
 func (p Progress) Changed() bool {
-	return len(p.Applied) > 0 || p.Converted > 0 || p.Rewritten > 0 || len(p.Pruned) > 0
+	return len(p.Applied) > 0 || p.Converted > 0 || p.Retargeted > 0 || p.Rewritten > 0 || len(p.Pruned) > 0
 }
 
 // Run makes one pass over the three CRDs. It is safe to repeat: a pass that
@@ -162,6 +176,14 @@ func (m Migration) migrate(ctx context.Context, target migratedCRD, progress *Pr
 	if target.kind == KindVolumeGroupSnapshotContent && serves(crd, legacyVersion) {
 		converted, err := m.convertContents(ctx)
 		progress.Converted += converted
+		if err != nil {
+			return err
+		}
+	}
+	// Likewise for the members a controller of the old release makes meanwhile.
+	if target.kind == KindVolumeGroupSnapshot && (!migrated || serves(crd, legacyVersion)) {
+		retargeted, err := m.retargetOwners(ctx)
+		progress.Retargeted += retargeted
 		if err != nil {
 			return err
 		}
@@ -229,6 +251,49 @@ func (m Migration) convertContents(ctx context.Context) (int, error) {
 		converted++
 	}
 	return converted, nil
+}
+
+// retargetOwners names the group snapshot that owns a VolumeSnapshot at
+// StorageVersion, wherever it is named at another version of the group. The
+// owner's UID, which is what ownership is decided on, stays as it is.
+func (m Migration) retargetOwners(ctx context.Context) (int, error) {
+	snapshots := &unstructured.UnstructuredList{}
+	snapshots.SetGroupVersionKind(volumeSnapshotListGVK)
+	if err := m.Client.List(ctx, snapshots); err != nil {
+		// A cluster without VolumeSnapshots has no members to own.
+		if meta.IsNoMatchError(err) {
+			return 0, nil
+		}
+		return 0, fmt.Errorf("listing VolumeSnapshots: %w", err)
+	}
+	retargeted := 0
+	for i := range snapshots.Items {
+		snapshot := &snapshots.Items[i]
+		owners := snapshot.GetOwnerReferences()
+		changed := false
+		for j := range owners {
+			gv, err := schema.ParseGroupVersion(owners[j].APIVersion)
+			if err != nil || gv.Group != Group || owners[j].Kind != KindVolumeGroupSnapshot || gv.Version == StorageVersion {
+				continue
+			}
+			owners[j].APIVersion = schema.GroupVersion{Group: Group, Version: StorageVersion}.String()
+			changed = true
+		}
+		if !changed {
+			continue
+		}
+		snapshot.SetOwnerReferences(owners)
+		err := m.Client.Update(ctx, snapshot)
+		switch {
+		case apierrors.IsNotFound(err):
+		case err != nil:
+			return retargeted, fmt.Errorf("VolumeSnapshot %s: naming its owner at %s: %w",
+				client.ObjectKeyFromObject(snapshot), StorageVersion, err)
+		default:
+			retargeted++
+		}
+	}
+	return retargeted, nil
 }
 
 // rewrite writes every object of kind again, unchanged, at StorageVersion. The
