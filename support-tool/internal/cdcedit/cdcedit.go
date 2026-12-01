@@ -22,8 +22,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/simplyblock/atlas/ptr"
-
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/discovery"
 	"github.com/simplyblock/simplyblock-operator/internal/erasurecoding"
@@ -100,12 +98,6 @@ type Cluster struct {
 	// them there rather than writing a document the schema refuses.
 	EnableCpuTopology          *bool `json:"enableCpuTopology,omitempty"`
 	EnableKubeletConfiguration *bool `json:"enableKubeletConfiguration,omitempty"`
-
-	// ForceJournalDevice dedicates a journal device even where a worker's
-	// smallest devices tie, as spec.discover.forceJournalDevice does for a run.
-	// A document has no such field: it writes enableJournalDevice, and the
-	// editor stops warning about the tie.
-	ForceJournalDevice bool `json:"forceJournalDevice,omitempty"`
 }
 
 // Environments are the values spec.environment takes, in the order the editor
@@ -465,9 +457,6 @@ func clusterOf(base *simplyblockv1alpha2.ClusterTemplate, req Request) *simplybl
 	c.EnableDriveFormat, c.EnableJournalDevice = e.EnableDriveFormat, e.EnableJournalDevice
 	c.EnableFailureDomains, c.EnableChecksumValidation = e.EnableFailureDomains, e.EnableChecksumValidation
 	c.EnableAtomicity4K, c.EnableMetadataJournal = e.EnableAtomicity4K, e.EnableMetadataJournal
-	if e.ForceJournalDevice {
-		c.EnableJournalDevice = ptr.To(true)
-	}
 	c.EnableCpuTopology, c.EnableKubeletConfiguration = nil, nil
 	if req.Environment == string(simplyblockv1alpha2.KubernetesEnvironmentVanilla) {
 		c.EnableCpuTopology, c.EnableKubeletConfiguration = e.EnableCpuTopology, e.EnableKubeletConfiguration

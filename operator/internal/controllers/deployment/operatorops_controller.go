@@ -833,7 +833,8 @@ func (r *OperatorOpsReconciler) draftFor(
 
 		template, err := discoverypkg.ClusterTemplateFor(clusterName, plan,
 			discoverypkg.TemplateOptions{
-				ForceJournalDevice:   ptr.BoolFromOrFalse(spec.ForceJournalDevice),
+				EnableJournalDevice:  ptr.BoolFromOrFalse(spec.EnableJournalDevice),
+				NoJournalDevice:      spec.EnableJournalDevice != nil && !*spec.EnableJournalDevice,
 				Network:              spec.Network,
 				EnableFailureDomains: spec.EnableFailureDomains,
 			})

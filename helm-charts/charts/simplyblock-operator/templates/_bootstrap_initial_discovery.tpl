@@ -50,7 +50,7 @@ spec:
     tolerations:
       {{- toYaml . | nindent 6 }}
     {{- end }}
-    {{- range $field := list "enableControlPlaneNodes" "enableLogicalBlockDevices" "forceJournalDevice" }}
+    {{- range $field := list "enableControlPlaneNodes" "enableLogicalBlockDevices" "enableJournalDevice" }}
     {{- if index $d $field }}
     {{ $field }}: true
     {{- end }}

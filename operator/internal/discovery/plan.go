@@ -754,7 +754,7 @@ const (
 // of four drives by id and by PARTUUID, eight devices for four drives.
 //
 // The exception is the dedicated journal device of a run that also asks for
-// one (journalDisk, spec.discover.forceJournalDevice). A journal device is a
+// one (journalDisk, spec.discover.enableJournalDevice). A journal device is a
 // device of its own, so that the journal is not lost with a drive that also
 // holds data, and a partition is not one. Such a run keeps one whole disk
 // beside the partitions of a worker: the smallest that carries no proposed
@@ -843,7 +843,7 @@ func partitionsOnly(run *simplyblockv1alpha2.DiscoverSpec, class DeviceClass) bo
 // proposes partitions and asks for a dedicated journal device.
 func journalDiskBesidePartitions(run *simplyblockv1alpha2.DiscoverSpec, class DeviceClass) bool {
 	return partitionsOnly(run, class) &&
-		run.ForceJournalDevice != nil && *run.ForceJournalDevice
+		run.EnableJournalDevice != nil && *run.EnableJournalDevice
 }
 
 // journalDiskOf names the whole disk kept for the journal beside the proposed

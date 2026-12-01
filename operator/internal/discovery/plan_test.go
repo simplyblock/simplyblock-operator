@@ -497,14 +497,14 @@ func blockPartition(name string, size uint64, content blockdev.Content, reasons 
 }
 
 // blockRun is a logical block device run, with enablePartitionedDevices and
-// forceJournalDevice as given.
+// enableJournalDevice as given.
 func blockRun(partitioned, journal bool, deny ...string) *simplyblockv1alpha2.DiscoverSpec {
 	spec := &simplyblockv1alpha2.DiscoverSpec{EnableLogicalBlockDevices: ptr.To(true)}
 	if partitioned {
 		spec.EnablePartitionedDevices = ptr.To(true)
 	}
 	if journal {
-		spec.ForceJournalDevice = ptr.To(true)
+		spec.EnableJournalDevice = ptr.To(true)
 	}
 	if len(deny) > 0 {
 		spec.DeviceFilter = &simplyblockv1alpha2.DeviceFilter{BlockDenyList: deny}

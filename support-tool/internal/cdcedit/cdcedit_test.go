@@ -299,25 +299,6 @@ func TestTheNodeFlagsAreDroppedOutsideVanilla(t *testing.T) {
 	}
 }
 
-func TestAForcedJournalIsAnEnabledOne(t *testing.T) {
-	b := fixture(t, withoutCDC)
-	req := Prefill(b)
-	req.Mode = ModeBlock
-	req.Cluster.ForceJournalDevice = true
-	req.Cluster.EnableJournalDevice = nil
-	for i := range req.Workers {
-		req.Workers[i].Devices = []string{"/dev/nvme0n1", "/dev/nvme1n1"}
-	}
-
-	built, err := Build(b, req)
-	if err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	if j := built.Spec.Cluster.EnableJournalDevice; j == nil || !*j {
-		t.Errorf("a forced journal wrote enableJournalDevice %v", j)
-	}
-}
-
 func TestTheEnvironmentsAreTheAPIs(t *testing.T) {
 	want := []string{"Vanilla", "OpenShift", "Rancher", "K3s", "Talos", "EKS", "GKE", "AKS", "OKE"}
 	if len(Environments) != len(want) {

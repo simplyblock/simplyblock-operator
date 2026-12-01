@@ -260,7 +260,7 @@ discovery:
   # Scan each worker's logical block devices instead of its NVMe devices. It
   # selects the class rather than adding one: a cluster is built out of one
   # class of backend storage, and a draft describes one cluster. It decides which
-  # of the filters under deviceFilter apply, and what forceJournalDevice
+  # of the filters under deviceFilter apply, and what enableJournalDevice
   # resolves, which is why it sits here rather than among the filters.
   # -- Scans logical block devices instead of NVMe devices. A cluster uses one class of device, so this
   # selects the class rather than adding one.
@@ -278,7 +278,7 @@ discovery:
   # A logical block device run (enableLogicalBlockDevices) takes it as the
   # choice between partitions and whole disks. Off by default: the run proposes
   # whole disks. On, it proposes partitions and no whole disk, one partition of
-  # each disk, and with forceJournalDevice one whole disk per worker beside
+  # each disk, and with enableJournalDevice one whole disk per worker beside
   # them for the journal.
   # -- NVMe: reports devices that carry a partition table (default true). Logical block devices:
   # proposes partitions instead of whole disks (default false).
@@ -306,7 +306,7 @@ discovery:
   # -- Dedicates one of several equal-sized disks as the journal device. Without it, an NVMe cluster
   # carves journal partitions out of every device, and a discovery run over logical block devices
   # fails. The draft notes which disk was taken.
-  forceJournalDevice: false
+  enableJournalDevice: false
 
   # Override whether the draft proposes failure-domain mode, which the run
   # otherwise decides from the workers' topology: on when every worker carries a

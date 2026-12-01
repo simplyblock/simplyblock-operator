@@ -220,7 +220,7 @@ func TestTheStripeOptionsAreTheEditorsChoices(t *testing.T) {
 	}
 }
 
-func TestAForcedJournalSilencesTheTieWarning(t *testing.T) {
+func TestTiedSmallestDisksAreWarnedAbout(t *testing.T) {
 	s := New()
 	up := uploadFixture(t, s)
 	req := prefillOf(t, s, up.ID)
@@ -251,10 +251,6 @@ func TestAForcedJournalSilencesTheTieWarning(t *testing.T) {
 	}
 	if n := ties(); n != 3 {
 		t.Errorf("%d tie warnings for three workers of equal disks, want 3", n)
-	}
-	req.Cluster.ForceJournalDevice = true
-	if n := ties(); n != 0 {
-		t.Errorf("%d tie warnings with the journal forced", n)
 	}
 }
 
