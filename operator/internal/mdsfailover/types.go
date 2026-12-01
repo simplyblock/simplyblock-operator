@@ -130,8 +130,10 @@ const (
 	// controller's 40-second grace period.
 	detectionWindow = 20 * time.Second
 	parallelism     = 8
-	fenceBackoff    = 5 * time.Second
-	maxFenceBackoff = 2 * time.Minute
+	// A fence fails while its lvstore has no leader, as after a node reboot:
+	// retry fast, and never wait long once the leader is back.
+	fenceBackoff    = time.Second
+	maxFenceBackoff = 15 * time.Second
 )
 
 // Cause is why a takeover started.

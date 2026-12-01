@@ -219,14 +219,19 @@ func (g *Guest) run(ctx context.Context, req nfsexportrpc.PromoteRequest) (nfsex
 	}
 
 	// Connect everything first: a device that does not connect is found before
-	// anything is fenced.
-	for _, v := range vols {
-		dev, err := g.connect(ctx, v.conn, req.HostNQN)
-		if err != nil {
+	// anything is fenced. The volumes connect at once, so a dead node's path
+	// costs one connect timeout rather than one per volume.
+	errs := make([]error, len(vols))
+	var wg sync.WaitGroup
+	for i, v := range vols {
+		wg.Go(func() { v.dev, errs[i] = g.connect(ctx, v.conn, req.HostNQN) })
+	}
+	wg.Wait()
+	for i, v := range vols {
+		if errs[i] != nil {
 			return nfsexportrpc.PromoteResult{Outcome: nfsexportrpc.PromoteFenceFailed,
-				Device: v.conn.NQN, Step: "connect", Message: err.Error()}, nil
+				Device: v.conn.NQN, Step: "connect", Message: errs[i].Error()}, nil
 		}
-		v.dev = dev
 	}
 
 	paths := make([]string, len(vols))
