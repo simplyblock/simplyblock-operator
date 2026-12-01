@@ -1,5 +1,6 @@
 # Build the manager binary
-FROM --platform=$BUILDPLATFORM golang:1.26 AS builder
+# Docker Hub's mirror on Google, which CI pulls without Docker Hub's rate limit.
+FROM --platform=$BUILDPLATFORM mirror.gcr.io/library/golang:1.26 AS builder
 ARG TARGETOS
 ARG TARGETARCH
 ARG BUILDPLATFORM
