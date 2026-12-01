@@ -81,7 +81,11 @@ sha256_of() {
 
 download() {
   # $1 url, $2 dest
-  curl --fail --silent --show-error --location --retry 3 -o "$2" "$1"
+  # --retry alone only retries 408/429/5xx; GitHub's release-asset edge also
+  # answers with non-standard codes (seen: 618) on a bad day, and a single such
+  # answer fails the whole CI job. --retry-all-errors covers them.
+  curl --fail --silent --show-error --location \
+    --retry 5 --retry-delay 3 --retry-all-errors -o "$2" "$1"
 }
 
 # manifest_get <tool> <field> -> prints the value (empty if absent)
