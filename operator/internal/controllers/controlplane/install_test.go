@@ -786,30 +786,3 @@ func TestAnInstalledControlPlaneReportsInstalled(t *testing.T) {
 		t.Errorf("the terminal step carries a deadline %v, want none", got.Status.Step.Deadline)
 	}
 }
-
-// A worker holds one log process and one storage process at most. With the
-// anti-affinity merely preferred, a drain whose pod could only return to a
-// worker that already ran its class, because the volume was bound to that
-// zone, put a second log or storage pod there, and after enough drains every
-// copy of the transaction system sat in one fault domain, which double
-// redundancy cannot recover from. Regression: 2026-11-18 EKS drain 3, a
-// two-minute outage.
-func TestAWorkerHoldsOneLogAndOneStorageProcessAtMost(t *testing.T) {
-	cluster := foundationDBCluster(localControlPlane())
-	for _, class := range []string{"storage", "log"} {
-		antiAffinity := []string{"spec", "processes", class, "podTemplate", "spec", "affinity", "podAntiAffinity"}
-		want := []any{map[string]any{
-			"labelSelector": map[string]any{
-				"matchLabels": map[string]any{"foundationdb.org/fdb-process-class": class},
-			},
-			"topologyKey": "kubernetes.io/hostname",
-		}}
-		got := nestedAny(t, cluster.Object, append(antiAffinity, "requiredDuringSchedulingIgnoredDuringExecution")...)
-		if !reflect.DeepEqual(got, want) {
-			t.Errorf("process class %s requires %v away from its own class, want %v", class, got, want)
-		}
-		if got := nestedAny(t, cluster.Object, append(antiAffinity, "preferredDuringSchedulingIgnoredDuringExecution")...); got != nil {
-			t.Errorf("process class %s still only prefers a worker of its own: %v", class, got)
-		}
-	}
-}

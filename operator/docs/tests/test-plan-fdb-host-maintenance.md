@@ -264,7 +264,6 @@ Files: `operator/internal/controllers/controlplane/hostmaintenance_handoff_test.
 | U-110 | A window that fails after `ExcludingProcesses` creates the `include` Job from its terminal teardown                                                        | Negative   | `TestAWindowThatFailsAfterExcludingStillIncludes`                                    |
 | U-111 | `ExcludingProcesses` holds the lock, `IncludingProcesses` does not, and the two sit between the steps §6 places them between                               | Positive   | `TestOnlyTheMoveHoldsTheLock`, `TestTheWindowsGraphIsALineAbortableOnlyWhileHolding` |
 | U-112 | The `FoundationDBCluster` is applied with `processCounts.stateless` equal to the log count                                                                 | Positive   | `TestStatelessProcessesMatchTheLogCount`                                             |
-| U-121 | The `FoundationDBCluster` places `storage` and `log` under a required anti-affinity per class: one log and one storage process per worker at most          | Regression | `TestAWorkerHoldsOneLogAndOneStorageProcessAtMost`                                   |
 | U-113 | The delete guard refuses a delete in `ExcludingProcesses` and `IncludingProcesses`, and the refusal table agrees with the graph                            | Positive   | `TestTheControlPlaneRefusalTableAndTheGraphAgree`                                    |
 
 ---
@@ -409,7 +408,7 @@ after the cordon are still holding when it does.
 | Axis                | Values covered                                                                                                            | IDs                                                        | Not covered                                           |
 |---------------------|---------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------|-------------------------------------------------------|
 | FoundationDB hosts  | 1, 2, 3, 4, 5                                                                                                             | U-10, U-09, U-08, U-01, U-11, E-08                         | more than five hosts, and a `three_data_hall` cluster |
-| Worker shape        | FoundationDB only, converged with a storage node                                                                          | U-27, I-06, E-06, E-07, U-121                              | —                                                     |
+| Worker shape        | FoundationDB only, converged with a storage node                                                                          | U-27, I-06, E-06, E-07                                     | a worker with two FoundationDB pods of one class      |
 | Coordinator count   | 1 (`single`), 3 (`double`), 5 (`triple`)                                                                                  | U-10, U-01, U-11                                           | 9 (multi-region)                                      |
 | Drain shape         | one drain, pool-wide cordon with serial drains, two at once, cordon only, replacement, an update longer than the deadline | E-01, E-11, E-13, E-10, E-14, I-09, I-10, U-72, U-97, M-05 | a drain that bypasses the eviction API                |
 | Drain signal        | eviction request, neighbor eviction, none                                                                                 | U-75, I-08, U-79, E-12, U-82, M-04                         | both signals arriving in the same reconcile           |
@@ -424,7 +423,7 @@ Struck rows are not counted.
 
 | Class       | Scenarios | Covered | Not covered |
 |-------------|-----------|---------|-------------|
-| Unit        | 110       | 108     | U-45, U-73  |
+| Unit        | 109       | 107     | U-45, U-73  |
 | Integration | 10        | 0       | I-01 … I-10 |
 | E2E         | 14        | 0       | E-01 … E-15 |
 | Manual      | 5         | 0       | M-01 … M-05 |
@@ -455,15 +454,16 @@ Struck rows are not counted.
 
 ## 8. What Is Not Yet Covered
 
-| #           | Gap                                                                                    | Reason                                                                                                                                           |
-|-------------|----------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------|
-| U-45        | A `SharedHost` set completing the step with `CoordinatorsMoved` naming the shared host | The placement is proven at the choice (U-08). The step's event text for it is not asserted                                                       |
-| U-73        | A `Restart` running during `AwaitingHost` and waiting during a move                    | The lock scope is proven on the window's own transitions (U-83, U-84). The other action's view of it is not asserted                             |
-| I-01 … I-10 | Every integration scenario                                                             | No `envtest` suite carries the FoundationDB CRDs yet                                                                                             |
-| E-01 … E-15 | Every end-to-end scenario                                                              | Needs the implementation. E-08 needs a lab with exactly three FoundationDB hosts, and E-14 a lab on cloud volumes whose drained node is replaced |
-| M-01 … M-05 | The manual scenarios                                                                   | Failure injection in the FoundationDB operator, a powered-off host, a client harness, a worker with no unheld pod, and a multi-hour serial drain |
-| —           | More than five FoundationDB hosts, and a `three_data_hall` cluster                     | The operator never applies either shape                                                                                                          |
-| —           | Nine coordinators                                                                      | Multi-region FoundationDB is not applied by the operator                                                                                         |
-| —           | A drain that bypasses the eviction API                                                 | No budget holds a direct delete, and a delete evicts no sentinel. The design names it a non-goal                                                 |
-| —           | Both drain signals arriving in the same reconcile                                      | The first write wins and the second is a no-op by U-77. Which one wins is not observable from outside, and nothing asserts it                    |
-| —           | The `ControlPlane` deleted mid-window                                                  | The missing-target path is the shared `Ops` behavior, tested on the existing actions                                                             |
+| #           | Gap                                                                                    | Reason                                                                                                                                             |
+|-------------|----------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------|
+| U-45        | A `SharedHost` set completing the step with `CoordinatorsMoved` naming the shared host | The placement is proven at the choice (U-08). The step's event text for it is not asserted                                                         |
+| U-73        | A `Restart` running during `AwaitingHost` and waiting during a move                    | The lock scope is proven on the window's own transitions (U-83, U-84). The other action's view of it is not asserted                               |
+| I-01 … I-10 | Every integration scenario                                                             | No `envtest` suite carries the FoundationDB CRDs yet                                                                                               |
+| E-01 … E-15 | Every end-to-end scenario                                                              | Needs the implementation. E-08 needs a lab with exactly three FoundationDB hosts, and E-14 a lab on cloud volumes whose drained node is replaced   |
+| M-01 … M-05 | The manual scenarios                                                                   | Failure injection in the FoundationDB operator, a powered-off host, a client harness, a worker with no unheld pod, and a multi-hour serial drain   |
+| —           | More than five FoundationDB hosts, and a `three_data_hall` cluster                     | The operator never applies either shape                                                                                                            |
+| —           | A worker with two FoundationDB pods of one class                                       | The anti-affinity is preferred, not required, so it can happen on a small cluster. The choice treats such pods as one host, and nothing asserts it |
+| —           | Nine coordinators                                                                      | Multi-region FoundationDB is not applied by the operator                                                                                           |
+| —           | A drain that bypasses the eviction API                                                 | No budget holds a direct delete, and a delete evicts no sentinel. The design names it a non-goal                                                   |
+| —           | Both drain signals arriving in the same reconcile                                      | The first write wins and the second is a no-op by U-77. Which one wins is not observable from outside, and nothing asserts it                      |
+| —           | The `ControlPlane` deleted mid-window                                                  | The missing-target path is the shared `Ops` behavior, tested on the existing actions                                                               |

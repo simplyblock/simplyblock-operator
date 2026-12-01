@@ -105,10 +105,8 @@ FoundationDB is installed by the ControlPlane controller as a
 `FoundationDBCluster` custom resource, reconciled by the upstream
 `fdb-kubernetes-operator` ([`design-controlplane.md`](crd-redesign/design-controlplane.md)
 §5.1). The upstream operator creates one pod per process group, each with its own
-PersistentVolumeClaim, places them under a *required* anti-affinity per
-process class for the `storage` and `log` classes, so that a worker runs one
-log process and one storage process at most, and writes the cluster file into
-the ConfigMap
+PersistentVolumeClaim, places them with a *preferred* anti-affinity per process
+class, and writes the cluster file into the ConfigMap
 `simplyblock-fdb-cluster-config` under the key `cluster-file`. The fault domain
 key is `kubernetes.io/hostname`, so a zone is a worker. The coordinators are DNS
 names of the form `<pod>.simplyblock-fdb-cluster.<namespace>.svc.<dnsDomain>`,

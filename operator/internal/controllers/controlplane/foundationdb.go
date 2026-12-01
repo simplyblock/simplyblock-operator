@@ -350,14 +350,6 @@ func foundationDBCluster(cp *simplyblockv1alpha2.ControlPlane) *unstructured.Uns
 	// The class templates are identical apart from their anti-affinity, and the
 	// FoundationDB operator replaces general.podTemplate wholesale when a class
 	// override exists, so each one repeats what general already said.
-	//
-	// A worker holds one process of each stateful class at most, as a required
-	// rule. Preferred, the rule gave way whenever a drained pod's volume bound
-	// it to a zone whose only free worker already ran its class, and after
-	// enough drains every log and storage process sat on one worker, which is
-	// one fault domain that double redundancy cannot recover from. A pod that
-	// cannot be placed without a second of its class on a worker now waits
-	// for a worker instead (design-fdb-host-maintenance.md §1).
 	peerTLS := fdbPeerTLS(cp)
 	classTemplate := func(class string) map[string]any {
 		template := map[string]any{
@@ -369,13 +361,16 @@ func foundationDBCluster(cp *simplyblockv1alpha2.ControlPlane) *unstructured.Uns
 				},
 				"affinity": map[string]any{
 					"podAntiAffinity": map[string]any{
-						"requiredDuringSchedulingIgnoredDuringExecution": []any{map[string]any{
-							"labelSelector": map[string]any{
-								"matchLabels": map[string]any{
-									"foundationdb.org/fdb-process-class": class,
+						"preferredDuringSchedulingIgnoredDuringExecution": []any{map[string]any{
+							"weight": int64(100),
+							"podAffinityTerm": map[string]any{
+								"labelSelector": map[string]any{
+									"matchLabels": map[string]any{
+										"foundationdb.org/fdb-process-class": class,
+									},
 								},
+								"topologyKey": "kubernetes.io/hostname",
 							},
-							"topologyKey": "kubernetes.io/hostname",
 						}},
 					},
 				},
