@@ -484,13 +484,12 @@ func BasicDeviceRules(run *simplyblockv1alpha2.DiscoverSpec) []DeviceRule {
 	// stale partition table and takes the disk whole. A logical block device
 	// run takes it as the choice of partitions over whole disks: set, its
 	// usable partitions are proposed and no disk is taken whole; unset, whole
-	// disks are proposed and no partition, and a disk is taken whole in spite
-	// of its table only when the table is what simplyblock left on it.
+	// disks are proposed and no partition, and a partitioned disk is refused.
 	partitioned := partitionedDevices(run)
 	rules = append(rules, AvailableRule{
-		AllowPartitioned:    partitioned && class != ClassBlock,
-		AllowPartitions:     partitioned && class == ClassBlock,
-		AllowOwnPartitioned: !partitioned && class == ClassBlock,
+		AllowPartitioned: partitioned && class != ClassBlock,
+		AllowPartitions:  partitioned && class == ClassBlock,
+		Class:            class,
 	})
 
 	if filter == nil {

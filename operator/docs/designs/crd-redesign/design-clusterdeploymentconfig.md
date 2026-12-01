@@ -1051,8 +1051,7 @@ narrows it. That is its meaning for an NVMe run. For a logical block device run
 it is the choice between partitions and whole disks, which a cluster does not
 mix: set, the run proposes partitions (one of each disk, the largest) and no
 whole disk but the one journal disk of a run that also sets `forceJournalDevice`;
-unset, it proposes whole disks and no partition, and takes a partitioned disk
-whole only when its partitions are what a previous simplyblock deployment left. Naming such a device in a group is
+unset, it proposes whole disks and no partition, and refuses a partitioned disk. Naming such a device in a group is
 then how it is forced into use (§3.1). Mounted and busy stay absolute: a device
 another subsystem is writing to is one simplyblock would corrupt, and a flag that
 turned that into an intention would be a flag for losing data.
@@ -2195,8 +2194,7 @@ type DiscoverSpec struct {
 	// largest. The one exception is a run that also sets ForceJournalDevice, which
 	// keeps one whole disk per worker beside the partitions, for the journal.
 	// Unset, the run proposes whole disks and no partition, and a disk carrying a
-	// partition table is refused unless every partition on it is what a previous
-	// simplyblock deployment left.
+	// partition table is refused.
 	//
 	// It is a statement about the run rather than a member of DeviceFilter for
 	// the reason EnableLogicalBlockDevices is: it decides which devices are looked
