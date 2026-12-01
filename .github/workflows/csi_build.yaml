@@ -39,11 +39,16 @@ jobs:
     - name: Check out code
       uses: actions/checkout@v4
 
+    # Docker Hub, ECR Public, and Quay.io are public registries, so only a
+    # release run (one that names a version) logs in and pushes there. A
+    # branch build pushes only to the internal registry.
     - name: Log in to container registries
       uses: ./.github/actions/registry-login
       with:
+        dockerhub: ${{ inputs.version != '' }}
         dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
         dockerhub-password: ${{ secrets.DOCKERHUB_TOKEN }}
+        ecr: ${{ inputs.version != '' }}
         aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
         aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
         quay: ${{ inputs.version != '' }}
@@ -59,6 +64,8 @@ jobs:
     - name: Set the package layer cache key
       run: echo "CACHE_KEY=$(date -u +%F)" >> "$GITHUB_ENV"
 
+    # Docker Hub, ECR, and Quay.io are only listed on a release run, matching
+    # the login step above.
     - name: Build and push by digest
       id: build
       uses: docker/build-push-action@v6
@@ -66,7 +73,7 @@ jobs:
         context: .
         file: csi-driver/deploy/image/Dockerfile
         platforms: linux/${{ matrix.arch }}
-        outputs: type=image,"name=${{ env.IMAGE_NAME }},${{ env.ECR_IMAGE_NAME }},${{ env.INTERNAL_IMAGE_NAME }}${{ inputs.version != '' && format(',{0}', env.QUAY_IMAGE_NAME) || '' }}",push-by-digest=true,name-canonical=true,push=true
+        outputs: type=image,"name=${{ env.INTERNAL_IMAGE_NAME }}${{ inputs.version != '' && format(',{0},{1},{2}', env.IMAGE_NAME, env.ECR_IMAGE_NAME, env.QUAY_IMAGE_NAME) || '' }}",push-by-digest=true,name-canonical=true,push=true
         build-args: CACHE_KEY=${{ env.CACHE_KEY }}
         cache-from: type=registry,ref=${{ env.INTERNAL_IMAGE_NAME }}:cache-${{ matrix.arch }}
         cache-to: type=registry,ref=${{ env.INTERNAL_IMAGE_NAME }}:cache-${{ matrix.arch }},mode=max
