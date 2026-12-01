@@ -105,8 +105,10 @@ var (
 )
 
 const (
+	certManagerAPIGroup = "cert-manager.io"
+	// openShiftConfigAPIGroup detects an OpenShift cluster for the NUMA device
+	// plugin's SELinux type, unrelated to the control plane's TLS provider.
 	openShiftConfigAPIGroup = "config.openshift.io"
-	certManagerAPIGroup     = "cert-manager.io"
 	// ocmWorkGroupVersion is OCM's work API group/version, and ocmManifestWorkResource
 	// the ManifestWork resource within it. ManifestWork is served only on the hub;
 	// a managed cluster serves the SAME group/version for AppliedManifestWork (the
@@ -194,22 +196,14 @@ func validateTLSConfiguration(discoveryClient serverGroupsGetter, providerSet bo
 		return fmt.Errorf("unsupported SB_TLS_PROVIDER %q", tlsProvider)
 	}
 
-	requiredGroup := openShiftConfigAPIGroup
-	switch utils.NormalizeTLSProvider(tlsProvider) {
-	case utils.TLSProviderCertManager:
-		requiredGroup = certManagerAPIGroup
-	case utils.TLSProviderOpenShift:
-		requiredGroup = openShiftConfigAPIGroup
-	}
-
-	served, err := serverHasGroup(discoveryClient, requiredGroup)
+	served, err := serverHasGroup(discoveryClient, certManagerAPIGroup)
 	if err != nil {
 		return err
 	}
 	if served {
 		return nil
 	}
-	return fmt.Errorf("SB_TLS_PROVIDER=%q requires API group %q", tlsProvider, requiredGroup)
+	return fmt.Errorf("SB_TLS_PROVIDER=%q requires API group %q", tlsProvider, certManagerAPIGroup)
 }
 
 // nolint:gocyclo

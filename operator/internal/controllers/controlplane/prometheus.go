@@ -87,11 +87,9 @@ func prometheusObjects(cp *simplyblockv1alpha2.ControlPlane) []client.Object {
 }
 
 // prometheusHasOwnCertificate says whether Prometheus presents a client
-// certificate of its own. The OpenShift service CA signs serving certificates
-// only, so that provider still presents the serving one (#863).
+// certificate of its own.
 func prometheusHasOwnCertificate(local *simplyblockv1alpha2.LocalControlPlane) bool {
-	return local.RequiresClientCertificate() &&
-		local.TLSProvider() == simplyblockv1alpha2.ControlPlaneTLSCertManager
+	return local.RequiresClientCertificate()
 }
 
 // prometheusClientCertificateObject is Prometheus's client identity under
@@ -184,8 +182,7 @@ func prometheusScrapeConfig(cp *simplyblockv1alpha2.ControlPlane) *unstructured.
 }
 
 // prometheusTLSConfig verifies the management API against its CA and, under
-// mutual TLS, presents Prometheus's own certificate where it has one and the
-// serving certificate on OpenShift (#863).
+// mutual TLS, presents Prometheus's own certificate where it has one.
 func prometheusTLSConfig(local *simplyblockv1alpha2.LocalControlPlane) map[string]any {
 	secretKey := func(secret, key string) map[string]any {
 		return map[string]any{"secret": map[string]any{"name": secret, "key": key}}
@@ -195,9 +192,6 @@ func prometheusTLSConfig(local *simplyblockv1alpha2.LocalControlPlane) map[strin
 		certSecret = prometheusClientSecret
 	}
 	tls := map[string]any{"serverName": ComponentWebAPI, "ca": secretKey(certSecret, "ca.crt")}
-	if local.TLSProvider() == simplyblockv1alpha2.ControlPlaneTLSOpenShift {
-		tls["ca"] = map[string]any{"configMap": map[string]any{"name": openShiftCAConfigMap, "key": openShiftCAKey}}
-	}
 	if local.RequiresClientCertificate() {
 		tls["cert"] = secretKey(certSecret, corev1.TLSCertKey)
 		tls["keySecret"] = map[string]any{"name": certSecret, "key": corev1.TLSPrivateKeyKey}

@@ -364,7 +364,6 @@ func TestControlPlaneCELRefusesToChangeTLS(t *testing.T) {
 func TestControlPlaneCELAdmitsTheSameTLSAgain(t *testing.T) {
 	apiClient, cp := newLiveControlPlane(t, simplyblockv1alpha2.ControlPlaneTLS{
 		EnableTLS: ptr.To(true), EnableMutualTLS: ptr.To(false),
-		Provider: simplyblockv1alpha2.ControlPlaneTLSCertManager,
 	})
 
 	cp.Spec.Source.Local.Replicas = ptr.To(int32(2))

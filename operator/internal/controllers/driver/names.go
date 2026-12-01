@@ -60,10 +60,10 @@ type objectNames struct {
 	snapshotClass          string
 
 	// controllerClientSecret and nodeClientSecret name each plugin's TLS
-	// client certificate, mounted by tls.go's tlsVolume and never applied by
-	// this controller: cert-manager mode has this chart's
-	// controlplane_certificates.yaml write it, and OpenShift mode has an
-	// administrator provision it, the same as before spec.tls existed.
+	// client certificate, mounted by tls.go's tlsVolume. clientCertificates in
+	// tls.go issues them through cert-manager; this chart's own
+	// controlplane_certificates.yaml writes the same Secrets for an install the
+	// chart still manages.
 	controllerClientSecret string
 	nodeClientSecret       string
 

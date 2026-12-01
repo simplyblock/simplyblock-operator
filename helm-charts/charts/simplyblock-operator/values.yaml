@@ -1687,20 +1687,13 @@ tls:
   # registration, and volume record, so plaintext is a deployment's decision to
   # state rather than the one it reaches by leaving a value alone.
   #
-  # It requires an issuer: with provider=cert-manager the chart refuses to render
-  # where cert-manager.io/v1 is not served, and with provider=openshift it
-  # refuses off OpenShift. A cluster that has neither sets this to false.
-  # -- Encrypts control plane traffic with TLS. The render fails when the selected provider is
-  # unavailable, so a cluster with neither cert-manager nor OpenShift sets this to `false`.
+  # It requires cert-manager, the only issuer: the chart refuses to render where
+  # cert-manager.io/v1 is not served. A cluster without it sets this to false.
+  # -- Encrypts control plane traffic with TLS. The render fails when cert-manager is
+  # unavailable, so a cluster without it sets this to `false`.
   enabled: true
 
-  # Provider responsible for issuing serving certificates. One of `openshift` or
-  # `cert-manager`. Required if enabled.
-  # -- Certificate provider. The `openshift` provider requires `tls.mutual_enabled: false`.
-  provider: cert-manager
-
-  # Required if provider == cert-manager. Names a ClusterIssuer used to mint
-  # the chart's own CA Certificate.
+  # Names a ClusterIssuer used to mint the chart's own CA Certificate.
   cert-manager:
     # When true, the operator creates a self-signed ClusterIssuer whose name is
     # given by cluster-issuer. Set to false to use an issuer you created yourself.
@@ -1710,13 +1703,13 @@ tls:
     # -- ClusterIssuer the chart mints its CA certificate from.
     cluster-issuer: selfsigned
 
-  # Mutual TLS (clients present and verify certificates). Only allowed when
-  # provider == cert-manager. On by default, with tls.enabled: the chart issues a
-  # client certificate for each of the operator, the two CSI plugins, Prometheus,
-  # and FoundationDB's peers, so there is nothing left for a deployment to
-  # provision before it can be required.
+  # Mutual TLS (clients present and verify certificates). On by default, with
+  # tls.enabled: the chart issues a client certificate for each of the
+  # operator, the two CSI plugins, Prometheus, and FoundationDB's peers, so
+  # there is nothing left for a deployment to provision before it can be
+  # required.
   # -- Requires client certificates (mutual TLS) and issues them for the operator, the CSI plugins,
-  # Prometheus, and the FoundationDB peers. Only allowed with `tls.provider=cert-manager`.
+  # Prometheus, and the FoundationDB peers.
   mutual_enabled: true
 
 

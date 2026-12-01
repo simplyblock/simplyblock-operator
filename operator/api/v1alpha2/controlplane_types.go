@@ -126,23 +126,6 @@ type FoundationDBSpec struct {
 	Tolerations []corev1.Toleration `json:"tolerations,omitempty"`
 }
 
-// ControlPlaneTLSProvider is who issues the control plane's serving certificate.
-//
-// The two values are each product's own spelling rather than this group's
-// PascalCase, because they are not this group's words.
-// +kubebuilder:validation:Enum=cert-manager;OpenShift
-type ControlPlaneTLSProvider string
-
-const (
-	// ControlPlaneTLSCertManager issues through cert-manager, from the CA the
-	// deployment's ClusterIssuer mints.
-	ControlPlaneTLSCertManager ControlPlaneTLSProvider = "cert-manager"
-
-	// ControlPlaneTLSOpenShift issues through the OpenShift service CA, which
-	// signs from a Service annotation rather than from an object of its own.
-	ControlPlaneTLSOpenShift ControlPlaneTLSProvider = "OpenShift"
-)
-
 // ControlPlaneTLS is how a control plane this operator installs serves, and what
 // it requires of the clients that reach it.
 //
@@ -168,11 +151,6 @@ type ControlPlaneTLS struct {
 	// +kubebuilder:default=true
 	// +optional
 	EnableMutualTLS *bool `json:"enableMutualTLS,omitempty"`
-
-	// Provider issues the serving certificate.
-	// +kubebuilder:default=cert-manager
-	// +optional
-	Provider ControlPlaneTLSProvider `json:"provider,omitempty"`
 }
 
 // ServesTLS reports whether the installed control plane serves over TLS.
@@ -193,14 +171,6 @@ func (l *LocalControlPlane) RequiresClientCertificate() bool {
 		return false
 	}
 	return l == nil || l.TLS.EnableMutualTLS == nil || *l.TLS.EnableMutualTLS
-}
-
-// TLSProvider is the issuer to use, with the default applied.
-func (l *LocalControlPlane) TLSProvider() ControlPlaneTLSProvider {
-	if l == nil || l.TLS.Provider == "" {
-		return ControlPlaneTLSCertManager
-	}
-	return l.TLS.Provider
 }
 
 // LocalControlPlane is a control plane this cluster hosts, installed and owned
@@ -399,9 +369,10 @@ func (p ControlPlanePrerequisites) InstallsPrometheusOperator() bool {
 	return on(p.InstallPrometheusOperator)
 }
 
-// NeedsCertManager reports whether this control plane's TLS is issued by cert-manager.
+// NeedsCertManager reports whether this control plane's TLS needs cert-manager
+// installed. cert-manager is the only issuer, so this is ServesTLS.
 func (l *LocalControlPlane) NeedsCertManager() bool {
-	return l.ServesTLS() && l.TLSProvider() == ControlPlaneTLSCertManager
+	return l.ServesTLS()
 }
 
 // ControlPlaneObservability is whether the control plane provisions the

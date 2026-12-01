@@ -128,9 +128,5 @@ spec:
   tls:
     enableTLS: {{ .Values.tls.enabled }}
     enableMutualTLS: {{ .Values.tls.mutual_enabled }}
-    # The chart spells the providers in lower case and this API spells OpenShift
-    # as the product does, so the two are mapped here rather than being assumed
-    # to match.
-    provider: {{ if eq .Values.tls.provider "openshift" }}OpenShift{{ else }}cert-manager{{ end }}
 {{- end }}
 {{- end -}}
