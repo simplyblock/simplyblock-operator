@@ -263,8 +263,7 @@ type DiscoverSpec struct {
 	// largest. The one exception is a run that also sets EnableJournalDevice, which
 	// keeps one whole disk per worker beside the partitions, for the journal.
 	// Unset, the run proposes whole disks and no partition, and a disk carrying a
-	// partition table is refused unless every partition on it is what a previous
-	// simplyblock deployment left.
+	// partition table is refused.
 	//
 	// It is a statement about the run rather than a member of DeviceFilter for
 	// the reason EnableLogicalBlockDevices is: it decides which devices are looked
