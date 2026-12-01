@@ -49,7 +49,7 @@ func relationshipLookup(apiClient *webapi.Client) controlplane.RelationshipLooku
 			return controlplane.Relationship{}, fmt.Errorf("relationship of %s: %w", h, errs.ErrNotFound)
 		}
 		if status >= 300 {
-			return controlplane.Relationship{}, fmt.Errorf("status %d: %s", status, string(body))
+			return controlplane.Relationship{}, fmt.Errorf("status %d: %s", status, webapi.ErrorDetail(body))
 		}
 		var rel relationshipResponse
 		if err := json.Unmarshal(body, &rel); err != nil {

@@ -39,12 +39,11 @@ import (
 func TestTheInstallationGraphIsALine(t *testing.T) {
 	graph := installGraph()
 
-	if graph.Initial != stepApplyingDatastore {
-		t.Errorf("the install starts at %s, want %s", graph.Initial, stepApplyingDatastore)
+	if graph.Initial != stepApplyingFoundationDB {
+		t.Errorf("the install starts at %s, want %s", graph.Initial, stepApplyingFoundationDB)
 	}
 
 	want := map[installStep]installStep{
-		stepApplyingDatastore:    stepApplyingFoundationDB,
 		stepApplyingFoundationDB: stepAwaitingFoundationDB,
 		stepAwaitingFoundationDB: stepBuildingIndices,
 		stepBuildingIndices:      stepApplyingAPI,
@@ -94,7 +93,6 @@ func TestTheStepEnumAndTheGraphAgree(t *testing.T) {
 		simplyblockv1alpha2.ControlPlaneStepApplyingFoundationDB,
 		simplyblockv1alpha2.ControlPlaneStepAwaitingFoundationDB,
 		simplyblockv1alpha2.ControlPlaneStepBuildingIndices,
-		simplyblockv1alpha2.ControlPlaneStepApplyingDatastore,
 		simplyblockv1alpha2.ControlPlaneStepApplyingAPI,
 		simplyblockv1alpha2.ControlPlaneStepAwaitingAPI,
 	}
@@ -291,7 +289,7 @@ func TestBuildingIndicesHoldsUntilTheJobSucceeds(t *testing.T) {
 	c := newClient(t, cp)
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
 
-	done, held, err := r.performInstallStep(ctx, cp, stepBuildingIndices)
+	done, held, err := r.performInstallStep(ctx, cp, stepBuildingIndices, tasksHold{})
 	if err != nil {
 		t.Fatalf("performInstallStep: %v", err)
 	}
@@ -308,7 +306,7 @@ func TestBuildingIndicesHoldsUntilTheJobSucceeds(t *testing.T) {
 		t.Fatalf("the step held without creating the job: %v", err)
 	}
 
-	done, _, err = r.performInstallStep(ctx, cp, stepBuildingIndices)
+	done, _, err = r.performInstallStep(ctx, cp, stepBuildingIndices, tasksHold{})
 	if err != nil {
 		t.Fatalf("performInstallStep with the job running: %v", err)
 	}
@@ -323,7 +321,7 @@ func TestBuildingIndicesHoldsUntilTheJobSucceeds(t *testing.T) {
 		t.Fatalf("complete the job: %v", err)
 	}
 
-	done, _, err = r.performInstallStep(ctx, cp, stepBuildingIndices)
+	done, _, err = r.performInstallStep(ctx, cp, stepBuildingIndices, tasksHold{})
 	if err != nil {
 		t.Fatalf("performInstallStep with the job complete: %v", err)
 	}
@@ -354,7 +352,7 @@ func TestAFailedIndexJobFailsTheInstallation(t *testing.T) {
 	recorder := &recordingRecorder{}
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t), Recorder: recorder}
 
-	result, err := r.install(ctx, cp)
+	result, err := r.install(ctx, cp, tasksHold{})
 	if err != nil {
 		t.Fatalf("install: %v", err)
 	}
@@ -436,7 +434,7 @@ func TestAFailedIndexJobIsReplacedWhenTheImageChanges(t *testing.T) {
 	c := newClient(t, cp, failed)
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
 
-	done, _, err := r.performInstallStep(ctx, cp, stepBuildingIndices)
+	done, _, err := r.performInstallStep(ctx, cp, stepBuildingIndices, tasksHold{})
 	if err != nil {
 		t.Fatalf("performInstallStep: %v", err)
 	}
@@ -456,7 +454,7 @@ func TestAFailedIndexJobIsReplacedWhenTheImageChanges(t *testing.T) {
 			job.Spec.Template.Spec.Containers[0].Image, testImage)
 	}
 
-	if _, _, err := r.performInstallStep(ctx, cp, stepBuildingIndices); err != nil {
+	if _, _, err := r.performInstallStep(ctx, cp, stepBuildingIndices, tasksHold{}); err != nil {
 		t.Fatalf("performInstallStep after the removal: %v", err)
 	}
 	if err := c.Get(ctx, key, &job); err != nil {
@@ -482,7 +480,7 @@ func TestBuildingIndicesLeavesAJobThatAlreadyExistsAlone(t *testing.T) {
 	c := newClient(t, cp, existing)
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
 
-	if _, _, err := r.performInstallStep(ctx, cp, stepBuildingIndices); err != nil {
+	if _, _, err := r.performInstallStep(ctx, cp, stepBuildingIndices, tasksHold{}); err != nil {
 		t.Fatalf("performInstallStep: %v", err)
 	}
 
@@ -508,7 +506,7 @@ func TestAwaitingAPIHoldsUntilTheProbePasses(t *testing.T) {
 		Client: newClient(t, cp), Scheme: testScheme(t), Prober: prober,
 	}
 
-	done, held, err := r.performInstallStep(context.Background(), cp, stepAwaitingAPI)
+	done, held, err := r.performInstallStep(context.Background(), cp, stepAwaitingAPI, tasksHold{})
 	if err != nil {
 		t.Fatalf("performInstallStep: %v", err)
 	}
@@ -520,7 +518,7 @@ func TestAwaitingAPIHoldsUntilTheProbePasses(t *testing.T) {
 	}
 
 	prober.ready = true
-	done, _, err = r.performInstallStep(context.Background(), cp, stepAwaitingAPI)
+	done, _, err = r.performInstallStep(context.Background(), cp, stepAwaitingAPI, tasksHold{})
 	if err != nil {
 		t.Fatalf("performInstallStep: %v", err)
 	}
@@ -611,7 +609,7 @@ func TestSchedulingReachesEveryPodTheInstallCreates(t *testing.T) {
 		Key: "simplyblock.io/dedicated", Operator: corev1.TolerationOpExists,
 	}}
 
-	for _, obj := range append(foundationDBObjects(cp), append(datastoreObjects(cp), managementAPIObjects(cp)...)...) {
+	for _, obj := range append(foundationDBObjects(cp), managementAPIObjects(cp)...) {
 		var spec *corev1.PodSpec
 		switch typed := obj.(type) {
 		case *appsv1.Deployment:
@@ -773,7 +771,7 @@ func TestAnInstalledControlPlaneReportsInstalled(t *testing.T) {
 	c := newClient(t, cp)
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t), Prober: &stubProber{ready: true}}
 
-	if _, err := r.steadyState(context.Background(), cp); err != nil {
+	if _, err := r.steadyState(context.Background(), cp, tasksHold{}); err != nil {
 		t.Fatalf("steadyState: %v", err)
 	}
 

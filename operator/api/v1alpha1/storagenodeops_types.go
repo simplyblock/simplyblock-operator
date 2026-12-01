@@ -112,6 +112,7 @@ type StorageNodeOpsSpec struct {
 	// NewSsdPcie lists additional NVMe PCIe addresses to bind on the target host
 	// during a migration. Passed through to the control-plane restart as
 	// new_ssd_pcie. Only applicable when action=migrate.
+	// +kubebuilder:validation:items:Pattern=`^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$`
 	// +optional
 	NewSsdPcie []string `json:"newSsdPcie,omitempty"`
 

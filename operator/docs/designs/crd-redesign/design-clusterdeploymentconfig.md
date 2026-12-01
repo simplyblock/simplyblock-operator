@@ -461,6 +461,14 @@ rejection naming a CEL rule into one naming the field that was edited.
 
 `status.phase` is `Draft`, `Expanding`, `Expanded`, or `Failed`.
 
+`Expanded` and `Failed` are where an expansion ends. `Expanded` is never left.
+`Failed` is left one way only: a document that failed in `Activating`, with its
+cluster and its nodes already created, becomes `Expanded` if every node it
+created comes online within a day of the step's deadline. The controller then
+asks for the activation the document still owed and emits `ActivatedLate`.
+Finishing the activation is not re-running the deployment, and a document that
+failed in any earlier step stays `Failed`.
+
 `Draft` is an unapproved document, and it is the phase a discovery run's output
 starts in. Nothing reconciles a `Draft` beyond validating it, which is what makes
 review safe: a document that is wrong is a document that has done nothing.
@@ -487,7 +495,8 @@ conventions ([`design-crd-model.md`](design-crd-model.md) §3.1, §7.9).
   CR observed
     │
     ▼
-  phase Expanded or Failed? ← terminal, return
+  phase Expanded or Failed? ← terminal, return (a document Failed in
+    │                          Activating is first given its late activation)
     │  no
     ▼
   spec.approved false?      ← Validating: check the document, stay Draft

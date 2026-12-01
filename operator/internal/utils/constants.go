@@ -1,5 +1,9 @@
 package utils
 
+import (
+	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+)
+
 const (
 	FinalizerStoragePool       = "storage.simplyblock.io/storagepool-finalizer"
 	FinalizerTask              = "storage.simplyblock.io/task-finalizer"
@@ -75,7 +79,7 @@ const (
 	NodeStatusOnline      = "online"
 	NodeStatusOffline     = "offline"
 	NodeStatusSuspended   = "suspended"
-	NodeStatusInCreation  = "in_creation"
+	NodeStatusInCreation  = simplyblockv1alpha2.StorageNodeStatusInCreation
 	NodeStatusTimeout     = "timeout"
 	NodeStatusInShutdown  = "in_shutdown"
 	NodeStatusInRestart   = "in_restart"

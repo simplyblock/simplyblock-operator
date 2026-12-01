@@ -267,15 +267,19 @@ type StorageNodeConfig struct {
 
 	// PcieAllowList selects devices by PCI address. It is the one device field a
 	// migration writes, merging spec.migrate.newSsdPcie into it so devices added
-	// on the target host survive a later rebuild, so it is guarded by the
-	// StorageNode validating webhook rather than by a marker. This and the two
+	// on the target host survive a later rebuild, so it stays writable and is
+	// guarded by the StorageNode validating webhook. Each entry is a PCI address
+	// in domain:bus:device.function form, such as 0000:3b:00.0. This and the two
 	// PCI filters below belong to an NVMe cluster: the webhook rejects them on a
 	// cluster whose deviceClass is LogicalBlock, because a logical block device
 	// has no PCI address to match.
+	// +kubebuilder:validation:items:Pattern=`^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$`
 	// +optional
 	PcieAllowList []string `json:"pcieAllowList,omitempty"`
 
-	// PcieDenyList excludes devices by PCI address.
+	// PcieDenyList excludes devices by PCI address, in the same form as
+	// pcieAllowList.
+	// +kubebuilder:validation:items:Pattern=`^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$`
 	// +optional
 	// +k8s:immutable
 	PcieDenyList []string `json:"pcieDenyList,omitempty"`

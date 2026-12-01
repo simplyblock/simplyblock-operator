@@ -27,17 +27,19 @@ type StatusError struct {
 	Op string
 	// StatusCode is the HTTP status the control plane returned.
 	StatusCode int
-	// Body is the response body, trimmed, and usually the control plane's own
-	// error message.
+	// Body is the response body, trimmed and whole, for a caller that
+	// classifies the refusal by what it says. Error carries only its message.
 	Body string
 }
 
-// Error implements error.
+// Error implements error. It carries the control plane's message from Body,
+// through ErrorDetail, and not the body itself: the text reaches Kubernetes
+// events and status messages.
 func (e *StatusError) Error() string {
 	if e.Body == "" {
 		return fmt.Sprintf("%s: control-plane returned %d", e.Op, e.StatusCode)
 	}
-	return fmt.Sprintf("%s: control-plane returned %d: %s", e.Op, e.StatusCode, e.Body)
+	return fmt.Sprintf("%s: control-plane returned %d: %s", e.Op, e.StatusCode, ErrorDetail([]byte(e.Body)))
 }
 
 // HTTPStatus returns the status code the control plane answered with. It is the

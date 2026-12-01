@@ -97,7 +97,7 @@ func (e *MoveRefusal) Error() string {
 	if e.Message == "" {
 		return e.Reason
 	}
-	return e.Reason + ": " + e.Message
+	return e.Reason + ": " + boundedMessage(e.Message)
 }
 
 func (e *MoveRefusal) Unwrap() error { return e.sentinel }
@@ -132,11 +132,11 @@ func refusal(what string, code int, body []byte, fallback error) error {
 		}
 		var message string
 		if json.Unmarshal(wrapper.Detail, &message) == nil && fallback != nil {
-			return fmt.Errorf("%s: %w: %s", what, fallback, message)
+			return fmt.Errorf("%s: %w: %s", what, fallback, boundedMessage(message))
 		}
 	}
 	if fallback != nil {
-		return fmt.Errorf("%s: %w: %s", what, fallback, string(body))
+		return fmt.Errorf("%s: %w: %s", what, fallback, ErrorDetail(body))
 	}
 	return respError(what, code, body)
 }

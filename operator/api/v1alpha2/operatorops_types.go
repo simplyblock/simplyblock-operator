@@ -83,14 +83,17 @@ type DeviceFilter struct {
 	// PcieAllowList restricts candidates to these PCI addresses. This and the two
 	// PCI filters below narrow the NVMe class alone, because a logical block
 	// device has no PCI address to match, so setting any of them on a run that
-	// scans the block class is rejected by the rule on this type.
+	// scans the block class is rejected by the rule on this type. Each entry is a
+	// PCI address in domain:bus:device.function form, such as 0000:3b:00.0.
+	// +kubebuilder:validation:items:Pattern=`^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$`
 	// +listType=set
 	// +optional
 	PcieAllowList []string `json:"pcieAllowList,omitempty"`
 
 	// PcieDenyList excludes these PCI addresses. On a fleet that is uniform
 	// about which slot holds the boot device, this is what keeps that device out
-	// of every group of every draft.
+	// of every group of every draft. Entries take the same form as pcieAllowList.
+	// +kubebuilder:validation:items:Pattern=`^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$`
 	// +listType=set
 	// +optional
 	PcieDenyList []string `json:"pcieDenyList,omitempty"`
@@ -193,6 +196,11 @@ type DiscoverSpec struct {
 	// closely enough to spot three control-plane nodes in it. A combined three-node
 	// or single-node deployment is the case that wants it, and those are set up
 	// deliberately.
+	//
+	// Left unset, it follows the cluster: when every node is a control-plane node
+	// that also carries the worker role, as on an OpenShift compact cluster, there
+	// is no other machine to use, and the run includes them. An explicit false
+	// keeps them out even then.
 	//
 	// There is no field beside it for infrastructure nodes, because those are used
 	// without asking: an OpenShift infra node is the tier a cluster's own
