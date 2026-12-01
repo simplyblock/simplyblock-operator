@@ -836,9 +836,10 @@ func (r *ControlPlaneReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		// FoundationDB pods it carries (controlplane_hostmaintenance.go).
 		Watches(&corev1.Node{}, handler.EnqueueRequestsFromMapFunc(r.nodeRequests)).
 		// A storage node entering or leaving its add raises or releases the hold
-		// on the task runner (taskshold.go).
+		// on the task runner (taskshold.go), and one entering or leaving a
+		// restart the hold on the cluster-file stamp (restarthold.go).
 		Watches(&simplyblockv1alpha2.StorageNode{}, handler.EnqueueRequestsFromMapFunc(r.storageNodeRequests),
-			builder.WithPredicates(nodeAddStepChanged())).
+			builder.WithPredicates(nodeHoldChanged())).
 		Named("controlplane").
 		Complete(r)
 }

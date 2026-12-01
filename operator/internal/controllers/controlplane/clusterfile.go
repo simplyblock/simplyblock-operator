@@ -35,6 +35,10 @@ const clusterFileHashAnnotation = "storage.simplyblock.io/cluster-file-hash"
 // reason to start the add again. It is stamped on the first pass after the hold
 // is off. The hold is handed in, and is the one the pass wrote the runner's
 // budget from, so the budget and the stamp cannot disagree within a pass.
+//
+// The management API and the task runner also keep the stamp they carry while
+// a storage node is being shut down or restarted, for a limited time
+// (restarthold.go): they are what drives that node.
 func (r *ControlPlaneReconciler) managementAPIStamped(
 	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane, hold tasksHold,
 ) ([]client.Object, error) {
@@ -53,12 +57,21 @@ func (r *ControlPlaneReconciler) managementAPIStamped(
 	}
 
 	hash := hashConfigMapData(file.Data)
+	restarting, err := r.nodeRestartInFlight(ctx)
+	if err != nil {
+		return nil, err
+	}
 	for _, obj := range objects {
 		d, ok := obj.(*appsv1.Deployment)
 		if !ok || !mountsClusterFile(d) {
 			continue
 		}
 		stampPodTemplate(d, hash)
+		if restarting != "" && drivesNodeRestarts(d) {
+			if err := r.holdStampForRestart(ctx, d, hash, restarting); err != nil {
+				return nil, err
+			}
+		}
 		if hold.held && d.Name == ComponentTasks {
 			if err := r.keepLiveStamp(ctx, d); err != nil {
 				return nil, err

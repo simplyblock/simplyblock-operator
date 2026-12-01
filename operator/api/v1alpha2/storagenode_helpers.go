@@ -47,3 +47,17 @@ func (n *StorageNode) AddInFlight() bool {
 	}
 	return n.Status.UUID != "" && !n.AddFinished()
 }
+
+// RestartInFlight reports whether the control plane is in the middle of taking
+// this storage node down or bringing it back: status.status is in_shutdown or
+// in_restart. Either is one call that a pod of the control plane drives from
+// start to end, and a pod replaced in the middle of it leaves the node in that
+// status with nothing working on it.
+//
+// A node being deleted reports the last status it had, and nothing restarts it.
+func (n *StorageNode) RestartInFlight() bool {
+	if !n.DeletionTimestamp.IsZero() {
+		return false
+	}
+	return n.Status.Status == "in_restart" || n.Status.Status == "in_shutdown"
+}
