@@ -57,8 +57,30 @@ func windowBudgetName(worker string) string {
 	return windowBudgetPrefix + hash8(worker)
 }
 
+// notHeldByAStorageNodeWindow is the selector term every budget over a pod a
+// storage node's maintenance window can hold carries, so that a pod the window
+// has labeled is selected by the window's budget alone.
+//
+// The eviction API refuses a pod that two budgets select with a 500, which
+// `kubectl drain` does not retry. On a converged worker the storage node's
+// window holds the FoundationDB and management API pods to keep its shutdown's
+// control plane up, and this package's budgets cover the same pods.
+//
+// Regression: 2026-11-28-fdb-pod-two-budgets.
+func notHeldByAStorageNodeWindow() []metav1.LabelSelectorRequirement {
+	return []metav1.LabelSelectorRequirement{{
+		Key:      utils.LabelMaintenanceWorker,
+		Operator: metav1.LabelSelectorOpDoesNotExist,
+	}}
+}
+
 // windowBudget is the budget Holding raises: no disruption allowed over the
 // pods carrying the window's label for the worker.
+//
+// A pod the storage node's window on the same worker also holds is that
+// window's while its label is on, and comes back under this budget when the
+// storage node's window takes the label off at its release (§5.10). Either
+// way the pod stays held until both windows have released.
 func windowBudget(ops *simplyblockv1alpha2.ControlPlaneOps) *policyv1.PodDisruptionBudget {
 	worker := ops.Spec.HostMaintenance.WorkerNode
 	return &policyv1.PodDisruptionBudget{
@@ -71,7 +93,8 @@ func windowBudget(ops *simplyblockv1alpha2.ControlPlaneOps) *policyv1.PodDisrupt
 		Spec: policyv1.PodDisruptionBudgetSpec{
 			MaxUnavailable: &intstr.IntOrString{Type: intstr.Int, IntVal: 0},
 			Selector: &metav1.LabelSelector{
-				MatchLabels: map[string]string{fdbMaintenanceLabel: worker},
+				MatchLabels:      map[string]string{fdbMaintenanceLabel: worker},
+				MatchExpressions: notHeldByAStorageNodeWindow(),
 			},
 		},
 	}

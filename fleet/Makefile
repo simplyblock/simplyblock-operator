@@ -36,9 +36,32 @@ help: ## Display this help.
 
 # No headerFile is passed to controller-gen: files in this component carry no
 # license header, generated ones included.
+#
+# Each identity's role is generated from the +kubebuilder:rbac markers beside
+# the calls that need it, one controller-gen run per identity. A run takes the
+# packages listed for it rather than the binary's import closure, because the
+# manager imports internal/sitelink, whose calls the agent makes, not the
+# manager. verify-rbac-markers fails when a package carrying a marker is in no
+# list or in more than one, so a new marker cannot be skipped silently.
+#
+# A namespace-scoped marker names namespace=system, the placeholder the install
+# replaces with the namespace it installs into.
+RBAC_MANAGER_PKGS := cmd/fleet-manager internal/relay
+RBAC_AGENT_HUB_PKGS := internal/sitelink
+
+rbac_paths = $(foreach pkg,$(1),paths=./$(pkg))
+
 .PHONY: manifests
-manifests: controller-gen addon-manifests ## Generate the CustomResourceDefinition objects and the add-on template.
-	"$(CONTROLLER_GEN)" rbac:roleName=fleet-manager-role crd:allowDangerousTypes=true paths="./..." output:crd:artifacts:config=config/crd/bases
+manifests: controller-gen addon-manifests verify-rbac-markers ## Generate the CRDs, the RBAC roles, and the add-on template.
+	"$(CONTROLLER_GEN)" crd:allowDangerousTypes=true paths="./..." output:crd:artifacts:config=config/crd/bases
+	"$(CONTROLLER_GEN)" rbac:roleName=simplyblock-fleet-manager $(call rbac_paths,$(RBAC_MANAGER_PKGS)) \
+		output:rbac:artifacts:config=config/manager
+	"$(CONTROLLER_GEN)" rbac:roleName=simplyblock-site-link-agent $(call rbac_paths,$(RBAC_AGENT_HUB_PKGS)) \
+		output:rbac:artifacts:config=config/agent-hub
+
+.PHONY: verify-rbac-markers
+verify-rbac-markers: ## Fail when a package with an RBAC marker belongs to no role or to several.
+	hack/verify-rbac-markers.sh "$(RBAC_MANAGER_PKGS)" "$(RBAC_AGENT_HUB_PKGS)"
 
 # The add-on template carries the admission guard, and internal/guard is where
 # that guard is defined. Rendering it rather than hand-maintaining a second copy
