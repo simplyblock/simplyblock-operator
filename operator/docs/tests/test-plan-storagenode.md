@@ -707,6 +707,8 @@ Files: `operator/internal/controllers/node/hostmaintenance_test.go`,
 | U-363 | The window lets the manager go when it lets the storage pod go                      | Regression | `TestTheWindowLetsTheManagerGoWhenItLetsTheStoragePodGo`    |
 | U-364 | A step of another action reached under this one: terminal rather than stalled       | Negative   | `TestAStepOfAnotherActionEndsTheWindow`                     |
 | U-532 | The step ends only when the worker is uncordoned and its API answers                | Regression | `TestAWindowWaitsForTheWorkerToBeUncordoned`                |
+| U-576 | A waiting window holds the SPDK and FoundationDB pods, not the management API pod   | Regression | `TestAWaitingWindowLeavesTheManagementAPIPodAlone`          |
+| U-577 | A window that was waiting holds the management API pod once it shuts down           | Positive   | `TestAWindowThatWasWaitingHoldsTheAPIPodWhenItShutsDown`    |
 
 ### Ops Shape: The Step Machine (design §6.3)
 

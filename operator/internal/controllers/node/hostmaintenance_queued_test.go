@@ -260,3 +260,57 @@ func TestAWaitingWindowKeepsItsGuardOnANodeTheDrainWouldStillHurt(t *testing.T) 
 		})
 	}
 }
+
+// Regression: 2026-12-01-api-replicas-held-on-two-racks. A window holds the
+// management API pod on its worker, and a held replica is left out of the
+// management API's own budget, which then allows no eviction of the other
+// replica. That is the price of a shutdown that needs its control plane, and it
+// is paid while a shutdown runs. A window that was only waiting its turn paid
+// it too: one replica sat on a cordoned worker of a failure domain that was not
+// admitted, the other on a worker of the domain that was, and the drain of the
+// admitted one waited for a replica that was held until that drain had
+// finished. The rollout stood still until somebody deleted a pod.
+func TestAWaitingWindowLeavesTheManagementAPIPodAlone(t *testing.T) {
+	spdk := anSpdkPod(opsWorker, "4420")
+	r, apiClient := anOpsWorld(t, aControlPlane(), aWaitingWindow("a-window"),
+		spdk, aWebAPIPod(opsWorker), anFDBPod(opsWorker))
+	r.Clusters = aDegradedCluster()
+
+	pass(t, r, "a-window")
+
+	if got := operationRead(t, apiClient, "a-window"); got.Status.Phase !=
+		simplyblockv1alpha2.StorageNodeOpsPhasePending {
+		t.Fatalf("phase = %q, want the window held at admission", got.Status.Phase)
+	}
+	if !guarded(t, apiClient, spdk.Name) {
+		t.Error("the SPDK pod is not held while the window waits, so the drain takes the node down out of turn")
+	}
+	if guarded(t, apiClient, "simplyblock-webappapi-"+opsWorker) {
+		t.Error("the management API pod is held by a window that is only waiting its turn, " +
+			"so its own budget refuses the other replica to the drain of a worker that was admitted")
+	}
+	if !guarded(t, apiClient, "simplyblock-fdb-cluster-log-"+opsWorker) {
+		t.Error("the FoundationDB pod is no longer held while the window waits")
+	}
+}
+
+// The hold the shutdown needs is still raised, by the window that was waiting,
+// once it is its turn.
+func TestAWindowThatWasWaitingHoldsTheAPIPodWhenItShutsDown(t *testing.T) {
+	spdk := anSpdkPod(opsWorker, "4420")
+	r, apiClient := anOpsWorld(t, aControlPlane(), aWaitingWindow("a-window"),
+		aReadyStoragePod(opsWorker), spdk, aWebAPIPod(opsWorker))
+	r.Clusters = aDegradedCluster()
+	pass(t, r, "a-window")
+	if guarded(t, apiClient, "simplyblock-webappapi-"+opsWorker) {
+		t.Fatal("precondition: the waiting window holds the management API pod")
+	}
+
+	if _, err := performing(t, r, operationRead(t, apiClient, "a-window"), stepShuttingDown); err != nil {
+		t.Fatalf("shutting down: %v", err)
+	}
+	if !guarded(t, apiClient, "simplyblock-webappapi-"+opsWorker) {
+		t.Error("the management API pod is not held while the node is going down, " +
+			"so the drain can take away the control plane the shutdown is talking to")
+	}
+}

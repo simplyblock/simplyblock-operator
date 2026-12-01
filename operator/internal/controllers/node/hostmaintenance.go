@@ -209,6 +209,9 @@ func nodeAlreadyDown(status string) bool {
 }
 
 // guardWorker raises the budgets that make a drain of the node's worker wait.
+// It is what a window does before it is admitted, so the management API pod on
+// the worker is left to its own budget (waitingTargets); maintenanceShutDown
+// holds it when the window's turn comes.
 //
 // The manager's own budget goes up first, for the reason maintenanceShutDown
 // gives: on a converged worker the drain may reach the manager before the
@@ -219,7 +222,7 @@ func (r *StorageNodeOpsReconciler) guardWorker(
 	if err := r.Workload.ProtectSelf(ctx, node.Namespace, node.Spec.WorkerNode); err != nil {
 		return err
 	}
-	err := r.Workload.BlockEviction(ctx, node.Namespace, node.Spec.ClusterRef, node.Spec.WorkerNode)
+	err := r.Workload.BlockEvictionWhileWaiting(ctx, node.Namespace, node.Spec.ClusterRef, node.Spec.WorkerNode)
 	if err != nil {
 		return fmt.Errorf("hold the eviction of worker %s: %w", node.Spec.WorkerNode, err)
 	}
