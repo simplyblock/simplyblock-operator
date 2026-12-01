@@ -14,7 +14,6 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
@@ -38,13 +37,7 @@ type wantedPrerequisite struct {
 // class of it (chooseEBSClass), and any other cluster local-path. The snapshot
 // controller is for the CSI driver and the prometheus-operator for metrics, so
 // both are installed but never waited for.
-//
-// OpenShift gets no snapshot controller from here. The platform ships its own
-// and owns both snapshot API groups; where an administrator has left that
-// capability out, the manifest's v1beta1 group snapshot CRDs would be the ones
-// the platform cannot replace when it starts serving the group at v1, which
-// stops its upgrade to OpenShift 5 (2026-11-30, the same CRDs from the chart).
-func wantedPrerequisites(cp *simplyblockv1alpha2.ControlPlane, chooseEBSClass, openShift bool) []wantedPrerequisite {
+func wantedPrerequisites(cp *simplyblockv1alpha2.ControlPlane, chooseEBSClass bool) []wantedPrerequisite {
 	local := cp.Spec.Source.Local
 	p := local.Prerequisites
 	wanted := []wantedPrerequisite{{prerequisites.FoundationDBCRDs, p.InstallsFoundationDBCRDs(), true}}
@@ -59,30 +52,9 @@ func wantedPrerequisites(cp *simplyblockv1alpha2.ControlPlane, chooseEBSClass, o
 	case storageClassOf(cp) == "":
 		wanted = append(wanted, wantedPrerequisite{prerequisites.LocalPathProvisioner, p.InstallsLocalPathProvisioner(), true})
 	}
-	if !openShift {
-		wanted = append(wanted,
-			wantedPrerequisite{prerequisites.SnapshotController, p.InstallsSnapshotController(), false})
-	}
 	return append(wanted,
+		wantedPrerequisite{prerequisites.SnapshotController, p.InstallsSnapshotController(), false},
 		wantedPrerequisite{prerequisites.PrometheusOperator, p.InstallsPrometheusOperator(), false})
-}
-
-// openShiftClusterVersion is a kind only OpenShift serves, which is what the
-// chart tells the platform by too (simplyblock.isOpenShift).
-var openShiftClusterVersion = schema.GroupVersionKind{
-	Group: "config.openshift.io", Version: "v1", Kind: "ClusterVersion",
-}
-
-// onOpenShift reports whether the cluster is OpenShift.
-func (r *ControlPlaneReconciler) onOpenShift() (bool, error) {
-	_, err := r.RESTMapper().RESTMapping(openShiftClusterVersion.GroupKind(), openShiftClusterVersion.Version)
-	if meta.IsNoMatchError(err) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("telling whether the cluster is OpenShift: %w", err)
-	}
-	return true, nil
 }
 
 // ensurePrerequisites installs every missing add-on its flag allows, upgrades
@@ -102,12 +74,8 @@ func (r *ControlPlaneReconciler) ensurePrerequisites(
 	if err != nil {
 		return false, "", err
 	}
-	openShift, err := r.onOpenShift()
-	if err != nil {
-		return false, "", err
-	}
 	var waiting, missing []string
-	for _, w := range wantedPrerequisites(cp, chooseEBSClass, openShift) {
+	for _, w := range wantedPrerequisites(cp, chooseEBSClass) {
 		state, err := w.State(ctx, r.Client, opts)
 		if err != nil {
 			return false, "", err

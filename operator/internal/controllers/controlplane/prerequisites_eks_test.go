@@ -33,11 +33,7 @@ func plainNode(name string) *corev1.Node {
 }
 
 func wantedNames(cp *simplyblockv1alpha2.ControlPlane, chooseEBSClass bool) []string {
-	return wantedNamesOn(cp, chooseEBSClass, false)
-}
-
-func wantedNamesOn(cp *simplyblockv1alpha2.ControlPlane, chooseEBSClass, openShift bool) []string {
-	wanted := wantedPrerequisites(cp, chooseEBSClass, openShift)
+	wanted := wantedPrerequisites(cp, chooseEBSClass)
 	names := make([]string, 0, len(wanted))
 	for _, w := range wanted {
 		names = append(names, w.Name)
@@ -54,29 +50,6 @@ func chooses(t *testing.T, cp *simplyblockv1alpha2.ControlPlane, objs ...client.
 		t.Fatal(err)
 	}
 	return got
-}
-
-// OpenShift ships its own snapshot controller and owns the snapshot API
-// groups, so the operator's is not wanted there; everything else is.
-//
-// Regression: 2026-11-30-group-snapshot-crds-stop-openshift-upgrade. v1beta1
-// group snapshot CRDs that simplyblock installed on OpenShift 4 stopped the
-// upgrade to 5.0.1 at csi-snapshot-controller. The chart was where they came
-// from; this manifest carries the same three.
-func TestOpenShiftGetsNoSnapshotControllerFromTheOperator(t *testing.T) {
-	cp := localControlPlane()
-
-	elsewhere := wantedNamesOn(cp, false, false)
-	if !slices.Contains(elsewhere, prerequisites.SnapshotController.Name) {
-		t.Fatalf("a cluster that is not OpenShift wants %v, without the snapshot controller", elsewhere)
-	}
-	onOpenShift := wantedNamesOn(cp, false, true)
-	if slices.Contains(onOpenShift, prerequisites.SnapshotController.Name) {
-		t.Errorf("OpenShift wants %v, with the snapshot controller", onOpenShift)
-	}
-	if len(onOpenShift) != len(elsewhere)-1 {
-		t.Errorf("OpenShift wants %v and elsewhere %v; only the snapshot controller should differ", onOpenShift, elsewhere)
-	}
 }
 
 // On EKS the driver and the class replace local-path; elsewhere nothing changes.

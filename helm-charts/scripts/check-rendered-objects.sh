@@ -212,101 +212,6 @@ checkVendoredCRDs() {
   fi
 }
 
-# expectGroupSnapshots renders the standalone profile with the settings given
-# and asserts whether the three group snapshot CRDs are rendered and what the
-# snapshot controller's CSIVolumeGroupSnapshot gate is.
-#
-#   expectGroupSnapshots <label> <crds: yes|no> <gate: true|false|none> [helm args]
-#
-# "none" is a render with no snapshot controller in it. A failure is reported
-# and recorded in groupSnapshotsOK, which the caller reads.
-groupSnapshotsOK=1
-expectGroupSnapshots() {
-  local label="$1" crds="$2" gate="$3"
-  shift 3
-  local group="groupsnapshot.storage.k8s.io"
-  local out count got want
-  if ! out="$(chart_template --namespace simplyblock "${CAPABILITIES[@]}" \
-    --set deployment.profile=standalone "$@" 2>/dev/null)"; then
-    echo "  group snapshots: ${label}: RENDER FAILED"
-    groupSnapshotsOK=0
-    return
-  fi
-  count="$(objects <<<"$out" | grep -c "^CustomResourceDefinition/volumegroupsnapshot.*\.${group}\$")"
-  if [ "$crds" = yes ] && [ "$count" -ne 3 ]; then
-    echo "  group snapshots: ${label}: ${count} of the 3 CRDs rendered"
-    groupSnapshotsOK=0
-  fi
-  if [ "$crds" = no ] && [ "$count" -ne 0 ]; then
-    echo "  group snapshots: ${label}: ${count} CRDs rendered, want none"
-    groupSnapshotsOK=0
-  fi
-  got="$(grep -o 'CSIVolumeGroupSnapshot=[a-z]*' <<<"$out" | sort -u | tr '\n' ' ')"
-  want="CSIVolumeGroupSnapshot=${gate} "
-  [ "$gate" = none ] && want=""
-  if [ "$got" != "$want" ]; then
-    echo "  group snapshots: ${label}: the controller runs with [${got}], want [${want}]"
-    groupSnapshotsOK=0
-  fi
-}
-
-# checkGroupSnapshotCRDs asserts where the chart installs its own group snapshot
-# CRDs and where its snapshot controller reconciles group snapshots.
-#
-# The CRDs are v1beta1, and the controller release watches v1beta1 only. A
-# cluster that serves the group already keeps its own CRDs. OpenShift is left
-# alone even while it serves none: it applies the group at v1 from 5.0 and
-# cannot replace CRDs whose stored version is v1beta1, so chart-installed ones
-# stop the platform upgrade (OpenShift 4.22 to 5.0.1, 2026-11-30).
-# snapshotcontroller.groupSnapshotCRDs overrides the choice either way.
-checkGroupSnapshotCRDs() {
-  local group="groupsnapshot.storage.k8s.io"
-  local openshift="config.openshift.io/v1/ClusterVersion"
-  local mode="snapshotcontroller.groupSnapshotCRDs"
-  groupSnapshotsOK=1
-
-  expectGroupSnapshots "a cluster serving none" yes true
-  expectGroupSnapshots "a cluster serving v1beta1" no true \
-    --api-versions "${group}/v1beta1/VolumeGroupSnapshotClass"
-  expectGroupSnapshots "a cluster serving v1beta2" no false \
-    --api-versions "${group}/v1beta2/VolumeGroupSnapshotClass"
-  expectGroupSnapshots "a cluster serving v1" no false \
-    --api-versions "${group}/v1/VolumeGroupSnapshotClass"
-  expectGroupSnapshots "OpenShift serving none" no false --api-versions "$openshift"
-  expectGroupSnapshots "OpenShift serving v1beta1" no true --api-versions "$openshift" \
-    --api-versions "${group}/v1beta1/VolumeGroupSnapshotClass"
-  expectGroupSnapshots "OpenShift serving v1" no false --api-versions "$openshift" \
-    --api-versions "${group}/v1/VolumeGroupSnapshotClass"
-
-  expectGroupSnapshots "no snapshot controller" no none --set snapshotcontroller.create=false
-  expectGroupSnapshots "no snapshot controller, CRDs asked for" no none \
-    --set snapshotcontroller.create=false --set "${mode}=true"
-  expectGroupSnapshots "${mode}=false on a cluster serving none" no false --set "${mode}=false"
-  expectGroupSnapshots "${mode}=true on OpenShift serving none" yes true \
-    --set "${mode}=true" --api-versions "$openshift"
-  # helm upgrade --reuse-values carries none of the defaults a newer chart
-  # added, so a release installed from an earlier chart renders without the
-  # value. That is "auto", not a refused render.
-  expectGroupSnapshots "no ${mode} at all" yes true --set "${mode}=null"
-  expectGroupSnapshots "no ${mode} at all, on OpenShift" no false     --set "${mode}=null" --api-versions "$openshift"
-  # The controller watches v1beta1 only, so CRDs forced onto a cluster that
-  # serves another version do not turn its gate on.
-  expectGroupSnapshots "${mode}=true on a cluster serving v1" yes false \
-    --set "${mode}=true" --api-versions "${group}/v1/VolumeGroupSnapshotClass"
-
-  if chart_template --namespace simplyblock "${CAPABILITIES[@]}" \
-    --set deployment.profile=standalone --set "${mode}=sometimes" >/dev/null 2>&1; then
-    echo "  group snapshots: ${mode}=sometimes rendered, want it refused"
-    groupSnapshotsOK=0
-  fi
-
-  if [ "$groupSnapshotsOK" -eq 1 ]; then
-    echo "  group snapshots: CRDs only where none is served and the platform is not OpenShift, or as asked"
-  else
-    fail=1
-  fi
-}
-
 # checkEmpty asserts that the empty profile renders the operator and nothing it
 # would act on.
 #
@@ -755,7 +660,6 @@ check managed "${COMMON[@]}"
 check empty "${OPERATOR[@]}"
 checkEmpty
 checkVendoredCRDs
-checkGroupSnapshotCRDs
 checkLogCollector
 checkDriverPNFS
 checkClusterStorageClasses

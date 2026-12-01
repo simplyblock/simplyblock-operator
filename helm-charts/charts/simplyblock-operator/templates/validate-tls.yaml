@@ -9,7 +9,7 @@ work out that there was a choice at all.
 */}}
 {{- if .Values.tls.enabled -}}
 {{-   if eq .Values.tls.provider "openshift" -}}
-{{-     if not (include "simplyblock.isOpenShift" .) -}}
+{{-     if not (.Capabilities.APIVersions.Has "config.openshift.io/v1/ClusterVersion") -}}
 {{-       fail "tls.provider=openshift signs through the OpenShift service CA, and this is not an OpenShift cluster. Set tls.provider=cert-manager where cert-manager is installed, or tls.enabled=false to deploy without TLS." -}}
 {{-     end -}}
 {{-   else if eq .Values.tls.provider "cert-manager" -}}
