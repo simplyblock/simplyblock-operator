@@ -96,10 +96,6 @@ spec:
       tls:
         enableTLS: {{ .Values.tls.enabled }}
         enableMutualTLS: {{ and .Values.tls.enabled .Values.tls.mutual_enabled }}
-        # The chart spells the providers in lower case and this API spells
-        # OpenShift as the product does, the same translation
-        # _bootstrap_simplyblockdriver.tpl performs.
-        provider: {{ if eq .Values.tls.provider "openshift" }}OpenShift{{ else }}cert-manager{{ end }}
       {{- if .Values.controlplane.observability.enabled }}
       # The monitoring stack this chart installs beside the control plane. The
       # control plane opens its Graylog input and creates its Grafana user when

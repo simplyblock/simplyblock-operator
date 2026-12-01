@@ -219,13 +219,11 @@ func TestPrometheusPresentsItsOwnClientCertificate(t *testing.T) {
 }
 
 // Without mutual TLS there is nothing to present, so no client Certificate is
-// issued. The OpenShift service CA signs serving certificates only, so that
-// provider keeps the shared volume until #863 settles it.
-func TestPrometheusClientCertificateOnlyUnderCertManagerMutualTLS(t *testing.T) {
+// issued.
+func TestPrometheusClientCertificateOnlyUnderMutualTLS(t *testing.T) {
 	off := false
 	for name, tls := range map[string]simplyblockv1alpha2.ControlPlaneTLS{
 		"no mutual TLS": {EnableMutualTLS: &off},
-		"OpenShift":     {Provider: simplyblockv1alpha2.ControlPlaneTLSOpenShift},
 	} {
 		for _, obj := range managementAPIObjects(aLocalControlPlane(tls)) {
 			if obj.GetName() == prometheusClientCertificate {

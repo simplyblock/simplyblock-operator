@@ -433,7 +433,7 @@ func (r *StorageNodeWorkloadReconciler) reconcileDaemonSet(
 
 	tls := r.TLS.Settings(ctx)
 	desired := utils.BuildStorageNodeDaemonSet(cluster,
-		tls.Enabled, tls.Mutual, tls.Provider, secretVersion, image)
+		tls.Enabled, tls.Mutual, secretVersion, image)
 	if err := controllerutil.SetControllerReference(cluster, desired, r.Scheme); err != nil {
 		return err
 	}
@@ -631,8 +631,7 @@ func (r *StorageNodeWorkloadReconciler) reconcileService(
 	if cluster.Spec.SuperclusterRef != "" {
 		return nil
 	}
-	tls := r.TLS.Settings(ctx)
-	return utils.ApplyWorkloadServices(ctx, r.Client, r.Scheme, cluster, tls.Enabled, tls.Provider)
+	return utils.ApplyWorkloadServices(ctx, r.Client, r.Scheme, cluster)
 }
 
 // reconcileEndpointSlice publishes one per-pod DNS name per worker the cluster's
@@ -886,7 +885,7 @@ func (r *StorageNodeWorkloadReconciler) reconcileCertificates(
 		return nil
 	}
 	tls := r.TLS.Settings(ctx)
-	if err := utils.ApplyServingCertificates(ctx, r.Client, r.Scheme, cluster, tls.Enabled, tls.Provider); err != nil {
+	if err := utils.ApplyServingCertificates(ctx, r.Client, r.Scheme, cluster, tls.Enabled); err != nil {
 		return err
 	}
 	return utils.OwnServingSecrets(ctx, r.Client, r.Scheme, cluster, tls.Enabled)

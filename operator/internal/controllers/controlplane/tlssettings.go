@@ -30,10 +30,6 @@ type TLSSettings struct {
 	// Mutual is whether callers present a client certificate. It is never true
 	// without Enabled.
 	Mutual bool
-
-	// Provider is who issues the serving certificates, spelled as the API spells
-	// it: cert-manager or OpenShift. Empty where TLS is off.
-	Provider string
 }
 
 // TLSResolver answers what TLS the installation uses. The zero value is
@@ -70,9 +66,8 @@ func tlsSettingsOf(cp *simplyblockv1alpha2.ControlPlane) TLSSettings {
 			return TLSSettings{}
 		}
 		return TLSSettings{
-			Enabled:  true,
-			Mutual:   local.RequiresClientCertificate(),
-			Provider: string(local.TLSProvider()),
+			Enabled: true,
+			Mutual:  local.RequiresClientCertificate(),
 		}
 	}
 

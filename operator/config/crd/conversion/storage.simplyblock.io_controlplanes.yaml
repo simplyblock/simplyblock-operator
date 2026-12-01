@@ -580,13 +580,6 @@ spec:
                               default: true
                               description: EnableTLS serves the management API over TLS. Unset is on.
                               type: boolean
-                            provider:
-                              default: cert-manager
-                              description: Provider issues the serving certificate.
-                              enum:
-                                - cert-manager
-                                - OpenShift
-                              type: string
                           type: object
                           x-kubernetes-validations:
                             - message: tls is immutable once the control plane exists

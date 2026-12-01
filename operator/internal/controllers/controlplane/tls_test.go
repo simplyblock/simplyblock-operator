@@ -65,7 +65,7 @@ func TestTheInstalledControlPlaneServesTLSByDefault(t *testing.T) {
 	if got, ok := envOf(container, "SB_TLS_SERVE"); !ok || got != "1" {
 		t.Errorf("the management API was installed without a TLS listener (SB_TLS_SERVE=%q, set=%v)", got, ok)
 	}
-	if got, _ := envOf(container, "SB_TLS_PROVIDER"); got != string(simplyblockv1alpha2.ControlPlaneTLSCertManager) {
+	if got, _ := envOf(container, "SB_TLS_PROVIDER"); got != "cert-manager" {
 		t.Errorf("the issuer reached the pod as %q", got)
 	}
 	if got, _ := envOf(container, "SB_TLS_CLIENT_AUTH"); got != "required" {
@@ -170,44 +170,6 @@ func TestEveryControlPlaneWorkloadCarriesTheDecision(t *testing.T) {
 				t.Errorf("%s/%s mounts no certificate to present", workload.name, container.Name)
 			}
 		}
-	}
-}
-
-// The OpenShift service CA publishes its bundle separately, so the volume is a
-// projection rather than the Secret alone.
-func TestTheOpenShiftIssuerProjectsItsBundle(t *testing.T) {
-	deployment := webAPIDeployment(aLocalControlPlane(simplyblockv1alpha2.ControlPlaneTLS{
-		Provider: simplyblockv1alpha2.ControlPlaneTLSOpenShift,
-	}))
-
-	var volume *corev1.Volume
-	for i := range deployment.Spec.Template.Spec.Volumes {
-		if deployment.Spec.Template.Spec.Volumes[i].Name == tlsVolumeName {
-			volume = &deployment.Spec.Template.Spec.Volumes[i]
-		}
-	}
-	if volume == nil {
-		t.Fatal("no TLS volume")
-	}
-	if volume.Projected == nil {
-		t.Fatal("the OpenShift issuer's volume is the Secret alone, so ca.crt is missing")
-	}
-	if len(volume.Projected.Sources) != 2 {
-		t.Fatalf("the projection carries %d sources", len(volume.Projected.Sources))
-	}
-}
-
-// Regression: 2026-10-19-tls-provider-case. The CRD enum spells the provider
-// OpenShift, and the control-plane image's settings accept it only in lowercase,
-// so the enum value copied into SB_TLS_PROVIDER fails the image's validation.
-func TestTheOpenShiftIssuerReachesThePodInTheImagesSpelling(t *testing.T) {
-	deployment := webAPIDeployment(aLocalControlPlane(simplyblockv1alpha2.ControlPlaneTLS{
-		Provider: simplyblockv1alpha2.ControlPlaneTLSOpenShift,
-	}))
-	container := deployment.Spec.Template.Spec.Containers[0]
-
-	if got, _ := envOf(container, "SB_TLS_PROVIDER"); got != "openshift" {
-		t.Errorf("SB_TLS_PROVIDER = %q, want openshift", got)
 	}
 }
 

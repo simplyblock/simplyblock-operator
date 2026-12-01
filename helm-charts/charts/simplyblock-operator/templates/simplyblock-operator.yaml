@@ -83,7 +83,7 @@ spec:
             # the CSI plugins' client certificates.
             - --csi-link-client-ca-file=/etc/simplyblock/tls/ca.crt
             {{- end }}
-            {{- if and .Values.tls.enabled (eq .Values.tls.provider "cert-manager") }}
+            {{- if .Values.tls.enabled }}
             - --cert-manager-ca-chain
             - --cert-manager-root-issuer={{ index .Values.tls "cert-manager" "cluster-issuer" }}
             - --cert-manager-create-root-issuer={{ index .Values.tls "cert-manager" "createSelfSignedIssuer" }}
@@ -252,15 +252,15 @@ spec:
         {{- end }}
         {{- if include "simplyblock.csiLinkCertSecret" . }}
         # The link's serving certificate. optional:true lets the pod start
-        # before the operator or the service-CA operator has issued it, and TLS
-        # handshakes fail until it lands.
+        # before the operator has issued it, and TLS handshakes fail until it
+        # lands.
         - name: csi-link-certs
           secret:
             secretName: {{ include "simplyblock.csiLinkCertSecret" . }}
             optional: true
         {{- end }}
         - name: webhook-certs
-          {{- if and .Values.tls.enabled (eq .Values.tls.provider "cert-manager") }}
+          {{- if .Values.tls.enabled }}
           emptyDir: {}
           {{- else }}
           secret:
@@ -392,7 +392,7 @@ rules:
   - patch
   - update
   - watch
-{{- if and .Values.tls.enabled (eq .Values.tls.provider "cert-manager") }}
+{{- if .Values.tls.enabled }}
 - apiGroups:
   - cert-manager.io
   resources:

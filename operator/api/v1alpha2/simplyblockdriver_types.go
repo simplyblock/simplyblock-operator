@@ -97,24 +97,6 @@ type SidecarImages struct {
 	CSIAddons crdtypes.ImageReference `json:"csiAddons,omitempty"`
 }
 
-// DriverTLSProvider is where the TLS certificate on this connection comes
-// from. The values are not this group's to spell: OpenShift and cert-manager
-// are the two products, and ControlPlaneTLSProvider uses the same words, so a
-// driver and a control plane in the same namespace agree on the provider.
-// +kubebuilder:validation:Enum=OpenShift;cert-manager
-type DriverTLSProvider string
-
-const (
-	// DriverTLSProviderOpenShift is OpenShift's service-ca operator: a
-	// ConfigMap carrying the cluster CA, and a Secret an administrator
-	// provisions for each plugin's client certificate.
-	DriverTLSProviderOpenShift DriverTLSProvider = "OpenShift"
-	// DriverTLSProviderCertManager is cert-manager: a ClusterIssuer already
-	// installed by this chart mints a Certificate per plugin, and the Secret
-	// it writes carries the CA bundle alongside the client keypair.
-	DriverTLSProviderCertManager DriverTLSProvider = "cert-manager"
-)
-
 // DriverTLS configures whether this deployment's two plugins reach the
 // control plane over TLS. A field left unset follows the ControlPlane in the
 // same namespace, so a driver that states nothing talks to the control plane
@@ -138,14 +120,6 @@ type DriverTLS struct {
 	// the ControlPlane's spec.source.local.tls.enableMutualTLS.
 	// +optional
 	EnableMutualTLS *bool `json:"enableMutualTLS,omitempty"`
-
-	// Provider selects where the CA bundle (and, with EnableMutualTLS, the
-	// client certificate) comes from. Required reading whenever EnableTLS is
-	// true: the two providers mount a differently shaped volume, and neither
-	// shape can be inferred from anything else on this object. Unset follows
-	// the ControlPlane's provider, and is cert-manager without one.
-	// +optional
-	Provider DriverTLSProvider `json:"provider,omitempty"`
 }
 
 // DriverPNFS configures pNFS support: ReadWriteMany volumes served by an NFS

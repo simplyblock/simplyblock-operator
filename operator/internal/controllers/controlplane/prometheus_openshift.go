@@ -73,32 +73,20 @@ func openShiftPrometheus(cp *simplyblockv1alpha2.ControlPlane, objects []client.
 }
 
 // withManagementAPIJob points the Prometheus resource at the job's Secret, and
-// mounts the Secrets and ConfigMap the job reads.
+// mounts the Secrets the job reads.
 func withManagementAPIJob(local *simplyblockv1alpha2.LocalControlPlane, u *unstructured.Unstructured) {
-	secrets, configMaps := managementAPIJobMounts(local)
 	spec := u.Object["spec"].(map[string]any)
 	spec["additionalScrapeConfigs"] = map[string]any{"name": prometheusScrapeSecret, "key": prometheusScrapeKey}
-	spec["secrets"] = toAny(secrets)
-	if len(configMaps) > 0 {
-		spec["configMaps"] = toAny(configMaps)
-	}
+	spec["secrets"] = toAny(managementAPIJobSecrets(local))
 }
 
-// managementAPIJobMounts are the Secrets and ConfigMaps the job reads its
-// token, CA, and client certificate from.
-func managementAPIJobMounts(local *simplyblockv1alpha2.LocalControlPlane) (secrets, configMaps []string) {
-	secrets = []string{prometheusTokenSecret}
+// managementAPIJobSecrets are the Secrets the job reads its token, CA, and
+// client certificate from.
+func managementAPIJobSecrets(local *simplyblockv1alpha2.LocalControlPlane) []string {
 	if !local.ServesTLS() {
-		return secrets, nil
+		return []string{prometheusTokenSecret}
 	}
-	certSecret := prometheusCertSecret(local)
-	if local.TLSProvider() == simplyblockv1alpha2.ControlPlaneTLSOpenShift {
-		configMaps = []string{openShiftCAConfigMap}
-	}
-	if local.TLSProvider() != simplyblockv1alpha2.ControlPlaneTLSOpenShift || local.RequiresClientCertificate() {
-		secrets = append(secrets, certSecret)
-	}
-	return secrets, configMaps
+	return []string{prometheusTokenSecret, prometheusCertSecret(local)}
 }
 
 // prometheusCertSecret is the Secret Prometheus verifies the management API
@@ -131,9 +119,6 @@ func prometheusScrapeConfigSecret(cp *simplyblockv1alpha2.ControlPlane) *corev1.
 	if local.ServesTLS() {
 		certSecret := prometheusCertSecret(local)
 		ca := secretFile(certSecret, "ca.crt")
-		if local.TLSProvider() == simplyblockv1alpha2.ControlPlaneTLSOpenShift {
-			ca = "/etc/prometheus/configmaps/" + openShiftCAConfigMap + "/" + openShiftCAKey
-		}
 		b.WriteString("  scheme: https\n  tls_config:\n    ca_file: " + ca + "\n    server_name: " + ComponentWebAPI + "\n")
 		if local.RequiresClientCertificate() {
 			b.WriteString("    cert_file: " + secretFile(certSecret, corev1.TLSCertKey) + "\n")
