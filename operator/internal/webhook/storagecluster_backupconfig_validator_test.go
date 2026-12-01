@@ -58,7 +58,7 @@ func backupStore(bucket string) *simplyblockv1alpha2.BackupStoreSpec {
 	}
 }
 
-func updateRequest(t *testing.T, old, new *simplyblockv1alpha2.StorageCluster) admission.Request {
+func backupConfigUpdateRequest(t *testing.T, old, new *simplyblockv1alpha2.StorageCluster) admission.Request {
 	t.Helper()
 	oldEncoded, err := json.Marshal(old)
 	if err != nil {
@@ -91,7 +91,7 @@ func TestBackupConfigSetFromNoneNeedsNoControlPlaneRead(t *testing.T) {
 	cp := &recordingControlPlane{}
 	v := backupConfigValidator(t, cp)
 
-	resp := v.Handle(context.Background(), updateRequest(t,
+	resp := v.Handle(context.Background(), backupConfigUpdateRequest(t,
 		backupTestCluster("cluster-1", nil),
 		backupTestCluster("cluster-1", backupStore("backups"))))
 
@@ -110,7 +110,7 @@ func TestBackupConfigUntouchedNeedsNoControlPlaneRead(t *testing.T) {
 	new := backupTestCluster("cluster-1", backupStore("backups"))
 	new.Spec.MaxSubsystemCount = nil // an unrelated field changing is the point
 
-	resp := v.Handle(context.Background(), updateRequest(t, old, new))
+	resp := v.Handle(context.Background(), backupConfigUpdateRequest(t, old, new))
 
 	if !resp.Allowed {
 		t.Fatalf("an edit that left spec.backup untouched was refused: %s", resp.Result.Message)
@@ -124,7 +124,7 @@ func TestBackupConfigChangeDeniedWhenAlreadyConfigured(t *testing.T) {
 	cp := &recordingControlPlane{reading: atlascp.Cluster{BackupConfigured: true}}
 	v := backupConfigValidator(t, cp)
 
-	resp := v.Handle(context.Background(), updateRequest(t,
+	resp := v.Handle(context.Background(), backupConfigUpdateRequest(t,
 		backupTestCluster("cluster-1", backupStore("backups")),
 		backupTestCluster("cluster-1", backupStore("other-bucket"))))
 
@@ -140,7 +140,7 @@ func TestBackupConfigChangeAdmittedBeforeAcceptance(t *testing.T) {
 	cp := &recordingControlPlane{reading: atlascp.Cluster{BackupConfigured: false}}
 	v := backupConfigValidator(t, cp)
 
-	resp := v.Handle(context.Background(), updateRequest(t,
+	resp := v.Handle(context.Background(), backupConfigUpdateRequest(t,
 		backupTestCluster("cluster-1", backupStore("backups")),
 		backupTestCluster("cluster-1", backupStore("other-bucket"))))
 
@@ -153,7 +153,7 @@ func TestBackupConfigChangeOnAnUncreatedClusterNeedsNoControlPlaneRead(t *testin
 	cp := &recordingControlPlane{}
 	v := backupConfigValidator(t, cp)
 
-	resp := v.Handle(context.Background(), updateRequest(t,
+	resp := v.Handle(context.Background(), backupConfigUpdateRequest(t,
 		backupTestCluster("", backupStore("backups")),
 		backupTestCluster("", backupStore("other-bucket"))))
 
