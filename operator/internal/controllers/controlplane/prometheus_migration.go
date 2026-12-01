@@ -33,15 +33,11 @@ const (
 	// PrometheusCopyFailed is the event a failed copy emits. The new
 	// Prometheus stays unapplied until the Job is deleted and the copy retried.
 	PrometheusCopyFailed = "PrometheusCopyFailed"
-
-	// PrometheusOperatorUnusable is the event an install on OpenShift emits: the
-	// control plane runs without the prometheus-operator's Prometheus.
-	PrometheusOperatorUnusable = "PrometheusOperatorUnusable"
 )
 
 // prometheusGated drops what cannot be applied yet: every prometheus-operator
 // object when its kinds are not served, and the Prometheus resource until the
-// old Prometheus's data is copied.
+// old Prometheus's data is copied. On OpenShift it swaps them for a StatefulSet.
 func (r *ControlPlaneReconciler) prometheusGated(
 	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane, objects []client.Object,
 ) ([]client.Object, error) {
@@ -55,13 +51,9 @@ func (r *ControlPlaneReconciler) prometheusGated(
 	}
 	// OpenShift serves the Prometheus kind, but its prometheus-operator runs
 	// Prometheus resources only in openshift-monitoring and it serves no
-	// ScrapeConfig. The old Prometheus keeps running, since nothing replaces it.
+	// ScrapeConfig. The control plane runs Prometheus as a StatefulSet instead.
 	if r.OpenShift {
-		r.emit(cp, corev1.EventTypeWarning, PrometheusOperatorUnusable,
-			"the control plane runs without the prometheus-operator's Prometheus on OpenShift")
-		return without(objects, func(u *unstructured.Unstructured) bool {
-			return u.GroupVersionKind().Group == prometheusGVK.Group
-		}), nil
+		return withPrometheusStatefulSet(cp, objects), nil
 	}
 	copied, err := r.prometheusDataCopied(ctx, cp)
 	if err != nil || copied {

@@ -158,6 +158,11 @@ func observe(
 		case kindStatefulSet:
 			var s appsv1.StatefulSet
 			err := c.Get(ctx, client.ObjectKey{Namespace: namespace, Name: comp.objectName()}, &s)
+			// An OpenShift install runs Prometheus as a StatefulSet under the
+			// component's own name (prometheus_statefulset.go).
+			if errors.IsNotFound(err) && comp.object != "" {
+				err = c.Get(ctx, client.ObjectKey{Namespace: namespace, Name: comp.name}, &s)
+			}
 			switch {
 			case errors.IsNotFound(err):
 			case err != nil:
