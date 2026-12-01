@@ -30,7 +30,7 @@ import (
 func TestEveryWatchedComponentIsOneTheInstallApplies(t *testing.T) {
 	cp := localControlPlane()
 	applied := map[string]bool{}
-	for _, obj := range append(foundationDBObjects(cp),
+	for _, obj := range append(foundationDBObjects(cp, fdbSpread{}),
 		managementAPIObjects(cp)...) {
 		applied[obj.GetName()] = true
 	}
@@ -594,7 +594,7 @@ func TestTheControlPlanesAccountKeepsTheGrantsItCannotWorkWithout(t *testing.T) 
 func TestNoWorkloadWaitsOnASecretTheInstallDoesNotCreate(t *testing.T) {
 	cp := localControlPlane()
 
-	objects := append(foundationDBObjects(cp),
+	objects := append(foundationDBObjects(cp, fdbSpread{}),
 		managementAPIObjects(cp)...)
 	issued := secretsTheInstallIssues(objects)
 
