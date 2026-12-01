@@ -265,6 +265,10 @@ type stripeLayout struct {
 	failureDomains bool
 	chunks         int
 	parity         int
+
+	// workerCap is spec.maxConcurrentWorkerRestarts, and zero where the
+	// cluster states none.
+	workerCap int32
 }
 
 // stripeLayout reads the cluster's layout from the StorageCluster and the
@@ -284,11 +288,15 @@ func (r *StorageClusterOpsReconciler) stripeLayout(
 	if err != nil {
 		return stripeLayout{}, err
 	}
-	return stripeLayout{
+	layout := stripeLayout{
 		failureDomains: true,
 		chunks:         reading.NDCS + reading.NPCS,
 		parity:         reading.NPCS,
-	}, nil
+	}
+	if stated := cluster.Spec.MaxConcurrentWorkerRestarts; stated != nil && *stated > 0 {
+		layout.workerCap = *stated
+	}
+	return layout, nil
 }
 
 // batchSizeAt is how many nodes of the plan, starting at start, may be
@@ -311,6 +319,13 @@ func (r *StorageClusterOpsReconciler) stripeLayout(
 // domain of the first. A node leaving the cluster is not counted toward the
 // failure domains and ends a run, and one in no failure domain makes every
 // batch a single node: neither is a layout this can vouch for.
+//
+// The run also ends at spec.maxConcurrentWorkerRestarts, the owner's cap on
+// workers down at once, which a walk takes down as surely as a drain does. It
+// counts workers and the batch counts nodes, so the nodes of one worker, the
+// two sockets of a host, are one toward it. The control plane reports a node's
+// worker as its management address. The first node of a run is taken whatever
+// the cap says, which is what one node at a time always was.
 func batchSizeAt(
 	planned []string, start int, nodes []utils.NodeStatusResponse, layout stripeLayout,
 ) int32 {
@@ -318,6 +333,7 @@ func batchSizeAt(
 		return 1
 	}
 	domainOf := map[string]int{}
+	workerOf := map[string]string{}
 	domains := map[int]struct{}{}
 	for _, node := range nodes {
 		if utils.NodeIsLeaving(lower(node.Status)) {
@@ -329,6 +345,12 @@ func batchSizeAt(
 		}
 		domainOf[node.UUID] = domain
 		domains[domain] = struct{}{}
+		// A node that reports no address is counted as a worker of its own,
+		// which can only make the batch smaller.
+		workerOf[node.UUID] = node.IP
+		if node.IP == "" {
+			workerOf[node.UUID] = node.UUID
+		}
 	}
 	if len(domains) < layout.chunks {
 		return 1
@@ -339,9 +361,17 @@ func batchSizeAt(
 		return 1
 	}
 	size := int32(1)
+	workers := map[string]struct{}{workerOf[planned[start]]: {}}
 	for _, nodeID := range planned[start+1:] {
 		if domain, listed := domainOf[nodeID]; !listed || domain != first {
 			break
+		}
+		if _, counted := workers[workerOf[nodeID]]; !counted {
+			//nolint:gosec // a count of workers in one batch, which a CRD list bounds
+			if layout.workerCap > 0 && int32(len(workers)) >= layout.workerCap {
+				break
+			}
+			workers[workerOf[nodeID]] = struct{}{}
 		}
 		size++
 	}

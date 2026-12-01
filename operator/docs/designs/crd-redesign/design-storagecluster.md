@@ -1433,6 +1433,16 @@ one node at a time, and it has to go on doing so against an API server whose CRD
 predates `calls` and drops the field, where a record per node is never stored
 and the call would not be made.
 
+**A batch stops at the owner's cap.** `spec.maxConcurrentWorkerRestarts` caps the
+workers that are down at once, and a rolling restart takes workers down as surely
+as a drain does. A batch is therefore the nodes of one failure domain up to that
+many workers, and the rest of the domain is the next batch. The cap counts
+workers and a batch counts nodes, so the nodes of one worker, the two sockets of
+a host, count once: the control plane reports a node's worker as its management
+address. A cluster that states no cap takes the whole failure domain. The walk
+did not read the field at all, which went unnoticed while a walk took one node at
+a time.
+
 **The peers are asked about before every shutdown.** `CheckingPeers` passes once
 for the batch, and the shutdowns of a batch follow one another, minutes apart. A
 node of another failure domain that fails in between is a chunk gone from stripes

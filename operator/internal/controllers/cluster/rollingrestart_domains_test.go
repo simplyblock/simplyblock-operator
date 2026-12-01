@@ -44,6 +44,10 @@ type domainFleet struct {
 
 	shutdowns []string
 	restarts  []string
+
+	// worker names the Kubernetes worker of a node that shares one with
+	// another. A node not listed is alone on a worker of its own.
+	worker map[string]string
 }
 
 // newDomainFleet builds a fleet of two nodes in each of domains failure
@@ -80,8 +84,12 @@ func domainNode(d, n int) string {
 func (f *domainFleet) nodes() []utils.NodeStatusResponse {
 	out := make([]utils.NodeStatusResponse, 0, len(f.order))
 	for _, id := range f.order {
+		address := "worker-of-" + id
+		if shared, ok := f.worker[id]; ok {
+			address = shared
+		}
 		out = append(out, utils.NodeStatusResponse{
-			UUID: id, Status: f.status[id], FailureDomain: ptr.To(f.domain[id]),
+			UUID: id, Status: f.status[id], IP: address, FailureDomain: ptr.To(f.domain[id]),
 		})
 	}
 	return out
@@ -618,5 +626,86 @@ func TestANodeAlreadyAskedIsNotCutOutOfTheBatch(t *testing.T) {
 	}
 	if rec.has(BatchShortened) {
 		t.Error("the batch was cut before a node that had already been asked to shut down")
+	}
+}
+
+// cappedDomainCluster is a cluster in failure-domain mode whose owner lets
+// that many workers restart at once.
+func cappedDomainCluster(workers int32) *simplyblockv1alpha2.StorageCluster {
+	return newTestCluster(func(c *simplyblockv1alpha2.StorageCluster) {
+		c.Spec.EnableFailureDomains = ptr.To(true)
+		c.Spec.MaxConcurrentWorkerRestarts = ptr.To(workers)
+	})
+}
+
+// spec.maxConcurrentWorkerRestarts is the owner's cap on workers down at once,
+// and a rolling restart is one of the things that takes workers down. The walk
+// took a whole failure domain whatever the cap said, so a cluster that states
+// one worker at a time got that from a drain and a failure domain at a time
+// from a rolling restart. A batch stops at the cap.
+func TestTheWorkerCapEndsABatchInsideAFailureDomain(t *testing.T) {
+	fleet := newDomainFleet(3)
+	r := newOpsReconciler(t, domainAPI(fleet), &recorder{}, cappedDomainCluster(1),
+		newTestOps(simplyblockv1alpha2.StorageClusterOpsActionRollingRestart))
+
+	ops := walkDomains(t, r, fleet, 3)
+	if ops.Status.Phase != simplyblockv1alpha2.StorageClusterOpsPhaseSucceeded {
+		t.Fatalf("phase = %q, want Succeeded (step %q, message %q)",
+			ops.Status.Phase, ops.Status.Step.State, ops.Status.Message)
+	}
+	if fleet.mostDown != 1 {
+		t.Errorf("%d nodes were down at once under a cap of one worker, want 1", fleet.mostDown)
+	}
+	if len(fleet.restarts) != 6 {
+		t.Errorf("restarts = %v, want each of the six nodes once", fleet.restarts)
+	}
+}
+
+// The cap is a ceiling and not a batch size: a cap the failure domain fits
+// under leaves the domain going down together.
+func TestAWorkerCapTheFailureDomainFitsUnderChangesNothing(t *testing.T) {
+	fleet := newDomainFleet(3)
+	r := newOpsReconciler(t, domainAPI(fleet), &recorder{}, cappedDomainCluster(2),
+		newTestOps(simplyblockv1alpha2.StorageClusterOpsActionRollingRestart))
+
+	ops := walkDomains(t, r, fleet, 3)
+	if ops.Status.Phase != simplyblockv1alpha2.StorageClusterOpsPhaseSucceeded {
+		t.Fatalf("phase = %q, want Succeeded (message %q)", ops.Status.Phase, ops.Status.Message)
+	}
+	if fleet.mostDown != 2 || fleet.domainsDown != 1 {
+		t.Errorf("%d nodes down at once in %d failure domains, want the 2 of one domain",
+			fleet.mostDown, fleet.domainsDown)
+	}
+}
+
+// The cap counts workers, and the nodes of one worker go down with it. Two
+// nodes on the two sockets of one host are one worker's worth, and a cap of
+// one takes them together.
+func TestTheWorkerCapCountsTwoNodesOfOneWorkerOnce(t *testing.T) {
+	fleet := newDomainFleet(3)
+	fleet.worker = map[string]string{nodeA1: "worker-a", nodeA2: "worker-a"}
+	api := domainAPI(fleet)
+	accept := api.shutdownNode
+	downWithA1 := map[string]bool{}
+	api.shutdownNode = func(cluster, id string) error {
+		err := accept(cluster, id)
+		if fleet.status[nodeA1] != utils.NodeStatusOnline {
+			downWithA1[id] = true
+		}
+		return err
+	}
+	r := newOpsReconciler(t, api, &recorder{}, cappedDomainCluster(1),
+		newTestOps(simplyblockv1alpha2.StorageClusterOpsActionRollingRestart))
+
+	ops := walkDomains(t, r, fleet, 3)
+	if ops.Status.Phase != simplyblockv1alpha2.StorageClusterOpsPhaseSucceeded {
+		t.Fatalf("phase = %q, want Succeeded (message %q)", ops.Status.Phase, ops.Status.Message)
+	}
+	if !downWithA1[nodeA2] {
+		t.Error("the two nodes of one worker were restarted apart under a cap of one worker")
+	}
+	if fleet.mostDown != 2 {
+		t.Errorf("%d nodes were down at once, want the 2 of the shared worker and no more",
+			fleet.mostDown)
 	}
 }
