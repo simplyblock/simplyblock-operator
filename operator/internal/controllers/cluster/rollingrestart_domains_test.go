@@ -62,6 +62,16 @@ func newDomainFleet(domains int) *domainFleet {
 	return f
 }
 
+// The nodes the tests name, as domainNode spells them.
+const (
+	nodeA1 = "a-1"
+	nodeA2 = "a-2"
+	nodeB1 = "b-1"
+	nodeB2 = "b-2"
+	nodeC1 = "c-1"
+	nodeC2 = "c-2"
+)
+
 // domainNode names the n-th node of failure domain d.
 func domainNode(d, n int) string {
 	return string(rune('a'+d)) + "-" + string(rune('1'+n))
@@ -169,7 +179,7 @@ func TestARollingRestartTakesAWholeFailureDomainDownTogether(t *testing.T) {
 		t.Fatalf("phase = %q, want Succeeded (step %q, message %q)",
 			ops.Status.Phase, ops.Status.Step.State, ops.Status.Message)
 	}
-	want := []string{"a-1", "a-2", "b-1", "b-2", "c-1", "c-2"}
+	want := []string{nodeA1, nodeA2, nodeB1, nodeB2, nodeC1, nodeC2}
 	if diff := cmp.Diff(want, ops.Status.RollingRestart.Nodes); diff != "" {
 		t.Errorf("the walk did not list each failure domain's nodes together (-want +got):\n%s", diff)
 	}
@@ -230,7 +240,7 @@ func TestAClusterOutsideFailureDomainModeIsRestartedOneNodeAtATime(t *testing.T)
 // in another failure domain holds the walk, and nothing is sent to the batch.
 func TestANodeDownInAnotherFailureDomainHoldsTheBatch(t *testing.T) {
 	fleet := newDomainFleet(3)
-	fleet.status["c-1"] = utils.NodeStatusOffline
+	fleet.status[nodeC1] = utils.NodeStatusOffline
 	api := domainAPI(fleet)
 	rec := &recorder{}
 	r := newOpsReconciler(t, api, rec, domainCluster(),
@@ -253,7 +263,7 @@ func TestANodeDownInAnotherFailureDomainHoldsTheBatch(t *testing.T) {
 // to, which is what lets a walk resumed with half a failure domain down go on.
 func TestANodeOfTheBatchAlreadyDownDoesNotHoldIt(t *testing.T) {
 	fleet := newDomainFleet(3)
-	fleet.status["a-2"] = utils.NodeStatusOffline
+	fleet.status[nodeA2] = utils.NodeStatusOffline
 	r := newOpsReconciler(t, domainAPI(fleet), &recorder{}, domainCluster(),
 		newTestOps(simplyblockv1alpha2.StorageClusterOpsActionRollingRestart))
 
@@ -262,7 +272,7 @@ func TestANodeOfTheBatchAlreadyDownDoesNotHoldIt(t *testing.T) {
 		t.Fatalf("phase = %q, want Succeeded (step %q, message %q)",
 			ops.Status.Phase, ops.Status.Step.State, ops.Status.Message)
 	}
-	if slices.Contains(fleet.shutdowns, "a-2") {
+	if slices.Contains(fleet.shutdowns, nodeA2) {
 		t.Errorf("shutdowns = %v, want none for a-2, which was already offline", fleet.shutdowns)
 	}
 }
@@ -277,7 +287,7 @@ func TestARefusedShutdownEndsTheBatchAtTheNodesAlreadyDown(t *testing.T) {
 	accept := api.shutdownNode
 	refused := false
 	api.shutdownNode = func(cluster, id string) error {
-		if id == "a-2" && !refused {
+		if id == nodeA2 && !refused {
 			refused = true
 			return errors.New("409: the cluster is rebalancing")
 		}
@@ -292,7 +302,7 @@ func TestARefusedShutdownEndsTheBatchAtTheNodesAlreadyDown(t *testing.T) {
 		t.Fatalf("phase = %q, want Succeeded (step %q, message %q)",
 			ops.Status.Phase, ops.Status.Step.State, ops.Status.Message)
 	}
-	wantRestarts := []string{"a-1", "a-2", "b-1", "b-2", "c-1", "c-2"}
+	wantRestarts := []string{nodeA1, nodeA2, nodeB1, nodeB2, nodeC1, nodeC2}
 	if diff := cmp.Diff(wantRestarts, fleet.restarts); diff != "" {
 		t.Errorf("the nodes were restarted in the wrong order (-want +got):\n%s", diff)
 	}
@@ -332,7 +342,7 @@ func TestEachNodeOfABatchIsAskedToRestartOnce(t *testing.T) {
 			}
 		}
 	}
-	want := []string{"a-1", "a-2", "b-1", "b-2", "c-1", "c-2"}
+	want := []string{nodeA1, nodeA2, nodeB1, nodeB2, nodeC1, nodeC2}
 	if diff := cmp.Diff(want, fleet.restarts); diff != "" {
 		t.Errorf("the restarts asked for were not one per node (-want +got):\n%s", diff)
 	}
@@ -343,7 +353,7 @@ func TestTheWalkReportsABatchByItsRange(t *testing.T) {
 	ops := newTestOps(simplyblockv1alpha2.StorageClusterOpsActionRollingRestart,
 		func(o *simplyblockv1alpha2.StorageClusterOps) {
 			o.Status.RollingRestart = &simplyblockv1alpha2.RollingRestartStatus{
-				Nodes:     []string{"a-1", "a-2", "b-1", "b-2"},
+				Nodes:     []string{nodeA1, nodeA2, nodeB1, nodeB2},
 				NodeIndex: 2,
 				BatchSize: 2,
 			}
@@ -363,7 +373,7 @@ func TestAWalkPlannedBeforeBatchesIsWalkedOneNodeAtATime(t *testing.T) {
 	ops := newTestOps(simplyblockv1alpha2.StorageClusterOpsActionRollingRestart,
 		func(o *simplyblockv1alpha2.StorageClusterOps) {
 			o.Status.RollingRestart = &simplyblockv1alpha2.RollingRestartStatus{
-				Nodes: []string{"a-1", "b-1", "c-1", "a-2", "b-2", "c-2"},
+				Nodes: []string{nodeA1, nodeB1, nodeC1, nodeA2, nodeB2, nodeC2},
 			}
 		})
 	r := newOpsReconciler(t, domainAPI(fleet), &recorder{}, domainCluster(), ops)
@@ -388,20 +398,20 @@ func TestAPeerThatFailsMidBatchEndsTheBatch(t *testing.T) {
 	accept, restart := api.shutdownNode, api.restartNode
 	shutDownBesideAFailedPeer := false
 	api.shutdownNode = func(cluster, id string) error {
-		if id == "a-2" && fleet.status["b-1"] != utils.NodeStatusOnline {
+		if id == nodeA2 && fleet.status[nodeB1] != utils.NodeStatusOnline {
 			shutDownBesideAFailedPeer = true
 		}
 		err := accept(cluster, id)
-		if id == "a-1" {
+		if id == nodeA1 {
 			// b-1 fails as soon as a-1 has gone down.
-			fleet.status["b-1"] = utils.NodeStatusOffline
+			fleet.status[nodeB1] = utils.NodeStatusOffline
 		}
 		return err
 	}
 	api.restartNode = func(cluster, id string) error {
-		if id == "a-1" {
+		if id == nodeA1 {
 			// b-1 is back by the time the walk brings a-1 back.
-			fleet.status["b-1"] = utils.NodeStatusOnline
+			fleet.status[nodeB1] = utils.NodeStatusOnline
 		}
 		return restart(cluster, id)
 	}
@@ -440,7 +450,7 @@ func TestAPeerThatFailsBeforeTheFirstShutdownHoldsTheBatch(t *testing.T) {
 		t.Fatalf("the walk did not reach ShuttingDownNode with nothing down (shutdowns %v)",
 			fleet.shutdowns)
 	}
-	fleet.status["c-1"] = utils.NodeStatusOffline
+	fleet.status[nodeC1] = utils.NodeStatusOffline
 
 	reconcileOps(t, r, 4)
 	if len(fleet.shutdowns) != 0 {
@@ -559,7 +569,7 @@ func untilAsked(
 // would otherwise push the deadline out on every lease, and the step, which
 // cannot be aborted, would hold part of a failure domain down for good.
 func TestAShutdownAskedAgainDoesNotStartTheBudgetAgain(t *testing.T) {
-	fleet, api := stubbornFleet(t, "a-2")
+	fleet, api := stubbornFleet(t, nodeA2)
 	r := newOpsReconciler(t, api, &recorder{}, domainCluster(),
 		newTestOps(simplyblockv1alpha2.StorageClusterOpsActionRollingRestart))
 
@@ -576,7 +586,7 @@ func TestAShutdownAskedAgainDoesNotStartTheBudgetAgain(t *testing.T) {
 	}
 
 	ops = untilAsked(t, r, fleet, 3)
-	if fleet.shutdowns[2] != "a-2" {
+	if fleet.shutdowns[2] != nodeA2 {
 		t.Fatalf("shutdowns = %v, want a-2 asked again", fleet.shutdowns)
 	}
 	deadline, bounded := ops.Status.Step.KubeDeadline()
@@ -594,13 +604,13 @@ func TestAShutdownAskedAgainDoesNotStartTheBudgetAgain(t *testing.T) {
 // does not cut it out of the batch: it would go down outside any batch, and
 // nothing would restart it until the walk came round to it again.
 func TestANodeAlreadyAskedIsNotCutOutOfTheBatch(t *testing.T) {
-	fleet, api := stubbornFleet(t, "a-2")
+	fleet, api := stubbornFleet(t, nodeA2)
 	rec := &recorder{}
 	r := newOpsReconciler(t, api, rec, domainCluster(),
 		newTestOps(simplyblockv1alpha2.StorageClusterOpsActionRollingRestart))
 
 	untilAsked(t, r, fleet, 2)
-	fleet.status["b-1"] = utils.NodeStatusOffline
+	fleet.status[nodeB1] = utils.NodeStatusOffline
 
 	ops, _ := reconcileOps(t, r, 3)
 	if got := ops.Status.RollingRestart.BatchSize; got != 2 {
