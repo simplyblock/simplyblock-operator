@@ -69,7 +69,9 @@ jobs:
       - name: Determine target repositories
         id: repos
         run: |
-          names="${{ matrix.image_name }},${{ steps.login.outputs.ecr-registry }}/${{ matrix.ecr_image_name }},${{ matrix.internal_image_name }}"
+          # Docker Hub and ECR are off while Docker Hub rate-limits CI's pushes (429).
+          # names="${{ matrix.image_name }},${{ steps.login.outputs.ecr-registry }}/${{ matrix.ecr_image_name }},${{ matrix.internal_image_name }}"
+          names="${{ matrix.internal_image_name }}"
           if [ -n "${{ inputs.version }}" ]; then
             names="${names},${{ matrix.quay_image_name }}"
           fi
@@ -162,8 +164,9 @@ jobs:
         run: |
           {
             echo "tags<<EOF"
-            echo "${{ matrix.image_name }}:${{ steps.image_tag.outputs.tag }}"
-            echo "${{ steps.login.outputs.ecr-registry }}/${{ matrix.ecr_image_name }}:${{ steps.image_tag.outputs.tag }}"
+            # Docker Hub and ECR are off while Docker Hub rate-limits CI's pushes (429).
+            # echo "${{ matrix.image_name }}:${{ steps.image_tag.outputs.tag }}"
+            # echo "${{ steps.login.outputs.ecr-registry }}/${{ matrix.ecr_image_name }}:${{ steps.image_tag.outputs.tag }}"
             echo "${{ matrix.internal_image_name }}:${{ steps.image_tag.outputs.tag }}"
             if [ -n "${{ inputs.version }}" ]; then
               echo "${{ matrix.quay_image_name }}:${{ steps.image_tag.outputs.tag }}"
@@ -192,7 +195,8 @@ jobs:
         env:
           PREFLIGHT_VERSION: "1.22.0"
           PREFLIGHT_SHA256: "1451ed8763f209f4d4a63848d9d62d1d40653a247db43d7606feb28eadbbd99b"
-          IMAGE: docker.io/${{ matrix.image_name }}@${{ steps.build.outputs.digest }}
+          # IMAGE: docker.io/${{ matrix.image_name }}@${{ steps.build.outputs.digest }}
+          IMAGE: ${{ matrix.internal_image_name }}@${{ steps.build.outputs.digest }}
         run: |
           curl -fsSL -o preflight \
             "https://github.com/redhat-openshift-ecosystem/openshift-preflight/releases/download/${PREFLIGHT_VERSION}/preflight-linux-amd64"
