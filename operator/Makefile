@@ -92,6 +92,20 @@ manifests: controller-gen yq ## Generate WebhookConfiguration, ClusterRole and C
 	@# back after every regeneration. The upgrade tool embeds these files through
 	@# config/crd/bases/bases.go, so the stanza reaches its binary too.
 	@bash hack/apply-conversion-webhook.sh config/crd/bases "$(YQ)"
+	@# The +simplyblock: field markers become CRD annotations the Control Center
+	@# reads; controller-gen cannot carry a custom marker into a CRD itself.
+	@bash hack/apply-field-markers.sh config/crd/bases "$(YQ)"
+	@# The operatorManaged markers are also the table the operator-managed-fields
+	@# validator reads, with a webhook marker per kind. The file is written from
+	@# the CRDs just generated, so controller-gen's webhook pass runs once more to
+	@# register what it declares.
+	@go run ./hack/fieldmarkers -webhook internal/webhook/zz_generated.operatormanaged.go config/crd/bases
+	"$(CONTROLLER_GEN)" webhook paths="./..."
+	@# Those webhooks fail closed and read only spec, so a matchCondition keeps
+	@# every metadata-only update off them: removing a finalizer while the
+	@# operator is down must not wait for the operator. A webhook marker cannot
+	@# express matchConditions, so they are set on the generated file.
+	@"$(YQ)" -i '(select(.kind == "ValidatingWebhookConfiguration") | .webhooks[] | select(.name | test("^voperatormanaged-")) | .matchConditions) = [{"name": "spec-changed", "expression": "!has(object.spec) || !has(oldObject.spec) || object.spec != oldObject.spec"}]' config/webhook/manifests.yaml
 
 .PHONY: generate
 generate: controller-gen openapi ## Generate code containing DeepCopy, DeepCopyInto, and DeepCopyObject method implementations.

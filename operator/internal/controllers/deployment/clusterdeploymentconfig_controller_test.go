@@ -698,6 +698,24 @@ func TestTheGroupsReservedCPUsReachEveryNodeOfIt(t *testing.T) {
 	}
 }
 
+// A group's deprecated spdkSystemMemory still reaches every node of it for the
+// release it is kept: a node whose memory was raised for a larger device set
+// would otherwise come back with the control plane's default after a rebuild.
+func TestTheGroupsSPDKMemoryReachesEveryNodeOfIt(t *testing.T) {
+	config := aDocument(func(c *simplyblockv1alpha2.ClusterDeploymentConfig) {
+		c.Spec.NodeSets[0].Groups[0].SpdkSystemMemory = "8G" //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
+	})
+	cluster := aCluster(nil)
+	r := reconcilerFor(t)
+
+	node := r.buildNode(config, cluster,
+		config.Spec.NodeSets[0], config.Spec.NodeSets[0].Groups[0], "worker-1", 0)
+
+	if got := node.Spec.Config.SpdkSystemMemory; got != "8G" { //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
+		t.Errorf("the node starts SPDK with %q, want the group's %q", got, "8G")
+	}
+}
+
 // A group that states none leaves the node stating none, so that the cluster's
 // fleet-wide value is what the agent reads. Writing an empty string would be
 // the same as stating one.

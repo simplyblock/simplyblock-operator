@@ -128,9 +128,6 @@ func TestTheOperatorOnlyFieldsAreRefusedToEveryoneElse(t *testing.T) {
 		{"spec.workerNode", func(n *simplyblockv1alpha2.StorageNode) {
 			n.Spec.WorkerNode = "worker-4"
 		}},
-		{"spec.config.pcieAllowList", func(n *simplyblockv1alpha2.StorageNode) {
-			n.Spec.Config.PcieAllowList = []string{"0000:5e:00.0"}
-		}},
 		{"spec.config.sizing", func(n *simplyblockv1alpha2.StorageNode) {
 			n.Spec.Config.Sizing.VCPUCount = ptr.To(int32(16))
 		}},
@@ -150,11 +147,14 @@ func TestTheOperatorOnlyFieldsAreRefusedToEveryoneElse(t *testing.T) {
 		{"spec.config.deviceNames", func(n *simplyblockv1alpha2.StorageNode) {
 			n.Spec.Config.DeviceNames = []string{"nvme3n1"}
 		}},
-		{"spec.config.spdkSystemMemory", func(n *simplyblockv1alpha2.StorageNode) {
-			n.Spec.Config.SpdkSystemMemory = "8G"
-		}},
 		{"spec.config.reservedSystemCPU", func(n *simplyblockv1alpha2.StorageNode) {
 			n.Spec.Config.ReservedSystemCPU = "0-3"
+		}},
+		{"spec.config.pcieAllowList", func(n *simplyblockv1alpha2.StorageNode) {
+			n.Spec.Config.PcieAllowList = []string{"0000:5e:00.0"} //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
+		}},
+		{"spec.config.spdkSystemMemory", func(n *simplyblockv1alpha2.StorageNode) {
+			n.Spec.Config.SpdkSystemMemory = "8G" //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
 		}},
 		{"spec.config.spdkImage", func(n *simplyblockv1alpha2.StorageNode) {
 			n.Spec.Config.SpdkImage = "spdk:rebuilt"
@@ -206,15 +206,15 @@ func TestTheRefusalNamesEveryConfigFieldTheUpdateTouched(t *testing.T) {
 	validator := validatorFor(t, nodeTestCluster(nil))
 	before := testNode(nil)
 	after := testNode(func(n *simplyblockv1alpha2.StorageNode) {
-		n.Spec.Config.SpdkSystemMemory = "8G"
-		n.Spec.Config.PcieModel = "SAMSUNG MZQL2"
+		n.Spec.Config.ReservedSystemCPU = "0-3"
+		n.Spec.Config.SpdkImage = "spdk:rebuilt"
 	})
 
 	response := validator.Handle(context.Background(), updateReq(t, before, after, someoneElse))
 	if response.Allowed {
 		t.Fatal("two guarded fields were admitted from a user")
 	}
-	for _, field := range []string{"spec.config.spdkSystemMemory", "spec.config.pcieModel"} {
+	for _, field := range []string{"spec.config.reservedSystemCPU", "spec.config.spdkImage"} {
 		if !strings.Contains(response.Result.Message, field) {
 			t.Errorf("the refusal does not name %s: %s", field, response.Result.Message)
 		}
@@ -312,13 +312,13 @@ func TestThePCIFiltersAreRefusedOnALogicalBlockCluster(t *testing.T) {
 
 	for field, mutate := range map[string]func(*simplyblockv1alpha2.StorageNode){
 		"spec.config.pcieAllowList": func(n *simplyblockv1alpha2.StorageNode) {
-			n.Spec.Config.PcieAllowList = []string{"0000:5e:00.0"}
+			n.Spec.Config.PcieAllowList = []string{"0000:5e:00.0"} //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
 		},
 		"spec.config.pcieDenyList": func(n *simplyblockv1alpha2.StorageNode) {
-			n.Spec.Config.PcieDenyList = []string{"0000:5e:00.0"}
+			n.Spec.Config.PcieDenyList = []string{"0000:5e:00.0"} //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
 		},
 		"spec.config.pcieModel": func(n *simplyblockv1alpha2.StorageNode) {
-			n.Spec.Config.PcieModel = "Samsung"
+			n.Spec.Config.PcieModel = "Samsung" //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
 		},
 	} {
 		response := validator.Handle(context.Background(),

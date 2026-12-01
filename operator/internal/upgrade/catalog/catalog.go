@@ -59,6 +59,7 @@ func checks(c *upgrade.Catalog) []upgrade.Check {
 	all := append(check.Names(c.Derivations),
 		check.NamespaceCollapse(),
 		check.AnnotationSpellings(),
+		check.DeprecatedFields(),
 	)
 	all = append(all, check.Spine()...)
 	return append(all, check.InFlight()...)

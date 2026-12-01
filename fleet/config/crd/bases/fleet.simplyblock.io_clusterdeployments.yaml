@@ -105,15 +105,6 @@ spec:
                           Arbitration tunes the two-node arbitration, and is carried to the
                           cluster's spec.arbitration. Only valid when clusterMode is Dual.
                         properties:
-                          holdMs:
-                            description: |-
-                              HoldMs is how long a node holds writes after losing its peer before it
-                              acts on its own. It must stay below the hosts' NVMe keep-alive timeout
-                              (5000 ms), or clients fail I/O before the verdict arrives.
-                            format: int32
-                            maximum: 4500
-                            minimum: 500
-                            type: integer
                           hostFencing:
                             description: |-
                               HostFencing lets Kubernetes follow the arbiter's fence of a node whose
@@ -125,20 +116,7 @@ spec:
                               winner instead of stopping I/O on both nodes. Requires the NodeHealthCheck
                               operator.
                             type: boolean
-                          leaseTtlMs:
-                            description: |-
-                              LeaseTtlMs is how long a lease from the arbiter stays valid. It only
-                              matters while a node is holding; a healthy pair is never fenced by a
-                              late renewal.
-                            format: int32
-                            maximum: 10000
-                            minimum: 500
-                            type: integer
                         type: object
-                        x-kubernetes-validations:
-                        - message: leaseTtlMs must be shorter than holdMs
-                          rule: '!has(self.holdMs) || !has(self.leaseTtlMs) || self.leaseTtlMs
-                            < self.holdMs'
                       backup:
                         description: |-
                           Backup is where this cluster's backups live, and it expands into
@@ -836,24 +814,27 @@ spec:
                               PeerCluster is the other site's managed cluster: the name the hub knows
                               it by, and the one the site link reaches that site's operator by. Empty
                               means the same as peerSite.
+
+                              The operator writes it on a StorageCluster, and the hub's work agent on a
+                              site's ClusterDeploymentConfig, which embeds this type.
                             maxLength: 63
                             type: string
                           peerSite:
                             description: |-
                               PeerSite is the other site's backend name. Nodes the control plane reports
-                              on it are listed here as remote StorageNodes. Immutable.
+                              on it are listed here as remote StorageNodes. Immutable on a
+                              StorageCluster.
                             maxLength: 63
                             pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$
                             type: string
-                            x-kubernetes-validations:
-                            - message: field is immutable
-                              rule: self == oldSelf
                           role:
                             description: |-
                               Role is Leader or Follower. A leader creates and activates the backend
                               cluster and runs every cluster-wide operation; a follower adopts the
                               cluster and manages only its own site's nodes. A change is a role swap,
-                              delivered from the hub.
+                              delivered from the hub: the hub's work agent re-delivers a site's
+                              ClusterDeploymentConfig with the new role, and the operator carries it onto
+                              the StorageCluster.
                             enum:
                             - Leader
                             - Follower
@@ -861,13 +842,10 @@ spec:
                           site:
                             description: |-
                               Site is the backend site every node this StorageCluster adds belongs to.
-                              Immutable: a site is a property of the installation.
+                              Immutable on a StorageCluster: a site is a property of the installation.
                             maxLength: 63
                             pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$
                             type: string
-                            x-kubernetes-validations:
-                            - message: field is immutable
-                              rule: self == oldSelf
                         required:
                         - peerSite
                         - role
@@ -1003,12 +981,6 @@ spec:
                       name may be: a reference between the two names nothing that can exist.
                     maxLength: 63
                     type: string
-                  edgeCluster:
-                    description: |-
-                      EdgeCluster states that this is an edge deployment. An edge deployment
-                      differs from a datacenter one in topology and scale rather than in kind,
-                      so it is the same StorageCluster with fewer, smaller nodes.
-                    type: boolean
                   environment:
                     description: |-
                       Environment is the Kubernetes distribution this deployment targets. It is a
@@ -1409,6 +1381,9 @@ spec:
                                 description: |-
                                   SpdkSystemMemory is the memory the control plane starts SPDK with on these
                                   nodes.
+
+                                  Deprecated: the control plane sizes SPDK's memory itself, and the field is
+                                  removed in the next release. It still reaches every node of the group.
                                 maxLength: 32
                                 pattern: ^[0-9]+(G|GI|GB|GiB|M|MI|MB|MiB|g|gi|gb|gib|m|mi|mb|mib)?$
                                 type: string

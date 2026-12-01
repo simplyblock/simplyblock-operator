@@ -187,11 +187,11 @@ func (dst *StorageNode) ConvertFrom(srcRaw conversion.Hub) error {
 		Overrides: &StorageNodeOverrides{
 			SpdkImage:                config.SpdkImage,
 			SpdkProxyImage:           config.SpdkProxyImage,
-			SpdkSystemMemory:         config.SpdkSystemMemory,
-			PcieAllowList:            config.PcieAllowList,
-			PcieDenyList:             config.PcieDenyList,
-			PcieModel:                config.PcieModel,
-			DriveSizeRange:           config.DriveSizeRange,
+			SpdkSystemMemory:         config.SpdkSystemMemory, //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
+			PcieAllowList:            config.PcieAllowList,    //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
+			PcieDenyList:             config.PcieDenyList,     //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
+			PcieModel:                config.PcieModel,        //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
+			DriveSizeRange:           config.DriveSizeRange,   //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
 			DeviceNames:              config.DeviceNames,
 			FailureDomain:            parseInt32(config.FailureDomain),
 			Expand:                   config.Expand,

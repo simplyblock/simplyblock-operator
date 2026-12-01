@@ -4,521 +4,682 @@ kind: MutatingWebhookConfiguration
 metadata:
   name: mutating-webhook-configuration
 webhooks:
-- admissionReviewVersions:
-  - v1
-  clientConfig:
-    service:
-      name: webhook-service
-      namespace: system
-      path: /mutate-v1-pod-simplyblock-rebalancer
-  failurePolicy: Ignore
-  name: simplyblock-rebalancer-injector.simplyblock.io
-  rules:
-  - apiGroups:
-    - ""
-    apiVersions:
-    - v1
-    operations:
-    - CREATE
-    resources:
-    - pods
-  sideEffects: None
-- admissionReviewVersions:
-  - v1
-  clientConfig:
-    service:
-      name: webhook-service
-      namespace: system
-      path: /mutate-v1-pvc-simplyblock-placement
-  failurePolicy: Ignore
-  name: simplyblock-volume-placement-injector.simplyblock.io
-  rules:
-  - apiGroups:
-    - ""
-    apiVersions:
-    - v1
-    operations:
-    - CREATE
-    resources:
-    - persistentvolumeclaims
-  sideEffects: None
+  - admissionReviewVersions:
+      - v1
+    clientConfig:
+      service:
+        name: webhook-service
+        namespace: system
+        path: /mutate-v1-pod-simplyblock-rebalancer
+    failurePolicy: Ignore
+    name: simplyblock-rebalancer-injector.simplyblock.io
+    rules:
+      - apiGroups:
+          - ""
+        apiVersions:
+          - v1
+        operations:
+          - CREATE
+        resources:
+          - pods
+    sideEffects: None
+  - admissionReviewVersions:
+      - v1
+    clientConfig:
+      service:
+        name: webhook-service
+        namespace: system
+        path: /mutate-v1-pvc-simplyblock-placement
+    failurePolicy: Ignore
+    name: simplyblock-volume-placement-injector.simplyblock.io
+    rules:
+      - apiGroups:
+          - ""
+        apiVersions:
+          - v1
+        operations:
+          - CREATE
+        resources:
+          - persistentvolumeclaims
+    sideEffects: None
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingWebhookConfiguration
 metadata:
   name: validating-webhook-configuration
 webhooks:
-- admissionReviewVersions:
-  - v1
-  clientConfig:
-    service:
-      name: webhook-service
-      namespace: system
-      path: /validate-v1-pvc-pinned-volume
-  failurePolicy: Fail
-  name: pinned-volume-validator.simplyblock.io
-  rules:
-  - apiGroups:
-    - ""
-    apiVersions:
-    - v1
-    operations:
-    - CREATE
-    - UPDATE
-    resources:
-    - persistentvolumeclaims
-  sideEffects: None
-- admissionReviewVersions:
-  - v1
-  clientConfig:
-    service:
-      name: webhook-service
-      namespace: system
-      path: /validate-storage-k8s-io-v1-storageclass
-  failurePolicy: Fail
-  name: storageclass-validator.simplyblock.io
-  rules:
-  - apiGroups:
-    - storage.k8s.io
-    apiVersions:
-    - v1
-    operations:
-    - CREATE
-    - UPDATE
-    resources:
-    - storageclasses
-  sideEffects: None
-- admissionReviewVersions:
-  - v1
-  clientConfig:
-    service:
-      name: webhook-service
-      namespace: system
-      path: /validate-storage-simplyblock-io-v1alpha2-clusterdeploymentconfig
-  failurePolicy: Fail
-  name: vclusterdeploymentconfig.simplyblock.io
-  rules:
-  - apiGroups:
-    - storage.simplyblock.io
-    apiVersions:
-    - v1alpha2
-    operations:
-    - CREATE
-    - UPDATE
-    resources:
-    - clusterdeploymentconfigs
-  sideEffects: None
-- admissionReviewVersions:
-  - v1
-  clientConfig:
-    service:
-      name: webhook-service
-      namespace: system
-      path: /validate-storage-simplyblock-io-v1alpha2-controlplaneops
-  failurePolicy: Fail
-  name: vcontrolplaneops.simplyblock.io
-  rules:
-  - apiGroups:
-    - storage.simplyblock.io
-    apiVersions:
-    - v1alpha2
-    operations:
-    - CREATE
-    - DELETE
-    resources:
-    - controlplaneops
-  sideEffects: None
-- admissionReviewVersions:
-  - v1
-  clientConfig:
-    service:
-      name: webhook-service
-      namespace: system
-      path: /validate-v1-pvc-vdo-size
-  failurePolicy: Ignore
-  name: vdo-size-floor-validator.simplyblock.io
-  rules:
-  - apiGroups:
-    - ""
-    apiVersions:
-    - v1
-    operations:
-    - CREATE
-    resources:
-    - persistentvolumeclaims
-  sideEffects: None
-- admissionReviewVersions:
-  - v1
-  clientConfig:
-    service:
-      name: webhook-service
-      namespace: system
-      path: /validate-storage-simplyblock-io-v1alpha2-operatorops
-  failurePolicy: Ignore
-  name: voperatorops.simplyblock.io
-  rules:
-  - apiGroups:
-    - storage.simplyblock.io
-    apiVersions:
-    - v1alpha2
-    operations:
-    - CREATE
-    - UPDATE
-    resources:
-    - operatorops
-  sideEffects: None
-- admissionReviewVersions:
-  - v1
-  clientConfig:
-    service:
-      name: webhook-service
-      namespace: system
-      path: /validate-storage-simplyblock-io-v1alpha2-persistentvolumeops
-  failurePolicy: Fail
-  name: vpersistentvolumeops.simplyblock.io
-  rules:
-  - apiGroups:
-    - storage.simplyblock.io
-    apiVersions:
-    - v1alpha2
-    operations:
-    - CREATE
-    - DELETE
-    resources:
-    - persistentvolumeops
-  sideEffects: None
-- admissionReviewVersions:
-  - v1
-  clientConfig:
-    service:
-      name: webhook-service
-      namespace: system
-      path: /validate-storage-simplyblock-io-v1alpha1-replicationops
-  failurePolicy: Fail
-  name: vreplicationops.simplyblock.io
-  rules:
-  - apiGroups:
-    - storage.simplyblock.io
-    apiVersions:
-    - v1alpha1
-    operations:
-    - CREATE
-    resources:
-    - replicationops
-  sideEffects: None
-- admissionReviewVersions:
-  - v1
-  clientConfig:
-    service:
-      name: webhook-service
-      namespace: system
-      path: /validate-storage-simplyblock-io-v1alpha2-simplyblockdriver
-  failurePolicy: Ignore
-  name: vsimplyblockdriver.simplyblock.io
-  rules:
-  - apiGroups:
-    - storage.simplyblock.io
-    apiVersions:
-    - v1alpha2
-    operations:
-    - CREATE
-    - UPDATE
-    resources:
-    - simplyblockdrivers
-  sideEffects: None
-- admissionReviewVersions:
-  - v1
-  clientConfig:
-    service:
-      name: webhook-service
-      namespace: system
-      path: /validate-storage-simplyblock-io-v1alpha2-storagebackup
-  failurePolicy: Ignore
-  name: vstoragebackup.simplyblock.io
-  rules:
-  - apiGroups:
-    - storage.simplyblock.io
-    apiVersions:
-    - v1alpha2
-    operations:
-    - CREATE
-    - DELETE
-    resources:
-    - storagebackups
-  sideEffects: None
-- admissionReviewVersions:
-  - v1
-  clientConfig:
-    service:
-      name: webhook-service
-      namespace: system
-      path: /validate-storage-simplyblock-io-v1alpha2-storagebackupops
-  failurePolicy: Fail
-  name: vstoragebackupops.simplyblock.io
-  rules:
-  - apiGroups:
-    - storage.simplyblock.io
-    apiVersions:
-    - v1alpha2
-    operations:
-    - CREATE
-    - DELETE
-    resources:
-    - storagebackupops
-  sideEffects: None
-- admissionReviewVersions:
-  - v1
-  clientConfig:
-    service:
-      name: webhook-service
-      namespace: system
-      path: /validate-storage-simplyblock-io-v1alpha2-storagebackuppolicy
-  failurePolicy: Fail
-  name: vstoragebackuppolicy.simplyblock.io
-  rules:
-  - apiGroups:
-    - storage.simplyblock.io
-    apiVersions:
-    - v1alpha2
-    operations:
-    - CREATE
-    resources:
-    - storagebackuppolicies
-  sideEffects: None
-- admissionReviewVersions:
-  - v1
-  clientConfig:
-    service:
-      name: webhook-service
-      namespace: system
-      path: /validate-storage-simplyblock-io-v1alpha2-storagecluster
-  failurePolicy: Ignore
-  name: vstoragecluster-delete.simplyblock.io
-  rules:
-  - apiGroups:
-    - storage.simplyblock.io
-    apiVersions:
-    - v1alpha2
-    operations:
-    - DELETE
-    resources:
-    - storageclusters
-  sideEffects: None
-- admissionReviewVersions:
-  - v1
-  clientConfig:
-    service:
-      name: webhook-service
-      namespace: system
-      path: /validate-storage-simplyblock-io-v1alpha2-storagecluster
-  failurePolicy: Fail
-  name: vstoragecluster.simplyblock.io
-  rules:
-  - apiGroups:
-    - storage.simplyblock.io
-    apiVersions:
-    - v1alpha2
-    operations:
-    - CREATE
-    - UPDATE
-    resources:
-    - storageclusters
-  sideEffects: None
-- admissionReviewVersions:
-  - v1
-  clientConfig:
-    service:
-      name: webhook-service
-      namespace: system
-      path: /validate-storage-simplyblock-io-v1alpha2-storageclusterops
-  failurePolicy: Fail
-  name: vstorageclusterops.simplyblock.io
-  rules:
-  - apiGroups:
-    - storage.simplyblock.io
-    apiVersions:
-    - v1alpha2
-    operations:
-    - CREATE
-    - DELETE
-    resources:
-    - storageclusterops
-  sideEffects: None
-- admissionReviewVersions:
-  - v1
-  clientConfig:
-    service:
-      name: webhook-service
-      namespace: system
-      path: /validate-storage-simplyblock-io-v1alpha2-storagedevice
-  failurePolicy: Ignore
-  name: vstoragedevice.simplyblock.io
-  rules:
-  - apiGroups:
-    - storage.simplyblock.io
-    apiVersions:
-    - v1alpha2
-    operations:
-    - DELETE
-    resources:
-    - storagedevices
-  sideEffects: None
-- admissionReviewVersions:
-  - v1
-  clientConfig:
-    service:
-      name: webhook-service
-      namespace: system
-      path: /validate-storage-simplyblock-io-v1alpha2-storagedeviceops
-  failurePolicy: Fail
-  name: vstoragedeviceops.simplyblock.io
-  rules:
-  - apiGroups:
-    - storage.simplyblock.io
-    apiVersions:
-    - v1alpha2
-    operations:
-    - CREATE
-    resources:
-    - storagedeviceops
-  sideEffects: None
-- admissionReviewVersions:
-  - v1
-  clientConfig:
-    service:
-      name: webhook-service
-      namespace: system
-      path: /validate-storage-simplyblock-io-v1alpha2-storagenode
-  failurePolicy: Fail
-  matchPolicy: Equivalent
-  name: vstoragenode.simplyblock.io
-  rules:
-  - apiGroups:
-    - storage.simplyblock.io
-    apiVersions:
-    - v1alpha2
-    operations:
-    - CREATE
-    - UPDATE
-    resources:
-    - storagenodes
-  sideEffects: None
-- admissionReviewVersions:
-  - v1
-  clientConfig:
-    service:
-      name: webhook-service
-      namespace: system
-      path: /validate-storage-simplyblock-io-v1alpha2-storagenodeops
-  failurePolicy: Fail
-  name: vstoragenodeops.simplyblock.io
-  rules:
-  - apiGroups:
-    - storage.simplyblock.io
-    apiVersions:
-    - v1alpha2
-    operations:
-    - CREATE
-    - DELETE
-    resources:
-    - storagenodeops
-  sideEffects: None
-- admissionReviewVersions:
-  - v1
-  clientConfig:
-    service:
-      name: webhook-service
-      namespace: system
-      path: /validate-storage-simplyblock-io-v1alpha2-storagepool
-  failurePolicy: Fail
-  matchPolicy: Equivalent
-  name: vstoragepool.simplyblock.io
-  rules:
-  - apiGroups:
-    - storage.simplyblock.io
-    apiVersions:
-    - v1alpha2
-    operations:
-    - CREATE
-    - UPDATE
-    resources:
-    - storagepools
-  sideEffects: None
-- admissionReviewVersions:
-  - v1
-  clientConfig:
-    service:
-      name: webhook-service
-      namespace: system
-      path: /validate-storage-simplyblock-io-v1alpha2-stretchedcluster
-  failurePolicy: Fail
-  name: vstretchedcluster.simplyblock.io
-  rules:
-  - apiGroups:
-    - storage.simplyblock.io
-    apiVersions:
-    - v1alpha2
-    operations:
-    - UPDATE
-    resources:
-    - stretchedclusters
-  sideEffects: None
-- admissionReviewVersions:
-  - v1
-  clientConfig:
-    service:
-      name: webhook-service
-      namespace: system
-      path: /validate-groupsnapshot-storage-k8s-io-v1beta1-volumegroupsnapshot
-  failurePolicy: Fail
-  name: vvolumegroupsnapshot.simplyblock.io
-  rules:
-  - apiGroups:
-    - groupsnapshot.storage.k8s.io
-    apiVersions:
-    - v1beta1
-    - v1beta2
-    - v1
-    operations:
-    - CREATE
-    resources:
-    - volumegroupsnapshots
-  sideEffects: None
-- admissionReviewVersions:
-  - v1
-  clientConfig:
-    service:
-      name: webhook-service
-      namespace: system
-      path: /validate-storage-simplyblock-io-v1alpha2-volumegroupsnapshotops
-  failurePolicy: Fail
-  name: vvolumegroupsnapshotops.simplyblock.io
-  rules:
-  - apiGroups:
-    - storage.simplyblock.io
-    apiVersions:
-    - v1alpha2
-    operations:
-    - CREATE
-    resources:
-    - volumegroupsnapshotops
-  sideEffects: None
-- admissionReviewVersions:
-  - v1
-  clientConfig:
-    service:
-      name: webhook-service
-      namespace: system
-      path: /validate-storage-simplyblock-io-v1alpha1-volumemigration
-  failurePolicy: Fail
-  name: vvolumemigration.simplyblock.io
-  rules:
-  - apiGroups:
-    - storage.simplyblock.io
-    apiVersions:
-    - v1alpha1
-    operations:
-    - CREATE
-    resources:
-    - volumemigrations
-  sideEffects: None
+  - admissionReviewVersions:
+      - v1
+    clientConfig:
+      service:
+        name: webhook-service
+        namespace: system
+        path: /validate-v1-pvc-pinned-volume
+    failurePolicy: Fail
+    name: pinned-volume-validator.simplyblock.io
+    rules:
+      - apiGroups:
+          - ""
+        apiVersions:
+          - v1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - persistentvolumeclaims
+    sideEffects: None
+  - admissionReviewVersions:
+      - v1
+    clientConfig:
+      service:
+        name: webhook-service
+        namespace: system
+        path: /validate-storage-k8s-io-v1-storageclass
+    failurePolicy: Fail
+    name: storageclass-validator.simplyblock.io
+    rules:
+      - apiGroups:
+          - storage.k8s.io
+        apiVersions:
+          - v1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - storageclasses
+    sideEffects: None
+  - admissionReviewVersions:
+      - v1
+    clientConfig:
+      service:
+        name: webhook-service
+        namespace: system
+        path: /validate-storage-simplyblock-io-v1alpha2-clusterdeploymentconfig
+    failurePolicy: Fail
+    name: vclusterdeploymentconfig.simplyblock.io
+    rules:
+      - apiGroups:
+          - storage.simplyblock.io
+        apiVersions:
+          - v1alpha2
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - clusterdeploymentconfigs
+    sideEffects: None
+  - admissionReviewVersions:
+      - v1
+    clientConfig:
+      service:
+        name: webhook-service
+        namespace: system
+        path: /validate-storage-simplyblock-io-v1alpha2-controlplaneops
+    failurePolicy: Fail
+    name: vcontrolplaneops.simplyblock.io
+    rules:
+      - apiGroups:
+          - storage.simplyblock.io
+        apiVersions:
+          - v1alpha2
+        operations:
+          - CREATE
+          - DELETE
+        resources:
+          - controlplaneops
+    sideEffects: None
+  - admissionReviewVersions:
+      - v1
+    clientConfig:
+      service:
+        name: webhook-service
+        namespace: system
+        path: /validate-v1-pvc-vdo-size
+    failurePolicy: Ignore
+    name: vdo-size-floor-validator.simplyblock.io
+    rules:
+      - apiGroups:
+          - ""
+        apiVersions:
+          - v1
+        operations:
+          - CREATE
+        resources:
+          - persistentvolumeclaims
+    sideEffects: None
+  - admissionReviewVersions:
+      - v1
+    clientConfig:
+      service:
+        name: webhook-service
+        namespace: system
+        path: /validate-operator-managed-fields
+    failurePolicy: Fail
+    matchPolicy: Equivalent
+    name: voperatormanaged-clusterdeploymentconfigs.storage.simplyblock.io
+    rules:
+      - apiGroups:
+          - storage.simplyblock.io
+        apiVersions:
+          - v1alpha2
+        operations:
+          - UPDATE
+        resources:
+          - clusterdeploymentconfigs
+    sideEffects: None
+    matchConditions:
+      - name: spec-changed
+        expression: '!has(object.spec) || !has(oldObject.spec) || object.spec != oldObject.spec'
+  - admissionReviewVersions:
+      - v1
+    clientConfig:
+      service:
+        name: webhook-service
+        namespace: system
+        path: /validate-operator-managed-fields
+    failurePolicy: Fail
+    matchPolicy: Equivalent
+    name: voperatormanaged-controlplanes.storage.simplyblock.io
+    rules:
+      - apiGroups:
+          - storage.simplyblock.io
+        apiVersions:
+          - v1alpha2
+        operations:
+          - UPDATE
+        resources:
+          - controlplanes
+    sideEffects: None
+    matchConditions:
+      - name: spec-changed
+        expression: '!has(object.spec) || !has(oldObject.spec) || object.spec != oldObject.spec'
+  - admissionReviewVersions:
+      - v1
+    clientConfig:
+      service:
+        name: webhook-service
+        namespace: system
+        path: /validate-operator-managed-fields
+    failurePolicy: Fail
+    matchPolicy: Equivalent
+    name: voperatormanaged-nfsexports.storage.simplyblock.io
+    rules:
+      - apiGroups:
+          - storage.simplyblock.io
+        apiVersions:
+          - v1alpha2
+        operations:
+          - UPDATE
+        resources:
+          - nfsexports
+    sideEffects: None
+    matchConditions:
+      - name: spec-changed
+        expression: '!has(object.spec) || !has(oldObject.spec) || object.spec != oldObject.spec'
+  - admissionReviewVersions:
+      - v1
+    clientConfig:
+      service:
+        name: webhook-service
+        namespace: system
+        path: /validate-operator-managed-fields
+    failurePolicy: Fail
+    matchPolicy: Equivalent
+    name: voperatormanaged-storagebackups.storage.simplyblock.io
+    rules:
+      - apiGroups:
+          - storage.simplyblock.io
+        apiVersions:
+          - v1alpha2
+        operations:
+          - UPDATE
+        resources:
+          - storagebackups
+    sideEffects: None
+    matchConditions:
+      - name: spec-changed
+        expression: '!has(object.spec) || !has(oldObject.spec) || object.spec != oldObject.spec'
+  - admissionReviewVersions:
+      - v1
+    clientConfig:
+      service:
+        name: webhook-service
+        namespace: system
+        path: /validate-operator-managed-fields
+    failurePolicy: Fail
+    matchPolicy: Equivalent
+    name: voperatormanaged-storageclusters.storage.simplyblock.io
+    rules:
+      - apiGroups:
+          - storage.simplyblock.io
+        apiVersions:
+          - v1alpha2
+        operations:
+          - UPDATE
+        resources:
+          - storageclusters
+    sideEffects: None
+    matchConditions:
+      - name: spec-changed
+        expression: '!has(object.spec) || !has(oldObject.spec) || object.spec != oldObject.spec'
+  - admissionReviewVersions:
+      - v1
+    clientConfig:
+      service:
+        name: webhook-service
+        namespace: system
+        path: /validate-operator-managed-fields
+    failurePolicy: Fail
+    matchPolicy: Equivalent
+    name: voperatormanaged-storagedevices.storage.simplyblock.io
+    rules:
+      - apiGroups:
+          - storage.simplyblock.io
+        apiVersions:
+          - v1alpha2
+        operations:
+          - UPDATE
+        resources:
+          - storagedevices
+    sideEffects: None
+    matchConditions:
+      - name: spec-changed
+        expression: '!has(object.spec) || !has(oldObject.spec) || object.spec != oldObject.spec'
+  - admissionReviewVersions:
+      - v1
+    clientConfig:
+      service:
+        name: webhook-service
+        namespace: system
+        path: /validate-operator-managed-fields
+    failurePolicy: Fail
+    matchPolicy: Equivalent
+    name: voperatormanaged-storagenodes.storage.simplyblock.io
+    rules:
+      - apiGroups:
+          - storage.simplyblock.io
+        apiVersions:
+          - v1alpha2
+        operations:
+          - UPDATE
+        resources:
+          - storagenodes
+    sideEffects: None
+    matchConditions:
+      - name: spec-changed
+        expression: '!has(object.spec) || !has(oldObject.spec) || object.spec != oldObject.spec'
+  - admissionReviewVersions:
+      - v1
+    clientConfig:
+      service:
+        name: webhook-service
+        namespace: system
+        path: /validate-storage-simplyblock-io-v1alpha2-operatorops
+    failurePolicy: Ignore
+    name: voperatorops.simplyblock.io
+    rules:
+      - apiGroups:
+          - storage.simplyblock.io
+        apiVersions:
+          - v1alpha2
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - operatorops
+    sideEffects: None
+  - admissionReviewVersions:
+      - v1
+    clientConfig:
+      service:
+        name: webhook-service
+        namespace: system
+        path: /validate-storage-simplyblock-io-v1alpha2-persistentvolumeops
+    failurePolicy: Fail
+    name: vpersistentvolumeops.simplyblock.io
+    rules:
+      - apiGroups:
+          - storage.simplyblock.io
+        apiVersions:
+          - v1alpha2
+        operations:
+          - CREATE
+          - DELETE
+        resources:
+          - persistentvolumeops
+    sideEffects: None
+  - admissionReviewVersions:
+      - v1
+    clientConfig:
+      service:
+        name: webhook-service
+        namespace: system
+        path: /validate-storage-simplyblock-io-v1alpha1-replicationops
+    failurePolicy: Fail
+    name: vreplicationops.simplyblock.io
+    rules:
+      - apiGroups:
+          - storage.simplyblock.io
+        apiVersions:
+          - v1alpha1
+        operations:
+          - CREATE
+        resources:
+          - replicationops
+    sideEffects: None
+  - admissionReviewVersions:
+      - v1
+    clientConfig:
+      service:
+        name: webhook-service
+        namespace: system
+        path: /validate-storage-simplyblock-io-v1alpha2-simplyblockdriver
+    failurePolicy: Ignore
+    name: vsimplyblockdriver.simplyblock.io
+    rules:
+      - apiGroups:
+          - storage.simplyblock.io
+        apiVersions:
+          - v1alpha2
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - simplyblockdrivers
+    sideEffects: None
+  - admissionReviewVersions:
+      - v1
+    clientConfig:
+      service:
+        name: webhook-service
+        namespace: system
+        path: /validate-storage-simplyblock-io-v1alpha2-storagebackup
+    failurePolicy: Ignore
+    name: vstoragebackup.simplyblock.io
+    rules:
+      - apiGroups:
+          - storage.simplyblock.io
+        apiVersions:
+          - v1alpha2
+        operations:
+          - CREATE
+          - DELETE
+        resources:
+          - storagebackups
+    sideEffects: None
+  - admissionReviewVersions:
+      - v1
+    clientConfig:
+      service:
+        name: webhook-service
+        namespace: system
+        path: /validate-storage-simplyblock-io-v1alpha2-storagebackupops
+    failurePolicy: Fail
+    name: vstoragebackupops.simplyblock.io
+    rules:
+      - apiGroups:
+          - storage.simplyblock.io
+        apiVersions:
+          - v1alpha2
+        operations:
+          - CREATE
+          - DELETE
+        resources:
+          - storagebackupops
+    sideEffects: None
+  - admissionReviewVersions:
+      - v1
+    clientConfig:
+      service:
+        name: webhook-service
+        namespace: system
+        path: /validate-storage-simplyblock-io-v1alpha2-storagebackuppolicy
+    failurePolicy: Fail
+    name: vstoragebackuppolicy.simplyblock.io
+    rules:
+      - apiGroups:
+          - storage.simplyblock.io
+        apiVersions:
+          - v1alpha2
+        operations:
+          - CREATE
+        resources:
+          - storagebackuppolicies
+    sideEffects: None
+  - admissionReviewVersions:
+      - v1
+    clientConfig:
+      service:
+        name: webhook-service
+        namespace: system
+        path: /validate-storage-simplyblock-io-v1alpha2-storagecluster
+    failurePolicy: Ignore
+    name: vstoragecluster-delete.simplyblock.io
+    rules:
+      - apiGroups:
+          - storage.simplyblock.io
+        apiVersions:
+          - v1alpha2
+        operations:
+          - DELETE
+        resources:
+          - storageclusters
+    sideEffects: None
+  - admissionReviewVersions:
+      - v1
+    clientConfig:
+      service:
+        name: webhook-service
+        namespace: system
+        path: /validate-storage-simplyblock-io-v1alpha2-storagecluster
+    failurePolicy: Fail
+    name: vstoragecluster.simplyblock.io
+    rules:
+      - apiGroups:
+          - storage.simplyblock.io
+        apiVersions:
+          - v1alpha2
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - storageclusters
+    sideEffects: None
+  - admissionReviewVersions:
+      - v1
+    clientConfig:
+      service:
+        name: webhook-service
+        namespace: system
+        path: /validate-storage-simplyblock-io-v1alpha2-storageclusterops
+    failurePolicy: Fail
+    name: vstorageclusterops.simplyblock.io
+    rules:
+      - apiGroups:
+          - storage.simplyblock.io
+        apiVersions:
+          - v1alpha2
+        operations:
+          - CREATE
+          - DELETE
+        resources:
+          - storageclusterops
+    sideEffects: None
+  - admissionReviewVersions:
+      - v1
+    clientConfig:
+      service:
+        name: webhook-service
+        namespace: system
+        path: /validate-storage-simplyblock-io-v1alpha2-storagedevice
+    failurePolicy: Ignore
+    name: vstoragedevice.simplyblock.io
+    rules:
+      - apiGroups:
+          - storage.simplyblock.io
+        apiVersions:
+          - v1alpha2
+        operations:
+          - DELETE
+        resources:
+          - storagedevices
+    sideEffects: None
+  - admissionReviewVersions:
+      - v1
+    clientConfig:
+      service:
+        name: webhook-service
+        namespace: system
+        path: /validate-storage-simplyblock-io-v1alpha2-storagedeviceops
+    failurePolicy: Fail
+    name: vstoragedeviceops.simplyblock.io
+    rules:
+      - apiGroups:
+          - storage.simplyblock.io
+        apiVersions:
+          - v1alpha2
+        operations:
+          - CREATE
+        resources:
+          - storagedeviceops
+    sideEffects: None
+  - admissionReviewVersions:
+      - v1
+    clientConfig:
+      service:
+        name: webhook-service
+        namespace: system
+        path: /validate-storage-simplyblock-io-v1alpha2-storagenode
+    failurePolicy: Fail
+    matchPolicy: Equivalent
+    name: vstoragenode.simplyblock.io
+    rules:
+      - apiGroups:
+          - storage.simplyblock.io
+        apiVersions:
+          - v1alpha2
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - storagenodes
+    sideEffects: None
+  - admissionReviewVersions:
+      - v1
+    clientConfig:
+      service:
+        name: webhook-service
+        namespace: system
+        path: /validate-storage-simplyblock-io-v1alpha2-storagenodeops
+    failurePolicy: Fail
+    name: vstoragenodeops.simplyblock.io
+    rules:
+      - apiGroups:
+          - storage.simplyblock.io
+        apiVersions:
+          - v1alpha2
+        operations:
+          - CREATE
+          - DELETE
+        resources:
+          - storagenodeops
+    sideEffects: None
+  - admissionReviewVersions:
+      - v1
+    clientConfig:
+      service:
+        name: webhook-service
+        namespace: system
+        path: /validate-storage-simplyblock-io-v1alpha2-storagepool
+    failurePolicy: Fail
+    matchPolicy: Equivalent
+    name: vstoragepool.simplyblock.io
+    rules:
+      - apiGroups:
+          - storage.simplyblock.io
+        apiVersions:
+          - v1alpha2
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - storagepools
+    sideEffects: None
+  - admissionReviewVersions:
+      - v1
+    clientConfig:
+      service:
+        name: webhook-service
+        namespace: system
+        path: /validate-storage-simplyblock-io-v1alpha2-stretchedcluster
+    failurePolicy: Fail
+    name: vstretchedcluster.simplyblock.io
+    rules:
+      - apiGroups:
+          - storage.simplyblock.io
+        apiVersions:
+          - v1alpha2
+        operations:
+          - UPDATE
+        resources:
+          - stretchedclusters
+    sideEffects: None
+  - admissionReviewVersions:
+      - v1
+    clientConfig:
+      service:
+        name: webhook-service
+        namespace: system
+        path: /validate-groupsnapshot-storage-k8s-io-v1beta1-volumegroupsnapshot
+    failurePolicy: Fail
+    name: vvolumegroupsnapshot.simplyblock.io
+    rules:
+      - apiGroups:
+          - groupsnapshot.storage.k8s.io
+        apiVersions:
+          - v1beta1
+          - v1beta2
+          - v1
+        operations:
+          - CREATE
+        resources:
+          - volumegroupsnapshots
+    sideEffects: None
+  - admissionReviewVersions:
+      - v1
+    clientConfig:
+      service:
+        name: webhook-service
+        namespace: system
+        path: /validate-storage-simplyblock-io-v1alpha2-volumegroupsnapshotops
+    failurePolicy: Fail
+    name: vvolumegroupsnapshotops.simplyblock.io
+    rules:
+      - apiGroups:
+          - storage.simplyblock.io
+        apiVersions:
+          - v1alpha2
+        operations:
+          - CREATE
+        resources:
+          - volumegroupsnapshotops
+    sideEffects: None
+  - admissionReviewVersions:
+      - v1
+    clientConfig:
+      service:
+        name: webhook-service
+        namespace: system
+        path: /validate-storage-simplyblock-io-v1alpha1-volumemigration
+    failurePolicy: Fail
+    name: vvolumemigration.simplyblock.io
+    rules:
+      - apiGroups:
+          - storage.simplyblock.io
+        apiVersions:
+          - v1alpha1
+        operations:
+          - CREATE
+        resources:
+          - volumemigrations
+    sideEffects: None

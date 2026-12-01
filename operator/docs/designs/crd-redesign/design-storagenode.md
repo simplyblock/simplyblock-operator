@@ -501,7 +501,10 @@ per-node so that an image rollout can be phased, which is the whole reason they
 are not on the cluster, and the memory figure is what a node whose device count
 grew legitimately needs to raise. All of them take effect on the node's next
 configuration generation, which is a restart-shaped change rather than a
-declarative one.
+declarative one. `config.spdkSystemMemory` is deprecated: the control plane sizes
+SPDK's memory itself, and the field is removed in the next release. Until then it
+is still sent when the node is added, and the node reports a `Deprecated`
+condition while it is set.
 
 The two pull policies are the fields of the set the operator records and does not
 yet spend. The control plane starts the SPDK pod, and its `spdk_process_start`
@@ -2668,6 +2671,9 @@ type StorageNodeConfig struct {
 	// with ("4G", "512M"). It carries no immutability marker, because a node
 	// whose device count grew legitimately needs it raised, and the webhook that
 	// guards spec.config is what decides who may raise it.
+	//
+	// Deprecated: the control plane sizes SPDK's memory itself; removed in the
+	// next release.
 	// +kubebuilder:validation:Pattern=`^[0-9]+(G|GI|GB|GiB|M|MI|MB|MiB|g|gi|gb|gib|m|mi|mb|mib)?$`
 	// +optional
 	SpdkSystemMemory string `json:"spdkSystemMemory,omitempty"`

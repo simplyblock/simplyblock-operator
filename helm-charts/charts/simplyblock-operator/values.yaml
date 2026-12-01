@@ -187,7 +187,8 @@ discovery:
   # What the run is called. It is also what the draft is named after, unless
   # draft.name below states one, and the draft's name is what the proposed
   # StorageCluster is named after in turn, so a long name here is refused by the
-  # 37-character check on that last one.
+  # 37-character check on that last one. An existing run is never rewritten, so
+  # changing the values below on an upgrade discovers nothing until this changes.
   # -- Name of the discovery run, at most 18 characters. The draft is named `discovered-<name>`, and
   # its storage cluster `discovered-<name>-cluster`.
   name: initial-discovery
@@ -409,8 +410,8 @@ discovery:
   # enableChecksumValidation, and enableAtomicity4K are immutable on the
   # StorageCluster the draft expands into, and enableDriveFormat is spent when a
   # node takes its devices, which is destructive and happens once.
-  # maxSubsystemCount is the exception and can be corrected on the cluster later.
-  # It is here because nothing about the hardware decides it.
+  # maxSubsystemCount is immutable on the StorageCluster as well, and is here
+  # because nothing about the hardware decides it.
   #
   # What is left out is what the probes answer better than an installation can:
   # the vCPU count, the huge-page size, the journal device, the host OS, and the
@@ -1016,6 +1017,16 @@ siteLink:
   enabled: false
   address: simplyblock-site-link.open-cluster-management-agent-addon.svc:9443
   agentNamespace: open-cluster-management-agent-addon
+
+# The account the hub's ManifestWorks are applied under on this cluster. The
+# operator-managed-fields webhook admits it as the "hub" writer, the one that
+# may change a stretched cluster's role and peer besides the operator. The
+# default is a standard klusterlet's work agent. A hosted-mode klusterlet or a
+# renamed agent namespace runs it under another account, and without the right
+# name here the hub's role swap is refused.
+hubWorkAgent:
+  # -- Username of the hub's work agent on this cluster.
+  username: system:serviceaccount:open-cluster-management-agent:klusterlet-work-sa
 
 csiLink:
   # Port the operator listens on, and the Service that fronts it.
