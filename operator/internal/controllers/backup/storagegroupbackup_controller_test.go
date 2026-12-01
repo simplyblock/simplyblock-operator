@@ -122,22 +122,22 @@ func (f *fakeGroupStream) GroupTriggers() <-chan event.GenericEvent { return nil
 func memberClaim(name, lvolID, clusterID string) (*corev1.PersistentVolumeClaim, *corev1.PersistentVolume) {
 	pvName := "pv-" + name
 	return &corev1.PersistentVolumeClaim{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: name, Namespace: groupBackupNamespace,
-			Labels: map[string]string{consistencyGroupLabel: testGroupName},
-		},
-		Spec: corev1.PersistentVolumeClaimSpec{VolumeName: pvName},
-	}, &corev1.PersistentVolume{
-		ObjectMeta: metav1.ObjectMeta{Name: pvName},
-		Spec: corev1.PersistentVolumeSpec{
-			ClaimRef: &corev1.ObjectReference{Name: name, Namespace: groupBackupNamespace},
-			PersistentVolumeSource: corev1.PersistentVolumeSource{
-				CSI: &corev1.CSIPersistentVolumeSource{
-					VolumeHandle: clusterID + ":" + testPoolID + ":" + lvolID, FSType: "xfs",
+			ObjectMeta: metav1.ObjectMeta{
+				Name: name, Namespace: groupBackupNamespace,
+				Labels: map[string]string{consistencyGroupLabel: testGroupName},
+			},
+			Spec: corev1.PersistentVolumeClaimSpec{VolumeName: pvName},
+		}, &corev1.PersistentVolume{
+			ObjectMeta: metav1.ObjectMeta{Name: pvName},
+			Spec: corev1.PersistentVolumeSpec{
+				ClaimRef: &corev1.ObjectReference{Name: name, Namespace: groupBackupNamespace},
+				PersistentVolumeSource: corev1.PersistentVolumeSource{
+					CSI: &corev1.CSIPersistentVolumeSource{
+						VolumeHandle: clusterID + ":" + testPoolID + ":" + lvolID, FSType: "xfs",
+					},
 				},
 			},
-		},
-	}
+		}
 }
 
 // newGroupBackupReconciler holds a StorageGroupBackup for testGroupName in the
