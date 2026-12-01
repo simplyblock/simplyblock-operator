@@ -83,7 +83,10 @@ func (r *MemberReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).For(&clusterv1.ManagedCluster{}).Named("sitelink-member").Complete(r)
 }
 
-// +kubebuilder:rbac:groups="",resources=secrets,verbs=get;create
+// The certificate Secret lives in the manager's own namespace, so the grant is a
+// Role there. "system" is the placeholder the install replaces with that
+// namespace.
+// +kubebuilder:rbac:groups="",resources=secrets,verbs=get;create,namespace=system
 
 // LoadOrCreateTLS returns the relay's serving certificate and its CA's PEM,
 // from the Secret in namespace when there is one and from a new self-signed

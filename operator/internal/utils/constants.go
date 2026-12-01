@@ -170,6 +170,12 @@ const (
 	// LabelMDSClusterID names the cluster a pNFS metadata server pod serves. Only
 	// metadata server pods carry it.
 	LabelMDSClusterID = "storage.simplyblock.io/cluster-id"
+
+	// LabelMaintenanceWorker marks a pod a storage node's maintenance window
+	// holds, with the worker's name as its value. The window's budget selects
+	// by it, and every other budget over a pod the window can hold excludes it,
+	// because the eviction API refuses a pod that two budgets select.
+	LabelMaintenanceWorker = "storage.simplyblock.io/maintenance-worker"
 )
 
 // NodeIsLeaving reports whether a control-plane node status, lowercased, is one
