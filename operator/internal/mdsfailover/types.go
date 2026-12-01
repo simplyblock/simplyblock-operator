@@ -140,10 +140,12 @@ const (
 	silentDetectionWindow = 3 * time.Second
 	// linkLostWindow replaces it when the active's link was lost while a
 	// standby's link, older than that loss, held.
-	linkLostWindow  = 2 * time.Second
-	parallelism     = 8
-	fenceBackoff    = 5 * time.Second
-	maxFenceBackoff = 2 * time.Minute
+	linkLostWindow = 2 * time.Second
+	parallelism    = 8
+	// A fence fails while its lvstore has no leader, as after a node reboot:
+	// retry fast, and never wait long once the leader is back.
+	fenceBackoff    = time.Second
+	maxFenceBackoff = 15 * time.Second
 )
 
 // Cause is why a takeover started.
