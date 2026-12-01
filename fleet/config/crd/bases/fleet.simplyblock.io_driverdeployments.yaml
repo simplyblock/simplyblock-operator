@@ -662,17 +662,6 @@ spec:
                           EnableTLS turns on TLS between both plugins and the control plane.
                           Unset follows the ControlPlane's spec.source.local.tls.enableTLS.
                         type: boolean
-                      provider:
-                        description: |-
-                          Provider selects where the CA bundle (and, with EnableMutualTLS, the
-                          client certificate) comes from. Required reading whenever EnableTLS is
-                          true: the two providers mount a differently shaped volume, and neither
-                          shape can be inferred from anything else on this object. Unset follows
-                          the ControlPlane's provider, and is cert-manager without one.
-                        enum:
-                        - OpenShift
-                        - cert-manager
-                        type: string
                     type: object
                   tolerations:
                     description: |-
