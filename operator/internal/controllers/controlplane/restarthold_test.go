@@ -169,7 +169,7 @@ func TestACoordinatorMoveWithNoRestartInFlightRollsAtOnce(t *testing.T) {
 	}
 	before := stampOf(t, c, ComponentWebAPI)
 
-	moveCoordinators(t, c, "sb:def@10.0.0.2:4500")
+	moveCoordinators(t, c, "sb:ghi@10.0.0.3:4500")
 	if err := onePass(ctx, r, cp); err != nil {
 		t.Fatalf("apply at the move: %v", err)
 	}
