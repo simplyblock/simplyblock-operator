@@ -849,3 +849,65 @@ func TestAnActiveWhosePodIsGoneIsReplacedAfterTheShortWindow(t *testing.T) {
 		t.Errorf("writes = %+v, want mds-1 recorded once 3 s passed", s.writes)
 	}
 }
+
+// The heartbeat drops a dead node's link in about 3 s; the standby's older
+// link shows the operator's own network is fine, so 2 s more decide it.
+func TestALinkLostWhileTheStandbysLinkHeldIsTakenOverAfterTheLinkWindow(t *testing.T) {
+	s := newSim(t)
+	s.serving(pod0, 1)
+	s.bind(1)
+	s.tick()
+	s.guest(pod0).HasSession = false // pod and node still Ready
+
+	s.tick()
+	e, ok := s.lastEvent("MDSFailoverHeld")
+	if !ok || !strings.Contains(e.message, "the 2s detection window") {
+		t.Fatalf("held event = %+v, want the 2s window named", e)
+	}
+	s.clock.advance(linkLostWindow)
+	s.tick()
+	if len(s.writes) != 0 {
+		t.Fatal("took over at exactly the link window")
+	}
+	s.clock.advance(time.Millisecond)
+	s.tick()
+	if len(s.writes) != 1 || s.writes[0].Active != pod1 {
+		t.Fatalf("writes = %+v, want mds-1 recorded one tick past the link window", s.writes)
+	}
+}
+
+// A standby that linked after the active was last seen proves nothing about
+// the operator's network: both may be reconnecting after a hub restart.
+func TestAStandbyLinkedAfterTheActiveWasLastSeenIsNoWitness(t *testing.T) {
+	s := newSim(t)
+	s.serving(pod0, 1)
+	s.bind(1)
+	s.tick()
+	s.clock.advance(time.Second)
+	s.guest(pod0).HasSession = false
+	s.guest(pod1).SessionSince = s.clock.Now()
+	for range 10 {
+		s.tick()
+		s.clock.advance(time.Second)
+	}
+	if len(s.writes) != 0 {
+		t.Errorf("writes = %+v, want none", s.writes)
+	}
+}
+
+// A new leader never saw the active's session, so it cannot have lost it.
+func TestALeaderThatNeverSawTheActivesLinkWaitsForTheOldConditions(t *testing.T) {
+	s := newSim(t)
+	s.serving(pod0, 1)
+	s.bind(1)
+	s.tick()
+	s.failover.LeadershipAcquired()
+	s.guest(pod0).HasSession = false
+	for range 10 {
+		s.tick()
+		s.clock.advance(time.Second)
+	}
+	if len(s.writes) != 0 {
+		t.Errorf("writes = %+v, want none", s.writes)
+	}
+}
