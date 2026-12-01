@@ -11,4 +11,4 @@ resources:
   - role.yaml
   - rbac.yaml
   - manager.yaml
-  - agent-hub-role.yaml
+  - ../agent-hub
