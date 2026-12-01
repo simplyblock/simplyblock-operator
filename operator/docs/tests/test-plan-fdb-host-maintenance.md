@@ -95,6 +95,18 @@ File: `operator/internal/controllers/controlplane/hostmaintenance_test.go`
 | U-32 | A teardown whose budget delete fails twice emits `MaintenanceMarkersLeft` and the window still ends                                          | Negative | `TestATeardownThatCannotRemoveTheBudgetSaysSo`                    |
 | U-33 | Deleting a running window runs the teardown and releases the lock when the window holds it                                                   | Negative | `TestDeletingARunningWindowTearsDownAndReleases`                  |
 
+### One budget per pod on a converged worker (design §5.10)
+
+Files: `operator/internal/controllers/controlplane/budget_overlap_test.go` (envtest, the apiserver's eviction subresource), `operator/internal/controllers/node/budget_order_test.go`
+
+| #     | Scenario                                                                                                                                                           | Type       | Test                                              |
+|-------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------|---------------------------------------------------|
+| U-116 | A FoundationDB pod both windows have labeled is refused with 429, not the 500 the eviction API gives a pod under two budgets                                       | Regression | `TestAConvergedWorkersPodsAreHeldByOneBudgetEach` |
+| U-117 | A management API pod the storage node's window has labeled is refused with 429, not 500, beside the `simplyblock-webappapi` budget                                 | Regression | `TestAConvergedWorkersPodsAreHeldByOneBudgetEach` |
+| U-118 | The storage node's window releases first: the FoundationDB pod stays held by this window, the management API pod by its own budget, and both releases free the pod | Positive   | `TestAPodOutlivesOneWindowsReleaseUnderTheOther`  |
+| U-119 | The storage node's window creates its budget before it labels any pod                                                                                              | Regression | `TestTheBudgetIsUpBeforeAnyPodCarriesTheLabel`    |
+| U-120 | The storage node's window takes its labels off before it deletes its budget                                                                                        | Regression | `TestTheLabelsComeOffBeforeTheBudgetGoes`         |
+
 ### Maintenance Mode (design §5.7)
 
 File: `operator/internal/controllers/controlplane/hostmaintenance_test.go`
@@ -273,7 +285,7 @@ asserted by an `Eviction` request.
 | I-03 | The test clears `MissingProcesses` and marks the `maintenance-status` and `maintenance-off` Jobs `Complete` → the window ends `Succeeded`, and the pod carries no label | Positive   | —    |
 | I-04 | Uncordon while `Holding` → the window ends `Aborted` with no budget left                                                                                                | Negative   | —    |
 | I-05 | The cluster file is not rewritten → the window holds in `MovingCoordinators` and fails on the deadline with the budget gone afterward                                   | Negative   | —    |
-| I-06 | A converged worker: both the storage node's budget and this window's hold the pod, and the `Eviction` succeeds only once both are gone                                  | Positive   | —    |
+| I-06 | A converged worker: both windows hold the pod, every `Eviction` is refused with 429 and never 500, and the `Eviction` succeeds only once both windows have released     | Positive   | —    |
 | I-07 | The manager is restarted in every step → the window resumes with no second Job and no second budget                                                                     | Regression | —    |
 | I-08 | The drain of I-01 evicts the sentinel, which stamps the window with `drainObservedBy: Sentinel`, and the window leaves `Holding`                                        | Positive   | —    |
 | I-09 | Two Nodes cordoned, both windows `Holding` with budgets up. An `Eviction` on the second Node's pod moves that window first, and the first Node's window holds on        | Positive   | —    |
@@ -432,7 +444,7 @@ Struck rows are not counted.
 | §5.7 Maintenance mode    | U-34 … U-39, U-86 … U-88, U-95, E-02, E-04, M-02, U-101             |
 | §5.8 Releasing           | U-27, U-28, I-02                                                    |
 | §5.9 Awaiting and ending | U-29 … U-33, U-48, U-50, U-51, U-69 … U-71, U-92, I-03, E-14, U-100 |
-| §5.10 Converged worker   | U-27, I-06, E-07                                                    |
+| §5.10 Converged worker   | U-27, U-116 … U-120, I-06, E-07                                     |
 | §5.11 Rolling update     | E-11, E-12, I-09                                                    |
 | §5.12 Hand-off           | U-102 … U-113, E-15, M-03                                           |
 | §6 State machine         | U-61, U-62, U-46, U-96, U-97, I-07                                  |
