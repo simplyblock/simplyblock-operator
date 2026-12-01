@@ -2,6 +2,7 @@ package controlplane
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -168,5 +169,38 @@ func TestWebAPIDisruptionBudgetAllowsOnePodAtATime(t *testing.T) {
 	}
 	if got := budget.Spec.Selector.MatchLabels[appLabel]; got != ComponentWebAPI {
 		t.Errorf("the budget selects %q", got)
+	}
+}
+
+// Regression: 2026-12-01-restart-orphaned-by-roll. The management API runs a
+// storage node's shutdown and restart on a thread of its own and waits for it
+// when it stops, for as long as it is told to and the kubelet lets it. Twenty
+// seconds after the preStop sleep ended a restart that takes three quarters of
+// a minute, and left the node in_restart with nothing working on it.
+func TestAStoppingManagementAPIPodHasTimeToFinishANodeRestart(t *testing.T) {
+	spec := webAPIDeployment(aLocalControlPlane(simplyblockv1alpha2.ControlPlaneTLS{})).Spec.Template.Spec
+
+	var told string
+	for _, e := range spec.Containers[0].Env {
+		if e.Name == "SB_OPERATION_WAIT_SECONDS" {
+			told = e.Value
+		}
+	}
+	wait, err := strconv.Atoi(told)
+	if err != nil {
+		t.Fatalf("the management API is told to wait %q for its operations, want a number of seconds", told)
+	}
+	if wait < 240 {
+		t.Errorf("the management API waits %d s for its operations; a node's restart can take minutes", wait)
+	}
+	if spec.TerminationGracePeriodSeconds == nil {
+		t.Fatal("the pod states no grace period, so the kubelet ends the wait after thirty seconds")
+	}
+	// The preStop sleep comes off the grace period first, and the server needs
+	// a moment of its own on either side of the wait.
+	if left := int(*spec.TerminationGracePeriodSeconds) - 10 - wait; left < 10 {
+		t.Errorf("a grace period of %d s leaves %d s beside the preStop sleep and the %d s wait; "+
+			"the kubelet ends the wait before the management API does",
+			*spec.TerminationGracePeriodSeconds, left, wait)
 	}
 }

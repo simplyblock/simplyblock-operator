@@ -318,6 +318,9 @@ func webAPIDeployment(cp *simplyblockv1alpha2.ControlPlane) *appsv1.Deployment {
 		{Name: "SB_K8S_ADMIN_SERVICE_ACCOUNTS", Value: adminServiceAccounts(cp.Namespace)},
 		{Name: "SB_K8S_METRICS_SERVICE_ACCOUNTS",
 			Value: "system:serviceaccount:" + cp.Namespace + ":simplyblock-prometheus"},
+		// How long a stopping management API waits for the operations it is
+		// running, which the grace period below is sized from.
+		{Name: "SB_OPERATION_WAIT_SECONDS", Value: strconv.Itoa(webAPIOperationWaitSeconds)},
 	}
 	if ref := managed.AdminTokenSecretRef; ref != nil && ref.Name != "" {
 		// Sourced from the Secret directly rather than read and copied in here,
@@ -363,7 +366,8 @@ func webAPIDeployment(cp *simplyblockv1alpha2.ControlPlane) *appsv1.Deployment {
 				Exec: &corev1.ExecAction{Command: []string{"sleep", strconv.Itoa(webAPIDrainSeconds)}},
 			}},
 		}},
-		TerminationGracePeriodSeconds: ptr.To(int64(webAPIDrainSeconds + webAPIShutdownSeconds)),
+		TerminationGracePeriodSeconds: ptr.To(int64(
+			webAPIDrainSeconds + webAPIOperationWaitSeconds + webAPIShutdownSeconds)),
 		Volumes: append([]corev1.Volume{clusterFileVolumeSource()},
 			tlsVolume(managed)...),
 	}
@@ -460,10 +464,27 @@ func webAPIProbe(managed *simplyblockv1alpha2.LocalControlPlane, path string) *c
 }
 
 // webAPIDrainSeconds is how long a stopping management API pod keeps serving,
-// and webAPIShutdownSeconds how long it then has to finish what it is doing.
+// webAPIOperationWaitSeconds how long it then waits for the operations it is
+// running, and webAPIShutdownSeconds what the server itself has beside that to
+// close its connections and exit.
+//
+// The operations are a storage node's shutdown and restart, and a cluster's
+// start, shutdown, activation, and expansion. The management API answers 202
+// for them and runs them on a thread of its own, so they end with the pod. A
+// pod that had twenty seconds ended a node's restart, which takes three
+// quarters of a minute and longer, and left the node in_restart with nothing
+// working on it: every roll of this Deployment that met a restart did that,
+// and the cluster-file stamp rolls it each time a worker hosting FoundationDB
+// reboots, seconds before that worker's storage node is restarted (OpenShift,
+// 2026-12-01).
+//
+// The wait is the pod's to end early: one with nothing in flight stops as fast
+// as before. It is handed to the management API in SB_OPERATION_WAIT_SECONDS,
+// so the two cannot drift apart.
 const (
-	webAPIDrainSeconds    = 10
-	webAPIShutdownSeconds = 20
+	webAPIDrainSeconds         = 10
+	webAPIOperationWaitSeconds = 270
+	webAPIShutdownSeconds      = 20
 )
 
 // webAPIDisruptionBudget lets a drain take one management API pod at a time.
