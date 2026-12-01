@@ -36,8 +36,9 @@ type wantedPrerequisite struct {
 // StorageClass of their own, an EKS cluster gets the EBS CSI driver and a gp3
 // class of it (chooseEBSClass), and any other cluster local-path. The snapshot
 // controller is for the CSI driver and the prometheus-operator for metrics, so
-// both are installed but never waited for.
-func wantedPrerequisites(cp *simplyblockv1alpha2.ControlPlane, chooseEBSClass bool) []wantedPrerequisite {
+// both are installed but never waited for. OpenShift gets the prometheus-operator
+// that runs on the platform's CRDs.
+func wantedPrerequisites(cp *simplyblockv1alpha2.ControlPlane, chooseEBSClass, openShift bool) []wantedPrerequisite {
 	local := cp.Spec.Source.Local
 	p := local.Prerequisites
 	wanted := []wantedPrerequisite{{prerequisites.FoundationDBCRDs, p.InstallsFoundationDBCRDs(), true}}
@@ -52,9 +53,13 @@ func wantedPrerequisites(cp *simplyblockv1alpha2.ControlPlane, chooseEBSClass bo
 	case storageClassOf(cp) == "":
 		wanted = append(wanted, wantedPrerequisite{prerequisites.LocalPathProvisioner, p.InstallsLocalPathProvisioner(), true})
 	}
+	prometheusOperator := prerequisites.PrometheusOperator
+	if openShift {
+		prometheusOperator = prerequisites.PrometheusOperatorOpenShift
+	}
 	return append(wanted,
 		wantedPrerequisite{prerequisites.SnapshotController, p.InstallsSnapshotController(), false},
-		wantedPrerequisite{prerequisites.PrometheusOperator, p.InstallsPrometheusOperator(), false})
+		wantedPrerequisite{prometheusOperator, p.InstallsPrometheusOperator(), false})
 }
 
 // ensurePrerequisites installs every missing add-on its flag allows, upgrades
@@ -63,6 +68,9 @@ func wantedPrerequisites(cp *simplyblockv1alpha2.ControlPlane, chooseEBSClass bo
 func (r *ControlPlaneReconciler) ensurePrerequisites(
 	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane,
 ) (bool, string, error) {
+	if err := r.reconcileOpenShiftMonitoring(ctx, cp); err != nil {
+		return false, "", err
+	}
 	local := cp.Spec.Source.Local
 	opts := prerequisites.InstallOptions{
 		ImageRegistry: r.ImageMirrorRegistry,
@@ -75,7 +83,7 @@ func (r *ControlPlaneReconciler) ensurePrerequisites(
 		return false, "", err
 	}
 	var waiting, missing []string
-	for _, w := range wantedPrerequisites(cp, chooseEBSClass) {
+	for _, w := range wantedPrerequisites(cp, chooseEBSClass, r.OpenShift) {
 		state, err := w.State(ctx, r.Client, opts)
 		if err != nil {
 			return false, "", err
@@ -108,7 +116,7 @@ func (r *ControlPlaneReconciler) ensurePrerequisites(
 		case !w.blocking:
 			if state == prerequisites.Absent && !w.install {
 				r.emit(cp, corev1.EventTypeWarning, PrerequisiteMissing, fmt.Sprintf(
-					"%s is missing and its install is turned off; volume snapshots will not work", w.Name))
+					"%s is missing and its install is turned off; %s", w.Name, missingEffect(w.Prerequisite)))
 			}
 		case state == prerequisites.Absent && !w.install:
 			missing = append(missing, fmt.Sprintf("%s (%s)", w.Name, w.Probe()))
@@ -190,4 +198,12 @@ func (r *ControlPlaneReconciler) recordStorageClass(ctx context.Context, cp *sim
 	}
 	log.FromContext(ctx).Info("chose the StorageClass of the control plane's volumes", "storageClass", name)
 	return nil
+}
+
+// missingEffect says what a non-blocking prerequisite's absence costs.
+func missingEffect(p prerequisites.Prerequisite) string {
+	if p.Name == prerequisites.SnapshotController.Name {
+		return "volume snapshots will not work"
+	}
+	return "the control plane's Prometheus will not run"
 }
