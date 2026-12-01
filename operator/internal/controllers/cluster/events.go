@@ -67,6 +67,13 @@ const (
 	// refuses a second one.
 	BackupConfigured = "BackupConfigured"
 
+	// BackupConfigRefused says spec.backup was sent to the control plane and
+	// refused as invalid (the credentials or the location itself), quoting
+	// its message. Not fired for the already-configured refusal, which is the
+	// ordinary outcome of every pass after the first that sent it
+	// successfully and carries nothing to report.
+	BackupConfigRefused = "BackupConfigRefused"
+
 	// WorkerUnreachable holds a follower one of whose workers the control plane
 	// cannot reach.
 	WorkerUnreachable = "WorkerUnreachable"
