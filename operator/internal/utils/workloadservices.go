@@ -31,11 +31,11 @@ import (
 // deleting this one would then delete the other's Service.
 func ApplyWorkloadServices(
 	ctx context.Context, c client.Client, scheme *runtime.Scheme,
-	owner *simplyblockv1alpha2.StorageCluster, tlsEnabled bool, tlsProvider string,
+	owner *simplyblockv1alpha2.StorageCluster,
 ) error {
 	for _, desired := range []*corev1.Service{
-		BuildStorageNodeService(owner, tlsEnabled, tlsProvider),
-		BuildSpdkProxyService(owner, tlsEnabled, tlsProvider),
+		BuildStorageNodeService(owner),
+		BuildSpdkProxyService(owner),
 	} {
 		if err := controllerutil.SetControllerReference(owner, desired, scheme); err != nil {
 			return err
@@ -67,14 +67,12 @@ func ApplyWorkloadServices(
 }
 
 // ApplyServingCertificates applies the cert-manager Certificates for the two
-// Services, where the deployment uses cert-manager at all. OpenShift's
-// service-ca issues its own from an annotation on the Service, so there is
-// nothing to apply there.
+// Services, where TLS is on.
 func ApplyServingCertificates(
 	ctx context.Context, c client.Client, scheme *runtime.Scheme,
-	owner *simplyblockv1alpha2.StorageCluster, tlsEnabled bool, tlsProvider string,
+	owner *simplyblockv1alpha2.StorageCluster, tlsEnabled bool,
 ) error {
-	if !tlsEnabled || !IsCertManagerTLSProvider(tlsProvider) {
+	if !tlsEnabled {
 		return nil
 	}
 	names, _ := WorkloadNamesOf(owner)
@@ -96,12 +94,11 @@ func ApplyServingCertificates(
 }
 
 // OwnServingSecrets makes the owner an owner of its two serving-certificate
-// Secrets once they exist. The certificate issuer writes them, OpenShift's
-// service CA from the Service's annotation and cert-manager from the
-// Certificate, and neither gives them an owner, so without this a deleted
-// cluster's Secrets would outlive it under names nothing uses. The reference
-// is a plain one, beside any controller reference an issuer sets. A Secret not
-// issued yet is taken on a later pass.
+// Secrets once they exist. cert-manager's Certificate writes them and gives
+// them no owner, so without this a deleted cluster's Secrets would outlive it
+// under names nothing uses. The reference is a plain one, beside the
+// controller reference the Certificate sets. A Secret not issued yet is taken
+// on a later pass.
 func OwnServingSecrets(
 	ctx context.Context, c client.Client, scheme *runtime.Scheme,
 	owner *simplyblockv1alpha2.StorageCluster, tlsEnabled bool,

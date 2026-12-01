@@ -10,6 +10,10 @@ import (
 )
 
 const (
+	// TLSProviderOpenShift and OpenShiftServingCertAnnotation remain for
+	// ObjectStore (api/v1alpha2.ObjectStoreSpec.TLSProvider): its gateway
+	// Service can still have its serving certificate issued by the OpenShift
+	// service CA. The control plane's TLS provider is cert-manager only.
 	TLSProviderOpenShift           = "openshift"
 	TLSProviderCertManager         = "cert-manager"
 	OpenShiftServingCertAnnotation = "service.beta.openshift.io/serving-cert-secret-name"
@@ -17,22 +21,17 @@ const (
 )
 
 // NormalizeTLSProvider is the provider in the spelling sbcli's settings accept,
-// which is lowercase: the chart passes it that way, while the CRD enums spell
-// the same provider OpenShift. Empty is OpenShift.
+// which is lowercase: the chart passes it that way.
 func NormalizeTLSProvider(provider string) string {
-	if provider == "" {
-		return TLSProviderOpenShift
-	}
 	return strings.ToLower(provider)
 }
 
+// TLSProviderSupported is whether an explicitly set SB_TLS_PROVIDER is one this
+// operator understands. The only issuer for application TLS is cert-manager;
+// an unset value takes the self-signed webhook-bootstrap path instead of
+// naming a provider of its own, so it is never passed here.
 func TLSProviderSupported(provider string) bool {
-	switch NormalizeTLSProvider(provider) {
-	case TLSProviderOpenShift, TLSProviderCertManager:
-		return true
-	default:
-		return false
-	}
+	return NormalizeTLSProvider(provider) == TLSProviderCertManager
 }
 
 func IsOpenShiftTLSProvider(provider string) bool {
@@ -43,6 +42,8 @@ func IsCertManagerTLSProvider(provider string) bool {
 	return NormalizeTLSProvider(provider) == TLSProviderCertManager
 }
 
+// ServingCertServiceAnnotations is the OpenShift service CA's trigger for
+// issuing a Service's serving certificate into secretName (ObjectStore only).
 func ServingCertServiceAnnotations(tlsEnabled bool, tlsProvider, secretName string) map[string]string {
 	if !tlsEnabled || !IsOpenShiftTLSProvider(tlsProvider) {
 		return nil

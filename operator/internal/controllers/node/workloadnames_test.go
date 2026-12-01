@@ -55,7 +55,7 @@ func aNamesReconciler(t *testing.T, objects ...client.Object) *StorageNodeWorklo
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).Build()
 	return &StorageNodeWorkloadReconciler{
 		Client: c, Scheme: scheme, Namespace: opsNamespace,
-		TLS:      servingTLS(controlplane.TLSSettings{Enabled: true, Provider: "openshift"}),
+		TLS:      servingTLS(controlplane.TLSSettings{Enabled: true}),
 		Workload: &Workload{Client: c},
 	}
 }
@@ -69,18 +69,10 @@ func TestASecondClustersServicesCarryItsOwnNames(t *testing.T) {
 		t.Fatalf("reconcileService: %v", err)
 	}
 
-	for service, secret := range map[string]string{
-		names.NodeAPIService:   names.NodeAPITLSSecret,
-		names.SpdkProxyService: names.SpdkProxyTLSSecret,
-	} {
+	for _, service := range []string{names.NodeAPIService, names.SpdkProxyService} {
 		var got corev1.Service
 		if err := r.Get(context.Background(), client.ObjectKey{Namespace: opsNamespace, Name: service}, &got); err != nil {
 			t.Errorf("Service %s was not created: %v", service, err)
-			continue
-		}
-		if got.Annotations[utils.OpenShiftServingCertAnnotation] != secret {
-			t.Errorf("Service %s asks for certificate Secret %q, want %q",
-				service, got.Annotations[utils.OpenShiftServingCertAnnotation], secret)
 		}
 	}
 	var constant corev1.Service
@@ -293,7 +285,7 @@ func TestTheDaemonSetMountsTheClustersOwnCertificate(t *testing.T) {
 	cluster := aNamedCluster(secondCluster, secondClusterUUID, names)
 	cluster.Spec.StorageNodes = &simplyblockv1alpha2.StorageNodesSpec{}
 
-	ds := utils.BuildStorageNodeDaemonSet(cluster, true, false, "cert-manager", "", "image")
+	ds := utils.BuildStorageNodeDaemonSet(cluster, true, false, "", "image")
 
 	for _, volume := range ds.Spec.Template.Spec.Volumes {
 		if volume.Name != "tls" {
@@ -339,7 +331,7 @@ func TestAMemberBuildsNoServiceAndPublishesIntoItsSuperclusters(t *testing.T) {
 	member := aMember("prod-fast-kqv", secondClusterUUID)
 	objects := append([]client.Object{member}, theSharedServices()...)
 	r := aWorkloadReconciler(t, objects...)
-	r.TLS = servingTLS(controlplane.TLSSettings{Enabled: true, Provider: "openshift"})
+	r.TLS = servingTLS(controlplane.TLSSettings{Enabled: true})
 
 	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(member)}); err != nil {
 		t.Fatalf("Reconcile: %v", err)
@@ -365,7 +357,7 @@ func TestAMemberBuildsNoServiceAndPublishesIntoItsSuperclusters(t *testing.T) {
 func TestAMemberWaitsForItsSuperclustersServices(t *testing.T) {
 	member := aMember("prod-fast-kqv", secondClusterUUID)
 	r := aWorkloadReconciler(t, member)
-	r.TLS = servingTLS(controlplane.TLSSettings{Enabled: true, Provider: "openshift"})
+	r.TLS = servingTLS(controlplane.TLSSettings{Enabled: true})
 
 	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(member)}); err != nil {
 		t.Fatalf("Reconcile: %v", err)
@@ -454,7 +446,7 @@ func TestAMemberAppliesNoCertificate(t *testing.T) {
 	member := aMember("prod-fast-kqv", secondClusterUUID)
 	objects := append([]client.Object{member}, theSharedServices()...)
 	r := aWorkloadReconciler(t, objects...)
-	r.TLS = servingTLS(controlplane.TLSSettings{Enabled: true, Provider: utils.TLSProviderCertManager})
+	r.TLS = servingTLS(controlplane.TLSSettings{Enabled: true})
 
 	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(member)}); err != nil {
 		t.Fatalf("Reconcile: %v", err)

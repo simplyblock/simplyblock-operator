@@ -93,11 +93,9 @@ func prometheusObjects(cp *simplyblockv1alpha2.ControlPlane) []client.Object {
 }
 
 // prometheusHasOwnCertificate says whether Prometheus presents a client
-// certificate of its own. The OpenShift service CA signs serving certificates
-// only, so that provider still presents the serving one (#863).
+// certificate of its own.
 func prometheusHasOwnCertificate(local *simplyblockv1alpha2.LocalControlPlane) bool {
-	return local.RequiresClientCertificate() &&
-		local.TLSProvider() == simplyblockv1alpha2.ControlPlaneTLSCertManager
+	return local.RequiresClientCertificate()
 }
 
 // prometheusClientCertificateObject is Prometheus's client identity under

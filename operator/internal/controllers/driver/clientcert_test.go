@@ -34,7 +34,6 @@ func TestMutualTLSThroughCertManagerIssuesBothClientCertificates(t *testing.T) {
 	d := testDriver("simplyblock")
 	d.Spec.TLS = simplyblockv1alpha2.DriverTLS{
 		EnableTLS: ptr.To(true), EnableMutualTLS: ptr.To(true),
-		Provider: simplyblockv1alpha2.DriverTLSProviderCertManager,
 	}
 	n := names(d)
 	got := issuedSecrets(t, d)
@@ -47,9 +46,8 @@ func TestMutualTLSThroughCertManagerIssuesBothClientCertificates(t *testing.T) {
 
 func TestNoClientCertificatesWithoutMutualTLSOrCertManager(t *testing.T) {
 	for name, tls := range map[string]simplyblockv1alpha2.DriverTLS{
-		"TLS off":   {},
-		"one-way":   {EnableTLS: ptr.To(true), EnableMutualTLS: ptr.To(false), Provider: simplyblockv1alpha2.DriverTLSProviderCertManager},
-		"OpenShift": {EnableTLS: ptr.To(true), EnableMutualTLS: ptr.To(true), Provider: simplyblockv1alpha2.DriverTLSProviderOpenShift},
+		"TLS off": {},
+		"one-way": {EnableTLS: ptr.To(true), EnableMutualTLS: ptr.To(false)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := testDriver("simplyblock")

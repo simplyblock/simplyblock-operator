@@ -37,7 +37,7 @@ func TestTLSSettingsFollowTheControlPlane(t *testing.T) {
 		want TLSSettings
 	}{
 		"local default is mutual TLS": {
-			localControlPlane(), TLSSettings{Enabled: true, Mutual: true, Provider: "cert-manager"},
+			localControlPlane(), TLSSettings{Enabled: true, Mutual: true},
 		},
 		"disabling TLS disables mutual TLS": {
 			withTLS(simplyblockv1alpha2.ControlPlaneTLS{EnableTLS: ptr.To(false), EnableMutualTLS: ptr.To(true)}),
@@ -45,11 +45,7 @@ func TestTLSSettingsFollowTheControlPlane(t *testing.T) {
 		},
 		"TLS without client certificates": {
 			withTLS(simplyblockv1alpha2.ControlPlaneTLS{EnableTLS: ptr.To(true), EnableMutualTLS: ptr.To(false)}),
-			TLSSettings{Enabled: true, Provider: "cert-manager"},
-		},
-		"OpenShift is spelled as the API spells it": {
-			withTLS(simplyblockv1alpha2.ControlPlaneTLS{Provider: simplyblockv1alpha2.ControlPlaneTLSOpenShift}),
-			TLSSettings{Enabled: true, Mutual: true, Provider: "OpenShift"},
+			TLSSettings{Enabled: true},
 		},
 		"managed https endpoint":       {managed("https://sb.example.com:5000"), TLSSettings{Enabled: true}},
 		"managed http endpoint":        {managed("http://sb.example.com:5000"), TLSSettings{}},

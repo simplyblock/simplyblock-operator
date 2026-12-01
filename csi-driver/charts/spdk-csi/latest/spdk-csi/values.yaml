@@ -191,11 +191,8 @@ storagenode:
 tls:
   enabled: false
 
-  # Provider responsible for issuing serving certificates. One of: openshift, cert-manager. Required if enabled.
-  provider: cert-manager
-
-  # Required if provider == cert-manager. Names a pre-existing ClusterIssuer
-  # which is used to mint the chart's own CA Certificate.
+  # Names a pre-existing ClusterIssuer which is used to mint the chart's own
+  # CA Certificate.
   cert-manager:
     cluster-issuer: ""
     # Namespace where cert-manager is installed. The chart's CA secret is placed
@@ -203,5 +200,5 @@ tls:
     # secrets from the cert-manager controller namespace).
     namespace: cert-manager
 
-  # Mutual TLS (clients present and verify certificates). Only allowed when provider == cert-manager.
+  # Mutual TLS (clients present and verify certificates).
   mutual_enabled: false
