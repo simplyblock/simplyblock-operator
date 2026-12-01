@@ -284,6 +284,11 @@ checkGroupSnapshotCRDs() {
   expectGroupSnapshots "${mode}=false on a cluster serving none" no false --set "${mode}=false"
   expectGroupSnapshots "${mode}=true on OpenShift serving none" yes true \
     --set "${mode}=true" --api-versions "$openshift"
+  # helm upgrade --reuse-values carries none of the defaults a newer chart
+  # added, so a release installed from an earlier chart renders without the
+  # value. That is "auto", not a refused render.
+  expectGroupSnapshots "no ${mode} at all" yes true --set "${mode}=null"
+  expectGroupSnapshots "no ${mode} at all, on OpenShift" no false     --set "${mode}=null" --api-versions "$openshift"
   # The controller watches v1beta1 only, so CRDs forced onto a cluster that
   # serves another version do not turn its gate on.
   expectGroupSnapshots "${mode}=true on a cluster serving v1" yes false \

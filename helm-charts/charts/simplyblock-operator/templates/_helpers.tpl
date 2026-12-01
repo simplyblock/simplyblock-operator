@@ -217,9 +217,16 @@ who wants group snapshots on OpenShift 4 and removes the CRDs before the
 upgrade to 5 (operator/docs/runbooks/openshift-group-snapshot-crds.md), and
 "false" for a render that has no cluster to ask, such as `helm template` piped
 to an OpenShift cluster.
+
+A release upgraded with --reuse-values carries the values it was installed
+with and none of the defaults a newer chart added, so the value can be absent;
+absent is "auto".
 */}}
 {{- define "simplyblock.installGroupSnapshotCRDs" -}}
-{{- $mode := toString .Values.snapshotcontroller.groupSnapshotCRDs -}}
+{{- $mode := "auto" -}}
+{{- if not (kindIs "invalid" .Values.snapshotcontroller.groupSnapshotCRDs) -}}
+{{- $mode = toString .Values.snapshotcontroller.groupSnapshotCRDs -}}
+{{- end -}}
 {{- if not (has $mode (list "auto" "true" "false")) -}}
 {{- fail (printf "snapshotcontroller.groupSnapshotCRDs is %q; it is auto, true, or false" $mode) -}}
 {{- end -}}
