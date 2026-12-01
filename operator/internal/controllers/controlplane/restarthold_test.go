@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/simplyblock/atlas/statemachine"
 	appsv1 "k8s.io/api/apps/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -227,5 +228,89 @@ func TestANodeEnteringOrLeavingARestartReconcilesTheControlPlane(t *testing.T) {
 	posting := storageNodeIn(simplyblockv1alpha2.StorageNodeStepPosting)
 	if !p.Update(event.UpdateEvent{ObjectOld: slot, ObjectNew: posting}) {
 		t.Error("a node taking its slot no longer reconciles the control plane")
+	}
+}
+
+func hostMaintenanceIn(phase simplyblockv1alpha2.StorageNodeOpsPhase, step simplyblockv1alpha2.StorageNodeOpsStep,
+) *simplyblockv1alpha2.StorageNodeOps {
+	return &simplyblockv1alpha2.StorageNodeOps{
+		ObjectMeta: metav1.ObjectMeta{Name: theNode + "-maintenance", Namespace: testNamespace},
+		Spec: simplyblockv1alpha2.StorageNodeOpsSpec{
+			NodeRef: theNode,
+			Action:  simplyblockv1alpha2.StorageNodeOpsActionHostMaintenance,
+		},
+		Status: simplyblockv1alpha2.StorageNodeOpsStatus{
+			Phase: phase,
+			Step:  statemachine.KubeSnapshot{State: string(step)},
+		},
+	}
+}
+
+// Regression: 2026-12-01-restart-orphaned-by-roll, as it went on a cluster
+// running the hold on in_restart alone. The coordinators move when the worker
+// is back, and so does the restart of its storage node, a few seconds later:
+// the file changed with the node still offline, the management API was rolled,
+// and the restart began under the roll (19:50:00 and 19:50:05). A node whose
+// maintenance is waiting for its host is a node about to be restarted.
+func TestACoordinatorMoveWhileAHostIsAwaitedDoesNotRollTheAPI(t *testing.T) {
+	for _, step := range []simplyblockv1alpha2.StorageNodeOpsStep{
+		simplyblockv1alpha2.StorageNodeOpsStepAwaitingHost, simplyblockv1alpha2.StorageNodeOpsStepRestarting,
+	} {
+		t.Run(string(step), func(t *testing.T) {
+			ctx := context.Background()
+			cp := localControlPlane()
+			c := newClient(t, cp, clusterFileConfigMap("sb:abc@10.0.0.1:4500"), storageNodeReporting("offline"),
+				hostMaintenanceIn(simplyblockv1alpha2.StorageNodeOpsPhaseRunning, step))
+			r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+			if err := onePass(ctx, r, cp); err != nil {
+				t.Fatalf("first apply: %v", err)
+			}
+			before := stampOf(t, c, ComponentWebAPI)
+
+			moveCoordinators(t, c, "sb:def@10.0.0.2:4500")
+			if err := onePass(ctx, r, cp); err != nil {
+				t.Fatalf("apply at the move: %v", err)
+			}
+			for _, name := range restartDrivers {
+				if got := stampOf(t, c, name); got != before {
+					t.Errorf("%s was restamped %s -> %s with a host maintenance in %s; the node's restart "+
+						"begins under the roll", name, before, got, step)
+				}
+			}
+		})
+	}
+}
+
+func TestAMaintenanceNotAboutToRestartItsNodeHoldsNoStamp(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		phase simplyblockv1alpha2.StorageNodeOpsPhase
+		step  simplyblockv1alpha2.StorageNodeOpsStep
+	}{
+		{"finished, with the step it ended in", simplyblockv1alpha2.StorageNodeOpsPhaseSucceeded,
+			simplyblockv1alpha2.StorageNodeOpsStepAwaitingHost},
+		{"failed while it waited", simplyblockv1alpha2.StorageNodeOpsPhaseFailed,
+			simplyblockv1alpha2.StorageNodeOpsStepAwaitingHost},
+		{"not admitted yet", simplyblockv1alpha2.StorageNodeOpsPhasePending, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			cp := localControlPlane()
+			c := newClient(t, cp, clusterFileConfigMap("sb:abc@10.0.0.1:4500"), storageNodeReporting("offline"),
+				hostMaintenanceIn(tc.phase, tc.step))
+			r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+			if err := onePass(ctx, r, cp); err != nil {
+				t.Fatalf("first apply: %v", err)
+			}
+			before := stampOf(t, c, ComponentWebAPI)
+
+			moveCoordinators(t, c, "sb:def@10.0.0.2:4500")
+			if err := onePass(ctx, r, cp); err != nil {
+				t.Fatalf("apply at the move: %v", err)
+			}
+			if got := stampOf(t, c, ComponentWebAPI); got == before {
+				t.Error("the management API kept its stamp for a maintenance that restarts nothing")
+			}
+		})
 	}
 }

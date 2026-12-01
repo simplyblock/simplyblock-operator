@@ -19,6 +19,14 @@
 // and the task runner keep the stamp they carry. The other workloads that
 // mount the file drive no restart and are stamped as before.
 //
+// The same holds while a node's host maintenance is waiting for its host or
+// restarting the node. The coordinators move when the worker is back, and so
+// does the node's restart, a few seconds later: held on the node's status
+// alone, the file changed with the node still offline, the pods were rolled,
+// and the restart began under the roll (the same cluster with that hold,
+// 19:50:00 and 19:50:05). A node whose maintenance waits for its host is a
+// node about to be restarted.
+//
 // A stamp that is held is a pod on a cluster file whose coordinators may be
 // gone, so the hold has a limit: stampHoldLimit after the first pass that held
 // a changed file back, the stamp is applied whatever the nodes report. The time
@@ -55,7 +63,8 @@ const (
 )
 
 // nodeRestartInFlight names a storage node the control plane is shutting down
-// or restarting (StorageNode.RestartInFlight), as namespace/name, or "" when
+// or restarting (StorageNode.RestartInFlight), or one whose host maintenance is
+// about to restart it (restartsItsNodeNext), as namespace/name, or "" when
 // there is none. As for a node add, the nodes of every namespace count.
 func (r *ControlPlaneReconciler) nodeRestartInFlight(ctx context.Context) (string, error) {
 	var nodes simplyblockv1alpha2.StorageNodeList
@@ -67,7 +76,34 @@ func (r *ControlPlaneReconciler) nodeRestartInFlight(ctx context.Context) (strin
 			return nodes.Items[i].Namespace + "/" + nodes.Items[i].Name, nil
 		}
 	}
+
+	var ops simplyblockv1alpha2.StorageNodeOpsList
+	if err := r.List(ctx, &ops); err != nil {
+		return "", err
+	}
+	for i := range ops.Items {
+		if restartsItsNodeNext(&ops.Items[i]) {
+			return ops.Items[i].Namespace + "/" + ops.Items[i].Spec.NodeRef, nil
+		}
+	}
 	return "", nil
+}
+
+// restartsItsNodeNext reports whether the operation is a host maintenance that
+// is waiting for its host to come back or is restarting the node on it. The
+// steps before those shut the node down, which the node's own status reports,
+// and the ones after have nothing left to restart. An operation that has ended
+// keeps the step it ended in, and restarts nothing.
+func restartsItsNodeNext(op *simplyblockv1alpha2.StorageNodeOps) bool {
+	if op.Spec.Action != simplyblockv1alpha2.StorageNodeOpsActionHostMaintenance ||
+		op.Status.Phase != simplyblockv1alpha2.StorageNodeOpsPhaseRunning || !op.DeletionTimestamp.IsZero() {
+		return false
+	}
+	switch simplyblockv1alpha2.StorageNodeOpsStep(op.Status.Step.State) {
+	case simplyblockv1alpha2.StorageNodeOpsStepAwaitingHost, simplyblockv1alpha2.StorageNodeOpsStepRestarting:
+		return true
+	}
+	return false
 }
 
 // drivesNodeRestarts reports whether the Deployment's pods are what a storage
