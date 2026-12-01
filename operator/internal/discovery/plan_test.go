@@ -685,49 +685,37 @@ func TestPlanKeepsOneJournalDiskBesidePartitions(t *testing.T) {
 }
 
 // A deployment that was removed leaves simplyblock's own partitions on its
-// devices. Whether a storage node still uses them is not something a probe
-// reads: a node drives a logical block device through the kernel, and a worker
-// can run several nodes. The run refuses them and says how to hand them over.
-func TestPlanRefusesWhatASimplyblockDeploymentLeft(t *testing.T) {
+// devices, and the next discovery has to find the same storage again.
+func TestPlanTakesBackWhatAPreviousDeploymentLeft(t *testing.T) {
 	fleet := func() []nodeprobe.Report {
 		return []nodeprobe.Report{report("worker-1",
 			// A disk of a whole-disk deployment: its journal and data partition.
 			refused(blockDisk("vdb", 4*tb), blockdev.ReasonPartitioned),
 			blockPartition("vdb1", tb/10, blockdev.ContentSimplyblock),
 			blockPartition("vdb2", 3*tb, blockdev.ContentSimplyblock),
-			// A table with a blank partition alone.
+			// The same beside a partition somebody else filled.
+			refused(blockDisk("vdc", 4*tb), blockdev.ReasonPartitioned),
+			blockPartition("vdc1", tb, blockdev.ContentSimplyblock),
+			blockPartition("vdc2", tb, blockdev.ContentFilesystem, blockdev.ReasonNotBlank),
+			// A table with a blank partition alone is nobody's leftover.
 			refused(blockDisk("vdd", 4*tb), blockdev.ReasonPartitioned),
 			blockPartition("vdd1", tb, blockdev.ContentBlank),
-			blockDisk("vde", 2*tb),
+			// A disk that is also mounted stays out whatever its partitions carry.
+			refused(blockDisk("vde", 4*tb), blockdev.ReasonPartitioned, blockdev.ReasonMounted),
+			blockPartition("vde1", tb, blockdev.ContentSimplyblock),
 		)}
 	}
-	leftover := func(plan Plan) []string {
-		var out []string
-		for _, refusal := range plan.Refusals {
-			if refusal.Reason == simplyblockLeftoverReason {
-				out = append(out, refusal.Device)
-			}
-		}
-		slices.Sort(out)
-		return out
-	}
 
-	// A run of whole disks does not take the disk back for its partitions.
+	// A run of whole disks takes the disk whole again.
 	disks := Planner{}.Plan(fleet(), blockRun(false, false))
-	if got, want := draftedBlock(disks), []string{"/dev/vde"}; !slices.Equal(got, want) {
-		t.Errorf("a run of whole disks drafts %v, want %v", got, want)
-	}
-	if got, want := leftover(disks), []string{"vdb", "vdb1", "vdb2"}; !slices.Equal(got, want) {
-		t.Errorf("refused as a simplyblock leftover: %v, want %v", got, want)
+	if got, want := draftedBlock(disks), []string{"/dev/vdb"}; !slices.Equal(got, want) {
+		t.Errorf("a run of whole disks drafts %v, want %v; refusals %+v", got, want, disks.Refusals)
 	}
 
-	// A run of partitions takes the blank partition and not simplyblock's.
+	// A run of partitions takes the partitions, one of each disk.
 	partitions := Planner{}.Plan(fleet(), blockRun(true, false))
-	if got, want := draftedBlock(partitions), []string{"/dev/vdd1"}; !slices.Equal(got, want) {
+	if got, want := draftedBlock(partitions), []string{"/dev/vdb2", "/dev/vdc1", "/dev/vdd1", "/dev/vde1"}; !slices.Equal(got, want) {
 		t.Errorf("a run of partitions drafts %v, want %v", got, want)
-	}
-	if got, want := leftover(partitions), []string{"vdb", "vdb1", "vdb2"}; !slices.Equal(got, want) {
-		t.Errorf("refused as a simplyblock leftover: %v, want %v", got, want)
 	}
 }
 
