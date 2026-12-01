@@ -36,9 +36,13 @@ help: ## Display this help.
 
 # No headerFile is passed to controller-gen: files in this component carry no
 # license header, generated ones included.
+#
+# The RBAC generator does not run either. The manager's permissions are written
+# by hand in config/manager/rbac.yaml, and the generator left an untracked
+# config/rbac/role.yaml behind that nothing deploys.
 .PHONY: manifests
 manifests: controller-gen addon-manifests ## Generate the CustomResourceDefinition objects and the add-on template.
-	"$(CONTROLLER_GEN)" rbac:roleName=fleet-manager-role crd:allowDangerousTypes=true paths="./..." output:crd:artifacts:config=config/crd/bases
+	"$(CONTROLLER_GEN)" crd:allowDangerousTypes=true paths="./..." output:crd:artifacts:config=config/crd/bases
 
 # The add-on template carries the admission guard, and internal/guard is where
 # that guard is defined. Rendering it rather than hand-maintaining a second copy
