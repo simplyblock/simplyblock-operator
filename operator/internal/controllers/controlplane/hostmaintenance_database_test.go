@@ -303,6 +303,145 @@ func TestMovingCoordinatorsWritesTheSetThenWaitsForTheFile(t *testing.T) {
 	}
 }
 
+// underTLS is a cluster file as mutual TLS writes it, which is the chart's
+// default: every entry ends in :tls.
+func underTLS(file string) string {
+	return strings.ReplaceAll(file, ":4501", ":4501:tls")
+}
+
+// setClusterFile writes the cluster-file ConfigMap's content as given.
+func (h *windowHarness) setClusterFile(content string) {
+	h.t.Helper()
+	var current corev1.ConfigMap
+	key := client.ObjectKey{Namespace: testNamespace, Name: clusterFileConfigMapName}
+	if err := h.c.Get(context.Background(), key, &current); err != nil {
+		h.t.Fatal(err)
+	}
+	current.Data = map[string]string{clusterFileKey: content}
+	if err := h.c.Update(context.Background(), &current); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+// fourHostWorldWith is fourHostWorld with the cluster file's content replaced.
+func fourHostWorldWith(clusterFile string) []client.Object {
+	world := fourHostWorld()
+	for _, object := range world {
+		if cm, ok := object.(*corev1.ConfigMap); ok && cm.Name == clusterFileConfigMapName {
+			cm.Data = map[string]string{clusterFileKey: clusterFile}
+		}
+	}
+	return world
+}
+
+// U-126: under mutual TLS the command names every coordinator at its TLS
+// address, and the step completes once the file, in the same form, names no
+// process on the host.
+//
+// Regression: 2026-11-30-coordinator-move-drops-tls (see U-124). Every fixture
+// of this file built a plain cluster file, so neither the command the Job is
+// given nor the reading of the file afterwards was ever run in the form the
+// chart's default produces.
+func TestMovingCoordinatorsUnderTLSNamesTLSAddresses(t *testing.T) {
+	h := windowAt(t, fourHostWorldWith(underTLS(labClusterFile("log-1", "log-2", "log-3"))), stepMovingCoordinators)
+
+	h.pass()
+	want := []string{labAddr("log-2") + ":tls", labAddr("log-3") + ":tls", labAddr("storage-4") + ":tls"}
+	if got := h.current().Status.HostMaintenance.Coordinators; !slices.Equal(got, want) {
+		t.Fatalf("status.coordinators = %v, want %v", got, want)
+	}
+	job := h.mustJob(fdbCommandCoordinators)
+	if got := job.Spec.Template.Spec.Containers[0].Args[0]; got != "coordinators "+strings.Join(want, " ") {
+		t.Errorf("command = %q", got)
+	}
+
+	h.jobEnds(fdbCommandCoordinators, true)
+	h.pass()
+	if h.step() != string(stepMovingCoordinators) {
+		t.Fatalf("step = %s, want MovingCoordinators while the file still names the host", h.step())
+	}
+
+	h.setClusterFile(underTLS(labClusterFile("log-2", "log-3", "storage-4")))
+	h.pass()
+	if h.step() != string(stepExcludingProcesses) {
+		t.Fatalf("step = %s, want ExcludingProcesses once the file agrees: %s", h.step(), h.current().Status.Message)
+	}
+	if h.recorder.count(CoordinatorsMoved) != 1 {
+		t.Errorf("CoordinatorsMoved emitted %d times, want once", h.recorder.count(CoordinatorsMoved))
+	}
+}
+
+// U-127: a cluster file the window cannot extend, with TLS entries beside plain
+// ones or with two ports, completes the step with the set unchanged and an
+// event saying why. It is not an error to retry: the file reads the same on
+// every pass, and the step would sit on its deadline and fail the window with
+// the host's processes never excluded.
+func TestAClusterFileTheWindowCannotExtendLeavesTheSetUnchanged(t *testing.T) {
+	plain := labClusterFile("log-1", "log-2", "log-3")
+	for name, file := range map[string]string{
+		"TLS beside plain": strings.Replace(plain, ":4501", ":4501:tls", 1),
+		"two ports":        strings.Replace(plain, ":4501", ":4502", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := windowAt(t, fourHostWorldWith(file), stepMovingCoordinators)
+			h.pass()
+			ops := h.current()
+			if ops.Status.HostMaintenance.CoordinatorPlacement != simplyblockv1alpha2.HostMaintenanceCoordinatorPlacementUnchanged {
+				t.Errorf("placement = %s, want Unchanged", ops.Status.HostMaintenance.CoordinatorPlacement)
+			}
+			if _, created := h.job(fdbCommandCoordinators); created {
+				t.Error("a coordinators Job was created from a cluster file the window cannot extend")
+			}
+			if h.recorder.count(CoordinatorsNotMoved) != 1 {
+				t.Errorf("CoordinatorsNotMoved emitted %d times, want once", h.recorder.count(CoordinatorsNotMoved))
+			}
+			if !strings.Contains(h.recorder.last(CoordinatorsNotMoved), "the cluster file names coordinators") {
+				t.Errorf("the event does not say what is wrong with the file: %q", h.recorder.last(CoordinatorsNotMoved))
+			}
+			if ops.Status.Step.State != string(stepExcludingProcesses) {
+				t.Errorf("step = %s, want ExcludingProcesses", ops.Status.Step.State)
+			}
+		})
+	}
+}
+
+// U-128: the event of a failed coordinators command carries what fdbcli
+// printed. The Job is deleted an hour after it ends, and the event is what is
+// left.
+//
+// Regression: 2026-11-30-coordinator-move-drops-tls. Six windows reported
+// "Job ...-coordinators failed" and nothing else, and the Jobs were gone when
+// the events were read.
+func TestAFailedCoordinatorsCommandSaysWhatFdbcliPrinted(t *testing.T) {
+	h := windowAt(t, fourHostWorld(), stepMovingCoordinators)
+	h.pass()
+	job := h.mustJob(fdbCommandCoordinators)
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: job.Name + "-x1y2z", Namespace: testNamespace,
+			Labels: map[string]string{"batch.kubernetes.io/job-name": job.Name},
+		},
+		Spec: corev1.PodSpec{NodeName: otherWorker},
+	}
+	if err := h.c.Create(context.Background(), pod); err != nil {
+		t.Fatal(err)
+	}
+	pod.Status.ContainerStatuses = []corev1.ContainerStatus{{
+		State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{
+			Message: "ERROR: Coordinators are not reachable\n",
+		}},
+	}}
+	if err := h.c.Status().Update(context.Background(), pod); err != nil {
+		t.Fatal(err)
+	}
+
+	h.jobEnds(fdbCommandCoordinators, false)
+	h.pass()
+	if got := h.recorder.last(CoordinatorsNotMoved); !strings.Contains(got, "failed: ERROR: Coordinators are not reachable;") {
+		t.Errorf("the event does not carry the command's output: %q", got)
+	}
+}
+
 // U-42: a completed command whose file still names the host is a reverted set.
 func TestARevertedSetIsReportedAndFailsOnTheDeadline(t *testing.T) {
 	h := windowAt(t, fourHostWorld(), stepMovingCoordinators)

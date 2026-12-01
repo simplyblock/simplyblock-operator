@@ -7,7 +7,7 @@ image:
     # -- CSI snapshot controller image, used when `snapshotcontroller.create` is `true`.
     repository: quay.io/simplyblock-io/snapshot-controller
     # -- CSI snapshot controller image tag.
-    tag: v8.2.0
+    tag: v8.7.0
     # -- CSI snapshot controller image pull policy.
     pullPolicy: Always
   csiAddonsController:

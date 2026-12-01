@@ -64,6 +64,13 @@ func init() {
 	// +kubebuilder:scaffold:scheme
 }
 
+// Leader election holds a Lease in the manager's own namespace and records each
+// change of leader as an Event. "system" is the placeholder the install replaces
+// with that namespace.
+// +kubebuilder:rbac:groups=coordination.k8s.io,resources=leases,verbs=get;list;watch,namespace=system
+// +kubebuilder:rbac:groups=coordination.k8s.io,resources=leases,verbs=create;update;patch;delete,namespace=system
+// +kubebuilder:rbac:groups="",resources=events,verbs=create;patch
+
 func main() {
 	var metricsAddr string
 	var metricsCertPath, metricsCertName, metricsCertKey string

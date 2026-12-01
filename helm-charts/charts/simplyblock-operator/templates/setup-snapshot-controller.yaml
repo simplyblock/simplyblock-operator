@@ -45,11 +45,14 @@ spec:
             - "--leader-election=true"
             # VolumeGroupSnapshot support (design §9, P0-4): reconcile
             # VolumeGroupSnapshot / VolumeGroupSnapshotContent objects. This
-            # controller release watches v1beta1 only, so the gate is on only
-            # where v1beta1 is served or the chart installs the CRDs; elsewhere
-            # the watch would fail and log on every retry (GitHub #978).
+            # controller release speaks v1. The gate is on where v1 is served
+            # or the chart installs the CRDs, and where the cluster serves
+            # v1beta1 only: those are the CRDs of an earlier release, which the
+            # operator replaces and then restarts this controller. It is off
+            # where v1beta2 is all there is, a version this release cannot
+            # watch (GitHub #978).
             {{- $groupSnapshotAPI := include "simplyblock.groupSnapshotAPIVersion" . }}
-            - "--feature-gates=CSIVolumeGroupSnapshot={{ or (eq $groupSnapshotAPI "v1beta1") (eq $groupSnapshotAPI "") }}"
+            - "--feature-gates=CSIVolumeGroupSnapshot={{ ne $groupSnapshotAPI "v1beta2" }}"
             - "--worker-threads=10"
             - "--kube-api-qps=50"
             - "--kube-api-burst=100"
