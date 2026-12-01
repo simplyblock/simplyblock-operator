@@ -15,9 +15,14 @@ import (
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 )
 
+// testBackupEndpoint is a TEST-NET-3 literal (RFC 5737): resolvable without a
+// DNS lookup, and not one of the SSRF-blocked ranges atlasnet.ValidateExternalURL
+// refuses.
+const testBackupEndpoint = "https://203.0.113.20:9000"
+
 func withBackup(c *simplyblockv1alpha2.StorageCluster) {
 	c.Spec.Backup = &simplyblockv1alpha2.BackupStoreSpec{
-		Endpoint: "https://203.0.113.20:9000",
+		Endpoint: testBackupEndpoint,
 		Bucket:   "backups",
 		Credentials: &simplyblockv1alpha2.BackupCredentials{
 			Source: simplyblockv1alpha2.BackupCredentialsSourceProviderChain,
@@ -42,7 +47,7 @@ func TestRecordBackupConfigSendsAndReportsOnSuccess(t *testing.T) {
 	if len(sent) != 1 {
 		t.Fatalf("the control plane was sent %d backup configs, want 1", len(sent))
 	}
-	if sent[0].Endpoint != "https://203.0.113.20:9000" || sent[0].BucketName != "backups" {
+	if sent[0].Endpoint != testBackupEndpoint || sent[0].BucketName != "backups" {
 		t.Errorf("sent %+v", sent[0])
 	}
 	if !rec.has(BackupConfigured) {

@@ -36,7 +36,7 @@ import (
 	atlascp "github.com/simplyblock/atlas/controlplane"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
-	"github.com/simplyblock/simplyblock-operator/internal/controllers/cluster"
+	clustercontroller "github.com/simplyblock/simplyblock-operator/internal/controllers/cluster"
 	"github.com/simplyblock/simplyblock-operator/internal/webapi"
 )
 
@@ -226,7 +226,7 @@ func (v *StorageClusterValidator) admitBackupConfigChange(
 	// operator's own identity means nothing. An unreadable secret falls back
 	// to the operator's own ambient credentials, same as sync() does.
 	readCtx := ctx
-	if secret, err := cluster.ReadClusterSecret(ctx, v.Client, &oldCluster); err == nil && secret != "" {
+	if secret, err := clustercontroller.ReadClusterSecret(ctx, v.Client, &oldCluster); err == nil && secret != "" {
 		readCtx = webapi.WithBearerToken(ctx, secret)
 	}
 
