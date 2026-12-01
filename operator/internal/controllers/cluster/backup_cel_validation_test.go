@@ -115,11 +115,16 @@ func TestBackupStoreCredentialsSourceRules(t *testing.T) {
 	}
 }
 
-// TestStorageClusterBackupIsImmutableOnceSet pins the +k8s:immutable rule on
-// spec.backup: a cluster created without a store gains one by acquiring the
-// field, which is the once-set transition this is for, and the field is then
-// locked -- not even a second location, and not clearing it back to none.
-func TestStorageClusterBackupIsImmutableOnceSet(t *testing.T) {
+// TestStorageClusterBackupCannotBeClearedOnceSet pins spec.backup's one CEL
+// rule: a cluster created without a store gains one by acquiring the field,
+// which is the once-set transition this is for, and the field can then never
+// be cleared back to none. Changing its *content* once set is a different
+// question -- whether the control plane has already accepted it, a fact CEL
+// cannot reach -- and is refused by the StorageCluster validating webhook
+// instead (storagecluster_backupconfig_validator_test.go in internal/webhook),
+// not by a rule on this type, so a content change is admitted by the
+// apiserver alone here.
+func TestStorageClusterBackupCannotBeClearedOnceSet(t *testing.T) {
 	apiClient := apiServer(t)
 	ctx := context.Background()
 
@@ -148,17 +153,15 @@ func TestStorageClusterBackupIsImmutableOnceSet(t *testing.T) {
 	}{
 		"changing the bucket": {
 			mutate: func(c *simplyblockv1alpha2.StorageCluster) { c.Spec.Backup.Bucket = "other-bucket" },
-			reason: "field is immutable",
 		},
 		"changing the endpoint": {
 			mutate: func(c *simplyblockv1alpha2.StorageCluster) {
 				c.Spec.Backup.Endpoint = "https://s3.elsewhere.com"
 			},
-			reason: "field is immutable",
 		},
 		"clearing the block": {
 			mutate: func(c *simplyblockv1alpha2.StorageCluster) { c.Spec.Backup = nil },
-			reason: "field backup is immutable once set",
+			reason: "spec.backup cannot be cleared once set",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -168,6 +171,10 @@ func TestStorageClusterBackupIsImmutableOnceSet(t *testing.T) {
 			}
 			tc.mutate(&stored)
 			err := apiClient.Update(ctx, &stored)
+			if tc.reason == "" {
+				wantAccepted(t, err)
+				return
+			}
 			wantRejected(t, err, tc.reason)
 		})
 	}

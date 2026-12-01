@@ -901,12 +901,17 @@ func main() {
 		peerSite = siteLink
 	}
 
+	// Shared with the StorageCluster validating webhook below, which asks it
+	// the same question sync() does -- does this cluster already have a
+	// backup configuration -- rather than building a second client.
+	clusterControlPlane := clustercontroller.NewControlPlane(controlPlaneEndpoint, controlPlaneCredential)
+
 	if err := (&clustercontroller.StorageClusterReconciler{
 		SiteLink:     siteLinkProber,
 		Client:       mgr.GetClient(),
 		Scheme:       mgr.GetScheme(),
 		Recorder:     mgr.GetEventRecorder("storagecluster-controller"),
-		API:          clustercontroller.NewControlPlane(controlPlaneEndpoint, controlPlaneCredential),
+		API:          clusterControlPlane,
 		Namespace:    operatorNamespace,
 		Clusters:     clusterSubscription,
 		Tasks:        taskSubscription,
@@ -1583,8 +1588,9 @@ func main() {
 
 		mgr.GetWebhookServer().Register("/validate-storage-simplyblock-io-v1alpha2-storagecluster",
 			&webhook.Admission{Handler: &internalwebhook.StorageClusterValidator{
-				Client:  mgr.GetClient(),
-				Decoder: admission.NewDecoder(mgr.GetScheme()),
+				Client:       mgr.GetClient(),
+				Decoder:      admission.NewDecoder(mgr.GetScheme()),
+				ControlPlane: clusterControlPlane,
 			}})
 		setupLog.Info("registered storagecluster validating webhook")
 

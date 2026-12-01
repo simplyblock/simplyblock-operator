@@ -714,8 +714,11 @@ spec:
                     the target copies are written to and the inventory the operator walks to
                     produce StorageBackup objects. Settable once: a cluster that has never
                     had a store gains one by acquiring the field, and every backup already in
-                    that bucket becomes visible, but once set it cannot be changed or cleared
-                    -- the control plane itself refuses that change.
+                    that bucket becomes visible. It cannot be cleared once set (CRD-enforced,
+                    below). Changing its content once the control plane has accepted it is
+                    refused at admission by the StorageCluster validating webhook, which asks
+                    the control plane whether this cluster already has one -- not by a CEL
+                    rule, since that fact lives outside this object and CEL cannot reach it.
                   properties:
                     bucket:
                       description: Bucket is the bucket backups are written to and read from.
@@ -796,8 +799,6 @@ spec:
                     - endpoint
                   type: object
                   x-kubernetes-validations:
-                    - message: field is immutable
-                      rule: self == oldSelf
                     - message: one of credentials and the deprecated credentialsSecretRef must be set
                       rule: has(self.credentialsSecretRef) || has(self.credentials)
                     - message: credentials and the deprecated credentialsSecretRef are exclusive
@@ -1948,8 +1949,6 @@ spec:
                   rule: '!has(oldSelf.enableMetadataJournal) || has(self.enableMetadataJournal)'
                 - message: field deviceClass is immutable once set
                   rule: '!has(oldSelf.deviceClass) || has(self.deviceClass)'
-                - message: field backup is immutable once set
-                  rule: '!has(oldSelf.backup) || has(self.backup)'
                 - message: kms is immutable once set
                   rule: '!has(oldSelf.kms) || self.kms == oldSelf.kms'
                 - message: enableArbitration and arbitration are only valid when clusterMode is Dual
@@ -1976,6 +1975,8 @@ spec:
                   rule: has(self.superclusterRef) || !has(self.disablePlacement)
                 - message: a data network attached through a NetworkAttachmentDefinition serves NVMe/TCP only
                   rule: '!has(self.storageNodes) || !has(self.storageNodes.network) || !has(self.storageNodes.network.data) || self.storageNodes.network.data.size() == 0 || !has(self.fabricType) || self.fabricType == ''tcp'''
+                - message: spec.backup cannot be cleared once set
+                  rule: '!has(oldSelf.backup) || has(self.backup)'
             status:
               properties:
                 activeOpsRef:

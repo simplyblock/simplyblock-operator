@@ -930,12 +930,7 @@ const (
 // +kubebuilder:validation:XValidation:rule="!(has(self.supercluster) && has(self.superclusterRef))",message="a supercluster cannot be a member of another"
 // +kubebuilder:validation:XValidation:rule="has(self.superclusterRef) || !has(self.disablePlacement)",message="disablePlacement is valid only on a member"
 // +kubebuilder:validation:XValidation:rule="!has(self.storageNodes) || !has(self.storageNodes.network) || !has(self.storageNodes.network.data) || self.storageNodes.network.data.size() == 0 || !has(self.fabricType) || self.fabricType == 'tcp'",message="a data network attached through a NetworkAttachmentDefinition serves NVMe/TCP only"
-// +kubebuilder:validation:XValidation:rule="!has(oldSelf.backup) || !has(self.backup) || self.backup.endpoint == oldSelf.backup.endpoint",message="spec.backup.endpoint is immutable"
-// +kubebuilder:validation:XValidation:rule="!has(oldSelf.backup) || !has(self.backup) || self.backup.bucket == oldSelf.backup.bucket",message="spec.backup.bucket is immutable"
-// +kubebuilder:validation:XValidation:rule="!has(oldSelf.backup) || !has(self.backup) || !has(oldSelf.backup.region) || (has(self.backup.region) && self.backup.region == oldSelf.backup.region)",message="spec.backup.region is immutable once set"
-// +kubebuilder:validation:XValidation:rule="!has(oldSelf.backup) || !has(self.backup) || !has(oldSelf.backup.credentialsSecretRef) || (has(self.backup.credentialsSecretRef) && self.backup.credentialsSecretRef == oldSelf.backup.credentialsSecretRef)",message="spec.backup.credentialsSecretRef is immutable once set"
-// +kubebuilder:validation:XValidation:rule="!has(oldSelf.backup) || !has(self.backup) || !has(oldSelf.backup.credentials) || !has(self.backup.credentials) || self.backup.credentials.source == oldSelf.backup.credentials.source",message="spec.backup.credentials.source is immutable"
-// +kubebuilder:validation:XValidation:rule="!has(oldSelf.backup) || !has(self.backup) || !has(oldSelf.backup.credentials) || !has(self.backup.credentials) || !has(oldSelf.backup.credentials.secretRef) || (has(self.backup.credentials.secretRef) && self.backup.credentials.secretRef == oldSelf.backup.credentials.secretRef)",message="spec.backup.credentials.secretRef is immutable once set"
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.backup) || has(self.backup)",message="spec.backup cannot be cleared once set"
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.stretched) || !has(self.stretched) || self.stretched.site == oldSelf.stretched.site",message="spec.stretched.site is immutable: a site is a property of the installation"
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.stretched) || !has(self.stretched) || self.stretched.peerSite == oldSelf.stretched.peerSite",message="spec.stretched.peerSite is immutable"
 type StorageClusterSpec struct {
@@ -1181,10 +1176,12 @@ type StorageClusterSpec struct {
 	// the target copies are written to and the inventory the operator walks to
 	// produce StorageBackup objects. Settable once: a cluster that has never
 	// had a store gains one by acquiring the field, and every backup already in
-	// that bucket becomes visible, but once set it cannot be changed or cleared
-	// -- the control plane itself refuses that change.
+	// that bucket becomes visible. It cannot be cleared once set (CRD-enforced,
+	// below). Changing its content once the control plane has accepted it is
+	// refused at admission by the StorageCluster validating webhook, which asks
+	// the control plane whether this cluster already has one -- not by a CEL
+	// rule, since that fact lives outside this object and CEL cannot reach it.
 	// +optional
-	// +k8s:immutable
 	Backup *BackupStoreSpec `json:"backup,omitempty"`
 
 	// DisableDataRealignment turns off the post-migration data realignment,
