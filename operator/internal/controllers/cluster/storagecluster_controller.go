@@ -1263,8 +1263,9 @@ func (r *StorageClusterReconciler) recordBackupConfig(
 	}
 	backup, err := r.backupConfig(ctx, cluster)
 	if err != nil {
-		logf.FromContext(ctx).Error(err, "spec.backup could not be resolved",
-			"cluster", cluster.Name)
+		r.Recorder.Eventf(cluster, nil, corev1.EventTypeWarning,
+			BackupCredentialsError, BackupCredentialsError,
+			"The backup credentials could not be resolved: %v", err)
 		return
 	}
 	if backup == nil {

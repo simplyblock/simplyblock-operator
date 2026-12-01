@@ -1,7 +1,8 @@
-// Tests for recordBackupConfig: what it sends, and how it tells the control
+// Tests for recordBackupConfig: what it sends, how it tells the control
 // plane's three possible answers apart -- a success, the benign "already
 // configured" (409, errs.ErrAlreadyExists) that every pass after the first
-// hits, and a genuine refusal (400) worth a Warning event.
+// hits, and a genuine refusal (400) worth a Warning event -- and what it
+// reports when spec.backup cannot even be resolved (an unreadable Secret).
 
 package cluster
 
@@ -9,6 +10,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	corev1 "k8s.io/api/core/v1"
 
 	atlascp "github.com/simplyblock/atlas/controlplane"
 
@@ -108,5 +111,33 @@ func TestRecordBackupConfigInvalidIsReportedAsWarning(t *testing.T) {
 	}
 	if rec.has(BackupConfigured) {
 		t.Error("an invalid configuration emitted BackupConfigured")
+	}
+}
+
+// A Secret that stops resolving after the cluster was already created (edited
+// away, or never there) is the same configuration error creationParams
+// reports on the creation path -- a BackupCredentialsError Warning event, not
+// just a log line nothing on the object reflects.
+func TestRecordBackupConfigUnresolvableSecretIsReportedAsWarning(t *testing.T) {
+	api := &fakeControlPlane{
+		cluster: func(string) (atlascp.Cluster, error) { return activeCluster(), nil },
+	}
+	rec := &recorder{}
+	cluster := newTestCluster(func(c *simplyblockv1alpha2.StorageCluster) {
+		c.Spec.Backup = &simplyblockv1alpha2.BackupStoreSpec{
+			Endpoint:             testBackupEndpoint,
+			Bucket:               "backups",
+			CredentialsSecretRef: &corev1.LocalObjectReference{Name: "missing"},
+		}
+	})
+	r := newClusterReconciler(t, api, rec, cluster)
+
+	reconcileCluster(t, r, 1)
+
+	if rec.typeFor(BackupCredentialsError) != "Warning" {
+		t.Fatalf("BackupCredentialsError type = %q, want Warning", rec.typeFor(BackupCredentialsError))
+	}
+	if rec.has(BackupConfigured) || rec.has(BackupConfigRefused) {
+		t.Error("an unresolved secret also emitted a control-plane-response event")
 	}
 }
