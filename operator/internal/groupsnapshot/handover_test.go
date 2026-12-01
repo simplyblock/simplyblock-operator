@@ -130,7 +130,7 @@ func TestAClusterWithoutTheCRDsHasNothingToMigrate(t *testing.T) {
 // A platform's CRDs, already at v1: not ours, and not reported as something
 // somebody still has to migrate.
 func TestCRDsAlreadyAtV1AreNotReported(t *testing.T) {
-	var objs []client.Object
+	objs := make([]client.Object, 0, len(CRDNames()))
 	for _, name := range CRDNames() {
 		crd := &unstructured.Unstructured{}
 		crd.SetGroupVersionKind(crdGVK)
