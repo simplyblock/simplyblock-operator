@@ -439,12 +439,19 @@ const (
 // The replicas are on separate nodes, but an EKS node group update drains its
 // nodes one after another on a timer: without the budget the second drain can
 // evict the other replica while the first one's replacement is still starting.
+//
+// A replica a storage node's maintenance window holds is left to that window's
+// budget. It still counts toward the Deployment's replicas, so while it is held
+// this budget allows no eviction of the other one either.
 func webAPIDisruptionBudget(namespace string) *policyv1.PodDisruptionBudget {
 	return &policyv1.PodDisruptionBudget{
 		ObjectMeta: metav1.ObjectMeta{Name: ComponentWebAPI, Namespace: namespace},
 		Spec: policyv1.PodDisruptionBudgetSpec{
 			MaxUnavailable: ptr.To(intstr.FromInt32(1)),
-			Selector:       &metav1.LabelSelector{MatchLabels: map[string]string{appLabel: ComponentWebAPI}},
+			Selector: &metav1.LabelSelector{
+				MatchLabels:      map[string]string{appLabel: ComponentWebAPI},
+				MatchExpressions: notHeldByAStorageNodeWindow(),
+			},
 		},
 	}
 }
