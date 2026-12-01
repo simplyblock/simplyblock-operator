@@ -273,7 +273,7 @@ func TestAWaitingWindowKeepsItsGuardOnANodeTheDrainWouldStillHurt(t *testing.T) 
 func TestAWaitingWindowLeavesTheManagementAPIPodAlone(t *testing.T) {
 	spdk := anSpdkPod(opsWorker, "4420")
 	r, apiClient := anOpsWorld(t, aControlPlane(), aWaitingWindow("a-window"),
-		spdk, aWebAPIPod(opsWorker), anFDBPod(opsWorker))
+		spdk, aWebAPIPod(opsWorker), anFDBPod(opsWorker), anFDBPod(opsTarget))
 	r.Clusters = aDegradedCluster()
 
 	pass(t, r, "a-window")
@@ -292,21 +292,24 @@ func TestAWaitingWindowLeavesTheManagementAPIPodAlone(t *testing.T) {
 	if !guarded(t, apiClient, "simplyblock-fdb-cluster-log-"+opsWorker) {
 		t.Error("the FoundationDB pod is no longer held while the window waits")
 	}
+	if guarded(t, apiClient, "simplyblock-fdb-cluster-log-"+opsTarget) {
+		t.Error("a FoundationDB pod on another worker is held by this worker's window")
+	}
 }
 
 // The hold the shutdown needs is still raised, by the window that was waiting,
 // once it is its turn.
 func TestAWindowThatWasWaitingHoldsTheAPIPodWhenItShutsDown(t *testing.T) {
 	spdk := anSpdkPod(opsWorker, "4420")
-	r, apiClient := anOpsWorld(t, aControlPlane(), aWaitingWindow("a-window"),
+	r, apiClient := anOpsWorld(t, aControlPlane(), aWaitingWindow("the-window"),
 		aReadyStoragePod(opsWorker), spdk, aWebAPIPod(opsWorker))
 	r.Clusters = aDegradedCluster()
-	pass(t, r, "a-window")
+	pass(t, r, "the-window")
 	if guarded(t, apiClient, "simplyblock-webappapi-"+opsWorker) {
 		t.Fatal("precondition: the waiting window holds the management API pod")
 	}
 
-	if _, err := performing(t, r, operationRead(t, apiClient, "a-window"), stepShuttingDown); err != nil {
+	if _, err := performing(t, r, operationRead(t, apiClient, "the-window"), stepShuttingDown); err != nil {
 		t.Fatalf("shutting down: %v", err)
 	}
 	if !guarded(t, apiClient, "simplyblock-webappapi-"+opsWorker) {
