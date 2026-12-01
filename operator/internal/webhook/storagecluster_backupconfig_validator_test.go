@@ -43,9 +43,14 @@ func backupTestCluster(uuid string, backup *simplyblockv1alpha2.BackupStoreSpec)
 	}
 }
 
+// testBackupEndpoint is a TEST-NET-3 literal (RFC 5737), resolvable with no
+// DNS lookup and outside the fake ControlPlane this test never actually calls
+// a URL validator against -- it only needs to look like an endpoint.
+const testBackupEndpoint = "https://203.0.113.20:9000"
+
 func backupStore(bucket string) *simplyblockv1alpha2.BackupStoreSpec {
 	return &simplyblockv1alpha2.BackupStoreSpec{
-		Endpoint: "https://203.0.113.20:9000",
+		Endpoint: testBackupEndpoint,
 		Bucket:   bucket,
 		Credentials: &simplyblockv1alpha2.BackupCredentials{
 			Source: simplyblockv1alpha2.BackupCredentialsSourceProviderChain,
