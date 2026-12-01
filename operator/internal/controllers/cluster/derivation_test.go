@@ -4,7 +4,7 @@
 // Each of these is a place where an absent field has to mean something
 // definite. A nil stripe block is one parity chunk rather than zero, a nil
 // threshold is the control plane's own default rather than an alarm at zero
-// percent, and an absent concurrency limit is one worker rather than none.
+// percent, and an absent worker cap is no cap rather than a cap of one.
 // Every one of those defaults is invisible in the spec and visible only in what
 // the cluster then does.
 
@@ -25,23 +25,30 @@ import (
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 )
 
-func TestEffectiveConcurrentRestarts(t *testing.T) {
+// status.maxConcurrentWorkerRestarts is the worker cap in force, and it is the
+// cap the spec states or nothing. It was the smaller of the spec and the fault
+// tolerance, with one for a spec that said nothing: that read "1" on a cluster
+// whose gate lets a whole failure domain go, and clamped a cap of workers to a
+// count of failure domains. What the storage can afford is
+// status.maxFaultTolerance, and the gate applies the two apart.
+func TestThePublishedWorkerCapIsTheStatedOneOrNone(t *testing.T) {
 	for name, tc := range map[string]struct {
 		spec, faultTolerance *int32
-		want                 int32
+		want                 *int32
 	}{
-		"below the fault tolerance: the spec wins": {ptr.To(int32(2)), ptr.To(int32(4)), 2},
-		"above the fault tolerance: clamped":       {ptr.To(int32(4)), ptr.To(int32(2)), 2},
-		"equal to the fault tolerance: no clamp":   {ptr.To(int32(3)), ptr.To(int32(3)), 3},
-		"neither stated: one worker at a time":     {nil, nil, 1},
-		"no fault tolerance reported: no clamp":    {ptr.To(int32(5)), nil, 5},
-		"a fault tolerance of zero: no clamp":      {ptr.To(int32(5)), ptr.To(int32(0)), 5},
-		"a spec of zero is read as unstated":       {ptr.To(int32(0)), ptr.To(int32(4)), 1},
+		"below the fault tolerance: as stated":       {ptr.To(int32(2)), ptr.To(int32(4)), ptr.To(int32(2))},
+		"above the fault tolerance: still as stated": {ptr.To(int32(4)), ptr.To(int32(2)), ptr.To(int32(4))},
+		"nothing stated: no cap":                     {nil, ptr.To(int32(1)), nil},
+		"nothing stated or reported: no cap":         {nil, nil, nil},
+		"a spec of zero is read as unstated":         {ptr.To(int32(0)), ptr.To(int32(4)), nil},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := effectiveConcurrentRestarts(tc.spec, tc.faultTolerance)
-			if got == nil || *got != tc.want {
-				t.Errorf("effectiveConcurrentRestarts = %v, want %d", got, tc.want)
+			got := statedWorkerCap(tc.spec)
+			switch {
+			case tc.want == nil && got != nil:
+				t.Errorf("published cap = %d, want none", *got)
+			case tc.want != nil && (got == nil || *got != *tc.want):
+				t.Errorf("published cap = %v, want %d", got, *tc.want)
 			}
 		})
 	}

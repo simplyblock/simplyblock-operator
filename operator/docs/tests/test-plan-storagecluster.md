@@ -68,7 +68,7 @@ File: `operator/internal/controllers/cluster/storagecluster_controller_test.go`
 | #    | Scenario                                                     | Type     | Test                                                       |
 |------|--------------------------------------------------------------|----------|------------------------------------------------------------|
 | U-06 | Finalizer added on the first reconcile of a new CR           | Positive | `TestTheFinalizerIsAddedOnTheFirstReconcile`               |
-| U-07 | `status.uuid` present: reconcile takes the steady-state path | Positive | `TestTheEffectiveRestartLimitIsClampedToTheFaultTolerance` |
+| U-07 | `status.uuid` present: reconcile takes the steady-state path | Positive | `TestTheStatedWorkerCapIsPublishedBesideTheFaultTolerance` |
 | U-08 | CR not found: reconcile returns without requeue              | Negative | `TestReconcilingAClusterThatIsGoneDoesNothing`             |
 
 ### Entity Reconciler: Creation (design §4.2)
@@ -105,7 +105,7 @@ File: `operator/internal/controllers/cluster/storagecluster_controller_test.go`
 | #     | Scenario                                                                                                     | Type       | Test                                                                                       |
 |-------|--------------------------------------------------------------------------------------------------------------|------------|--------------------------------------------------------------------------------------------|
 | U-21  | Backend reports the same status, NQN, and rebalancing flag: no patch issued                                  | Boundary   | —                                                                                          |
-| U-22  | Backend status changed: status patched and requeued                                                          | Positive   | `TestTheEffectiveRestartLimitIsClampedToTheFaultTolerance`                                 |
+| U-22  | Backend status changed: status patched and requeued                                                          | Positive   | `TestTheStatedWorkerCapIsPublishedBesideTheFaultTolerance`                                 |
 | U-23  | Backend read fails: requeue, status left untouched                                                           | Negative   | —                                                                                          |
 | U-24  | Per-cluster Secret missing: sync proceeds without the credentials upsert                                     | Boundary   | `TestTheTaskWindowHoldsOnlyWhatIsRunning`                                                  |
 | U-69  | `status.phase` follows the control plane's lifecycle string                                                  | Positive   | `TestThePhaseFollowsTheControlPlanesStatus`                                                |
@@ -124,21 +124,21 @@ asked leaves the last reading in place.
 
 File: `operator/internal/controllers/cluster/derivation_test.go`
 
-| #    | Helper                        | Scenario                                                 | Type     | Test                                         |
-|------|-------------------------------|----------------------------------------------------------|----------|----------------------------------------------|
-| U-25 | `backupConfig`                | Credentials resolved from the referenced Secret          | Positive | `TestTheBackupStoreResolvesItsCredentials`   |
-| U-26 | `backupConfig`                | Secret missing a required key                            | Negative | `TestABackupSecretMissingAKeyIsRefused`      |
-| U-27 | `effectiveConcurrentRestarts` | `spec` value below fault tolerance: `spec` value wins    | Positive | `TestEffectiveConcurrentRestarts`            |
-| U-28 | `effectiveConcurrentRestarts` | `spec` value above fault tolerance: clamped to tolerance | Boundary | `TestEffectiveConcurrentRestarts`            |
-| U-29 | `effectiveConcurrentRestarts` | `spec` value equal to fault tolerance: neither clamps    | Boundary | `TestEffectiveConcurrentRestarts`            |
-| U-30 | `effectiveConcurrentRestarts` | Both `nil`: defaults to 1                                | Boundary | `TestEffectiveConcurrentRestarts`            |
-| U-31 | `effectiveConcurrentRestarts` | Fault tolerance zero or `nil`: no clamp applied          | Boundary | `TestEffectiveConcurrentRestarts`            |
-| U-32 | `capacityThreshold`           | `nil` threshold block yields zero                        | Boundary | `TestAnUnstatedThresholdIsZeroOnTheWire`     |
-| U-33 | `stripeDataChunks`            | `nil` stripe block yields 1, not zero                    | Boundary | `TestStripeChunksDefaultToOneRatherThanZero` |
-| U-34 | `StripeParityChunks`          | `nil` stripe block yields 1, not zero                    | Boundary | `TestStripeChunksDefaultToOneRatherThanZero` |
-| U-35 | `vaultConfig`                 | A key store that resolves to a restricted address        | Negative | `TestAVaultURLThatIsNotExternalIsRefused`    |
-| U-73 | `vaultConfig`                 | An absent or empty block sends nothing                   | Boundary | `TestAnAbsentKeyStoreSendsNothing`           |
-| U-74 | `backupConfig`                | The four removed how-a-copy-is-taken fields are not sent | Positive | `TestTheBackupStoreResolvesItsCredentials`   |
+| #    | Helper               | Scenario                                                              | Type     | Test                                                       |
+|------|----------------------|-----------------------------------------------------------------------|----------|------------------------------------------------------------|
+| U-25 | `backupConfig`       | Credentials resolved from the referenced Secret                       | Positive | `TestTheBackupStoreResolvesItsCredentials`                 |
+| U-26 | `backupConfig`       | Secret missing a required key                                         | Negative | `TestABackupSecretMissingAKeyIsRefused`                    |
+| U-27 | `statedWorkerCap`    | `spec` value below fault tolerance: published as stated               | Positive | `TestThePublishedWorkerCapIsTheStatedOneOrNone`            |
+| U-28 | `statedWorkerCap`    | `spec` value above fault tolerance: published as stated, not clamped  | Boundary | `TestThePublishedWorkerCapIsTheStatedOneOrNone`            |
+| U-29 | `statedWorkerCap`    | `spec` states a cap: `status` publishes it beside `maxFaultTolerance` | Positive | `TestTheStatedWorkerCapIsPublishedBesideTheFaultTolerance` |
+| U-30 | `statedWorkerCap`    | `spec` states none: `status` publishes none                           | Boundary | `TestAClusterThatStatesNoWorkerCapPublishesNone`           |
+| U-31 | `statedWorkerCap`    | `spec` value of zero: read as unstated                                | Boundary | `TestThePublishedWorkerCapIsTheStatedOneOrNone`            |
+| U-32 | `capacityThreshold`  | `nil` threshold block yields zero                                     | Boundary | `TestAnUnstatedThresholdIsZeroOnTheWire`                   |
+| U-33 | `stripeDataChunks`   | `nil` stripe block yields 1, not zero                                 | Boundary | `TestStripeChunksDefaultToOneRatherThanZero`               |
+| U-34 | `StripeParityChunks` | `nil` stripe block yields 1, not zero                                 | Boundary | `TestStripeChunksDefaultToOneRatherThanZero`               |
+| U-35 | `vaultConfig`        | A key store that resolves to a restricted address                     | Negative | `TestAVaultURLThatIsNotExternalIsRefused`                  |
+| U-73 | `vaultConfig`        | An absent or empty block sends nothing                                | Boundary | `TestAnAbsentKeyStoreSendsNothing`                         |
+| U-74 | `backupConfig`       | The four removed how-a-copy-is-taken fields are not sent              | Positive | `TestTheBackupStoreResolvesItsCredentials`                 |
 
 ### Operation Reconciler: Lifecycle and Lock (design §6.1, §8)
 

@@ -2051,11 +2051,13 @@ The shutdown call is skipped when the node is already `in_shutdown` as well as
 refusal the step reads as an error spends the window's budget backing off against
 its own progress.
 
-**`Holding` is the concurrency gate, and it is a cluster-wide count.** How many
-workers may be in maintenance at once is
-`StorageCluster.status.maxConcurrentWorkerRestarts`, which is
-`min(spec.maxConcurrentWorkerRestarts, status.maxFaultTolerance)` computed by the
-cluster ([`design-storagecluster.md`](design-storagecluster.md) §3.3). Counting
+**`Holding` is the concurrency gate, and it is a cluster-wide count.** It applies
+two limits apart and the stricter decides. What the storage can afford is
+`StorageCluster.status.maxFaultTolerance`, counted in units: failure domains
+where a domain is the unit, and workers everywhere else. What the owner allows is
+`StorageCluster.spec.maxConcurrentWorkerRestarts`, counted in workers on every
+cluster and absent unless stated
+([`design-storagecluster.md`](design-storagecluster.md) §3.1). Counting
 operations rather than nodes is what makes the gate correct across a multi-socket
 worker: two nodes on one host go into maintenance together, and the pair is one
 worker's worth of unavailability.
@@ -2072,7 +2074,9 @@ domains: at a fault tolerance of one, one whole failure domain may be in
 maintenance at once. With fewer domains a domain holds several chunks of a
 stripe, and the count stays by worker. How many workers of the domain are
 cordoned at once is what the drain decides, a MachineConfigPool's
-`maxUnavailable` for example, and the gate does not add a second cap.
+`maxUnavailable` for example. `spec.maxConcurrentWorkerRestarts`, where the
+cluster states one, caps the workers in maintenance inside a domain too: a
+worker cordoned beyond it holds at `Holding` until one of the others is back.
 
 The workers of a domain still go down one after another, because the control
 plane takes one node through a shutdown at a time. A window waits at `Holding`

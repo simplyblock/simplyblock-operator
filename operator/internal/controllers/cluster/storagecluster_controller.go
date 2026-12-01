@@ -711,8 +711,7 @@ func (r *StorageClusterReconciler) persist(
 		status.ErasureCodingScheme = fmt.Sprintf("%dx%d", found.NDCS, found.NPCS)
 		status.Configured = true
 		status.MaxFaultTolerance = &ftt
-		status.MaxConcurrentWorkerRestarts = effectiveConcurrentRestarts(
-			cluster.Spec.MaxConcurrentWorkerRestarts, &ftt)
+		status.MaxConcurrentWorkerRestarts = statedWorkerCap(cluster.Spec.MaxConcurrentWorkerRestarts)
 		// The adoption record carries no rebalancing flag: it is the creation
 		// snapshot, and the steady-state pass rewrites the phase from the
 		// stream on the pass that follows.
@@ -832,8 +831,7 @@ func (r *StorageClusterReconciler) sync(
 		status.Rebalancing = ptr.To(reading.Rebalancing)
 		status.ErasureCodingScheme = fmt.Sprintf("%dx%d", reading.NDCS, reading.NPCS)
 		status.MaxFaultTolerance = &ftt
-		status.MaxConcurrentWorkerRestarts = effectiveConcurrentRestarts(
-			cluster.Spec.MaxConcurrentWorkerRestarts, &ftt)
+		status.MaxConcurrentWorkerRestarts = statedWorkerCap(cluster.Spec.MaxConcurrentWorkerRestarts)
 		status.Phase = phaseFor(reading.Status, reading.Rebalancing, reading.Shrinking)
 		status.Tasks = tasks
 		status.Stretched = stretched

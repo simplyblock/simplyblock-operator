@@ -727,6 +727,10 @@ Files: `operator/internal/controllers/node/hostmaintenance_test.go`,
 | U-553 | A window does not wait at `Holding` for a node that is offline                                       | Positive   | `TestAWindowDoesNotWaitForAPeerThatIsDown`                  |
 | U-560 | A node that has not joined neither accounts for a degraded cluster nor holds a window                | Boundary   | `TestANodeThatNeverJoinedIsNotANodeThatIsDown`              |
 | U-561 | A node being removed does not account for a degraded cluster, and holds a window from another domain | Boundary   | `TestANodeBeingRemovedDoesNotAccountForADegradedCluster`    |
+| U-562 | A worker cap of 1 holds a second worker of the same failure domain                                   | Negative   | `TestTheWorkerCapHoldsASecondWorkerOfTheSameFailureDomain`  |
+| U-563 | The worker cap counts workers inside a failure domain                                                | Boundary   | `TestTheWorkerCapCountsWorkersInsideAFailureDomain`         |
+| U-564 | A worker cap above what the storage can afford does not widen it                                     | Negative   | `TestTheWorkerCapDoesNotWidenWhatTheStorageCanAfford`       |
+| U-565 | No cap stated: the fault tolerance is the only limit                                                 | Positive   | `TestAnUnstatedCapLeavesTheFaultToleranceAsTheOnlyLimit`    |
 
 ### Ops Shape: The Step Machine (design §6.3)
 

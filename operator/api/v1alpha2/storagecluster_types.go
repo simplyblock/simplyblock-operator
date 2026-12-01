@@ -1347,9 +1347,10 @@ type StorageClusterStatus struct {
 	// +optional
 	MaxFaultTolerance *int32 `json:"maxFaultTolerance,omitempty"`
 
-	// MaxConcurrentWorkerRestarts is the smaller of
-	// spec.maxConcurrentWorkerRestarts and maxFaultTolerance, in workers. The
-	// maintenance gate does not read it: it applies the two limits apart.
+	// MaxConcurrentWorkerRestarts is the worker cap in force: the one
+	// spec.maxConcurrentWorkerRestarts states, and absent when it states none.
+	// What the storage can afford is maxFaultTolerance, and the maintenance
+	// gate applies the two apart.
 	// +optional
 	MaxConcurrentWorkerRestarts *int32 `json:"maxConcurrentWorkerRestarts,omitempty"`
 
