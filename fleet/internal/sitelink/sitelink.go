@@ -72,6 +72,12 @@ type Endpoint struct {
 	CA []byte
 }
 
+// The hub calls in this package are the agent's, made with the identity the
+// add-on registration gives it. That registration binds the generated
+// simplyblock-site-link-agent ClusterRole in the member's own namespace only, so
+// an agent reaches its own site's objects and no other member's.
+// +kubebuilder:rbac:groups="",resources=serviceaccounts/token,verbs=create,resourceNames=simplyblock-site-link
+
 // HubToken requests tokens for the site link's ServiceAccount in namespace on
 // the hub, and reuses each until less than a fifth of its lifetime, or less
 // than a minute, remains.
@@ -102,6 +108,8 @@ func HubToken(hub kubernetes.Interface, namespace string) link.TokenSource {
 		return current, nil
 	}
 }
+
+// +kubebuilder:rbac:groups="",resources=configmaps,verbs=get,resourceNames=simplyblock-site-link
 
 // ReadEndpoint reads the relay endpoint the hub published in a member's
 // namespace. A missing ConfigMap, address, or CA is an error: the agent waits

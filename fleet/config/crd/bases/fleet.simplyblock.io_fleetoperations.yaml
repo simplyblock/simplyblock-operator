@@ -91,6 +91,8 @@ spec:
                           Whether an abort is expressible from the current step is declared by that
                           action's graph rather than checked here. Discovery changes nothing, so an
                           aborted run leaves behind at most the config it had already written.
+                          Setting it is final: an unwind withdrawn midway would resume the forward
+                          steps against a partly undone operation, so it cannot be withdrawn.
                         type: boolean
                       action:
                         description: Action is the operation to perform.
@@ -101,7 +103,9 @@ spec:
                         - message: field is immutable
                           rule: self == oldSelf
                       discover:
-                        description: Discover parameterizes action Discover.
+                        description: |-
+                          Discover parameterizes action Discover. Immutable: a different discovery
+                          is a new run.
                         properties:
                           clusterRef:
                             description: |-
@@ -157,8 +161,10 @@ spec:
                                   PcieAllowList restricts candidates to these PCI addresses. This and the two
                                   PCI filters below narrow the NVMe class alone, because a logical block
                                   device has no PCI address to match, so setting any of them on a run that
-                                  scans the block class is rejected by the rule on this type.
+                                  scans the block class is rejected by the rule on this type. Each entry is a
+                                  PCI address in domain:bus:device.function form, such as 0000:3b:00.0.
                                 items:
+                                  pattern: ^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$
                                   type: string
                                 type: array
                                 x-kubernetes-list-type: set
@@ -166,8 +172,9 @@ spec:
                                 description: |-
                                   PcieDenyList excludes these PCI addresses. On a fleet that is uniform
                                   about which slot holds the boot device, this is what keeps that device out
-                                  of every group of every draft.
+                                  of every group of every draft. Entries take the same form as pcieAllowList.
                                 items:
+                                  pattern: ^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$
                                   type: string
                                 type: array
                                 x-kubernetes-list-type: set
@@ -187,6 +194,11 @@ spec:
                               closely enough to spot three control-plane nodes in it. A combined three-node
                               or single-node deployment is the case that wants it, and those are set up
                               deliberately.
+
+                              Left unset, it follows the cluster: when every node is a control-plane node
+                              that also carries the worker role, as on an OpenShift compact cluster, there
+                              is no other machine to use, and the run includes them. An explicit false
+                              keeps them out even then.
 
                               There is no field beside it for infrastructure nodes, because those are used
                               without asking: an OpenShift infra node is the tier a cluster's own
@@ -651,6 +663,18 @@ spec:
                     required:
                     - action
                     type: object
+                    x-kubernetes-validations:
+                    - message: 'spec.discover is immutable: the run reads it again
+                        at every step, so a change would mix two discoveries into
+                        one draft, and a finished run is the record of what produced
+                        its draft; create a new run instead'
+                      rule: has(self.discover) == has(oldSelf.discover) && (!has(self.discover)
+                        || self.discover == oldSelf.discover)
+                    - message: 'spec.abort cannot be withdrawn: the operation may
+                        already be unwinding, and resuming it would run the forward
+                        steps against a partly undone operation'
+                      rule: '!has(oldSelf.abort) || !oldSelf.abort || (has(self.abort)
+                        && self.abort)'
                   storageBackupOps:
                     description: StorageBackupOps runs a backup or a restore.
                     properties:
@@ -665,6 +689,8 @@ spec:
                           action's graph declares that rather than this field: an abort arriving
                           later is reported as an illegal transition while the operation runs on,
                           rather than leaving the work half undone.
+                          Setting it is final: an unwind withdrawn midway would resume the forward
+                          steps against a partly undone operation, so it cannot be withdrawn.
                         type: boolean
                       action:
                         description: Action is the operation to perform.
@@ -850,11 +876,22 @@ spec:
                       rule: '!has(oldSelf.groupBackupID) || has(self.groupBackupID)'
                     - message: field groupBackupRef is immutable once set
                       rule: '!has(oldSelf.groupBackupRef) || has(self.groupBackupRef)'
+                    - message: 'spec.restore is immutable: the steps after Validating
+                        read it without the check Validating made, and the claim is
+                        built from it at the last step, so a block removed, or a field
+                        added, mid-restore is dereferenced as missing or applied unvalidated'
+                      rule: has(self.restore) == has(oldSelf.restore) && (!has(self.restore)
+                        || self.restore == oldSelf.restore)
                     - message: 'set exactly one of backupRef, groupBackupRef and groupBackupID:
                         an operation acts on a single backup or on one whole group
                         backup'
                       rule: '(has(self.backupRef) ? 1 : 0) + (has(self.groupBackupID)
                         ? 1 : 0) + (has(self.groupBackupRef) ? 1 : 0) == 1'
+                    - message: 'spec.abort cannot be withdrawn: the operation may
+                        already be unwinding, and resuming it would run the forward
+                        steps against a partly undone operation'
+                      rule: '!has(oldSelf.abort) || !oldSelf.abort || (has(self.abort)
+                        && self.abort)'
                   storageClusterOps:
                     description: StorageClusterOps runs a cluster-level operation.
                     properties:
@@ -863,6 +900,8 @@ spec:
                           Abort asks a running operation to stop at its next step and unwind.
                           Whether an abort is expressible from the current step is declared by that
                           action's graph rather than checked here.
+                          Setting it is final: an unwind withdrawn midway would resume the forward
+                          steps against a partly undone operation, so it cannot be withdrawn.
                         type: boolean
                       action:
                         description: Action is the operation to perform.
@@ -874,6 +913,7 @@ spec:
                         - Restart
                         - RollingRestart
                         - CancelTask
+                        - GrowDevices
                         type: string
                         x-kubernetes-validations:
                         - message: field is immutable
@@ -923,6 +963,22 @@ spec:
                     - action
                     - clusterRef
                     type: object
+                    x-kubernetes-validations:
+                    - message: 'spec.rollingRestart is immutable: each node''s step
+                        re-reads it, so a change mid-walk restarts the remaining nodes
+                        under other parameters than the first'
+                      rule: has(self.rollingRestart) == has(oldSelf.rollingRestart)
+                        && (!has(self.rollingRestart) || self.rollingRestart == oldSelf.rollingRestart)
+                    - message: 'spec.cancelTask is immutable: Awaiting reads the task
+                        it cancels on every pass, so removing or replacing the block
+                        mid-operation waits on no task or on another'
+                      rule: has(self.cancelTask) == has(oldSelf.cancelTask) && (!has(self.cancelTask)
+                        || self.cancelTask == oldSelf.cancelTask)
+                    - message: 'spec.abort cannot be withdrawn: the operation may
+                        already be unwinding, and resuming it would run the forward
+                        steps against a partly undone operation'
+                      rule: '!has(oldSelf.abort) || !oldSelf.abort || (has(self.abort)
+                        && self.abort)'
                   storageNodeOps:
                     description: StorageNodeOps runs a node-level operation.
                     properties:
@@ -930,9 +986,12 @@ spec:
                         description: |-
                           Abort asks a running operation to stop at its next step and unwind. It is
                           the only mutable field on this spec, because it is the only thing about an
-                          operation that can legitimately be decided after it started. Whether an
+                          operation that can legitimately be decided after it started; the rules on
+                          this type freeze every parameter block and flag. Whether an
                           abort is expressible from the current step is declared by that action's
                           graph rather than checked here.
+                          Setting it is final: an unwind withdrawn midway would resume the forward
+                          steps against a partly undone operation, so it cannot be withdrawn.
                         type: boolean
                       action:
                         description: Action is the operation to perform.
@@ -962,8 +1021,10 @@ spec:
                             description: |-
                               NewSsdPcie lists additional NVMe PCI addresses to bind on the target host,
                               passed through to the control-plane restart as new_ssd_pcie and merged into
-                              the node's effective allow list so they survive a later rebuild.
+                              the node's effective allow list so they survive a later rebuild. Each entry
+                              is a PCI address in domain:bus:device.function form, such as 0000:3b:00.0.
                             items:
+                              pattern: ^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$
                               type: string
                             type: array
                           targetWorkerNode:
@@ -1006,12 +1067,44 @@ spec:
                     - action
                     - nodeRef
                     type: object
+                    x-kubernetes-validations:
+                    - message: 'spec.force is immutable: it is read once, at the step
+                        that issues the restart, so a change is honored or ignored
+                        by when it lands, and the record would not say which'
+                      rule: has(self.force) == has(oldSelf.force) && (!has(self.force)
+                        || self.force == oldSelf.force)
+                    - message: 'spec.reattachVolume is immutable: it is read once,
+                        at the step that issues the restart, so a change is honored
+                        or ignored by when it lands, and the record would not say
+                        which'
+                      rule: has(self.reattachVolume) == has(oldSelf.reattachVolume)
+                        && (!has(self.reattachVolume) || self.reattachVolume == oldSelf.reattachVolume)
+                    - message: 'spec.migrate is immutable: Preparing, Relocating,
+                        and Promoting each read it, and the placement of the relocated
+                        node follows it, so a change or a removal mid-relocation binds
+                        one set of drives and records another, or fails the operation
+                        after the restart onto the target'
+                      rule: has(self.migrate) == has(oldSelf.migrate) && (!has(self.migrate)
+                        || self.migrate == oldSelf.migrate)
+                    - message: 'spec.remove is immutable: Validating, MigratingVolumes,
+                        and Verifying each read the system-volume pattern, and Verifying
+                        deletes the volumes it matches, so a pattern changed mid-drain
+                        deletes volumes the drain should have moved'
+                      rule: has(self.remove) == has(oldSelf.remove) && (!has(self.remove)
+                        || self.remove == oldSelf.remove)
+                    - message: 'spec.abort cannot be withdrawn: the operation may
+                        already be unwinding, and resuming it would run the forward
+                        steps against a partly undone operation'
+                      rule: '!has(oldSelf.abort) || !oldSelf.abort || (has(self.abort)
+                        && self.abort)'
                   storagePoolOps:
                     description: StoragePoolOps runs a pool-level operation.
                     properties:
                       abort:
-                        description: Abort asks a running operation to stop at its
-                          next step and unwind.
+                        description: |-
+                          Abort asks a running operation to stop at its next step and unwind.
+                          Setting it is final: an unwind withdrawn midway would resume the forward
+                          steps against a partly undone operation, so it cannot be withdrawn.
                         type: boolean
                       action:
                         description: |-
@@ -1036,6 +1129,12 @@ spec:
                     - action
                     - poolRef
                     type: object
+                    x-kubernetes-validations:
+                    - message: 'spec.abort cannot be withdrawn: the operation may
+                        already be unwinding, and resuming it would run the forward
+                        steps against a partly undone operation'
+                      rule: '!has(oldSelf.abort) || !oldSelf.abort || (has(self.abort)
+                        && self.abort)'
                 type: object
                 x-kubernetes-validations:
                 - message: field is immutable

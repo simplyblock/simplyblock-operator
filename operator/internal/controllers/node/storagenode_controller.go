@@ -280,6 +280,12 @@ func (r *StorageNodeReconciler) Reconcile(
 	if err := r.adopt(ctx, &node, cluster); err != nil {
 		return ctrl.Result{}, err
 	}
+	if err := r.foldAllowList(ctx, &node, cluster); err != nil {
+		return ctrl.Result{}, err
+	}
+	if err := r.reportDeprecated(ctx, &node); err != nil {
+		return ctrl.Result{}, err
+	}
 
 	// A pod the scheduler has refused holds a provisioning node in CheckingHost
 	// and takes a running one offline, and neither path can name the cause from
@@ -1677,20 +1683,21 @@ func (r *StorageNodeReconciler) addParams(
 	}
 
 	params := utils.StorageNodeSetAddParams{
-		NodeAddress:      r.Workload.NodeAddress(ctx, node.Namespace, node.Spec.ClusterRef, node.Spec.WorkerNode),
-		InterfaceName:    firstNonEmpty(config.MgmtInterface, workload.MgmtInterface),
-		SPDKImage:        config.SpdkImage,
-		SPDKProxyImage:   config.SpdkProxyImage,
-		DataNics:         nicsOf(config.DataInterfaces, workload.DataInterfaces),
-		Namespace:        node.Namespace,
-		JMPercent:        journalPercent(config.JournalManager),
-		Partitions:       partitionsPerDevice(workload, cluster.Spec.DeviceClass),
-		HaJMCount:        journalCount(config.JournalManager),
-		CRName:           cluster.Name,
-		CRNameSpace:      cluster.Namespace,
-		CRPlural:         "storageclusters",
-		Format4K:         ptr.BoolFromOrFalse(workload.EnableFormat4K),
-		SpdkSystemMemory: config.SpdkSystemMemory,
+		NodeAddress:    r.Workload.NodeAddress(ctx, node.Namespace, node.Spec.ClusterRef, node.Spec.WorkerNode),
+		InterfaceName:  firstNonEmpty(config.MgmtInterface, workload.MgmtInterface),
+		SPDKImage:      config.SpdkImage,
+		SPDKProxyImage: config.SpdkProxyImage,
+		DataNics:       nicsOf(config.DataInterfaces, workload.DataInterfaces),
+		Namespace:      node.Namespace,
+		JMPercent:      journalPercent(config.JournalManager),
+		Partitions:     partitionsPerDevice(workload, cluster.Spec.DeviceClass),
+		HaJMCount:      journalCount(config.JournalManager),
+		CRName:         cluster.Name,
+		CRNameSpace:    cluster.Namespace,
+		CRPlural:       "storageclusters",
+		Format4K:       ptr.BoolFromOrFalse(workload.EnableFormat4K),
+		// Deprecated, and still sent for the release it is kept.
+		SpdkSystemMemory: config.SpdkSystemMemory, //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
 		Expand:           ptr.BoolFromOrFalse(config.Expand),
 		Site:             config.Site,
 	}

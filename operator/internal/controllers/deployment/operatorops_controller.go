@@ -176,8 +176,12 @@ func (r *OperatorOpsReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		return r.finalize(ctx, &ops)
 	}
 	if !slices.Contains(ops.Finalizers, operatorOpsFinalizer) {
+		// A patch, not an Update: a typed Update re-serializes the spec through
+		// omitempty, and an explicitly empty discover block would then read as
+		// a new discovery to the immutability rule.
+		base := client.MergeFromWithOptions(ops.DeepCopy(), client.MergeFromWithOptimisticLock{})
 		ops.Finalizers = append(ops.Finalizers, operatorOpsFinalizer)
-		return ctrl.Result{}, r.Update(ctx, &ops)
+		return ctrl.Result{}, r.Patch(ctx, &ops, base)
 	}
 
 	// Terminal and staying that way: the run is the audit record now.
@@ -961,10 +965,11 @@ func (r *OperatorOpsReconciler) finalize(
 		}
 	}
 
+	base := client.MergeFromWithOptions(ops.DeepCopy(), client.MergeFromWithOptimisticLock{})
 	ops.Finalizers = slices.DeleteFunc(ops.Finalizers, func(f string) bool {
 		return f == operatorOpsFinalizer
 	})
-	return ctrl.Result{}, r.Update(ctx, ops)
+	return ctrl.Result{}, r.Patch(ctx, ops, base)
 }
 
 // fail ends a run with a reason.

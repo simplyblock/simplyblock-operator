@@ -71,10 +71,6 @@ type ControlPlaneReconciler struct {
 	// phase branches can be exercised without an HTTP server.
 	Prober Prober
 
-	// rebalanceNotes keeps the announcement of a held FoundationDB rebalance
-	// from repeating on every pass (fdbrebalance.go).
-	rebalanceNotes fdbRebalanceNotes
-
 	// ImageMirrorRegistry is the registry every image this install deploys is
 	// pulled from on an air-gapped cluster. Empty keeps the upstream registries.
 	ImageMirrorRegistry string
@@ -106,7 +102,7 @@ type ControlPlaneReconciler struct {
 // +kubebuilder:rbac:groups=apiextensions.k8s.io,resources=customresourcedefinitions,verbs=create
 // +kubebuilder:rbac:groups=apiextensions.k8s.io,resources=customresourcedefinitions,verbs=get;patch,resourceNames=foundationdbbackups.apps.foundationdb.org;foundationdbclusters.apps.foundationdb.org;foundationdbrestores.apps.foundationdb.org;certificaterequests.cert-manager.io;certificates.cert-manager.io;challenges.acme.cert-manager.io;clusterissuers.cert-manager.io;issuers.cert-manager.io;orders.acme.cert-manager.io;volumesnapshotclasses.snapshot.storage.k8s.io;volumesnapshotcontents.snapshot.storage.k8s.io;volumesnapshots.snapshot.storage.k8s.io;volumegroupsnapshotclasses.groupsnapshot.storage.k8s.io;volumegroupsnapshotcontents.groupsnapshot.storage.k8s.io;volumegroupsnapshots.groupsnapshot.storage.k8s.io;alertmanagerconfigs.monitoring.coreos.com;alertmanagers.monitoring.coreos.com;podmonitors.monitoring.coreos.com;probes.monitoring.coreos.com;prometheusagents.monitoring.coreos.com;prometheuses.monitoring.coreos.com;prometheusrules.monitoring.coreos.com;scrapeconfigs.monitoring.coreos.com;servicemonitors.monitoring.coreos.com;thanosrulers.monitoring.coreos.com
 // +kubebuilder:rbac:groups=cert-manager.io,resources=clusterissuers,verbs=get;create;patch
-// +kubebuilder:rbac:groups=monitoring.coreos.com,resources=prometheuses;servicemonitors;podmonitors;scrapeconfigs,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=monitoring.coreos.com,resources=prometheuses;servicemonitors;podmonitors,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=persistentvolumeclaims,verbs=get;list;watch;create;patch;delete
 // +kubebuilder:rbac:groups="",resources=namespaces,verbs=get;create;patch
 // +kubebuilder:rbac:groups=storage.k8s.io,resources=storageclasses,verbs=get;list;watch;create;patch
@@ -350,7 +346,11 @@ func (r *ControlPlaneReconciler) performInstallStep(
 ) (done bool, held string, err error) {
 	switch current {
 	case stepApplyingFoundationDB:
-		return true, "", applyAll(ctx, r.Client, cp, r.Scheme, foundationDBObjects(cp))
+		spread, err := decideFDBSpread(ctx, r.Client, cp)
+		if err != nil {
+			return false, "", err
+		}
+		return true, "", applyAll(ctx, r.Client, cp, r.Scheme, foundationDBObjects(cp, spread))
 
 	case stepAwaitingFoundationDB:
 		health, err := readFoundationDB(ctx, r.Client, cp.Namespace)
@@ -400,11 +400,6 @@ func (r *ControlPlaneReconciler) steadyState(
 	if err := r.applyEverything(ctx, cp, hold); err != nil {
 		return ctrl.Result{}, err
 	}
-	// A worker that returned from an outage gets its share of the database
-	// back, one process at a time (fdbrebalance.go).
-	if err := r.rebalanceFoundationDB(ctx, cp); err != nil {
-		return ctrl.Result{}, err
-	}
 
 	// An installed control plane is reached on the Service this install created,
 	// so there is no token to present -- and, where it serves TLS, the CA this
@@ -446,8 +441,12 @@ func (r *ControlPlaneReconciler) applyEverything(
 	if err != nil {
 		return err
 	}
+	spread, err := decideFDBSpread(ctx, r.Client, cp)
+	if err != nil {
+		return err
+	}
 	for _, set := range [][]client.Object{
-		foundationDBObjects(cp),
+		foundationDBObjects(cp, spread),
 		api,
 	} {
 		if err := applyAll(ctx, r.Client, cp, r.Scheme, set); err != nil {

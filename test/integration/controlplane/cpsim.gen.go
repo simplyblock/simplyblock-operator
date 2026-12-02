@@ -70,6 +70,27 @@ func (e ArrayParamsJournal) Valid() bool {
 	}
 }
 
+// Defines values for BackupManifestState.
+const (
+	BackupManifestStateActive   BackupManifestState = "active"
+	BackupManifestStateBroken   BackupManifestState = "broken"
+	BackupManifestStateDeleting BackupManifestState = "deleting"
+)
+
+// Valid indicates whether the value is a known member of the BackupManifestState enum.
+func (e BackupManifestState) Valid() bool {
+	switch e {
+	case BackupManifestStateActive:
+		return true
+	case BackupManifestStateBroken:
+		return true
+	case BackupManifestStateDeleting:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ChainResponseState.
 const (
 	Chained      ChainResponseState = "chained"
@@ -435,19 +456,19 @@ func (e FinishResponseState) Valid() bool {
 
 // Defines values for GroupManifestState.
 const (
-	Broken    GroupManifestState = "broken"
-	Committed GroupManifestState = "committed"
-	Deleting  GroupManifestState = "deleting"
+	GroupManifestStateBroken    GroupManifestState = "broken"
+	GroupManifestStateCommitted GroupManifestState = "committed"
+	GroupManifestStateDeleting  GroupManifestState = "deleting"
 )
 
 // Valid indicates whether the value is a known member of the GroupManifestState enum.
 func (e GroupManifestState) Valid() bool {
 	switch e {
-	case Broken:
+	case GroupManifestStateBroken:
 		return true
-	case Committed:
+	case GroupManifestStateCommitted:
 		return true
-	case Deleting:
+	case GroupManifestStateDeleting:
 		return true
 	default:
 		return false
@@ -1045,7 +1066,8 @@ const (
 	PortAllow             TaskDTOFunctionName = "port_allow"
 	ReplicationFinal      TaskDTOFunctionName = "replication_final"
 	S3Backup              TaskDTOFunctionName = "s3_backup"
-	S3BackupMerge         TaskDTOFunctionName = "s3_backup_merge"
+	S3BackupDelete        TaskDTOFunctionName = "s3_backup_delete"
+	S3BackupDeleteChain   TaskDTOFunctionName = "s3_backup_delete_chain"
 	S3BackupRestore       TaskDTOFunctionName = "s3_backup_restore"
 	SnapshotReplication   TaskDTOFunctionName = "snapshot_replication"
 	SyncPromote           TaskDTOFunctionName = "sync_promote"
@@ -1100,7 +1122,9 @@ func (e TaskDTOFunctionName) Valid() bool {
 		return true
 	case S3Backup:
 		return true
-	case S3BackupMerge:
+	case S3BackupDelete:
+		return true
+	case S3BackupDeleteChain:
 		return true
 	case S3BackupRestore:
 		return true
@@ -1655,6 +1679,26 @@ type BackupManifest struct {
 	// on the originating cluster is the whole problem being removed.
 	Source ManifestSource `json:"source"`
 
+	// State Whether a backup manifest's objects can be relied on.
+	//
+	// A manifest is written (and stays) ``active`` for as long as its backup is
+	// restorable from its own objects. A delete marks it ``deleting`` before it
+	// touches any S3 object, and removes the manifest only once the data plane
+	// has confirmed those objects are gone -- the single-backup half of the same
+	// metadata-before-data ordering :class:`GroupManifestState` keeps for group
+	// backups. A reader that is not the one deleting it -- a disaster-recovery
+	// ``discover``/``import`` on another cluster -- must skip a manifest in this
+	// state rather than treat it as restorable, the same rule
+	// ``import_group_backup_from_bucket`` already applies to a non-``COMMITTED``
+	// group manifest. A manifest written before deletes marked it reads as
+	// ``active``, which is what it was.
+	//
+	// ``broken`` is the confirmed-gone state: the data plane (a merge) or the
+	// control plane (a direct delete) has removed this backup's objects, but the
+	// manifest/record cleanup that follows has not finished. Mirrors
+	// ``Backup.STATUS_BROKEN`` and :class:`GroupManifestState`'s own ``broken``.
+	State *BackupManifestState `json:"state,omitempty"`
+
 	// Volume The shape of the volume this backup was taken from.
 	//
 	// Split in two by what is knowable. The identity and size come off the backup
@@ -1676,6 +1720,26 @@ type BackupManifest struct {
 	// never overrides it.
 	Volume ManifestVolume `json:"volume"`
 }
+
+// BackupManifestState Whether a backup manifest's objects can be relied on.
+//
+// A manifest is written (and stays) “active“ for as long as its backup is
+// restorable from its own objects. A delete marks it “deleting“ before it
+// touches any S3 object, and removes the manifest only once the data plane
+// has confirmed those objects are gone -- the single-backup half of the same
+// metadata-before-data ordering :class:`GroupManifestState` keeps for group
+// backups. A reader that is not the one deleting it -- a disaster-recovery
+// “discover“/“import“ on another cluster -- must skip a manifest in this
+// state rather than treat it as restorable, the same rule
+// “import_group_backup_from_bucket“ already applies to a non-“COMMITTED“
+// group manifest. A manifest written before deletes marked it reads as
+// “active“, which is what it was.
+//
+// “broken“ is the confirmed-gone state: the data plane (a merge) or the
+// control plane (a direct delete) has removed this backup's objects, but the
+// manifest/record cleanup that follows has not finished. Mirrors
+// “Backup.STATUS_BROKEN“ and :class:`GroupManifestState`'s own “broken“.
+type BackupManifestState string
 
 // BackupPolicyDTO defines model for BackupPolicyDTO.
 type BackupPolicyDTO struct {
@@ -2304,8 +2368,11 @@ type EnsureHubResponse struct {
 	Backoff      *bool                  `json:"backoff,omitempty"`
 	ConvertedOn  *[]string              `json:"converted_on,omitempty"`
 	Hub          *HubAddress            `json:"hub,omitempty"`
+	IoPromotion  *bool                  `json:"io_promotion,omitempty"`
 	LeaderNodeId *string                `json:"leader_node_id,omitempty"`
 	MapId        *int                   `json:"map_id,omitempty"`
+	Members      *string                `json:"members,omitempty"`
+	PageCopy     *bool                  `json:"page_copy,omitempty"`
 	PairOnline   *bool                  `json:"pair_online,omitempty"`
 	Reason       *string                `json:"reason,omitempty"`
 	State        EnsureHubResponseState `json:"state"`
@@ -2348,6 +2415,7 @@ type FailoverResultDTOStatus string
 type FinishRequest struct {
 	ChainedOn     *[]string         `json:"chained_on,omitempty"`
 	ConvertedOn   *[]string         `json:"converted_on,omitempty"`
+	CowLanding    *bool             `json:"cow_landing,omitempty"`
 	LandingLvolId string            `json:"landing_lvol_id"`
 	Link          FinishRequestLink `json:"link"`
 	Merged        *bool             `json:"merged,omitempty"`
@@ -2369,6 +2437,8 @@ type FinishResponse struct {
 	ConvertedOn      *[]string               `json:"converted_on,omitempty"`
 	CopyId           *string                 `json:"copy_id,omitempty"`
 	LeaderNodeId     *string                 `json:"leader_node_id,omitempty"`
+	MergeFailed      *bool                   `json:"merge_failed,omitempty"`
+	MergeRc          *int                    `json:"merge_rc,omitempty"`
 	Merged           *bool                   `json:"merged,omitempty"`
 	Reason           *string                 `json:"reason,omitempty"`
 	Record           *map[string]interface{} `json:"record,omitempty"`
@@ -2583,6 +2653,7 @@ type LandingRequest struct {
 	PoolHints             *[]string `json:"pool_hints,omitempty"`
 	Size                  int       `json:"size"`
 	SnapshotId            string    `json:"snapshot_id"`
+	SourceBusy            *string   `json:"source_busy,omitempty"`
 	SourceClusterId       string    `json:"source_cluster_id"`
 	SourceLvolId          *string   `json:"source_lvol_id,omitempty"`
 }
@@ -2598,6 +2669,7 @@ type LandingResponse struct {
 	Reason                *string              `json:"reason,omitempty"`
 	State                 LandingResponseState `json:"state"`
 	TopBdev               *string              `json:"top_bdev,omitempty"`
+	Waiting               *bool                `json:"waiting,omitempty"`
 }
 
 // LandingResponseState defines model for LandingResponse.State.
@@ -3193,6 +3265,7 @@ type StorageNodeDTO struct {
 	SecondaryNodeId   *openapi_types.UUID     `json:"secondary_node_id"`
 	Site              *string                 `json:"site,omitempty"`
 	SnapshotsMax      int                     `json:"snapshots_max"`
+	Socket            *int                    `json:"socket,omitempty"`
 	SpdkImage         *string                 `json:"spdk_image,omitempty"`
 	SpdkMem           int                     `json:"spdk_mem"`
 	SpdkProxyImage    *string                 `json:"spdk_proxy_image,omitempty"`
@@ -3367,6 +3440,7 @@ type UnresolvedBackupConfig struct {
 
 // UpdatableClusterParameters defines model for UpdatableClusterParameters.
 type UpdatableClusterParameters struct {
+	BackupConfig            *UnresolvedBackupConfig                            `json:"backup_config,omitempty"`
 	LeaderSite              *string                                            `json:"leader_site,omitempty"`
 	Name                    *string                                            `json:"name,omitempty"`
 	TwoNodeArbitration      *bool                                              `json:"two_node_arbitration,omitempty"`
@@ -4931,6 +5005,9 @@ type ServerInterface interface {
 	// ClustersBackupsRestoreApiV2ClustersClusterIdBackupsRestorePost Clusters:Backups:Restore
 	// (POST /api/v2/clusters/{cluster_id}/backups/restore)
 	ClustersBackupsRestoreApiV2ClustersClusterIdBackupsRestorePost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID)
+	// ClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDelete Clusters:Backups:Delete-One
+	// (DELETE /api/v2/clusters/{cluster_id}/backups/{backup_id}/)
+	ClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDelete(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, backupId openapi_types.UUID)
 	// ClustersBackupsDetailApiV2ClustersClusterIdBackupsBackupIdGet Clusters:Backups:Detail
 	// (GET /api/v2/clusters/{cluster_id}/backups/{backup_id}/)
 	ClustersBackupsDetailApiV2ClustersClusterIdBackupsBackupIdGet(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, backupId openapi_types.UUID)
@@ -7037,6 +7114,41 @@ func (siw *ServerInterfaceWrapper) ClustersBackupsRestoreApiV2ClustersClusterIdB
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ClustersBackupsRestoreApiV2ClustersClusterIdBackupsRestorePost(w, r, clusterId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDelete operation middleware
+func (siw *ServerInterfaceWrapper) ClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDelete(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "cluster_id" -------------
+	var clusterId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "cluster_id", r.PathValue("cluster_id"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cluster_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "backup_id" -------------
+	var backupId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "backup_id", r.PathValue("backup_id"), &backupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "backup_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDelete(w, r, clusterId, backupId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -13909,6 +14021,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/backup-config", wrapper.ClustersBackupConfigGetApiV2ClustersClusterIdBackupConfigGet)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/backups/{$}", wrapper.ClustersBackupsListApiV2ClustersClusterIdBackupsGet)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/backups/{$}", wrapper.ClustersBackupsCreateApiV2ClustersClusterIdBackupsPost)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/backups/{backup_id}/{$}", wrapper.ClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDelete)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/backups/{backup_id}/{$}", wrapper.ClustersBackupsDetailApiV2ClustersClusterIdBackupsBackupIdGet)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/backups/{volume_id}", wrapper.ClustersBackupsDeleteApiV2ClustersClusterIdBackupsVolumeIdDelete)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/backups/backup-policies/{$}", wrapper.ClustersBackupPoliciesListApiV2ClustersClusterIdBackupsBackupPoliciesGet)

@@ -17,6 +17,7 @@
 package controlplane
 
 import (
+	"maps"
 	"os"
 	"slices"
 	"strconv"
@@ -68,7 +69,37 @@ func managementAPIObjects(cp *simplyblockv1alpha2.ControlPlane) []client.Object 
 		fdbExporterService(ns),
 	}
 	objects = append(objects, prometheusObjects(cp)...)
-	return append(objects, servingCertificateObjects(cp)...)
+	objects = append(objects, servingCertificateObjects(cp)...)
+	stampEKSRole(cp, objects)
+	return objects
+}
+
+// eksRoleTemplateAnnotation carries spec.source.local.eksRoleARN on the pod
+// template of every workload running as serviceAccountName. Amazon EKS's
+// pod-identity webhook injects the role when a pod is admitted, so a changed
+// role reaches running pods only through a new template: this annotation is
+// that change.
+const eksRoleTemplateAnnotation = "storage.simplyblock.io/eks-role-arn"
+
+// stampEKSRole sets eksRoleTemplateAnnotation on each Deployment among objects
+// that runs as serviceAccountName, writing a copy of the annotations so a map
+// shared between templates is never written through. A control plane without
+// a role stamps nothing, so removing the role is a template change too.
+func stampEKSRole(cp *simplyblockv1alpha2.ControlPlane, objects []client.Object) {
+	role := eksRoleARNAnnotation(cp)[utils.EKSRoleARNAnnotation]
+	if role == "" {
+		return
+	}
+	for _, obj := range objects {
+		d, ok := obj.(*appsv1.Deployment)
+		if !ok || d.Spec.Template.Spec.ServiceAccountName != serviceAccountName {
+			continue
+		}
+		annotations := make(map[string]string, len(d.Spec.Template.Annotations)+1)
+		maps.Copy(annotations, d.Spec.Template.Annotations)
+		annotations[eksRoleTemplateAnnotation] = role
+		d.Spec.Template.Annotations = annotations
+	}
 }
 
 // eksRoleARNAnnotation is the annotation that makes serviceAccountName
@@ -162,6 +193,32 @@ func controlPlaneClusterRole() *rbacv1.ClusterRole {
 					"storagebackups/status",
 				},
 				Verbs: []string{"get", "patch", "update"},
+			},
+			{
+				// rbac-justified: activating a cluster narrows the storage
+				// MachineConfigPool's maxUnavailable from its bring-up width to
+				// what the storage can lose at once (set_storage_mcp_max_unavailable
+				// in the control plane's cluster_activate). The call is a
+				// patch. Refused, it logs a 403 and the pool keeps the bring-up
+				// width, so a MachineConfig rollout takes that many workers at
+				// once whatever the cluster can afford. get is for the read
+				// that precedes the patch once the pool carries the limit its
+				// workers were under before simplyblock.
+				//
+				// Containment: this is patch on every pool and every field of
+				// one, the master and worker pools and spec.paused and the
+				// selectors included. It cannot be named down to the storage
+				// pool, which is called after a cluster id that does not exist
+				// when the role is written, and a rule takes no name prefix.
+				// What bounds it is the rest of this role: the account already
+				// execs into privileged pods and patches nodes. It gets no
+				// create or delete, and nothing on MachineConfigs or
+				// KubeletConfigs, which stay with the node-bootstrap Job's
+				// account. The group does not exist off OpenShift, where the
+				// rule grants nothing.
+				APIGroups: []string{"machineconfiguration.openshift.io"},
+				Resources: []string{"machineconfigpools"},
+				Verbs:     []string{"get", "patch"},
 			},
 			{
 				// A TokenReview is how the control plane authenticates a caller
@@ -439,12 +496,19 @@ const (
 // The replicas are on separate nodes, but an EKS node group update drains its
 // nodes one after another on a timer: without the budget the second drain can
 // evict the other replica while the first one's replacement is still starting.
+//
+// A replica a storage node's maintenance window holds is left to that window's
+// budget. It still counts toward the Deployment's replicas, so while it is held
+// this budget allows no eviction of the other one either.
 func webAPIDisruptionBudget(namespace string) *policyv1.PodDisruptionBudget {
 	return &policyv1.PodDisruptionBudget{
 		ObjectMeta: metav1.ObjectMeta{Name: ComponentWebAPI, Namespace: namespace},
 		Spec: policyv1.PodDisruptionBudgetSpec{
 			MaxUnavailable: ptr.To(intstr.FromInt32(1)),
-			Selector:       &metav1.LabelSelector{MatchLabels: map[string]string{appLabel: ComponentWebAPI}},
+			Selector: &metav1.LabelSelector{
+				MatchLabels:      map[string]string{appLabel: ComponentWebAPI},
+				MatchExpressions: notHeldByAStorageNodeWindow(),
+			},
 		},
 	}
 }

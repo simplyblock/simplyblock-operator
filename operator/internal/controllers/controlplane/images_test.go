@@ -40,7 +40,7 @@ func TestControlPlaneImagesFollowTheMirrorRegistry(t *testing.T) {
 	if img := fdbOperatorDeployment(cp).Spec.Template.Spec.Containers[0].Image; !strings.HasPrefix(img, want) {
 		t.Errorf("FoundationDB operator image = %s", img)
 	}
-	configs, _, _ := unstructured.NestedSlice(foundationDBCluster(cp).Object, "spec", "mainContainer", "imageConfigs")
+	configs, _, _ := unstructured.NestedSlice(foundationDBCluster(cp, fdbSpread{}).Object, "spec", "mainContainer", "imageConfigs")
 	if len(configs) == 0 || !strings.HasPrefix(configs[0].(map[string]any)["baseImage"].(string), want) {
 		t.Errorf("FoundationDB baseImage = %v", configs)
 	}
