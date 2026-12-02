@@ -76,9 +76,11 @@ type StorageNodeSetSpec struct {
 	JournalManagerSpec *JournalManagerSpec `json:"journalManager,omitempty"`
 	// +operator-sdk:csv:customresourcedefinitions:type=spec,displayName="PCIe Allow List"
 	// PcieAllowList is the list of PCI addresses allowed for use.
+	// +kubebuilder:validation:items:Pattern=`^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$`
 	PcieAllowList []string `json:"pcieAllowList,omitempty"`
 	// +operator-sdk:csv:customresourcedefinitions:type=spec,displayName="PCIe Deny List"
 	// PcieDenyList is the list of PCI addresses excluded from use.
+	// +kubebuilder:validation:items:Pattern=`^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$`
 	PcieDenyList []string `json:"pcieDenyList,omitempty"`
 	// +operator-sdk:csv:customresourcedefinitions:type=spec,displayName="PCIe Model"
 	// PcieModel filters devices by PCI model.

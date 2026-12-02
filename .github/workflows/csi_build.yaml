@@ -39,11 +39,16 @@ jobs:
     - name: Check out code
       uses: actions/checkout@v4
 
+    # Docker Hub, ECR Public, and Quay.io are public registries, so only a
+    # release run (one that names a version) logs in and pushes there. A
+    # branch build pushes only to the internal registry.
     - name: Log in to container registries
       uses: ./.github/actions/registry-login
       with:
+        dockerhub: ${{ inputs.version != '' }}
         dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
         dockerhub-password: ${{ secrets.DOCKERHUB_TOKEN }}
+        ecr: ${{ inputs.version != '' }}
         aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
         aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
         quay: ${{ inputs.version != '' }}
@@ -59,6 +64,8 @@ jobs:
     - name: Set the package layer cache key
       run: echo "CACHE_KEY=$(date -u +%F)" >> "$GITHUB_ENV"
 
+    # Docker Hub, ECR, and Quay.io are only listed on a release run, matching
+    # the login step above.
     - name: Build and push by digest
       id: build
       uses: docker/build-push-action@v6
@@ -66,7 +73,7 @@ jobs:
         context: .
         file: csi-driver/deploy/image/Dockerfile
         platforms: linux/${{ matrix.arch }}
-        outputs: type=image,"name=${{ env.IMAGE_NAME }},${{ env.ECR_IMAGE_NAME }},${{ env.INTERNAL_IMAGE_NAME }}${{ inputs.version != '' && format(',{0}', env.QUAY_IMAGE_NAME) || '' }}",push-by-digest=true,name-canonical=true,push=true
+        outputs: type=image,"name=${{ env.INTERNAL_IMAGE_NAME }}${{ inputs.version != '' && format(',{0},{1},{2}', env.IMAGE_NAME, env.ECR_IMAGE_NAME, env.QUAY_IMAGE_NAME) || '' }}",push-by-digest=true,name-canonical=true,push=true
         build-args: CACHE_KEY=${{ env.CACHE_KEY }}
         cache-from: type=registry,ref=${{ env.INTERNAL_IMAGE_NAME }}:cache-${{ matrix.arch }}
         cache-to: type=registry,ref=${{ env.INTERNAL_IMAGE_NAME }}:cache-${{ matrix.arch }},mode=max
@@ -91,13 +98,16 @@ jobs:
     - name: Check out code
       uses: actions/checkout@v4
 
-    # Quay.io ships customer-facing images, so only a release run (one that names
-    # a version) logs in and pushes there.
+    # Docker Hub, ECR Public, and Quay.io are public registries, so only a
+    # release run (one that names a version) logs in and pushes there. A
+    # branch build pushes only to the internal registry.
     - name: Log in to container registries
       uses: ./.github/actions/registry-login
       with:
+        dockerhub: ${{ inputs.version != '' }}
         dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
         dockerhub-password: ${{ secrets.DOCKERHUB_TOKEN }}
+        ecr: ${{ inputs.version != '' }}
         aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
         aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
         quay: ${{ inputs.version != '' }}
@@ -109,16 +119,17 @@ jobs:
     - name: Set up Docker Buildx
       uses: docker/setup-buildx-action@v3
 
-    # Quay.io is only listed on a release run, matching the login step above.
+    # Docker Hub, ECR, and Quay.io are only listed on a release run, matching
+    # the login step above.
     - name: Determine target registries
       id: registries
       run: |
         {
           echo "images<<EOF"
-          echo "${IMAGE_NAME}"
-          echo "${ECR_IMAGE_NAME}"
           echo "${INTERNAL_IMAGE_NAME}"
           if [ -n "${{ inputs.version }}" ]; then
+            echo "${IMAGE_NAME}"
+            echo "${ECR_IMAGE_NAME}"
             echo "${QUAY_IMAGE_NAME}"
           fi
           echo "EOF"
@@ -168,16 +179,17 @@ jobs:
           echo "::error::branch name ${{ github.ref_name }} sanitizes to an empty image tag"
           exit 1
         fi
-        # Non-release runs never pushed to quay.io, so the suite pulls from
-        # Docker Hub. It used to pull from ECR Public, which throttles an
-        # anonymous pull per source address: the runner's own pulls are
+        # Non-release runs push only to the internal registry, so the suite
+        # pulls from there. It used to pull from ECR Public, which throttles
+        # an anonymous pull per source address: the runner's own pulls are
         # authenticated, but the Talos nodes' kubelets are not, and they share
         # that address, so the shell pod of every volume-stack case failed to
-        # start on 429 while the image itself was fine.
+        # start on 429 while the image itself was fine. The internal registry
+        # allows an anonymous pull, so the same failure does not apply to it.
         if [ -n "${{ inputs.version }}" ]; then
           image_name="${QUAY_IMAGE_NAME}"
         else
-          image_name="${IMAGE_NAME}"
+          image_name="${INTERNAL_IMAGE_NAME}"
         fi
         echo "ref=${image_name}:${tag}" >> "$GITHUB_OUTPUT"
 
@@ -193,11 +205,16 @@ jobs:
     - name: Check out code
       uses: actions/checkout@v4
 
+    # Docker Hub, ECR Public, and Quay.io are public registries, so only a
+    # release run (one that names a version) logs in and pushes there. A
+    # branch build pushes only to the internal registry.
     - name: Log in to container registries
       uses: ./.github/actions/registry-login
       with:
+        dockerhub: ${{ inputs.version != '' }}
         dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
         dockerhub-password: ${{ secrets.DOCKERHUB_TOKEN }}
+        ecr: ${{ inputs.version != '' }}
         aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
         aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
         quay: ${{ inputs.version != '' }}
@@ -212,15 +229,17 @@ jobs:
     - name: Set up Docker Buildx
       uses: docker/setup-buildx-action@v3
 
+    # Docker Hub, ECR, and Quay.io are only listed on a release run, matching
+    # the login step above.
     - name: Determine target registries
       id: registries
       run: |
         {
           echo "images<<EOF"
-          echo "${IMAGE_NAME}"
-          echo "${ECR_IMAGE_NAME}"
           echo "${INTERNAL_IMAGE_NAME}"
           if [ -n "${{ inputs.version }}" ]; then
+            echo "${IMAGE_NAME}"
+            echo "${ECR_IMAGE_NAME}"
             echo "${QUAY_IMAGE_NAME}"
           fi
           echo "EOF"

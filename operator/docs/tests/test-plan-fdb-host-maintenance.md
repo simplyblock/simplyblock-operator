@@ -59,8 +59,10 @@ File: `operator/internal/controllers/controlplane/coordinators_test.go`
 | U-10 | One host: no candidate exists, the placement is `Unchanged`, and the counts are reported                                                                       | Boundary | `TestOneHostCannotMoveAnything`                       |
 | U-11 | Five hosts and five coordinators (`triple`), two on the drained host: both land on the two hosts without one, placement `Spread`                               | Positive | `TestFiveCoordinatorsSpreadOverTheFreeHosts`          |
 | U-12 | Fewer stateful processes off the host than entries to fill: placement `Unchanged`, nothing is written                                                          | Negative | `TestTooFewCandidatesWriteNothing`                    |
-| U-13 | The address is `<cluster>-<id>.<cluster>.<namespace>.svc.<dnsDomain>:<port>` with the port read from the current cluster file                                  | Positive | `TestTheAddressIsBuiltFromTheClusterFilePort`         |
+| U-13 | The address is `<cluster>-<id>.<cluster>.<namespace>.svc.<dnsDomain>:<port>` with the port, and `:tls` where they carry it (U-124), read from the current cluster file| Positive | `TestTheAddressIsBuiltFromTheClusterFilePort`         |
 | U-14 | A cluster file whose entries carry different ports is rejected rather than guessed                                                                             | Negative | `TestMixedPortsAreRefused`                            |
+| U-124| A cluster file whose entries end in `:tls` (mutual TLS): the added entry ends in `:tls` too, and a process already a coordinator is not a candidate. Regression: OpenShift 5.0.1 worker rollout on 2026-11-30, every coordinators Job failed| Regression| `TestAnAddedCoordinatorKeepsTheTransportOfTheClusterFile`, `TestACoordinatorUnderTLSIsNotACandidate`|
+| U-125| A cluster file with `:tls` entries beside plain ones is rejected rather than guessed                                                                           | Negative | `TestMixedTransportsAreRefused`                       |
 | U-15 | The drained host's zone is matched on `faultDomain`, not on the Node name, so a Node whose hostname label differs is handled                                   | Positive | `TestTheHostIsMatchedOnTheFaultDomain`                |
 | U-16 | An empty process-group list, and an empty cluster file, each produce `Unchanged` and no panic                                                                  | Boundary | `TestEmptyInputsChangeNothing`                        |
 
@@ -95,6 +97,18 @@ File: `operator/internal/controllers/controlplane/hostmaintenance_test.go`
 | U-32 | A teardown whose budget delete fails twice emits `MaintenanceMarkersLeft` and the window still ends                                          | Negative | `TestATeardownThatCannotRemoveTheBudgetSaysSo`                    |
 | U-33 | Deleting a running window runs the teardown and releases the lock when the window holds it                                                   | Negative | `TestDeletingARunningWindowTearsDownAndReleases`                  |
 
+### One budget per pod on a converged worker (design §5.10)
+
+Files: `operator/internal/controllers/controlplane/budget_overlap_test.go` (envtest, the apiserver's eviction subresource), `operator/internal/controllers/node/budget_order_test.go`
+
+| #     | Scenario                                                                                                                                                           | Type       | Test                                              |
+|-------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------|---------------------------------------------------|
+| U-116 | A FoundationDB pod both windows have labeled is refused with 429, not the 500 the eviction API gives a pod under two budgets                                       | Regression | `TestAConvergedWorkersPodsAreHeldByOneBudgetEach` |
+| U-117 | A management API pod the storage node's window has labeled is refused with 429, not 500, beside the `simplyblock-webappapi` budget                                 | Regression | `TestAConvergedWorkersPodsAreHeldByOneBudgetEach` |
+| U-118 | The storage node's window releases first: the FoundationDB pod stays held by this window, the management API pod by its own budget, and both releases free the pod | Positive   | `TestAPodOutlivesOneWindowsReleaseUnderTheOther`  |
+| U-119 | The storage node's window creates its budget before it labels any pod                                                                                              | Regression | `TestTheBudgetIsUpBeforeAnyPodCarriesTheLabel`    |
+| U-120 | The storage node's window takes its labels off before it deletes its budget                                                                                        | Regression | `TestTheLabelsComeOffBeforeTheBudgetGoes`         |
+
 ### Maintenance Mode (design §5.7)
 
 File: `operator/internal/controllers/controlplane/hostmaintenance_test.go`
@@ -121,6 +135,9 @@ File: `operator/internal/controllers/controlplane/hostmaintenance_test.go`
 | U-44 | A `Failed` Job completes the step with placement `Unchanged` and `CoordinatorsNotMoved`                                                      | Negative   | `TestAFailedCoordinatorsCommandLeavesTheSetUnchanged`   |
 | U-45 | A `SharedHost` set completes the step with `CoordinatorsMoved` naming the shared host                                                        | Positive   | —                                                       |
 | U-46 | The window's zone and set survive an operator restart in this step, and the Job is read rather than recreated                                | Regression | `TestARestartInMovingCoordinatorsReadsTheExistingJob`   |
+| U-126| Under mutual TLS the Job's command names every coordinator at its `:tls` address, and the step completes once the file, in the same form, names no process on the host. Regression: 2026-11-30, see U-124| Regression | `TestMovingCoordinatorsUnderTLSNamesTLSAddresses`       |
+| U-127| A cluster file the window cannot extend (`:tls` beside plain entries, or two ports) completes the step with placement `Unchanged`, no Job, and `CoordinatorsNotMoved` saying why| Negative   | `TestAClusterFileTheWindowCannotExtendLeavesTheSetUnchanged`|
+| U-128| `CoordinatorsNotMoved` for a failed Job carries what fdbcli printed. Regression: 2026-11-30, six windows said only that the Job failed and the Jobs were gone| Regression | `TestAFailedCoordinatorsCommandSaysWhatFdbcliPrinted`   |
 
 ### Awaiting the Processes (design §5.9)
 
@@ -228,10 +245,12 @@ File: `operator/internal/controllers/controlplane/coordinators_test.go` and `ope
 
 File: `operator/internal/controllers/controlplane/fdbcommand_test.go`
 
-| #    | Scenario                                                                                                                                | Type     | Test                                                  |
-|------|-----------------------------------------------------------------------------------------------------------------------------------------|----------|-------------------------------------------------------|
-| U-89 | The Job tolerates `node.kubernetes.io/unschedulable` with effect `NoSchedule` and carries a required node affinity away from the worker | Positive | `TestACommandJobToleratesTheCordonAndAvoidsTheWorker` |
-| U-90 | On a cluster where the worker is the only node matching the selector, the affinity is dropped                                           | Boundary | `TestACommandJobOnTheOnlyNodeCarriesNoAffinity`       |
+| #     | Scenario                                                                                                                                                                                                                                                                                                                                         | Type       | Test                                                                   |
+|-------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------|------------------------------------------------------------------------|
+| U-89  | The Job tolerates `node.kubernetes.io/unschedulable` with effect `NoSchedule` and carries a required node affinity away from the worker                                                                                                                                                                                                          | Positive   | `TestACommandJobToleratesTheCordonAndAvoidsTheWorker`                  |
+| U-90  | On a cluster where the worker is the only node matching the selector, the affinity is dropped                                                                                                                                                                                                                                                    | Boundary   | `TestACommandJobOnTheOnlyNodeCarriesNoAffinity`                        |
+| U-114 | Under mutual TLS the Job carries `FDB_TLS_CERTIFICATE_FILE`, `FDB_TLS_KEY_FILE`, and `FDB_TLS_CA_FILE`, mounts the peer certificate at `/var/fdb/tls`, and takes it from the Secret `simplyblock-foundationdb-tls`. Without them fdbcli refused coordinators that listen on TLS, and every step failed open (2026-11-27-fdbcli-jobs-without-tls) | Regression | `TestACommandJobUnderMutualTLSCarriesTheFoundationDBClientCertificate` |
+| U-115 | Without mutual TLS the Job carries no TLS variable, mount, or volume                                                                                                                                                                                                                                                                             | Negative   | `TestACommandJobWithoutMutualTLSCarriesNoCertificate`                  |
 
 ### Handing the Roles Off (design §5.12)
 
@@ -271,7 +290,7 @@ asserted by an `Eviction` request.
 | I-03 | The test clears `MissingProcesses` and marks the `maintenance-status` and `maintenance-off` Jobs `Complete` → the window ends `Succeeded`, and the pod carries no label | Positive   | —    |
 | I-04 | Uncordon while `Holding` → the window ends `Aborted` with no budget left                                                                                                | Negative   | —    |
 | I-05 | The cluster file is not rewritten → the window holds in `MovingCoordinators` and fails on the deadline with the budget gone afterward                                   | Negative   | —    |
-| I-06 | A converged worker: both the storage node's budget and this window's hold the pod, and the `Eviction` succeeds only once both are gone                                  | Positive   | —    |
+| I-06 | A converged worker: both windows hold the pod, every `Eviction` is refused with 429 and never 500, and the `Eviction` succeeds only once both windows have released     | Positive   | —    |
 | I-07 | The manager is restarted in every step → the window resumes with no second Job and no second budget                                                                     | Regression | —    |
 | I-08 | The drain of I-01 evicts the sentinel, which stamps the window with `drainObservedBy: Sentinel`, and the window leaves `Holding`                                        | Positive   | —    |
 | I-09 | Two Nodes cordoned, both windows `Holding` with budgets up. An `Eviction` on the second Node's pod moves that window first, and the first Node's window holds on        | Positive   | —    |
@@ -306,6 +325,7 @@ the drain is listed unchanged after it.
 | E-13     | Drain two FoundationDB hosts at the same moment → the second window emits `MoveQueued`, its candidates exclude the first host, and both drains complete                                                                                                         | Positive | —    |
 | E-14     | On a cluster with cloud volumes, drain and terminate a host → its pods return on a replacement node, and the window ends `Succeeded` with the Node gone                                                                                                         | Positive | —    |
 | E-15     | Drain the host of a log process under a raw FoundationDB client committing and reading every half second with a 5 s timeout and no retry → no commit or read fails, every recovery happens before the budget comes down, and none follows the eviction          | Positive | —    |
+| E-16     | With the chart's default mutual TLS, drain a host that holds a coordinator → the coordinators Job runs `coordinators` with three `:tls` addresses and prints `Coordination state changed`, `CoordinatorsMoved` is emitted, and the cluster file names three `:tls` entries off the host| Regression| —    |
 
 ---
 
@@ -409,10 +429,10 @@ Struck rows are not counted.
 
 | Class       | Scenarios | Covered | Not covered |
 |-------------|-----------|---------|-------------|
-| Unit        | 109       | 107     | U-45, U-73  |
+| Unit        | 124       | 122     | U-45, U-73  |
 | Integration | 10        | 0       | I-01 … I-10 |
-| E2E         | 14        | 0       | E-01 … E-15 |
-| Manual      | 5         | 0       | M-01 … M-05 |
+| E2E         | 15        | 0       | E-01 … E-16 |
+| Manual      | 6         | 0       | M-01 … M-06 |
 
 ---
 
@@ -424,13 +444,13 @@ Struck rows are not counted.
 | §5.1 Trigger             | U-52 … U-60, U-74, I-01, I-04, I-10                                 |
 | §5.2 Holding             | U-23 … U-26, U-81, U-91, I-01, U-99                                 |
 | §5.3 Observing the drain | U-75 … U-82, U-94, U-96 … U-98, I-08, E-11, E-12, M-04, M-05        |
-| §5.4 Commands            | U-17 … U-22, U-89, U-90                                             |
-| §5.5 Choosing            | U-01 … U-16, U-43, U-45, U-85, E-01, E-05, E-08, E-13               |
+| §5.4 Commands            | U-17 … U-22, U-89, U-90, U-114, U-115                               |
+| §5.5 Choosing            | U-01 … U-16, U-43, U-44, U-45, U-85, U-124 … U-128, E-01, E-05, E-08, E-13, E-16 |
 | §5.6 Verifying           | U-41, U-42, I-02, I-05, M-01                                        |
 | §5.7 Maintenance mode    | U-34 … U-39, U-86 … U-88, U-95, E-02, E-04, M-02, U-101             |
 | §5.8 Releasing           | U-27, U-28, I-02                                                    |
 | §5.9 Awaiting and ending | U-29 … U-33, U-48, U-50, U-51, U-69 … U-71, U-92, I-03, E-14, U-100 |
-| §5.10 Converged worker   | U-27, I-06, E-07                                                    |
+| §5.10 Converged worker   | U-27, U-116 … U-120, I-06, E-07                                     |
 | §5.11 Rolling update     | E-11, E-12, I-09                                                    |
 | §5.12 Hand-off           | U-102 … U-113, E-15, M-03                                           |
 | §6 State machine         | U-61, U-62, U-46, U-96, U-97, I-07                                  |
@@ -440,16 +460,16 @@ Struck rows are not counted.
 
 ## 8. What Is Not Yet Covered
 
-| #           | Gap                                                                                    | Reason                                                                                                                                             |
-|-------------|----------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------|
-| U-45        | A `SharedHost` set completing the step with `CoordinatorsMoved` naming the shared host | The placement is proven at the choice (U-08). The step's event text for it is not asserted                                                         |
-| U-73        | A `Restart` running during `AwaitingHost` and waiting during a move                    | The lock scope is proven on the window's own transitions (U-83, U-84). The other action's view of it is not asserted                               |
-| I-01 … I-10 | Every integration scenario                                                             | No `envtest` suite carries the FoundationDB CRDs yet                                                                                               |
-| E-01 … E-15 | Every end-to-end scenario                                                              | Needs the implementation. E-08 needs a lab with exactly three FoundationDB hosts, and E-14 a lab on cloud volumes whose drained node is replaced   |
-| M-01 … M-05 | The manual scenarios                                                                   | Failure injection in the FoundationDB operator, a powered-off host, a client harness, a worker with no unheld pod, and a multi-hour serial drain   |
-| —           | More than five FoundationDB hosts, and a `three_data_hall` cluster                     | The operator never applies either shape                                                                                                            |
-| —           | A worker with two FoundationDB pods of one class                                       | The anti-affinity is preferred, not required, so it can happen on a small cluster. The choice treats such pods as one host, and nothing asserts it |
-| —           | Nine coordinators                                                                      | Multi-region FoundationDB is not applied by the operator                                                                                           |
-| —           | A drain that bypasses the eviction API                                                 | No budget holds a direct delete, and a delete evicts no sentinel. The design names it a non-goal                                                   |
-| —           | Both drain signals arriving in the same reconcile                                      | The first write wins and the second is a no-op by U-77. Which one wins is not observable from outside, and nothing asserts it                      |
-| —           | The `ControlPlane` deleted mid-window                                                  | The missing-target path is the shared `Ops` behavior, tested on the existing actions                                                               |
+| #           | Gap                                                                                    | Reason                                                                                                                                                                               |
+|-------------|----------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| U-45        | A `SharedHost` set completing the step with `CoordinatorsMoved` naming the shared host | The placement is proven at the choice (U-08). The step's event text for it is not asserted                                                                                           |
+| U-73        | A `Restart` running during `AwaitingHost` and waiting during a move                    | The lock scope is proven on the window's own transitions (U-83, U-84). The other action's view of it is not asserted                                                                 |
+| I-01 … I-10 | Every integration scenario                                                             | No `envtest` suite carries the FoundationDB CRDs yet                                                                                                                                 |
+| E-01 … E-16 | Every end-to-end scenario                                                              | Needs the implementation. E-08 needs a lab with exactly three FoundationDB hosts, and E-14 a lab on cloud volumes whose drained node is replaced                                     |
+| M-01 … M-06 | The manual scenarios                                                                   | Failure injection in the FoundationDB operator, a powered-off host, a client harness, a worker with no unheld pod, a multi-hour serial drain, and a worker rebooted without a window |
+| —           | More than five FoundationDB hosts, and a `three_data_hall` cluster                     | The operator never applies either shape                                                                                                                                              |
+| —           | A worker with two FoundationDB pods of one class                                       | The anti-affinity is preferred, not required, so it can happen on a small cluster. The choice treats such pods as one host, and nothing asserts it                                   |
+| —           | Nine coordinators                                                                      | Multi-region FoundationDB is not applied by the operator                                                                                                                             |
+| —           | A drain that bypasses the eviction API                                                 | No budget holds a direct delete, and a delete evicts no sentinel. The design names it a non-goal                                                                                     |
+| —           | Both drain signals arriving in the same reconcile                                      | The first write wins and the second is a no-op by U-77. Which one wins is not observable from outside, and nothing asserts it                                                        |
+| —           | The `ControlPlane` deleted mid-window                                                  | The missing-target path is the shared `Ops` behavior, tested on the existing actions                                                                                                 |

@@ -47,7 +47,7 @@ const (
 
 // ControlPlaneStep is one step of the installation path. There is one graph
 // rather than a MultiConfig, because an entity has no spec.action to key one on.
-// +kubebuilder:validation:Enum=ApplyingFoundationDB;AwaitingFoundationDB;BuildingIndices;ApplyingDatastore;ApplyingAPI;AwaitingAPI;Installed
+// +kubebuilder:validation:Enum=ApplyingFoundationDB;AwaitingFoundationDB;BuildingIndices;ApplyingAPI;AwaitingAPI;Installed
 type ControlPlaneStep string
 
 const (
@@ -66,9 +66,6 @@ const (
 	// still empty is the one point where every index is complete the moment it
 	// is declared ready.
 	ControlPlaneStepBuildingIndices ControlPlaneStep = "BuildingIndices"
-	// ControlPlaneStepApplyingDatastore applies the object store the control
-	// plane keeps its long-term data in.
-	ControlPlaneStepApplyingDatastore ControlPlaneStep = "ApplyingDatastore"
 	// ControlPlaneStepApplyingAPI applies the management API's workload, the
 	// services beside it, its account and configuration, and its Service.
 	ControlPlaneStepApplyingAPI ControlPlaneStep = "ApplyingAPI"
@@ -209,12 +206,20 @@ func (l *LocalControlPlane) TLSProvider() ControlPlaneTLSProvider {
 // LocalControlPlane is a control plane this cluster hosts, installed and owned
 // by the operator. Its objects carry a controller reference to the ControlPlane,
 // so the ownership spine starts at a real edge rather than at a Helm release.
+// +kubebuilder:validation:XValidation:rule="(has(self.foundationDB) && has(self.foundationDB.storageClassName)) == (has(oldSelf.foundationDB) && has(oldSelf.foundationDB.storageClassName)) && (!(has(self.foundationDB) && has(self.foundationDB.storageClassName)) || self.foundationDB.storageClassName == oldSelf.foundationDB.storageClassName)",message="spec.source.local.foundationDB.storageClassName is immutable: it is in the claim templates of the control plane's StatefulSets, which the API server refuses to change, so a new class would fail every later apply"
 type LocalControlPlane struct {
 	// Image is the management API and control-plane image.
 	// Any registry is accepted, mirrors included, as long as the value is a
 	// well-formed reference carrying a tag, a digest, or both. Digest pinning
 	// (@sha256:...) is recommended.
+	//
+	// It is set when the ControlPlane is created. Afterward, the operator writes
+	// it: a ControlPlaneOps of action Upgrade, which checks the control plane is
+	// Available and drains before it applies the image, or the chart's
+	// bootstrap apply of a changed image value. An edit by anyone else would
+	// skip that check and that drain, so it is refused.
 	// +kubebuilder:validation:Required
+	// +simplyblock:operatorManaged
 	Image crdtypes.ImageReference `json:"image"`
 
 	// ImagePullPolicy controls when that image is pulled.
@@ -304,6 +309,12 @@ type LocalControlPlane struct {
 	// Left unset, the service accounts this operator creates carry no such
 	// annotation, which is correct off Amazon EKS and on an EKS cluster whose
 	// pods authenticate another way.
+	//
+	// The webhook injects the role when a pod is admitted, so a changed role
+	// reaches only new pods. The control plane's own workloads roll out on
+	// the change. Storage-node pods are not restarted, since a restart
+	// interrupts the data path: each StorageCluster records an EKSRoleChanged
+	// event, and a StorageClusterOps rolling restart applies the new role.
 	// +kubebuilder:validation:Pattern=`^arn:aws[a-zA-Z0-9-]*:iam::[0-9]{12}:role/.+$`
 	// +optional
 	EKSRoleARN string `json:"eksRoleARN,omitempty"`
@@ -358,6 +369,14 @@ type ControlPlanePrerequisites struct {
 	// +kubebuilder:default=true
 	// +optional
 	InstallEBSStorageClass *bool `json:"installEBSStorageClass,omitempty"`
+
+	// InstallPrometheusOperator installs the prometheus-operator and its CRDs
+	// when monitoring.coreos.com/v1 is not served. The control plane's
+	// Prometheus runs through it. A missing one does not hold the install; the
+	// control plane then runs without Prometheus. Unset is on.
+	// +kubebuilder:default=true
+	// +optional
+	InstallPrometheusOperator *bool `json:"installPrometheusOperator,omitempty"`
 }
 
 // on reads a defaulted-true flag, treating unset as true.
@@ -387,6 +406,11 @@ func (p ControlPlanePrerequisites) InstallsEBSCSIDriver() bool { return on(p.Ins
 // InstallsEBSStorageClass reports whether a missing gp3 StorageClass is created on EKS.
 func (p ControlPlanePrerequisites) InstallsEBSStorageClass() bool {
 	return on(p.InstallEBSStorageClass)
+}
+
+// InstallsPrometheusOperator reports whether a missing prometheus-operator is installed.
+func (p ControlPlanePrerequisites) InstallsPrometheusOperator() bool {
+	return on(p.InstallPrometheusOperator)
 }
 
 // NeedsCertManager reports whether this control plane's TLS is issued by cert-manager.
@@ -485,8 +509,8 @@ type ManagedControlPlane struct {
 // two modes siblings rather than two unrelated top-level fields.
 //
 // Which member it is cannot change afterward, while the members themselves stay
-// editable: changing spec.source.local.image is an ordinary edit, and it is what
-// a ControlPlaneOps upgrade performs.
+// editable: changing spec.source.local.image is what a ControlPlaneOps upgrade
+// performs, so the image is operator-managed rather than frozen.
 // +kubebuilder:validation:XValidation:rule="(has(self.local) ? 1 : 0) + (has(self.managed) ? 1 : 0) == 1",message="set exactly one of local or managed"
 // +kubebuilder:validation:XValidation:rule="has(self.local) == has(oldSelf.local) && has(self.managed) == has(oldSelf.managed)",message="spec.source is immutable: a control plane the operator installed and one it did not are different deployments, and the clusters and their volumes live in the FoundationDB behind the old one"
 type ControlPlaneSource struct {
@@ -552,7 +576,7 @@ type ControlPlaneStatus struct {
 	// Step is the position of the installation machine, and Installed once the
 	// installation is complete. The rule repeats the ControlPlaneStep enum
 	// because a marker cannot reach a field of the shared snapshot type.
-	// +kubebuilder:validation:XValidation:rule="!has(self.state) || self.state in ['ApplyingFoundationDB','AwaitingFoundationDB','BuildingIndices','ApplyingDatastore','ApplyingAPI','AwaitingAPI','Installed']",message="unknown step"
+	// +kubebuilder:validation:XValidation:rule="!has(self.state) || self.state in ['ApplyingFoundationDB','AwaitingFoundationDB','BuildingIndices','ApplyingAPI','AwaitingAPI','Installed']",message="unknown step"
 	// +optional
 	Step statemachine.KubeSnapshot `json:"step,omitempty"`
 
@@ -571,7 +595,7 @@ type ControlPlaneStatus struct {
 	// plane's volumes (FoundationDB, the object store, and Prometheus) when
 	// spec.source.local.foundationDB.storageClassName names none: on Amazon
 	// EKS, a gp3 class of the EBS CSI driver. It is chosen once, before the
-	// database is first applied, and never changed afterwards, because the
+	// database is first applied, and never changed afterward, because the
 	// volumes cannot move to another class.
 	// +optional
 	StorageClassName string `json:"storageClassName,omitempty"`

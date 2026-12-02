@@ -4,6 +4,9 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.21.0
+    simplyblock.io/advanced-fields: '{"v1alpha2":["spec.nodeIndex","spec.slot","spec.socketId","spec.stretched.remote"]}'
+    simplyblock.io/invisible-fields: '{"v1alpha2":["spec.config.driveSizeRange","spec.config.journalManager","spec.config.pcieAllowList","spec.config.pcieDenyList","spec.config.pcieModel","spec.config.reservedSystemCPU","spec.config.sizing","spec.config.spdkImage","spec.config.spdkImagePullPolicy","spec.config.spdkProxyImage","spec.config.spdkProxyImagePullPolicy","spec.config.spdkSystemMemory","spec.stretched"]}'
+    simplyblock.io/operator-managed-fields: '{"v1alpha2":["spec.config.deviceNames","spec.config.pcieAllowList","spec.nodeIndex","spec.socketId","spec.workerNode"]}'
   name: storagenodes.storage.simplyblock.io
 spec:
   group: storage.simplyblock.io
@@ -176,11 +179,13 @@ spec:
                     pcieAllowList:
                       description: PcieAllowList overrides the list of PCI addresses allowed for use on this node.
                       items:
+                        pattern: ^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$
                         type: string
                       type: array
                     pcieDenyList:
                       description: PcieDenyList overrides the list of PCI addresses excluded from use on this node.
                       items:
+                        pattern: ^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$
                         type: string
                       type: array
                     pcieModel:
@@ -493,17 +498,22 @@ spec:
                         as a path under /dev. One list carries both spellings, and every entry is of
                         the class its cluster declares in StorageCluster.spec.deviceClass: a list
                         mixing the two, or naming the class the cluster is not, is rejected by the
-                        StorageNode validating webhook. Set explicitly, it overrides every filter
-                        below. Immutable: it selects which physical devices the node owns.
+                        StorageNode validating webhook. It is where a node states its devices, and
+                        only the operator changes it: a migration adds the drives it bound on the
+                        target host, so they survive a later rebuild of the node, and the
+                        controller folds the deprecated pcieAllowList into it. The webhook
+                        refuses a change from anyone else; an immutability marker would refuse the
+                        migration too.
                       items:
                         pattern: ^([0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]|/dev/[a-zA-Z0-9._/-]+|[a-zA-Z0-9._-]+)$
                         type: string
                       type: array
-                      x-kubernetes-validations:
-                        - message: field is immutable
-                          rule: self == oldSelf
                     driveSizeRange:
-                      description: DriveSizeRange filters devices by size.
+                      description: |-
+                        DriveSizeRange filters devices by size.
+
+                        Deprecated: removed in the next release. It is still rendered, and the
+                        node reports a Deprecated condition while it is set.
                       type: string
                       x-kubernetes-validations:
                         - message: field is immutable
@@ -569,26 +579,40 @@ spec:
                           rule: self == oldSelf
                     pcieAllowList:
                       description: |-
-                        PcieAllowList selects devices by PCI address. It is the one device field a
-                        migration writes, merging spec.migrate.newSsdPcie into it so devices added
-                        on the target host survive a later rebuild, so it is guarded by the
-                        StorageNode validating webhook rather than by a marker. This and the two
-                        PCI filters below belong to an NVMe cluster: the webhook rejects them on a
-                        cluster whose deviceClass is LogicalBlock, because a logical block device
-                        has no PCI address to match.
+                        PcieAllowList selects devices by PCI address. Each entry is a PCI address
+                        in domain:bus:device.function form, such as 0000:3b:00.0.
+
+                        Deprecated: a node states its devices in deviceNames, and the field is
+                        removed in the next release. The StorageNode controller folds it into
+                        deviceNames and clears it, which is why it is operator-managed rather
+                        than immutable, and until then it is merged into PCI_ALLOWED. A node
+                        migrated on a v26.4.0 beta has its target's drives here.
                       items:
+                        pattern: ^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$
                         type: string
                       type: array
                     pcieDenyList:
-                      description: PcieDenyList excludes devices by PCI address.
+                      description: |-
+                        PcieDenyList excludes devices by PCI address, in the same form as
+                        pcieAllowList. It and the two filters below belong to an NVMe cluster:
+                        the webhook refuses them on a cluster whose deviceClass is LogicalBlock,
+                        because a logical block device has no PCI address to match.
+
+                        Deprecated: removed in the next release. It is still rendered, and the
+                        node reports a Deprecated condition while it is set.
                       items:
+                        pattern: ^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$
                         type: string
                       type: array
                       x-kubernetes-validations:
                         - message: field is immutable
                           rule: self == oldSelf
                     pcieModel:
-                      description: PcieModel filters devices by PCI model string.
+                      description: |-
+                        PcieModel filters devices by PCI model string.
+
+                        Deprecated: removed in the next release. It is still rendered, and the
+                        node reports a Deprecated condition while it is set.
                       type: string
                       x-kubernetes-validations:
                         - message: field is immutable
@@ -640,6 +664,9 @@ spec:
                             floor rather than a limit: the effective allocation is the larger of this
                             value and the minimum the node's device and subsystem count requires.
                           type: string
+                          x-kubernetes-validations:
+                            - message: field is immutable
+                              rule: self == oldSelf
                         vcpuCount:
                           description: |-
                             VCPUCount is the number of vCPUs allocated to SPDK on this node's worker,
@@ -651,9 +678,15 @@ spec:
                           format: int32
                           minimum: 4
                           type: integer
+                          x-kubernetes-validations:
+                            - message: field is immutable
+                              rule: self == oldSelf
                       required:
                         - vcpuCount
                       type: object
+                      x-kubernetes-validations:
+                        - message: field minHugePagesSize is immutable once set
+                          rule: '!has(oldSelf.minHugePagesSize) || has(self.minHugePagesSize)'
                     spdkImage:
                       description: |-
                         SpdkImage overrides the SPDK image the control plane starts for this node,
@@ -696,6 +729,11 @@ spec:
                         with, as a size string such as 4G or 512M. It can be raised, because a
                         node whose device count grew legitimately needs more, and who may raise it
                         is decided at admission.
+
+                        Deprecated: the control plane sizes SPDK's memory itself, and the field is
+                        removed in the next release. It is still sent when the node is added, so a
+                        node that had it raised keeps that memory through a rebuild or a
+                        migration, and the node reports a Deprecated condition while it is set.
                       pattern: ^[0-9]+(G|GI|GB|GiB|M|MI|MB|MiB|g|gi|gb|gib|m|mi|mb|mib)?$
                       type: string
                   required:
@@ -704,18 +742,16 @@ spec:
                   x-kubernetes-validations:
                     - message: field journalManager is immutable once set
                       rule: '!has(oldSelf.journalManager) || has(self.journalManager)'
-                    - message: field deviceNames is immutable once set
-                      rule: '!has(oldSelf.deviceNames) || has(self.deviceNames)'
-                    - message: field mgmtInterface is immutable once set
-                      rule: '!has(oldSelf.mgmtInterface) || has(self.mgmtInterface)'
-                    - message: field dataInterfaces is immutable once set
-                      rule: '!has(oldSelf.dataInterfaces) || has(self.dataInterfaces)'
                     - message: field pcieDenyList is immutable once set
                       rule: '!has(oldSelf.pcieDenyList) || has(self.pcieDenyList)'
                     - message: field pcieModel is immutable once set
                       rule: '!has(oldSelf.pcieModel) || has(self.pcieModel)'
                     - message: field driveSizeRange is immutable once set
                       rule: '!has(oldSelf.driveSizeRange) || has(self.driveSizeRange)'
+                    - message: field mgmtInterface is immutable once set
+                      rule: '!has(oldSelf.mgmtInterface) || has(self.mgmtInterface)'
+                    - message: field dataInterfaces is immutable once set
+                      rule: '!has(oldSelf.dataInterfaces) || has(self.dataInterfaces)'
                     - message: field failureDomain is immutable once set
                       rule: '!has(oldSelf.failureDomain) || has(self.failureDomain)'
                     - message: field site is immutable once set
@@ -816,6 +852,68 @@ spec:
                     ActiveOpsRef names the StorageNodeOps currently allowed to touch this node.
                     Empty when none is running.
                   type: string
+                conditions:
+                  description: |-
+                    Conditions are the node's standard conditions. Deprecated is True while
+                    the spec sets a field that is removed in the next release, and names
+                    them.
+                  items:
+                    description: Condition contains details for one aspect of the current state of this API Resource.
+                    properties:
+                      lastTransitionTime:
+                        description: |-
+                          lastTransitionTime is the last time the condition transitioned from one status to another.
+                          This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                        format: date-time
+                        type: string
+                      message:
+                        description: |-
+                          message is a human readable message indicating details about the transition.
+                          This may be an empty string.
+                        maxLength: 32768
+                        type: string
+                      observedGeneration:
+                        description: |-
+                          observedGeneration represents the .metadata.generation that the condition was set based upon.
+                          For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                          with respect to the current state of the instance.
+                        format: int64
+                        minimum: 0
+                        type: integer
+                      reason:
+                        description: |-
+                          reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                          Producers of specific condition types may define expected values and meanings for this field,
+                          and whether the values are considered a guaranteed API.
+                          The value should be a CamelCase string.
+                          This field may not be empty.
+                        maxLength: 1024
+                        minLength: 1
+                        pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                        type: string
+                      status:
+                        description: status of the condition, one of True, False, Unknown.
+                        enum:
+                          - "True"
+                          - "False"
+                          - Unknown
+                        type: string
+                      type:
+                        description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                        maxLength: 316
+                        pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                        type: string
+                    required:
+                      - lastTransitionTime
+                      - message
+                      - reason
+                      - status
+                      - type
+                    type: object
+                  type: array
+                  x-kubernetes-list-map-keys:
+                    - type
+                  x-kubernetes-list-type: map
                 failureDomain:
                   description: |-
                     FailureDomain is the failure-domain label the control plane actually
@@ -928,6 +1026,9 @@ spec:
                     a node that is still being added reads why its own add is failing.
                   type: string
                 observedGeneration:
+                  description: |-
+                    ObservedGeneration is the generation the rest of this status was computed
+                    from, so a stale status can be told from a current one.
                   format: int64
                   type: integer
                 phase:
@@ -965,8 +1066,6 @@ spec:
                   type: object
                 remediation:
                   description: |-
-                    ObservedGeneration is the generation the rest of this status was computed
-                    from, so a stale status can be told from a current one.
                     Remediation is what Kubernetes knows about this node's host, reported
                     for the two-node arbiter as positive fencing evidence.
                   properties:

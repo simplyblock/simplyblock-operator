@@ -540,9 +540,18 @@ func (w *Workload) HostAnswers(ctx context.Context, namespace, cluster, worker s
 // Nothing to label is not an error: a window re-entering the step after the
 // shutdown has already deleted the SPDK pod is further along than it thought,
 // and the budget still goes up so a pod that comes back is covered.
+//
+// The budget goes up before the first label. The control plane's budgets over
+// the FoundationDB and management API pods exclude the label, so that no pod is
+// selected by two budgets, which the eviction API refuses outright. A labeled pod
+// is therefore held by this budget or by none, and labeling first would hand it
+// to the drain's next retry.
 func (w *Workload) BlockEviction(
 	ctx context.Context, namespace, cluster, worker string,
 ) error {
+	if err := w.blockBudget(ctx, namespace, cluster, worker); err != nil {
+		return err
+	}
 	for _, selector := range evictionTargets {
 		pods, err := w.podsSelected(ctx, namespace, worker, selector)
 		if err != nil {
@@ -563,7 +572,7 @@ func (w *Workload) BlockEviction(
 			}
 		}
 	}
-	return w.blockBudget(ctx, namespace, cluster, worker)
+	return nil
 }
 
 // AllowEviction removes the budget, which is what lets the drain the window was
@@ -574,11 +583,18 @@ func (w *Workload) BlockEviction(
 // permits the first eviction and then reads zero allowed disruptions until the
 // evicted pod is healthy again, and the SPDK pod is owned by nothing, so nothing
 // reschedules it: the drain this step just released would block on the budget
-// for the rest of the window. The labels stay, because the window's Cleanup is
-// what owns taking them off.
+// for the rest of the window.
+//
+// The labels come off first. A pod the control plane's budgets also cover goes
+// back under them as its label goes, and only then does this budget go: in the
+// other order the pod would be under neither for a moment, and on a converged
+// worker the FoundationDB window may still be holding it.
 func (w *Workload) AllowEviction(
 	ctx context.Context, namespace, cluster, worker string,
 ) error {
+	if err := w.unlabelHeld(ctx, namespace, worker); err != nil {
+		return err
+	}
 	return w.deleteBudget(ctx, namespace, cluster, worker)
 }
 
@@ -588,17 +604,27 @@ func (w *Workload) AllowEviction(
 // A budget left behind by a crashed operator is what would make a worker
 // undrainable forever, which is why this runs from the window's terminal step
 // rather than only from its success.
+//
+// The labels come off before the budget goes, for the reason AllowEviction
+// gives.
 func (w *Workload) ClearEvictionBudget(
 	ctx context.Context, namespace, cluster, worker string,
 ) error {
-	if err := w.deleteBudget(ctx, namespace, cluster, worker); err != nil {
+	if err := w.unlabelHeld(ctx, namespace, worker); err != nil {
 		return err
 	}
+	return w.deleteBudget(ctx, namespace, cluster, worker)
+}
 
-	// The pods are found by the label rather than by the selectors that put it
-	// there, so one rescheduled out from under a target selector is still
-	// unlabeled. A label nothing takes off is what a later window's budget
-	// would select by accident.
+// unlabelHeld removes the window's label from every pod carrying it for the
+// worker.
+//
+// The pods are found by the label rather than by the selectors that put it
+// there, so one rescheduled out from under a target selector is still
+// unlabeled. A label nothing takes off is what a later window's budget would
+// select by accident, and what the control plane's budgets would go on
+// excluding.
+func (w *Workload) unlabelHeld(ctx context.Context, namespace, worker string) error {
 	var pods corev1.PodList
 	err := w.List(ctx, &pods, client.InNamespace(namespace),
 		client.MatchingLabels{maintenanceLabel: worker})
@@ -609,7 +635,8 @@ func (w *Workload) ClearEvictionBudget(
 		pod := &pods.Items[i]
 		patch := client.MergeFrom(pod.DeepCopy())
 		delete(pod.Labels, maintenanceLabel)
-		if err := w.Patch(ctx, pod, patch); err != nil {
+		// A pod the drain evicted since the list has nothing left to unlabel.
+		if err := w.Patch(ctx, pod, patch); err != nil && !apierrors.IsNotFound(err) {
 			return fmt.Errorf("unlabel pod %s on worker %s: %w", pod.Name, worker, err)
 		}
 	}
@@ -680,7 +707,7 @@ func (w *Workload) deleteBudget(
 // maintenanceLabel marks the one pod a maintenance window's budget selects. It is
 // the worker's own name rather than a fixed value, so two windows on two workers
 // each hold their own pod and neither budget selects the other's.
-const maintenanceLabel = "storage.simplyblock.io/maintenance-worker"
+const maintenanceLabel = utils.LabelMaintenanceWorker
 
 // maintenanceBudgetName is the budget of one window. It is derived through
 // atlas-lib's formula so that two long worker names cannot collide on one object

@@ -60,6 +60,10 @@ const (
 	// the one Kubernetes-side failure a node's own status cannot show.
 	PodSchedulingFailed = "PodSchedulingFailed"
 
+	// DeprecatedFields says the node sets a field that is removed in the next
+	// release. It is raised once, when the Deprecated condition turns True.
+	DeprecatedFields = "DeprecatedFields"
+
 	// The storage network reasons, raised on the StorageNode. Each one holds the
 	// node in Pending or takes it out of service for a named cause, because the
 	// phase alone cannot tell a cluster without Multus from a mistyped
@@ -124,6 +128,12 @@ const (
 	// control plane's own refusal. The drain holds in Validating, where nothing
 	// has been done, until the condition changes or somebody decides.
 	RemovalNotAdmitted = "RemovalNotAdmitted"
+
+	// RemovalAdmissionUnchecked says the control plane offers no read-only
+	// removal admission, so the drain shuts the node down before the admission
+	// runs. A refusal in prepare-removal then leaves the node offline, which the
+	// warning says before the shutdown rather than after it.
+	RemovalAdmissionUnchecked = "RemovalAdmissionUnchecked"
 
 	// DrainCompleted says every volume has been migrated off the node.
 	DrainCompleted = "DrainCompleted"

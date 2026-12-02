@@ -144,7 +144,6 @@ metadata:
 spec:
   approved: true
   environment: OpenShift
-  edgeCluster: false
   images:
     nodeAgent:
       image: public.ecr.aws/simply-block/simplyblock:main
@@ -259,11 +258,6 @@ NVMe layout are written once rather than ten times. A worker is a hostname.
 
 The middle level is `groups` rather than `members`, because an entry is several
 workers sharing one configuration rather than one of anything.
-
-`spec.edgeCluster` names a fact about the deployment rather than switching a
-capability on, which is the class
-[`design-crd-model.md`](design-crd-model.md) §7.5 leaves outside the `enableXyz`
-and `disableXyz` rule, alongside `ubuntuHost`.
 
 **`spec.environment` is a shorthand, and the expansion is where it is spent.** A
 distribution decides whether the kubelet is reconfigured and whether CPU topology
@@ -461,6 +455,14 @@ rejection naming a CEL rule into one naming the field that was edited.
 
 `status.phase` is `Draft`, `Expanding`, `Expanded`, or `Failed`.
 
+`Expanded` and `Failed` are where an expansion ends. `Expanded` is never left.
+`Failed` is left one way only: a document that failed in `Activating`, with its
+cluster and its nodes already created, becomes `Expanded` if every node it
+created comes online within a day of the step's deadline. The controller then
+asks for the activation the document still owed and emits `ActivatedLate`.
+Finishing the activation is not re-running the deployment, and a document that
+failed in any earlier step stays `Failed`.
+
 `Draft` is an unapproved document, and it is the phase a discovery run's output
 starts in. Nothing reconciles a `Draft` beyond validating it, which is what makes
 review safe: a document that is wrong is a document that has done nothing.
@@ -487,7 +489,8 @@ conventions ([`design-crd-model.md`](design-crd-model.md) §3.1, §7.9).
   CR observed
     │
     ▼
-  phase Expanded or Failed? ← terminal, return
+  phase Expanded or Failed? ← terminal, return (a document Failed in
+    │                          Activating is first given its late activation)
     │  no
     ▼
   spec.approved false?      ← Validating: check the document, stay Draft
@@ -1519,6 +1522,9 @@ type NodeGroup struct {
 
 	// SpdkSystemMemory is the memory the control plane starts SPDK with on these
 	// nodes.
+	//
+	// Deprecated: the control plane sizes SPDK's memory itself; removed in the
+	// next release. It still reaches every node of the group.
 	// +kubebuilder:validation:Pattern=`^[0-9]+(G|GI|GB|GiB|M|MI|MB|MiB|g|gi|gb|gib|m|mi|mb|mib)?$`
 	// +optional
 	SpdkSystemMemory string `json:"spdkSystemMemory,omitempty"`
@@ -1855,12 +1861,6 @@ type ClusterDeploymentConfigSpec struct {
 	// carries the family for the reviewer reading the document.
 	// +optional
 	HostOS *HostOSSpec `json:"hostOS,omitempty"`
-
-	// EdgeCluster states that this is an edge deployment. An edge deployment
-	// differs from a datacenter one in topology and scale rather than in kind,
-	// so it is the same StorageCluster with fewer, smaller nodes.
-	// +optional
-	EdgeCluster *bool `json:"edgeCluster,omitempty"`
 
 	// ClusterRef names an existing StorageCluster this document adds nodes to.
 	// Absent means the document creates the cluster in Cluster. Setting it to a
