@@ -663,14 +663,14 @@ func TestAWindowOfANodeThatIsDownDoesNotWaitForAnotherDomain(t *testing.T) {
 }
 
 // The control plane takes one node down at a time whatever unit it is in. Two
-// windows a fault tolerance of two admits together still follow each other
+// windows a fault tolerance above one admits together still follow each other
 // into the shutdown, and the wait is taken in Holding for them as well.
 func TestAWindowWaitsWhileAWorkerOfAnotherUnitIsStillGoingDown(t *testing.T) {
 	other, itsNode := aRunningWindow("another-window", "another-node", opsElsewhere)
 	other.Status.Step = kubeStep(stepShuttingDown)
 	itsNode.Status.Status = nodeStatusInShutdown
 	r, apiClient := anOpsWorld(t, aControlPlane(), other, itsNode)
-	allowing(t, apiClient, 2)
+	allowing(t, apiClient, 3)
 
 	if !held(t, r, aWindow("a-window")) {
 		t.Error("the window left Holding while the window of another worker was shutting its node down")
