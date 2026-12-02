@@ -197,10 +197,24 @@ func TestAStoppingManagementAPIPodHasTimeToFinishANodeRestart(t *testing.T) {
 		t.Fatal("the pod states no grace period, so the kubelet ends the wait after thirty seconds")
 	}
 	// The preStop sleep comes off the grace period first, and the server needs
-	// a moment of its own on either side of the wait.
-	if left := int(*spec.TerminationGracePeriodSeconds) - 10 - wait; left < 10 {
-		t.Errorf("a grace period of %d s leaves %d s beside the preStop sleep and the %d s wait; "+
+	// a moment of its own on either side of the wait. The sleep is read off
+	// the pod as the wait is, so a sleep that grows without the grace period
+	// is seen here.
+	hook := spec.Containers[0].Lifecycle
+	if hook == nil || hook.PreStop == nil || hook.PreStop.Exec == nil {
+		t.Fatal("the management API has no preStop hook to read the sleep from")
+	}
+	command := hook.PreStop.Exec.Command
+	if len(command) != 2 || command[0] != "sleep" {
+		t.Fatalf("preStop runs %q, want a sleep of a number of seconds", strings.Join(command, " "))
+	}
+	sleep, err := strconv.Atoi(command[1])
+	if err != nil {
+		t.Fatalf("preStop sleeps %q, want a number of seconds", command[1])
+	}
+	if left := int(*spec.TerminationGracePeriodSeconds) - sleep - wait; left < 10 {
+		t.Errorf("a grace period of %d s leaves %d s beside the %d s preStop sleep and the %d s wait; "+
 			"the kubelet ends the wait before the management API does",
-			*spec.TerminationGracePeriodSeconds, left, wait)
+			*spec.TerminationGracePeriodSeconds, left, sleep, wait)
 	}
 }
