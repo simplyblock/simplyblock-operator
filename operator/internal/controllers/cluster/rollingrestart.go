@@ -11,14 +11,23 @@
 // instead of draining it away.
 //
 // The walk moves a batch at a time. A batch is one node, except in a cluster
-// in failure-domain mode with at least as many failure domains as a stripe has
-// chunks: each failure domain then holds one chunk of a stripe, a whole one
-// may be down at once, and the batch is the nodes of one failure domain. Its
-// nodes are shut down one after another, because the control plane takes one
-// shutdown at a time, and restarted together, because it restarts the nodes of
-// a failure domain that is wholly down in parallel. The cluster rebalances
-// once per batch rather than once per node, which is what makes a large fleet
-// take a walk per failure domain instead of a walk per node.
+// in failure-domain mode where a whole failure domain may be down at once, and
+// the batch is then the nodes of one failure domain. The control plane refuses
+// a planned shutdown that leaves fewer failure domains with an online node
+// than a stripe has chunks. A failure domain is therefore the unit only when
+// the failure domains that remain keep that floor:
+// domains - tolerance >= ndcs + npcs, where tolerance is the number of units
+// the storage can afford down at once (status.maxFaultTolerance, read as 1
+// when unknown). Otherwise, the unit stays the node. 1+1 on three failure
+// domains at a tolerance of 1 is walked by domain, 2+1 on three by node, and
+// 2+2 at a tolerance of 2 takes six.
+//
+// The nodes of a batch are shut down one after another, because the control
+// plane takes one shutdown at a time, and restarted together, because it
+// restarts the nodes of a failure domain that is wholly down in parallel. The
+// cluster rebalances once per batch rather than once per node, which is what
+// makes a large fleet take a walk per failure domain instead of a walk per
+// node.
 //
 // A node added mid-walk is not restarted and one removed mid-walk is skipped
 // when the walk reaches it. Both follow from a rolling restart being over the
@@ -259,12 +268,17 @@ func (r *StorageClusterOpsReconciler) planWalk(
 }
 
 // stripeLayout is what decides whether a whole failure domain may be down at
-// once: whether the cluster places its chunks by failure domain at all, and
-// how many chunks a stripe has.
+// once: whether the cluster places its chunks by failure domain at all, how
+// many chunks a stripe has, and how many units the storage can afford down.
 type stripeLayout struct {
 	failureDomains bool
 	chunks         int
 	parity         int
+
+	// tolerance is the fault tolerance the control plane reports, which is
+	// what status.maxFaultTolerance publishes. An unknown one is read as one
+	// unit down, which is the safe reading.
+	tolerance int
 
 	// workerCap is spec.maxConcurrentWorkerRestarts, and zero where the
 	// cluster states none.
@@ -292,6 +306,7 @@ func (r *StorageClusterOpsReconciler) stripeLayout(
 		failureDomains: true,
 		chunks:         reading.NDCS + reading.NPCS,
 		parity:         reading.NPCS,
+		tolerance:      max(reading.MaxFaultTolerance, 1),
 	}
 	if stated := cluster.Spec.MaxConcurrentWorkerRestarts; stated != nil && *stated > 0 {
 		layout.workerCap = *stated
@@ -304,13 +319,21 @@ func (r *StorageClusterOpsReconciler) stripeLayout(
 //
 // It is one unless a whole failure domain may be down at once, which is the
 // control plane's own rule read ahead of time (sbcli's
-// _check_ftt_allows_node_removal): the chunks of a stripe are spread as evenly
-// as possible over the failure domains, so with at least as many failure
-// domains as a stripe has chunks each holds one chunk, and every node of one
-// failure domain down costs a stripe no more than one node down does. With
-// fewer, a failure domain holds several chunks of a stripe and the control
-// plane refuses the second shutdown in it, which would leave the walk holding
-// with a node down.
+// _check_ftt_allows_node_removal and the failure-domain floor of floors.py):
+// the chunks of a stripe are spread as evenly as possible over the failure
+// domains, so with at least as many failure domains as a stripe has chunks
+// each holds one chunk, and every node of one failure domain down costs a
+// stripe no more than one node down does. With fewer, a failure domain holds
+// several chunks of a stripe and the control plane refuses the second shutdown
+// in it, which would leave the walk holding with a node down.
+//
+// The control plane also refuses a planned shutdown that leaves fewer failure
+// domains with an online node than a stripe has chunks. A failure domain is
+// therefore the unit only when the failure domains that remain keep that
+// floor: domains - tolerance >= ndcs + npcs. With exactly as many failure
+// domains as chunks the shutdown of the last node of a failure domain is
+// refused while the others of the domain are down, and the batch was cut
+// there every time.
 //
 // The control plane still decides every shutdown when it is asked for. This
 // only keeps the walk from asking for one it can see will be refused.
@@ -352,7 +375,7 @@ func batchSizeAt(
 			workerOf[node.UUID] = node.UUID
 		}
 	}
-	if len(domains) < layout.chunks {
+	if len(domains)-layout.tolerance < layout.chunks {
 		return 1
 	}
 

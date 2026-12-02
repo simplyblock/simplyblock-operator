@@ -1385,12 +1385,21 @@ all of them.
 
 **A batch is the nodes of one failure domain when a whole failure domain may be
 down.** That is a cluster with `spec.enableFailureDomains` set, every node in a
-failure domain, and at least as many failure domains as a stripe has chunks
-(`ndcs + npcs`). The chunks of a stripe are spread as evenly as possible over the
-failure domains, so each then holds one chunk, and every node of one failure
-domain down costs a stripe no more than one node down does. With fewer failure
-domains one of them holds several chunks of a stripe, the control plane refuses
-the second shutdown in it, and the walk stays at one node per batch. This is the
+failure domain, and whose remaining failure domains keep the control plane's
+floor. The control plane refuses a planned shutdown that leaves fewer
+failure domains with an online node than a stripe has chunks. A failure domain
+is therefore the unit only when the failure domains that remain keep that floor:
+`domains - tolerance >= ndcs + npcs`, where `tolerance` is the number of units
+the storage can afford down at once (`status.maxFaultTolerance`, read as 1 when
+unknown). Otherwise, the unit stays the node. 1+1 on three failure domains at a
+tolerance of 1 is walked by domain, 2+1 on three by node, and 2+2 at a
+tolerance of 2 takes six. The chunks of a stripe are spread as evenly as possible
+over the failure domains, so each then holds one chunk, and every node of one
+failure domain down costs a stripe no more than one node down does. With exactly
+`ndcs + npcs` failure domains the control plane refuses the shutdown of the last
+node of a failure domain while the others of the domain are down, and with fewer
+one of them holds several chunks of a stripe and the control plane refuses the
+second shutdown in it: on both the walk stays at one node per batch. This is the
 control plane's own rule read ahead of time, and the control plane still decides
 every shutdown when it is asked for.
 

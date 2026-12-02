@@ -367,7 +367,8 @@ spec:
                       description: |-
                         BatchSize is how many nodes, starting at NodeIndex, are being restarted
                         together. It is more than one only when the cluster is in failure-domain
-                        mode with at least as many failure domains as a stripe has chunks, where
+                        mode and its failure domains, less status.maxFaultTolerance of the
+                        StorageCluster, are at least as many as a stripe has chunks, where
                         a whole failure domain may be down at once: the batch is then the nodes
                         of one failure domain, which Nodes lists next to each other. Advancing
                         the walk moves NodeIndex past the batch and writes the next one's size

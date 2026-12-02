@@ -4,6 +4,12 @@
 // The property that matters is the same one the peer gate protects, drawn
 // around a failure domain instead of a node: nodes are down in one failure
 // domain at a time, and only in a cluster whose stripe survives losing one.
+//
+// The control plane also refuses a planned shutdown that leaves fewer failure
+// domains with an online node than a stripe has chunks. A failure domain is
+// therefore the unit only when the failure domains that remain keep that
+// floor: domains - tolerance >= ndcs + npcs. Everywhere else the walk takes one
+// node at a time.
 
 package cluster
 
@@ -59,13 +65,24 @@ type domainFleet struct {
 	// worker names the Kubernetes worker of a node that shares one with
 	// another. A node not listed is alone on a worker of its own.
 	worker map[string]string
+
+	// data and parity are the chunks of a stripe, and tolerance the fault
+	// tolerance the control plane reports for the cluster.
+	data, parity, tolerance int
 }
 
 // newDomainFleet builds a fleet of two nodes in each of domains failure
 // domains, listed by the control plane with the domains interleaved, so a walk
 // that restarts a failure domain together has to group them itself.
+//
+// The cluster is a mirror, one data chunk and one parity chunk, at a fault
+// tolerance of one: three failure domains leave two for the two chunks of a
+// stripe with one of them down, so a whole one may be. striped changes that.
 func newDomainFleet(domains int) *domainFleet {
-	f := &domainFleet{domain: map[string]int{}, status: map[string]string{}}
+	f := &domainFleet{
+		domain: map[string]int{}, status: map[string]string{},
+		data: 1, parity: 1, tolerance: 1,
+	}
 	for n := range 2 {
 		for d := range domains {
 			id := domainNode(d, n)
@@ -75,6 +92,20 @@ func newDomainFleet(domains int) *domainFleet {
 		}
 	}
 	return f
+}
+
+// striped gives the fleet's cluster a stripe of data and parity chunks and the
+// fault tolerance the control plane reports for it.
+func (f *domainFleet) striped(data, parity, tolerance int) *domainFleet {
+	f.data, f.parity, f.tolerance = data, parity, tolerance
+	return f
+}
+
+// cluster is the control plane's reading of the fleet's cluster.
+func (f *domainFleet) cluster() atlascp.Cluster {
+	reading := activeCluster()
+	reading.NDCS, reading.NPCS, reading.MaxFaultTolerance = f.data, f.parity, f.tolerance
+	return reading
 }
 
 // The nodes the tests name, as domainNode spells them.
@@ -157,7 +188,7 @@ func (f *domainFleet) land() {
 
 func domainAPI(fleet *domainFleet) *fakeControlPlane {
 	return &fakeControlPlane{
-		cluster: func(string) (atlascp.Cluster, error) { return activeCluster(), nil },
+		cluster: func(string) (atlascp.Cluster, error) { return fleet.cluster(), nil },
 		// A node shutting down is reported that way once and is offline from
 		// then on, so the pass after a shutdown still finds its node on the
 		// way down.
@@ -212,10 +243,10 @@ func walkDomains(
 	return nil
 }
 
-// The stripe is two data chunks and one parity chunk, and the cluster has three
-// failure domains, so each holds one chunk of a stripe and a whole one may be
-// down. The walk takes each failure domain down together and restarts its
-// nodes together.
+// The stripe is one data chunk and one parity chunk, and the cluster has three
+// failure domains, so each holds one chunk of a stripe at most and two are
+// left for the two chunks with a whole one down. The walk takes each failure
+// domain down together and restarts its nodes together.
 func TestARollingRestartTakesAWholeFailureDomainDownTogether(t *testing.T) {
 	fleet := newDomainFleet(3)
 	api := domainAPI(fleet)
@@ -287,7 +318,7 @@ func TestTheShutdownsOfABatchAreAskedForOneAfterAnother(t *testing.T) {
 // and losing it loses more than the one parity chunk covers. The walk restarts
 // such a cluster one node at a time.
 func TestTooFewFailureDomainsAreRestartedOneNodeAtATime(t *testing.T) {
-	fleet := newDomainFleet(2)
+	fleet := newDomainFleet(2).striped(2, 1, 1)
 	r := newOpsReconciler(t, domainAPI(fleet), &recorder{}, domainCluster(),
 		newTestOps(simplyblockv1alpha2.StorageClusterOpsActionRollingRestart))
 
@@ -299,6 +330,63 @@ func TestTooFewFailureDomainsAreRestartedOneNodeAtATime(t *testing.T) {
 		t.Errorf("%d nodes were down at once, want 1: a failure domain here holds two chunks "+
 			"of a stripe", fleet.mostDown)
 	}
+}
+
+// oneNodeAtATime walks the fleet to the end and fails the test when more than
+// one node was down at once, for the reason given.
+func oneNodeAtATime(t *testing.T, fleet *domainFleet, why string) {
+	t.Helper()
+	r := newOpsReconciler(t, domainAPI(fleet), &recorder{}, domainCluster(),
+		newTestOps(simplyblockv1alpha2.StorageClusterOpsActionRollingRestart))
+
+	ops := walkDomains(t, r, fleet, 1)
+	if ops.Status.Phase != simplyblockv1alpha2.StorageClusterOpsPhaseSucceeded {
+		t.Fatalf("phase = %q, want Succeeded (message %q)", ops.Status.Phase, ops.Status.Message)
+	}
+	if fleet.mostDown != 1 {
+		t.Errorf("%d nodes were down at once, want 1: %s", fleet.mostDown, why)
+	}
+}
+
+// As many failure domains as a stripe has chunks are too few as well. The
+// control plane refuses the shutdown of the last node of a failure domain
+// while the others of the domain are down, because two failure domains with an
+// online node are fewer than the three chunks of a stripe. Taken as a batch,
+// the last node of every failure domain had its shutdown refused.
+func TestExactlyEnoughFailureDomainsAreRestartedOneNodeAtATime(t *testing.T) {
+	oneNodeAtATime(t, newDomainFleet(3).striped(2, 1, 1),
+		"with one failure domain down two are left for the three chunks of a stripe")
+}
+
+// The floor is kept by the failure domains left when every unit the storage
+// can afford is down, so a fault tolerance of two takes two spare failure
+// domains. Five leave three for the four chunks of a 2+2 stripe, and the walk
+// takes one node at a time. Six leave four, and it takes a failure domain.
+func TestAHigherFaultToleranceTakesMoreSpareDomains(t *testing.T) {
+	oneNodeAtATime(t, newDomainFleet(5).striped(2, 2, 2),
+		"two failure domains down leave three for the four chunks of a stripe")
+
+	fleet := newDomainFleet(6).striped(2, 2, 2)
+	r := newOpsReconciler(t, domainAPI(fleet), &recorder{}, domainCluster(),
+		newTestOps(simplyblockv1alpha2.StorageClusterOpsActionRollingRestart))
+
+	ops := walkDomains(t, r, fleet, 3)
+	if ops.Status.Phase != simplyblockv1alpha2.StorageClusterOpsPhaseSucceeded {
+		t.Fatalf("phase = %q, want Succeeded (message %q)", ops.Status.Phase, ops.Status.Message)
+	}
+	if fleet.mostDown != 2 || fleet.domainsDown != 1 {
+		t.Errorf("%d nodes down at once in %d failure domains, want the 2 of one domain: "+
+			"two failure domains down leave four for the four chunks of a stripe",
+			fleet.mostDown, fleet.domainsDown)
+	}
+}
+
+// A control plane that reports no fault tolerance is read as one that can
+// afford one unit down, which is the safe reading: a mirror on two failure
+// domains has one left for its two chunks, and is walked one node at a time.
+func TestAnUnknownFaultToleranceIsReadAsOne(t *testing.T) {
+	oneNodeAtATime(t, newDomainFleet(2).striped(1, 1, 0),
+		"with one failure domain down one is left for the two chunks of a stripe")
 }
 
 // A cluster that is not in failure-domain mode places its chunks without
