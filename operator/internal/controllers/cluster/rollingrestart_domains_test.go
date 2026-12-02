@@ -10,6 +10,7 @@ package cluster
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -28,10 +29,20 @@ import (
 // domainFleet is a control plane whose nodes carry a failure domain. A restart
 // leaves its node restarting until settle is called, which is what makes a
 // second restart sent before the first one finished observable.
+//
+// A shutdown leaves its node shutting down until the fleet has reported it
+// that way once, and the fleet refuses a shutdown while another node is
+// shutting down or restarting, as the control plane does. That is what makes
+// the shutdowns of a batch sent together observable: every one after the first
+// is refused.
 type domainFleet struct {
 	order  []string
 	domain map[string]int
 	status map[string]string
+
+	// refused is the shutdowns the fleet turned away because another node was
+	// in transition.
+	refused []string
 
 	// mostDown is the largest number of nodes that were not online at once,
 	// and domainsDown the largest number of failure domains they were in.
@@ -123,15 +134,45 @@ func (f *domainFleet) settle() {
 	}
 }
 
+// inTransition names a node other than id that is shutting down or restarting,
+// and reports whether there is one.
+func (f *domainFleet) inTransition(id string) (string, bool) {
+	for _, other := range f.order {
+		status := f.status[other]
+		if other != id && (status == utils.NodeStatusInShutdown || status == utils.NodeStatusInRestart) {
+			return other, true
+		}
+	}
+	return "", false
+}
+
+// land finishes every shutdown in flight.
+func (f *domainFleet) land() {
+	for id, status := range f.status {
+		if status == utils.NodeStatusInShutdown {
+			f.status[id] = utils.NodeStatusOffline
+		}
+	}
+}
+
 func domainAPI(fleet *domainFleet) *fakeControlPlane {
 	return &fakeControlPlane{
 		cluster: func(string) (atlascp.Cluster, error) { return activeCluster(), nil },
+		// A node shutting down is reported that way once and is offline from
+		// then on, so the pass after a shutdown still finds its node on the
+		// way down.
 		storageNodes: func(string) ([]utils.NodeStatusResponse, error) {
-			return fleet.nodes(), nil
+			nodes := fleet.nodes()
+			fleet.land()
+			return nodes, nil
 		},
 		shutdownNode: func(_, id string) error {
 			fleet.shutdowns = append(fleet.shutdowns, id)
-			fleet.status[id] = utils.NodeStatusOffline
+			if other, busy := fleet.inTransition(id); busy {
+				fleet.refused = append(fleet.refused, id)
+				return fmt.Errorf("409: node %s is %s", other, fleet.status[other])
+			}
+			fleet.status[id] = utils.NodeStatusInShutdown
 			fleet.observe()
 			return nil
 		},
@@ -207,6 +248,38 @@ func TestARollingRestartTakesAWholeFailureDomainDownTogether(t *testing.T) {
 	}
 	if rec.count(NodeRestarted) != 6 {
 		t.Errorf("NodeRestarted was emitted %d times, want once per node", rec.count(NodeRestarted))
+	}
+}
+
+// The control plane takes one shutdown at a time and refuses another while a
+// node is still on its way down. The walk asks for the shutdowns of a batch one
+// after another, each once the node before it is down: asked for together,
+// every one after the first is refused and its node cut out of the batch, so a
+// failure domain would be walked a node at a time after all.
+func TestTheShutdownsOfABatchAreAskedForOneAfterAnother(t *testing.T) {
+	fleet := newDomainFleet(3)
+	rec := &recorder{}
+	r := newOpsReconciler(t, domainAPI(fleet), rec, domainCluster(),
+		newTestOps(simplyblockv1alpha2.StorageClusterOpsActionRollingRestart))
+
+	ops := walkDomains(t, r, fleet, 3)
+	if ops.Status.Phase != simplyblockv1alpha2.StorageClusterOpsPhaseSucceeded {
+		t.Fatalf("phase = %q, want Succeeded (step %q, message %q)",
+			ops.Status.Phase, ops.Status.Step.State, ops.Status.Message)
+	}
+	if len(fleet.refused) != 0 {
+		t.Errorf("the control plane refused the shutdown of %v: it was asked for while another "+
+			"node was still shutting down", fleet.refused)
+	}
+	want := []string{nodeA1, nodeA2, nodeB1, nodeB2, nodeC1, nodeC2}
+	if diff := cmp.Diff(want, fleet.shutdowns); diff != "" {
+		t.Errorf("the shutdowns asked for were not one per node (-want +got):\n%s", diff)
+	}
+	if rec.has(BatchShortened) {
+		t.Error("a batch was cut short with nothing in the way of its shutdowns")
+	}
+	if fleet.mostDown != 2 {
+		t.Errorf("at most %d node(s) were down at once, want the 2 of a failure domain", fleet.mostDown)
 	}
 }
 

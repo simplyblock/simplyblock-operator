@@ -509,8 +509,10 @@ func (r *StorageClusterOpsReconciler) observePeerHold(
 // the batch for a reason that was not there when the batch was sized: a
 // rebalance that started, a journal still replicating, a migration running on
 // some node. The batch then ends at the nodes already down. They are restarted
-// without the refused node, which is walked next as a batch of its own, where
-// a refusal holds the walk with nothing down, as it does for any first node.
+// without the refused node, which is walked next as the first node of a new
+// batch, sized as any other (advanceWalk), so it takes the rest of its failure
+// domain with it. A refusal there holds the walk with nothing down, as it does
+// for any first node.
 // Holding here instead would keep part of a failure domain down for as long as
 // the refusal lasted. A call that failed for a passing reason is treated the
 // same way, because the two cannot be told apart from here and a shorter batch
