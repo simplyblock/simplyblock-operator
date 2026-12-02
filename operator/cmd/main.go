@@ -670,6 +670,7 @@ func main() {
 			Client:            mgr.GetClient(),
 			Recorder:          mgr.GetEventRecorder("mds-failover"),
 			Guests:            mdsGuests,
+			LeaseReader:       mgr.GetAPIReader(),
 			Exports:           nfsExportReconciler,
 			OperatorNamespace: operatorNamespace,
 			Hosts:             mdsHosts,
