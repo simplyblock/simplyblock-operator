@@ -45,7 +45,7 @@ func TestOpenShiftScrapesTheManagementAPIWithoutAScrapeConfig(t *testing.T) {
 			objects := openShiftPrometheus(cp, managementAPIObjects(cp))
 
 			for _, o := range objects {
-				if u, ok := o.(*unstructured.Unstructured); ok && u.GroupVersionKind() == scrapeConfigGVK {
+				if u, ok := o.(*unstructured.Unstructured); ok && u.GetKind() == "ScrapeConfig" {
 					t.Fatal("a ScrapeConfig is applied, a kind OpenShift does not serve")
 				}
 			}
