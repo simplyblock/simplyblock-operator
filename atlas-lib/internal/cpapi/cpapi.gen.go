@@ -73,6 +73,27 @@ func (e ArrayParamsJournal) Valid() bool {
 	}
 }
 
+// Defines values for BackupManifestState.
+const (
+	BackupManifestStateActive   BackupManifestState = "active"
+	BackupManifestStateBroken   BackupManifestState = "broken"
+	BackupManifestStateDeleting BackupManifestState = "deleting"
+)
+
+// Valid indicates whether the value is a known member of the BackupManifestState enum.
+func (e BackupManifestState) Valid() bool {
+	switch e {
+	case BackupManifestStateActive:
+		return true
+	case BackupManifestStateBroken:
+		return true
+	case BackupManifestStateDeleting:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ChainResponseState.
 const (
 	Chained      ChainResponseState = "chained"
@@ -438,19 +459,19 @@ func (e FinishResponseState) Valid() bool {
 
 // Defines values for GroupManifestState.
 const (
-	Broken    GroupManifestState = "broken"
-	Committed GroupManifestState = "committed"
-	Deleting  GroupManifestState = "deleting"
+	GroupManifestStateBroken    GroupManifestState = "broken"
+	GroupManifestStateCommitted GroupManifestState = "committed"
+	GroupManifestStateDeleting  GroupManifestState = "deleting"
 )
 
 // Valid indicates whether the value is a known member of the GroupManifestState enum.
 func (e GroupManifestState) Valid() bool {
 	switch e {
-	case Broken:
+	case GroupManifestStateBroken:
 		return true
-	case Committed:
+	case GroupManifestStateCommitted:
 		return true
-	case Deleting:
+	case GroupManifestStateDeleting:
 		return true
 	default:
 		return false
@@ -1048,7 +1069,8 @@ const (
 	PortAllow             TaskDTOFunctionName = "port_allow"
 	ReplicationFinal      TaskDTOFunctionName = "replication_final"
 	S3Backup              TaskDTOFunctionName = "s3_backup"
-	S3BackupMerge         TaskDTOFunctionName = "s3_backup_merge"
+	S3BackupDelete        TaskDTOFunctionName = "s3_backup_delete"
+	S3BackupDeleteChain   TaskDTOFunctionName = "s3_backup_delete_chain"
 	S3BackupRestore       TaskDTOFunctionName = "s3_backup_restore"
 	SnapshotReplication   TaskDTOFunctionName = "snapshot_replication"
 	SyncPromote           TaskDTOFunctionName = "sync_promote"
@@ -1103,7 +1125,9 @@ func (e TaskDTOFunctionName) Valid() bool {
 		return true
 	case S3Backup:
 		return true
-	case S3BackupMerge:
+	case S3BackupDelete:
+		return true
+	case S3BackupDeleteChain:
 		return true
 	case S3BackupRestore:
 		return true
@@ -1658,6 +1682,26 @@ type BackupManifest struct {
 	// on the originating cluster is the whole problem being removed.
 	Source ManifestSource `json:"source"`
 
+	// State Whether a backup manifest's objects can be relied on.
+	//
+	// A manifest is written (and stays) ``active`` for as long as its backup is
+	// restorable from its own objects. A delete marks it ``deleting`` before it
+	// touches any S3 object, and removes the manifest only once the data plane
+	// has confirmed those objects are gone -- the single-backup half of the same
+	// metadata-before-data ordering :class:`GroupManifestState` keeps for group
+	// backups. A reader that is not the one deleting it -- a disaster-recovery
+	// ``discover``/``import`` on another cluster -- must skip a manifest in this
+	// state rather than treat it as restorable, the same rule
+	// ``import_group_backup_from_bucket`` already applies to a non-``COMMITTED``
+	// group manifest. A manifest written before deletes marked it reads as
+	// ``active``, which is what it was.
+	//
+	// ``broken`` is the confirmed-gone state: the data plane (a merge) or the
+	// control plane (a direct delete) has removed this backup's objects, but the
+	// manifest/record cleanup that follows has not finished. Mirrors
+	// ``Backup.STATUS_BROKEN`` and :class:`GroupManifestState`'s own ``broken``.
+	State *BackupManifestState `json:"state,omitempty"`
+
 	// Volume The shape of the volume this backup was taken from.
 	//
 	// Split in two by what is knowable. The identity and size come off the backup
@@ -1679,6 +1723,26 @@ type BackupManifest struct {
 	// never overrides it.
 	Volume ManifestVolume `json:"volume"`
 }
+
+// BackupManifestState Whether a backup manifest's objects can be relied on.
+//
+// A manifest is written (and stays) “active“ for as long as its backup is
+// restorable from its own objects. A delete marks it “deleting“ before it
+// touches any S3 object, and removes the manifest only once the data plane
+// has confirmed those objects are gone -- the single-backup half of the same
+// metadata-before-data ordering :class:`GroupManifestState` keeps for group
+// backups. A reader that is not the one deleting it -- a disaster-recovery
+// “discover“/“import“ on another cluster -- must skip a manifest in this
+// state rather than treat it as restorable, the same rule
+// “import_group_backup_from_bucket“ already applies to a non-“COMMITTED“
+// group manifest. A manifest written before deletes marked it reads as
+// “active“, which is what it was.
+//
+// “broken“ is the confirmed-gone state: the data plane (a merge) or the
+// control plane (a direct delete) has removed this backup's objects, but the
+// manifest/record cleanup that follows has not finished. Mirrors
+// “Backup.STATUS_BROKEN“ and :class:`GroupManifestState`'s own “broken“.
+type BackupManifestState string
 
 // BackupPolicyDTO defines model for BackupPolicyDTO.
 type BackupPolicyDTO struct {
@@ -2305,8 +2369,11 @@ type EnsureHubResponse struct {
 	Backoff      *bool                  `json:"backoff,omitempty"`
 	ConvertedOn  *[]string              `json:"converted_on,omitempty"`
 	Hub          *HubAddress            `json:"hub,omitempty"`
+	IoPromotion  *bool                  `json:"io_promotion,omitempty"`
 	LeaderNodeId *string                `json:"leader_node_id,omitempty"`
 	MapId        *int                   `json:"map_id,omitempty"`
+	Members      *string                `json:"members,omitempty"`
+	PageCopy     *bool                  `json:"page_copy,omitempty"`
 	PairOnline   *bool                  `json:"pair_online,omitempty"`
 	Reason       *string                `json:"reason,omitempty"`
 	State        EnsureHubResponseState `json:"state"`
@@ -2349,6 +2416,7 @@ type FailoverResultDTOStatus string
 type FinishRequest struct {
 	ChainedOn     *[]string         `json:"chained_on,omitempty"`
 	ConvertedOn   *[]string         `json:"converted_on,omitempty"`
+	CowLanding    *bool             `json:"cow_landing,omitempty"`
 	LandingLvolId string            `json:"landing_lvol_id"`
 	Link          FinishRequestLink `json:"link"`
 	Merged        *bool             `json:"merged,omitempty"`
@@ -2370,6 +2438,8 @@ type FinishResponse struct {
 	ConvertedOn      *[]string               `json:"converted_on,omitempty"`
 	CopyId           *string                 `json:"copy_id,omitempty"`
 	LeaderNodeId     *string                 `json:"leader_node_id,omitempty"`
+	MergeFailed      *bool                   `json:"merge_failed,omitempty"`
+	MergeRc          *int                    `json:"merge_rc,omitempty"`
 	Merged           *bool                   `json:"merged,omitempty"`
 	Reason           *string                 `json:"reason,omitempty"`
 	Record           *map[string]interface{} `json:"record,omitempty"`
@@ -2589,6 +2659,7 @@ type LandingRequest struct {
 	PoolHints             *[]string `json:"pool_hints,omitempty"`
 	Size                  int       `json:"size"`
 	SnapshotId            string    `json:"snapshot_id"`
+	SourceBusy            *string   `json:"source_busy,omitempty"`
 	SourceClusterId       string    `json:"source_cluster_id"`
 	SourceLvolId          *string   `json:"source_lvol_id,omitempty"`
 }
@@ -2604,6 +2675,7 @@ type LandingResponse struct {
 	Reason                *string              `json:"reason,omitempty"`
 	State                 LandingResponseState `json:"state"`
 	TopBdev               *string              `json:"top_bdev,omitempty"`
+	Waiting               *bool                `json:"waiting,omitempty"`
 }
 
 // LandingResponseState defines model for LandingResponse.State.
@@ -3199,6 +3271,7 @@ type StorageNodeDTO struct {
 	SecondaryNodeId   *openapi_types.UUID     `json:"secondary_node_id"`
 	Site              *string                 `json:"site,omitempty"`
 	SnapshotsMax      int                     `json:"snapshots_max"`
+	Socket            *int                    `json:"socket,omitempty"`
 	SpdkImage         *string                 `json:"spdk_image,omitempty"`
 	SpdkMem           int                     `json:"spdk_mem"`
 	SpdkProxyImage    *string                 `json:"spdk_proxy_image,omitempty"`
@@ -5629,6 +5702,17 @@ type ClientInterface interface {
 	// Corresponds with POST /api/v2/clusters/{cluster_id}/backups/restore (the `ClustersBackupsRestoreApiV2ClustersClusterIdBackupsRestorePost` operationId).
 	ClustersBackupsRestoreApiV2ClustersClusterIdBackupsRestorePost(ctx context.Context, clusterId openapi_types.UUID, body ClustersBackupsRestoreApiV2ClustersClusterIdBackupsRestorePostJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDelete Clusters:Backups:Delete-One
+	//
+	// Delete one backup. A backup nothing chains against is claimed for
+	// deletion: its record and manifest are marked deleting, and a task
+	// removes its S3 objects and then both. A backup something chains against
+	// is instead merged into that successor -- deleting it and merging it are
+	// the same request once a successor exists.
+	//
+	// Corresponds with DELETE /api/v2/clusters/{cluster_id}/backups/{backup_id}/ (the `ClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDelete` operationId).
+	ClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDelete(ctx context.Context, clusterId openapi_types.UUID, backupId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ClustersBackupsDetailApiV2ClustersClusterIdBackupsBackupIdGet Clusters:Backups:Detail
 	//
 	// Corresponds with GET /api/v2/clusters/{cluster_id}/backups/{backup_id}/ (the `ClustersBackupsDetailApiV2ClustersClusterIdBackupsBackupIdGet` operationId).
@@ -6859,6 +6943,11 @@ type ClientInterface interface {
 	ClustersStoragePoolsVolumesUpdateApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdPut(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, volumeId openapi_types.UUID, body ClustersStoragePoolsVolumesUpdateApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdPutJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ClustersStoragePoolsVolumesBackupsDeleteApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdBackupsDelete Clusters:Storage-Pools:Volumes:Backups:Delete
+	//
+	// Start deleting every backup of this volume. Completed backups are
+	// claimed and a task removes their S3 objects and then their records and
+	// manifests; the request returns once they are claimed, not once they are
+	// gone.
 	//
 	// Corresponds with DELETE /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/volumes/{volume_id}/backups (the `ClustersStoragePoolsVolumesBackupsDeleteApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdBackupsDelete` operationId).
 	ClustersStoragePoolsVolumesBackupsDeleteApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdBackupsDelete(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, volumeId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -8706,6 +8795,27 @@ func (c *Client) ClustersBackupsRestoreApiV2ClustersClusterIdBackupsRestorePostW
 // Corresponds with POST /api/v2/clusters/{cluster_id}/backups/restore (the `ClustersBackupsRestoreApiV2ClustersClusterIdBackupsRestorePost` operationId).
 func (c *Client) ClustersBackupsRestoreApiV2ClustersClusterIdBackupsRestorePost(ctx context.Context, clusterId openapi_types.UUID, body ClustersBackupsRestoreApiV2ClustersClusterIdBackupsRestorePostJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewClustersBackupsRestoreApiV2ClustersClusterIdBackupsRestorePostRequest(c.Server, clusterId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDelete Clusters:Backups:Delete-One
+//
+// Delete one backup. A backup nothing chains against is claimed for
+// deletion: its record and manifest are marked deleting, and a task
+// removes its S3 objects and then both. A backup something chains against
+// is instead merged into that successor -- deleting it and merging it are
+// the same request once a successor exists.
+//
+// Corresponds with DELETE /api/v2/clusters/{cluster_id}/backups/{backup_id}/ (the `ClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDelete` operationId).
+func (c *Client) ClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDelete(ctx context.Context, clusterId openapi_types.UUID, backupId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDeleteRequest(c.Server, clusterId, backupId)
 	if err != nil {
 		return nil, err
 	}
@@ -11375,6 +11485,11 @@ func (c *Client) ClustersStoragePoolsVolumesUpdateApiV2ClustersClusterIdStorageP
 }
 
 // ClustersStoragePoolsVolumesBackupsDeleteApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdBackupsDelete Clusters:Storage-Pools:Volumes:Backups:Delete
+//
+// Start deleting every backup of this volume. Completed backups are
+// claimed and a task removes their S3 objects and then their records and
+// manifests; the request returns once they are claimed, not once they are
+// gone.
 //
 // Corresponds with DELETE /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/volumes/{volume_id}/backups (the `ClustersStoragePoolsVolumesBackupsDeleteApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdBackupsDelete` operationId).
 func (c *Client) ClustersStoragePoolsVolumesBackupsDeleteApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdBackupsDelete(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, volumeId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -14759,6 +14874,47 @@ func NewClustersBackupsRestoreApiV2ClustersClusterIdBackupsRestorePostRequestWit
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDeleteRequest constructs an http.Request for the ClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDelete method
+func NewClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDeleteRequest(server string, clusterId openapi_types.UUID, backupId openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "cluster_id", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "backup_id", backupId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v2/clusters/%s/backups/%s/", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
 
 	return req, nil
 }
@@ -24121,6 +24277,19 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /api/v2/clusters/{cluster_id}/backups/restore (the `ClustersBackupsRestoreApiV2ClustersClusterIdBackupsRestorePost` operationId).
 	ClustersBackupsRestoreApiV2ClustersClusterIdBackupsRestorePostWithResponse(ctx context.Context, clusterId openapi_types.UUID, body ClustersBackupsRestoreApiV2ClustersClusterIdBackupsRestorePostJSONRequestBody, reqEditors ...RequestEditorFn) (*ClustersBackupsRestoreApiV2ClustersClusterIdBackupsRestorePostResponse, error)
 
+	// ClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDeleteWithResponse Clusters:Backups:Delete-One
+	//
+	// Delete one backup. A backup nothing chains against is claimed for
+	// deletion: its record and manifest are marked deleting, and a task
+	// removes its S3 objects and then both. A backup something chains against
+	// is instead merged into that successor -- deleting it and merging it are
+	// the same request once a successor exists.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /api/v2/clusters/{cluster_id}/backups/{backup_id}/ (the `ClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDelete` operationId).
+	ClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDeleteWithResponse(ctx context.Context, clusterId openapi_types.UUID, backupId openapi_types.UUID, reqEditors ...RequestEditorFn) (*ClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDeleteResponse, error)
+
 	// ClustersBackupsDetailApiV2ClustersClusterIdBackupsBackupIdGetWithResponse Clusters:Backups:Detail
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -25529,6 +25698,11 @@ type ClientWithResponsesInterface interface {
 	ClustersStoragePoolsVolumesUpdateApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdPutWithResponse(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, volumeId openapi_types.UUID, body ClustersStoragePoolsVolumesUpdateApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdPutJSONRequestBody, reqEditors ...RequestEditorFn) (*ClustersStoragePoolsVolumesUpdateApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdPutResponse, error)
 
 	// ClustersStoragePoolsVolumesBackupsDeleteApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdBackupsDeleteWithResponse Clusters:Storage-Pools:Volumes:Backups:Delete
+	//
+	// Start deleting every backup of this volume. Completed backups are
+	// claimed and a task removes their S3 objects and then their records and
+	// manifests; the request returns once they are claimed, not once they are
+	// gone.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -28326,6 +28500,47 @@ func (r ClustersBackupsRestoreApiV2ClustersClusterIdBackupsRestorePostResponse) 
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ClustersBackupsRestoreApiV2ClustersClusterIdBackupsRestorePostResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDeleteResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *HTTPValidationError
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r ClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDeleteResponse) GetJSON422() *HTTPValidationError {
+	return r.JSON422
+}
+
+// GetBody returns the raw response body bytes
+func (r ClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDeleteResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDeleteResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDeleteResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDeleteResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -36552,6 +36767,25 @@ func (c *ClientWithResponses) ClustersBackupsRestoreApiV2ClustersClusterIdBackup
 	return ParseClustersBackupsRestoreApiV2ClustersClusterIdBackupsRestorePostResponse(rsp)
 }
 
+// ClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDeleteWithResponse Clusters:Backups:Delete-One
+//
+// Delete one backup. A backup nothing chains against is claimed for
+// deletion: its record and manifest are marked deleting, and a task
+// removes its S3 objects and then both. A backup something chains against
+// is instead merged into that successor -- deleting it and merging it are
+// the same request once a successor exists.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /api/v2/clusters/{cluster_id}/backups/{backup_id}/ (the `ClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDelete` operationId).
+func (c *ClientWithResponses) ClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDeleteWithResponse(ctx context.Context, clusterId openapi_types.UUID, backupId openapi_types.UUID, reqEditors ...RequestEditorFn) (*ClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDeleteResponse, error) {
+	rsp, err := c.ClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDelete(ctx, clusterId, backupId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDeleteResponse(rsp)
+}
+
 // ClustersBackupsDetailApiV2ClustersClusterIdBackupsBackupIdGetWithResponse Clusters:Backups:Detail
 //
 // Returns a wrapper object for the known response body format(s).
@@ -38818,6 +39052,11 @@ func (c *ClientWithResponses) ClustersStoragePoolsVolumesUpdateApiV2ClustersClus
 }
 
 // ClustersStoragePoolsVolumesBackupsDeleteApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdBackupsDeleteWithResponse Clusters:Storage-Pools:Volumes:Backups:Delete
+//
+// Start deleting every backup of this volume. Completed backups are
+// claimed and a task removes their S3 objects and then their records and
+// manifests; the request returns once they are claimed, not once they are
+// gone.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -41203,6 +41442,35 @@ func ParseClustersBackupsRestoreApiV2ClustersClusterIdBackupsRestorePostResponse
 	return response, nil
 }
 
+// ParseClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDeleteResponse parses an HTTP response from a ClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDeleteWithResponse call
+func ParseClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDeleteResponse(rsp *http.Response) (*ClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDeleteResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDeleteResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 202:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest HTTPValidationError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseClustersBackupsDetailApiV2ClustersClusterIdBackupsBackupIdGetResponse parses an HTTP response from a ClustersBackupsDetailApiV2ClustersClusterIdBackupsBackupIdGetWithResponse call
 func ParseClustersBackupsDetailApiV2ClustersClusterIdBackupsBackupIdGetResponse(rsp *http.Response) (*ClustersBackupsDetailApiV2ClustersClusterIdBackupsBackupIdGetResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -41250,7 +41518,7 @@ func ParseClustersBackupsDeleteApiV2ClustersClusterIdBackupsVolumeIdDeleteRespon
 	}
 
 	switch {
-	case rsp.StatusCode == 204:
+	case rsp.StatusCode == 202:
 		break // No content-type
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
@@ -44938,7 +45206,7 @@ func ParseClustersStoragePoolsVolumesBackupsDeleteApiV2ClustersClusterIdStorageP
 	}
 
 	switch {
-	case rsp.StatusCode == 204:
+	case rsp.StatusCode == 202:
 		break // No content-type
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
