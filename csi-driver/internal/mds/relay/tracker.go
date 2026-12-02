@@ -44,6 +44,9 @@ type tracked struct {
 	spec    export.Spec
 	conn    lvol.Connection
 	version uint64
+	// promoted is a connection a promotion resolved, which the first Create
+	// after it reuses instead of asking the control plane again.
+	promoted bool
 }
 
 // Create assembles the export and remembers the connection it was handed. It
@@ -55,6 +58,18 @@ func (t *Tracker) Create(ctx context.Context, spec export.Spec) error {
 }
 
 func (t *Tracker) create(ctx context.Context, spec export.Spec) error {
+	if cur, ok := t.current(spec.Path); ok && cur.promoted &&
+		cur.spec.VolumeUUID == spec.VolumeUUID && cur.spec.HostNQN == spec.HostNQN {
+		// The promotion resolved it seconds ago, and the control plane may be
+		// failing over with the node the takeover is about. A failure leaves
+		// the retry to ask.
+		if err := t.Relay.createWith(ctx, spec, cur.conn); err != nil {
+			t.track(cur.spec, cur.conn)
+			return err
+		}
+		t.track(spec, cur.conn)
+		return nil
+	}
 	conn, err := t.Relay.create(ctx, spec)
 	if err != nil {
 		return err
@@ -88,6 +103,11 @@ func (t *Tracker) Assembled(spec export.Spec, conn lvol.Connection) {
 	unlock := t.lock(spec.Path)
 	defer unlock()
 	t.track(spec, conn)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	e := t.exports[spec.Path]
+	e.promoted = true
+	t.exports[spec.Path] = e
 }
 
 func (t *Tracker) track(spec export.Spec, conn lvol.Connection) {
@@ -155,6 +175,8 @@ func (t *Tracker) reassemble(ctx context.Context, e tracked, now lvol.Connection
 	}
 	t.logf("export %s: volume %s is published at %v, not %v; reassembling",
 		e.spec.Path, e.spec.VolumeUUID, paths(now), paths(e.conn))
+	// The volume moved, so the promotion's connection is not reused.
+	t.track(e.spec, e.conn)
 	if err := t.create(ctx, e.spec); err != nil {
 		t.logf("export %s: reassembling: %v", e.spec.Path, err)
 	}

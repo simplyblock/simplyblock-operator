@@ -828,3 +828,31 @@ func TestPromoteStopsRetryingWhenItsContextEnds(t *testing.T) {
 		t.Errorf("connect attempts = %d, want 1 once the wait was cut short", got)
 	}
 }
+
+// Regression: on cluster 66 a promoted guest reported its exports unhealthy
+// ("no such file or directory") until CreateExport mounted them, and the runner
+// restarted it when the assembly was slow. An export counts for the
+// filesystem check once it is assembled, not when the promotion connects it.
+func TestAPromotedExportIsCheckedOnlyOnceAssembled(t *testing.T) {
+	r := newRig(t)
+	keeper := newKeeper(&reconciles{}, &recordingLog{})
+	r.g.cfg.Tracker = keeper
+	r.promote(r.request(2, "a", "b"))
+
+	mounted := map[string]bool{r.g.cfg.StateDir: true}
+	statfs := func(path string) error {
+		if !mounted[path] {
+			return fmt.Errorf("statfs %s: %w", path, os.ErrNotExist)
+		}
+		return nil
+	}
+	if err := keeper.CheckFilesystems(statfs); err != nil {
+		t.Fatalf("CheckFilesystems before the exports are assembled = %v, want nil", err)
+	}
+	if err := keeper.Wrap(&fakeAssembler{}).Create(context.Background(), spec("/exports/a", "nqn:a")); err != nil {
+		t.Fatal(err)
+	}
+	if err := keeper.CheckFilesystems(statfs); err == nil {
+		t.Error("CheckFilesystems passed with an assembled export whose filesystem does not answer")
+	}
+}
