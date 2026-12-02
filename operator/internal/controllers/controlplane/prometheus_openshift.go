@@ -2,8 +2,8 @@
 // monitoring.coreos.com CRDs at its own version and no ScrapeConfig, and runs a
 // prometheus-operator of its own in openshift-monitoring. The Prometheus
 // resource is reconciled by the namespaced prometheus-operator the operator
-// installs (prerequisites.PrometheusOperatorOpenShift), and the management API
-// is scraped through the resource's additional scrape configuration.
+// installs (prerequisites.PrometheusOperatorOpenShift). The management API job
+// here, in the resource's additional scrape configuration, is every cluster's.
 
 package controlplane
 
@@ -50,22 +50,18 @@ const (
 	PrometheusOperatorOverlap = "PrometheusOperatorOverlap"
 )
 
-// openShiftPrometheus turns the control plane's Prometheus objects into the
-// ones OpenShift serves: the ScrapeConfig becomes a job in a Secret the
-// Prometheus resource reads, and the resource names the namespaced operator.
+// openShiftPrometheus names the namespaced operator on the Prometheus resource.
 func openShiftPrometheus(cp *simplyblockv1alpha2.ControlPlane, objects []client.Object) []client.Object {
 	kept := objects[:0:0]
 	for _, o := range objects {
-		u, ok := o.(*unstructured.Unstructured)
-		switch {
-		case ok && u.GroupVersionKind() == scrapeConfigGVK:
-			continue
-		case ok && u.GroupVersionKind() == prometheusGVK:
+		if u, ok := o.(*unstructured.Unstructured); ok && u.GroupVersionKind() == prometheusGVK {
 			u = u.DeepCopy()
-			withManagementAPIJob(cp, u)
-			// The Secret goes first: the operator syncs the resource at once,
-			// and fails against a Secret that does not exist yet.
-			kept = append(kept, prometheusScrapeConfigSecret(cp))
+			annotations := u.GetAnnotations()
+			if annotations == nil {
+				annotations = map[string]string{}
+			}
+			annotations[prometheusControllerIDAnnotation] = prerequisites.OpenShiftPrometheusControllerID(cp.Namespace)
+			u.SetAnnotations(annotations)
 			o = u
 		}
 		kept = append(kept, o)
@@ -73,17 +69,10 @@ func openShiftPrometheus(cp *simplyblockv1alpha2.ControlPlane, objects []client.
 	return kept
 }
 
-// withManagementAPIJob points the Prometheus resource at the job's Secret,
-// mounts the Secrets and ConfigMap the job reads, and names its operator.
-func withManagementAPIJob(cp *simplyblockv1alpha2.ControlPlane, u *unstructured.Unstructured) {
-	annotations := u.GetAnnotations()
-	if annotations == nil {
-		annotations = map[string]string{}
-	}
-	annotations[prometheusControllerIDAnnotation] = prerequisites.OpenShiftPrometheusControllerID(cp.Namespace)
-	u.SetAnnotations(annotations)
-
-	secrets, configMaps := managementAPIJobMounts(cp.Spec.Source.Local)
+// withManagementAPIJob points the Prometheus resource at the job's Secret, and
+// mounts the Secrets and ConfigMap the job reads.
+func withManagementAPIJob(local *simplyblockv1alpha2.LocalControlPlane, u *unstructured.Unstructured) {
+	secrets, configMaps := managementAPIJobMounts(local)
 	spec := u.Object["spec"].(map[string]any)
 	spec["additionalScrapeConfigs"] = map[string]any{"name": prometheusScrapeSecret, "key": prometheusScrapeKey}
 	spec["secrets"] = toAny(secrets)
@@ -119,8 +108,9 @@ func prometheusCertSecret(local *simplyblockv1alpha2.LocalControlPlane) string {
 	return ServingCertSecret
 }
 
-// prometheusScrapeConfigSecret is the job the ScrapeConfig carries elsewhere:
-// the management API through its Service, scraped once.
+// prometheusScrapeConfigSecret is the management API job, through its Service
+// once: a ServiceMonitor would scrape every replica, and each serves the same
+// cluster-wide series.
 func prometheusScrapeConfigSecret(cp *simplyblockv1alpha2.ControlPlane) *corev1.Secret {
 	local := cp.Spec.Source.Local
 	secretFile := func(secret, key string) string { return "/etc/prometheus/secrets/" + secret + "/" + key }

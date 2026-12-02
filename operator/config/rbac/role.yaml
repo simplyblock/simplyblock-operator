@@ -310,7 +310,6 @@ rules:
   resources:
   - podmonitors
   - prometheuses
-  - scrapeconfigs
   - servicemonitors
   verbs:
   - create

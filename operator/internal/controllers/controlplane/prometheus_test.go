@@ -6,7 +6,6 @@ package controlplane
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -80,20 +79,40 @@ func TestTheInstallRunsPrometheusThroughThePrometheusOperator(t *testing.T) {
 		}
 	}
 
-	scrape := findUnstructured(t, objects, "ScrapeConfig", "simplyblock-metrics")
-	targets, _, _ := unstructured.NestedSlice(scrape.Object, "spec", "staticConfigs")
-	if len(targets) != 1 || !strings.Contains(fmt.Sprint(targets), "simplyblock-webappapi:5000") {
-		t.Errorf("staticConfigs = %v, want the management API Service once", targets)
+	for _, obj := range objects {
+		if obj.GetObjectKind().GroupVersionKind().Kind == "ScrapeConfig" {
+			t.Error("the install applies a ScrapeConfig, a v1alpha1 kind OpenShift does not serve")
+		}
 	}
-	token, _, _ := unstructured.NestedString(scrape.Object, "spec", "authorization", "credentials", "name")
-	secret := findTyped[*corev1.Secret](t, objects, token)
+	job, mounted := scrapeJob(t, objects)
+	if !strings.Contains(job, "targets: ['simplyblock-webappapi:5000']") {
+		t.Errorf("the job does not target the management API Service once:\n%s", job)
+	}
+	if !strings.Contains(job, "credentials_file: /etc/prometheus/secrets/"+prometheusTokenSecret+"/token") ||
+		!slices.Contains(mounted, prometheusTokenSecret) {
+		t.Errorf("the job does not read the mounted %s (mounted %v):\n%s", prometheusTokenSecret, mounted, job)
+	}
+	secret := findTyped[*corev1.Secret](t, objects, prometheusTokenSecret)
 	if secret.Type != corev1.SecretTypeServiceAccountToken ||
 		secret.Annotations[corev1.ServiceAccountNameKey] != prometheusServiceAccount {
 		t.Errorf("token Secret %s is %s for %q, want a token of %s",
-			token, secret.Type, secret.Annotations[corev1.ServiceAccountNameKey], prometheusServiceAccount)
+			prometheusTokenSecret, secret.Type, secret.Annotations[corev1.ServiceAccountNameKey], prometheusServiceAccount)
 	}
 	findUnstructured(t, objects, "ServiceMonitor", ComponentFDBExporter)
 	findUnstructured(t, objects, "PodMonitor", "simplyblock-rebalancer-probe")
+}
+
+// scrapeJob is the management API job the Prometheus resource reads from its
+// additional scrape configuration, and the Secrets it mounts.
+func scrapeJob(t *testing.T, objects []client.Object) (string, []string) {
+	t.Helper()
+	prom := findUnstructured(t, objects, "Prometheus", prometheusName)
+	ref, _, _ := unstructured.NestedStringMap(prom.Object, "spec", "additionalScrapeConfigs")
+	if ref["name"] == "" {
+		t.Fatal("the Prometheus resource names no additional scrape configuration")
+	}
+	mounted, _, _ := unstructured.NestedStringSlice(prom.Object, "spec", "secrets")
+	return findTyped[*corev1.Secret](t, objects, ref["name"]).StringData[ref["key"]], mounted
 }
 
 // Prometheus is watched, and a Prometheus at zero degrades the control plane
@@ -137,9 +156,10 @@ func TestPrometheusPresentsItsOwnClientCertificate(t *testing.T) {
 	}
 	objects := managementAPIObjects(cp)
 
-	scrape := findUnstructured(t, objects, "ScrapeConfig", "simplyblock-metrics")
-	if got, _, _ := unstructured.NestedString(scrape.Object, "spec", "tlsConfig", "cert", "secret", "name"); got != prometheusClientSecret {
-		t.Errorf("Prometheus presents the certificate of Secret %q, want its own %s", got, prometheusClientSecret)
+	job, mounted := scrapeJob(t, objects)
+	if !strings.Contains(job, "cert_file: /etc/prometheus/secrets/"+prometheusClientSecret+"/tls.crt") ||
+		!slices.Contains(mounted, prometheusClientSecret) {
+		t.Errorf("Prometheus does not present its own %s (mounted %v):\n%s", prometheusClientSecret, mounted, job)
 	}
 
 	var cert *unstructured.Unstructured
@@ -183,7 +203,7 @@ func TestPrometheusClientCertificateOnlyUnderCertManagerMutualTLS(t *testing.T) 
 func monitoringClient(t *testing.T, objects ...client.Object) client.Client {
 	t.Helper()
 	mapper := meta.NewDefaultRESTMapper(nil)
-	for _, gvk := range []schema.GroupVersionKind{prometheusGVK, scrapeConfigGVK, serviceMonitorGVK, podMonitorGVK} {
+	for _, gvk := range []schema.GroupVersionKind{prometheusGVK, serviceMonitorGVK, podMonitorGVK} {
 		mapper.Add(gvk, meta.RESTScopeNamespace)
 	}
 	return fake.NewClientBuilder().WithScheme(testScheme(t)).WithRESTMapper(mapper).WithObjects(objects...).Build()

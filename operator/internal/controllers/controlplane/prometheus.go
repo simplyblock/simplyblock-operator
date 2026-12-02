@@ -23,7 +23,6 @@ var (
 	prometheusGVK     = schema.GroupVersionKind{Group: "monitoring.coreos.com", Version: "v1", Kind: "Prometheus"}
 	serviceMonitorGVK = schema.GroupVersionKind{Group: "monitoring.coreos.com", Version: "v1", Kind: "ServiceMonitor"}
 	podMonitorGVK     = schema.GroupVersionKind{Group: "monitoring.coreos.com", Version: "v1", Kind: "PodMonitor"}
-	scrapeConfigGVK   = schema.GroupVersionKind{Group: "monitoring.coreos.com", Version: "v1alpha1", Kind: "ScrapeConfig"}
 )
 
 const (
@@ -32,8 +31,8 @@ const (
 	// prometheusServiceAccount is the account the management API trusts for
 	// scrapes, through SB_K8S_METRICS_SERVICE_ACCOUNTS.
 	prometheusServiceAccount = "simplyblock-prometheus"
-	// prometheusTokenSecret holds the account's token, which the ScrapeConfig
-	// presents: the kind takes credentials from a Secret only.
+	// prometheusTokenSecret holds the account's token, which the management API
+	// job presents.
 	prometheusTokenSecret = "simplyblock-prometheus-token"
 
 	// prometheusName is the Prometheus resource. The prometheus-operator derives
@@ -74,9 +73,11 @@ func prometheusObjects(cp *simplyblockv1alpha2.ControlPlane) []client.Object {
 		prometheusToken(ns),
 		prometheusRole(ns),
 		prometheusRoleBinding(ns),
-		prometheusScrapeConfig(cp),
 		fdbExporterMonitor(ns),
 		rebalancerProbeMonitor(ns),
+		// The job's Secret goes first: the operator syncs the resource at once,
+		// and fails against a Secret that does not exist yet.
+		prometheusScrapeConfigSecret(cp),
 		prometheusResource(cp),
 		prometheusService(ns),
 	}
@@ -160,51 +161,6 @@ func monitoringObject(gvk schema.GroupVersionKind, namespace, name string, spec 
 	return u
 }
 
-// prometheusScrapeConfig scrapes the management API through its Service, once.
-// A ServiceMonitor would scrape every replica, and each serves the same
-// cluster-wide series.
-func prometheusScrapeConfig(cp *simplyblockv1alpha2.ControlPlane) *unstructured.Unstructured {
-	local := cp.Spec.Source.Local
-	spec := map[string]any{
-		"jobName":        "simplyblock_metrics",
-		"staticConfigs":  []any{map[string]any{"targets": []any{ComponentWebAPI + ":5000"}}},
-		"metricsPath":    "/api/v2/metrics",
-		"scrapeInterval": "30s",
-		"scrapeTimeout":  "30s",
-		"authorization": map[string]any{
-			"type":        "Bearer",
-			"credentials": map[string]any{"name": prometheusTokenSecret, "key": corev1.ServiceAccountTokenKey},
-		},
-	}
-	if local.ServesTLS() {
-		spec["scheme"] = "HTTPS"
-		spec["tlsConfig"] = prometheusTLSConfig(local)
-	}
-	return monitoringObject(scrapeConfigGVK, cp.Namespace, "simplyblock-metrics", spec)
-}
-
-// prometheusTLSConfig verifies the management API against its CA and, under
-// mutual TLS, presents Prometheus's own certificate where it has one and the
-// serving certificate on OpenShift (#863).
-func prometheusTLSConfig(local *simplyblockv1alpha2.LocalControlPlane) map[string]any {
-	secretKey := func(secret, key string) map[string]any {
-		return map[string]any{"secret": map[string]any{"name": secret, "key": key}}
-	}
-	certSecret := ServingCertSecret
-	if prometheusHasOwnCertificate(local) {
-		certSecret = prometheusClientSecret
-	}
-	tls := map[string]any{"serverName": ComponentWebAPI, "ca": secretKey(certSecret, "ca.crt")}
-	if local.TLSProvider() == simplyblockv1alpha2.ControlPlaneTLSOpenShift {
-		tls["ca"] = map[string]any{"configMap": map[string]any{"name": openShiftCAConfigMap, "key": openShiftCAKey}}
-	}
-	if local.RequiresClientCertificate() {
-		tls["cert"] = secretKey(certSecret, corev1.TLSCertKey)
-		tls["keySecret"] = map[string]any{"name": certSecret, "key": corev1.TLSPrivateKeyKey}
-	}
-	return tls
-}
-
 // fdbExporterMonitor scrapes the database exporter, keeping the labels it sets.
 func fdbExporterMonitor(namespace string) *unstructured.Unstructured {
 	return monitoringObject(serviceMonitorGVK, namespace, ComponentFDBExporter, map[string]any{
@@ -266,7 +222,6 @@ func prometheusResource(cp *simplyblockv1alpha2.ControlPlane) *unstructured.Unst
 		"externalLabels":         map[string]any{"monitor": "codelab-monitor"},
 		"retention":              prometheusRetention,
 		"retentionSize":          prometheusRetentionSize,
-		"scrapeConfigSelector":   selector,
 		"serviceMonitorSelector": selector,
 		"podMonitorSelector":     selector,
 		"resources":              resources("100m", "512Mi", "500m", "1Gi"),
@@ -282,6 +237,7 @@ func prometheusResource(cp *simplyblockv1alpha2.ControlPlane) *unstructured.Unst
 	u.SetGroupVersionKind(prometheusGVK)
 	u.SetNamespace(cp.Namespace)
 	u.SetName(prometheusName)
+	withManagementAPIJob(local, u)
 	return u
 }
 
