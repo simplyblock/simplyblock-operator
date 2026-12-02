@@ -833,3 +833,19 @@ func TestAHungActiveOnASilentNodeStillWaitsTheFullWindow(t *testing.T) {
 		t.Errorf("writes = %+v, want the takeover once the full window elapsed", s.writes)
 	}
 }
+
+// Review of PR #1011: an active whose pod object is gone (its node deleted and
+// the pod collected) is as silent as a node that is gone, so it waits 3 s.
+func TestAnActiveWhosePodIsGoneIsReplacedAfterTheShortWindow(t *testing.T) {
+	s := newSim(t)
+	s.serving(pod0, 1)
+	s.bind(1)
+	s.obs.Guests = slices.DeleteFunc(s.obs.Guests, func(g Guest) bool { return g.Pod == pod0 })
+
+	s.tick()
+	s.clock.advance(silentDetectionWindow + time.Millisecond)
+	s.tick()
+	if len(s.writes) != 1 || s.writes[0].Active != pod1 {
+		t.Errorf("writes = %+v, want mds-1 recorded once 3 s passed", s.writes)
+	}
+}

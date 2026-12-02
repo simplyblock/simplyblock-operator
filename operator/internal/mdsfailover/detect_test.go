@@ -398,3 +398,27 @@ func TestASilentNodeWhoseGuestHoldsItsSessionWaitsTheFullWindow(t *testing.T) {
 		t.Errorf("window for a silent node whose guest holds its session = %s, want 20s", got)
 	}
 }
+
+// Review of PR #1011: the short window counts silence, not the loss before it.
+// A loss held 10 s on a node still talking, whose node then turns silent, is
+// held another 3 s rather than taken over at once.
+func TestTheShortWindowCountsOnlyTheSilence(t *testing.T) {
+	clk := newFakeClock()
+	d := NewDetector(20 * time.Second)
+	d.Judge(clk.Now(), lostConditions)
+	clk.advance(10 * time.Second)
+
+	silent := lostConditions
+	silent.Silent = true
+	if got := d.Judge(clk.Now(), silent); got != VerdictHeld {
+		t.Fatalf("first pass that sees the node silent = %v, want held", got)
+	}
+	clk.advance(silentDetectionWindow)
+	if got := d.Judge(clk.Now(), silent); got != VerdictHeld {
+		t.Errorf("exactly 3 s of silence = %v, want held", got)
+	}
+	clk.advance(time.Nanosecond)
+	if got := d.Judge(clk.Now(), silent); got != VerdictLost {
+		t.Errorf("past 3 s of silence = %v, want lost", got)
+	}
+}

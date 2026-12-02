@@ -35,6 +35,9 @@ const (
 	// defaultLeaseDuration is the kubelet's default, used for a Lease that
 	// does not state its own.
 	defaultLeaseDuration = 40 * time.Second
+	// leaseReadTimeout bounds the uncached Lease GET, so a hung API server
+	// cannot stall the pass; a read that times out says nothing.
+	leaseReadTimeout = time.Second
 )
 
 // Sessions says which pods have a csi-link session now.
@@ -53,8 +56,9 @@ type KubeObserver struct {
 	Sessions    Sessions
 	Clock       Clock
 
-	// leases is when this observer last saw each node's Lease renewal change,
-	// on its own clock, so a node's clock skew never makes a Lease look stale.
+	// leases is when this observer last saw the active node's Lease renewal
+	// change, on its own clock, so a node's clock skew never makes a Lease look
+	// stale. Only the node read in the latest pass is kept.
 	mu     sync.Mutex
 	leases map[string]leaseSeen
 }
@@ -100,18 +104,25 @@ func (o *KubeObserver) Observe(ctx context.Context) (Observation, error) {
 	if err != nil {
 		return Observation{}, fmt.Errorf("listing the pods of %s: %w", o.StatefulSet, err)
 	}
+	activeNode := ""
 	for i := range pods {
-		g, err := o.guest(ctx, &pods[i])
+		g, err := o.guest(ctx, &pods[i], pods[i].Name == rec.Active)
 		if err != nil {
 			return Observation{}, err
 		}
+		if pods[i].Name == rec.Active {
+			activeNode = g.Node
+		}
 		obs.Guests = append(obs.Guests, g)
 	}
+	o.keepLease(activeNode)
 	sortGuests(obs.Guests)
 	return obs, nil
 }
 
-func (o *KubeObserver) guest(ctx context.Context, pod *corev1.Pod) (Guest, error) {
+// guest reads one pod and its node. Only the active's silence decides
+// anything, so only its node's Lease is read.
+func (o *KubeObserver) guest(ctx context.Context, pod *corev1.Pod, active bool) (Guest, error) {
 	g := Guest{
 		Pod:        pod.Name,
 		Ordinal:    Ordinal(pod.Name),
@@ -147,11 +158,10 @@ func (o *KubeObserver) guest(ctx context.Context, pod *corev1.Pod) (Guest, error
 		// The node controller's verdict after its grace: silence it measured.
 		g.NodeSilent = true
 		return g, nil
-	default:
-		// The kubelet itself reporting not Ready: the node is alive.
-		return g, nil
 	}
-	if o.leaseStale(ctx, g.Node) {
+	// A kubelet reporting NotReady still renews its Lease, so a stale Lease is
+	// silence whatever the node's Ready condition says.
+	if active && o.leaseStale(ctx, g.Node) {
 		g.NodeReady, g.NodeSilent = false, true
 	}
 	return g, nil
@@ -166,8 +176,10 @@ func (o *KubeObserver) leaseStale(ctx context.Context, node string) bool {
 	if o.LeaseReader == nil {
 		return false
 	}
+	readCtx, cancel := context.WithTimeout(ctx, leaseReadTimeout)
+	defer cancel()
 	var l coordinationv1.Lease
-	if err := o.LeaseReader.Get(ctx, client.ObjectKey{Namespace: corev1.NamespaceNodeLease, Name: node}, &l); err != nil {
+	if err := o.LeaseReader.Get(readCtx, client.ObjectKey{Namespace: corev1.NamespaceNodeLease, Name: node}, &l); err != nil {
 		return false
 	}
 	if l.Spec.RenewTime == nil {
@@ -190,6 +202,18 @@ func (o *KubeObserver) leaseStale(ctx context.Context, node string) bool {
 		duration = time.Duration(*d) * time.Second
 	}
 	return now.Sub(seen.seenAt) > duration/2
+}
+
+// keepLease forgets every node's Lease but node's, so node churn cannot grow
+// the map. An empty node forgets them all.
+func (o *KubeObserver) keepLease(node string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	for n := range o.leases {
+		if n != node {
+			delete(o.leases, n)
+		}
+	}
 }
 
 // Instance names one boot of a metadata server's guest: the pod's UID and its

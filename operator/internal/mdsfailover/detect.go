@@ -45,6 +45,8 @@ const (
 type Detector struct {
 	window time.Duration
 	since  time.Time
+	// silentSince is when the short window's conditions began to hold.
+	silentSince time.Time
 }
 
 // NewDetector returns a detector with the given window.
@@ -54,7 +56,7 @@ func NewDetector(window time.Duration) *Detector {
 
 // Reset forgets the loss observed so far. It is what leadership and a failed
 // read do: neither lets the elapsed time count.
-func (d *Detector) Reset() { d.since = time.Time{} }
+func (d *Detector) Reset() { d.since, d.silentSince = time.Time{}, time.Time{} }
 
 // Judge folds one observation in.
 func (d *Detector) Judge(now time.Time, c Conditions) Verdict {
@@ -73,17 +75,27 @@ func (d *Detector) Judge(now time.Time, c Conditions) Verdict {
 	if d.since.IsZero() {
 		d.since = now
 	}
-	if now.Sub(d.since) > d.Window(c) {
+	// The short window counts silence alone, never the loss before it.
+	if !shortWindow(c) {
+		d.silentSince = time.Time{}
+	} else if d.silentSince.IsZero() {
+		d.silentSince = now
+	}
+	if now.Sub(d.since) > d.window ||
+		(!d.silentSince.IsZero() && now.Sub(d.silentSince) > d.Window(c)) {
 		return VerdictLost
 	}
 	return VerdictHeld
 }
 
+// shortWindow is a loss on a silent node whose guest also lost its session.
+func shortWindow(c Conditions) bool { return c.Silent && c.NoSession }
+
 // Window is the span a loss with conditions c has to hold. A silent node whose
 // guest also lost its session waits only the short window; a guest that holds
 // its session shows its node still reaches the operator.
 func (d *Detector) Window(c Conditions) time.Duration {
-	if c.Silent && c.NoSession && silentDetectionWindow < d.window {
+	if shortWindow(c) && silentDetectionWindow < d.window {
 		return silentDetectionWindow
 	}
 	return d.window

@@ -124,7 +124,29 @@ func TestObserverTreatsAMissingNodeAsNotReady(t *testing.T) {
 	}
 }
 
-// activeNodeLease is the Lease of n2, the node of the fixture's active guest.
+// leaseFixture is observerFixture with mds-1 on n2 as the recorded active, so
+// n2's Lease is the one the observer reads.
+func leaseFixture() []client.Object {
+	objs := observerFixture()
+	for _, o := range objs {
+		if sts, ok := o.(*appsv1.StatefulSet); ok {
+			sts.Annotations[AnnotationActive] = pod1
+			sts.Annotations[AnnotationActiveInstance] = "u1/c1"
+		}
+	}
+	return objs
+}
+
+// setNodeReady sets the Ready condition of node in objs.
+func setNodeReady(objs []client.Object, node string, status corev1.ConditionStatus) {
+	for _, o := range objs {
+		if n, ok := o.(*corev1.Node); ok && n.Name == node {
+			n.Status.Conditions[0].Status = status
+		}
+	}
+}
+
+// activeNodeLease is the Lease of n2, the node of leaseFixture's active guest.
 func activeNodeLease(renewed time.Time, durationSeconds int32) *coordinationv1.Lease {
 	at := metav1.NewMicroTime(renewed)
 	l := &coordinationv1.Lease{
@@ -165,7 +187,7 @@ func observeActive(t *testing.T, obs *KubeObserver) Guest {
 // the operator has seen unchanged for half its duration reads as a silent node.
 func TestObserverTreatsALeaseUnchangedForHalfItsDurationAsSilent(t *testing.T) {
 	clk := newFakeClock()
-	cl := fake.NewClientBuilder().WithObjects(append(observerFixture(), activeNodeLease(clk.Now(), 40))...).Build()
+	cl := fake.NewClientBuilder().WithObjects(append(leaseFixture(), activeNodeLease(clk.Now(), 40))...).Build()
 	obs := &KubeObserver{Client: cl, LeaseReader: cl, Namespace: "ns", StatefulSet: stsName, Clock: clk}
 
 	if g := observeActive(t, obs); !g.NodeReady || g.NodeSilent {
@@ -186,7 +208,7 @@ func TestObserverTreatsALeaseUnchangedForHalfItsDurationAsSilent(t *testing.T) {
 func TestObserverJudgesALeaseByTheOperatorsClockNotTheNodes(t *testing.T) {
 	clk := newFakeClock()
 	behind := clk.Now().Add(-time.Hour)
-	cl := fake.NewClientBuilder().WithObjects(append(observerFixture(), activeNodeLease(behind, 40))...).Build()
+	cl := fake.NewClientBuilder().WithObjects(append(leaseFixture(), activeNodeLease(behind, 40))...).Build()
 	obs := &KubeObserver{Client: cl, LeaseReader: cl, Namespace: "ns", StatefulSet: stsName, Clock: clk}
 
 	for i := 1; i <= 6; i++ {
@@ -202,7 +224,7 @@ func TestObserverJudgesALeaseByTheOperatorsClockNotTheNodes(t *testing.T) {
 // below that would call every such node silent.
 func TestObserverDerivesTheStaleThresholdFromTheLeaseDuration(t *testing.T) {
 	clk := newFakeClock()
-	cl := fake.NewClientBuilder().WithObjects(append(observerFixture(), activeNodeLease(clk.Now(), 120))...).Build()
+	cl := fake.NewClientBuilder().WithObjects(append(leaseFixture(), activeNodeLease(clk.Now(), 120))...).Build()
 	obs := &KubeObserver{Client: cl, LeaseReader: cl, Namespace: "ns", StatefulSet: stsName, Clock: clk}
 	observeActive(t, obs)
 
@@ -219,7 +241,7 @@ func TestObserverDerivesTheStaleThresholdFromTheLeaseDuration(t *testing.T) {
 // Failover worked before it read Leases; a Lease it cannot read must not stop it.
 func TestObserverFallsBackToTheNodeConditionWhenTheLeaseCannotBeRead(t *testing.T) {
 	clk := newFakeClock()
-	objs := append(observerFixture(), activeNodeLease(clk.Now(), 40))
+	objs := append(leaseFixture(), activeNodeLease(clk.Now(), 40))
 	cl := fake.NewClientBuilder().WithObjects(objs...).WithInterceptorFuncs(interceptor.Funcs{
 		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
 			if _, ok := obj.(*coordinationv1.Lease); ok {
@@ -351,7 +373,7 @@ func TestOrdinalRefusesWhatIsNotAPodName(t *testing.T) {
 // and every node would then read silent. The Lease is read uncached.
 func TestObserverReadsTheLeaseUncachedSoAStalledWatchFreezesNothing(t *testing.T) {
 	clk := newFakeClock()
-	cached := fake.NewClientBuilder().WithObjects(append(observerFixture(), activeNodeLease(clk.Now(), 40))...).Build()
+	cached := fake.NewClientBuilder().WithObjects(append(leaseFixture(), activeNodeLease(clk.Now(), 40))...).Build()
 	live := fake.NewClientBuilder().WithObjects(activeNodeLease(clk.Now(), 40)).Build()
 	obs := &KubeObserver{Client: cached, LeaseReader: live, Namespace: "ns", StatefulSet: stsName, Clock: clk}
 
@@ -366,11 +388,107 @@ func TestObserverReadsTheLeaseUncachedSoAStalledWatchFreezesNothing(t *testing.T
 
 func TestObserverWithoutALeaseReaderReadsTheNodeConditionAlone(t *testing.T) {
 	clk := newFakeClock()
-	cl := fake.NewClientBuilder().WithObjects(append(observerFixture(), activeNodeLease(clk.Now(), 40))...).Build()
+	cl := fake.NewClientBuilder().WithObjects(append(leaseFixture(), activeNodeLease(clk.Now(), 40))...).Build()
 	obs := &KubeObserver{Client: cl, Namespace: "ns", StatefulSet: stsName, Clock: clk}
 	observeActive(t, obs)
 	clk.advance(time.Minute)
 	if g := observeActive(t, obs); !g.NodeReady || g.NodeSilent {
 		t.Errorf("no Lease reader, Ready node = %+v, want Ready", g)
+	}
+}
+
+// leaseReads records the Leases read and can hang until the caller gives up.
+type leaseReads struct {
+	client.Reader
+	hang  bool
+	nodes []string
+}
+
+func (r *leaseReads) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	r.nodes = append(r.nodes, key.Name)
+	if r.hang {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return r.Reader.Get(ctx, key, obj, opts...)
+}
+
+// Review of PR #1011: a hung API server held each uncached Lease GET ~45 s,
+// stalling every MDS StatefulSet behind it. A Lease read has a short deadline.
+func TestObserverGivesUpOnALeaseReadThatHangs(t *testing.T) {
+	clk := newFakeClock()
+	cl := fake.NewClientBuilder().WithObjects(append(leaseFixture(), activeNodeLease(clk.Now(), 40))...).Build()
+	obs := &KubeObserver{Client: cl, LeaseReader: &leaseReads{Reader: cl, hang: true}, Namespace: "ns", StatefulSet: stsName, Clock: clk}
+
+	done := make(chan Guest, 1)
+	go func() { done <- observeActive(t, obs) }()
+	select {
+	case g := <-done:
+		if !g.NodeReady || g.NodeSilent {
+			t.Errorf("guest after a Lease read that timed out = %+v, want the node condition to stand", g)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Observe still blocked on a hung Lease read after 5 s")
+	}
+}
+
+// Review of PR #1011: only the active's silence decides anything, so only its
+// node's Lease is read, one uncached GET per pass.
+func TestObserverReadsOnlyTheActivesLease(t *testing.T) {
+	clk := newFakeClock()
+	objs := leaseFixture()
+	setNodeReady(objs, "n1", corev1.ConditionTrue)
+	cl := fake.NewClientBuilder().WithObjects(append(objs, activeNodeLease(clk.Now(), 40))...).Build()
+	reads := &leaseReads{Reader: cl}
+	obs := &KubeObserver{Client: cl, LeaseReader: reads, Namespace: "ns", StatefulSet: stsName, Clock: clk}
+
+	observeActive(t, obs)
+	if len(reads.nodes) != 1 || reads.nodes[0] != "n2" {
+		t.Errorf("Leases read = %v, want only n2, the active's node", reads.nodes)
+	}
+}
+
+// Review of PR #1011: a node that no longer hosts the active is forgotten, so
+// node churn cannot grow the observer's memory.
+func TestObserverForgetsTheLeasesItNoLongerReads(t *testing.T) {
+	clk := newFakeClock()
+	objs := leaseFixture()
+	setNodeReady(objs, "n1", corev1.ConditionTrue)
+	n1 := activeNodeLease(clk.Now(), 40)
+	n1.Name = "n1"
+	cl := fake.NewClientBuilder().WithObjects(append(objs, activeNodeLease(clk.Now(), 40), n1)...).Build()
+	obs := &KubeObserver{Client: cl, LeaseReader: cl, Namespace: "ns", StatefulSet: stsName, Clock: clk}
+	observeActive(t, obs)
+
+	var sts appsv1.StatefulSet
+	if err := cl.Get(context.Background(), client.ObjectKey{Namespace: "ns", Name: stsName}, &sts); err != nil {
+		t.Fatal(err)
+	}
+	sts.Annotations[AnnotationActive], sts.Annotations[AnnotationActiveInstance] = pod0, boot0
+	if err := cl.Update(context.Background(), &sts); err != nil {
+		t.Fatal(err)
+	}
+	observeActive(t, obs)
+	if _, kept := obs.leases["n2"]; kept || len(obs.leases) != 1 {
+		t.Errorf("Leases remembered = %v, want only n1, the active's node now", obs.leases)
+	}
+}
+
+// Review of PR #1011: a kubelet that reported NotReady still renews its Lease.
+// If its node then loses power, Ready stays False for the node controller's
+// grace, so the Lease is what shows the node went silent.
+func TestObserverReadsTheLeaseOfANodeReportingNotReady(t *testing.T) {
+	clk := newFakeClock()
+	objs := leaseFixture()
+	setNodeReady(objs, "n2", corev1.ConditionFalse)
+	cl := fake.NewClientBuilder().WithObjects(append(objs, activeNodeLease(clk.Now(), 40))...).Build()
+	obs := &KubeObserver{Client: cl, LeaseReader: cl, Namespace: "ns", StatefulSet: stsName, Clock: clk}
+
+	if g := observeActive(t, obs); g.NodeSilent {
+		t.Fatalf("NotReady node with a fresh Lease = %+v, want not silent", g)
+	}
+	clk.advance(21 * time.Second)
+	if g := observeActive(t, obs); g.NodeReady || !g.NodeSilent {
+		t.Errorf("NotReady node whose Lease stopped 21 s ago = %+v, want silent", g)
 	}
 }
