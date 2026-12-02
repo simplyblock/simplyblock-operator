@@ -17,7 +17,7 @@ import (
 )
 
 func agentTolerations(cluster *simplyblockv1alpha2.StorageCluster) []corev1.Toleration {
-	return BuildStorageNodeDaemonSet(cluster, false, false, "", "", "").Spec.Template.Spec.Tolerations
+	return BuildStorageNodeDaemonSet(cluster, false, false, "", "").Spec.Template.Spec.Tolerations
 }
 
 func dualCluster(hostFencing bool, tolerations ...corev1.Toleration) *simplyblockv1alpha2.StorageCluster {

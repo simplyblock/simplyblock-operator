@@ -80,7 +80,7 @@ func TestBuildStorageNodeDaemonSetConfigGeneratorMountsDevAndSys(t *testing.T) {
 	sn := &simplyblockv1alpha2.StorageCluster{
 		ObjectMeta: metav1.ObjectMeta{Name: "sn", Namespace: "ns"},
 	}
-	ds := BuildStorageNodeDaemonSet(sn, false, false, "", "", "")
+	ds := BuildStorageNodeDaemonSet(sn, false, false, "", "")
 
 	init := ds.Spec.Template.Spec.InitContainers[1] // [0]=node-env-writer, [1]=s-node-api-config-generator
 	var hasDev, hasSys bool
@@ -111,7 +111,7 @@ func TestConfigGeneratorAndMainContainerRunAsRootWithoutSudo(t *testing.T) {
 	sn := &simplyblockv1alpha2.StorageCluster{
 		ObjectMeta: metav1.ObjectMeta{Name: "sn", Namespace: "ns"},
 	}
-	ds := BuildStorageNodeDaemonSet(sn, false, false, "", "", "")
+	ds := BuildStorageNodeDaemonSet(sn, false, false, "", "")
 
 	init := ds.Spec.Template.Spec.InitContainers[1] // [0]=node-env-writer, [1]=s-node-api-config-generator
 	if init.Name != "s-node-api-config-generator" {
@@ -204,7 +204,7 @@ func TestBuildStorageNodeDaemonSetUserResourcesOverrideDefaults(t *testing.T) {
 		},
 	}
 
-	ds := BuildStorageNodeDaemonSet(sn, false, false, "", "", "simplyblock/simplyblock:latest")
+	ds := BuildStorageNodeDaemonSet(sn, false, false, "", "simplyblock/simplyblock:latest")
 
 	main := ds.Spec.Template.Spec.Containers[0]
 	mainMem := main.Resources.Limits[corev1.ResourceMemory]
@@ -227,7 +227,7 @@ func TestBuildStorageNodeDaemonSetUserResourcesOverrideDefaults(t *testing.T) {
 func TestTheMainContainerExportsTheNodesReservedCPUs(t *testing.T) {
 	ds := BuildStorageNodeDaemonSet(&simplyblockv1alpha2.StorageCluster{
 		ObjectMeta: metav1.ObjectMeta{Name: "cluster", Namespace: "simplyblock"},
-	}, false, false, "", "", "node-agent:test")
+	}, false, false, "", "node-agent:test")
 
 	containers := ds.Spec.Template.Spec.Containers
 	if len(containers) != 1 {
@@ -263,7 +263,7 @@ func TestTheOpenShiftBlockReachesTheAgent(t *testing.T) {
 		},
 	}
 
-	env := mainEnvOf(t, BuildStorageNodeDaemonSet(cluster, false, false, "", "", "agent:test"))
+	env := mainEnvOf(t, BuildStorageNodeDaemonSet(cluster, false, false, "", "agent:test"))
 	if env["OPENSHIFT_CLUSTER"] != "true" {
 		t.Errorf("OPENSHIFT_CLUSTER = %q for a cluster that states the block", env["OPENSHIFT_CLUSTER"])
 	}
@@ -279,7 +279,7 @@ func TestNoOpenShiftBlockIsNotOpenShift(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "cluster", Namespace: "simplyblock"},
 	}
 
-	env := mainEnvOf(t, BuildStorageNodeDaemonSet(cluster, false, false, "", "", "agent:test"))
+	env := mainEnvOf(t, BuildStorageNodeDaemonSet(cluster, false, false, "", "agent:test"))
 	if env["OPENSHIFT_CLUSTER"] != "false" {
 		t.Errorf("OPENSHIFT_CLUSTER = %q with no block stated", env["OPENSHIFT_CLUSTER"])
 	}
@@ -302,7 +302,7 @@ func TestTalosReachesTheAgent(t *testing.T) {
 		},
 	}
 
-	env := mainEnvOf(t, BuildStorageNodeDaemonSet(cluster, false, false, "", "", "agent:test"))
+	env := mainEnvOf(t, BuildStorageNodeDaemonSet(cluster, false, false, "", "agent:test"))
 	if env["TALOS_CLUSTER"] != "true" {
 		t.Errorf("TALOS_CLUSTER = %q for a cluster that states Talos", env["TALOS_CLUSTER"])
 	}
@@ -328,7 +328,7 @@ func TestAManagedTalosMachineConfigReachesTheAgent(t *testing.T) {
 		},
 	}
 
-	env := mainEnvOf(t, BuildStorageNodeDaemonSet(cluster, false, false, "", "", "agent:test"))
+	env := mainEnvOf(t, BuildStorageNodeDaemonSet(cluster, false, false, "", "agent:test"))
 	if env["TALOS_MACHINE_CONFIG"] != "managed" {
 		t.Errorf("TALOS_MACHINE_CONFIG = %q for a cluster that states Managed", env["TALOS_MACHINE_CONFIG"])
 	}
@@ -341,7 +341,7 @@ func TestUnstatedTalosIsNotTalos(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "cluster", Namespace: "simplyblock"},
 	}
 
-	env := mainEnvOf(t, BuildStorageNodeDaemonSet(cluster, false, false, "", "", "agent:test"))
+	env := mainEnvOf(t, BuildStorageNodeDaemonSet(cluster, false, false, "", "agent:test"))
 	if env["TALOS_CLUSTER"] != "false" {
 		t.Errorf("TALOS_CLUSTER = %q with Talos unstated", env["TALOS_CLUSTER"])
 	}
@@ -410,7 +410,7 @@ func TestTheStorageNodeAgentIsShippedToTheLogCollector(t *testing.T) {
 		{name: "with a TLS revision", tlsEnabled: true, revision: "42"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ds := BuildStorageNodeDaemonSet(sn, tc.tlsEnabled, false, "", tc.revision, "")
+			ds := BuildStorageNodeDaemonSet(sn, tc.tlsEnabled, false, tc.revision, "")
 			annotations := ds.Spec.Template.Annotations
 			if got := annotations[AnnotationLogCollector]; got != logCollectorOn {
 				t.Errorf("pod template %s = %q, want \"true\"", AnnotationLogCollector, got)
@@ -445,7 +445,7 @@ func TestTheStorageNodeAgentIsRestartedWhenItStopsAnswering(t *testing.T) {
 		{name: "with mutual TLS", tlsEnabled: true, mutualTLS: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ds := BuildStorageNodeDaemonSet(sn, tc.tlsEnabled, tc.mutualTLS, "", "", "")
+			ds := BuildStorageNodeDaemonSet(sn, tc.tlsEnabled, tc.mutualTLS, "", "")
 			probe := ds.Spec.Template.Spec.Containers[0].LivenessProbe
 			if probe == nil {
 				t.Fatal("the node agent has no liveness probe, so nothing restarts it once it stops answering")
@@ -484,7 +484,7 @@ func TestTheStorageNodeAgentHealthChecksPresentACertificateUnderMutualTLS(t *tes
 	sn := &simplyblockv1alpha2.StorageCluster{
 		ObjectMeta: metav1.ObjectMeta{Name: "sn", Namespace: "ns"},
 	}
-	ds := BuildStorageNodeDaemonSet(sn, true, true, "", "", "")
+	ds := BuildStorageNodeDaemonSet(sn, true, true, "", "")
 	container := ds.Spec.Template.Spec.Containers[0]
 
 	for _, tc := range []struct {

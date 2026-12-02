@@ -36,8 +36,9 @@ import (
 // The source of the certificate is selected by SB_TLS_PROVIDER (via tlsProvider):
 //   - cert-manager: the operator creates a cert-manager Certificate and consumes
 //     the Secret it issues (see certManagerProvisioner).
-//   - anything else (default OpenShift): a self-signed cert is generated and
-//     rotated by open-policy-agent/cert-controller.
+//   - unset (the default): a self-signed cert is generated and rotated by
+//     open-policy-agent/cert-controller, so the raw install.yaml/OLM bundle can
+//     start without cert-manager installed.
 func SetupWebhookCertificate(mgr ctrl.Manager, namespace, tlsProvider string) (chan struct{}, error) {
 	ready := make(chan struct{})
 

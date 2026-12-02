@@ -24,9 +24,6 @@ func TestAControlPlaneThatSaysNothingServesTLS(t *testing.T) {
 	if !local.RequiresClientCertificate() {
 		t.Error("a control plane with no TLS block admitted anonymous callers")
 	}
-	if got := local.TLSProvider(); got != ControlPlaneTLSCertManager {
-		t.Errorf("the issuer defaulted to %q", got)
-	}
 }
 
 // A nil spec is the same answer. It is reachable: source.local is a pointer, and
@@ -35,9 +32,6 @@ func TestANilLocalControlPlaneStillReadsAsClosed(t *testing.T) {
 	var local *LocalControlPlane
 	if !local.ServesTLS() || !local.RequiresClientCertificate() {
 		t.Error("a nil local control plane read as plaintext")
-	}
-	if got := local.TLSProvider(); got != ControlPlaneTLSCertManager {
-		t.Errorf("the issuer of a nil spec is %q", got)
 	}
 }
 
@@ -61,13 +55,5 @@ func TestPlaintextNeverAsksForAClientCertificate(t *testing.T) {
 	}
 	if plaintext.RequiresClientCertificate() {
 		t.Error("a plaintext control plane asks its callers for a certificate")
-	}
-}
-
-// An explicitly named issuer is not overwritten by the default.
-func TestANamedIssuerIsKept(t *testing.T) {
-	openshift := LocalControlPlane{TLS: ControlPlaneTLS{Provider: ControlPlaneTLSOpenShift}}
-	if got := openshift.TLSProvider(); got != ControlPlaneTLSOpenShift {
-		t.Errorf("the named issuer became %q", got)
 	}
 }

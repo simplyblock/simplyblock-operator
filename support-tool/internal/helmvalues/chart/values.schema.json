@@ -13,12 +13,6 @@
         "enabled": {
           "type": "boolean"
         },
-        "provider": {
-          "enum": [
-            "openshift",
-            "cert-manager"
-          ]
-        },
         "mutual_enabled": {
           "type": "boolean"
         },
@@ -52,27 +46,6 @@
           },
           "then": {
             "required": [
-              "provider"
-            ]
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "enabled": {
-                "const": true
-              },
-              "provider": {
-                "const": "cert-manager"
-              }
-            },
-            "required": [
-              "enabled",
-              "provider"
-            ]
-          },
-          "then": {
-            "required": [
               "cert-manager"
             ],
             "properties": {
@@ -85,13 +58,6 @@
                     "minLength": 1
                   }
                 }
-              }
-            }
-          },
-          "else": {
-            "properties": {
-              "mutual_enabled": {
-                "const": false
               }
             }
           }

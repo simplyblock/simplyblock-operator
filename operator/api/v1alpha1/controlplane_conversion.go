@@ -140,7 +140,6 @@ func unstashControlPlaneTLS(meta *metav1.ObjectMeta) v1alpha2.ControlPlaneTLS {
 	return v1alpha2.ControlPlaneTLS{
 		EnableTLS:       ptr.To(false),
 		EnableMutualTLS: ptr.To(false),
-		Provider:        v1alpha2.ControlPlaneTLSCertManager,
 	}
 }
 

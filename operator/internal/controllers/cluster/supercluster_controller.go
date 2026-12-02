@@ -202,12 +202,11 @@ func (r *SuperclusterReconciler) Reconcile(
 	// The Services the members are reached through are the supercluster's,
 	// built under the names the write above recorded (§6.2).
 	tls := r.TLS.Settings(ctx)
-	if err := utils.ApplyWorkloadServices(ctx, r.Client, r.Scheme, &supercluster,
-		tls.Enabled, tls.Provider); err != nil {
+	if err := utils.ApplyWorkloadServices(ctx, r.Client, r.Scheme, &supercluster); err != nil {
 		return ctrl.Result{}, fmt.Errorf("apply the shared Services: %w", err)
 	}
 	if err := utils.ApplyServingCertificates(ctx, r.Client, r.Scheme, &supercluster,
-		tls.Enabled, tls.Provider); err != nil {
+		tls.Enabled); err != nil {
 		return ctrl.Result{}, err
 	}
 	if err := utils.OwnServingSecrets(ctx, r.Client, r.Scheme, &supercluster, tls.Enabled); err != nil {
