@@ -278,11 +278,13 @@ func run(ctx context.Context, c config) error {
 }
 
 // lookupTimeout and lookupAttempts bound one control-plane lookup of a
-// volume's connection: the client's own timeout is 120 s, longer than the
-// guest's unhealthy deadline.
+// volume's connection, which answers in about 100 ms. A connection routed to a
+// replica on a dead node hangs until its timeout, and on cluster 66 two of two
+// replicas' attempts in a row did, so attempts are short and many: at most 16 s,
+// where the client's own timeout is 120 s.
 const (
-	lookupTimeout  = 10 * time.Second
-	lookupAttempts = 3
+	lookupTimeout  = 2 * time.Second
+	lookupAttempts = 8
 )
 
 // linkWhenReady dials the operator once the guest first turns healthy, and
