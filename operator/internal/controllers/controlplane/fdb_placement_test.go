@@ -87,13 +87,13 @@ func decide(t *testing.T, cp *simplyblockv1alpha2.ControlPlane, objects ...clien
 	return spread
 }
 
-// With a worker for every process of a class, no two of the class share one:
-// the rule is required, keyed on the class within this cluster.
+// With a spare worker beyond the processes, no two of a class share one: the
+// rule is required, keyed on the class within this cluster.
 func TestEnoughWorkersKeepEveryLogAndStoragePodOnItsOwnWorker(t *testing.T) {
 	cp := localControlPlane()
-	spread := decide(t, cp, workers(3)...)
+	spread := decide(t, cp, workers(4)...)
 	if !spread.log || !spread.storage {
-		t.Fatalf("spread = %+v, want both classes required on three workers for three processes", spread)
+		t.Fatalf("spread = %+v, want both classes required on four workers for three processes", spread)
 	}
 
 	cluster := foundationDBCluster(cp, spread)
@@ -132,6 +132,27 @@ func TestFewerWorkersThanProcessesFallBackToPreferred(t *testing.T) {
 		if isRequired(t, cluster, class) {
 			t.Errorf("process class %s is required on too few workers", class)
 		}
+	}
+}
+
+// A log pod whose template changes is replaced, not recreated: the FoundationDB
+// operator's default podUpdateStrategy (ReplaceTransactionSystem) creates the
+// new process group first and removes the old one after. With a worker per log
+// process and nothing spare, a required rule leaves every new log pod Pending
+// beside the old ones, and the old ones are removed one at a time, each after
+// five minutes of missing processes and with the redundancy one log short. So
+// log needs one worker more than it has processes; storage pods are recreated
+// in place and need only one each.
+//
+// Regression: review of #1033 (3-worker cluster, replicas 3).
+func TestLogNeedsASpareWorkerAndStorageDoesNot(t *testing.T) {
+	cp := localControlPlane()
+	spread := decide(t, cp, workers(3)...)
+	if spread.log {
+		t.Error("log was made required with no worker to place a replacement on")
+	}
+	if !spread.storage {
+		t.Error("storage was not made required on a worker per process")
 	}
 }
 
@@ -175,18 +196,18 @@ func TestOnlyWorkersTheDatabaseMayUseAreCounted(t *testing.T) {
 		worker("unlabelled", nil),
 		worker("tainted", selector, dedicated),
 	}
-	if spread := decide(t, cp, base...); spread.log {
+	if spread := decide(t, cp, base...); spread.storage {
 		t.Fatalf("spread = %+v: an unlabelled and an untolerated worker were counted", spread)
 	}
 
-	if spread := decide(t, cp, slices.Concat(base, []client.Object{worker("c", selector, notReady)})...); !spread.log || !spread.storage {
+	if spread := decide(t, cp, slices.Concat(base, []client.Object{worker("c", selector, notReady)})...); !spread.storage {
 		t.Errorf("spread = %+v: a NotReady or cordoned worker was not counted", spread)
 	}
 
 	cp.Spec.Source.Local.FoundationDB.Tolerations = []corev1.Toleration{{
 		Key: "dedicated", Operator: corev1.TolerationOpEqual, Value: "gpu", Effect: corev1.TaintEffectNoSchedule,
 	}}
-	if spread := decide(t, cp, base...); !spread.log {
+	if spread := decide(t, cp, base...); !spread.storage {
 		t.Errorf("spread = %+v: a worker whose taint the database tolerates was not counted", spread)
 	}
 }
@@ -211,7 +232,7 @@ func TestARequiredClassStaysRequiredWhenAWorkerGoes(t *testing.T) {
 // already, is made required.
 func TestAClassAlreadySharingAWorkerStaysPreferred(t *testing.T) {
 	cp := localControlPlane()
-	objects := append(workers(3),
+	objects := append(workers(4),
 		fdbPod("storage-1", "storage", "worker-a"),
 		fdbPod("storage-2", "storage", "worker-a"),
 		fdbPod("storage-3", "storage", "worker-b"),
@@ -233,7 +254,7 @@ func TestOnlyPlacedPodsOfThisClusterAreStacking(t *testing.T) {
 	cp := localControlPlane()
 	other := fdbPod("other-log", "log", "worker-a")
 	other.Labels[fdbClusterNameLabel] = "someone-else"
-	objects := append(workers(3),
+	objects := append(workers(4),
 		fdbPod("log-1", "log", "worker-a"),
 		fdbPod("log-2", "log", ""),
 		fdbPod("log-3", "log", ""),

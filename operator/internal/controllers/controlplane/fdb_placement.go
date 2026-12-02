@@ -11,9 +11,14 @@
 // was unavailable for two minutes). A pod left Pending is one process missing,
 // which the redundancy mode is there for.
 //
-// The rule is required where it can be met and preferred where it cannot:
-// a class needs at least as many workers as it has processes, or one of them
-// could never be placed. The choice is written into the pod template, and the
+// The rule is required where it can be met and preferred where it cannot. A
+// storage class needs a worker per process. A log class needs one more: the
+// FoundationDB operator's default podUpdateStrategy (ReplaceTransactionSystem)
+// replaces a log pod whose template changed by creating the new process group
+// before removing the old, so with no spare worker every new log pod is Pending
+// beside the old ones, and the old ones go one at a time, each after five
+// minutes of missing processes and with the redundancy one log short. Storage
+// pods are recreated in place. The choice is written into the pod template, and the
 // FoundationDB operator replaces pods whose template changed, so it is made to
 // change as rarely as possible: a class that is required stays required, and
 // workers that are cordoned or NotReady still count, so no drain or node
@@ -85,12 +90,13 @@ func decideFDBSpread(
 		return fdbSpread{}, err
 	}
 
-	enough := int64(eligible) >= coordinatorCount(foundationDBSpecOf(cp))
+	processes := coordinatorCount(foundationDBSpecOf(cp))
+	needed := map[string]int64{"log": processes + 1, "storage": processes}
 	choose := func(class string) bool {
 		if live.required(class) {
 			return true
 		}
-		return enough && !stacked[class]
+		return int64(eligible) >= needed[class] && !stacked[class]
 	}
 	return fdbSpread{log: choose("log"), storage: choose("storage")}, nil
 }
