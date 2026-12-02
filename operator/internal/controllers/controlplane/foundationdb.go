@@ -91,7 +91,10 @@ const fdbCoordinatorDisk = "10G"
 // foundationDBObjects is everything the ApplyingFoundationDB step writes, in the
 // order it depends on itself: the accounts, then the roles that name them, then
 // the controller, then the cluster the controller reconciles.
-func foundationDBObjects(cp *simplyblockv1alpha2.ControlPlane) []client.Object {
+//
+// spread is whether each class may share a worker with another of its class
+// (decideFDBSpread).
+func foundationDBObjects(cp *simplyblockv1alpha2.ControlPlane, spread fdbSpread) []client.Object {
 	ns := cp.Namespace
 	//nolint:prealloc // the literal is the declaration; the append below is the conditional set
 	objects := []client.Object{
@@ -104,7 +107,7 @@ func foundationDBObjects(cp *simplyblockv1alpha2.ControlPlane) []client.Object {
 		fdbPodRoleObject(ns),
 		fdbPodRoleBindingObject(ns),
 		fdbOperatorDeployment(cp),
-		foundationDBCluster(cp),
+		foundationDBCluster(cp, spread),
 	}
 	return append(objects, fdbPeerCertificate(cp)...)
 }
@@ -342,8 +345,9 @@ func fdbOperatorDeployment(cp *simplyblockv1alpha2.ControlPlane) *appsv1.Deploym
 // and the shape is the chart's: the unified image type, explicit listen
 // addresses, DNS locality, and a per-class pod template that names the pods'
 // account. What varies with the spec is the coordinator count, the storage
-// class, and the resources.
-func foundationDBCluster(cp *simplyblockv1alpha2.ControlPlane) *unstructured.Unstructured {
+// class, the resources, and whether a log or storage pod may share a worker
+// with another of its class (fdb_placement.go).
+func foundationDBCluster(cp *simplyblockv1alpha2.ControlPlane, spread fdbSpread) *unstructured.Unstructured {
 	fdb := foundationDBSpecOf(cp)
 	processes := coordinatorCount(fdb)
 
@@ -360,19 +364,7 @@ func foundationDBCluster(cp *simplyblockv1alpha2.ControlPlane) *unstructured.Uns
 					fdbContainer(fdb, peerTLS),
 				},
 				"affinity": map[string]any{
-					"podAntiAffinity": map[string]any{
-						"preferredDuringSchedulingIgnoredDuringExecution": []any{map[string]any{
-							"weight": int64(100),
-							"podAffinityTerm": map[string]any{
-								"labelSelector": map[string]any{
-									"matchLabels": map[string]any{
-										"foundationdb.org/fdb-process-class": class,
-									},
-								},
-								"topologyKey": "kubernetes.io/hostname",
-							},
-						}},
-					},
+					"podAntiAffinity": fdbAntiAffinity(class, spread.required(class)),
 				},
 			},
 		}
@@ -432,6 +424,14 @@ func foundationDBCluster(cp *simplyblockv1alpha2.ControlPlane) *unstructured.Uns
 			"minimumUptimeSecondsForBounce": int64(60),
 			"automationOptions": map[string]any{
 				"replacements": map[string]any{"enabled": true},
+				// Misconfigured process groups are replaced one at a time. A log
+				// pod whose template changed is replaced new before old, and its
+				// required anti-affinity (fdb_placement.go) leaves room for one
+				// new log pod at a time: unlimited, every log group is marked at
+				// once and the pods that cannot be placed hold every exclusion
+				// for five minutes of missing processes. It is not a pod template
+				// field, so setting it replaces no pod.
+				"maxConcurrentReplacements": int64(1),
 			},
 			"faultDomain": map[string]any{"key": "kubernetes.io/hostname"},
 			"labels": map[string]any{

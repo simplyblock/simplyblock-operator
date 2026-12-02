@@ -346,7 +346,11 @@ func (r *ControlPlaneReconciler) performInstallStep(
 ) (done bool, held string, err error) {
 	switch current {
 	case stepApplyingFoundationDB:
-		return true, "", applyAll(ctx, r.Client, cp, r.Scheme, foundationDBObjects(cp))
+		spread, err := decideFDBSpread(ctx, r.Client, cp)
+		if err != nil {
+			return false, "", err
+		}
+		return true, "", applyAll(ctx, r.Client, cp, r.Scheme, foundationDBObjects(cp, spread))
 
 	case stepAwaitingFoundationDB:
 		health, err := readFoundationDB(ctx, r.Client, cp.Namespace)
@@ -437,8 +441,12 @@ func (r *ControlPlaneReconciler) applyEverything(
 	if err != nil {
 		return err
 	}
+	spread, err := decideFDBSpread(ctx, r.Client, cp)
+	if err != nil {
+		return err
+	}
 	for _, set := range [][]client.Object{
-		foundationDBObjects(cp),
+		foundationDBObjects(cp, spread),
 		api,
 	} {
 		if err := applyAll(ctx, r.Client, cp, r.Scheme, set); err != nil {
