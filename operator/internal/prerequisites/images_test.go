@@ -38,6 +38,31 @@ func TestEveryImageIsPinnedByDigest(t *testing.T) {
 	}
 }
 
+// Every add-on image, including the config reloader that only related-images.yaml
+// lists, comes from quay.io/simplyblock-io. The EKS-only images stay on public.ecr.aws.
+func TestEveryImageComesFromTheSimplyblockOrganization(t *testing.T) {
+	raw, err := os.ReadFile("related-images.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var listed []struct{ Name, Image string }
+	if err := yaml.Unmarshal(raw, &listed); err != nil {
+		t.Fatal(err)
+	}
+	refs := Images()
+	for _, l := range listed {
+		refs = append(refs, l.Image)
+	}
+	for _, ref := range refs {
+		if strings.HasPrefix(ref, "public.ecr.aws/") {
+			continue
+		}
+		if !strings.HasPrefix(ref, "quay.io/simplyblock-io/") {
+			t.Errorf("%s is not under quay.io/simplyblock-io", ref)
+		}
+	}
+}
+
 // related-images.yaml, the list of images to mirror, names every image
 // the manifests use.
 func TestRelatedImagesMatchTheManifests(t *testing.T) {

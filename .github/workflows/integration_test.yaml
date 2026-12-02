@@ -52,7 +52,7 @@ jobs:
       NQN: nqn.2024-01.io.simplyblock.integration:runner
       # The build workflow passes the image it has just published. On its own,
       # this job falls back to the newest published driver image.
-      STACK_IMAGE: ${{ inputs.csi_image || 'docker.io/simplyblock/spdkcsi:main' }}
+      STACK_IMAGE: ${{ inputs.csi_image || 'registry.simplyblock.ai/simplyblock/spdkcsi:main' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -93,29 +93,10 @@ jobs:
         working-directory: test/integration
         run: CGO_ENABLED=0 go test -c -o /tmp/onnode.test ./onnode/
 
-      # Authenticated, because every public registry throttles anonymous pulls
-      # per source address and the runners share theirs: a run that pulled fine
-      # one hour answered "toomanyrequests: Rate exceeded" the next. The build
-      # workflow logs in the same way, and passes its secrets on. Docker Hub is
-      # where the driver image the suite runs comes from, and ECR Public is
-      # where the base images it builds on do.
-      - name: Log in to Docker Hub
-        uses: docker/login-action@v3
-        with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: us-east-1
-
-      - name: Log in to ECR Public
-        uses: aws-actions/amazon-ecr-login@v2
-        with:
-          registry-type: public
+      # No registry login: the driver image the suite runs comes from
+      # registry.simplyblock.ai, which (unlike Docker Hub and ECR Public)
+      # allows an anonymous pull with no per-source-address rate limit, the
+      # problem authentication used to work around here.
 
       # The same configfs steps the fabric package performs on a Talos node,
       # against a loop device over a sparse file. Sparse and generous, because

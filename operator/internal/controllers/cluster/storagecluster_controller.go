@@ -41,6 +41,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/source"
 
 	atlascp "github.com/simplyblock/atlas/controlplane"
+	"github.com/simplyblock/atlas/errs"
 	atlasnet "github.com/simplyblock/atlas/net"
 	"github.com/simplyblock/atlas/ptr"
 	"github.com/simplyblock/atlas/statemachine"
@@ -828,6 +829,7 @@ func (r *StorageClusterReconciler) sync(
 		return ctrl.Result{RequeueAfter: clusterResync}, nil
 	}
 	r.recordLeaderSite(readCtx, cluster, reading)
+	r.recordBackupConfig(readCtx, cluster)
 	before := cluster.Status.Stretched.DeepCopy()
 
 	ftt := int32(reading.MaxFaultTolerance) //nolint:gosec // a fault tolerance is a small count
@@ -1242,6 +1244,45 @@ func (r *StorageClusterReconciler) backupConfig(
 	}, nil
 }
 
+// recordBackupConfig sends spec.backup to the control plane. Whether that is
+// still necessary is not tracked anywhere of this reconciler's own: spec.backup
+// is settable once, so its presence already says everything there is to say --
+// set, or not -- and a cluster that had it sent already (at creation, or by an
+// earlier pass of this one) answers with errs.ErrAlreadyExists, which is the
+// ordinary outcome of every such pass and carries nothing to report.
+//
+// The StorageCluster validating webhook refuses a content change to an
+// already-configured spec.backup before it ever reaches here, so a 400 past
+// that point is a genuine refusal -- an invalid location or credentials, not
+// a change the webhook let through -- and is reported rather than swallowed.
+func (r *StorageClusterReconciler) recordBackupConfig(
+	ctx context.Context, cluster *simplyblockv1alpha2.StorageCluster,
+) {
+	if cluster.Spec.Backup == nil {
+		return
+	}
+	backup, err := r.backupConfig(ctx, cluster)
+	if err != nil {
+		r.Recorder.Eventf(cluster, nil, corev1.EventTypeWarning,
+			BackupCredentialsError, BackupCredentialsError,
+			"The backup credentials could not be resolved: %v", err)
+		return
+	}
+	if backup == nil {
+		return
+	}
+	if err := r.API.SetClusterBackupConfig(ctx, cluster.Status.UUID, *backup); err != nil {
+		if errors.Is(err, errs.ErrAlreadyExists) {
+			return
+		}
+		r.Recorder.Eventf(cluster, nil, corev1.EventTypeWarning, BackupConfigRefused, BackupConfigRefused,
+			"the backup location was refused: %s", err)
+		return
+	}
+	r.Recorder.Eventf(cluster, nil, corev1.EventTypeNormal, BackupConfigured, BackupConfigured,
+		"the cluster's backup location is now configured")
+}
+
 // kmsConfig is the key store's endpoint. The regrouping under spec.kms is
 // Kubernetes-side only: the control plane keeps a discriminated kms_settings
 // (provider: vault | kmip), and this is where the two meet. spec.kms itself
@@ -1303,13 +1344,15 @@ func clusterSecretName(cluster *simplyblockv1alpha2.StorageCluster) string {
 func (r *StorageClusterReconciler) clusterSecret(
 	ctx context.Context, cluster *simplyblockv1alpha2.StorageCluster,
 ) (string, error) {
-	return readClusterSecret(ctx, r.Client, cluster)
+	return ReadClusterSecret(ctx, r.Client, cluster)
 }
 
-// readClusterSecret reads the secret a cluster's control-plane reads
-// authenticate with. A supercluster reads each member's capacity with it, so
-// it is a function of the client rather than of this reconciler.
-func readClusterSecret(
+// ReadClusterSecret reads the secret a cluster's control-plane reads
+// authenticate with. A supercluster reads each member's capacity with it, and
+// the StorageCluster validating webhook reads whether a cluster already has a
+// backup configuration with it, so it is a function of the client rather than
+// of this reconciler.
+func ReadClusterSecret(
 	ctx context.Context, r client.Reader, cluster *simplyblockv1alpha2.StorageCluster,
 ) (string, error) {
 	var secret corev1.Secret

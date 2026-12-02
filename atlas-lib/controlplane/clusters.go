@@ -37,6 +37,12 @@ type Cluster struct {
 	// in, and LostSiteState how far its drain or fence got.
 	LostSite      string
 	LostSiteState string
+	// BackupConfigured is whether the cluster already has a backup
+	// configuration. It is the control plane's own authoritative answer: a
+	// StorageCluster's spec.backup says a configuration was written, not that
+	// the control plane accepted it, so a caller that needs to know whether a
+	// spec.backup edit would still succeed reads this instead.
+	BackupConfigured bool
 }
 
 // ClusterWorkloadNames are the Services a cluster's storage nodes are reached
@@ -141,6 +147,29 @@ func (c *Client) CreateCluster(ctx context.Context, params CreateClusterParams) 
 	return clusterFromDTO(d), nil
 }
 
+// SetClusterBackupConfig sets a cluster's backup location. The control plane
+// accepts this only once per cluster: refused with 409 (surfaced as
+// *StatusError, matching errs.ErrAlreadyExists) if the cluster already has a
+// backup configuration, and 400 if the configuration itself is invalid. There
+// is no call to change or clear one that is already set.
+func (c *Client) SetClusterBackupConfig(ctx context.Context, clusterID string, backup ClusterBackup) error {
+	cluster, err := parseUUID("cluster id", clusterID)
+	if err != nil {
+		return err
+	}
+	what := fmt.Sprintf("set backup config of cluster %s", clusterID)
+	resp, err := c.api.ClustersUpdateApiV2ClustersClusterIdPutWithResponse(ctx, cluster, cpapi.UpdatableClusterParameters{
+		BackupConfig: backupConfigOf(&backup),
+	})
+	if err != nil {
+		return fmt.Errorf("%s: %w", what, err)
+	}
+	if code := resp.StatusCode(); code < 200 || code >= 300 {
+		return respError(what, code, resp.Body)
+	}
+	return nil
+}
+
 // GetCluster returns one cluster by id. It wraps errs.ErrNotFound when the
 // cluster does not exist.
 func (c *Client) GetCluster(ctx context.Context, clusterID string) (Cluster, error) {
@@ -223,10 +252,11 @@ func clusterFromDTO(d cpapi.ClusterDTO) Cluster {
 			SpdkProxyTLSSecret: d.SpdkProxyTlsSecret,
 			NodeLabelSuffix:    d.NodeLabelSuffix,
 		},
-		SyncReplication: ptr.BoolFromOrFalse(d.SyncReplication),
-		LeaderSite:      ptr.From(d.LeaderSite, ""),
-		LostSite:        ptr.From(d.LostSite, ""),
-		LostSiteState:   ptr.From(d.LostSiteState, ""),
+		SyncReplication:  ptr.BoolFromOrFalse(d.SyncReplication),
+		LeaderSite:       ptr.From(d.LeaderSite, ""),
+		LostSite:         ptr.From(d.LostSite, ""),
+		LostSiteState:    ptr.From(d.LostSiteState, ""),
+		BackupConfigured: d.BackupEnabled,
 	}
 }
 

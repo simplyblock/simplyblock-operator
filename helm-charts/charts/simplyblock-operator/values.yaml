@@ -187,7 +187,8 @@ discovery:
   # What the run is called. It is also what the draft is named after, unless
   # draft.name below states one, and the draft's name is what the proposed
   # StorageCluster is named after in turn, so a long name here is refused by the
-  # 37-character check on that last one.
+  # 37-character check on that last one. An existing run is never rewritten, so
+  # changing the values below on an upgrade discovers nothing until this changes.
   # -- Name of the discovery run, at most 18 characters. The draft is named `discovered-<name>`, and
   # its storage cluster `discovered-<name>-cluster`.
   name: initial-discovery
@@ -416,8 +417,8 @@ discovery:
   # enableChecksumValidation, and enableAtomicity4K are immutable on the
   # StorageCluster the draft expands into, and enableDriveFormat is spent when a
   # node takes its devices, which is destructive and happens once.
-  # maxSubsystemCount is the exception and can be corrected on the cluster later.
-  # It is here because nothing about the hardware decides it.
+  # maxSubsystemCount is immutable on the StorageCluster as well, and is here
+  # because nothing about the hardware decides it.
   #
   # What is left out is what the probes answer better than an installation can:
   # the vCPU count, the huge-page size, the journal device, the host OS, and the
@@ -1024,6 +1025,16 @@ siteLink:
   address: simplyblock-site-link.open-cluster-management-agent-addon.svc:9443
   agentNamespace: open-cluster-management-agent-addon
 
+# The account the hub's ManifestWorks are applied under on this cluster. The
+# operator-managed-fields webhook admits it as the "hub" writer, the one that
+# may change a stretched cluster's role and peer besides the operator. The
+# default is a standard klusterlet's work agent. A hosted-mode klusterlet or a
+# renamed agent namespace runs it under another account, and without the right
+# name here the hub's role swap is refused.
+hubWorkAgent:
+  # -- Username of the hub's work agent on this cluster.
+  username: system:serviceaccount:open-cluster-management-agent:klusterlet-work-sa
+
 csiLink:
   # Port the operator listens on, and the Service that fronts it.
   # -- Port the operator listens on, and the port of its Service.
@@ -1204,149 +1215,6 @@ opensearch:
     # -- Enables the OpenSearch security configuration.
     enabled: false
 
-prometheus:
-  # The operator runs Prometheus as a ControlPlane
-  # component, so the subchart stays off; enabling it creates a second
-  # simplyblock-prometheus that the operator and Helm fight over.
-  # -- Installs the Prometheus subchart. Off: the ControlPlane installs Prometheus.
-  enabled: false
-  simplyblock:
-    # -- Prometheus service name the Control Center queries when `controlCenter.prometheusUrl` is
-    # empty.
-    prometheusURL: simplyblock-prometheus
-    # -- Prometheus service port the Control Center queries when `controlCenter.prometheusUrl` is
-    # empty.
-    prometheusPORT: 9090   
-  server:
-    image:
-      # -- Prometheus image.
-      repository: quay.io/simplyblock-io/prometheus
-      # -- Prometheus image tag.
-      tag: v2.51.0
-    # -- Name of the Prometheus server resources.
-    fullnameOverride: simplyblock-prometheus
-    # -- Deploys the Prometheus server.
-    enabled: true
-    statefulSet:
-      # -- Runs the server as a StatefulSet.
-      enabled: true
-    # -- Prometheus server name.
-    name: simplyblock-prometheus
-    # -- Number of Prometheus replicas.
-    replicaCount: 1
-    # -- Prometheus pod labels.
-    podLabels:
-      app: simplyblock-prometheus
-    # -- Prometheus pod annotations, for log collection.
-    podAnnotations:
-      log-collector/enabled: "true"
-    # -- Node selector for the Prometheus server.
-    nodeSelector: {}
-    # -- Tolerations for the Prometheus server.
-    tolerations: []
-    # -- Affinity of the Prometheus pods. The default spreads them across nodes.
-    affinity:
-      podAntiAffinity:
-        requiredDuringSchedulingIgnoredDuringExecution:
-          - labelSelector:
-              matchExpressions:
-                - key: app.kubernetes.io/component
-                  operator: In
-                  values:
-                    - simplyblock-prometheus
-            topologyKey: "kubernetes.io/hostname"
-    service:
-      # -- Service port.
-      servicePort: 9090
-      # -- Service type.
-      type: ClusterIP
-    securityContext:
-      # -- File system group of the server pod.
-      fsGroup: 65534
-    persistentVolume:
-      # -- Stores the time series on a persistent volume.
-      enabled: true
-      # -- Size of the Prometheus volume.
-      size: 20Gi
-      # -- StorageClass of the Prometheus volume. Empty uses the cluster default.
-      storageClass:
-    resources:
-      requests:
-        # -- Prometheus CPU request.
-        cpu: "100m"
-        # -- Prometheus memory request.
-        memory: "512Mi"
-      limits:
-        # -- Prometheus CPU limit.
-        cpu: "500m"
-        # -- Prometheus memory limit.
-        memory: "1Gi"
-    # -- Path of the simplyblock Prometheus configuration.
-    configPath: /etc/simplyblock-config/prometheus.yml
-    # -- Additional volumes of the Prometheus pod: the scrape configuration and the TLS CA.
-    extraVolumes:
-      - name: simplyblock-prometheus-config
-        configMap:
-          name: simplyblock-prometheus-config
-      # The CA the control plane's certificate is verified against: a scrape
-      # that encrypts without verifying is one an in-cluster impersonator answers.
-      - name: prometheus-ca-tls
-        secret:
-          secretName: simplyblock-ca-bundle-tls
-          optional: true
-    # -- Mounts of `prometheus.server.extraVolumes`.
-    extraVolumeMounts:
-      - name: simplyblock-prometheus-config
-        mountPath: /etc/simplyblock-config
-      - name: prometheus-ca-tls
-        mountPath: /etc/prometheus/ca
-        readOnly: true
-  alertmanager:
-    # -- Deploys Alertmanager.
-    enabled: false
-
-  prometheus-pushgateway:
-    # -- Deploys the Pushgateway.
-    enabled: false
-
-  prometheus-node-exporter:
-    # -- Deploys the node exporter.
-    enabled: false
-
-  kube-state-metrics:
-    # -- Deploys kube-state-metrics.
-    enabled: false
-  configmapReload:
-    prometheus:
-      image:
-        # -- Configuration reloader image.
-        repository: quay.io/simplyblock-io/prometheus-config-reloader
-        # -- Configuration reloader image tag.
-        tag: v0.72.0
-      # The scrape configuration is not the subchart's own ConfigMap: it is
-      # `simplyblock-prometheus-config`, mounted at `configPath`. Without this
-      # the sidecar watches a directory nothing writes to.
-      # -- Mounts of the reloader sidecar. The scrape configuration, so that a change reloads it.
-      extraVolumeMounts:
-        - name: simplyblock-prometheus-config
-          mountPath: /etc/simplyblock-config
-          readOnly: true
-      # -- Directories the reloader sidecar watches, beside the subchart's own.
-      extraVolumeDirs:
-        - /etc/simplyblock-config
-
-  defaultBackend:
-    # -- Deploys the default backend.
-    enabled: false
-    # -- Default backend name.
-    name: defaultbackend
-    image:
-      # -- Default backend image registry.
-      registry: "quay.io/simplyblock-io"
-      # -- Default backend image.
-      image: defaultbackend-amd64
-      # -- Default backend image tag.
-      tag: "1.5"
 # The Control Center — the simplyblock web console (control-center/ in the
 # monorepo). Off by default: it proxies the Kubernetes API with the pod's
 # ServiceAccount token, so enabling it is a deliberate decision about who may

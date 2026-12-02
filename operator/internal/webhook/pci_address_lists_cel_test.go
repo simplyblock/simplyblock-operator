@@ -71,9 +71,9 @@ func TestAStorageNodesPCIListsAdmitOnlyAddresses(t *testing.T) {
 					},
 				}
 				if list == "pcieAllowList" {
-					node.Spec.Config.PcieAllowList = []string{tc.entry}
+					node.Spec.Config.PcieAllowList = []string{tc.entry} //nolint:staticcheck // SA1019: the deprecated field is kept, and validated, for one release
 				} else {
-					node.Spec.Config.PcieDenyList = []string{tc.entry}
+					node.Spec.Config.PcieDenyList = []string{tc.entry} //nolint:staticcheck // SA1019: the deprecated field is kept, and validated, for one release
 				}
 				admitted(t, c, node, list, tc.refused)
 			})
