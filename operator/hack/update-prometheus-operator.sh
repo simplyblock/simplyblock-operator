@@ -7,8 +7,9 @@
 #
 # The bundle is kept as upstream ships it except for line-level edits: the
 # namespace moves from default to prometheus-operator, the --kubelet-* flags are
-# dropped so it maintains no kubelet Service, and both images are pinned by the
-# digest quay.io serves for the tag.
+# dropped so it maintains no kubelet Service, and both images are pinned to the
+# quay.io/simplyblock-io mirror by the upstream digest. The mirror is copied with
+# `skopeo copy --all`, which keeps that digest.
 #
 # Usage: update-prometheus-operator.sh <version>
 set -euo pipefail
@@ -30,11 +31,12 @@ digest() { # repository under quay.io
 }
 operator_ref="quay.io/prometheus-operator/prometheus-operator:$version"
 reloader_ref="quay.io/prometheus-operator/prometheus-config-reloader:$version"
-operator_pinned="$operator_ref@$(digest prometheus-operator/prometheus-operator)"
-reloader_pinned="$reloader_ref@$(digest prometheus-operator/prometheus-config-reloader)"
+mirror="quay.io/simplyblock-io"
+operator_pinned="$mirror/prometheus-operator:$version@$(digest prometheus-operator/prometheus-operator)"
+reloader_pinned="$mirror/prometheus-config-reloader:$version@$(digest prometheus-operator/prometheus-config-reloader)"
 for ref in "$operator_pinned" "$reloader_pinned"; do
   [[ "$ref" == *@sha256:* ]] || {
-    echo "quay.io has no image ${ref%@} although the $version bundle names it." >&2
+    echo "quay.io/prometheus-operator has no digest for ${ref%@*} although the $version bundle names it." >&2
     echo "Some releases never published images (v0.95.0 did not); use a later patch release." >&2
     exit 1
   }
