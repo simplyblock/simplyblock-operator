@@ -43,18 +43,19 @@ func aWindow(name string) *simplyblockv1alpha2.StorageNodeOps {
 }
 
 // aRunningWindow is somebody else's window, past Holding and therefore holding a
-// slot, against a node of its own on the given worker.
+// slot, against a node of its own on the given worker, which it has shut down.
 func aRunningWindow(
 	name, nodeName, worker string,
 ) (*simplyblockv1alpha2.StorageNodeOps, *simplyblockv1alpha2.StorageNode) {
 	ops := aWindow(name)
 	ops.Spec.NodeRef = nodeName
 	ops.Status.Phase = simplyblockv1alpha2.StorageNodeOpsPhaseRunning
-	ops.Status.Step = kubeStep(stepShuttingDown)
+	ops.Status.Step = kubeStep(stepAwaitingHost)
 
 	node := anOpsNode()
 	node.Name = nodeName
 	node.Spec.WorkerNode = worker
+	node.Status.Status = nodeStatusOffline
 	return ops, node
 }
 
@@ -132,6 +133,7 @@ func TestTheClusterSaysHowManyWorkersMayBeDownAtOnce(t *testing.T) {
 func TestAWindowStillWaitingHoldsNoSlot(t *testing.T) {
 	queued, itsNode := aRunningWindow("another-window", "another-node", opsElsewhere)
 	queued.Status.Step = kubeStep(stepHolding)
+	itsNode.Status.Status = nodeStatusOnline
 	r, _ := anOpsWorld(t, aControlPlane(), queued, itsNode)
 
 	if held(t, r, aWindow("a-window")) {
@@ -143,6 +145,7 @@ func TestAWindowStillWaitingHoldsNoSlot(t *testing.T) {
 func TestAFinishedWindowHoldsNoSlot(t *testing.T) {
 	over, itsNode := aRunningWindow("another-window", "another-node", opsElsewhere)
 	over.Status.Phase = simplyblockv1alpha2.StorageNodeOpsPhaseSucceeded
+	itsNode.Status.Status = nodeStatusOnline
 	r, _ := anOpsWorld(t, aControlPlane(), over, itsNode)
 
 	if held(t, r, aWindow("a-window")) {
@@ -566,6 +569,7 @@ func TestAFailedWindowLeavesTheWorkerDrainable(t *testing.T) {
 // prevent.
 func TestTheWorkersBudgetOutlivesTheFirstSocketToRelease(t *testing.T) {
 	sibling, itsNode := aRunningWindow("the-siblings-window", "the-sibling", opsWorker)
+	sibling.Status.Step = kubeStep(stepShuttingDown)
 	r, apiClient := anOpsWorld(t, aControlPlane(),
 		sibling, itsNode, aReadyStoragePod(opsWorker),
 		anSpdkPod(opsWorker, "4420"), anSpdkPod(opsWorker, "4422"))
@@ -607,6 +611,7 @@ func TestTheWorkersBudgetOutlivesTheFirstSocketToRelease(t *testing.T) {
 // review).
 func TestAFailedWindowLeavesASiblingsGuardStanding(t *testing.T) {
 	sibling, itsNode := aRunningWindow("the-siblings-window", "the-sibling", opsWorker)
+	sibling.Status.Step = kubeStep(stepShuttingDown)
 	spdk := anSpdkPod(opsWorker, "4420")
 	ops := anAdvancingOperation("a-window",
 		simplyblockv1alpha2.StorageNodeOpsActionHostMaintenance, stepShuttingDown)

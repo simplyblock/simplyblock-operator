@@ -139,6 +139,19 @@ func (r *StorageNodeOpsReconciler) maintenanceHold(
 			"%d of %d maintenance slots are taken by %v; this window waits its turn",
 			len(inFlight), limit, inFlight)
 	}
+	// A unit that is down by itself takes a slot like one in maintenance. The
+	// cluster gate looked at the rest of the cluster when the window was
+	// admitted, which can be hours before it gets here.
+	down, err := r.downBesides(ctx, node, layout, inFlight)
+	if err != nil {
+		return false, err
+	}
+	if int32(len(down)) >= limit {
+		return false, blockedf(MaintenanceQueued,
+			"%v is in maintenance or not serving all it holds, which is the %d the "+
+				"cluster can afford; this window waits for it to be back",
+			down, limit)
+	}
 	if capped := cluster.Spec.MaxConcurrentWorkerRestarts; capped != nil && *capped > 0 &&
 		int32(len(workers)) >= *capped {
 		return false, blockedf(MaintenanceQueued,
@@ -150,10 +163,12 @@ func (r *StorageNodeOpsReconciler) maintenanceHold(
 	// one after another, because the control plane refuses a shutdown while
 	// another is in flight. The wait is taken here, where a window has hours,
 	// rather than in ShuttingDown, whose budget is that of one shutdown.
+	//
+	// It is taken for a worker of any unit. Two units a fault tolerance of two
+	// admits together are shut down one after another all the same.
 	if len(goingDown) > 0 {
 		return false, blockedf(MaintenanceQueued,
-			"%v of failure domain %s is still being shut down; this window follows it",
-			goingDown, layout.unitOf(node))
+			"%v is still being shut down; this window follows it", goingDown)
 	}
 	// The same wait for a node on its way down or back that no window of this
 	// domain is shutting down: one that is restarting after its own reboot, or
@@ -165,6 +180,36 @@ func (r *StorageNodeOpsReconciler) maintenanceHold(
 			"node %s is on its way down or back; this window follows it", peer)
 	}
 	return true, nil
+}
+
+// downBesides names the units, other than the node's own, that are down when
+// the window is about to leave Holding: the ones in maintenance and the ones
+// not serving all they hold, each once.
+//
+// A node that is already offline loses nothing more by its window going on,
+// and the window is how its host gets the maintenance that brings it back, so
+// nothing is counted against it.
+func (r *StorageNodeOpsReconciler) downBesides(
+	ctx context.Context,
+	node *simplyblockv1alpha2.StorageNode,
+	layout maintenanceLayout,
+	inMaintenance []string,
+) ([]string, error) {
+	if node.Status.Status == nodeStatusOffline {
+		return nil, nil
+	}
+	var devices simplyblockv1alpha2.StorageDeviceList
+	if err := r.List(ctx, &devices, client.InNamespace(node.Namespace)); err != nil {
+		return nil, fmt.Errorf("list the devices of cluster %s: %w", node.Spec.ClusterRef, err)
+	}
+	units := map[string]struct{}{}
+	for _, unit := range inMaintenance {
+		units[unit] = struct{}{}
+	}
+	for _, unit := range layout.impairedElsewhere(node, devices.Items) {
+		units[unit] = struct{}{}
+	}
+	return sortedKeys(units), nil
 }
 
 // guardWaitingWindow holds the eviction of a maintenance window's worker while
@@ -272,7 +317,7 @@ func (r *StorageNodeOpsReconciler) guardWorker(
 // the layout says, whose maintenance window has passed Holding, excluding this
 // operation's own unit. workers names the distinct workers whose window has
 // passed Holding, in any unit, excluding this operation's own worker. goingDown
-// names the workers of this operation's own failure domain whose window has
+// names the workers, of any unit, whose window has
 // not finished shutting its node down.
 //
 // A window still in Holding holds no slot: it is queued behind the same gate, and
@@ -315,13 +360,14 @@ func (r *StorageNodeOpsReconciler) unitsInMaintenance(
 			continue
 		}
 		busy[target.Spec.WorkerNode] = struct{}{}
+		// A worker whose node is on the way down is waited for whatever unit it
+		// is in: the control plane takes one node down at a time.
+		if other.Status.Step.State == string(stepShuttingDown) {
+			goingDown = append(goingDown, target.Spec.WorkerNode)
+		}
 		// A worker of this operation's own failure domain holds no second slot
-		// either, where a domain is the unit. It is still waited for while its
-		// node is on the way down.
+		// either, where a domain is the unit.
 		if layout.unitOf(&target) == layout.unitOf(node) {
-			if other.Status.Step.State == string(stepShuttingDown) {
-				goingDown = append(goingDown, target.Spec.WorkerNode)
-			}
 			continue
 		}
 		units[layout.unitOf(&target)] = struct{}{}

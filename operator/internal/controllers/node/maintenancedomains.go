@@ -21,6 +21,7 @@ package node
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -206,4 +207,55 @@ func (l maintenanceLayout) inTransition(node *simplyblockv1alpha2.StorageNode) (
 		}
 	}
 	return "", false
+}
+
+// impairedElsewhere names the units, other than the given node's own, that are
+// not serving every chunk they hold: one with a node that joined the cluster
+// and is not online, or with a device that is out.
+//
+// It is what a window is counted beside when it leaves Holding. The cluster
+// gate asks about the rest of the cluster once, when the window is admitted,
+// and a window then waits for hours behind the windows ahead of it: a node of
+// another domain that failed during that wait was never looked at again, and
+// the window shut its own node down beside it. A unit that is down by itself
+// costs the cluster what a unit down for maintenance costs it.
+//
+// A node whose status is unknown and a node being removed count as they do for
+// downOnlyIn, and a device as it does for deviceOutElsewhere.
+func (l maintenanceLayout) impairedElsewhere(
+	node *simplyblockv1alpha2.StorageNode, devices []simplyblockv1alpha2.StorageDevice,
+) []string {
+	own := l.unitOf(node)
+	units := map[string]struct{}{}
+	unitOfNode := map[string]string{}
+	for i := range l.nodes {
+		other := &l.nodes[i]
+		unitOfNode[other.Name] = l.unitOf(other)
+		if other.Name == node.Name || l.unitOf(other) == own ||
+			other.Status.UUID == "" || other.Status.Status == nodeStatusOnline {
+			continue
+		}
+		units[l.unitOf(other)] = struct{}{}
+	}
+	for i := range devices {
+		unit, ofThisCluster := unitOfNode[devices[i].Spec.NodeRef]
+		if !ofThisCluster || unit == own {
+			continue
+		}
+		switch devices[i].Status.DeviceStatus {
+		case cpDeviceOnline, cpDeviceJournal, cpDeviceNew, cpDeviceRemoved, cpDeviceFailedAndMigrated:
+		default:
+			units[unit] = struct{}{}
+		}
+	}
+	return sortedKeys(units)
+}
+
+func sortedKeys(set map[string]struct{}) []string {
+	keys := make([]string, 0, len(set))
+	for key := range set {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+	return keys
 }

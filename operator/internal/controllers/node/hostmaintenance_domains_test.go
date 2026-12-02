@@ -571,3 +571,108 @@ func TestAnUnstatedCapLeavesTheFaultToleranceAsTheOnlyLimit(t *testing.T) {
 		t.Error("a second worker waited at a fault tolerance of two with no cap stated")
 	}
 }
+
+// The cluster gate asks once, when the window is admitted, whether anything
+// outside the window's own failure domain is down. A window then waits in
+// Holding, for hours if it has to, and a node of another domain that fails
+// during that wait is a chunk already missing from the stripes the window's
+// node holds a chunk of. The slots are counted again where the wait ends.
+func TestAWindowWaitsInHoldingBesideANodeDownInAnotherDomain(t *testing.T) {
+	failed := aNodeIn("node-b", "worker-b", rackB)
+	failed.Status.Status = nodeStatusOffline
+	r, apiClient := anOpsWorld(t, aControlPlane(), failed,
+		aNodeIn("node-a2", "worker-a2", rackA), aNodeIn("node-c", "worker-c", rackC))
+	laidOutInDomains(t, apiClient, "1x1")
+
+	if !held(t, r, aWindow("a-window")) {
+		t.Error("the window left Holding beside a node of another failure domain that is offline")
+	}
+}
+
+// A device out on an online host of another domain is the same missing chunk.
+func TestAWindowWaitsInHoldingBesideADeviceOutInAnotherDomain(t *testing.T) {
+	r, apiClient := anOpsWorld(t, aControlPlane(),
+		aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC),
+		aDeviceOf("node-b", "device-b1", cpDeviceUnavailable),
+		aDeviceOf(opsNodeName, "device-a1", cpDeviceUnavailable),
+		aDeviceOf("node-c", "device-c1", cpDeviceRemoved))
+	laidOutInDomains(t, apiClient, "2x1")
+
+	if !held(t, r, aWindow("a-window")) {
+		t.Error("the window left Holding beside a device of another failure domain that is out")
+	}
+}
+
+// What is down by itself takes a slot like what is down for maintenance, and
+// one domain is one slot however it came to be down.
+func TestADomainThatIsDownTakesASlotHoweverItCameDown(t *testing.T) {
+	inWindow, itsNode := aWindowIn("window-b", "node-b", "worker-b", rackB)
+	alsoDown := aNodeIn("node-b2", "worker-b2", rackB)
+	alsoDown.Status.Status = nodeStatusOffline
+	r, apiClient := anOpsWorld(t, aControlPlane(), inWindow, itsNode, alsoDown,
+		aNodeIn("node-c", "worker-c", rackC), aNodeIn("node-d", "worker-d", "rack-d"))
+	laidOutInDomains(t, apiClient, "2x2")
+	allowing(t, apiClient, 2)
+
+	if held(t, r, aWindow("a-window")) {
+		t.Error("one failure domain, down and in maintenance, was counted as two of the two slots")
+	}
+
+	failed := aNodeIn("node-c2", "worker-c2", rackC)
+	failed.Status.Status = nodeStatusOffline
+	if err := apiClient.Create(context.Background(), failed); err != nil {
+		t.Fatalf("failing a node of a third domain: %v", err)
+	}
+	if !held(t, r, aWindow("a-window")) {
+		t.Error("the window left Holding with one failure domain in maintenance and another down")
+	}
+}
+
+// Without failure domains the unit is the worker, and the same holds for it.
+func TestAWindowWaitsInHoldingBesideAnotherWorkerThatIsDown(t *testing.T) {
+	failed := aNodeIn("node-b", "worker-b", "")
+	failed.Status.Status = nodeStatusOffline
+	r, _ := anOpsWorld(t, aControlPlane(), failed)
+
+	if !held(t, r, aWindow("a-window")) {
+		t.Error("the window left Holding beside a node of another worker that is offline")
+	}
+}
+
+// A node that is already down loses nothing more by its window going on, and
+// the window is how its host gets the maintenance that brings it back.
+func TestAWindowOfANodeThatIsDownDoesNotWaitForAnotherDomain(t *testing.T) {
+	failed := aNodeIn("node-b", "worker-b", rackB)
+	failed.Status.Status = nodeStatusOffline
+	r, apiClient := anOpsWorld(t, aControlPlane(), failed, aNodeIn("node-c", "worker-c", rackC))
+	laidOutInDomains(t, apiClient, "1x1")
+
+	var own simplyblockv1alpha2.StorageNode
+	key := client.ObjectKey{Namespace: opsNamespace, Name: opsNodeName}
+	if err := apiClient.Get(context.Background(), key, &own); err != nil {
+		t.Fatalf("reading the node: %v", err)
+	}
+	own.Status.Status = nodeStatusOffline
+	if err := apiClient.Status().Update(context.Background(), &own); err != nil {
+		t.Fatalf("reporting the node offline: %v", err)
+	}
+
+	if held(t, r, aWindow("a-window")) {
+		t.Error("the window of a node that is already offline waited for another failure domain")
+	}
+}
+
+// The control plane takes one node down at a time whatever unit it is in. Two
+// windows a fault tolerance of two admits together still follow each other
+// into the shutdown, and the wait is taken in Holding for them as well.
+func TestAWindowWaitsWhileAWorkerOfAnotherUnitIsStillGoingDown(t *testing.T) {
+	other, itsNode := aRunningWindow("another-window", "another-node", opsElsewhere)
+	other.Status.Step = kubeStep(stepShuttingDown)
+	itsNode.Status.Status = nodeStatusInShutdown
+	r, apiClient := anOpsWorld(t, aControlPlane(), other, itsNode)
+	allowing(t, apiClient, 2)
+
+	if !held(t, r, aWindow("a-window")) {
+		t.Error("the window left Holding while the window of another worker was shutting its node down")
+	}
+}

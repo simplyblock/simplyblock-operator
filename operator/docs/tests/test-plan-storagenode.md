@@ -731,6 +731,12 @@ Files: `operator/internal/controllers/node/hostmaintenance_test.go`,
 | U-563 | The worker cap counts workers inside a failure domain                                                | Boundary   | `TestTheWorkerCapCountsWorkersInsideAFailureDomain`         |
 | U-564 | A worker cap above what the storage can afford does not widen it                                     | Negative   | `TestTheWorkerCapDoesNotWidenWhatTheStorageCanAfford`       |
 | U-565 | No cap stated: the fault tolerance is the only limit                                                 | Positive   | `TestAnUnstatedCapLeavesTheFaultToleranceAsTheOnlyLimit`    |
+| U-590 | A window holds at `Holding` beside a node of another failure domain that is not online               | Negative   | `TestAWindowWaitsInHoldingBesideANodeDownInAnotherDomain`   |
+| U-591 | A window holds at `Holding` beside a device of another failure domain that is out                    | Negative   | `TestAWindowWaitsInHoldingBesideADeviceOutInAnotherDomain`  |
+| U-592 | A domain down and in maintenance is one slot, and a second domain down takes the other               | Boundary   | `TestADomainThatIsDownTakesASlotHoweverItCameDown`          |
+| U-593 | Counted by worker: a window holds beside a node of another worker that is not online                 | Negative   | `TestAWindowWaitsInHoldingBesideAnotherWorkerThatIsDown`    |
+| U-594 | The window of a node that is already offline does not wait for another domain                        | Positive   | `TestAWindowOfANodeThatIsDownDoesNotWaitForAnotherDomain`   |
+| U-595 | A window holds while the window of another unit is still shutting its node down                      | Negative   | `TestAWindowWaitsWhileAWorkerOfAnotherUnitIsStillGoingDown` |
 
 ### Ops Shape: The Step Machine (design §6.3)
 

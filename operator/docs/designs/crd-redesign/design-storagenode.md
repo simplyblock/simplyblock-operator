@@ -2080,12 +2080,22 @@ worker cordoned beyond it holds at `Holding` until one of the others is back.
 
 The workers of a domain still go down one after another, because the control
 plane takes one node through a shutdown at a time. A window waits at `Holding`
-while another window of its domain is at `ShuttingDown`, and while any other
-node of the cluster is `in_shutdown` or `in_restart`. `ShuttingDown` sends no
+while another window of the cluster is at `ShuttingDown`, whatever unit it is
+in, and while any other node of the cluster is `in_shutdown` or `in_restart`. `ShuttingDown` sends no
 shutdown in that state either, and the wait is taken at `Holding` first because
 `ShuttingDown` has the budget of one shutdown: a window that spent it waiting
 for a peer to restart failed, and its worker went to the drain with the node
 still up.
+
+**A unit that is down by itself takes a slot too.** The cluster gate looks at
+the rest of the cluster once, when the window is admitted, and a window can then
+wait at `Holding` for hours. A node of another unit that fails during that wait,
+or a device of another unit that goes out, is a chunk already missing from the
+stripes the window's node holds a chunk of. `Holding` therefore counts the units
+in maintenance together with the units that have a registered node not `online`
+or a device out, each unit once, against the same limit. A window whose own node
+is already `offline` is not held by this: it costs the cluster nothing more, and
+it is how the host gets the maintenance that brings the node back.
 
 **The PodDisruptionBudget is the throttle, and it runs backward from the usual
 one.** A per-node PDB with no disruption allowed is created *before* the shutdown,
