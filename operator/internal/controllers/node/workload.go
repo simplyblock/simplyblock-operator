@@ -658,9 +658,25 @@ func (w *Workload) ClearEvictionBudget(
 // select by accident, and what the control plane's budgets would go on
 // excluding.
 func (w *Workload) unlabelHeld(ctx context.Context, namespace, worker string) error {
+	return w.unlabelHeldAmong(ctx, namespace, worker, labels.Everything())
+}
+
+// LeaveManagementAPI removes the window's label from the management API pod on
+// the worker and leaves every other pod held, which puts that one pod back
+// under the management API's own budget. It is what a window does while it
+// waits its turn (waitingTargets), for a pod something labeled before it.
+func (w *Workload) LeaveManagementAPI(ctx context.Context, namespace, worker string) error {
+	return w.unlabelHeldAmong(ctx, namespace, worker, managementAPIPods)
+}
+
+// unlabelHeldAmong is unlabelHeld for the pods the selector matches.
+func (w *Workload) unlabelHeldAmong(
+	ctx context.Context, namespace, worker string, among labels.Selector,
+) error {
+	held, _ := labels.SelectorFromSet(labels.Set{maintenanceLabel: worker}).Requirements()
 	var pods corev1.PodList
 	err := w.List(ctx, &pods, client.InNamespace(namespace),
-		client.MatchingLabels{maintenanceLabel: worker})
+		client.MatchingLabelsSelector{Selector: among.Add(held...)})
 	if err != nil {
 		return fmt.Errorf("list the pods held by worker %s's window: %w", worker, err)
 	}

@@ -104,7 +104,7 @@ func (r *StorageNodeOpsReconciler) maintenanceHold(
 		return false, fmt.Errorf("read cluster %s: %w", node.Spec.ClusterRef, err)
 	}
 
-	if err := r.guardWorker(ctx, node); err != nil {
+	if err := r.guardWorker(ctx, ops, node); err != nil {
 		return false, err
 	}
 
@@ -179,15 +179,18 @@ func (r *StorageNodeOpsReconciler) guardWaitingWindow(
 		// on this very node: on a converged worker that is the same drain
 		// blocked one object over.
 		guarded, err := r.workerStillGuarded(ctx, ops, node)
-		if err != nil || guarded {
+		if err != nil {
 			return err
+		}
+		if guarded {
+			return r.leaveManagementAPI(ctx, ops, node)
 		}
 		if err := r.Workload.ReleaseSelfOn(ctx, node.Namespace, node.Spec.WorkerNode); err != nil {
 			return err
 		}
 		return r.Workload.AllowEviction(ctx, node.Namespace, node.Spec.ClusterRef, node.Spec.WorkerNode)
 	}
-	return r.guardWorker(ctx, node)
+	return r.guardWorker(ctx, ops, node)
 }
 
 // nodeAlreadyDown reports a node, by the lifecycle the control plane reports
@@ -217,7 +220,9 @@ func nodeAlreadyDown(status string) bool {
 // gives: on a converged worker the drain may reach the manager before the
 // storage pod, and then nothing is left to raise the storage pod's budget.
 func (r *StorageNodeOpsReconciler) guardWorker(
-	ctx context.Context, node *simplyblockv1alpha2.StorageNode,
+	ctx context.Context,
+	ops *simplyblockv1alpha2.StorageNodeOps,
+	node *simplyblockv1alpha2.StorageNode,
 ) error {
 	if err := r.Workload.ProtectSelf(ctx, node.Namespace, node.Spec.WorkerNode); err != nil {
 		return err
@@ -226,7 +231,77 @@ func (r *StorageNodeOpsReconciler) guardWorker(
 	if err != nil {
 		return fmt.Errorf("hold the eviction of worker %s: %w", node.Spec.WorkerNode, err)
 	}
-	return nil
+	return r.leaveManagementAPI(ctx, ops, node)
+}
+
+// leaveManagementAPI takes the worker's label off the management API pod for a
+// window that is waiting its turn, unless a window on the same worker is
+// shutting its node down behind it.
+//
+// Leaving the pod unlabeled is not enough, because a waiting window is not the
+// only thing that labels it. An operator that still held the pod for a waiting
+// window left the label on it, and the window that has to let go is then the
+// one that cannot move, so an upgrade into this behavior left a cluster
+// standing where it stood. On a worker with a node per socket, the window that
+// shut its node down labeled the pod for the worker, and its own release is
+// skipped for as long as a sibling guards the worker (workerStillGuarded): with
+// the sibling held at admission by the cluster that shutdown degraded, the pod
+// stayed held with no shutdown left to hold it for.
+//
+// The pod is therefore held from a window's ShuttingDown to its Releasing and
+// at no other time, and a waiting window is what enforces the second half.
+//
+// Regression: 2026-12-02-api-pod-stays-held-across-the-upgrade.
+func (r *StorageNodeOpsReconciler) leaveManagementAPI(
+	ctx context.Context,
+	ops *simplyblockv1alpha2.StorageNodeOps,
+	node *simplyblockv1alpha2.StorageNode,
+) error {
+	shuttingDown, err := r.workerShuttingDown(ctx, ops, node)
+	if err != nil || shuttingDown {
+		return err
+	}
+	return r.Workload.LeaveManagementAPI(ctx, node.Namespace, node.Spec.WorkerNode)
+}
+
+// workerShuttingDown reports whether another maintenance window on the same
+// worker is in ShuttingDown, which is the step that holds the management API
+// pod (maintenanceShutDown).
+//
+// The cluster is not compared. The label is the worker's and the management
+// API pod is the namespace's, so a window of any cluster on this worker holds
+// the one pod.
+func (r *StorageNodeOpsReconciler) workerShuttingDown(
+	ctx context.Context,
+	ops *simplyblockv1alpha2.StorageNodeOps,
+	node *simplyblockv1alpha2.StorageNode,
+) (bool, error) {
+	var operations simplyblockv1alpha2.StorageNodeOpsList
+	if err := r.List(ctx, &operations, client.InNamespace(ops.Namespace)); err != nil {
+		return false, fmt.Errorf("list the namespace's node operations: %w", err)
+	}
+
+	for i := range operations.Items {
+		other := &operations.Items[i]
+		if other.Name == ops.Name ||
+			other.Spec.Action != simplyblockv1alpha2.StorageNodeOpsActionHostMaintenance ||
+			terminalOps(other.Status.Phase) ||
+			step(other.Status.Step.State) != stepShuttingDown {
+			continue
+		}
+		var target simplyblockv1alpha2.StorageNode
+		key := types.NamespacedName{Name: other.Spec.NodeRef, Namespace: other.Namespace}
+		if err := r.Get(ctx, key, &target); err != nil {
+			// A window whose node cannot be read may be this worker's, as in
+			// workerStillGuarded. Leaving the pod held costs a drain that waits,
+			// and letting it go on a guess costs a shutdown its control plane.
+			return true, nil
+		}
+		if target.Spec.WorkerNode == node.Spec.WorkerNode {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // workersInMaintenance names the distinct workers whose maintenance window has

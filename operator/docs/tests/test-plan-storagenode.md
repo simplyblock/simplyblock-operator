@@ -709,6 +709,8 @@ Files: `operator/internal/controllers/node/hostmaintenance_test.go`,
 | U-532 | The step ends only when the worker is uncordoned and its API answers                | Regression | `TestAWindowWaitsForTheWorkerToBeUncordoned`                |
 | U-576 | A waiting window holds the SPDK and FoundationDB pods, not the management API pod   | Regression | `TestAWaitingWindowLeavesTheManagementAPIPodAlone`          |
 | U-577 | A window that was waiting holds the management API pod once it shuts down           | Positive   | `TestAWindowThatWasWaitingHoldsTheAPIPodWhenItShutsDown`    |
+| U-580 | A waiting window takes its label off a management API pod that was held before      | Regression | `TestAWaitingWindowLetsGoOfAnAPIPodItHeldBefore`            |
+| U-581 | A waiting window keeps the API pod held only while a sibling window shuts down      | Boundary   | `TestAWaitingWindowKeepsTheAPIPodHeldOnlyForAShutdown`      |
 
 ### Ops Shape: The Step Machine (design §6.3)
 
