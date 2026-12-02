@@ -24,6 +24,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	atlaskube "github.com/simplyblock/atlas/kube"
 	"github.com/simplyblock/atlas/ptr"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
@@ -194,6 +195,69 @@ func TestTheAddCarriesWhatTheNodeSaysAboutItself(t *testing.T) {
 	}
 	if params.NodeAddress == "" {
 		t.Error("the add names no address, which is what the control plane resolves the node by")
+	}
+}
+
+// anAgentPodRunning is the node agent's pod on the node's worker, running image.
+func anAgentPodRunning(image string) *corev1.Pod {
+	return &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: "storage-node-agent", Namespace: opsNamespace,
+			Labels: map[string]string{
+				atlaskube.LabelApp:            atlaskube.AppStorageNode,
+				atlaskube.LabelStorageNodeSet: opsCluster,
+			},
+		},
+		Spec: corev1.PodSpec{
+			NodeName:   opsWorker,
+			Containers: []corev1.Container{{Name: "s-node-api-container", Image: image}},
+		},
+	}
+}
+
+// A node that states no proxy image is added with the image its worker's node
+// agent runs, not the control plane's built-in default, which names a registry
+// the chart never installs from.
+//
+// Regression: 2026-12-02-spdk-proxy-default-registry. On cluster 66 every SPDK
+// pod ran its proxy from the public ECR image while the chart installed
+// registry.simplyblock.ai/simplyblock/simplyblock:main.
+func TestAnUnstatedProxyImageIsTheNodeAgentsImage(t *testing.T) {
+	const agentImage = "example.test/simplyblock:main"
+	r, _ := aSteadyNode(t, aControlPlane(), anAgentPodRunning(agentImage))
+
+	params := r.addParams(context.Background(), anUnprovisionedNode(stepPosting), anOpsCluster())
+
+	if params.SPDKProxyImage != agentImage {
+		t.Errorf("spdk_proxy_image = %q, want the node agent's %q", params.SPDKProxyImage, agentImage)
+	}
+	if params.SPDKImage != "" {
+		t.Errorf("spdk_image = %q, want it left to the control plane's default", params.SPDKImage)
+	}
+}
+
+// A proxy image the node states wins over the agent's.
+func TestAStatedProxyImageWinsOverTheNodeAgentsImage(t *testing.T) {
+	r, _ := aSteadyNode(t, aControlPlane(), anAgentPodRunning("example.test/simplyblock:main"))
+	node := anUnprovisionedNode(stepPosting)
+	node.Spec.Config.SpdkProxyImage = "example.test/spdk-proxy:v1"
+
+	params := r.addParams(context.Background(), node, anOpsCluster())
+
+	if params.SPDKProxyImage != "example.test/spdk-proxy:v1" {
+		t.Errorf("spdk_proxy_image = %q, want the node's own", params.SPDKProxyImage)
+	}
+}
+
+// Without an agent pod to read, the add states no proxy image and the control
+// plane keeps its own default.
+func TestNoAgentPodLeavesTheProxyImageToTheControlPlane(t *testing.T) {
+	r, _ := aSteadyNode(t, aControlPlane())
+
+	params := r.addParams(context.Background(), anUnprovisionedNode(stepPosting), anOpsCluster())
+
+	if params.SPDKProxyImage != "" {
+		t.Errorf("spdk_proxy_image = %q, want none", params.SPDKProxyImage)
 	}
 }
 

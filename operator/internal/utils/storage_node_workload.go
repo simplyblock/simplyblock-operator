@@ -26,6 +26,10 @@ const (
 	envFalse = "false"
 )
 
+// StorageNodeAPIContainer is the node agent's main container. Its image is the
+// default the SPDK proxy is added with (StorageNodeReconciler.addParams).
+const StorageNodeAPIContainer = "s-node-api-container"
+
 // defaultInitContainerResources are applied when the cluster states no
 // initContainerResources. The init containers write one env file and run
 // node_configure.py once, so both are sized for a short, small job.
@@ -385,7 +389,7 @@ func BuildStorageNodeDaemonSet(
 
 					Containers: []corev1.Container{
 						{
-							Name:            "s-node-api-container",
+							Name:            StorageNodeAPIContainer,
 							Image:           image,
 							ImagePullPolicy: imagePullPolicy,
 							// Published on the worker's port 5000, where a control plane on

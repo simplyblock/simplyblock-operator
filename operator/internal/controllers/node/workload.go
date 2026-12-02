@@ -387,6 +387,21 @@ func (w *Workload) SpdkPodGone(
 	return len(pods) == 0, err
 }
 
+// AgentImage is the image the node agent runs on one worker, or empty when its
+// pod cannot be read.
+func (w *Workload) AgentImage(ctx context.Context, namespace, cluster, worker string) string {
+	pod, found, err := w.agentPodOn(ctx, namespace, cluster, worker)
+	if err != nil || !found {
+		return ""
+	}
+	for _, container := range pod.Spec.Containers {
+		if container.Name == utils.StorageNodeAPIContainer {
+			return container.Image
+		}
+	}
+	return ""
+}
+
 // agentPodOn finds the node agent's pod scheduled onto one worker.
 func (w *Workload) agentPodOn(
 	ctx context.Context, namespace, cluster, worker string,

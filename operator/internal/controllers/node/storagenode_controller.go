@@ -1669,6 +1669,20 @@ func (r *StorageNodeReconciler) upgradeAdoption(
 	return r.Get(ctx, key, &secret) == nil
 }
 
+// proxyImage is the node's stated SPDK proxy image, or else the image its
+// worker's node agent runs. The two are one build of the same software, and
+// without it the control plane falls back to a registry the chart never named.
+func (r *StorageNodeReconciler) proxyImage(
+	ctx context.Context,
+	node *simplyblockv1alpha2.StorageNode,
+	cluster *simplyblockv1alpha2.StorageCluster,
+) string {
+	if image := node.Spec.Config.SpdkProxyImage; image != "" {
+		return image
+	}
+	return r.Workload.AgentImage(ctx, node.Namespace, cluster.Name, node.Spec.WorkerNode)
+}
+
 // addParams is what the node-add call carries. The node describes itself, so every
 // value but the subsystem cap comes from its own spec.config (§3.1).
 func (r *StorageNodeReconciler) addParams(
@@ -1686,7 +1700,7 @@ func (r *StorageNodeReconciler) addParams(
 		NodeAddress:    r.Workload.NodeAddress(ctx, node.Namespace, node.Spec.ClusterRef, node.Spec.WorkerNode),
 		InterfaceName:  firstNonEmpty(config.MgmtInterface, workload.MgmtInterface),
 		SPDKImage:      config.SpdkImage,
-		SPDKProxyImage: config.SpdkProxyImage,
+		SPDKProxyImage: r.proxyImage(ctx, node, cluster),
 		DataNics:       nicsOf(config.DataInterfaces, workload.DataInterfaces),
 		Namespace:      node.Namespace,
 		JMPercent:      journalPercent(config.JournalManager),
