@@ -129,8 +129,9 @@ type Events interface {
 // The timings of a pass.
 const (
 	// detectionWindow is how long the loss conditions hold before a takeover
-	// starts, when nothing marked the active's node silent.
-	detectionWindow = 20 * time.Second
+	// starts, when nothing marked the active's node silent. Short, because the
+	// readiness probe has already debounced Unready by 10 to 15 s.
+	detectionWindow = 5 * time.Second
 	// silentDetectionWindow replaces it when the active's node is silent and
 	// its guest has no session: about 25 s after the node's last renewal.
 	silentDetectionWindow = 3 * time.Second

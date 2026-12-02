@@ -337,17 +337,22 @@ func TestO17ATakeoverWithNoExportsFencesTheStateVolumeAlone(t *testing.T) {
 	}
 }
 
+// The full window is 5 s: the readiness probe has already debounced Unready.
 func TestO18AndO19ThePassHoldsUntilTheWindowElapses(t *testing.T) {
 	s := lostActiveSim(t, 1)
 
 	s.tick()
-	s.clock.advance(10 * time.Second)
+	e, ok := s.lastEvent("MDSFailoverHeld")
+	if !ok || !strings.Contains(e.message, "the 5s detection window") {
+		t.Fatalf("held event = %+v, want the 5s window named", e)
+	}
+	s.clock.advance(2500 * time.Millisecond)
 	s.tick()
-	if len(s.writes) != 0 || !s.hasEvent("driver", "Normal", "MDSFailoverHeld") {
-		t.Fatalf("inside the window: writes=%v events=%v, want held", s.writes, s.reasons())
+	if len(s.writes) != 0 {
+		t.Fatalf("inside the window: writes=%v, want held", s.writes)
 	}
 
-	s.clock.advance(10 * time.Second) // exactly the window
+	s.clock.advance(2500 * time.Millisecond) // exactly the window
 	s.tick()
 	if len(s.writes) != 0 {
 		t.Fatal("took over at exactly the window")
@@ -396,7 +401,7 @@ func TestO22ALeaderChangeRestartsTheWindow(t *testing.T) {
 	if len(s.writes) != 0 {
 		t.Fatal("took over on the first observation after leadership")
 	}
-	s.clock.advance(19 * time.Second)
+	s.clock.advance(4 * time.Second)
 	s.tick()
 	if len(s.writes) != 0 {
 		t.Fatal("took over inside the window that began at leadership")
