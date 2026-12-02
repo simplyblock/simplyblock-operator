@@ -424,6 +424,14 @@ func foundationDBCluster(cp *simplyblockv1alpha2.ControlPlane, spread fdbSpread)
 			"minimumUptimeSecondsForBounce": int64(60),
 			"automationOptions": map[string]any{
 				"replacements": map[string]any{"enabled": true},
+				// Misconfigured process groups are replaced one at a time. A log
+				// pod whose template changed is replaced new before old, and its
+				// required anti-affinity (fdb_placement.go) leaves room for one
+				// new log pod at a time: unlimited, every log group is marked at
+				// once and the pods that cannot be placed hold every exclusion
+				// for five minutes of missing processes. It is not a pod template
+				// field, so setting it replaces no pod.
+				"maxConcurrentReplacements": int64(1),
 			},
 			"faultDomain": map[string]any{"key": "kubernetes.io/hostname"},
 			"labels": map[string]any{

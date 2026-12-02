@@ -264,3 +264,26 @@ func TestOnlyPlacedPodsOfThisClusterAreStacking(t *testing.T) {
 		t.Errorf("spread = %+v: an unplaced pod or another cluster's pod counted as stacking", spread)
 	}
 }
+
+// Misconfigured process groups are replaced one at a time. The FoundationDB
+// operator's limit is unlimited by default, so a log template change marks
+// every log group at once; with one spare worker only the first new pod can be
+// placed, and the others wait out five minutes of missing processes before any
+// old log is excluded. One at a time, each new log pod lands on the worker the
+// previous replacement freed.
+//
+// Regression: review of #1033.
+func TestMisconfiguredProcessGroupsAreReplacedOneAtATime(t *testing.T) {
+	cluster := foundationDBCluster(localControlPlane(), fdbSpread{})
+	got, found, err := unstructured.NestedInt64(cluster.Object,
+		"spec", "automationOptions", "maxConcurrentReplacements")
+	if err != nil || !found || got != 1 {
+		t.Errorf("automationOptions.maxConcurrentReplacements = %d (found %v, err %v), want 1", got, found, err)
+	}
+	// The automatic replacement of failed process groups is a separate limit,
+	// and stays enabled.
+	if enabled, _, _ := unstructured.NestedBool(cluster.Object,
+		"spec", "automationOptions", "replacements", "enabled"); !enabled {
+		t.Error("automatic replacements are no longer enabled")
+	}
+}
