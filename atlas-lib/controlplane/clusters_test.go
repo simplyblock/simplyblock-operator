@@ -146,6 +146,116 @@ func TestClientCreateClusterRefusalCarriesTheAnswer(t *testing.T) {
 	}
 }
 
+func TestClientSetClusterBackupConfigSendsTheLocation(t *testing.T) {
+	var body map[string]any
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPut || r.URL.Path != "/api/v2/clusters/"+testCluster+"/" {
+			t.Errorf("request = %s %s, want PUT /api/v2/clusters/%s/", r.Method, r.URL.Path, testCluster)
+		}
+		raw, _ := io.ReadAll(r.Body)
+		if err := json.Unmarshal(raw, &body); err != nil {
+			t.Errorf("decode the body: %v", err)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	err := c.SetClusterBackupConfig(context.Background(), testCluster, ClusterBackup{
+		Endpoint: "http://minio:9000", BucketName: "backups", AccessKeyID: "AKID", SecretAccessKey: "SK",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	backup, _ := body["backup_config"].(map[string]any)
+	credentials, _ := backup["credentials"].(map[string]any)
+	if backup["endpoint"] != "http://minio:9000" || backup["bucket_name"] != "backups" ||
+		credentials["access_key_id"] != "AKID" {
+		t.Errorf("backup_config = %v", body["backup_config"])
+	}
+	if _, sent := body["name"]; sent {
+		t.Errorf("body[name] sent = %v, want left out", body["name"])
+	}
+}
+
+// The control plane answers 409 once the cluster already has a backup
+// configuration -- a state conflict, not a bad request -- so the caller tells
+// it apart from an invalid configuration by status code alone, with
+// errors.Is(err, errs.ErrAlreadyExists) rather than matching the body text.
+func TestClientSetClusterBackupConfigAlreadyConfiguredIsErrAlreadyExists(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"message":"Cluster ` + testCluster + ` already has a backup configuration"}`))
+	})
+
+	err := c.SetClusterBackupConfig(context.Background(), testCluster, ClusterBackup{BucketName: "backups"})
+
+	var refusal *StatusError
+	if !errors.As(err, &refusal) || refusal.StatusCode != http.StatusConflict {
+		t.Fatalf("err = %v, want a 409 StatusError", err)
+	}
+	if !errors.Is(err, errs.ErrAlreadyExists) {
+		t.Errorf("err = %v, want ErrAlreadyExists", err)
+	}
+}
+
+// An invalid configuration stays a 400, with no sentinel: the caller surfaces
+// it verbatim rather than treating it as the benign already-configured case.
+func TestClientSetClusterBackupConfigInvalidIsPlainStatusError(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"message":"bucket_name is required"}`))
+	})
+
+	err := c.SetClusterBackupConfig(context.Background(), testCluster, ClusterBackup{BucketName: ""})
+
+	var refusal *StatusError
+	if !errors.As(err, &refusal) || refusal.StatusCode != http.StatusBadRequest {
+		t.Fatalf("err = %v, want a 400 StatusError", err)
+	}
+	if errors.Is(err, errs.ErrAlreadyExists) {
+		t.Errorf("err = %v, want it not to match ErrAlreadyExists", err)
+	}
+}
+
+// BackupConfigured is the control plane's own authoritative answer to "does
+// this cluster already have a backup configuration" -- an admission webhook
+// needs it to refuse a spec.backup edit before the CR is ever written, which
+// is a fact CEL cannot reach and the CR's own fields cannot answer (they can
+// only say the field was set, not that the control plane accepted it).
+func TestClientGetClusterReadsBackupConfigured(t *testing.T) {
+	for _, configured := range []bool{true, false} {
+		body := `{"id":"` + testCluster + `","name":"prod","nqn":"nqn.2023-02.io.simplyblock:` + testCluster + `",` +
+			`"status":"active","is_re_balancing":false,"is_shrinking":false,"block_size":512,"distr_ndcs":2,` +
+			`"distr_npcs":1,"ha":true,"utilization_critical":0,"utilization_warning":0,` +
+			`"provisioned_capacity_critical":0,"provisioned_capacity_warning":0,"node_affinity":false,` +
+			`"anti_affinity":false,"enable_failure_domain":false,"device_mode":"nvme","inline_checksum":false,` +
+			`"atomic_4k":false,"secret":"s3cret","tls_enabled":true,"max_fault_tolerance":1,` +
+			`"backup_enabled":` + boolString(configured) + `,"capacity":{"date":0,"size_free":0,"size_prov":0,` +
+			`"size_total":0,"size_used":0,"size_util":0},"snode_api_service":"sb-prod-node-api",` +
+			`"spdk_proxy_service":"sb-prod-spdk-proxy","spdk_proxy_tls_secret":"sb-prod-spdk-proxy-tls",` +
+			`"node_label_suffix":"-kqv"}`
+		c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(body))
+		})
+
+		got, err := c.GetCluster(context.Background(), testCluster)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.BackupConfigured != configured {
+			t.Errorf("BackupConfigured = %v, want %v", got.BackupConfigured, configured)
+		}
+	}
+}
+
+func boolString(b bool) string {
+	if b {
+		return "true"
+	}
+	return "false"
+}
+
 func TestClientGetClusterReadsItsWorkloadNames(t *testing.T) {
 	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

@@ -268,7 +268,7 @@ func countResults(results []simplyblockv1alpha1.ReplicationOpsResult,
 func takeGeneration(ctx context.Context, apiClient *webapi.Client, endpoint, requestID string) (int64, error) {
 	body, status, err := apiClient.Do(ctx, http.MethodPost, endpoint, map[string]string{"request_id": requestID})
 	if err == nil && status >= 300 {
-		err = fmt.Errorf("status %d: %s", status, body)
+		err = fmt.Errorf("status %d: %s", status, webapi.ErrorDetail(body))
 	}
 	if err != nil {
 		return 0, err

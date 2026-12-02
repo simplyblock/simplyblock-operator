@@ -273,7 +273,7 @@ func (r *ReplicationOpsReconciler) runMigration(
 	}
 	if err != nil || status >= 300 {
 		if err == nil {
-			err = fmt.Errorf("status %d: %s", status, string(body))
+			err = fmt.Errorf("status %d: %s", status, webapi.ErrorDetail(body))
 		}
 		return r.failOps(ctx, ops, fmt.Sprintf("create migration plan: %v", err))
 	}

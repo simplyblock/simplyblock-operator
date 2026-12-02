@@ -48,12 +48,17 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
+      # Docker Hub and ECR Public are public registries, so only a release run
+      # (one that names a version) logs in and pushes there. A branch build
+      # pushes only to the internal registry.
       - name: Log in to container registries
         id: login
         uses: ./.github/actions/registry-login
         with:
+          dockerhub: ${{ inputs.version != '' }}
           dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
           dockerhub-password: ${{ secrets.DOCKERHUB_TOKEN }}
+          ecr: ${{ inputs.version != '' }}
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           internal-username: ${{ secrets.INTERNAL_USERNAME }}
@@ -68,17 +73,29 @@ jobs:
           version="${{ inputs.version || github.ref_name }}"
           echo "tag=${version//\//-}" >> "$GITHUB_OUTPUT"
 
-      - name: Build and push multi-arch control-center-mock image (DockerHub + ECR + Internal)
+      # Docker Hub and ECR are only listed on a release run, matching the
+      # login step above.
+      - name: Determine target tags
+        id: tags
+        run: |
+          {
+            echo "tags<<EOF"
+            echo "registry.simplyblock.ai/simplyblock/control-center-mock:${{ steps.image_tag.outputs.tag }}"
+            if [ -n "${{ inputs.version }}" ]; then
+              echo "simplyblock/control-center-mock:${{ steps.image_tag.outputs.tag }}"
+              echo "${{ steps.login.outputs.ecr-registry }}/simply-block/control-center-mock:${{ steps.image_tag.outputs.tag }}"
+            fi
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build and push multi-arch control-center-mock image (Internal; DockerHub + ECR on release)
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: control-center/mock
           file: control-center/mock/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: |
-            simplyblock/control-center-mock:${{ steps.image_tag.outputs.tag }}
-            ${{ steps.login.outputs.ecr-registry }}/simply-block/control-center-mock:${{ steps.image_tag.outputs.tag }}
-            registry.simplyblock.ai/simplyblock/control-center-mock:${{ steps.image_tag.outputs.tag }}
+          tags: ${{ steps.tags.outputs.tags }}
           cache-from: type=gha,scope=control-center-mock
           cache-to: type=gha,mode=max,scope=control-center-mock
 
@@ -105,13 +122,18 @@ jobs:
             echo "::notice::control-center/index.html not present yet — skipping the image build"
           fi
 
+      # Docker Hub and ECR Public are public registries, so only a release run
+      # (one that names a version) logs in and pushes there. A branch build
+      # pushes only to the internal registry.
       - name: Log in to container registries
         if: steps.sources.outputs.present == 'true'
         id: login
         uses: ./.github/actions/registry-login
         with:
+          dockerhub: ${{ inputs.version != '' }}
           dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
           dockerhub-password: ${{ secrets.DOCKERHUB_TOKEN }}
+          ecr: ${{ inputs.version != '' }}
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           internal-username: ${{ secrets.INTERNAL_USERNAME }}
@@ -124,13 +146,29 @@ jobs:
       - name: Compute image tag
         if: steps.sources.outputs.present == 'true'
         id: image_tag
-        # Docker tags cannot contain "/", but branch names (e.g. feature/foo) can —
-        # sanitize before using the ref name as a tag.
+        # Docker tags cannot contain "/," but branch names (e.g., feature/foo) can,
+        # so sanitize before using the ref name as a tag.
         run: |
           version="${{ inputs.version || github.ref_name }}"
           echo "tag=${version//\//-}" >> "$GITHUB_OUTPUT"
 
-      - name: Build and push multi-arch control-center image (DockerHub + ECR + Internal)
+      # Docker Hub and ECR are only listed on a release run, matching the
+      # login step above.
+      - name: Determine target tags
+        if: steps.sources.outputs.present == 'true'
+        id: tags
+        run: |
+          {
+            echo "tags<<EOF"
+            echo "registry.simplyblock.ai/simplyblock/control-center:${{ steps.image_tag.outputs.tag }}"
+            if [ -n "${{ inputs.version }}" ]; then
+              echo "simplyblock/control-center:${{ steps.image_tag.outputs.tag }}"
+              echo "${{ steps.login.outputs.ecr-registry }}/simply-block/control-center:${{ steps.image_tag.outputs.tag }}"
+            fi
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build and push multi-arch control-center image (Internal; DockerHub + ECR on release)
         if: steps.sources.outputs.present == 'true'
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
@@ -138,9 +176,6 @@ jobs:
           file: control-center/deploy/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: |
-            simplyblock/control-center:${{ steps.image_tag.outputs.tag }}
-            ${{ steps.login.outputs.ecr-registry }}/simply-block/control-center:${{ steps.image_tag.outputs.tag }}
-            registry.simplyblock.ai/simplyblock/control-center:${{ steps.image_tag.outputs.tag }}
+          tags: ${{ steps.tags.outputs.tags }}
           cache-from: type=gha,scope=control-center
           cache-to: type=gha,mode=max,scope=control-center

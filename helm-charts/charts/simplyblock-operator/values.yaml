@@ -22,16 +22,18 @@ image:
     # -- CSI-Addons controller image pull policy.
     pullPolicy: Always
   simplyblock:
+    # The branch installs the main builds from the internal registry. A release
+    # names quay.io, where release builds are published, and stamps the tag.
     # -- Control plane image, written to `ControlPlane.spec.source.local.image`. It is also the default
     # storage node image.
-    repository: quay.io/simplyblock-io/simplyblock
+    repository: registry.simplyblock.ai/simplyblock/simplyblock
     # -- Control plane image tag.
     tag: "main"
     # -- Control plane image pull policy.
     pullPolicy: Always
   operator:
     # -- Simplyblock Operator image.
-    repository: quay.io/simplyblock-io/simplyblock-operator
+    repository: registry.simplyblock.ai/simplyblock/simplyblock-operator
     # -- Simplyblock Operator image tag.
     tag: "main"
     # -- Simplyblock Operator image pull policy.
@@ -185,7 +187,8 @@ discovery:
   # What the run is called. It is also what the draft is named after, unless
   # draft.name below states one, and the draft's name is what the proposed
   # StorageCluster is named after in turn, so a long name here is refused by the
-  # 37-character check on that last one.
+  # 37-character check on that last one. An existing run is never rewritten, so
+  # changing the values below on an upgrade discovers nothing until this changes.
   # -- Name of the discovery run, at most 18 characters. The draft is named `discovered-<name>`, and
   # its storage cluster `discovered-<name>-cluster`.
   name: initial-discovery
@@ -248,9 +251,11 @@ discovery:
   # a placement almost nobody intends. The single-node development cluster and the
   # combined three-node deployment are what it is for, and on a single-node
   # cluster it is what makes the run happen at all: the one machine there is the
-  # control-plane node.
-  # -- Lets the discovery run inspect Kubernetes control plane nodes. Required on a single-node
-  # cluster.
+  # control-plane node. Left false, the run still includes them on a cluster whose
+  # every node is a control-plane node that also carries the worker role, which
+  # is how OpenShift labels a compact cluster.
+  # -- Lets the discovery run inspect Kubernetes control plane nodes. Implied when every node is a
+  # control-plane node that also carries the worker role.
   enableControlPlaneNodes: false
 
   # Scan each worker's logical block devices instead of its NVMe devices. It
@@ -405,8 +410,8 @@ discovery:
   # enableChecksumValidation, and enableAtomicity4K are immutable on the
   # StorageCluster the draft expands into, and enableDriveFormat is spent when a
   # node takes its devices, which is destructive and happens once.
-  # maxSubsystemCount is the exception and can be corrected on the cluster later.
-  # It is here because nothing about the hardware decides it.
+  # maxSubsystemCount is immutable on the StorageCluster as well, and is here
+  # because nothing about the hardware decides it.
   #
   # What is left out is what the probes answer better than an installation can:
   # the vCPU count, the huge-page size, the journal device, the host OS, and the
@@ -670,7 +675,8 @@ controlplane:
     # Cluster add-ons the operator installs from its embedded manifests when
     # the cluster lacks them. One set to false is only checked for: when it is
     # missing, the install holds and the ControlPlane status names it (the
-    # snapshot controller only raises a warning event). Installed add-ons are
+    # snapshot controller and the prometheus-operator only raise a warning
+    # event). Installed add-ons are
     # cluster-wide and outlive the ControlPlane.
     prerequisites:
       # -- Installs the FoundationDB CRDs when `apps.foundationdb.org/v1beta2` is not served.
@@ -683,6 +689,9 @@ controlplane:
       # -- Installs the CSI snapshot CRDs and snapshot-controller when `snapshot.storage.k8s.io/v1` is
       # not served.
       installSnapshotController: true
+      # -- Installs the prometheus-operator and its CRDs when `monitoring.coreos.com/v1` is not
+      # served. The control plane's Prometheus runs through it.
+      installPrometheusOperator: true
 
     # The IAM role this control plane's pods and every StorageCluster's
     # storage-node pods in this namespace assume, through a ServiceAccount
@@ -888,13 +897,6 @@ controlplane:
           # Cap on the alerts in a single notification. 0 sends all of them.
           # -- Maximum number of alerts per notification. `0` sends all of them.
           maxAlerts: 0
-    thanos:
-      # -- Thanos image.
-      repository: quay.io/simplyblock-io/thanos
-      # -- Thanos image tag.
-      tag: v0.31.0
-      # -- Thanos image pull policy.
-      pullPolicy: IfNotPresent
     fluentbit:
       # -- Fluent Bit image.
       repository: quay.io/simplyblock-io/fluent-bit
@@ -1015,6 +1017,16 @@ siteLink:
   enabled: false
   address: simplyblock-site-link.open-cluster-management-agent-addon.svc:9443
   agentNamespace: open-cluster-management-agent-addon
+
+# The account the hub's ManifestWorks are applied under on this cluster. The
+# operator-managed-fields webhook admits it as the "hub" writer, the one that
+# may change a stretched cluster's role and peer besides the operator. The
+# default is a standard klusterlet's work agent. A hosted-mode klusterlet or a
+# renamed agent namespace runs it under another account, and without the right
+# name here the hub's role swap is refused.
+hubWorkAgent:
+  # -- Username of the hub's work agent on this cluster.
+  username: system:serviceaccount:open-cluster-management-agent:klusterlet-work-sa
 
 csiLink:
   # Port the operator listens on, and the Service that fronts it.
@@ -1197,7 +1209,7 @@ opensearch:
     enabled: false
 
 prometheus:
-  # The operator runs Prometheus and its Thanos sidecar as a ControlPlane
+  # The operator runs Prometheus as a ControlPlane
   # component, so the subchart stays off; enabling it creates a second
   # simplyblock-prometheus that the operator and Helm fight over.
   # -- Installs the Prometheus subchart. Off: the ControlPlane installs Prometheus.
@@ -1252,17 +1264,6 @@ prometheus:
       servicePort: 9090
       # -- Service type.
       type: ClusterIP
-      gRPC:
-        # -- Exposes the Thanos sidecar gRPC port on the Service.
-        enabled: true
-        # -- gRPC service port.
-        servicePort: 10901
-      # -- Additional Service ports. The default exposes the Thanos sidecar HTTP port `10902`.
-      additionalPorts:
-        - name: http-thanos
-          port: 10902
-          targetPort: 10902
-          protocol: TCP
     securityContext:
       # -- File system group of the server pod.
       fsGroup: 65534
@@ -1273,38 +1274,6 @@ prometheus:
       size: 20Gi
       # -- StorageClass of the Prometheus volume. Empty uses the cluster default.
       storageClass:
-    # -- Additional Prometheus arguments. The default sets a 2-hour block duration for the Thanos
-    # sidecar.
-    extraArgs:
-      storage.tsdb.min-block-duration: 2h
-      storage.tsdb.max-block-duration: 2h
-    # -- Sidecar containers of the Prometheus pod. The default runs the Thanos sidecar, which uploads
-    # blocks to the object store.
-    sidecarContainers:
-      thanos-sidecar:
-        image: quay.io/simplyblock-io/thanos:v0.31.0
-        args:
-          - sidecar
-          - --tsdb.path=/prometheus
-          - --prometheus.url=http://localhost:9090
-          - --objstore.config-file=/etc/thanos/objstore.yml
-        ports:
-          - name: grpc
-            containerPort: 10901
-          - name: http
-            containerPort: 10902
-        volumeMounts:
-          - name: storage-volume
-            mountPath: /prometheus
-          - name: objstore-config
-            mountPath: /etc/thanos
-        resources:
-          requests:
-            cpu: "100m"
-            memory: "256Mi"
-          limits:
-            cpu: "250m"
-            memory: "1Gi"
     resources:
       requests:
         # -- Prometheus CPU request.
@@ -1318,15 +1287,11 @@ prometheus:
         memory: "1Gi"
     # -- Path of the simplyblock Prometheus configuration.
     configPath: /etc/simplyblock-config/prometheus.yml
-    # -- Additional volumes of the Prometheus pod: the scrape configuration, the object store
-    # configuration, and the TLS CA.
+    # -- Additional volumes of the Prometheus pod: the scrape configuration and the TLS CA.
     extraVolumes:
       - name: simplyblock-prometheus-config
         configMap:
           name: simplyblock-prometheus-config
-      - name: objstore-config
-        configMap:
-          name: simplyblock-objstore-config
       # The CA the control plane's certificate is verified against: a scrape
       # that encrypts without verifying is one an in-cluster impersonator answers.
       - name: prometheus-ca-tls
@@ -1404,16 +1369,15 @@ controlCenter:
   fullnameOverride: ""
 
   image:
-    # defaults to quay.io when unset
-    # -- Control Center image registry. Empty uses `quay.io`.
-    registry: ""
+    # The branch installs the main build from the internal registry, and a
+    # release names quay.io and its own tag.
     # -- Control Center image repository.
-    repository: simplyblock-io/control-center
-    # inherits .Chart.AppVersion when unset. This chart's appVersion is a
-    # floating tag, so pin a released console tag here for production.
+    repository: registry.simplyblock.ai/simplyblock/control-center
+    # Empty inherits .Chart.AppVersion. This chart's appVersion is a floating
+    # tag, so pin a released console tag here for production.
     # -- Control Center image tag. Empty uses the chart's `appVersion`. Pin a released tag in
     # production.
-    tag: ""
+    tag: "main"
     # -- Control Center image pull policy.
     pullPolicy: IfNotPresent
   # -- Image pull secrets of the Control Center pods.
@@ -1598,11 +1562,9 @@ controlCenter:
   mock:
     enabled: false
     image:
-      # defaults to quay.io when unset
-      registry: ""
-      repository: simplyblock-io/control-center-mock
-      # inherits .Chart.AppVersion when unset
-      tag: ""
+      repository: registry.simplyblock.ai/simplyblock/control-center-mock
+      # Empty inherits .Chart.AppVersion.
+      tag: "main"
       pullPolicy: IfNotPresent
     # small-healthy | medium-degraded | large-scale | dr-failover | chaos,
     # or auto for a seeded random pick

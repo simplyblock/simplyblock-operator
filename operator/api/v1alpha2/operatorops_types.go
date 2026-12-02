@@ -83,14 +83,17 @@ type DeviceFilter struct {
 	// PcieAllowList restricts candidates to these PCI addresses. This and the two
 	// PCI filters below narrow the NVMe class alone, because a logical block
 	// device has no PCI address to match, so setting any of them on a run that
-	// scans the block class is rejected by the rule on this type.
+	// scans the block class is rejected by the rule on this type. Each entry is a
+	// PCI address in domain:bus:device.function form, such as 0000:3b:00.0.
+	// +kubebuilder:validation:items:Pattern=`^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$`
 	// +listType=set
 	// +optional
 	PcieAllowList []string `json:"pcieAllowList,omitempty"`
 
 	// PcieDenyList excludes these PCI addresses. On a fleet that is uniform
 	// about which slot holds the boot device, this is what keeps that device out
-	// of every group of every draft.
+	// of every group of every draft. Entries take the same form as pcieAllowList.
+	// +kubebuilder:validation:items:Pattern=`^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$`
 	// +listType=set
 	// +optional
 	PcieDenyList []string `json:"pcieDenyList,omitempty"`
@@ -193,6 +196,11 @@ type DiscoverSpec struct {
 	// closely enough to spot three control-plane nodes in it. A combined three-node
 	// or single-node deployment is the case that wants it, and those are set up
 	// deliberately.
+	//
+	// Left unset, it follows the cluster: when every node is a control-plane node
+	// that also carries the worker role, as on an OpenShift compact cluster, there
+	// is no other machine to use, and the run includes them. An explicit false
+	// keeps them out even then.
 	//
 	// There is no field beside it for infrastructure nodes, because those are used
 	// without asking: an OpenShift infra node is the tier a cluster's own
@@ -336,6 +344,9 @@ type DiscoverSpec struct {
 // It carries no target reference. Every other Ops kind in this group names the
 // entity it acts on; this one acts on the operator process, which is not a
 // resource in this API group, and the absent field is the signal.
+//
+// +kubebuilder:validation:XValidation:rule="has(self.discover) == has(oldSelf.discover) && (!has(self.discover) || self.discover == oldSelf.discover)",message="spec.discover is immutable: the run reads it again at every step, so a change would mix two discoveries into one draft, and a finished run is the record of what produced its draft; create a new run instead"
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.abort) || !oldSelf.abort || (has(self.abort) && self.abort)",message="spec.abort cannot be withdrawn: the operation may already be unwinding, and resuming it would run the forward steps against a partly undone operation"
 type OperatorOpsSpec struct {
 	// Action is the operation to perform.
 	// +kubebuilder:validation:Required
@@ -346,10 +357,13 @@ type OperatorOpsSpec struct {
 	// Whether an abort is expressible from the current step is declared by that
 	// action's graph rather than checked here. Discovery changes nothing, so an
 	// aborted run leaves behind at most the config it had already written.
+	// Setting it is final: an unwind withdrawn midway would resume the forward
+	// steps against a partly undone operation, so it cannot be withdrawn.
 	// +optional
 	Abort bool `json:"abort,omitempty"`
 
-	// Discover parameterizes action Discover.
+	// Discover parameterizes action Discover. Immutable: a different discovery
+	// is a new run.
 	// +optional
 	Discover *DiscoverSpec `json:"discover,omitempty"`
 }
