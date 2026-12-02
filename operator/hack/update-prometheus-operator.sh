@@ -16,6 +16,7 @@ set -euo pipefail
 version="${1:?usage: $0 <version, e.g. v0.94.1>}"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 manifest="$here/../internal/prerequisites/manifests/prometheus-operator.yaml.gz"
+openshift_manifest="$here/../internal/prerequisites/manifests/prometheus-operator-openshift.yaml"
 related="$here/../internal/prerequisites/related-images.yaml"
 
 work="$(mktemp -d)"
@@ -80,6 +81,13 @@ with open(dst, "wb") as f, gzip.GzipFile(fileobj=f, mode="wb", compresslevel=9, 
     gz.write((header + "\n".join(out) + "\n").encode())
 EOF
 
+# The OpenShift variant, from the same bundle. OpenShift serves the CRDs at its
+# own version and runs its own prometheus-operator under the upstream names, so
+# this one carries no CRD and no Namespace, renames every object, and is scoped
+# to the namespace it is relocated into (relocate.go rewrites the flags).
+python3 "$here/openshift-prometheus-operator.py" "$work/bundle.yaml" "$openshift_manifest" \
+  "$version" "$reloader_ref" "$operator_pinned" "$reloader_pinned"
+
 python3 - "$related" "$operator_pinned" "$reloader_pinned" <<'EOF'
 import sys
 path, *refs = sys.argv[1:]
@@ -97,4 +105,4 @@ for ref in refs:
     text = "".join(lines)
 open(path, "w").write(text)
 EOF
-echo "prometheus-operator $version: $manifest"
+echo "prometheus-operator $version: $manifest $openshift_manifest"

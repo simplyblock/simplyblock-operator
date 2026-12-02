@@ -235,10 +235,11 @@ type fakeControlPlane struct {
 	cancelTask   func(string, string) error
 	growDevices  func(string) (atlascp.ClusterDeviceGrowth, error)
 
-	setLeaderSite     func(string, string) error
-	reachability      func(string, []string) ([]WorkerReachability, error)
-	serviceClasses    func(string) (ServiceClassConfig, error)
-	setServiceClasses func(string, ServiceClassConfig) error
+	setLeaderSite          func(string, string) error
+	setClusterBackupConfig func(string, atlascp.ClusterBackup) error
+	reachability           func(string, []string) ([]WorkerReachability, error)
+	serviceClasses         func(string) (ServiceClassConfig, error)
+	setServiceClasses      func(string, ServiceClassConfig) error
 
 	// The counters the write-ahead tests read. Each is the number of times the
 	// control plane was actually asked to do something, which is the only way
@@ -265,6 +266,15 @@ func (f *fakeControlPlane) SetLeaderSite(_ context.Context, clusterID, site stri
 		return nil
 	}
 	return f.setLeaderSite(clusterID, site)
+}
+
+func (f *fakeControlPlane) SetClusterBackupConfig(
+	_ context.Context, clusterID string, backup atlascp.ClusterBackup,
+) error {
+	if f.setClusterBackupConfig == nil {
+		return nil
+	}
+	return f.setClusterBackupConfig(clusterID, backup)
 }
 
 // Reachability answers every address reachable unless a test scripts it.

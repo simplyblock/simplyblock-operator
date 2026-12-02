@@ -60,6 +60,10 @@ const (
 	// the one Kubernetes-side failure a node's own status cannot show.
 	PodSchedulingFailed = "PodSchedulingFailed"
 
+	// DeprecatedFields says the node sets a field that is removed in the next
+	// release. It is raised once, when the Deprecated condition turns True.
+	DeprecatedFields = "DeprecatedFields"
+
 	// The storage network reasons, raised on the StorageNode. Each one holds the
 	// node in Pending or takes it out of service for a named cause, because the
 	// phase alone cannot tell a cluster without Multus from a mistyped

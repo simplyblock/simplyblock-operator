@@ -266,7 +266,7 @@ behind is the one this design is built around: a drain is never refused.
                                │ Job: fdb-kubernetes-monitor image, cluster file mounted
 ┌──────────────────────────────▼─────────────────────────────────────────────┐
 │  FoundationDB 7.3 (fdbcli)                                                 │
-│  maintenance on <zone> <seconds>    coordinators <dns:port> ...            │
+│  maintenance on <zone> <seconds>    coordinators <dns:port[:tls]> ...      │
 │  exclude locality_instance_id:<id>  include locality_instance_id:<id>      │
 │  maintenance (status)               maintenance off                        │
 └────────────────────────────────────────────────────────────────────────────┘
@@ -621,9 +621,11 @@ write status.hostMaintenance.coordinators = set, then Job "coordinators <set>"
 ```
 
 `address(g)` is
-`<cluster>-<processGroupID>.<cluster>.<namespace>.svc.<dnsDomain>:<port>`, with
-the port taken from the entries of the current cluster file, which all carry the
-same one.
+`<cluster>-<processGroupID>.<cluster>.<namespace>.svc.<dnsDomain>:<port>`, and
+`...:<port>:tls` under mutual TLS, with the port and the `:tls` suffix taken
+from the entries of the current cluster file, which all carry the same ones. A
+file whose entries disagree on either is one the window does not extend: the
+step completes with the set unchanged and `CoordinatorsNotMoved` says why.
 
 ### 5.6 Verifying the move
 

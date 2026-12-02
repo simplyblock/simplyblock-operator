@@ -1,0 +1,276 @@
+# prometheus-operator v0.95.2 for OpenShift, generated from the upstream
+# bundle.yaml by hack/openshift-prometheus-operator.py: no CRD, no Namespace, and
+# no object under the platform's prometheus-operator names. The operator
+# relocates it into the control-plane namespace and scopes it there.
+# Regenerate with `make -C operator prometheus-operator-manifest`.
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: simplyblock-prometheus-operator
+  labels:
+    app.kubernetes.io/name: simplyblock-prometheus-operator
+  namespace: prometheus-operator
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: simplyblock-prometheus-operator
+  labels:
+    app.kubernetes.io/name: simplyblock-prometheus-operator
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - namespaces
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - ''
+  resources:
+  - nodes
+  verbs:
+  - list
+  - watch
+- apiGroups:
+  - storage.k8s.io
+  resources:
+  - storageclasses
+  verbs:
+  - get
+- apiGroups:
+  - events.k8s.io
+  resources:
+  - events
+  verbs:
+  - create
+  - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: simplyblock-prometheus-operator
+  labels:
+    app.kubernetes.io/name: simplyblock-prometheus-operator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: simplyblock-prometheus-operator
+subjects:
+- kind: ServiceAccount
+  name: simplyblock-prometheus-operator
+  namespace: prometheus-operator
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: simplyblock-prometheus-operator
+  labels:
+    app.kubernetes.io/name: simplyblock-prometheus-operator
+  namespace: prometheus-operator
+rules:
+- apiGroups:
+  - monitoring.coreos.com
+  resources:
+  - alertmanagers
+  - alertmanagers/finalizers
+  - prometheusagents
+  - prometheusagents/finalizers
+  - prometheuses
+  - prometheuses/finalizers
+  - thanosrulers
+  - thanosrulers/finalizers
+  verbs:
+  - patch
+- apiGroups:
+  - monitoring.coreos.com
+  resources:
+  - alertmanagers/finalizers
+  - prometheusagents/finalizers
+  - prometheuses/finalizers
+  - thanosrulers/finalizers
+  verbs:
+  - update
+- apiGroups:
+  - monitoring.coreos.com
+  resources:
+  - alertmanagers/status
+  - alertmanagerconfigs/status
+  - podmonitors/status
+  - probes/status
+  - prometheuses/status
+  - prometheusagents/status
+  - prometheusrules/status
+  - scrapeconfigs/status
+  - servicemonitors/status
+  - thanosrulers/status
+  verbs:
+  - create
+  - update
+  - patch
+  - delete
+- apiGroups:
+  - monitoring.coreos.com
+  resources:
+  - alertmanagers
+  - alertmanagerconfigs
+  - podmonitors
+  - probes
+  - prometheusagents
+  - prometheuses
+  - prometheusrules
+  - servicemonitors
+  - scrapeconfigs
+  - thanosrulers
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - apps
+  resources:
+  - statefulsets
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - update
+  - patch
+  - delete
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  - secrets
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - update
+  - delete
+- apiGroups:
+  - ''
+  resources:
+  - pods
+  verbs:
+  - list
+- apiGroups:
+  - ''
+  resources:
+  - services
+  - services/finalizers
+  verbs:
+  - get
+  - create
+  - update
+  - delete
+- apiGroups:
+  - networking.k8s.io
+  resources:
+  - ingresses
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - ''
+  resources:
+  - endpoints
+  verbs:
+  - get
+  - create
+  - update
+  - delete
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: simplyblock-prometheus-operator
+  labels:
+    app.kubernetes.io/name: simplyblock-prometheus-operator
+  namespace: prometheus-operator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: simplyblock-prometheus-operator
+subjects:
+- kind: ServiceAccount
+  name: simplyblock-prometheus-operator
+  namespace: prometheus-operator
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: simplyblock-prometheus-operator
+  labels:
+    app.kubernetes.io/name: simplyblock-prometheus-operator
+  namespace: prometheus-operator
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: simplyblock-prometheus-operator
+  template:
+    metadata:
+      annotations:
+        kubectl.kubernetes.io/default-container: prometheus-operator
+      labels:
+        app.kubernetes.io/name: simplyblock-prometheus-operator
+    spec:
+      automountServiceAccountToken: true
+      containers:
+      - args:
+        - --prometheus-config-reloader=quay.io/prometheus-operator/prometheus-config-reloader:v0.95.2@sha256:cc74ddedad4ab1c49446971f6d51302ad4303d8660a2018af925c7f62c114304
+        - --watch-referenced-objects-in-all-namespaces=true
+        - --disable-unmanaged-prometheus-configuration=true
+        - --namespaces=prometheus-operator
+        - --controller-id=prometheus-operator/simplyblock-prometheus-operator
+        - --feature-gates=StatusForConfigurationResources=false
+        env:
+        - name: GOGC
+          value: '30'
+        image: quay.io/prometheus-operator/prometheus-operator:v0.95.2@sha256:7986c2afa118c9dea07d01c5e1a29555824582e92f6ee8607591d1a7178acf29
+        name: prometheus-operator
+        ports:
+        - containerPort: 8080
+          name: http
+        resources:
+          limits:
+            cpu: 200m
+            memory: 200Mi
+          requests:
+            cpu: 100m
+            memory: 100Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+      nodeSelector:
+        kubernetes.io/os: linux
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: simplyblock-prometheus-operator
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: simplyblock-prometheus-operator
+  labels:
+    app.kubernetes.io/name: simplyblock-prometheus-operator
+  namespace: prometheus-operator
+spec:
+  clusterIP: None
+  ports:
+  - name: http
+    port: 8080
+    targetPort: http
+  selector:
+    app.kubernetes.io/name: simplyblock-prometheus-operator
