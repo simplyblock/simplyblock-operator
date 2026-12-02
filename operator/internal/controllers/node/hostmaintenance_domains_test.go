@@ -1,11 +1,14 @@
 // Maintenance of a whole failure domain at once.
 //
-// A cluster in failure-domain mode with at least as many domains as a stripe
-// has chunks keeps one chunk of a stripe in a domain at most, so every worker
-// of one domain being down costs a stripe what one worker being down costs it.
-// The gate therefore counts failure domains on such a cluster, exactly as it
-// counts two sockets of one host as one worker, and the cluster gate admits a
-// window to a cluster that only the window's own domain has degraded.
+// A cluster in failure-domain mode keeps one chunk of a stripe in a domain at
+// most, so every worker of one domain being down costs a stripe what one worker
+// being down costs it. The control plane also refuses a planned shutdown that
+// leaves fewer failure domains with an online node than a stripe has chunks.
+// A failure domain is therefore the unit only when the failure domains that
+// remain keep that floor: domains - tolerance >= ndcs + npcs. The gate counts
+// failure domains on such a cluster, exactly as it counts two sockets of one
+// host as one worker, and the cluster gate admits a window to a cluster that
+// only the window's own domain has degraded. Everywhere else it counts workers.
 //
 // design-storagenode.md §10.
 
@@ -28,6 +31,9 @@ const (
 	rackA = "rack-a"
 	rackB = "rack-b"
 	rackC = "rack-c"
+	rackD = "rack-d"
+	rackE = "rack-e"
+	rackF = "rack-f"
 )
 
 // aNodeIn is one more node of the fixture's cluster, on a worker of its own in
@@ -91,11 +97,13 @@ func laidOutInDomains(t *testing.T, apiClient client.Client, scheme string) {
 }
 
 // Every worker of one failure domain is one domain's worth of unavailability,
-// so a second worker of the domain already in maintenance does not wait.
+// so a second worker of the domain already in maintenance does not wait. The
+// stripe has three chunks and the cluster four racks, so three stay up.
 func TestWorkersOfOneFailureDomainEnterMaintenanceTogether(t *testing.T) {
 	other, itsNode := aWindowIn("another-window", "another-node", opsElsewhere, rackA)
 	r, apiClient := anOpsWorld(t, aControlPlane(), other, itsNode,
-		aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC))
+		aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC),
+		aNodeIn("node-d", "worker-d", rackD))
 	laidOutInDomains(t, apiClient, "2x1")
 
 	if held(t, r, aWindow("a-window")) {
@@ -108,7 +116,7 @@ func TestAWorkerOfAnotherFailureDomainWaitsItsTurn(t *testing.T) {
 	other, itsNode := aWindowIn("another-window", "another-node", opsElsewhere, rackB)
 	r, apiClient := anOpsWorld(t, aControlPlane(), other, itsNode,
 		aNodeIn("node-c", "worker-c", rackC))
-	laidOutInDomains(t, apiClient, "2x1")
+	laidOutInDomains(t, apiClient, "1x1")
 
 	if !held(t, r, aWindow("a-window")) {
 		t.Error("two failure domains entered maintenance at once at a fault tolerance of one")
@@ -116,12 +124,14 @@ func TestAWorkerOfAnotherFailureDomainWaitsItsTurn(t *testing.T) {
 }
 
 // What the cluster can afford is counted in failure domains, so a fault
-// tolerance of two admits a second domain and not a third.
+// tolerance of two admits a second domain and not a third. Four chunks and two
+// domains down take six racks.
 func TestTheLimitCountsFailureDomains(t *testing.T) {
 	first, firstNode := aWindowIn("window-b", "node-b", "worker-b", rackB)
 	sibling, siblingNode := aWindowIn("window-b2", "node-b2", "worker-b2", rackB)
 	r, apiClient := anOpsWorld(t, aControlPlane(), first, firstNode, sibling, siblingNode,
-		aNodeIn("node-c", "worker-c", rackC), aNodeIn("node-d", "worker-d", "rack-d"))
+		aNodeIn("node-c", "worker-c", rackC), aNodeIn("node-d", "worker-d", rackD),
+		aNodeIn("node-e", "worker-e", rackE), aNodeIn("node-f", "worker-f", rackF))
 	laidOutInDomains(t, apiClient, "2x2")
 	allowing(t, apiClient, 2)
 
@@ -154,13 +164,57 @@ func TestTooFewFailureDomainsAreCountedByWorker(t *testing.T) {
 	}
 }
 
+// As many failure domains as a stripe has chunks are too few as well. The
+// control plane refuses the shutdown of the last node of a rack while its rack
+// peers are down, because two racks with an online node are fewer than the
+// three chunks of a stripe. Admitted by domain, the last window of the rack
+// had its shutdown refused until it failed.
+func TestExactlyEnoughFailureDomainsAreCountedByWorker(t *testing.T) {
+	other, itsNode := aWindowIn("another-window", "another-node", opsElsewhere, rackA)
+	r, apiClient := anOpsWorld(t, aControlPlane(), other, itsNode,
+		aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC))
+	laidOutInDomains(t, apiClient, "2x1")
+
+	if !held(t, r, aWindow("a-window")) {
+		t.Error("two workers of one domain went down together although the two " +
+			"domains left are fewer than the three chunks of a stripe")
+	}
+}
+
+// The floor is kept by the domains left when every unit the storage can afford
+// is down, so a fault tolerance of two takes two spare domains. Five racks
+// leave three for the four chunks of a 2+2 stripe, and the count is by worker:
+// two workers of one rack are both slots. A sixth rack makes them one.
+func TestAHigherFaultToleranceTakesMoreSpareDomains(t *testing.T) {
+	first, firstNode := aWindowIn("window-a2", "node-a2", "worker-a2", rackA)
+	second, secondNode := aWindowIn("window-a3", "node-a3", "worker-a3", rackA)
+	r, apiClient := anOpsWorld(t, aControlPlane(), first, firstNode, second, secondNode,
+		aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC),
+		aNodeIn("node-d", "worker-d", rackD), aNodeIn("node-e", "worker-e", rackE))
+	laidOutInDomains(t, apiClient, "2x2")
+	allowing(t, apiClient, 2)
+
+	if !held(t, r, aWindow("a-window")) {
+		t.Error("three workers of one domain went down together at a fault tolerance of two " +
+			"although two domains down leave three for the four chunks of a stripe")
+	}
+
+	if err := apiClient.Create(context.Background(), aNodeIn("node-f", "worker-f", rackF)); err != nil {
+		t.Fatalf("adding a sixth domain: %v", err)
+	}
+	if held(t, r, aWindow("a-window")) {
+		t.Error("a worker waited for workers of its own failure domain although " +
+			"two domains down leave four for the four chunks of a stripe")
+	}
+}
+
 // A label on a node means nothing to a cluster that is not in failure-domain
 // mode: the control plane placed its chunks without it.
 func TestAClusterOutsideFailureDomainModeIsCountedByWorker(t *testing.T) {
 	other, itsNode := aWindowIn("another-window", "another-node", opsElsewhere, rackA)
 	r, apiClient := anOpsWorld(t, aControlPlane(), other, itsNode,
 		aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC))
-	laidOutInDomains(t, apiClient, "2x1")
+	laidOutInDomains(t, apiClient, "1x1")
 
 	var cluster simplyblockv1alpha2.StorageCluster
 	key := client.ObjectKey{Namespace: opsNamespace, Name: opsCluster}
@@ -184,7 +238,7 @@ func TestANodeWithNoFailureDomainMakesTheCountByWorker(t *testing.T) {
 	r, apiClient := anOpsWorld(t, aControlPlane(), other, itsNode,
 		aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC),
 		aNodeIn("node-nowhere", "worker-n", ""))
-	laidOutInDomains(t, apiClient, "2x1")
+	laidOutInDomains(t, apiClient, "1x1")
 
 	if !held(t, r, aWindow("a-window")) {
 		t.Error("two workers went down together although a node of the cluster is in no domain")
@@ -201,7 +255,7 @@ func TestAWindowWaitsWhileAWorkerOfItsDomainIsStillGoingDown(t *testing.T) {
 	itsNode.Status.Status = nodeStatusInShutdown
 	r, apiClient := anOpsWorld(t, aControlPlane(), other, itsNode,
 		aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC))
-	laidOutInDomains(t, apiClient, "2x1")
+	laidOutInDomains(t, apiClient, "1x1")
 
 	if !held(t, r, aWindow("a-window")) {
 		t.Error("a window was admitted while a worker of its domain was still shutting down")
@@ -255,7 +309,7 @@ func degradedBy(t *testing.T, scheme string, down *simplyblockv1alpha2.StorageNo
 // one more of them down, and holding the window would make a whole-domain
 // maintenance one worker at a time again.
 func TestAWindowIsAdmittedToAClusterItsOwnDomainDegraded(t *testing.T) {
-	if degradedBy(t, "2x1", aNodeIn("node-a2", "worker-a2", rackA)) {
+	if degradedBy(t, "1x1", aNodeIn("node-a2", "worker-a2", rackA)) {
 		t.Error("the window was held on a cluster that only its own failure domain degraded")
 	}
 }
@@ -263,7 +317,7 @@ func TestAWindowIsAdmittedToAClusterItsOwnDomainDegraded(t *testing.T) {
 // A node down in another failure domain is a chunk already missing from the
 // stripes this window's node holds a chunk of.
 func TestAWindowWaitsOnAClusterAnotherDomainDegraded(t *testing.T) {
-	if !degradedBy(t, "2x1", aNodeIn("node-b2", "worker-b2", rackB)) {
+	if !degradedBy(t, "1x1", aNodeIn("node-b2", "worker-b2", rackB)) {
 		t.Error("the window was admitted although a node of another failure domain is down")
 	}
 }
@@ -277,6 +331,16 @@ func TestAWindowWaitsOnADegradedClusterWithTooFewDomains(t *testing.T) {
 	}
 }
 
+// With no spare domain a degraded cluster holds the window as well: the unit
+// is the worker, and the control plane would refuse the last shutdown of the
+// window's rack.
+func TestAWindowWaitsOnADegradedClusterWithNoSpareDomain(t *testing.T) {
+	if !degradedBy(t, "2x1", aNodeIn("node-a2", "worker-a2", rackA)) {
+		t.Error("the window was admitted to a degraded cluster whose two domains left " +
+			"are fewer than the three chunks of a stripe")
+	}
+}
+
 // Only a maintenance window is admitted this way. A relocation moves data
 // into the cluster, and a degraded cluster cannot take it.
 func TestOnlyAMaintenanceWindowIsAdmittedToADegradedCluster(t *testing.T) {
@@ -286,7 +350,7 @@ func TestOnlyAMaintenanceWindowIsAdmittedToADegradedCluster(t *testing.T) {
 	ops.Finalizers = []string{OpsFinalizer}
 	r, apiClient := anOpsWorld(t, aControlPlane(), ops, down,
 		aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC))
-	laidOutInDomains(t, apiClient, "2x1")
+	laidOutInDomains(t, apiClient, "1x1")
 	r.Clusters = &deliveredCluster{synced: true, reading: subscriptions.ClusterDTO{
 		ID: opsClusterID, Status: utils.ClusterStatusDegraded,
 	}}
@@ -307,7 +371,7 @@ func aDeviceOf(nodeName, name, status string) *simplyblockv1alpha2.StorageDevice
 	return device
 }
 
-// degradedWith runs one pass of a new window against a 2+1 cluster the control
+// degradedWith runs one pass of a new window against a 1+1 cluster the control
 // plane reports degraded, beside the given nodes and devices, and reports
 // whether the cluster gate held the window.
 func degradedWith(t *testing.T, objects ...client.Object) bool {
@@ -315,7 +379,7 @@ func degradedWith(t *testing.T, objects ...client.Object) bool {
 	ops := aWindow("a-window")
 	ops.Finalizers = []string{OpsFinalizer}
 	r, apiClient := anOpsWorld(t, aControlPlane(), append([]client.Object{ops}, objects...)...)
-	laidOutInDomains(t, apiClient, "2x1")
+	laidOutInDomains(t, apiClient, "1x1")
 	r.Clusters = &deliveredCluster{synced: true, reading: subscriptions.ClusterDTO{
 		ID: opsClusterID, Status: utils.ClusterStatusDegraded,
 	}}
@@ -378,8 +442,8 @@ func TestAWindowIsNotHeldByDevicesThatCostNothingMore(t *testing.T) {
 // A StorageNode the control plane has not registered holds no chunk, and its
 // failure domain is not one the stripes are spread over. Two domains with
 // nodes in the cluster and a third whose node is still provisioning are two
-// domains: a 2+1 stripe has two chunks in one of them, and the unit stays the
-// worker.
+// domains: with one of them down a 1+1 stripe has one domain left for its two
+// chunks, and the unit stays the worker.
 func TestANodeThatNeverJoinedIsNoFailureDomain(t *testing.T) {
 	other, itsNode := aWindowIn("another-window", "another-node", opsElsewhere, rackA)
 	provisioning := aNodeIn("node-c", "worker-c", rackC)
@@ -387,11 +451,11 @@ func TestANodeThatNeverJoinedIsNoFailureDomain(t *testing.T) {
 	provisioning.Status.Status = ""
 	r, apiClient := anOpsWorld(t, aControlPlane(), other, itsNode,
 		aNodeIn("node-b", "worker-b", rackB), provisioning)
-	laidOutInDomains(t, apiClient, "2x1")
+	laidOutInDomains(t, apiClient, "1x1")
 
 	if !held(t, r, aWindow("a-window")) {
 		t.Error("two workers of one failure domain entered maintenance together although " +
-			"the cluster's nodes are in two domains and a stripe has three chunks")
+			"the cluster's nodes are in two domains and a stripe has two chunks")
 	}
 }
 
@@ -405,7 +469,7 @@ func TestANodeThatNeverJoinedDoesNotHideTheDomains(t *testing.T) {
 	provisioning.Status.Status = ""
 	r, apiClient := anOpsWorld(t, aControlPlane(), other, itsNode,
 		aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC), provisioning)
-	laidOutInDomains(t, apiClient, "2x1")
+	laidOutInDomains(t, apiClient, "1x1")
 
 	if held(t, r, aWindow("a-window")) {
 		t.Error("a worker waited for another worker of its own failure domain because " +
@@ -424,7 +488,7 @@ func TestAWindowWaitsInHoldingForAPeerOnItsWayBack(t *testing.T) {
 			peer.Status.Status = status
 			r, apiClient := anOpsWorld(t, aControlPlane(), peer,
 				aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC))
-			laidOutInDomains(t, apiClient, "2x1")
+			laidOutInDomains(t, apiClient, "1x1")
 
 			if !held(t, r, aWindow("a-window")) {
 				t.Errorf("the window left Holding while a node of the cluster is %s", status)
@@ -440,7 +504,7 @@ func TestAWindowDoesNotWaitForAPeerThatIsDown(t *testing.T) {
 	peer.Status.Status = nodeStatusOffline
 	r, apiClient := anOpsWorld(t, aControlPlane(), peer,
 		aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC))
-	laidOutInDomains(t, apiClient, "2x1")
+	laidOutInDomains(t, apiClient, "1x1")
 
 	if held(t, r, aWindow("a-window")) {
 		t.Error("the window waited in Holding for a node that is offline")
@@ -503,7 +567,7 @@ func TestTheWorkerCapHoldsASecondWorkerOfTheSameFailureDomain(t *testing.T) {
 	other, itsNode := aWindowIn("another-window", "another-node", opsElsewhere, rackA)
 	r, apiClient := anOpsWorld(t, aControlPlane(), other, itsNode,
 		aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC))
-	laidOutInDomains(t, apiClient, "2x1")
+	laidOutInDomains(t, apiClient, "1x1")
 	cappedAt(t, apiClient, 1)
 
 	if !held(t, r, aWindow("a-window")) {
@@ -517,7 +581,7 @@ func TestTheWorkerCapCountsWorkersInsideAFailureDomain(t *testing.T) {
 	other, itsNode := aWindowIn("another-window", "another-node", opsElsewhere, rackA)
 	r, apiClient := anOpsWorld(t, aControlPlane(), other, itsNode,
 		aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC))
-	laidOutInDomains(t, apiClient, "2x1")
+	laidOutInDomains(t, apiClient, "1x1")
 	cappedAt(t, apiClient, 2)
 
 	if held(t, r, aWindow("a-window")) {
@@ -541,7 +605,7 @@ func TestTheWorkerCapDoesNotWidenWhatTheStorageCanAfford(t *testing.T) {
 	other, itsNode := aWindowIn("another-window", "another-node", opsElsewhere, rackB)
 	r, apiClient := anOpsWorld(t, aControlPlane(), other, itsNode,
 		aNodeIn("node-c", "worker-c", rackC))
-	laidOutInDomains(t, apiClient, "2x1")
+	laidOutInDomains(t, apiClient, "1x1")
 	cappedAt(t, apiClient, 5)
 
 	if !held(t, r, aWindow("a-window")) {
@@ -596,7 +660,7 @@ func TestAWindowWaitsInHoldingBesideADeviceOutInAnotherDomain(t *testing.T) {
 		aDeviceOf("node-b", "device-b1", cpDeviceUnavailable),
 		aDeviceOf(opsNodeName, "device-a1", cpDeviceUnavailable),
 		aDeviceOf("node-c", "device-c1", cpDeviceRemoved))
-	laidOutInDomains(t, apiClient, "2x1")
+	laidOutInDomains(t, apiClient, "1x1")
 
 	if !held(t, r, aWindow("a-window")) {
 		t.Error("the window left Holding beside a device of another failure domain that is out")
@@ -610,7 +674,8 @@ func TestADomainThatIsDownTakesASlotHoweverItCameDown(t *testing.T) {
 	alsoDown := aNodeIn("node-b2", "worker-b2", rackB)
 	alsoDown.Status.Status = nodeStatusOffline
 	r, apiClient := anOpsWorld(t, aControlPlane(), inWindow, itsNode, alsoDown,
-		aNodeIn("node-c", "worker-c", rackC), aNodeIn("node-d", "worker-d", "rack-d"))
+		aNodeIn("node-c", "worker-c", rackC), aNodeIn("node-d", "worker-d", rackD),
+		aNodeIn("node-e", "worker-e", rackE), aNodeIn("node-f", "worker-f", rackF))
 	laidOutInDomains(t, apiClient, "2x2")
 	allowing(t, apiClient, 2)
 

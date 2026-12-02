@@ -2062,17 +2062,27 @@ operations rather than nodes is what makes the gate correct across a multi-socke
 worker: two nodes on one host go into maintenance together, and the pair is one
 worker's worth of unavailability.
 
-**A failure domain is counted as one unit where it holds one chunk of a stripe at
-most.** That is a cluster with `enableFailureDomains` set, whose every node
-declares a failure domain, and which has at least `ndcs + npcs` domains. Only
+**A failure domain is counted as one unit where a whole one may be down at
+once.** That is a cluster with `enableFailureDomains` set, whose every node
+declares a failure domain, and whose remaining failure domains keep the control
+plane's floor. The control plane refuses a planned shutdown that leaves fewer
+failure domains with an online node than a stripe has chunks. A failure domain
+is therefore the unit only when the failure domains that remain keep that floor:
+`domains - tolerance >= ndcs + npcs`, where `tolerance` is the number of units
+the storage can afford down at once (`status.maxFaultTolerance`, read as 1 when
+unknown). Otherwise, the unit stays the worker. 1+1 on three failure domains at a
+tolerance of 1 is counted by domain, 2+1 on three by worker, and 2+2 at a
+tolerance of 2 takes six. Only
 the nodes the control plane has registered are counted: a node still being
 provisioned holds no chunk, and its domain is not one the stripes are spread
 over. Every
 worker of one domain being down then costs a stripe what one worker being down
 costs it, so the workers of a domain are admitted together and the limit counts
 domains: at a fault tolerance of one, one whole failure domain may be in
-maintenance at once. With fewer domains a domain holds several chunks of a
-stripe, and the count stays by worker. How many workers of the domain are
+maintenance at once. With exactly `ndcs + npcs` domains the control plane
+refuses the shutdown of the last node of a domain while the others of the domain
+are down, and with fewer a domain holds several chunks of a stripe: on both the
+count stays by worker. How many workers of the domain are
 cordoned at once is what the drain decides, a MachineConfigPool's
 `maxUnavailable` for example. `spec.maxConcurrentWorkerRestarts`, where the
 cluster states one, caps the workers in maintenance inside a domain too: a

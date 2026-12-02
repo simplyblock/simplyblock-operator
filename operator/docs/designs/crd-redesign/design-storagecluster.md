@@ -301,8 +301,9 @@ none has none.
 It is one of two limits, and the maintenance gate applies them apart
 ([`design-storagenode.md`](design-storagenode.md) §10). The other is what the
 storage can afford, `status.maxFaultTolerance`, which is not configurable and is
-counted in failure domains on a cluster whose domains each hold one chunk of a
-stripe at most, and in workers everywhere else. The cap is applied on top of that
+counted in failure domains on a cluster whose remaining failure domains keep the
+control plane's floor (`domains - tolerance >= ndcs + npcs`), and in workers
+everywhere else. The cap is applied on top of that
 limit and cannot widen it. `status.maxConcurrentWorkerRestarts` publishes the cap
 as stated, and is absent when none is.
 

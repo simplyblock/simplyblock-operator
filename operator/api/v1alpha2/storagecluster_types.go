@@ -1095,8 +1095,9 @@ type StorageClusterSpec struct {
 	//
 	// It is applied on top of what the storage can afford and cannot widen it.
 	// That limit is status.maxFaultTolerance, counted in failure domains on a
-	// cluster with enableFailureDomains set and at least as many failure domains
-	// as a stripe has chunks, and in workers everywhere else.
+	// cluster with enableFailureDomains set whose failure domains, less that
+	// tolerance, are at least as many as a stripe has chunks, and in workers
+	// everywhere else.
 	// +kubebuilder:validation:Minimum=1
 	// +optional
 	MaxConcurrentWorkerRestarts *int32 `json:"maxConcurrentWorkerRestarts,omitempty"`

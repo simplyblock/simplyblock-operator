@@ -95,9 +95,10 @@ func (r *StorageNodeOpsReconciler) performMaintenanceStep(
 // across a multi-socket worker: two nodes on one host go into maintenance
 // together, and the pair is one worker's worth of unavailability, so the count
 // is by distinct worker. A failure domain is counted the same way on a cluster
-// where a domain holds one chunk of a stripe at most (maintenancedomains.go):
-// every worker of one domain is one domain's worth of unavailability, so the
-// workers of a domain are admitted together and this limit counts domains.
+// whose remaining failure domains keep the control plane's floor
+// (maintenancedomains.go): every worker of one domain is one domain's worth of
+// unavailability, so the workers of a domain are admitted together and this
+// limit counts domains.
 //
 // The second is spec.maxConcurrentWorkerRestarts, the owner's cap for the sake
 // of whatever else runs on those workers. It is counted in workers on every
@@ -119,12 +120,7 @@ func (r *StorageNodeOpsReconciler) maintenanceHold(
 		return false, err
 	}
 
-	// A cluster whose fault tolerance is unknown is read as one that can afford
-	// one unit down, which is the safe reading.
-	limit := int32(1)
-	if tolerance := cluster.Status.MaxFaultTolerance; tolerance != nil && *tolerance > 0 {
-		limit = *tolerance
-	}
+	limit := affordableUnits(&cluster)
 
 	layout, err := r.maintenanceLayout(ctx, &cluster)
 	if err != nil {

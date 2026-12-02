@@ -6,12 +6,19 @@
 // failure domains, and with at least as many domains as a stripe has chunks a
 // domain holds one chunk of any stripe at most. Every worker of one domain
 // being down then costs a stripe exactly what one worker being down costs it,
-// so the domain is the unit, and its workers go into maintenance together the
-// way the sockets of one host do.
+// and its workers can go into maintenance together the way the sockets of one
+// host do.
 //
-// With fewer domains than chunks a domain holds several chunks of a stripe,
-// two of its workers down are two chunks lost, and the unit stays the worker.
-// The control plane applies the same rule to a shutdown, and refuses the one
+// The control plane also refuses a planned shutdown that leaves fewer failure
+// domains with an online node than a stripe has chunks. A failure domain is
+// therefore the unit only when the failure domains that remain keep that
+// floor: domains - tolerance >= ndcs + npcs, where tolerance is the number of
+// units the storage can afford down at once (status.maxFaultTolerance, read as
+// 1 when unknown). Otherwise, the unit stays the worker. 1+1 on three failure
+// domains at a tolerance of 1 is counted by domain, 2+1 on three by worker,
+// and 2+2 at a tolerance of 2 takes six.
+//
+// The control plane applies its rule to every shutdown, and refuses the one
 // that breaks it; this file is why the operator does not ask for it.
 //
 // design-storagenode.md §10.
@@ -60,8 +67,21 @@ func (r *StorageNodeOpsReconciler) maintenanceLayout(
 		layout.nodes = append(layout.nodes, *node)
 	}
 	layout.byDomain = ptr.BoolFromOrFalse(cluster.Spec.EnableFailureDomains) &&
-		oneChunkPerDomain(cluster.Status.ErasureCodingScheme, joined(layout.nodes))
+		domainIsTheUnit(cluster.Status.ErasureCodingScheme,
+			affordableUnits(cluster), joined(layout.nodes))
 	return layout, nil
+}
+
+// affordableUnits is how many units the storage can afford down at once, which
+// is the fault tolerance the control plane reports.
+//
+// A cluster whose fault tolerance is unknown is read as one that can afford
+// one unit down, which is the safe reading.
+func affordableUnits(cluster *simplyblockv1alpha2.StorageCluster) int32 {
+	if tolerance := cluster.Status.MaxFaultTolerance; tolerance != nil && *tolerance > 0 {
+		return *tolerance
+	}
+	return 1
 }
 
 // joined are the nodes the control plane has registered.
@@ -81,8 +101,16 @@ func joined(nodes []simplyblockv1alpha2.StorageNode) []simplyblockv1alpha2.Stora
 	return registered
 }
 
-// oneChunkPerDomain reports whether the nodes' failure domains are enough for
-// a domain to hold one chunk of a stripe at most.
+// domainIsTheUnit reports whether the nodes' failure domains are enough for a
+// whole one to be down at once: the failure domains that remain keep the
+// control plane's floor, domains - tolerance >= ndcs + npcs.
+//
+// The control plane refuses a planned shutdown that leaves fewer failure
+// domains with an online node than a stripe has chunks. With exactly as many
+// domains as chunks a domain holds one chunk of a stripe at most, and still
+// the shutdown of the last node of a domain is refused while the others of the
+// domain are down: the window admitted for it waited on a refusal until it
+// failed.
 //
 // A layout that cannot be read, one with no parity, a cluster with no node in
 // it yet, and a node that declares no domain all answer no. Each is a cluster
@@ -93,7 +121,7 @@ func joined(nodes []simplyblockv1alpha2.StorageNode) []simplyblockv1alpha2.Stora
 // its first node after stripes were placed holds none of their chunks until
 // they are placed again, and this does not see that: the control plane's own
 // refusal of a shutdown is what stands behind it.
-func oneChunkPerDomain(scheme string, nodes []simplyblockv1alpha2.StorageNode) bool {
+func domainIsTheUnit(scheme string, tolerance int32, nodes []simplyblockv1alpha2.StorageNode) bool {
 	chunks, err := utils.RequiredNodesFromErasureCodingScheme(scheme)
 	if err != nil {
 		return false
@@ -111,7 +139,7 @@ func oneChunkPerDomain(scheme string, nodes []simplyblockv1alpha2.StorageNode) b
 		}
 		domains[domain] = struct{}{}
 	}
-	return len(domains) >= chunks
+	return len(domains)-int(tolerance) >= chunks
 }
 
 // unitOf names what the node's unavailability is counted as: its failure

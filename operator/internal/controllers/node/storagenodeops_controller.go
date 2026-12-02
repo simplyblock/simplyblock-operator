@@ -917,7 +917,7 @@ func (r *StorageNodeOpsReconciler) clusterReady(
 
 // degradedByOwnDomain reports a maintenance window whose cluster is degraded
 // only by nodes of the window's own failure domain, on a cluster where a
-// domain holds one chunk of a stripe at most (maintenancedomains.go).
+// failure domain is the unit (maintenancedomains.go).
 //
 // Such a cluster can take one more node of that domain down: the stripes the
 // node holds a chunk of have lost nothing to the nodes already down. That is

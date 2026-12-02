@@ -706,7 +706,7 @@ Files: `operator/internal/controllers/node/hostmaintenance_test.go`,
 | U-363 | The window lets the manager go when it lets the storage pod go                                       | Regression | `TestTheWindowLetsTheManagerGoWhenItLetsTheStoragePodGo`    |
 | U-364 | A step of another action reached under this one: terminal rather than stalled                        | Negative   | `TestAStepOfAnotherActionEndsTheWindow`                     |
 | U-532 | The step ends only when the worker is uncordoned and its API answers                                 | Regression | `TestAWindowWaitsForTheWorkerToBeUncordoned`                |
-| U-535 | Two workers of one failure domain: the second is admitted beside the first                           | Positive   | `TestWorkersOfOneFailureDomainEnterMaintenanceTogether`     |
+| U-535 | Two workers of one failure domain, with a spare domain: the second is admitted beside the first      | Positive   | `TestWorkersOfOneFailureDomainEnterMaintenanceTogether`     |
 | U-536 | A worker of another failure domain holds at `Holding`                                                | Negative   | `TestAWorkerOfAnotherFailureDomainWaitsItsTurn`             |
 | U-537 | The limit counts failure domains: two admit a second domain and not a third                          | Boundary   | `TestTheLimitCountsFailureDomains`                          |
 | U-538 | Fewer failure domains than a stripe has chunks: the count is by worker                               | Boundary   | `TestTooFewFailureDomainsAreCountedByWorker`                |
@@ -737,6 +737,9 @@ Files: `operator/internal/controllers/node/hostmaintenance_test.go`,
 | U-593 | Counted by worker: a window holds beside a node of another worker that is not online                 | Negative   | `TestAWindowWaitsInHoldingBesideAnotherWorkerThatIsDown`    |
 | U-594 | The window of a node that is already offline does not wait for another domain                        | Positive   | `TestAWindowOfANodeThatIsDownDoesNotWaitForAnotherDomain`   |
 | U-595 | A window holds while the window of another unit is still shutting its node down                      | Negative   | `TestAWindowWaitsWhileAWorkerOfAnotherUnitIsStillGoingDown` |
+| U-601 | As many failure domains as a stripe has chunks: the count is by worker                               | Boundary   | `TestExactlyEnoughFailureDomainsAreCountedByWorker`         |
+| U-602 | 2+2 at a fault tolerance of 2: by worker on five failure domains, by domain on six                   | Boundary   | `TestAHigherFaultToleranceTakesMoreSpareDomains`            |
+| U-603 | A degraded cluster with no spare failure domain holds the window                                     | Boundary   | `TestAWindowWaitsOnADegradedClusterWithNoSpareDomain`       |
 
 ### Ops Shape: The Step Machine (design §6.3)
 
