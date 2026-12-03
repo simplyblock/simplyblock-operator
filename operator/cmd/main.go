@@ -49,7 +49,6 @@ import (
 	// to ensure that exec-entrypoint and run can make use of them.
 	_ "k8s.io/client-go/plugin/pkg/client/auth"
 
-	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -1750,7 +1749,8 @@ func (leaderOnly) NeedLeaderElection() bool { return true }
 
 // newSwitchoverServer builds the operator's SwitchoverService. A move that had
 // to be forced, because the site the volume was served from is not online, is
-// announced on this namespace's StorageCluster as SyncPeerSiteOffline.
+// announced on this site's stretched StorageCluster as SyncForcedPromote once
+// the backend has taken it, and one it turned down as SyncForcedPromoteFailed.
 func newSwitchoverServer(mgr ctrl.Manager, namespace string) *atlasswitchover.Server {
 	backend := &switchover.Backend{
 		Endpoint:   controlplanecontroller.NewEndpointResolver(mgr.GetClient(), namespace),
@@ -1760,17 +1760,13 @@ func newSwitchoverServer(mgr ctrl.Manager, namespace string) *atlasswitchover.Se
 		backend.Transport = cfg.Transport
 	}
 	server := atlasswitchover.New(backend, slog.Default().With("component", "switchover"))
-	recorder := mgr.GetEventRecorder("switchover")
-	server.OnForced = func(volume, from, to string) {
-		var clusters simplyblockv1alpha2.StorageClusterList
-		if err := mgr.GetClient().List(context.Background(), &clusters, client.InNamespace(namespace)); err != nil {
-			return
-		}
-		for i := range clusters.Items {
-			recorder.Eventf(&clusters.Items[i], nil, corev1.EventTypeWarning, "SyncPeerSiteOffline", "SyncPeerSiteOffline",
-				"volume %s was promoted on site %s by force: site %s, which served it, is not online", volume, to, from)
-		}
+	forced := &vrgfollow.ForcedPromotions{
+		Client:    mgr.GetClient(),
+		Recorder:  mgr.GetEventRecorder("switchover"),
+		Namespace: namespace,
 	}
+	server.OnForced = forced.Promoted
+	server.OnForcedFailed = forced.Failed
 	return server
 }
 
