@@ -119,8 +119,6 @@ func scrapeJob(t *testing.T, objects []client.Object) (string, []string) {
 	return findTyped[*corev1.Secret](t, objects, ref["name"]).StringData[ref["key"]], mounted
 }
 
-// Prometheus is watched, and a Prometheus at zero degrades the control plane
-// rather than making it unavailable.
 // The data directory is the volume itself. A subPath is made by the kubelet,
 // as root, where the kubelet sees the volume: on a host-path volume the pod's
 // user cannot write it, and on Talos it is not on the volume at all.
@@ -145,23 +143,31 @@ func TestPrometheusAdoptsTheDataOfAnInstallThatUsedTheSubPath(t *testing.T) {
 	if len(inits) != 1 {
 		t.Fatalf("init containers = %d, want the one that adopts the data", len(inits))
 	}
-	c := inits[0].(map[string]any)
+	c, _ := inits[0].(map[string]any)
 	if c["name"] != prometheusAdoptContainer {
 		t.Errorf("init container = %v", c["name"])
 	}
-	mounts := c["volumeMounts"].([]any)
-	m := mounts[0].(map[string]any)
+	mounts, _, _ := unstructured.NestedSlice(c, "volumeMounts")
+	if len(mounts) != 1 {
+		t.Fatalf("the container mounts %v, want the data volume alone", mounts)
+	}
+	m, _ := mounts[0].(map[string]any)
 	if m["name"] != "prometheus-simplyblock-db" || m["mountPath"] != "/prometheus" {
 		t.Errorf("the container mounts %v", m)
 	}
 	if _, sub := m["subPath"]; sub {
 		t.Error("the container mounts a subPath, which is what it is there to leave behind")
 	}
-	script := c["command"].([]any)[2].(string)
+	command, _, _ := unstructured.NestedSlice(c, "command")
+	if len(command) != 3 {
+		t.Fatalf("command = %v, want sh -ec <script>", command)
+	}
+	script, _ := command[2].(string)
 	for _, want := range []string{
 		`d=/prometheus/prometheus-db`,
 		`[ -d "$d" ] || exit 0`,
-		`[ -e "/prometheus/${f##*/}" ] || mv "$f" /prometheus/`,
+		`if [ -e "/prometheus/${f##*/}" ]; then echo`,
+		`else mv "$f" /prometheus/; fi`,
 	} {
 		if !strings.Contains(script, want) {
 			t.Errorf("the script lacks %q:\n%s", want, script)
@@ -181,6 +187,8 @@ func TestTheUpgradeCopyWritesToTheTopOfTheNewVolume(t *testing.T) {
 	}
 }
 
+// Prometheus is watched, and a Prometheus at zero degrades the control plane
+// rather than making it unavailable.
 func TestPrometheusIsANonEssentialComponent(t *testing.T) {
 	for _, comp := range componentTable {
 		if comp.name == ComponentPrometheus {

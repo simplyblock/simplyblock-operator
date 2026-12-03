@@ -203,17 +203,19 @@ func rebalancerProbeMonitor(namespace string) *unstructured.Unstructured {
 
 // prometheusAdoptScript moves what an earlier install wrote under the
 // subdirectory to the top of the volume, where the data directory is now. It
-// runs before every start and is done when the subdirectory is gone: an entry
-// is moved only where none of its name is at the top, so a run that was cut
-// short is carried on by the next, and nothing a running Prometheus has
-// written since is replaced. The lock and the query log of the last run are
-// not history.
+// runs before every start and has nothing to do once the subdirectory is
+// gone: an entry is moved only where none of its name is at the top, so a run
+// that was cut short is carried on by the next, and nothing a running
+// Prometheus has written since is replaced. An entry that is left behind for
+// that reason is named in the container's log, and the subdirectory stays
+// with it. The lock and the query log of the last run are not history.
 const prometheusAdoptScript = `d=/prometheus/` + prometheusSubPathDir + `
 [ -d "$d" ] || exit 0
 rm -f "$d/lock" "$d/queries.active"
 for f in "$d"/* "$d"/.[!.]*; do
   [ -e "$f" ] || continue
-  [ -e "/prometheus/${f##*/}" ] || mv "$f" /prometheus/
+  if [ -e "/prometheus/${f##*/}" ]; then echo "left in $d, one of its name is in the data directory: ${f##*/}"
+  else mv "$f" /prometheus/; fi
 done
 rmdir "$d" 2>/dev/null || true`
 
@@ -262,6 +264,10 @@ func prometheusResource(cp *simplyblockv1alpha2.ControlPlane) *unstructured.Unst
 		"podMonitorSelector":     selector,
 		"resources":              resources("100m", "512Mi", "500m", "1Gi"),
 		"storage": map[string]any{
+			// Marked deprecated in the prometheus-operator's CRD (v0.95.2:
+			// "subPath usage will be removed in a future release"). A CRD
+			// that drops the field prunes it without a word and the subPath
+			// is back: check for it when the bundled operator is updated.
 			"disableMountSubPath": true,
 			"volumeClaimTemplate": map[string]any{"spec": claim},
 		},
