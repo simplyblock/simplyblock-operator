@@ -222,6 +222,15 @@ var detailNamesAThing = map[blockdev.Reason]bool{
 // simplyblock's own content is taken for the reason a whole disk carrying it
 // is (blockdev.ContentSimplyblock): a deployment that was removed leaves its
 // journal and data partitions behind, and the next discovery has to find them.
+//
+// The content alone does not say the deployment was removed. A running node
+// holds its logical block devices open without excluding anyone, so its
+// partitions read the same. What keeps them out of a draft is that a worker
+// with a StorageNode in this namespace is not part of a run
+// (workersAlreadyTaken). A worker that runs a node this namespace has no
+// StorageNode for is not covered: one of another namespace, one whose
+// StorageNode was deleted while SPDK is still up, or one deployed outside the
+// operator. The same holds for ownPartitionedDisk below.
 func offeredPartition(device nodeprobe.Device) bool {
 	if device.Kind != string(blockdev.KindPartition) ||
 		!device.OnlyRejectedFor(string(blockdev.ReasonNotAWholeDisk)) {
