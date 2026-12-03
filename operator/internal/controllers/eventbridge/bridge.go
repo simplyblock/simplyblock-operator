@@ -1,0 +1,398 @@
+// Package eventbridge records the control plane's event log as Kubernetes
+// events on the objects the entries are about
+// (docs/designs/design-control-plane-event-bridge.md).
+//
+// The subscription (cpinformer/subscriptions/eventlog.go) streams each
+// cluster's log and queues it; the bridge drains the queue, decides which
+// entries are worth an event (rules.go), finds the object each goes on
+// (mapping.go), and writes events.k8s.io/v1 Events itself, under names derived
+// from the entry, so that seeing an entry twice records it once.
+package eventbridge
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"sort"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	eventsv1 "k8s.io/api/events/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
+	logf "sigs.k8s.io/controller-runtime/pkg/log"
+
+	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/cpinformer/subscriptions"
+)
+
+const (
+	// ReportingController is the events' reportingController, by which the
+	// bridge's events can be told from the operator's own.
+	ReportingController = "simplyblock.io/control-plane-bridge"
+
+	// ReasonEventsMissed is the Warning on a cluster for a stretch of its log
+	// that may not have been recorded (§9.3).
+	ReasonEventsMissed = "ControlPlaneEventsMissed"
+
+	// snapshotTail is how many entries the control plane's stream snapshot
+	// holds (EVENT_LOG_TAIL). A snapshot this long may not reach back to the
+	// last entry recorded.
+	snapshotTail = 50
+
+	// backfillLimit is how many entries a backfill asks for.
+	backfillLimit = 500
+
+	// firstStartWindow is how far back a bridge with no mark records: the
+	// lifetime of an event, so a first start records nothing that would
+	// already have expired.
+	firstStartWindow = time.Hour
+
+	// flushInterval is how often the marks are written to the clusters.
+	flushInterval = 30 * time.Second
+)
+
+// Source is the event-log subscription as the bridge reads it.
+type Source interface {
+	Batches() <-chan subscriptions.LogBatch
+	TakeOverflow(clusterID string) bool
+}
+
+// position is one entry of a log: where the bridge has got to.
+type position struct {
+	date time.Time
+	id   string
+}
+
+// after reports whether the entry comes after the position. Entries of the
+// same millisecond are told apart by id but not ordered by it, since ids are
+// random: another entry of that millisecond counts as after, and a second
+// sighting of it is absorbed by its event's name.
+func (p position) after(e subscriptions.LogEntry) bool {
+	return e.Date.After(p.date) || (e.Date.Equal(p.date) && e.ID != p.id)
+}
+
+// Bridge drains the event-log subscription and records events. It runs on
+// the leader only: two replicas would each record every entry.
+type Bridge struct {
+	Client client.Client
+	Source Source
+	// Backfill reads a cluster's most recent log entries over the API, oldest
+	// first, when the stream's tail does not reach back far enough.
+	Backfill func(ctx context.Context, clusterID string, limit int) ([]subscriptions.LogEntry, error)
+	// Instance is the events' reportingInstance, the pod's name.
+	Instance string
+	// Now is the clock, time.Now when nil.
+	Now func() time.Time
+
+	mapper mapper
+	// marks is, per backend cluster, the newest entry read; dirty those not
+	// yet written to the cluster's status.
+	marks map[string]position
+	dirty map[string]bool
+}
+
+// NeedLeaderElection implements manager.LeaderElectionRunnable.
+func (b *Bridge) NeedLeaderElection() bool { return true }
+
+// Start implements manager.Runnable: it records batches until ctx ends, writes
+// the marks every flushInterval, and once more on the way out.
+func (b *Bridge) Start(ctx context.Context) error {
+	ticker := time.NewTicker(flushInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			// The manager's context is gone; the last write gets one of its own.
+			final, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			b.flush(final)
+			cancel()
+			return nil
+		case batch := <-b.Source.Batches():
+			b.process(ctx, batch)
+		case <-ticker.C:
+			b.flush(ctx)
+		}
+	}
+}
+
+// process records one batch of a cluster's log.
+func (b *Bridge) process(ctx context.Context, batch subscriptions.LogBatch) {
+	log := logf.FromContext(ctx).WithValues("cluster", batch.ClusterID)
+	b.init()
+	cluster := b.cluster(ctx, batch.ClusterID)
+	if cluster == nil {
+		log.V(1).Info("no StorageCluster for the log; entries skipped", "entries", len(batch.Entries))
+		return
+	}
+	mark, marked := b.markOf(cluster)
+
+	entries := append([]subscriptions.LogEntry(nil), batch.Entries...)
+	sort.SliceStable(entries, func(i, j int) bool { return entries[i].Date.Before(entries[j].Date) })
+
+	if b.Source.TakeOverflow(batch.ClusterID) && marked && len(entries) > 0 {
+		b.missed(ctx, cluster, mark, entries[0].Date)
+	}
+	if batch.Kind == subscriptions.LogBatchSnapshot && marked && len(entries) >= snapshotTail &&
+		entries[0].Date.After(mark.date) {
+		entries = b.backfill(ctx, cluster, mark, entries)
+	}
+
+	if batch.Kind == subscriptions.LogBatchUpdated {
+		for _, e := range entries {
+			b.repeat(ctx, cluster, e)
+		}
+		return
+	}
+
+	floor := b.now().Add(-firstStartWindow)
+	for _, e := range entries {
+		if marked && !mark.after(e) {
+			continue
+		}
+		if marked || e.Date.After(floor) {
+			b.forward(ctx, cluster, e)
+		}
+		mark, marked = position{date: e.Date, id: e.ID}, true
+	}
+	if marked {
+		b.marks[batch.ClusterID] = mark
+		b.dirty[batch.ClusterID] = true
+	}
+}
+
+// backfill reads further back than the tail. It returns what the backfill
+// read when that reaches the mark, and otherwise reports the gap and carries
+// on with what it has.
+func (b *Bridge) backfill(
+	ctx context.Context, cluster *simplyblockv1alpha2.StorageCluster, mark position, tail []subscriptions.LogEntry,
+) []subscriptions.LogEntry {
+	read, err := b.Backfill(ctx, cluster.Status.UUID, backfillLimit)
+	if err == nil {
+		sort.SliceStable(read, func(i, j int) bool { return read[i].Date.Before(read[j].Date) })
+	}
+	if err != nil || len(read) == 0 || read[0].Date.After(mark.date) {
+		logf.FromContext(ctx).Info("the event log could not be read back to the last entry recorded",
+			"cluster", cluster.Name, "error", err)
+		b.missed(ctx, cluster, mark, tail[0].Date)
+		if err != nil || len(read) == 0 {
+			return tail
+		}
+	}
+	return read
+}
+
+// forward records one entry, if it is worth an event.
+func (b *Bridge) forward(ctx context.Context, cluster *simplyblockv1alpha2.StorageCluster, e subscriptions.LogEntry) {
+	eventType, ok := forwardAs(e)
+	if !ok {
+		return
+	}
+	tgt := b.mapper.resolve(ctx, cluster, e)
+	event, err := b.event(tgt, e, eventType)
+	if err == nil {
+		err = b.Client.Create(ctx, event)
+	}
+	if err != nil && !apierrors.IsAlreadyExists(err) {
+		logf.FromContext(ctx).Error(err, "a control-plane log entry could not be recorded",
+			"entry", e.ID, "object", tgt.regarding.GetName())
+	}
+}
+
+// repeat records that an entry repeated: its event's series count follows the
+// entry's, the way the events API counts a repetition. An entry not recorded
+// yet is recorded with its count.
+func (b *Bridge) repeat(ctx context.Context, cluster *simplyblockv1alpha2.StorageCluster, e subscriptions.LogEntry) {
+	eventType, ok := forwardAs(e)
+	if !ok {
+		return
+	}
+	tgt := b.mapper.resolve(ctx, cluster, e)
+	patch, _ := json.Marshal(map[string]any{"series": map[string]any{
+		"count": e.Count, "lastObservedTime": metav1.NewMicroTime(b.now()),
+	}})
+	existing := &eventsv1.Event{ObjectMeta: metav1.ObjectMeta{
+		Namespace: tgt.regarding.GetNamespace(), Name: eventName(tgt.regarding.GetName(), e)}}
+	err := b.Client.Patch(ctx, existing, client.RawPatch(types.MergePatchType, patch))
+	if apierrors.IsNotFound(err) {
+		var event *eventsv1.Event
+		if event, err = b.event(tgt, e, eventType); err == nil {
+			err = b.Client.Create(ctx, event)
+		}
+	}
+	if err != nil && !apierrors.IsAlreadyExists(err) {
+		logf.FromContext(ctx).Error(err, "a repeated control-plane log entry could not be counted", "entry", e.ID)
+	}
+}
+
+// event builds the Event for an entry on its target.
+func (b *Bridge) event(tgt target, e subscriptions.LogEntry, eventType string) (*eventsv1.Event, error) {
+	regarding, err := b.reference(tgt.regarding)
+	if err != nil {
+		return nil, err
+	}
+	event := &eventsv1.Event{
+		ObjectMeta:          metav1.ObjectMeta{Namespace: tgt.regarding.GetNamespace(), Name: eventName(tgt.regarding.GetName(), e)},
+		EventTime:           metav1.NewMicroTime(e.Date),
+		ReportingController: ReportingController,
+		ReportingInstance:   b.instance(),
+		Action:              actionOf(e),
+		Reason:              reasonOf(e),
+		Regarding:           regarding,
+		Note:                noteOf(e),
+		Type:                eventType,
+	}
+	if tgt.related != nil {
+		related, err := b.reference(tgt.related)
+		if err != nil {
+			return nil, err
+		}
+		event.Related = &related
+	}
+	// The events API counts a repetition in a series, which it accepts from a
+	// second occurrence on.
+	if e.Count >= 2 {
+		event.Series = &eventsv1.EventSeries{Count: int32(min(e.Count, 1<<30)), //nolint:gosec // bounded above
+			LastObservedTime: metav1.NewMicroTime(b.now())}
+	}
+	return event, nil
+}
+
+// missed records, once per gap, that entries between the mark and the first
+// entry read after it may not have been recorded, and keeps the gap on the
+// cluster's status.
+func (b *Bridge) missed(ctx context.Context, cluster *simplyblockv1alpha2.StorageCluster, mark position, to time.Time) {
+	regarding, err := b.reference(cluster)
+	if err != nil {
+		return
+	}
+	from := metav1.NewMicroTime(mark.date)
+	event := &eventsv1.Event{
+		ObjectMeta: metav1.ObjectMeta{Namespace: cluster.Namespace,
+			Name: fmt.Sprintf("%s.cp-missed-%d", cluster.Name, to.UnixMilli())},
+		EventTime:           metav1.NewMicroTime(b.now()),
+		ReportingController: ReportingController,
+		ReportingInstance:   b.instance(),
+		Action:              "ReadEventLog",
+		Reason:              ReasonEventsMissed,
+		Regarding:           regarding,
+		Type:                corev1.EventTypeWarning,
+		Note: fmt.Sprintf("control-plane log entries between %s and %s may not have been recorded as events, "+
+			"because more were written than the stream keeps while they were not being read; "+
+			"see sbctl cluster get-logs %s", mark.date.UTC().Format(time.RFC3339Nano),
+			to.UTC().Format(time.RFC3339Nano), cluster.Status.UUID),
+	}
+	if err := b.Client.Create(ctx, event); err != nil && !apierrors.IsAlreadyExists(err) {
+		logf.FromContext(ctx).Error(err, "the gap in the control-plane event log could not be recorded")
+	}
+	// The event is what a reader sees; a status write that fails is logged by
+	// patchStatus and the gap stays reported by the event.
+	_ = b.patchStatus(ctx, cluster, func(st *simplyblockv1alpha2.ControlPlaneEventsStatus) {
+		st.LastGap = &simplyblockv1alpha2.ControlPlaneLogGap{From: &from, To: metav1.NewMicroTime(to)}
+	})
+}
+
+// flush writes every mark that moved to its cluster's status.
+func (b *Bridge) flush(ctx context.Context) {
+	b.init()
+	for clusterID := range b.dirty {
+		cluster := b.cluster(ctx, clusterID)
+		if cluster == nil {
+			delete(b.dirty, clusterID)
+			continue
+		}
+		mark := b.marks[clusterID]
+		err := b.patchStatus(ctx, cluster, func(st *simplyblockv1alpha2.ControlPlaneEventsStatus) {
+			st.LastForwarded = &simplyblockv1alpha2.ControlPlaneLogPosition{
+				Date: metav1.NewMicroTime(mark.date), ID: mark.id}
+		})
+		if err == nil {
+			delete(b.dirty, clusterID)
+		}
+	}
+}
+
+// patchStatus changes the cluster's controlPlaneEvents status.
+func (b *Bridge) patchStatus(
+	ctx context.Context, cluster *simplyblockv1alpha2.StorageCluster,
+	change func(*simplyblockv1alpha2.ControlPlaneEventsStatus),
+) error {
+	base := cluster.DeepCopy()
+	if cluster.Status.ControlPlaneEvents == nil {
+		cluster.Status.ControlPlaneEvents = &simplyblockv1alpha2.ControlPlaneEventsStatus{}
+	}
+	change(cluster.Status.ControlPlaneEvents)
+	err := b.Client.Status().Patch(ctx, cluster, client.MergeFrom(base))
+	if err != nil {
+		logf.FromContext(ctx).Error(err, "the event bridge's position could not be written", "cluster", cluster.Name)
+	}
+	return err
+}
+
+// markOf is where the bridge has got to in the cluster's log: in memory, or
+// as the cluster's status last recorded it.
+func (b *Bridge) markOf(cluster *simplyblockv1alpha2.StorageCluster) (position, bool) {
+	if mark, ok := b.marks[cluster.Status.UUID]; ok {
+		return mark, true
+	}
+	if st := cluster.Status.ControlPlaneEvents; st != nil && st.LastForwarded != nil {
+		return position{date: st.LastForwarded.Date.Time, id: st.LastForwarded.ID}, true
+	}
+	return position{}, false
+}
+
+// cluster is the StorageCluster backed by the backend cluster, or nil.
+func (b *Bridge) cluster(ctx context.Context, clusterID string) *simplyblockv1alpha2.StorageCluster {
+	var clusters simplyblockv1alpha2.StorageClusterList
+	if err := b.Client.List(ctx, &clusters); err != nil {
+		return nil
+	}
+	for i := range clusters.Items {
+		if clusters.Items[i].Status.UUID == clusterID && clusters.Items[i].Spec.Supercluster == nil {
+			return &clusters.Items[i]
+		}
+	}
+	return nil
+}
+
+// reference is the object as an event's regarding or related reference.
+func (b *Bridge) reference(obj client.Object) (corev1.ObjectReference, error) {
+	gvk, err := apiutil.GVKForObject(obj, b.Client.Scheme())
+	if err != nil {
+		return corev1.ObjectReference{}, errors.Join(errors.New("an event's object has no kind"), err)
+	}
+	return corev1.ObjectReference{APIVersion: gvk.GroupVersion().String(), Kind: gvk.Kind,
+		Namespace: obj.GetNamespace(), Name: obj.GetName(), UID: obj.GetUID()}, nil
+}
+
+func (b *Bridge) init() {
+	if b.marks == nil {
+		b.marks = map[string]position{}
+	}
+	if b.dirty == nil {
+		b.dirty = map[string]bool{}
+	}
+	if b.mapper.reader == nil {
+		b.mapper.reader = b.Client
+	}
+}
+
+func (b *Bridge) now() time.Time {
+	if b.Now != nil {
+		return b.Now()
+	}
+	return time.Now()
+}
+
+func (b *Bridge) instance() string {
+	if b.Instance != "" {
+		return b.Instance
+	}
+	host, _ := os.Hostname()
+	return host
+}

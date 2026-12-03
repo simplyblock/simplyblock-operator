@@ -1548,6 +1548,12 @@ type StorageClusterStatus struct {
 	// +optional
 	Capacity *AggregateCapacity `json:"capacity,omitempty"`
 
+	// ControlPlaneEvents is how far the control plane's event log has been
+	// recorded as Kubernetes events, so a restart neither records an entry
+	// twice nor skips one unnoticed (design-control-plane-event-bridge.md §9).
+	// +optional
+	ControlPlaneEvents *ControlPlaneEventsStatus `json:"controlPlaneEvents,omitempty"`
+
 	// ObservedGeneration is the generation the rest of this status was computed
 	// from, so a stale status can be told from a current one.
 	// +optional
@@ -1874,3 +1880,39 @@ const (
 	// the Talos API, with the os:admin credentials Secret in the namespace.
 	TalosMachineConfigManaged TalosMachineConfigMode = "Managed"
 )
+
+// ControlPlaneEventsStatus is the position of the control-plane event bridge
+// in this cluster's event log.
+type ControlPlaneEventsStatus struct {
+	// LastForwarded is the newest log entry recorded as an event.
+	// +optional
+	LastForwarded *ControlPlaneLogPosition `json:"lastForwarded,omitempty"`
+
+	// LastGap is the most recent stretch of the log that may not have been
+	// recorded, because more entries were written than the stream keeps while
+	// the bridge was away.
+	// +optional
+	LastGap *ControlPlaneLogGap `json:"lastGap,omitempty"`
+}
+
+// ControlPlaneLogPosition is one entry of the control plane's event log.
+type ControlPlaneLogPosition struct {
+	// Date is when the control plane wrote the entry, to the microsecond:
+	// entries are milliseconds apart, and a mark rounded to the second would
+	// misplace every entry written later in that second.
+	Date metav1.MicroTime `json:"date"`
+
+	// ID is the entry's id, which orders entries written in the same
+	// millisecond.
+	ID string `json:"id"`
+}
+
+// ControlPlaneLogGap is a stretch of the log that may not have been recorded.
+type ControlPlaneLogGap struct {
+	// From is the last entry recorded before the gap.
+	// +optional
+	From *metav1.MicroTime `json:"from,omitempty"`
+
+	// To is the first entry recorded after it.
+	To metav1.MicroTime `json:"to"`
+}

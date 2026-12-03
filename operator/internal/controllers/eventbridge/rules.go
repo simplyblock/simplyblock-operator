@@ -1,0 +1,141 @@
+package eventbridge
+
+import (
+	"fmt"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	corev1 "k8s.io/api/core/v1"
+
+	"github.com/simplyblock/simplyblock-operator/internal/cpinformer/subscriptions"
+)
+
+// The control plane's log levels.
+const (
+	levelInfo     = "Info"
+	levelWarning  = "Warning"
+	levelError    = "Error"
+	levelCritical = "Critical"
+)
+
+// The control plane's model names an entry can be about.
+const (
+	kindCluster     = "Cluster"
+	kindStorageNode = "StorageNode"
+	kindDevice      = "NVMeDevice"
+	kindJMDevice    = "JMDevice"
+	kindPool        = "Pool"
+)
+
+// maxNoteBytes is the most an events.k8s.io/v1 note may hold.
+const maxNoteBytes = 1024
+
+// infoEventsForwarded are the Info entries that are news on their own: not a
+// status the operator already reports, and not one per volume (§6.1).
+var infoEventsForwarded = map[string]bool{"FLOOR": true, "LUN_TAKEOVER": true, "FENCE_LOOP": true}
+
+// infoLifecycleKinds are the kinds whose Info creation and deletion are
+// forwarded: few, and the objects the operator mirrors.
+var infoLifecycleKinds = map[string]bool{kindStorageNode: true, kindDevice: true, kindJMDevice: true, kindPool: true}
+
+// forwardAs is the type of the event an entry becomes, or false when it is
+// not forwarded (design-control-plane-event-bridge.md §6.1).
+//
+// Every Warning, Error and Critical entry is forwarded. Of the Info entries,
+// only a floor restored, a LUN takeover, a fence loop, and a node, device or
+// pool created or deleted are: a plain status change of a cluster, node,
+// device or pool is one the operator already reports from its own reading
+// (§6.2), and volume, snapshot and task entries are one per object and the
+// bulk of a busy log (§10).
+func forwardAs(e subscriptions.LogEntry) (string, bool) {
+	switch e.Level {
+	case levelWarning, levelError, levelCritical:
+		return corev1.EventTypeWarning, true
+	case levelInfo:
+		if infoEventsForwarded[e.Event] {
+			return corev1.EventTypeNormal, true
+		}
+		if (e.Event == "OBJ_CREATED" || e.Event == "OBJ_DELETED") && infoLifecycleKinds[e.ObjectKind] {
+			return corev1.EventTypeNormal, true
+		}
+	}
+	return "", false
+}
+
+// reasonOf is ControlPlane followed by the entry's situation, or by its coarse
+// event on an entry written before the control plane recorded one. The prefix
+// keeps the control plane's account apart from the operator's own reasons.
+func reasonOf(e subscriptions.LogEntry) string {
+	situation := e.Code
+	if situation == "" {
+		situation = e.Event
+	}
+	if situation == "" {
+		situation = "event"
+	}
+	return "ControlPlane" + camel(situation)
+}
+
+// actionOf is the part of the control plane the entry came from.
+func actionOf(e subscriptions.LogEntry) string {
+	if e.Domain == "" {
+		return "ControlPlane"
+	}
+	return camel(e.Domain)
+}
+
+// eventName is the event's name: the object's and the entry's, so a second
+// sighting of one entry (a reconnect's snapshot, a new leader) is a create
+// the API refuses as already there (§9.1).
+func eventName(object string, e subscriptions.LogEntry) string {
+	id := strings.ReplaceAll(e.ID, "-", "")
+	if len(id) > 16 {
+		id = id[:16]
+	}
+	return fmt.Sprintf("%s.cp-%s", object, strings.ToLower(id))
+}
+
+// noteOf is the control plane's message, then what finds the entry in
+// `sbctl cluster get-logs`: its id, who caused it, when, and the device or
+// distrib it names. The message is cut, on a character boundary, to keep the
+// whole within what the API accepts; the trailer is never cut.
+func noteOf(e subscriptions.LogEntry) string {
+	parts := []string{"cp-event " + e.ID}
+	if e.CausedBy != "" {
+		parts = append(parts, e.CausedBy)
+	}
+	if !e.Date.IsZero() {
+		parts = append(parts, e.Date.UTC().Format(time.RFC3339))
+	}
+	if e.StorageID != nil {
+		parts = append(parts, fmt.Sprintf("storage_id %d", *e.StorageID))
+	}
+	if e.VUID != nil {
+		parts = append(parts, fmt.Sprintf("vuid %d", *e.VUID))
+	}
+	trailer := " [" + strings.Join(parts, ", ") + "]"
+
+	message := e.Message
+	if room := maxNoteBytes - len(trailer); len(message) > room {
+		cut := room - len("…")
+		for cut > 0 && !utf8.RuneStart(message[cut]) {
+			cut--
+		}
+		message = message[:max(cut, 0)] + "…"
+	}
+	return message + trailer
+}
+
+// camel turns snake_case or SHOUTING_CASE into CamelCase.
+func camel(s string) string {
+	var b strings.Builder
+	for _, word := range strings.FieldsFunc(s, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+		lower := strings.ToLower(word)
+		r, size := utf8.DecodeRuneInString(lower)
+		b.WriteRune(unicode.ToUpper(r))
+		b.WriteString(lower[size:])
+	}
+	return b.String()
+}

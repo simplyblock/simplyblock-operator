@@ -79,6 +79,7 @@ import (
 	controlplanecontroller "github.com/simplyblock/simplyblock-operator/internal/controllers/controlplane"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/deployment"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/driver"
+	"github.com/simplyblock/simplyblock-operator/internal/controllers/eventbridge"
 	nodecontroller "github.com/simplyblock/simplyblock-operator/internal/controllers/node"
 	objectstorecontrollers "github.com/simplyblock/simplyblock-operator/internal/controllers/objectstore"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/pool"
@@ -104,6 +105,9 @@ var (
 )
 
 const (
+	// eventLogQueue is how many batches of control-plane log entries wait for
+	// the event bridge before one is dropped and reported as a gap.
+	eventLogQueue           = 1000
 	openShiftConfigAPIGroup = "config.openshift.io"
 	certManagerAPIGroup     = "cert-manager.io"
 	// ocmWorkGroupVersion is OCM's work API group/version, and ocmManifestWorkResource
@@ -636,6 +640,19 @@ func main() {
 	backupScopes := cpSubscriptions.AddSubscription(backupSubscription)
 	backupPolicySubscription := subscriptions.NewBackupPolicySubscription()
 	backupPolicyScopes := cpSubscriptions.AddSubscription(backupPolicySubscription)
+	// Each cluster's event log, scoped per cluster like the node stream, feeds
+	// the event bridge, which records the entries worth it as events on the
+	// objects they are about (design-control-plane-event-bridge.md).
+	eventLogSubscription := subscriptions.NewEventLogSubscription(eventLogQueue)
+	eventLogScopes := cpSubscriptions.AddSubscription(eventLogSubscription)
+	if err := mgr.Add(&eventbridge.Bridge{
+		Client:   mgr.GetClient(),
+		Source:   eventLogSubscription,
+		Backfill: eventbridge.NewBackfill(webapi.NewClient(streamCfg.Endpoint)),
+	}); err != nil {
+		setupLog.Error(err, "unable to add the control-plane event bridge")
+		os.Exit(1)
+	}
 	// How full a node is exists only in the metrics the control plane exports,
 	// so it comes from Prometheus rather than from the API or the stream. An
 	// endpoint that cannot be reached leaves the capacity absent from the
@@ -907,17 +924,18 @@ func main() {
 	clusterControlPlane := clustercontroller.NewControlPlane(controlPlaneEndpoint, controlPlaneCredential)
 
 	if err := (&clustercontroller.StorageClusterReconciler{
-		SiteLink:     siteLinkProber,
-		Client:       mgr.GetClient(),
-		Scheme:       mgr.GetScheme(),
-		Recorder:     mgr.GetEventRecorder("storagecluster-controller"),
-		API:          clusterControlPlane,
-		Namespace:    operatorNamespace,
-		Clusters:     clusterSubscription,
-		Tasks:        taskSubscription,
-		NodeScopes:   nodeScopes,
-		TaskScopes:   taskScopes,
-		BackupScopes: []*cpinformer.ScopeSet{backupScopes, backupPolicyScopes},
+		SiteLink:       siteLinkProber,
+		Client:         mgr.GetClient(),
+		Scheme:         mgr.GetScheme(),
+		Recorder:       mgr.GetEventRecorder("storagecluster-controller"),
+		API:            clusterControlPlane,
+		Namespace:      operatorNamespace,
+		Clusters:       clusterSubscription,
+		Tasks:          taskSubscription,
+		NodeScopes:     nodeScopes,
+		TaskScopes:     taskScopes,
+		EventLogScopes: eventLogScopes,
+		BackupScopes:   []*cpinformer.ScopeSet{backupScopes, backupPolicyScopes},
 		// Every subscription that names a StorageCluster needs the same
 		// mapping, and this reconciler is the only party that knows both the
 		// backend id and the object it was adopted as.

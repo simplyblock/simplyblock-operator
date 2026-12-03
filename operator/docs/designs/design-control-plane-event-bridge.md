@@ -1,6 +1,6 @@
 # Design Document: Control-Plane Event Bridge
 
-**Status:** Proposed
+**Status:** Phase 1 implemented (cluster, node, device, pool), not live-tested
 **Author:** geoffrey1330
 **Date:** 2026-12-03
 **Origin:** [`event-audit.md`](../event-audit.md) §3, priority P0
@@ -206,16 +206,19 @@ the event say which of these it is.
 
 ## 7. Mapping an Entry to an Object
 
-The entry's kind and id select the CR, using registries the operator already
-keeps. The mapping never reads the API, because it runs off the stream
-goroutine but on the bridge's hot path.
+The entry's kind and id select the CR. The mapping reads the manager's cache,
+never the API server, and only the cluster's own objects are candidates (an id
+another cluster's object carries is not this cluster's). Phase 1 resolves
+clusters, nodes and pools by `status.uuid` and devices by name from their node
+(`StorageDeviceName`), so it needs no new registry; the subscription itself does
+no lookup, since it runs on the stream goroutine.
 
 | `object_kind` | CR | Lookup |
 |---|---|---|
 | `Cluster` | StorageCluster | `ClusterRegistry` (backend cluster id → object) |
 | `StorageNode` | StorageNode | `NodeRegistry` (backend node id → object) |
 | `NVMeDevice` | StorageDevice | `NodeRegistry` for `object_node_id`, then the device subscription's index by device id |
-| `Pool` | StoragePool | New `PoolRegistry`, registered by the StoragePool controller as it learns `status.uuid` |
+| `Pool` | StoragePool | The cluster's StoragePool with that `status.uuid` |
 | `LVol`, `SnapShot` | the PVC bound to the volume (PV as related) | New index: PV `spec.csi.volumeHandle` → PV → `claimRef`. The handle is `cluster:pool:lvol`, built from `cluster_id`, `object_pool_id`, `object_id` |
 | `MgmtNode` | ControlPlane | The ControlPlane object in the operator namespace |
 | anything else, or no match | StorageCluster | The entry's cluster, with the object named in the message |
@@ -279,6 +282,14 @@ status:
 - **When it is written.** The bridge writes the mark at most every 30 s, and
   on shutdown. It is not written per entry, which would mean one status write
   per log entry.
+- **Dates are kept to the microsecond** (`metav1.MicroTime`). Entries are
+  milliseconds apart, and a mark rounded to the second would misplace every
+  entry written later in that second. Entries of the mark's own millisecond
+  are told apart by id but not ordered by it, since ids are random: another
+  entry of that millisecond counts as after the mark.
+- **On a first start, with no mark,** only entries of the last hour (the
+  lifetime of an event) are recorded, so a new bridge does not record a
+  snapshot of history as if it were news.
 - **On every snapshot**, entries at or before the mark are skipped. Entries
   between the mark and the moment the operator stopped fall inside the 30 s
   window, and §9.1 catches those.

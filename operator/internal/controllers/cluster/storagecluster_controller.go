@@ -131,6 +131,10 @@ type StorageClusterReconciler struct {
 	// cluster is the only object that knows when one exists.
 	TaskScopes *cpinformer.ScopeSet
 
+	// EventLogScopes, if set, streams this cluster's control-plane event log
+	// for the event bridge, opened and closed with the other streams.
+	EventLogScopes *cpinformer.ScopeSet
+
 	// BackupScopes are the data-protection band's streams, which are per
 	// cluster for the same reason the node stream is. They are a slice because
 	// backups and backup policies are two streams opened and closed together:
@@ -1586,6 +1590,9 @@ func (r *StorageClusterReconciler) openStreams(cluster *simplyblockv1alpha2.Stor
 	if r.TaskScopes != nil {
 		r.TaskScopes.Add(cpinformer.Scope{cluster.Status.UUID})
 	}
+	if r.EventLogScopes != nil {
+		r.EventLogScopes.Add(cpinformer.Scope{cluster.Status.UUID})
+	}
 	for _, registrar := range r.BackupRegistrars {
 		registrar.RegisterCluster(cluster.Status.UUID, client.ObjectKeyFromObject(cluster))
 	}
@@ -1604,6 +1611,9 @@ func (r *StorageClusterReconciler) closeStreams(clusterUUID string) {
 	}
 	if r.TaskScopes != nil {
 		r.TaskScopes.Remove(cpinformer.Scope{clusterUUID})
+	}
+	if r.EventLogScopes != nil {
+		r.EventLogScopes.Remove(cpinformer.Scope{clusterUUID})
 	}
 	for _, scopes := range r.BackupScopes {
 		scopes.Remove(cpinformer.Scope{clusterUUID})

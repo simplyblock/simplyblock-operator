@@ -2131,6 +2131,49 @@ spec:
                 configured:
                   description: Configured records that initial setup completed.
                   type: boolean
+                controlPlaneEvents:
+                  description: |-
+                    ControlPlaneEvents is how far the control plane's event log has been
+                    recorded as Kubernetes events, so a restart neither records an entry
+                    twice nor skips one unnoticed (design-control-plane-event-bridge.md §9).
+                  properties:
+                    lastForwarded:
+                      description: LastForwarded is the newest log entry recorded as an event.
+                      properties:
+                        date:
+                          description: |-
+                            Date is when the control plane wrote the entry, to the microsecond:
+                            entries are milliseconds apart, and a mark rounded to the second would
+                            misplace every entry written later in that second.
+                          format: date-time
+                          type: string
+                        id:
+                          description: |-
+                            ID is the entry's id, which orders entries written in the same
+                            millisecond.
+                          type: string
+                      required:
+                        - date
+                        - id
+                      type: object
+                    lastGap:
+                      description: |-
+                        LastGap is the most recent stretch of the log that may not have been
+                        recorded, because more entries were written than the stream keeps while
+                        the bridge was away.
+                      properties:
+                        from:
+                          description: From is the last entry recorded before the gap.
+                          format: date-time
+                          type: string
+                        to:
+                          description: To is the first entry recorded after it.
+                          format: date-time
+                          type: string
+                      required:
+                        - to
+                      type: object
+                  type: object
                 erasureCodingScheme:
                   description: |-
                     ErasureCodingScheme is the active layout, rendered as ndcs, an x, and
