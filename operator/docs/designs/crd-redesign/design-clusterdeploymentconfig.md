@@ -981,9 +981,9 @@ writes describes one cluster and a cluster is built out of one class
 both would write a document no reviewer could approve and no CEL rule would admit
 (§3.1).
 
-The field sits on `spec.discover` beside `forceJournalDevice` rather than inside
+The field sits on `spec.discover` beside `enableJournalDevice` rather than inside
 `deviceFilter`, because it does not narrow the candidates. It decides which class
-of them is looked at, which of the filters apply, and what `forceJournalDevice`
+of them is looked at, which of the filters apply, and what `enableJournalDevice`
 resolves, since the two classes lay out a journal differently.
 
 Unset is the conservative default for two reasons. Upgrading to 26.4 must not
@@ -1041,7 +1041,12 @@ reviewer the job of noticing.
 the available ones, for the case where the partition table is stale and the
 device is meant to be handed over anyway. It sits on `spec.discover` rather than
 inside `deviceFilter` because it widens what a run reports, where every filter
-narrows it. Naming such a device in a group is
+narrows it. That is its meaning for an NVMe run. For a logical block device run
+it is the choice between partitions and whole disks, which a cluster does not
+mix: set, the run proposes partitions (one of each disk, the largest) and no
+whole disk but the one journal disk of a run that also sets `enableJournalDevice`;
+unset, it proposes whole disks and no partition, and takes a partitioned disk
+whole only when its partitions are what a previous simplyblock deployment left. Naming such a device in a group is
 then how it is forced into use (§3.1). Mounted and busy stay absolute: a device
 another subsystem is writing to is one simplyblock would corrupt, and a flag that
 turned that into an intention would be a flag for losing data.
@@ -2161,22 +2166,32 @@ type DiscoverSpec struct {
 	// It is a statement about the run rather than a member of DeviceFilter,
 	// because it does not narrow the devices reported: it decides which class of
 	// them is looked at, which filters in DeviceFilter apply, and what
-	// ForceJournalDevice resolves, since the two classes lay out a journal
+	// EnableJournalDevice resolves, since the two classes lay out a journal
 	// differently.
 	// +optional
 	EnableLogicalBlockDevices *bool `json:"enableLogicalBlockDevices,omitempty"`
 
-	// EnablePartitionedDevices reports devices carrying a partition table
-	// alongside the available ones, for the administrator who knows the table is
-	// stale and intends to hand the device over anyway. It is the only one of the
-	// three availability conditions that can be waived: a mounted or otherwise
-	// busy device is never reported, because simplyblock taking it would corrupt
-	// whatever is using it.
+	// EnablePartitionedDevices says what a device carrying a partition table is to
+	// the run, and that depends on the class the run scans.
+	//
+	// An NVMe run reports such a device alongside the available ones, for the
+	// administrator who knows the table is stale and intends to hand the device
+	// over anyway. It is the only one of the three availability conditions that
+	// can be waived: a mounted or otherwise busy device is never reported, because
+	// simplyblock taking it would corrupt whatever is using it.
+	//
+	// A logical block device run takes it as the choice between partitions and
+	// whole disks, which a cluster does not mix. Set, the run proposes partitions
+	// and no whole disk: the usable partitions it finds, one of each disk, the
+	// largest. The one exception is a run that also sets EnableJournalDevice, which
+	// keeps one whole disk per worker beside the partitions, for the journal.
+	// Unset, the run proposes whole disks and no partition, and a disk carrying a
+	// partition table is refused unless every partition on it is what a previous
+	// simplyblock deployment left.
 	//
 	// It is a statement about the run rather than a member of DeviceFilter for
-	// the reason EnableLogicalBlockDevices is: it waives an availability
-	// condition for whichever class is scanned, and so widens what is reported,
-	// where every member of the filter narrows it.
+	// the reason EnableLogicalBlockDevices is: it decides which devices are looked
+	// at, where every member of the filter narrows them.
 	// +optional
 	EnablePartitionedDevices *bool `json:"enablePartitionedDevices,omitempty"`
 

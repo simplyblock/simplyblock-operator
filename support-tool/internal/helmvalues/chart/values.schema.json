@@ -598,7 +598,7 @@
         "enablePartitionedDevices": {
           "type": "boolean"
         },
-        "forceJournalDevice": {
+        "enableJournalDevice": {
           "type": "boolean"
         },
         "network": {

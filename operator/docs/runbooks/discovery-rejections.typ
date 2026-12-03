@@ -355,7 +355,7 @@ carves a journal partition out of the node's smallest disk (the journal split), 
 disk, such as one RAID-protected storage-array LUN, is drafted too, and every disk carries data. The draft
 leaves `enableJournalDevice` unset and says so in its notes.
 
-`spec.discover.forceJournalDevice: true` dedicates the smallest disk of every node to the journal instead. It is
+`spec.discover.enableJournalDevice: true` dedicates the smallest disk of every node to the journal instead. It is
 honoured only when every worker hands over at least two disks of known size; otherwise the draft keeps the
 journal split and names the worker that could not give up a disk.
 
@@ -468,8 +468,8 @@ All under `spec.discover` of the OperatorOps.
 
 #grid((1.5fr, 4fr), ([Setting], [Effect]),
   [`enableLogicalBlockDevices`], [Logical block device mode: virtio, SCSI, SAS, SATA, and NVMe disks through the kernel, named by `/dev/disk/by-id` path. Required for virtual machines and most cloud instances. The default is NVMe mode, which takes only NVMe disks, named by PCI address.],
-  [`enablePartitionedDevices`], [Takes a disk whose only problem is a leftover partition table.],
-  [`forceJournalDevice`], [Logical block device mode: dedicates the smallest disk of every node to the journal instead of the default journal split.],
+  [`enablePartitionedDevices`], [NVMe mode: takes a disk whose only problem is a leftover partition table. Logical block device mode: proposes partitions (one per disk, the largest) and no whole disks; unset, whole disks and no partitions.],
+  [`enableJournalDevice`], [Logical block device mode: dedicates the smallest disk of every node to the journal instead of the default journal split. With `enablePartitionedDevices` it is the one whole disk kept beside the partitions of a worker.],
   [`enableControlPlaneNodes`], [Includes control-plane nodes. Unset, it is implied on a compact cluster. Infrastructure nodes are always included.],
   [`workers` or `nodeSelector`], [Which workers to inspect; use one or the other.],
   [`tolerations`], [Includes workers whose `NoSchedule` and `NoExecute` taints these tolerate, lets the probe run there, and carries over to the deployment.],

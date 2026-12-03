@@ -292,7 +292,8 @@ spec:
         path: discover.enableControlPlaneNodes
         x-descriptors:
         - 'urn:alm:descriptor:com.tectonic.ui:booleanSwitch'
-      - description: Also report devices that carry a stale partition table.
+      - description: NVMe, also report devices that carry a stale partition table. Logical
+          block devices, propose partitions and no whole disks.
         displayName: Report Partitioned Devices
         path: discover.enablePartitionedDevices
         x-descriptors:

@@ -145,33 +145,46 @@ func (c DeviceClass) Address(device nodeprobe.Device) string {
 
 // AvailableRule admits a device the probe found free.
 //
-// There are two waivers, and both are narrow on purpose. With
-// EnablePartitionedDevices, a device whose only refusal is its partition table
-// is admitted, and a device that is also mounted, held, or unreadable is not.
-// That is what blockdev.Candidate.OnlyRejectedFor guarantees on the probe's
-// side and what this rule spends here. A logical block device run also admits a
-// partition whose only refusal is being one, and only when the probe read it
-// and found it empty.
+// There are two waivers, both narrow on purpose, and both are what
+// EnablePartitionedDevices asks for: which one depends on the class of the run
+// (BasicDeviceRules). An NVMe run admits a device whose only refusal is its
+// partition table, and a device that is also mounted, held, or unreadable is
+// not admitted. That is what blockdev.Candidate.OnlyRejectedFor guarantees on
+// the probe's side and what this rule spends here. A logical block device run
+// admits a partition whose only refusal is being one, and only when the probe
+// read it and found it empty; it takes no disk whole for its table.
 type AvailableRule struct {
 	// AllowPartitioned waives a partition table, for the administrator who
 	// knows the table is stale.
 	AllowPartitioned bool
 
-	// AllowPartitions waives NotAWholeDisk for a partition, for the logical
-	// block device class, which the backend reaches through the kernel.
+	// AllowPartitions waives NotAWholeDisk for a partition, for a logical
+	// block device run that proposes partitions; the backend reaches that
+	// class through the kernel.
 	AllowPartitions bool
+
+	// AllowOwnPartitioned takes a disk whole although it is partitioned, when
+	// every partition on it is what a previous simplyblock deployment left
+	// (ownPartitionedDisk). It is for a logical block device run that proposes
+	// whole disks: such a deployment cuts each disk into a journal and a data
+	// partition, and a fleet that was deployed, removed and is discovered
+	// again must not come back as a fleet with no disk.
+	AllowOwnPartitioned bool
 }
 
 func (AvailableRule) Name() string { return "available" }
 
-func (r AvailableRule) Admit(_ nodeprobe.Report, device nodeprobe.Device) (bool, string) {
+func (r AvailableRule) Admit(report nodeprobe.Report, device nodeprobe.Device) (bool, string) {
 	if device.Available {
 		return true, ""
 	}
 	if r.AllowPartitioned && device.OnlyRejectedFor(string(blockdev.ReasonPartitioned)) {
 		return true, ""
 	}
-	if r.AllowPartitions && emptyPartition(device) {
+	if r.AllowPartitions && offeredPartition(device) {
+		return true, ""
+	}
+	if r.AllowOwnPartitioned && ownPartitionedDisk(report, device) {
 		return true, ""
 	}
 
@@ -200,17 +213,52 @@ var detailNamesAThing = map[blockdev.Reason]bool{
 	blockdev.ReasonBusy:       true,
 }
 
-// emptyPartition reports whether device is a partition refused only for being
-// one, and read as holding nothing. A probe that refused the partition without
-// reading it leaves Content empty, and that is not evidence of an empty
-// partition.
-func emptyPartition(device nodeprobe.Device) bool {
+// offeredPartition reports whether device is a partition a run may propose:
+// refused only for being a partition, and read as holding nothing, as given up
+// (its signature erased), or as holding what a previous simplyblock deployment
+// left. A probe that refused the partition without reading it leaves Content
+// empty, and that is not evidence of any of these.
+//
+// simplyblock's own content is taken for the reason a whole disk carrying it
+// is (blockdev.ContentSimplyblock): a deployment that was removed leaves its
+// journal and data partitions behind, and the next discovery has to find them.
+func offeredPartition(device nodeprobe.Device) bool {
 	if device.Kind != string(blockdev.KindPartition) ||
 		!device.OnlyRejectedFor(string(blockdev.ReasonNotAWholeDisk)) {
 		return false
 	}
 	return device.Content == blockdev.ContentBlank.String() ||
-		device.Content == blockdev.ContentReleased.String()
+		device.Content == blockdev.ContentReleased.String() ||
+		device.Content == blockdev.ContentSimplyblock.String()
+}
+
+// ownPartitionedDisk reports whether device is a disk refused only for its
+// partition table, whose partitions are all what a previous simplyblock
+// deployment left: each refused only for being a partition, at least one of
+// them carrying simplyblock's own content, and none carrying anything else
+// than that, nothing, or a released format. A partition somebody else uses,
+// mounts or filled makes the disk theirs, and it stays refused.
+//
+// The partitions are matched to the disk by kernel name (isPartitionOf); the
+// report carries no parent.
+func ownPartitionedDisk(report nodeprobe.Report, device nodeprobe.Device) bool {
+	if device.Kind != string(blockdev.KindDisk) ||
+		!device.OnlyRejectedFor(string(blockdev.ReasonPartitioned)) {
+		return false
+	}
+	own := false
+	for _, other := range report.Devices {
+		if other.Kind != string(blockdev.KindPartition) || !isPartitionOf(other.Name, device.Name) {
+			continue
+		}
+		if !offeredPartition(other) {
+			return false
+		}
+		if other.Content == blockdev.ContentSimplyblock.String() {
+			own = true
+		}
+	}
+	return own
 }
 
 // ClassRule admits a device that can be named in the class the run is scanning,

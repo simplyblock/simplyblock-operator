@@ -243,55 +243,63 @@ type DiscoverSpec struct {
 	// It is a statement about the run rather than a member of DeviceFilter,
 	// because it does not narrow the devices reported: it decides which class of
 	// them is looked at, which filters in DeviceFilter apply, and what
-	// ForceJournalDevice resolves, since the two classes lay out a journal
+	// EnableJournalDevice resolves, since the two classes lay out a journal
 	// differently.
 	// +optional
 	EnableLogicalBlockDevices *bool `json:"enableLogicalBlockDevices,omitempty"`
 
-	// EnablePartitionedDevices reports devices carrying a partition table
-	// alongside the available ones, for the administrator who knows the table is
-	// stale and intends to hand the device over anyway. It is the only one of the
-	// three availability conditions that can be waived: a mounted or otherwise
-	// busy device is never reported, because simplyblock taking it would corrupt
-	// whatever is using it.
+	// EnablePartitionedDevices says what a device carrying a partition table is to
+	// the run, and that depends on the class the run scans.
+	//
+	// An NVMe run reports such a device alongside the available ones, for the
+	// administrator who knows the table is stale and intends to hand the device
+	// over anyway. It is the only one of the three availability conditions that
+	// can be waived: a mounted or otherwise busy device is never reported, because
+	// simplyblock taking it would corrupt whatever is using it.
+	//
+	// A logical block device run takes it as the choice between partitions and
+	// whole disks, which a cluster does not mix. Set, the run proposes partitions
+	// and no whole disk: the usable partitions it finds, one of each disk, the
+	// largest. The one exception is a run that also sets EnableJournalDevice, which
+	// keeps one whole disk per worker beside the partitions, for the journal.
+	// Unset, the run proposes whole disks and no partition, and a disk carrying a
+	// partition table is refused unless every partition on it is what a previous
+	// simplyblock deployment left.
 	//
 	// It is a statement about the run rather than a member of DeviceFilter for
-	// the reason EnableLogicalBlockDevices is: it waives an availability
-	// condition for whichever class is scanned, and so widens what is reported,
-	// where every member of the filter narrows it.
+	// the reason EnableLogicalBlockDevices is: it decides which devices are looked
+	// at, where every member of the filter narrows them.
 	// +optional
 	EnablePartitionedDevices *bool `json:"enablePartitionedDevices,omitempty"`
 
-	// ForceJournalDevice makes the run dedicate a journal device even where the
-	// fleet's disks do not say which one.
+	// EnableJournalDevice asks the run to give every storage node a dedicated
+	// journal device, a whole disk that carries the journal and no data.
 	//
-	// A run proposes a dedicated journal device when every worker hands over one
-	// disk smaller than its others, because a fleet built that way was built that
-	// way on purpose. Where several disks share the smallest size, nothing says
-	// which to take, and taking one spends a whole disk the fleet did not set
-	// aside: on a worker with ten 10 TB disks that is 10 TB, silently. So the run
-	// does not guess.
+	// Unset, the run decides. An NVMe run proposes a dedicated journal device
+	// when every worker hands over one disk smaller than its others, because a
+	// fleet built that way was built that way on purpose; where several disks
+	// share the smallest size it proposes none, and every drive gets a journal
+	// partition. A logical block device run proposes none: each node's journal is
+	// carved from its devices, and every device carries data.
 	//
-	// An NVMe cluster with no dedicated journal device carves a journal
-	// partition out of every device, so the run leaves the field unset, says so,
-	// and every disk stays storage. Setting this is what asks for one of the
-	// equal disks to be taken anyway, and the draft says the disk was taken
-	// rather than offered.
+	// True, the run dedicates one. On whole disks that is the smallest disk of
+	// every node, the first by address where several share the smallest size. In
+	// a logical block device run of partitions (EnablePartitionedDevices) it is
+	// one whole disk per worker, kept beside the partitions: the smallest that
+	// carries no proposed partition and is no larger than the smallest of them.
 	//
-	// A logical block-device cluster never proposes a dedicated journal device
-	// on its own: by default each storage node's journal is a partition carved
-	// from its smallest device (the journal split), and every disk carries data.
-	// For that class, setting this dedicates the smallest disk of every node to
-	// the journal, provided every worker hands over at least two disks.
+	// It does not ask for the impossible. A worker handing over a single disk
+	// keeps the journal split, and so does a worker of partitions with no such
+	// whole disk; one worker like that leaves the dedicated journal device unset
+	// for the whole fleet, and the draft says which worker it was.
 	//
-	// It does not force the cases that are impossible rather than ambiguous. A
-	// worker handing over a single disk is refused with it or without it, because
-	// dedicating that disk leaves the worker nothing to store on, and so is a
-	// worker whose disks report no size. The tie it does resolve is broken by
-	// address, ascending, so two runs over one unchanged fleet propose the same
-	// document.
+	// False, the run proposes none, also where an NVMe fleet has a smaller disk
+	// on every worker.
+	//
+	// The draft states the outcome in its own enableJournalDevice, which is what
+	// the cluster is built with.
 	// +optional
-	ForceJournalDevice *bool `json:"forceJournalDevice,omitempty"`
+	EnableJournalDevice *bool `json:"enableJournalDevice,omitempty"`
 
 	// NetworkAttachment attaches the proposed storage nodes through Multus
 	// NetworkAttachmentDefinitions in the run's namespace instead of host

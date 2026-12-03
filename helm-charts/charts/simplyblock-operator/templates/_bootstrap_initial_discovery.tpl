@@ -33,11 +33,12 @@ metadata:
 spec:
   action: Discover
   discover:
-    # The partition waiver is on unless stated, because a machine that held data
-    # before carries a table on every disk. The rest are left out of the spec when
-    # they are at their default, which keeps an empty PCI filter from reaching a
-    # logical-block-device run that refuses one.
-    enablePartitionedDevices: {{ if hasKey $d "enablePartitionedDevices" }}{{ $d.enablePartitionedDevices }}{{ else }}true{{ end }}
+    # Unless stated, an NVMe run waives a partition table, because a machine that
+    # held data before carries one on every disk, and a logical-block-device run
+    # proposes whole disks and no partitions. The rest are left out of the spec
+    # when they are at their default, which keeps an empty PCI filter from
+    # reaching a logical-block-device run that refuses one.
+    enablePartitionedDevices: {{ if hasKey $d "enablePartitionedDevices" }}{{ $d.enablePartitionedDevices }}{{ else }}{{ not $d.enableLogicalBlockDevices }}{{ end }}
     {{- /* Tri-state: rendered only when stated, so an unset value leaves the run's own auto decision. */}}
     {{- if hasKey $d "enableFailureDomains" }}
     enableFailureDomains: {{ $d.enableFailureDomains }}
@@ -50,7 +51,7 @@ spec:
     tolerations:
       {{- toYaml . | nindent 6 }}
     {{- end }}
-    {{- range $field := list "enableControlPlaneNodes" "enableLogicalBlockDevices" "forceJournalDevice" }}
+    {{- range $field := list "enableControlPlaneNodes" "enableLogicalBlockDevices" "enableJournalDevice" }}
     {{- if index $d $field }}
     {{ $field }}: true
     {{- end }}

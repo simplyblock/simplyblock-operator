@@ -19,7 +19,7 @@ import (
 // blockClass is the filter that makes a run scan logical block devices, on a
 // run that has already decided about the journal.
 //
-// forceJournalDevice is set because a fleet of identical disks is the ordinary
+// enableJournalDevice is set because a fleet of identical disks is the ordinary
 // fleet, and identical disks say nothing about which one carries the journal: a
 // block run over one is refused rather than guessed at, and every case using
 // this helper is about something else — which devices reach the draft, how they
@@ -30,7 +30,7 @@ import (
 // about the refusal itself uses it.
 func blockClass() *simplyblockv1alpha2.DiscoverSpec {
 	spec := blockClassUndecided()
-	spec.ForceJournalDevice = ptr.To(true)
+	spec.EnableJournalDevice = ptr.To(true)
 	return spec
 }
 
@@ -194,7 +194,7 @@ func devCases() map[string]Case {
 				DeviceFilter: &simplyblockv1alpha2.DeviceFilter{
 					BlockAllowList: []string{"/dev/sdb", "/dev/vdb"},
 				},
-				ForceJournalDevice: ptr.To(true),
+				EnableJournalDevice: ptr.To(true),
 			},
 			Reports: []nodeprobe.Report{host("worker-01", single, disks(
 				iscsiLUN("sdb", 2*tb),
@@ -225,7 +225,7 @@ func devCases() map[string]Case {
 				"one spends a disk the fleet did not set aside. The run leaves " +
 				"enableJournalDevice unset, and the node's configure carves the journal " +
 				"partition out of the smallest disk, so every disk keeps carrying data. " +
-				"The note names forceJournalDevice for a run that wants a disk dedicated.",
+				"The note names enableJournalDevice for a run that wants a disk dedicated.",
 		},
 		"DEV-16": {
 			Family: "dev", Slug: "a-fabric-namespace-of-another-product",
