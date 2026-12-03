@@ -1376,9 +1376,10 @@ func main() {
 	// Two-node arbitration (sbcli docs/design/two-node-arbitration.md §9): follows the
 	// arbiter's record and taints the Kubernetes node of a fenced storage node.
 	if err := (&twonode.ArbitrationReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
-		API:    &twonodecp.Adapter{Reader: mgr.GetClient(), EndpointResolver: controlPlaneEndpoint},
+		Client:   mgr.GetClient(),
+		Scheme:   mgr.GetScheme(),
+		API:      &twonodecp.Adapter{Reader: mgr.GetClient(), EndpointResolver: controlPlaneEndpoint},
+		Recorder: mgr.GetEventRecorder("twonode-arbitration"),
 	}).SetupWithManager(ctrlMgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "TwoNodeArbitration")
 		os.Exit(1)
@@ -1386,9 +1387,10 @@ func main() {
 	// NodeHealthCheck's external remediation for a storage-fenced node (sbcli
 	// docs/design/two-node-kubernetes-fencing.md §1): the out-of-service taint.
 	if err := (&twonode.RemediationReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
-		API:    &twonodecp.Adapter{Reader: mgr.GetClient(), EndpointResolver: controlPlaneEndpoint},
+		Client:   mgr.GetClient(),
+		Scheme:   mgr.GetScheme(),
+		API:      &twonodecp.Adapter{Reader: mgr.GetClient(), EndpointResolver: controlPlaneEndpoint},
+		Recorder: mgr.GetEventRecorder("storage-fence-remediation"),
 	}).SetupWithManager(ctrlMgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "StorageFenceRemediation")
 		os.Exit(1)

@@ -134,6 +134,7 @@ func (r *ArbitrationReconciler) reportRemediation(
 // setStatus records the arbiter's state on the cluster when it changed.
 func (r *ArbitrationReconciler) setStatus(
 	ctx context.Context, cluster *simplyblockv1alpha2.StorageCluster, st *simplyblockv1alpha2.ArbitrationStatus,
+	nodes []simplyblockv1alpha2.StorageNode,
 ) error {
 	prev := cluster.Status.Arbitration
 	if st == nil && prev == nil {
@@ -152,7 +153,11 @@ func (r *ArbitrationReconciler) setStatus(
 	}
 	base := cluster.DeepCopy()
 	cluster.Status.Arbitration = st
-	return r.Status().Patch(ctx, cluster, client.MergeFrom(base))
+	if err := r.Status().Patch(ctx, cluster, client.MergeFrom(base)); err != nil {
+		return err
+	}
+	r.announce(cluster, prev, st, nodes)
+	return nil
 }
 
 func withoutTaint(taints []corev1.Taint, key string) []corev1.Taint {
