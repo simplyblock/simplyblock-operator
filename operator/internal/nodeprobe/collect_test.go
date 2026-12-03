@@ -451,6 +451,15 @@ func TestTheReportVersionMarksTheNetworkAttachments(t *testing.T) {
 	}
 }
 
+func TestTheReportVersionMarksTheParentOfAPartition(t *testing.T) {
+	// A version-11 report decodes with no parent on any partition, which a
+	// reader takes for a partition it cannot place and declines. Refusing the
+	// report re-runs the probe.
+	if ReportVersion < 12 {
+		t.Errorf("the report is version %d, and the parent of a partition arrived at version 12", ReportVersion)
+	}
+}
+
 func TestFromInventoryCarriesTheNetworkAttachments(t *testing.T) {
 	report := FromInventory(testNode, probedAt, inventory.Inventory{
 		NetworkAttachments: inventory.NetworkAttachments{
