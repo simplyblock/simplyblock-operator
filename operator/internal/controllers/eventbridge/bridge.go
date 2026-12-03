@@ -53,6 +53,10 @@ const (
 	// already have expired.
 	firstStartWindow = time.Hour
 
+	// actionReadEventLog is the action of the bridge's own events about a log:
+	// a gap in it, or entries left out of it.
+	actionReadEventLog = "ReadEventLog"
+
 	// flushInterval is how often the marks are written to the clusters.
 	flushInterval = 30 * time.Second
 )
@@ -90,7 +94,8 @@ type Bridge struct {
 	// Now is the clock, time.Now when nil.
 	Now func() time.Time
 
-	mapper mapper
+	mapper  mapper
+	limiter rateLimiter
 	// marks is, per backend cluster, the newest entry read; dirty those not
 	// yet written to the cluster's status.
 	marks map[string]position
@@ -141,7 +146,7 @@ func (b *Bridge) process(ctx context.Context, batch subscriptions.LogBatch) {
 	sort.SliceStable(entries, func(i, j int) bool { return entries[i].Date.Before(entries[j].Date) })
 
 	if b.Source.TakeOverflow(batch.ClusterID) && marked && len(entries) > 0 {
-		b.missed(ctx, cluster, mark, entries[0].Date)
+		b.missed(ctx, cluster, mark, entries[0].Date, gapQueue)
 	}
 	if batch.Kind == subscriptions.LogBatchSnapshot && marked && len(entries) >= snapshotTail &&
 		entries[0].Date.After(mark.date) {
@@ -184,7 +189,7 @@ func (b *Bridge) backfill(
 	if err != nil || len(read) == 0 || read[0].Date.After(mark.date) {
 		logf.FromContext(ctx).Info("the event log could not be read back to the last entry recorded",
 			"cluster", cluster.Name, "error", err)
-		b.missed(ctx, cluster, mark, tail[0].Date)
+		b.missed(ctx, cluster, mark, tail[0].Date, gapTail)
 		if err != nil || len(read) == 0 {
 			return tail
 		}
@@ -192,13 +197,26 @@ func (b *Bridge) backfill(
 	return read
 }
 
-// forward records one entry, if it is worth an event.
+// forward records one entry, if it is worth an event and its object is not
+// over its rate, and counts what became of it.
 func (b *Bridge) forward(ctx context.Context, cluster *simplyblockv1alpha2.StorageCluster, e subscriptions.LogEntry) {
+	count := func(outcome string) { eventsTotal.WithLabelValues(cluster.Namespace, cluster.Name, outcome).Inc() }
 	eventType, ok := forwardAs(e)
 	if !ok {
+		count(outcomeDropped)
 		return
 	}
 	tgt := b.mapper.resolve(ctx, cluster, e)
+	if !b.limiter.allow(tgt.regarding, b.now()) {
+		b.limiter.suppress(tgt.regarding, reasonOf(e), b.now())
+		count(outcomeSuppressed)
+		return
+	}
+	if tgt.regarding == client.Object(cluster) && e.ObjectKind != kindCluster {
+		count(outcomeToCluster)
+	} else {
+		count(outcomeForwarded)
+	}
 	event, err := b.event(tgt, e, eventType)
 	if err == nil {
 		err = b.Client.Create(ctx, event)
@@ -271,7 +289,12 @@ func (b *Bridge) event(tgt target, e subscriptions.LogEntry, eventType string) (
 // missed records, once per gap, that entries between the mark and the first
 // entry read after it may not have been recorded, and keeps the gap on the
 // cluster's status.
-func (b *Bridge) missed(ctx context.Context, cluster *simplyblockv1alpha2.StorageCluster, mark position, to time.Time) {
+//
+// It is never rate-limited: a gap is not the limit's to hide.
+func (b *Bridge) missed(
+	ctx context.Context, cluster *simplyblockv1alpha2.StorageCluster, mark position, to time.Time, cause string,
+) {
+	gapsTotal.WithLabelValues(cluster.Namespace, cluster.Name, cause).Inc()
 	regarding, err := b.reference(cluster)
 	if err != nil {
 		return
@@ -283,7 +306,7 @@ func (b *Bridge) missed(ctx context.Context, cluster *simplyblockv1alpha2.Storag
 		EventTime:           metav1.NewMicroTime(b.now()),
 		ReportingController: ReportingController,
 		ReportingInstance:   b.instance(),
-		Action:              "ReadEventLog",
+		Action:              actionReadEventLog,
 		Reason:              ReasonEventsMissed,
 		Regarding:           regarding,
 		Type:                corev1.EventTypeWarning,
@@ -302,9 +325,13 @@ func (b *Bridge) missed(ctx context.Context, cluster *simplyblockv1alpha2.Storag
 	})
 }
 
-// flush writes every mark that moved to its cluster's status.
+// flush writes every mark that moved to its cluster's status, and tells each
+// object whose minute is up what it lost to the rate limit.
 func (b *Bridge) flush(ctx context.Context) {
 	b.init()
+	for _, s := range b.limiter.due(b.now()) {
+		b.summarize(ctx, s)
+	}
 	for clusterID := range b.dirty {
 		cluster := b.cluster(ctx, clusterID)
 		if cluster == nil {
@@ -319,6 +346,30 @@ func (b *Bridge) flush(ctx context.Context) {
 		if err == nil {
 			delete(b.dirty, clusterID)
 		}
+	}
+}
+
+// summarize records an object's suppression as one Normal event.
+func (b *Bridge) summarize(ctx context.Context, s *suppression) {
+	regarding, err := b.reference(s.object)
+	if err != nil {
+		return
+	}
+	event := &eventsv1.Event{
+		ObjectMeta: metav1.ObjectMeta{Namespace: eventNamespace(s.object),
+			Name: fmt.Sprintf("%s.cp-suppressed-%d", s.object.GetName(), s.since.UnixMilli())},
+		EventTime:           metav1.NewMicroTime(b.now()),
+		ReportingController: ReportingController,
+		ReportingInstance:   b.instance(),
+		Action:              actionReadEventLog,
+		Reason:              ReasonEventsSuppressed,
+		Regarding:           regarding,
+		Type:                corev1.EventTypeNormal,
+		Note:                s.summary(),
+	}
+	if err := b.Client.Create(ctx, event); err != nil && !apierrors.IsAlreadyExists(err) {
+		logf.FromContext(ctx).Error(err, "the suppressed control-plane events could not be summarized",
+			"object", s.object.GetName())
 	}
 }
 

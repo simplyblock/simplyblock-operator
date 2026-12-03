@@ -29,15 +29,16 @@ const (
 	deviceUUID  = "55555555-5555-5555-5555-555555555555"
 	poolUUID    = "22222222-2222-2222-2222-222222222222"
 	clusterName = "production"
+	nodeName    = "node-a"
 )
 
 func world() []client.Object {
 	cluster := testsupport.Cluster(ns, clusterName, clusterUUID)
-	node := &simplyblockv1alpha2.StorageNode{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "node-a"},
+	node := &simplyblockv1alpha2.StorageNode{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: nodeName},
 		Spec: simplyblockv1alpha2.StorageNodeSpec{ClusterRef: "production"}}
 	node.Status.UUID = nodeUUID
 	device := &simplyblockv1alpha2.StorageDevice{ObjectMeta: metav1.ObjectMeta{Namespace: ns,
-		Name: simplyblockv1alpha2.StorageDeviceName("node-a", deviceUUID)}}
+		Name: simplyblockv1alpha2.StorageDeviceName(nodeName, deviceUUID)}}
 	pool := &simplyblockv1alpha2.StoragePool{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "tenant-a"},
 		Spec: simplyblockv1alpha2.StoragePoolSpec{ClusterRef: "production"}}
 	pool.Status.UUID = poolUUID
@@ -78,21 +79,21 @@ func names(tgt target) (string, string) {
 }
 
 func TestEachKindGoesOnItsObject(t *testing.T) {
-	deviceName := simplyblockv1alpha2.StorageDeviceName("node-a", deviceUUID)
+	deviceName := simplyblockv1alpha2.StorageDeviceName(nodeName, deviceUUID)
 	for _, tc := range []struct {
 		name               string
 		e                  entry
 		regarding, related string
 	}{
 		{"cluster", entry{ObjectKind: "Cluster", ObjectID: clusterUUID}, "production", ""},
-		{"node", entry{ObjectKind: "StorageNode", ObjectID: nodeUUID, ObjectNodeID: nodeUUID}, "node-a", ""},
+		{"node", entry{ObjectKind: "StorageNode", ObjectID: nodeUUID, ObjectNodeID: nodeUUID}, nodeName, ""},
 		// node_id is the device itself on a device entry; object_node_id is the node.
 		{"device", entry{ObjectKind: "NVMeDevice", ObjectID: deviceUUID, NodeID: deviceUUID, ObjectNodeID: nodeUUID},
-			deviceName, "node-a"},
-		{"journal device", entry{ObjectKind: "JMDevice", ObjectID: deviceUUID, ObjectNodeID: nodeUUID}, deviceName, "node-a"},
+			deviceName, nodeName},
+		{"journal device", entry{ObjectKind: "JMDevice", ObjectID: deviceUUID, ObjectNodeID: nodeUUID}, deviceName, nodeName},
 		{"pool", entry{ObjectKind: "Pool", ObjectID: poolUUID, ObjectPoolID: poolUUID}, "tenant-a", ""},
 		// A distrib's own event is about no model, but names its node.
-		{"distrib", entry{NodeID: nodeUUID}, "node-a", ""},
+		{"distrib", entry{NodeID: nodeUUID}, nodeName, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, cluster := newMapper(t, world()...)
@@ -136,7 +137,7 @@ func TestADeviceWithoutItsObjectGoesOnItsNode(t *testing.T) {
 	regarding, _ := names(m.resolve(context.Background(), cluster,
 		entry{ObjectKind: "NVMeDevice", ObjectID: deviceUUID, ObjectNodeID: nodeUUID}))
 
-	if regarding != "node-a" {
+	if regarding != nodeName {
 		t.Errorf("on %q, want the device's node", regarding)
 	}
 }

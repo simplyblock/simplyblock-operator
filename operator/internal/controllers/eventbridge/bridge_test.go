@@ -144,7 +144,7 @@ func TestADeviceEventNamesItsNodeAsRelated(t *testing.T) {
 	b.process(context.Background(), batch(subscriptions.LogBatchCreated, e))
 
 	events := recorded(t, c)
-	if len(events) != 1 || events[0].Related == nil || events[0].Related.Name != "node-a" ||
+	if len(events) != 1 || events[0].Related == nil || events[0].Related.Name != nodeName ||
 		events[0].Related.Kind != "StorageNode" {
 		t.Fatalf("events %+v, want one related to node-a", events)
 	}

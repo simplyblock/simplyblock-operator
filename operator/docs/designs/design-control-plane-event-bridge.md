@@ -1,6 +1,6 @@
 # Design Document: Control-Plane Event Bridge
 
-**Status:** Phases 1 and 2 implemented (cluster, node, device, pool, volume, snapshot, management node), not live-tested
+**Status:** Phases 1–3 implemented, not live-tested; no dashboard panel yet
 **Author:** geoffrey1330
 **Date:** 2026-12-03
 **Origin:** [`event-audit.md`](../event-audit.md) §3, priority P0
@@ -336,7 +336,9 @@ does not create a new event.
 - **Per-object rate limit.** Each regarding object has a token bucket of 10
   events per minute. Entries over the limit are folded into one
   `ControlPlaneEventsSuppressed` Normal event per minute, with the count and
-  the reasons suppressed, and counted in a metric.
+  the reasons suppressed, and counted in a metric. A suppressed entry still
+  moves the mark: it was read, and leaving it out was a decision, not a gap.
+  The bridge's own gap events are never rate-limited.
 - **Metrics.** The bridge exports counters for forwarded, dropped by rule,
   dropped by rate, unmapped (sent to the StorageCluster), gaps and queue
   overflow. They show whether the rules are right on a real cluster before any
@@ -391,7 +393,7 @@ condition, rate limit), as for the other event fixes.
 | 0 | DTO additions and `code` on every `log_event_cluster` caller (§4), with API tests | sbcli |
 | 1 | (done) `LogSubscription`, `EventBridge`, filter, mapping for cluster, node, device and pool, deterministic names, mark and gaps | operator |
 | 2 | Volume entries to PVCs, snapshot entries to VolumeSnapshots, management entries to ControlPlane (done) | operator |
-| 3 | Rate limit and suppression event, metrics, and a dashboard panel for them | operator |
+| 3 | (done) Rate limit and suppression event, and the metrics `simplyblock_storagecluster_controlplane_events_total{outcome}` (`forwarded`, `forwarded_to_cluster`, `dropped`, `suppressed`) and `simplyblock_storagecluster_controlplane_event_gaps_total{cause}` (`tail`, `queue`). Not done: a dashboard panel, since the chart ships no operator dashboard to add one to | operator |
 
 Phase 1 is useful without phase 2. It covers the node and device entries the
 audit ranked highest (I/O errors, fence loops, RPC timeouts). Phase 0 must

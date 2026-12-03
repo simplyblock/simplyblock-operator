@@ -77,7 +77,7 @@ func TestTheActionIsTheDomain(t *testing.T) {
 // The name is what makes a second sighting of one entry harmless (§9.1).
 func TestTheEventNameIsTheSameForTheSameEntryAndObject(t *testing.T) {
 	e := entry{ID: "aeaeaeae-aeae-aeae-aeae-aeaeaeaeaeae"}
-	a, b := eventName("node-a", e), eventName("node-a", e)
+	a, b := eventName(nodeName, e), eventName(nodeName, e)
 	if a != b || a != "node-a.cp-aeaeaeaeaeaeaeae" {
 		t.Errorf("names %q and %q", a, b)
 	}
@@ -85,7 +85,7 @@ func TestTheEventNameIsTheSameForTheSameEntryAndObject(t *testing.T) {
 		t.Error("two objects share one name")
 	}
 	other := entry{ID: "bbbbbbbb-aeae-aeae-aeae-aeaeaeaeaeae"}
-	if eventName("node-a", other) == a {
+	if eventName(nodeName, other) == a {
 		t.Error("two entries share one name")
 	}
 }
