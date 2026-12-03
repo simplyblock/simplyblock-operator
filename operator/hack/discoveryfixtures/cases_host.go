@@ -140,6 +140,9 @@ func capturedHost(path, name, address string, memory statedMemory) nodeprobe.Rep
 		// way, for the same two reasons: there is no kernel holding these disks
 		// here, and the real question is Linux-only. Free is what they were.
 		Exclusive: func(string) error { return nil },
+		// And so is which processes hold a device open: a transcript captures
+		// no processes, and nothing held these disks when it was taken.
+		Openers: func() (map[blockdev.DeviceNumber][]blockdev.Process, error) { return nil, nil },
 		// The addresses a host holds are the kernel's to answer over netlink,
 		// which a transcript does not capture and a fixture must therefore
 		// state. It is the management address of the node object this worker

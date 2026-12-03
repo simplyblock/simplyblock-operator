@@ -893,3 +893,42 @@ func TestPlanAdvisesAGKEFleetWhoseDisksAreRAIDMembers(t *testing.T) {
 		t.Errorf("advised %q about GKE on a fleet that is not GKE", got)
 	}
 }
+
+// A running storage node holds its logical block devices open without
+// excluding anyone, and the probe refuses each as HeldOpen before reading it
+// (#1044). Neither kind of run proposes them: a run of partitions skips the
+// held partitions, and a run of whole disks does not take their disk back as a
+// previous deployment's. A disk a removed deployment left is still found.
+func TestDevicesARunningNodeHoldsAreNeverProposed(t *testing.T) {
+	fleet := func() []nodeprobe.Report {
+		return []nodeprobe.Report{report("worker-1",
+			// The node runs on vdb: its journal and data partitions are held,
+			// and so, through them, is the disk.
+			refused(blockDisk("vdb", 4*tb), blockdev.ReasonPartitioned, blockdev.ReasonHeldOpen),
+			blockPartition("vdb", "vdb1", tb/10, blockdev.ContentUnknown, blockdev.ReasonHeldOpen),
+			blockPartition("vdb", "vdb2", 3*tb, blockdev.ContentUnknown, blockdev.ReasonHeldOpen),
+			// vdc is what a removed deployment left: nothing holds it.
+			refused(blockDisk("vdc", 4*tb), blockdev.ReasonPartitioned),
+			blockPartition("vdc", "vdc1", tb/10, blockdev.ContentSimplyblock),
+			blockPartition("vdc", "vdc2", 3*tb, blockdev.ContentSimplyblock),
+		)}
+	}
+
+	partitions := Planner{}.Plan(fleet(), blockRun(true, false))
+	if got, want := draftedBlock(partitions), []string{"/dev/vdc2"}; !slices.Equal(got, want) {
+		t.Errorf("a run of partitions drafts %v, want %v; refusals %+v", got, want, partitions.Refusals)
+	}
+	if got := refusedBy(partitions, AvailableRule{}.Name()); !slices.Contains(got, "vdb2") {
+		t.Errorf("vdb2, which the node holds, is not declined as unavailable: %v", got)
+	}
+	for _, refusal := range partitions.Refusals {
+		if refusal.Device == "vdb2" && !strings.Contains(refusal.Reason, "HeldOpen (as the probe found it)") {
+			t.Errorf("vdb2 is declined for %q; the reason names the processes holding it", refusal.Reason)
+		}
+	}
+
+	disks := Planner{}.Plan(fleet(), blockRun(false, false))
+	if got, want := draftedBlock(disks), []string{"/dev/vdc"}; !slices.Equal(got, want) {
+		t.Errorf("a run of whole disks drafts %v, want %v; refusals %+v", got, want, disks.Refusals)
+	}
+}
