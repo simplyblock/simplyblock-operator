@@ -43,10 +43,13 @@ jobs:
         include:
           - component: operator
             image: docker.io/simplyblock/simplyblock-operator
+            internal_image: registry.simplyblock.ai/simplyblock/simplyblock-operator
           - component: rebalancer
             image: docker.io/simplyblock/simplyblock-rebalancer
+            internal_image: registry.simplyblock.ai/simplyblock/simplyblock-rebalancer
           - component: csi
             image: docker.io/simplyblock/spdkcsi
+            internal_image: registry.simplyblock.ai/simplyblock/spdkcsi
 
     steps:
       # The first checkout only supplies git remote access for the tag lookup.
@@ -114,13 +117,35 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
+      - name: Log in to registry.simplyblock.ai
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: registry.simplyblock.ai
+          username: ${{ secrets.INTERNAL_USERNAME }}
+          password: ${{ secrets.INTERNAL_PASSWORD }}
+
       - name: Checkout branch
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           ref: ${{ steps.tags.outputs.branch }}
 
+      # Branch builds push only to the internal registry; their Docker Hub tag
+      # is frozen at the last build before that change. Release branches cut
+      # before it never pushed internally, so they fall back to Docker Hub.
       - name: Pull branch image
-        run: docker pull --platform linux/amd64 ${{ matrix.image }}:${{ steps.tags.outputs.branch_tag }}
+        id: branch-image
+        env:
+          INTERNAL_REF: ${{ matrix.internal_image }}:${{ steps.tags.outputs.branch_tag }}
+          PUBLIC_REF: ${{ matrix.image }}:${{ steps.tags.outputs.branch_tag }}
+        run: |
+          if docker pull --platform linux/amd64 "$INTERNAL_REF"; then
+            ref="$INTERNAL_REF"
+          else
+            echo "::notice::${INTERNAL_REF} is not available; scanning ${PUBLIC_REF} instead."
+            docker pull --platform linux/amd64 "$PUBLIC_REF"
+            ref="$PUBLIC_REF"
+          fi
+          echo "ref=${ref}" >> "$GITHUB_OUTPUT"
 
       - name: Pull released image
         if: matrix.line != 'main'
@@ -136,7 +161,7 @@ jobs:
         continue-on-error: true
         uses: anchore/scan-action@1638637db639e0ade3258b51db49a9a137574c3e # v6
         with:
-          image: ${{ matrix.image }}:${{ steps.tags.outputs.branch_tag }}
+          image: ${{ steps.branch-image.outputs.ref }}
           severity-cutoff: medium
           fail-build: true
           only-fixed: true
@@ -175,7 +200,7 @@ jobs:
         continue-on-error: true
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: ${{ matrix.image }}:${{ steps.tags.outputs.branch_tag }}
+          image-ref: ${{ steps.branch-image.outputs.ref }}
           format: json
           output: trivy-branch.json
           skip-setup-trivy: true
@@ -239,7 +264,7 @@ jobs:
         if: always()
         run: |
           {
-            echo "### ${{ matrix.component }} ${{ matrix.line }}: ${{ matrix.image }}:${{ steps.tags.outputs.branch_tag }}"
+            echo "### ${{ matrix.component }} ${{ matrix.line }}: ${{ steps.branch-image.outputs.ref }}"
             echo
             echo "| ID | Severity | Package | Installed | Fixed in |"
             echo "|----|----------|---------|-----------|----------|"
@@ -252,7 +277,7 @@ jobs:
       - name: Generate SBOM (CycloneDX)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: ${{ matrix.image }}:${{ steps.tags.outputs.branch_tag }}
+          image-ref: ${{ steps.branch-image.outputs.ref }}
           format: cyclonedx
           output: sbom.cdx.json
           skip-setup-trivy: true
@@ -296,7 +321,7 @@ jobs:
                   "color": "danger",
                   "fields": [
                     { "title": "Line",     "value": "${{ matrix.line }}", "short": true },
-                    { "title": "Image",    "value": "${{ matrix.image }}:${{ steps.tags.outputs.branch_tag }}", "short": true },
+                    { "title": "Image",    "value": "${{ steps.branch-image.outputs.ref }}", "short": true },
                     { "title": "Workflow", "value": "<${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View run>", "short": false }
                   ]
                 }
