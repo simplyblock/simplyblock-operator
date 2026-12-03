@@ -121,6 +121,66 @@ func scrapeJob(t *testing.T, objects []client.Object) (string, []string) {
 
 // Prometheus is watched, and a Prometheus at zero degrades the control plane
 // rather than making it unavailable.
+// The data directory is the volume itself. A subPath is made by the kubelet,
+// as root, where the kubelet sees the volume: on a host-path volume the pod's
+// user cannot write it, and on Talos it is not on the volume at all.
+func TestPrometheusMountsItsVolumeWithoutASubPath(t *testing.T) {
+	prom := findUnstructured(t, managementAPIObjects(localControlPlane()), "Prometheus", "simplyblock")
+
+	if off, _, _ := unstructured.NestedBool(prom.Object, "spec", "storage", "disableMountSubPath"); !off {
+		t.Error("the volume is mounted by the prometheus-operator's subdirectory")
+	}
+	if _, found, _ := unstructured.NestedMap(prom.Object, "spec", "storage", "volumeClaimTemplate", "spec"); !found {
+		t.Error("the claim is gone from the storage spec")
+	}
+}
+
+// An install made while the subdirectory was the data directory has its
+// history there. It is moved up before Prometheus starts, by a container that
+// mounts the same volume whole.
+func TestPrometheusAdoptsTheDataOfAnInstallThatUsedTheSubPath(t *testing.T) {
+	prom := findUnstructured(t, managementAPIObjects(localControlPlane()), "Prometheus", "simplyblock")
+
+	inits, _, _ := unstructured.NestedSlice(prom.Object, "spec", "initContainers")
+	if len(inits) != 1 {
+		t.Fatalf("init containers = %d, want the one that adopts the data", len(inits))
+	}
+	c := inits[0].(map[string]any)
+	if c["name"] != prometheusAdoptContainer {
+		t.Errorf("init container = %v", c["name"])
+	}
+	mounts := c["volumeMounts"].([]any)
+	m := mounts[0].(map[string]any)
+	if m["name"] != "prometheus-simplyblock-db" || m["mountPath"] != "/prometheus" {
+		t.Errorf("the container mounts %v", m)
+	}
+	if _, sub := m["subPath"]; sub {
+		t.Error("the container mounts a subPath, which is what it is there to leave behind")
+	}
+	script := c["command"].([]any)[2].(string)
+	for _, want := range []string{
+		`d=/prometheus/prometheus-db`,
+		`[ -d "$d" ] || exit 0`,
+		`[ -e "/prometheus/${f##*/}" ] || mv "$f" /prometheus/`,
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("the script lacks %q:\n%s", want, script)
+		}
+	}
+}
+
+// The copy of an upgrade lands where the data directory is.
+func TestTheUpgradeCopyWritesToTheTopOfTheNewVolume(t *testing.T) {
+	job := prometheusCopyJobObject(localControlPlane())
+	script := job.Spec.Template.Spec.Containers[0].Command[2]
+	if strings.Contains(script, "prometheus-db") {
+		t.Errorf("the copy still writes into the subdirectory: %s", script)
+	}
+	if !strings.Contains(script, "cp -R /old/. /new/") {
+		t.Errorf("the copy does not write to the top of the volume: %s", script)
+	}
+}
+
 func TestPrometheusIsANonEssentialComponent(t *testing.T) {
 	for _, comp := range componentTable {
 		if comp.name == ComponentPrometheus {
