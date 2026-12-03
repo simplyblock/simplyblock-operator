@@ -17,6 +17,7 @@ import (
 
 	"github.com/simplyblock/atlas/kube"
 	"github.com/simplyblock/atlas/lvol"
+	"github.com/simplyblock/atlas/ptr"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 )
@@ -56,7 +57,13 @@ func controlPlane() client.Object {
 
 func resolveIn(t *testing.T, e entry, extra ...client.Object) (string, string, string) {
 	t.Helper()
-	m, cluster := newMapper(t, append(world(), extra...)...)
+	return resolveAmong(t, e, append(world(), extra...)...)
+}
+
+// resolveAmong resolves among exactly the objects given.
+func resolveAmong(t *testing.T, e entry, objects ...client.Object) (string, string, string) {
+	t.Helper()
+	m, cluster := newMapper(t, objects...)
 	tgt := m.resolve(context.Background(), cluster, e)
 	regarding, related := names(tgt)
 	return regarding, tgt.regarding.GetNamespace(), related
@@ -151,5 +158,39 @@ func TestTheControlPlaneBesideTheClusterIsChosen(t *testing.T) {
 
 	if regarding != "simplyblock" {
 		t.Errorf("on %q, want the ControlPlane beside the cluster", regarding)
+	}
+}
+
+// A distrib's report names a device by its cluster-wide order (storage_id), on
+// whichever node noticed: it goes on that device, with the reporting node
+// related, so a device lost on one node is not read as a problem of another.
+func TestADistribReportGoesOnTheDeviceItNames(t *testing.T) {
+	objects := world()
+	device := objects[2].(*simplyblockv1alpha2.StorageDevice)
+	device.Status.ClusterID, device.Status.ClusterDeviceOrder = clusterUUID, ptr.To(int32(7))
+	reporter := &simplyblockv1alpha2.StorageNode{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "node-b"},
+		Spec: simplyblockv1alpha2.StorageNodeSpec{ClusterRef: clusterName}}
+	reporter.Status.UUID = "99999999-9999-9999-9999-999999999999"
+	order := 7
+
+	regarding, _, related := resolveAmong(t, entry{NodeID: reporter.Status.UUID, StorageID: &order},
+		append(objects, reporter)...)
+
+	if regarding != device.Name || related != "node-b" {
+		t.Errorf("on %q related %q, want the device and the reporting node", regarding, related)
+	}
+}
+
+// A device of another cluster with the same order is not this one.
+func TestADistribReportOnlyMatchesThisClustersDevice(t *testing.T) {
+	objects := world()
+	device := objects[2].(*simplyblockv1alpha2.StorageDevice)
+	device.Status.ClusterID, device.Status.ClusterDeviceOrder = "another-cluster", ptr.To(int32(7))
+	order := 7
+
+	regarding, _, _ := resolveAmong(t, entry{NodeID: nodeUUID, StorageID: &order}, objects...)
+
+	if regarding != nodeName {
+		t.Errorf("on %q, want the reporting node", regarding)
 	}
 }

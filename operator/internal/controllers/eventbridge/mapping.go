@@ -70,10 +70,22 @@ func (m *mapper) resolve(
 			return target{regarding: cp}
 		}
 	case "":
-		// An entry about no model (a distrib's or journal's own event) still
-		// names the node it came from.
-		if node := m.node(ctx, cluster, e.NodeID); node != nil {
-			return target{regarding: node}
+		// An entry about no model (a distrib's or journal's own event) names
+		// the node that reported it, and a distrib's names the device it is
+		// about by its cluster-wide order: a device lost on one node is
+		// reported by the others.
+		reporter := m.node(ctx, cluster, e.NodeID)
+		if e.StorageID != nil {
+			if device := m.deviceByOrder(ctx, cluster, *e.StorageID); device != nil {
+				tgt := target{regarding: device}
+				if reporter != nil {
+					tgt.related = reporter
+				}
+				return tgt
+			}
+		}
+		if reporter != nil {
+			return target{regarding: reporter}
 		}
 	}
 	return onCluster
@@ -220,6 +232,24 @@ func (m *mapper) controlPlane(
 	}
 	if len(planes.Items) == 1 {
 		return &planes.Items[0]
+	}
+	return nil
+}
+
+// deviceByOrder is the cluster's StorageDevice with the cluster-wide index,
+// or nil.
+func (m *mapper) deviceByOrder(
+	ctx context.Context, cluster *simplyblockv1alpha2.StorageCluster, order int,
+) *simplyblockv1alpha2.StorageDevice {
+	var devices simplyblockv1alpha2.StorageDeviceList
+	if err := m.reader.List(ctx, &devices, client.InNamespace(cluster.Namespace)); err != nil {
+		return nil
+	}
+	for i := range devices.Items {
+		st := &devices.Items[i].Status
+		if st.ClusterID == cluster.Status.UUID && st.ClusterDeviceOrder != nil && int(*st.ClusterDeviceOrder) == order {
+			return &devices.Items[i]
+		}
 	}
 	return nil
 }

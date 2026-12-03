@@ -30,6 +30,12 @@ func TestWhichEntriesAreForwardedAndAsWhat(t *testing.T) {
 		{"a node added", entry{Level: "Info", Event: "OBJ_CREATED", ObjectKind: "StorageNode"}, corev1.EventTypeNormal},
 		{"a device removed", entry{Level: "Info", Event: "OBJ_DELETED", ObjectKind: "NVMeDevice"}, corev1.EventTypeNormal},
 		{"a pool added", entry{Level: "Info", Event: "OBJ_CREATED", ObjectKind: "Pool"}, corev1.EventTypeNormal},
+		// Recorded as "created" on a node, but a firewall toggle, not the node.
+		{"a port allowed", entry{Level: "Info", Event: "OBJ_CREATED", ObjectKind: "StorageNode", Code: "port_allowed"}, ""},
+		{"a port denied", entry{Level: "Info", Event: "OBJ_CREATED", ObjectKind: "StorageNode", Code: "port_deny"}, ""},
+		{"a node added, by code", entry{Level: "Info", Event: "OBJ_CREATED", ObjectKind: "StorageNode", Code: "snode_add"}, corev1.EventTypeNormal},
+		{"a device removed, by code", entry{Level: "Info", Event: "OBJ_DELETED", ObjectKind: "NVMeDevice", Code: "device_delete"}, corev1.EventTypeNormal},
+		{"a pool removed, by code", entry{Level: "Info", Event: "OBJ_DELETED", ObjectKind: "Pool", Code: "pool_remove"}, corev1.EventTypeNormal},
 		// The operator reports these itself from its own reading (§6.2).
 		{"a node's plain status change", entry{Level: "Info", Event: "STATUS_CHANGE", ObjectKind: "StorageNode"}, ""},
 		{"a cluster's plain status change", entry{Level: "Info", Event: "STATUS_CHANGE", ObjectKind: "Cluster"}, ""},

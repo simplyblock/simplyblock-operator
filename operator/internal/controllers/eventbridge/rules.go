@@ -44,6 +44,16 @@ var infoEventsForwarded = map[string]bool{"FLOOR": true, "LUN_TAKEOVER": true, "
 // forwarded: few, and the objects the operator mirrors.
 var infoLifecycleKinds = map[string]bool{kindStorageNode: true, kindDevice: true, kindJMDevice: true, kindPool: true}
 
+// lifecycleCodes are the situations that are such an object's creation or
+// deletion. Other entries recorded as created on a node, a port allowed or
+// denied during a restart among them, are not; an entry with no code (an
+// older control plane) is judged by its kind alone.
+var lifecycleCodes = map[string]bool{
+	"snode_add": true, "snode_delete": true,
+	"device_create": true, "device_delete": true,
+	"pool_add": true, "pool_remove": true,
+}
+
 // forwardAs is the type of the event an entry becomes, or false when it is
 // not forwarded (design-control-plane-event-bridge.md §6.1).
 //
@@ -61,7 +71,8 @@ func forwardAs(e subscriptions.LogEntry) (string, bool) {
 		if infoEventsForwarded[e.Event] {
 			return corev1.EventTypeNormal, true
 		}
-		if (e.Event == "OBJ_CREATED" || e.Event == "OBJ_DELETED") && infoLifecycleKinds[e.ObjectKind] {
+		if (e.Event == "OBJ_CREATED" || e.Event == "OBJ_DELETED") && infoLifecycleKinds[e.ObjectKind] &&
+			(e.Code == "" || lifecycleCodes[e.Code]) {
 			return corev1.EventTypeNormal, true
 		}
 	}

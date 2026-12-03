@@ -150,3 +150,32 @@ func TestOnlyARealRestartIsAnnouncedAsOne(t *testing.T) {
 		}
 	}
 }
+
+// A node back from a control-plane restart is a recovery, and says so: the
+// restart passes through Provisioning, not Offline.
+func TestANodeBackFromARestartSaysItRecovered(t *testing.T) {
+	r, api := onlineNode(t)
+	api.reporting(nodeStatusInRestart)
+	settle(t, r)
+	phaseEvents(r)
+	api.reporting(nodeStatusOnline)
+
+	settle(t, r)
+
+	expectEvent(t, oneEvent(t, r), "Normal "+NodeOnline, opsNodeID, "online again after a restart")
+}
+
+// Provisioning a node for the first time is not a recovery.
+func TestANewNodeComingOnlineIsNoRecovery(t *testing.T) {
+	r, api := onlineNode(t)
+	api.reporting(nodeStatusInCreation)
+	settle(t, r)
+	phaseEvents(r)
+	api.reporting(nodeStatusOnline)
+
+	settle(t, r)
+
+	if got := oneEvent(t, r); strings.Contains(got, "again") {
+		t.Errorf("event %q calls a first start a recovery", got)
+	}
+}

@@ -1080,7 +1080,7 @@ func (r *StorageNodeReconciler) syncStatus(
 		return ctrl.Result{RequeueAfter: nodeAdvance}, nil
 	}
 
-	previous := node.Status.Phase
+	previous, previousStatus := node.Status.Phase, node.Status.Status
 	sample, sampled := r.capacitySample(ctx, cluster.Status.UUID, node.Status.UUID)
 
 	err = r.writeStatus(ctx, node, func(status *simplyblockv1alpha2.StorageNodeStatus) {
@@ -1107,7 +1107,7 @@ func (r *StorageNodeReconciler) syncStatus(
 		return ctrl.Result{RequeueAfter: nodeRetry}, err
 	}
 
-	r.announcePhase(node, previous, reading)
+	r.announcePhase(node, previous, previousStatus, reading)
 	r.observePhase(node)
 
 	// The node-add slot goes back here rather than when the UUID arrived. This
@@ -1201,7 +1201,8 @@ func keptPort(reported int32, previous *int32) *int32 {
 // as planned. Each names the node, its worker and what the control plane
 // reports, in its own spelling, and where the node was.
 func (r *StorageNodeReconciler) announcePhase(
-	node *simplyblockv1alpha2.StorageNode, previous simplyblockv1alpha2.StorageNodePhase, reading NodeReading,
+	node *simplyblockv1alpha2.StorageNode, previous simplyblockv1alpha2.StorageNodePhase, previousStatus string,
+	reading NodeReading,
 ) {
 	current := node.Status.Phase
 	if current == previous {
@@ -1219,6 +1220,16 @@ func (r *StorageNodeReconciler) announcePhase(
 			simplyblockv1alpha2.StorageNodePhaseFailed:
 			r.emitStatus(node, corev1.EventTypeNormal, NodeOnline,
 				fmt.Sprintf("%s is online again (was %s)", subject, was))
+		case simplyblockv1alpha2.StorageNodePhaseProvisioning:
+			// A restart passes through Provisioning, not Offline; what the
+			// control plane said last tells it from a node's first start.
+			if previousStatus == nodeStatusInRestart {
+				r.emitStatus(node, corev1.EventTypeNormal, NodeOnline,
+					fmt.Sprintf("%s is online again after a restart", subject))
+			} else {
+				r.emitStatus(node, corev1.EventTypeNormal, NodeOnline,
+					fmt.Sprintf("Node %s is online and carrying its share", node.Status.UUID))
+			}
 		default:
 			r.emitStatus(node, corev1.EventTypeNormal, NodeOnline,
 				fmt.Sprintf("Node %s is online and carrying its share", node.Status.UUID))

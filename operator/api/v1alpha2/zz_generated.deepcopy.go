@@ -4654,6 +4654,11 @@ func (in *StorageDeviceStatus) DeepCopyInto(out *StorageDeviceStatus) {
 		*out = new(DeviceHardware)
 		**out = **in
 	}
+	if in.ClusterDeviceOrder != nil {
+		in, out := &in.ClusterDeviceOrder, &out.ClusterDeviceOrder
+		*out = new(int32)
+		**out = **in
+	}
 	if in.Health != nil {
 		in, out := &in.Health, &out.Health
 		*out = new(DeviceHealth)

@@ -1034,8 +1034,11 @@ func (r *StorageClusterReconciler) emitTaskOutcome(
 		detail = ": " + outcome.Result
 	}
 
+	// A cancel is a decision, often that the task is no longer needed (a
+	// restart canceled because the node came back), not a failure: Normal, as
+	// the cancel operation reports it too. A task that gave up is the Warning.
 	if outcome.Canceled {
-		r.Recorder.Eventf(cluster, nil, corev1.EventTypeWarning,
+		r.Recorder.Eventf(cluster, nil, corev1.EventTypeNormal,
 			TaskCanceled, TaskCanceled,
 			"Task %s (%s) was canceled after %d retries%s",
 			previous.ID, previous.Type, retries, detail)

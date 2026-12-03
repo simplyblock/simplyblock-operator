@@ -182,7 +182,7 @@ control plane                     operator (leader only)
 |---|---|
 | Level Warning, Error or Critical, any kind | Warning |
 | Level Info, `FLOOR` (restored), `LUN_TAKEOVER`, `FENCE_LOOP` | Normal |
-| Level Info, `OBJ_CREATED` / `OBJ_DELETED` of a node, device or pool | Normal |
+| Level Info, `OBJ_CREATED` / `OBJ_DELETED` of a node, device or pool, whose `code` is that object's creation or deletion (`snode_add`, `device_create`, `pool_add`, and their deletions; any, on an entry with no code) | Normal. A port allowed or denied is also recorded as created on a node, and is not forwarded |
 | Level Info, `STATUS_CHANGE` of a kind the operator mirrors (cluster, node, device, pool) | **dropped** (§6.2) |
 | Level Info of a volume, snapshot, task, port or backup | **dropped** (§10) |
 | Level Debug | **dropped** |
@@ -217,7 +217,8 @@ no lookup, since it runs on the stream goroutine.
 |---|---|---|
 | `Cluster` | StorageCluster | `ClusterRegistry` (backend cluster id → object) |
 | `StorageNode` | StorageNode | `NodeRegistry` (backend node id → object) |
-| `NVMeDevice` | StorageDevice | `NodeRegistry` for `object_node_id`, then the device subscription's index by device id |
+| `NVMeDevice` | StorageDevice | The node by `object_node_id`, then the device named after it (`StorageDeviceName`). A device-created entry usually precedes its StorageDevice by about a second and so goes on the node |
+| none, with `storage_id` (a distrib's report) | The StorageDevice with that `status.clusterDeviceOrder` in the cluster, with the reporting node (`node_id`) related | A device lost on one node is reported by the others, so the report goes on the device, not on the node that noticed. `clusterDeviceOrder` is published on StorageDevice status from the control plane's `cluster_device_order` |
 | `Pool` | StoragePool | The cluster's StoragePool with that `status.uuid` |
 | `LVol` | The PVC bound to the volume, with the PV as related; the PV when no claim holds it | The manager's PV-by-volume-handle index (`kube.IndexPVByVolumeHandle`, now registered once in `cmd/main.go`), keyed `cluster:pool:lvol` from `cluster_id`, `object_pool_id`, `object_id`. Only simplyblock's PVs are keyed |
 | `SnapShot` | The VolumeSnapshot its content is bound to, with the content as related; the content when the VolumeSnapshot is gone | The simplyblock VolumeSnapshotContent whose snapshot handle (taken or pre-provisioned) ends in `:<object_id>`. Reading contents needs `get`/`list`/`watch` on `volumesnapshotcontents`, added to the operator's role |
