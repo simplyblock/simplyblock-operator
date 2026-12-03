@@ -32,6 +32,7 @@ import (
 
 	"github.com/simplyblock/atlas/controlplane"
 	"github.com/simplyblock/atlas/freeze/freezerpc"
+	atlaskube "github.com/simplyblock/atlas/kube"
 	"github.com/simplyblock/atlas/link"
 	"github.com/simplyblock/atlas/placement/placementrpc"
 	atlasprom "github.com/simplyblock/atlas/prometheus"
@@ -49,6 +50,7 @@ import (
 	// to ensure that exec-entrypoint and run can make use of them.
 	_ "k8s.io/client-go/plugin/pkg/client/auth"
 
+	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -612,6 +614,24 @@ func main() {
 			setupLog.Error(err, "unable to add the CA chain keeper")
 			os.Exit(1)
 		}
+	}
+
+	// PersistentVolumes by CSI volume handle, for the aggregated metrics API's
+	// join and the event bridge's volume mapping. The key function is
+	// atlas-lib's, shared with the CSI driver's client-go indexer, so every
+	// reader resolves a handle the same way, and only simplyblock-provisioned
+	// volumes are keyed at all. It is registered once, here, because a field
+	// index registered twice is an error.
+	if err := mgr.GetFieldIndexer().IndexField(context.Background(), &corev1.PersistentVolume{},
+		atlaskube.IndexPVByVolumeHandle, func(object client.Object) []string {
+			pv, ok := object.(*corev1.PersistentVolume)
+			if !ok {
+				return nil
+			}
+			return atlaskube.VolumeHandleKeys(pv)
+		}); err != nil {
+		setupLog.Error(err, "unable to index PersistentVolumes by volume handle")
+		os.Exit(1)
 	}
 
 	cpSubscriptions := cpinformer.NewSubscriptionManager(streamCfg, ctrl.Log.WithName("cpinformer"), cpinformer.LeaderOnly)

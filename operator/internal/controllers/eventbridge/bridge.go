@@ -97,6 +97,11 @@ type Bridge struct {
 	dirty map[string]bool
 }
 
+// The bridge writes events.k8s.io/v1 Events (granted elsewhere for every
+// namespace) and patches StorageCluster status; it reads the objects entries are
+// about from the cache.
+// +kubebuilder:rbac:groups=snapshot.storage.k8s.io,resources=volumesnapshotcontents,verbs=get;list;watch
+
 // NeedLeaderElection implements manager.LeaderElectionRunnable.
 func (b *Bridge) NeedLeaderElection() bool { return true }
 
@@ -217,7 +222,7 @@ func (b *Bridge) repeat(ctx context.Context, cluster *simplyblockv1alpha2.Storag
 		"count": e.Count, "lastObservedTime": metav1.NewMicroTime(b.now()),
 	}})
 	existing := &eventsv1.Event{ObjectMeta: metav1.ObjectMeta{
-		Namespace: tgt.regarding.GetNamespace(), Name: eventName(tgt.regarding.GetName(), e)}}
+		Namespace: eventNamespace(tgt.regarding), Name: eventName(tgt.regarding.GetName(), e)}}
 	err := b.Client.Patch(ctx, existing, client.RawPatch(types.MergePatchType, patch))
 	if apierrors.IsNotFound(err) {
 		var event *eventsv1.Event
@@ -237,7 +242,7 @@ func (b *Bridge) event(tgt target, e subscriptions.LogEntry, eventType string) (
 		return nil, err
 	}
 	event := &eventsv1.Event{
-		ObjectMeta:          metav1.ObjectMeta{Namespace: tgt.regarding.GetNamespace(), Name: eventName(tgt.regarding.GetName(), e)},
+		ObjectMeta:          metav1.ObjectMeta{Namespace: eventNamespace(tgt.regarding), Name: eventName(tgt.regarding.GetName(), e)},
 		EventTime:           metav1.NewMicroTime(e.Date),
 		ReportingController: ReportingController,
 		ReportingInstance:   b.instance(),
@@ -358,6 +363,16 @@ func (b *Bridge) cluster(ctx context.Context, clusterID string) *simplyblockv1al
 		}
 	}
 	return nil
+}
+
+// eventNamespace is where an event about the object lives: the object's own
+// namespace, or default for a cluster-scoped object such as a
+// PersistentVolume, which is where the API server's own events about one go.
+func eventNamespace(obj client.Object) string {
+	if obj.GetNamespace() == "" {
+		return metav1.NamespaceDefault
+	}
+	return obj.GetNamespace()
 }
 
 // reference is the object as an event's regarding or related reference.

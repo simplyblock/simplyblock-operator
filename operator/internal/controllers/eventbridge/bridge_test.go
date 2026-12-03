@@ -20,7 +20,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
-	"github.com/simplyblock/simplyblock-operator/internal/controllers/testsupport"
 	"github.com/simplyblock/simplyblock-operator/internal/cpinformer/subscriptions"
 )
 
@@ -56,8 +55,7 @@ func newBridge(t *testing.T, mutate ...func(*simplyblockv1alpha2.StorageCluster)
 	for _, m := range mutate {
 		m(objects[0].(*simplyblockv1alpha2.StorageCluster))
 	}
-	scheme := testsupport.NewScheme(t, corev1.AddToScheme, eventsv1.AddToScheme)
-	c := testsupport.NewClient(t, scheme, []client.Object{&simplyblockv1alpha2.StorageCluster{}}, objects...)
+	c := newClient(t, []client.Object{&simplyblockv1alpha2.StorageCluster{}}, objects...)
 	src, bf := &fakeSource{overflowed: map[string]bool{}}, &backfill{}
 	return &Bridge{Client: c, Source: src, Backfill: bf.fetch, Instance: "operator-0",
 		Now: func() time.Time { return now }}, c, src, bf
@@ -373,5 +371,40 @@ func TestALogOfAClusterWithNoObjectIsSkipped(t *testing.T) {
 func TestTheBridgeRunsOnTheLeaderOnly(t *testing.T) {
 	if !(&Bridge{}).NeedLeaderElection() {
 		t.Error("two replicas would record every entry twice")
+	}
+}
+
+// An event about a cluster-scoped object (a PersistentVolume no claim holds)
+// has no namespace of its object's to live in; it goes in default.
+func TestAnEventAboutAClusterScopedObjectGoesInDefault(t *testing.T) {
+	objects := append(world(), volume(false)...)
+	c := newClient(t, []client.Object{&simplyblockv1alpha2.StorageCluster{}}, objects...)
+	b := &Bridge{Client: c, Source: &fakeSource{overflowed: map[string]bool{}}, Now: func() time.Time { return now }}
+	e := at(id(1), 1)
+	e.ObjectKind, e.ObjectID, e.ObjectPoolID = "LVol", volumeUUID, poolUUID
+
+	b.process(context.Background(), batch(subscriptions.LogBatchCreated, e))
+
+	events := recorded(t, c)
+	if len(events) != 1 || events[0].Namespace != metav1.NamespaceDefault ||
+		events[0].Regarding.Kind != "PersistentVolume" || events[0].Regarding.Namespace != "" {
+		t.Fatalf("events %+v, want one in default about the PersistentVolume", events)
+	}
+}
+
+// A volume's event is on the claim its user reads, in the claim's namespace.
+func TestAVolumeEventIsOnItsClaim(t *testing.T) {
+	objects := append(world(), volume(true)...)
+	c := newClient(t, []client.Object{&simplyblockv1alpha2.StorageCluster{}}, objects...)
+	b := &Bridge{Client: c, Source: &fakeSource{overflowed: map[string]bool{}}, Now: func() time.Time { return now }}
+	e := at(id(1), 1)
+	e.ObjectKind, e.ObjectID, e.ObjectPoolID = "LVol", volumeUUID, poolUUID
+
+	b.process(context.Background(), batch(subscriptions.LogBatchCreated, e))
+
+	events := recorded(t, c)
+	if len(events) != 1 || events[0].Namespace != appNamespace || events[0].Regarding.Kind != "PersistentVolumeClaim" ||
+		events[0].Related == nil || events[0].Related.Kind != "PersistentVolume" {
+		t.Fatalf("events %+v, want one on app/data related to its volume", events)
 	}
 }

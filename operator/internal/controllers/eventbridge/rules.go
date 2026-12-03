@@ -27,6 +27,10 @@ const (
 	kindDevice      = "NVMeDevice"
 	kindJMDevice    = "JMDevice"
 	kindPool        = "Pool"
+	kindVolume      = "LVol"
+	kindSnapshot    = "SnapShot"
+	// kindManagementNode is a control-plane management node.
+	kindManagementNode = "MgmtNode"
 )
 
 // maxNoteBytes is the most an events.k8s.io/v1 note may hold.

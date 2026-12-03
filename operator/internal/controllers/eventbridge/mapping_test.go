@@ -9,9 +9,14 @@ import (
 	"context"
 	"testing"
 
+	snapshotv1 "github.com/kubernetes-csi/external-snapshotter/client/v8/apis/volumesnapshot/v1"
 	corev1 "k8s.io/api/core/v1"
+	eventsv1 "k8s.io/api/events/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	"github.com/simplyblock/atlas/kube"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/testsupport"
@@ -39,10 +44,24 @@ func world() []client.Object {
 	return []client.Object{cluster, node, device, pool}
 }
 
+// newClient is a fake cache with the index the manager's carries: PVs by
+// CSI volume handle, registered in cmd/main.go.
+func newClient(t *testing.T, status []client.Object, objects ...client.Object) client.Client {
+	t.Helper()
+	scheme := testsupport.NewScheme(t, corev1.AddToScheme, eventsv1.AddToScheme, snapshotv1.AddToScheme)
+	builder := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).
+		WithIndex(&corev1.PersistentVolume{}, kube.IndexPVByVolumeHandle, func(o client.Object) []string {
+			return kube.VolumeHandleKeys(o.(*corev1.PersistentVolume))
+		})
+	if len(status) > 0 {
+		builder = builder.WithStatusSubresource(status...)
+	}
+	return builder.Build()
+}
+
 func newMapper(t *testing.T, objects ...client.Object) (*mapper, *simplyblockv1alpha2.StorageCluster) {
 	t.Helper()
-	scheme := testsupport.NewScheme(t, corev1.AddToScheme)
-	c := testsupport.NewClient(t, scheme, nil, objects...)
+	c := newClient(t, nil, objects...)
 	var cluster simplyblockv1alpha2.StorageCluster
 	if err := c.Get(context.Background(), client.ObjectKey{Namespace: ns, Name: "production"}, &cluster); err != nil {
 		t.Fatal(err)
@@ -94,8 +113,9 @@ func TestAnEntryWithNoObjectToGoOnGoesOnTheCluster(t *testing.T) {
 	}{
 		{"an unknown node", entry{ObjectKind: "StorageNode", ObjectID: "99999999-9999-9999-9999-999999999999"}},
 		{"an unknown pool", entry{ObjectKind: "Pool", ObjectID: "99999999-9999-9999-9999-999999999999"}},
-		{"a kind not mapped yet", entry{ObjectKind: "LVol", ObjectID: "v1", ObjectNodeID: nodeUUID}},
-		{"a management node", entry{ObjectKind: "MgmtNode", ObjectID: "m1"}},
+		{"a volume with no PV", entry{ObjectKind: "LVol", ObjectID: "v1", ObjectPoolID: poolUUID}},
+		{"a snapshot with no content", entry{ObjectKind: "SnapShot", ObjectID: "s1", ObjectPoolID: poolUUID}},
+		{"a kind not mapped", entry{ObjectKind: "JobSchedule", ObjectID: "j1"}},
 		{"nothing at all", entry{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

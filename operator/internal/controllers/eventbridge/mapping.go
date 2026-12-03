@@ -2,8 +2,14 @@ package eventbridge
 
 import (
 	"context"
+	"strings"
 
+	snapshotv1 "github.com/kubernetes-csi/external-snapshotter/client/v8/apis/volumesnapshot/v1"
+	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/simplyblock/atlas/kube"
+	"github.com/simplyblock/atlas/lvol"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/cpinformer/subscriptions"
@@ -22,8 +28,7 @@ type target struct {
 // is not this cluster's.
 //
 // Whatever it cannot place more precisely goes on the cluster, so an entry is
-// never dropped for want of a target. Volume, snapshot and management entries
-// go there too until their mappings exist (phase 2).
+// never dropped for want of a target.
 type mapper struct {
 	reader client.Reader
 }
@@ -51,6 +56,18 @@ func (m *mapper) resolve(
 	case kindPool:
 		if pool := m.pool(ctx, cluster, e.ObjectID); pool != nil {
 			return target{regarding: pool}
+		}
+	case kindVolume:
+		if tgt, ok := m.volume(ctx, cluster, e); ok {
+			return tgt
+		}
+	case kindSnapshot:
+		if tgt, ok := m.snapshot(ctx, e); ok {
+			return tgt
+		}
+	case kindManagementNode:
+		if cp := m.controlPlane(ctx, cluster); cp != nil {
+			return target{regarding: cp}
 		}
 	case "":
 		// An entry about no model (a distrib's or journal's own event) still
@@ -112,6 +129,97 @@ func (m *mapper) pool(
 		if p := &pools.Items[i]; p.Spec.ClusterRef == cluster.Name && p.Status.UUID == id {
 			return p
 		}
+	}
+	return nil
+}
+
+// volume is where a volume's entry goes: the claim bound to it, with its
+// PersistentVolume related, or the PersistentVolume when no claim holds it.
+// The volume is found by its CSI handle through the manager's index, which
+// keys only simplyblock's volumes.
+func (m *mapper) volume(
+	ctx context.Context, cluster *simplyblockv1alpha2.StorageCluster, e subscriptions.LogEntry,
+) (target, bool) {
+	if e.ObjectID == "" || e.ObjectPoolID == "" {
+		return target{}, false
+	}
+	handle := lvol.NewVolumeHandle(cluster.Status.UUID, e.ObjectPoolID, e.ObjectID)
+	var pvs corev1.PersistentVolumeList
+	if err := m.reader.List(ctx, &pvs, client.MatchingFields{kube.IndexPVByVolumeHandle: string(handle)}); err != nil ||
+		len(pvs.Items) == 0 {
+		return target{}, false
+	}
+	pv := &pvs.Items[0]
+	if ref := pv.Spec.ClaimRef; ref != nil {
+		var pvc corev1.PersistentVolumeClaim
+		if err := m.reader.Get(ctx, client.ObjectKey{Namespace: ref.Namespace, Name: ref.Name}, &pvc); err == nil {
+			return target{regarding: &pvc, related: pv}, true
+		}
+	}
+	return target{regarding: pv}, true
+}
+
+// snapshot is where a snapshot's entry goes: the VolumeSnapshot its content is
+// bound to, with the content related, or the content when that is gone. The
+// content is the simplyblock one whose snapshot handle ends in the snapshot's
+// id, the handle's last segment.
+func (m *mapper) snapshot(ctx context.Context, e subscriptions.LogEntry) (target, bool) {
+	if e.ObjectID == "" {
+		return target{}, false
+	}
+	var contents snapshotv1.VolumeSnapshotContentList
+	if err := m.reader.List(ctx, &contents); err != nil {
+		return target{}, false
+	}
+	for i := range contents.Items {
+		content := &contents.Items[i]
+		if content.Spec.Driver != kube.DriverName || !snapshotHandleNames(content, e.ObjectID) {
+			continue
+		}
+		ref := content.Spec.VolumeSnapshotRef
+		var snap snapshotv1.VolumeSnapshot
+		if err := m.reader.Get(ctx, client.ObjectKey{Namespace: ref.Namespace, Name: ref.Name}, &snap); err == nil {
+			return target{regarding: &snap, related: content}, true
+		}
+		return target{regarding: content}, true
+	}
+	return target{}, false
+}
+
+// snapshotHandleNames reports whether the content's snapshot handle, taken or
+// pre-provisioned, ends in the snapshot id.
+func snapshotHandleNames(content *snapshotv1.VolumeSnapshotContent, snapshotID string) bool {
+	for _, handle := range []*string{statusHandle(content), content.Spec.Source.SnapshotHandle} {
+		if handle != nil && strings.HasSuffix(*handle, ":"+snapshotID) {
+			return true
+		}
+	}
+	return false
+}
+
+func statusHandle(content *snapshotv1.VolumeSnapshotContent) *string {
+	if content.Status == nil {
+		return nil
+	}
+	return content.Status.SnapshotHandle
+}
+
+// controlPlane is the ControlPlane a management node's entry goes on: the one
+// beside the cluster, or else the installation's only one.
+func (m *mapper) controlPlane(
+	ctx context.Context, cluster *simplyblockv1alpha2.StorageCluster,
+) *simplyblockv1alpha2.ControlPlane {
+	var planes simplyblockv1alpha2.ControlPlaneList
+	if err := m.reader.List(ctx, &planes); err != nil || len(planes.Items) == 0 {
+		return nil
+	}
+	for i := range planes.Items {
+		if planes.Items[i].Namespace == cluster.Namespace {
+			return &planes.Items[i]
+		}
+	}
+	if len(planes.Items) == 1 {
+		return &planes.Items[0]
 	}
 	return nil
 }

@@ -1,6 +1,6 @@
 # Design Document: Control-Plane Event Bridge
 
-**Status:** Phase 1 implemented (cluster, node, device, pool), not live-tested
+**Status:** Phases 1 and 2 implemented (cluster, node, device, pool, volume, snapshot, management node), not live-tested
 **Author:** geoffrey1330
 **Date:** 2026-12-03
 **Origin:** [`event-audit.md`](../event-audit.md) §3, priority P0
@@ -219,9 +219,19 @@ no lookup, since it runs on the stream goroutine.
 | `StorageNode` | StorageNode | `NodeRegistry` (backend node id → object) |
 | `NVMeDevice` | StorageDevice | `NodeRegistry` for `object_node_id`, then the device subscription's index by device id |
 | `Pool` | StoragePool | The cluster's StoragePool with that `status.uuid` |
-| `LVol`, `SnapShot` | the PVC bound to the volume (PV as related) | New index: PV `spec.csi.volumeHandle` → PV → `claimRef`. The handle is `cluster:pool:lvol`, built from `cluster_id`, `object_pool_id`, `object_id` |
-| `MgmtNode` | ControlPlane | The ControlPlane object in the operator namespace |
+| `LVol` | The PVC bound to the volume, with the PV as related; the PV when no claim holds it | The manager's PV-by-volume-handle index (`kube.IndexPVByVolumeHandle`, now registered once in `cmd/main.go`), keyed `cluster:pool:lvol` from `cluster_id`, `object_pool_id`, `object_id`. Only simplyblock's PVs are keyed |
+| `SnapShot` | The VolumeSnapshot its content is bound to, with the content as related; the content when the VolumeSnapshot is gone | The simplyblock VolumeSnapshotContent whose snapshot handle (taken or pre-provisioned) ends in `:<object_id>`. Reading contents needs `get`/`list`/`watch` on `volumesnapshotcontents`, added to the operator's role |
+| `MgmtNode` | ControlPlane | The ControlPlane beside the cluster, or the installation's only one |
 | anything else, or no match | StorageCluster | The entry's cluster, with the object named in the message |
+
+**Events about cluster-scoped objects** (a PV no claim holds, a
+VolumeSnapshotContent) are created in `default`, as the API server's own
+events about such objects are.
+
+**Known limit.** A PV provisioned by an older driver that put the pool's
+*name* in the handle's middle segment is not found by its uuid handle, so its
+entries go on the cluster. Those handles are rewritten by the upgrade's
+migration step.
 
 **Fallback.** An entry is never dropped for lack of a target. If nothing
 more specific matches, the event goes on the StorageCluster, so nothing
@@ -379,8 +389,8 @@ condition, rate limit), as for the other event fixes.
 | Phase | Scope | Repository |
 |---|---|---|
 | 0 | DTO additions and `code` on every `log_event_cluster` caller (§4), with API tests | sbcli |
-| 1 | `LogSubscription`, `EventBridge`, filter, mapping for cluster, node, device and pool, deterministic names, mark and gaps | operator |
-| 2 | Volume and snapshot entries to PVCs (new handle index), management entries to ControlPlane | operator |
+| 1 | (done) `LogSubscription`, `EventBridge`, filter, mapping for cluster, node, device and pool, deterministic names, mark and gaps | operator |
+| 2 | Volume entries to PVCs, snapshot entries to VolumeSnapshots, management entries to ControlPlane (done) | operator |
 | 3 | Rate limit and suppression event, metrics, and a dashboard panel for them | operator |
 
 Phase 1 is useful without phase 2. It covers the node and device entries the

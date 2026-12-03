@@ -384,6 +384,7 @@ rules:
 - apiGroups:
   - snapshot.storage.k8s.io
   resources:
+  - volumesnapshotcontents
   - volumesnapshots
   verbs:
   - get
