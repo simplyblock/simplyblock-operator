@@ -563,6 +563,8 @@ immutability rules are CEL and cannot be exercised any other way.
 | I-29     | `enableLogicalBlockDevices` outside a boolean: rejected by the schema                                                  | Negative | —                                                             |
 | I-30     | A group whose `devices.block` names a path: accepted                                                                   | Positive | —                                                             |
 | I-31     | `enablePartitionedDevices` outside a boolean: rejected by the schema                                                   | Negative | —                                                             |
+| I-63     | `blockDeviceUnit` on a run without `enableLogicalBlockDevices`: rejected, naming what to set                           | Negative | `TestTheBlockDeviceUnitNeedsTheBlockClass`                    |
+| I-64     | `blockDeviceUnit` `Disks` or `Partitions` on a logical block device run: accepted                                      | Positive | `TestTheBlockDeviceUnitNeedsTheBlockClass`                    |
 | I-32     | Approving a config naming a mounted device: accepted by the API server, then `Failed` at `Validating`                  | Negative | —                                                             |
 | I-33     | Approving a config naming a partitioned device: accepted and expanded                                                  | Positive | —                                                             |
 | I-40     | A group naming both `nvme` and `block`: rejected by the selection's CEL rule                                           | Negative | —                                                             |

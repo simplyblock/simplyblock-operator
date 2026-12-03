@@ -21,6 +21,7 @@ import (
 func TestAnNVMeRunStillRefusesAPartition(t *testing.T) {
 	part := disk("nvme0n1p1", "0000:5e:00.0", 0, tb)
 	part.Kind = string(blockdev.KindPartition)
+	part.Parent = "nvme0n1"
 
 	if ok, why := admit(WholeDiskRule{Class: ClassNVMe}, part); ok {
 		t.Error("an NVMe run admitted a partition, which SPDK cannot be handed")
@@ -32,6 +33,7 @@ func TestAnNVMeRunStillRefusesAPartition(t *testing.T) {
 func TestABlockRunAdmitsAPartition(t *testing.T) {
 	part := disk("sdb1", "", 0, tb)
 	part.Kind = string(blockdev.KindPartition)
+	part.Parent = "sdb"
 
 	if ok, why := admit(WholeDiskRule{Class: ClassBlock}, part); !ok {
 		t.Errorf("a block run refused a partition: %s", why)
