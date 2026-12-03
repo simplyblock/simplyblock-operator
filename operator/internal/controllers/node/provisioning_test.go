@@ -158,7 +158,7 @@ func TestAFollowersUpgradeSecretAdoptsTheClusterNotItsNodes(t *testing.T) {
 func TestTheAddCarriesWhatTheNodeSaysAboutItself(t *testing.T) {
 	node := anUnprovisionedNode(stepPosting)
 	node.Spec.Config.SpdkImage = "example.test/spdk:v1"
-	node.Spec.Config.SpdkProxyImage = "example.test/spdk-proxy:v1"
+	node.Spec.Config.SpdkProxyImage = statedProxyImage
 	node.Spec.Config.SpdkSystemMemory = "4g" //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
 	node.Spec.Config.JournalManager = &simplyblockv1alpha2.JournalManagerSpec{
 		PercentPerDevice: ptr.To(int32(5)), Count: ptr.To(int32(2)),
@@ -175,7 +175,7 @@ func TestTheAddCarriesWhatTheNodeSaysAboutItself(t *testing.T) {
 	params := r.addParams(context.Background(), node, cluster)
 
 	if params.SPDKImage != "example.test/spdk:v1" ||
-		params.SPDKProxyImage != "example.test/spdk-proxy:v1" ||
+		params.SPDKProxyImage != statedProxyImage ||
 		params.SpdkSystemMemory != "4g" {
 		t.Errorf("params = %+v, want the images and memory the node declares", params)
 	}
@@ -197,6 +197,9 @@ func TestTheAddCarriesWhatTheNodeSaysAboutItself(t *testing.T) {
 		t.Error("the add names no address, which is what the control plane resolves the node by")
 	}
 }
+
+// statedProxyImage is a proxy image a node states for itself.
+const statedProxyImage = "example.test/spdk-proxy:v1"
 
 // anAgentPodRunning is the node agent's pod on the node's worker, running image.
 func anAgentPodRunning(image string) *corev1.Pod {
@@ -240,11 +243,11 @@ func TestAnUnstatedProxyImageIsTheNodeAgentsImage(t *testing.T) {
 func TestAStatedProxyImageWinsOverTheNodeAgentsImage(t *testing.T) {
 	r, _ := aSteadyNode(t, aControlPlane(), anAgentPodRunning("example.test/simplyblock:main"))
 	node := anUnprovisionedNode(stepPosting)
-	node.Spec.Config.SpdkProxyImage = "example.test/spdk-proxy:v1"
+	node.Spec.Config.SpdkProxyImage = statedProxyImage
 
 	params := r.addParams(context.Background(), node, anOpsCluster())
 
-	if params.SPDKProxyImage != "example.test/spdk-proxy:v1" {
+	if params.SPDKProxyImage != statedProxyImage {
 		t.Errorf("spdk_proxy_image = %q, want the node's own", params.SPDKProxyImage)
 	}
 }
