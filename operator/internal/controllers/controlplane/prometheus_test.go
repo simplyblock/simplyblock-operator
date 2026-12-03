@@ -119,6 +119,35 @@ func scrapeJob(t *testing.T, objects []client.Object) (string, []string) {
 	return findTyped[*corev1.Secret](t, objects, ref["name"]).StringData[ref["key"]], mounted
 }
 
+// The data directory is the volume itself: a local-path volume is not mounted
+// by subPath. A subPath is made by the kubelet where the kubelet sees the
+// volume, and on Talos the kubelet does not see /var/local-path-provisioner.
+func TestPrometheusMountsItsVolumeWithoutASubPath(t *testing.T) {
+	prom := findUnstructured(t, managementAPIObjects(localControlPlane()), "Prometheus", "simplyblock")
+
+	if off, _, _ := unstructured.NestedBool(prom.Object, "spec", "storage", "disableMountSubPath"); !off {
+		t.Error("the volume is mounted by the prometheus-operator's subdirectory")
+	}
+	if _, found, _ := unstructured.NestedMap(prom.Object, "spec", "storage", "volumeClaimTemplate", "spec"); !found {
+		t.Error("the claim is gone from the storage spec")
+	}
+	if inits, found, _ := unstructured.NestedSlice(prom.Object, "spec", "initContainers"); found {
+		t.Errorf("init containers = %v, want none", inits)
+	}
+}
+
+// The copy of an upgrade lands where the data directory is.
+func TestTheUpgradeCopyWritesToTheTopOfTheNewVolume(t *testing.T) {
+	job := prometheusCopyJobObject(localControlPlane())
+	script := job.Spec.Template.Spec.Containers[0].Command[2]
+	if strings.Contains(script, "prometheus-db") {
+		t.Errorf("the copy still writes into the subdirectory: %s", script)
+	}
+	if !strings.Contains(script, "cp -R /old/. /new/") {
+		t.Errorf("the copy does not write to the top of the volume: %s", script)
+	}
+}
+
 // Prometheus is watched, and a Prometheus at zero degrades the control plane
 // rather than making it unavailable.
 func TestPrometheusIsANonEssentialComponent(t *testing.T) {

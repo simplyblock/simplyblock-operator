@@ -207,9 +207,10 @@ func (r *ControlPlaneReconciler) stopLegacyPrometheus(ctx context.Context, ns st
 	return nil
 }
 
-// prometheusCopyJobObject copies the old volume into the subdirectory the
-// prometheus-operator mounts as the data directory. It runs as the user both
-// Prometheus run as, with the Prometheus image, which carries a shell.
+// prometheusCopyJobObject copies the old volume to the top of the new one,
+// which is the data directory (prometheusResource mounts the volume whole).
+// It runs as the user both Prometheus run as, with the Prometheus image, which
+// carries a shell.
 func prometheusCopyJobObject(cp *simplyblockv1alpha2.ControlPlane) *batchv1.Job {
 	local := cp.Spec.Source.Local
 	spec := corev1.PodSpec{
@@ -223,7 +224,7 @@ func prometheusCopyJobObject(cp *simplyblockv1alpha2.ControlPlane) *batchv1.Job 
 			Image:           image(prometheusImage),
 			ImagePullPolicy: pullPolicyOf(local),
 			Command: []string{"sh", "-ec",
-				"mkdir -p /new/prometheus-db && cp -R /old/. /new/prometheus-db/ && rm -f /new/prometheus-db/lock"},
+				"cp -R /old/. /new/ && rm -f /new/lock /new/queries.active"},
 			VolumeMounts: []corev1.VolumeMount{
 				{Name: "old", MountPath: "/old", ReadOnly: true},
 				{Name: "new", MountPath: "/new"},
