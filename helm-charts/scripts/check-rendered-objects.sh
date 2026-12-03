@@ -686,6 +686,25 @@ checkNUMAPlugin() {
   fi
 }
 
+# checkCSILinkCertificate asserts that the chart issues no certificate of its
+# own for the CSI link. The operator issues it with its issuer chain and applies
+# it with forced ownership, so a chart copy turns every Helm upgrade into a
+# field-ownership conflict.
+checkCSILinkCertificate() {
+  local out
+  if ! out="$(helm template sb "$CHART" --namespace simplyblock "${CAPABILITIES[@]}" 2>/dev/null)"; then
+    echo "  csi link: RENDER FAILED"
+    fail=1
+    return
+  fi
+  if printf '%s\n' "$out" | objects | grep -qxF "Certificate/simplyblock-csi-link"; then
+    echo "  csi link: the chart issues the link's certificate beside the operator"
+    fail=1
+    return
+  fi
+  echo "  csi link: the operator alone issues the link's certificate"
+}
+
 checkBootstrapNotRendered
 check standalone "${COMMON[@]}"
 check managed "${COMMON[@]}"
@@ -698,5 +717,6 @@ checkClusterStorageClasses
 checkDiscovery
 checkOperatorOpsWebhook
 checkNUMAPlugin
+checkCSILinkCertificate
 
 exit "$fail"
