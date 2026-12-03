@@ -209,10 +209,13 @@ func (r AvailableRule) Admit(report nodeprobe.Report, device nodeprobe.Device) (
 // array or which device-mapper node holds the disk, and why the kernel refused
 // it. The others either say it all in their name, or carry a detail that is a
 // list of paths, which a one-line count has no room for and the report keeps.
+// HeldOpen's detail is the processes holding the device, which is the thing to
+// look at: reactor_0 is a running storage node.
 var detailNamesAThing = map[blockdev.Reason]bool{
 	blockdev.ReasonRAIDMember: true,
 	blockdev.ReasonStacked:    true,
 	blockdev.ReasonBusy:       true,
+	blockdev.ReasonHeldOpen:   true,
 }
 
 // offeredPartition reports whether device is a partition a run may propose:
@@ -227,12 +230,13 @@ var detailNamesAThing = map[blockdev.Reason]bool{
 //
 // The content alone does not say the deployment was removed. A running node
 // holds its logical block devices open without excluding anyone, so its
-// partitions read the same. What keeps them out of a draft is that a worker
-// with a StorageNode in this namespace is not part of a run
-// (workersAlreadyTaken). A worker that runs a node this namespace has no
-// StorageNode for is not covered: one of another namespace, one whose
-// StorageNode was deleted while SPDK is still up, or one deployed outside the
-// operator. The same holds for ownPartitionedDisk below.
+// partitions read the same. What tells them apart is that the node holds them
+// open: the probe refuses such a device as HeldOpen, whichever namespace,
+// control plane or no operator at all runs the node, so a partition a running
+// node uses is never refused for being a partition only. A worker with a
+// StorageNode in this namespace is not part of a run in the first place
+// (workersAlreadyTaken). The same holds for ownPartitionedDisk below, where a
+// held partition is also a held disk.
 //
 // A partition the report names no disk for (nodeprobe.Device.Parent) is not
 // offered, whatever it carries: nothing says which disk is lost with it, and

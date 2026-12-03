@@ -83,6 +83,16 @@ const (
 	// hand, and the detail says so.
 	ReasonBusy Reason = "Busy"
 
+	// ReasonHeldOpen is a device a running process holds open, or one of whose
+	// partitions it does. The detail names the processes.
+	//
+	// It is the refusal the exclusive open cannot give: a process that opened
+	// the device without excluding anyone leaves the kernel nothing to refuse.
+	// SPDK opens a logical block device that way, so this is what keeps the
+	// disk of a running storage node from reading as one a removed deployment
+	// left (ContentSimplyblock), whoever runs that node.
+	ReasonHeldOpen Reason = "HeldOpen"
+
 	// ReasonUnreadable is a device whose usage or whose content could not be
 	// established. It is not a device that was checked and found free, and the
 	// difference is the whole reason this package exists.
@@ -216,6 +226,10 @@ type Inspector struct {
 	// Exclusive asks the kernel whether it will hand a device over. A nil
 	// Exclusive is OpenExclusive, the real question against the real kernel.
 	Exclusive ExclusiveOpener
+
+	// Openers answers which processes hold each device open. A nil Openers
+	// reads the open files under Config's procfs (ReadOpeners).
+	Openers ProcessReader
 }
 
 // Candidates reports every block device the host has, with the grounds on which
@@ -230,7 +244,7 @@ func (in Inspector) Candidates(ctx context.Context) ([]Candidate, error) {
 		return nil, err
 	}
 
-	usage, err := ReadUsage(in.Config, disks, in.Exclusive)
+	usage, err := ReadUsage(in.Config, disks, in.Exclusive, in.Openers)
 	if err != nil {
 		return nil, err
 	}
@@ -315,6 +329,13 @@ func judge(ctx context.Context, prober *Prober, disk Disk, usage Usage, byName m
 	if usage.ProbeErr != nil {
 		c.reject(ReasonUnreadable, fmt.Sprintf("the kernel could not be asked: %v", usage.ProbeErr))
 	}
+	if len(usage.OpenBy) > 0 {
+		c.reject(ReasonHeldOpen, heldOpenDetail(usage.OpenBy))
+	}
+	if usage.OpenersErr != nil {
+		c.reject(ReasonUnreadable,
+			fmt.Sprintf("which processes hold it open could not be read: %v", usage.OpenersErr))
+	}
 	if len(disk.Partitions) > 0 {
 		c.reject(ReasonPartitioned, fmt.Sprintf("the device carries the partitions %v", disk.Partitions))
 	}
@@ -375,8 +396,9 @@ func judge(ctx context.Context, prober *Prober, disk Disk, usage Usage, byName m
 		// For a logical block device the reading says no such thing. SPDK
 		// opens one without O_EXCL (bdev_aio, bdev_uring), so the device of a
 		// running node passes the busy check and reads as simplyblock's like
-		// one a removed deployment left. Nothing in this package tells the two
-		// apart; the caller has to know which workers run a node.
+		// one a removed deployment left. What tells the two apart is that the
+		// running node holds the device open, which is refused above as
+		// ReasonHeldOpen before the device is read.
 		//
 		// What is left on it is taken to be a previous deployment's,
 		// and the reading carries that to the caller, which decides whether to
@@ -432,6 +454,24 @@ func busyDetail(usage Usage) string {
 		return refused + ": it is an active swap area"
 	}
 	return refused + ", and gives no reason"
+}
+
+// heldOpenDetailLimit is how many processes a HeldOpen detail names before it
+// counts the rest: a device that many processes hold is one to look at by
+// hand, and the first few say what kind of thing holds it.
+const heldOpenDetailLimit = 3
+
+// heldOpenDetail names the processes holding a device open.
+func heldOpenDetail(openers []Process) string {
+	named := make([]string, 0, heldOpenDetailLimit)
+	for _, opener := range openers[:min(len(openers), heldOpenDetailLimit)] {
+		named = append(named, opener.String())
+	}
+	detail := "held open by " + strings.Join(named, ", ")
+	if rest := len(openers) - len(named); rest > 0 {
+		detail += fmt.Sprintf(" and %d more", rest)
+	}
+	return detail
 }
 
 // reject records a ground.
