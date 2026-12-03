@@ -831,6 +831,7 @@ func (r *StorageClusterReconciler) sync(
 	r.recordLeaderSite(readCtx, cluster, reading)
 	r.recordBackupConfig(readCtx, cluster)
 	before := cluster.Status.Stretched.DeepCopy()
+	previousStatus := cluster.Status.Status
 
 	ftt := int32(reading.MaxFaultTolerance) //nolint:gosec // a fault tolerance is a small count
 	err = r.writeStatus(ctx, cluster, func(status *simplyblockv1alpha2.StorageClusterStatus) {
@@ -852,8 +853,50 @@ func (r *StorageClusterReconciler) sync(
 		return ctrl.Result{}, err
 	}
 	r.announceStretched(cluster, before, stretched)
+	r.announceStatus(cluster, previousStatus, ftt)
 	r.observePhase(cluster)
 	return ctrl.Result{RequeueAfter: clusterResync}, nil
+}
+
+// announceStatus records the control plane's word for the cluster changing,
+// once: a Warning when it now serves less than before, a Normal when it is
+// back to active from one of those. The word, not the phase, is followed,
+// because a rebalance or a shrink stands in the phase for a degraded or
+// read-only cluster. Statuses on the way up (creation, activation, expansion)
+// are the creation machine's to report.
+func (r *StorageClusterReconciler) announceStatus(
+	cluster *simplyblockv1alpha2.StorageCluster, previous string, ftt int32,
+) {
+	current := lower(cluster.Status.Status)
+	previous = lower(previous)
+	if current == previous || r.Recorder == nil {
+		return
+	}
+	subject := fmt.Sprintf("cluster %s (uuid %s)", cluster.Name, cluster.Status.UUID)
+	warn := func(reason, what string) {
+		r.Recorder.Eventf(cluster, nil, corev1.EventTypeWarning, reason, actionSyncStatus,
+			"%s %s: the control plane reports it %q, max fault tolerance %d (was %q)",
+			subject, what, cluster.Status.Status, ftt, previous)
+	}
+	switch phaseFor(current, false, false) {
+	case simplyblockv1alpha2.StorageClusterPhaseDegraded:
+		if current == clusterStatusReadOnly {
+			warn(ClusterReadOnly, "is read-only and its volumes take no writes")
+		} else {
+			warn(ClusterDegraded, "is degraded")
+		}
+	case simplyblockv1alpha2.StorageClusterPhaseSuspended:
+		warn(ClusterSuspended, "is suspended and serves no I/O")
+	case simplyblockv1alpha2.StorageClusterPhaseUnavailable:
+		warn(ClusterUnavailable, "is in a state this operator cannot vouch for")
+	case simplyblockv1alpha2.StorageClusterPhaseOnline:
+		switch phaseFor(previous, false, false) {
+		case simplyblockv1alpha2.StorageClusterPhaseDegraded, simplyblockv1alpha2.StorageClusterPhaseSuspended,
+			simplyblockv1alpha2.StorageClusterPhaseUnavailable:
+			r.Recorder.Eventf(cluster, nil, corev1.EventTypeNormal, ClusterRecovered, actionSyncStatus,
+				"%s is active again, max fault tolerance %d (was %q)", subject, ftt, previous)
+		}
+	}
 }
 
 // reading is what the control plane currently says about one cluster, from the
@@ -1745,7 +1788,7 @@ func phaseFor(status string, rebalancing, shrinking bool) simplyblockv1alpha2.St
 			return simplyblockv1alpha2.StorageClusterPhaseRebalancing
 		}
 		return simplyblockv1alpha2.StorageClusterPhaseOnline
-	case "degraded", "read_only":
+	case "degraded", clusterStatusReadOnly:
 		if shrinking {
 			return simplyblockv1alpha2.StorageClusterPhaseShrinking
 		}

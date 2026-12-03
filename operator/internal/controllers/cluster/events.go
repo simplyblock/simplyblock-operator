@@ -183,3 +183,21 @@ const (
 	// the supercluster's warning or critical threshold.
 	AggregateCapacityThreshold = "AggregateCapacityThreshold"
 )
+
+// Control-plane status reasons, raised on the StorageCluster once, when the
+// control plane's own word for the cluster changes, under the SyncStatus
+// action. The Warnings are a cluster serving less than before.
+const (
+	// actionSyncStatus is the operation these report: reading the cluster's
+	// state from the control plane.
+	actionSyncStatus = "SyncStatus"
+	// clusterStatusReadOnly is the control plane's word for a cluster that
+	// takes no writes, which the phase reads as Degraded.
+	clusterStatusReadOnly = "read_only"
+
+	ClusterDegraded    = "ClusterDegraded"
+	ClusterReadOnly    = "ClusterReadOnly"
+	ClusterSuspended   = "ClusterSuspended"
+	ClusterUnavailable = "ClusterUnavailable"
+	ClusterRecovered   = "ClusterRecovered"
+)
