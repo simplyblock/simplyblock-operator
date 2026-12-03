@@ -119,9 +119,9 @@ func scrapeJob(t *testing.T, objects []client.Object) (string, []string) {
 	return findTyped[*corev1.Secret](t, objects, ref["name"]).StringData[ref["key"]], mounted
 }
 
-// The data directory is the volume itself. A subPath is made by the kubelet,
-// as root, where the kubelet sees the volume: on a host-path volume the pod's
-// user cannot write it, and on Talos it is not on the volume at all.
+// The data directory is the volume itself: a local-path volume is not mounted
+// by subPath. A subPath is made by the kubelet where the kubelet sees the
+// volume, and on Talos the kubelet does not see /var/local-path-provisioner.
 func TestPrometheusMountsItsVolumeWithoutASubPath(t *testing.T) {
 	prom := findUnstructured(t, managementAPIObjects(localControlPlane()), "Prometheus", "simplyblock")
 
@@ -131,47 +131,8 @@ func TestPrometheusMountsItsVolumeWithoutASubPath(t *testing.T) {
 	if _, found, _ := unstructured.NestedMap(prom.Object, "spec", "storage", "volumeClaimTemplate", "spec"); !found {
 		t.Error("the claim is gone from the storage spec")
 	}
-}
-
-// An install made while the subdirectory was the data directory has its
-// history there. It is moved up before Prometheus starts, by a container that
-// mounts the same volume whole.
-func TestPrometheusAdoptsTheDataOfAnInstallThatUsedTheSubPath(t *testing.T) {
-	prom := findUnstructured(t, managementAPIObjects(localControlPlane()), "Prometheus", "simplyblock")
-
-	inits, _, _ := unstructured.NestedSlice(prom.Object, "spec", "initContainers")
-	if len(inits) != 1 {
-		t.Fatalf("init containers = %d, want the one that adopts the data", len(inits))
-	}
-	c, _ := inits[0].(map[string]any)
-	if c["name"] != prometheusAdoptContainer {
-		t.Errorf("init container = %v", c["name"])
-	}
-	mounts, _, _ := unstructured.NestedSlice(c, "volumeMounts")
-	if len(mounts) != 1 {
-		t.Fatalf("the container mounts %v, want the data volume alone", mounts)
-	}
-	m, _ := mounts[0].(map[string]any)
-	if m["name"] != "prometheus-simplyblock-db" || m["mountPath"] != "/prometheus" {
-		t.Errorf("the container mounts %v", m)
-	}
-	if _, sub := m["subPath"]; sub {
-		t.Error("the container mounts a subPath, which is what it is there to leave behind")
-	}
-	command, _, _ := unstructured.NestedSlice(c, "command")
-	if len(command) != 3 {
-		t.Fatalf("command = %v, want sh -ec <script>", command)
-	}
-	script, _ := command[2].(string)
-	for _, want := range []string{
-		`d=/prometheus/prometheus-db`,
-		`[ -d "$d" ] || exit 0`,
-		`if [ -e "/prometheus/${f##*/}" ]; then echo`,
-		`else mv "$f" /prometheus/; fi`,
-	} {
-		if !strings.Contains(script, want) {
-			t.Errorf("the script lacks %q:\n%s", want, script)
-		}
+	if inits, found, _ := unstructured.NestedSlice(prom.Object, "spec", "initContainers"); found {
+		t.Errorf("init containers = %v, want none", inits)
 	}
 }
 

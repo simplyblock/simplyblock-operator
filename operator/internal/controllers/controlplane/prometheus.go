@@ -40,16 +40,7 @@ const (
 	prometheusName        = "simplyblock"
 	prometheusStatefulSet = "prometheus-" + prometheusName
 	prometheusClaim       = "prometheus-" + prometheusName + "-db-" + prometheusStatefulSet + "-0"
-	// prometheusDataVolume is the name the prometheus-operator gives the
-	// claim's volume in the pod.
-	prometheusDataVolume = prometheusStatefulSet + "-db"
-	// prometheusSubPathDir is the subdirectory of the volume the
-	// prometheus-operator mounts as the data directory unless it is told not
-	// to, and where an install made before it was told kept its data.
-	prometheusSubPathDir = "prometheus-db"
-	// prometheusAdoptContainer moves that data to where it is read now.
-	prometheusAdoptContainer = "adopt-subpath-data"
-	prometheusVolumeSize     = "20Gi"
+	prometheusVolumeSize  = "20Gi"
 	// prometheusRetention is the history the Thanos compactor kept, capped by
 	// prometheusRetentionSize so the volume never fills.
 	prometheusRetention     = "90d"
@@ -201,38 +192,20 @@ func rebalancerProbeMonitor(namespace string) *unstructured.Unstructured {
 	})
 }
 
-// prometheusAdoptScript moves what an earlier install wrote under the
-// subdirectory to the top of the volume, where the data directory is now. It
-// runs before every start and has nothing to do once the subdirectory is
-// gone: an entry is moved only where none of its name is at the top, so a run
-// that was cut short is carried on by the next, and nothing a running
-// Prometheus has written since is replaced. An entry that is left behind for
-// that reason is named in the container's log, and the subdirectory stays
-// with it. The lock and the query log of the last run are not history.
-const prometheusAdoptScript = `d=/prometheus/` + prometheusSubPathDir + `
-[ -d "$d" ] || exit 0
-rm -f "$d/lock" "$d/queries.active"
-for f in "$d"/* "$d"/.[!.]*; do
-  [ -e "$f" ] || continue
-  if [ -e "/prometheus/${f##*/}" ]; then echo "left in $d, one of its name is in the data directory: ${f##*/}"
-  else mv "$f" /prometheus/; fi
-done
-rmdir "$d" 2>/dev/null || true`
-
 // prometheusResource is one server with a volume. It runs
 // the image and user the StatefulSet it replaces ran, so a copied volume is
 // readable, and carries the label the Service selects.
 //
 // The volume is mounted whole, not by the subdirectory the prometheus-operator
-// would use. A subPath is a directory the kubelet makes, as root, where the
-// kubelet sees the volume. No fsGroup is applied to a host-path volume, which
-// is what local-path-provisioner hands out, so Prometheus could not write
-// there; and on Talos the kubelet runs in a container that does not see
-// /var/local-path-provisioner at all, so the directory was not even on the
-// volume. Prometheus crash-looped on "open /prometheus/queries.active:
-// permission denied" and the ControlPlane stayed Degraded (Talos lab,
-// 2026-12-02). The top of the volume is the provisioner's directory, which
-// the pod's user can write.
+// would use: a local-path volume is not mounted by subPath. A subPath is a
+// directory the kubelet makes where the kubelet sees the volume, and on Talos
+// the kubelet runs in a container that does not have
+// /var/local-path-provisioner mounted. The directory it made was not on the
+// volume and was root's; Prometheus crash-looped on "open
+// /prometheus/queries.active: permission denied" and the ControlPlane stayed
+// Degraded (Talos lab, 2026-12-02). Where the kubelet sees the volume the
+// subPath works: it is made with the volume's own mode, which
+// local-path-provisioner sets to 0777.
 func prometheusResource(cp *simplyblockv1alpha2.ControlPlane) *unstructured.Unstructured {
 	local := cp.Spec.Source.Local
 	selector := map[string]any{"matchLabels": map[string]any{scrapedByLabel: prometheusName}}
@@ -271,20 +244,6 @@ func prometheusResource(cp *simplyblockv1alpha2.ControlPlane) *unstructured.Unst
 			"disableMountSubPath": true,
 			"volumeClaimTemplate": map[string]any{"spec": claim},
 		},
-		"initContainers": []any{map[string]any{
-			"name":            prometheusAdoptContainer,
-			"image":           image(prometheusImage),
-			"imagePullPolicy": string(pullPolicyOf(local)),
-			"command":         []any{"sh", "-ec", prometheusAdoptScript},
-			"volumeMounts": []any{map[string]any{
-				"name": prometheusDataVolume, "mountPath": "/prometheus",
-			}},
-			"securityContext": map[string]any{
-				"allowPrivilegeEscalation": false,
-				"capabilities":             map[string]any{"drop": []any{"ALL"}},
-			},
-			"resources": resources("10m", "32Mi", "100m", "64Mi"),
-		}},
 	}
 	if len(local.NodeSelector) > 0 {
 		spec["nodeSelector"] = toUnstructured(local.NodeSelector)
