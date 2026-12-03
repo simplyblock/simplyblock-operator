@@ -145,17 +145,19 @@ func (c DeviceClass) Address(device nodeprobe.Device) string {
 
 // AvailableRule admits a device the probe found free.
 //
-// There are two waivers, both narrow on purpose, and both are what
-// EnablePartitionedDevices asks for: which one depends on the class of the run
-// (BasicDeviceRules). An NVMe run admits a device whose only refusal is its
-// partition table, and a device that is also mounted, held, or unreadable is
-// not admitted. That is what blockdev.Candidate.OnlyRejectedFor guarantees on
-// the probe's side and what this rule spends here. A logical block device run
-// admits a partition whose only refusal is being one, and only when the probe
-// read it and found it empty; it takes no disk whole for its table.
+// There are three waivers, each narrow on purpose, and BasicDeviceRules says
+// which a run gets. EnablePartitionedDevices admits a device whose only refusal
+// is its partition table, and a device that is also mounted, held, or
+// unreadable is not admitted. That is what blockdev.Candidate.OnlyRejectedFor
+// guarantees on the probe's side and what this rule spends here. A logical
+// block device run of partitions (BlockDeviceUnit) admits a partition whose
+// only refusal is being one, and only when the probe read it and found nothing
+// anybody else put there; it takes no disk whole for its table. A logical block
+// device run of whole disks admits a disk whose partitions are all simplyblock's
+// own.
 type AvailableRule struct {
 	// AllowPartitioned waives a partition table, for the administrator who
-	// knows the table is stale.
+	// knows the table is stale. It is for a run that takes whole disks.
 	AllowPartitioned bool
 
 	// AllowPartitions waives NotAWholeDisk for a partition, for a logical

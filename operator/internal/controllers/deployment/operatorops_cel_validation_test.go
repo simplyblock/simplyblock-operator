@@ -70,6 +70,48 @@ func TestTheDeviceFilterNoLongerCarriesTheClass(t *testing.T) {
 	}
 }
 
+// The unit a logical block device run hands over, whole disks or partitions, is
+// a statement about that class alone. An NVMe run takes every device whole, so
+// one naming a unit is refused, and the refusal says what to set.
+func TestTheBlockDeviceUnitNeedsTheBlockClass(t *testing.T) {
+	apiClient := apiServer(t)
+	ctx := context.Background()
+
+	for _, unit := range []string{"Disks", "Partitions"} {
+		block := aDiscoverRun(map[string]any{"enableLogicalBlockDevices": true, "blockDeviceUnit": unit})
+		if err := apiClient.Create(ctx, block, client.FieldValidation("Strict")); err != nil {
+			t.Errorf("a block run of %s was refused: %v", unit, err)
+		}
+	}
+	// The waiver beside the unit is accepted in both modes: it applies to a run
+	// of whole disks and is ignored by a run of partitions.
+	both := aDiscoverRun(map[string]any{
+		"enableLogicalBlockDevices": true, "blockDeviceUnit": "Partitions", "enablePartitionedDevices": true,
+	})
+	if err := apiClient.Create(ctx, both, client.FieldValidation("Strict")); err != nil {
+		t.Errorf("a block run of partitions that also sets the waiver was refused: %v", err)
+	}
+
+	for name, discover := range map[string]map[string]any{
+		"with the class unset": {"blockDeviceUnit": "Partitions"},
+		"with the class false": {"enableLogicalBlockDevices": false, "blockDeviceUnit": "Disks"},
+	} {
+		err := apiClient.Create(ctx, aDiscoverRun(discover), client.FieldValidation("Strict"))
+		if err == nil {
+			t.Errorf("an NVMe run %s naming a blockDeviceUnit was stored", name)
+			continue
+		}
+		if !strings.Contains(err.Error(), "blockDeviceUnit") || !strings.Contains(err.Error(), "requires enableLogicalBlockDevices") {
+			t.Errorf("an NVMe run %s was refused for the wrong reason: %v", name, err)
+		}
+	}
+
+	unknown := aDiscoverRun(map[string]any{"enableLogicalBlockDevices": true, "blockDeviceUnit": "Volumes"})
+	if err := apiClient.Create(ctx, unknown, client.FieldValidation("Strict")); err == nil {
+		t.Error("a run naming a unit that is neither Disks nor Partitions was stored")
+	}
+}
+
 // The partition waiver is a statement about the run as well: it waives one of
 // the availability conditions for whichever class is scanned, and it widens
 // what is reported where every member of the filter narrows it.

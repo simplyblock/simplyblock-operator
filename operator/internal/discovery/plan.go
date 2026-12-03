@@ -480,17 +480,21 @@ func BasicDeviceRules(run *simplyblockv1alpha2.DiscoverSpec) []DeviceRule {
 		ClassRule{Class: class},
 	}
 
-	// enablePartitionedDevices means one thing per class. An NVMe run waives a
-	// stale partition table and takes the disk whole. A logical block device
-	// run takes it as the choice of partitions over whole disks: set, its
-	// usable partitions are proposed and no disk is taken whole; unset, whole
-	// disks are proposed and no partition, and a disk is taken whole in spite
-	// of its table only when the table is what simplyblock left on it.
-	partitioned := partitionedDevices(run)
+	// Two settings decide what a partition table costs a disk, and each means
+	// one thing. blockDeviceUnit is the choice of a logical block device run
+	// between whole disks and partitions. enablePartitionedDevices waives a
+	// stale partition table, and the disk is taken whole.
+	//
+	// A run of partitions proposes the usable partitions and takes no disk
+	// whole, so the waiver has nothing to apply to. Every other run takes
+	// whole disks, and the waiver admits a disk whose only refusal is its
+	// table. A logical block device run of whole disks also takes a disk whose
+	// table is what simplyblock left on it, with the waiver or without.
+	partitions := partitionsOnly(run, class)
 	rules = append(rules, AvailableRule{
-		AllowPartitioned:    partitioned && class != ClassBlock,
-		AllowPartitions:     partitioned && class == ClassBlock,
-		AllowOwnPartitioned: !partitioned && class == ClassBlock,
+		AllowPartitioned:    partitionedDevices(run) && !partitions,
+		AllowPartitions:     partitions,
+		AllowOwnPartitioned: class == ClassBlock && !partitions,
 	})
 
 	if filter == nil {
@@ -738,7 +742,7 @@ const (
 )
 
 // partitionsAndOneJournalDisk is the selection of a logical block device run
-// with enablePartitionedDevices: partitions and only partitions, one of each
+// whose blockDeviceUnit is Partitions: partitions and only partitions, one of each
 // disk, and beside them at most the one whole disk that carries the journal.
 // It is a pass over the admitted devices and not a DeviceRule because it is
 // about devices that each passed every rule: a partition the deny list refused
@@ -746,7 +750,7 @@ const (
 //
 // Whole disks and partitions are two ways to hand storage over and a cluster
 // uses one of them, which sbcli enforces at configure. The run states which:
-// with enablePartitionedDevices every whole disk is refused, the one a
+// with blockDeviceUnit Partitions every whole disk is refused, the one a
 // proposed partition is on (taking it would destroy the partition the same
 // draft hands over) and every other one too. Before this, a disk carrying a
 // blank partition passed the rules twice, once whole and once as its
@@ -830,12 +834,12 @@ func partitionsAndOneJournalDisk(worker string, admitted []nodeprobe.Device, jou
 				kept = append(kept, device)
 				continue
 			}
-			reason := "the run proposes partitions (enablePartitionedDevices), and a cluster runs " +
-				"on whole disks or on partitions, never both; unset enablePartitionedDevices to " +
+			reason := "the run proposes partitions (blockDeviceUnit: Partitions), and a cluster runs " +
+				"on whole disks or on partitions, never both; set blockDeviceUnit to Disks to " +
 				"have whole disks proposed"
 			if _, found := largest[device.Name]; found {
 				reason = "a partition of it is proposed by this run, and a draft names a disk or its " +
-					"partitions, never both; unset enablePartitionedDevices to have whole disks proposed"
+					"partitions, never both; set blockDeviceUnit to Disks to have whole disks proposed"
 			}
 			refusals = append(refusals, Refusal{
 				Worker: worker, Device: device.Name, Rule: OverlapRule, Reason: reason,
@@ -853,9 +857,12 @@ func partitionedDevices(run *simplyblockv1alpha2.DiscoverSpec) bool {
 }
 
 // partitionsOnly reports whether the run proposes partitions and no whole
-// disk: a logical block device run with enablePartitionedDevices.
+// disk: a logical block device run whose blockDeviceUnit is Partitions. Unset
+// is Disks. The unit of an NVMe run is not read: admission refuses it there,
+// and an NVMe device is taken whole whatever it says.
 func partitionsOnly(run *simplyblockv1alpha2.DiscoverSpec, class DeviceClass) bool {
-	return class == ClassBlock && partitionedDevices(run)
+	return class == ClassBlock && run != nil &&
+		run.BlockDeviceUnit == simplyblockv1alpha2.BlockDeviceUnitPartitions
 }
 
 // journalDiskBesidePartitions reports whether the run keeps a whole disk beside

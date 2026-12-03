@@ -499,12 +499,13 @@ func blockPartition(parent, name string, size uint64, content blockdev.Content, 
 	return d
 }
 
-// blockRun is a logical block device run, with enablePartitionedDevices and
-// forceJournalDevice as given.
-func blockRun(partitioned, journal bool, deny ...string) *simplyblockv1alpha2.DiscoverSpec {
+// blockRun is a logical block device run: of partitions (blockDeviceUnit
+// Partitions) or of whole disks (the unit left unset), with forceJournalDevice
+// as given.
+func blockRun(partitions, journal bool, deny ...string) *simplyblockv1alpha2.DiscoverSpec {
 	spec := &simplyblockv1alpha2.DiscoverSpec{EnableLogicalBlockDevices: ptr.To(true)}
-	if partitioned {
-		spec.EnablePartitionedDevices = ptr.To(true)
+	if partitions {
+		spec.BlockDeviceUnit = simplyblockv1alpha2.BlockDeviceUnitPartitions
 	}
 	if journal {
 		spec.ForceJournalDevice = ptr.To(true)
@@ -539,15 +540,15 @@ func refusedBy(plan Plan, rule string) []string {
 	return out
 }
 
-// enablePartitionedDevices is, for a logical block device run, the choice
-// between partitions and whole disks: set, the run proposes partitions and no
-// whole disk; unset, whole disks and no partition.
+// blockDeviceUnit is, for a logical block device run, the choice between
+// partitions and whole disks: Partitions proposes partitions and no whole disk;
+// Disks, which is also what unset means, whole disks and no partition.
 //
 // It also covers the regression 2026-10-22-block-mode-partitions-never-proposed
 // (no partition was ever proposed), and the one of 2026-11-25 on the lab, where
 // a disk carrying a blank partition passed the rules twice and four drives were
 // drafted as eight devices.
-func TestBlockRunProposesPartitionsOrWholeDisksByTheFlag(t *testing.T) {
+func TestBlockRunProposesPartitionsOrWholeDisksByTheUnit(t *testing.T) {
 	fleet := func() []nodeprobe.Report {
 		return []nodeprobe.Report{report("worker-1",
 			refused(blockDisk("vdb", 4*tb), blockdev.ReasonPartitioned),
@@ -566,7 +567,7 @@ func TestBlockRunProposesPartitionsOrWholeDisksByTheFlag(t *testing.T) {
 
 	partitions := Planner{}.Plan(fleet(), blockRun(true, false))
 	if got, want := draftedBlock(partitions), []string{"/dev/nvme0n1p1", "/dev/vdb1"}; !slices.Equal(got, want) {
-		t.Errorf("with enablePartitionedDevices the draft names %v, want the partitions %v", got, want)
+		t.Errorf("with blockDeviceUnit Partitions the draft names %v, want the partitions %v", got, want)
 	}
 	if got, want := refusedBy(partitions, OverlapRule), []string{"vdb10x", "vdc"}; !slices.Equal(got, want) {
 		t.Errorf("the whole disks declined beside partitions are %v, want %v", got, want)
@@ -580,7 +581,7 @@ func TestBlockRunProposesPartitionsOrWholeDisksByTheFlag(t *testing.T) {
 
 	disks := Planner{}.Plan(fleet(), blockRun(false, false))
 	if got, want := draftedBlock(disks), []string{"/dev/vdb10x", "/dev/vdc"}; !slices.Equal(got, want) {
-		t.Errorf("without enablePartitionedDevices the draft names %v, want the whole disks %v", got, want)
+		t.Errorf("with blockDeviceUnit unset the draft names %v, want the whole disks %v", got, want)
 	}
 	if got := refusedBy(disks, OverlapRule); len(got) != 0 {
 		t.Errorf("a run of whole disks declined %v for a partition", got)
@@ -598,6 +599,86 @@ func TestBlockRunProposesPartitionsOrWholeDisksByTheFlag(t *testing.T) {
 	nvmeFleet[0].Devices[0].PCIAddress = "0000:5e:00.0"
 	if nvme := (Planner{}).Plan(nvmeFleet, nil); len(nvme.NodeSets) != 0 {
 		t.Errorf("an NVMe run built %+v from a partition", nvme.NodeSets)
+	}
+}
+
+// enablePartitionedDevices waives a stale partition table and the disk is taken
+// whole, on a logical block device run of whole disks as on an NVMe run. It
+// proposes no partition, and a run of partitions does not read it.
+func TestEnablePartitionedDevicesWaivesATableAndNothingElse(t *testing.T) {
+	fleet := func() []nodeprobe.Report {
+		return []nodeprobe.Report{report("worker-1",
+			// A stale table over blank partitions.
+			refused(blockDisk("vdb", 4*tb), blockdev.ReasonPartitioned),
+			blockPartition("vdb", "vdb1", tb, blockdev.ContentBlank),
+			blockPartition("vdb", "vdb2", 2*tb, blockdev.ContentBlank),
+			// A table on a disk that is also mounted, which nothing waives.
+			refused(blockDisk("vdc", 4*tb), blockdev.ReasonPartitioned, blockdev.ReasonMounted),
+			blockPartition("vdc", "vdc1", tb, blockdev.ContentFilesystem, blockdev.ReasonNotBlank, blockdev.ReasonMounted),
+			blockDisk("vdd", 2*tb),
+		)}
+	}
+	run := func(unit simplyblockv1alpha2.BlockDeviceUnit, waive bool) *simplyblockv1alpha2.DiscoverSpec {
+		spec := &simplyblockv1alpha2.DiscoverSpec{
+			EnableLogicalBlockDevices: ptr.To(true),
+			BlockDeviceUnit:           unit,
+		}
+		if waive {
+			spec.EnablePartitionedDevices = ptr.To(true)
+		}
+		return spec
+	}
+	const unset = simplyblockv1alpha2.BlockDeviceUnit("")
+
+	for _, c := range []struct {
+		name  string
+		unit  simplyblockv1alpha2.BlockDeviceUnit
+		waive bool
+		want  []string
+	}{
+		{"unit unset", unset, false, []string{"/dev/vdd"}},
+		{"Disks", simplyblockv1alpha2.BlockDeviceUnitDisks, false, []string{"/dev/vdd"}},
+		{"unit unset, table waived", unset, true, []string{"/dev/vdb", "/dev/vdd"}},
+		{"Disks, table waived", simplyblockv1alpha2.BlockDeviceUnitDisks, true, []string{"/dev/vdb", "/dev/vdd"}},
+		{"Partitions", simplyblockv1alpha2.BlockDeviceUnitPartitions, false, []string{"/dev/vdb2"}},
+		{"Partitions, table waived", simplyblockv1alpha2.BlockDeviceUnitPartitions, true, []string{"/dev/vdb2"}},
+	} {
+		plan := Planner{}.Plan(fleet(), run(c.unit, c.waive))
+		if got := draftedBlock(plan); !slices.Equal(got, c.want) {
+			t.Errorf("%s: the draft names %v, want %v; refusals %+v", c.name, got, c.want, plan.Refusals)
+		}
+	}
+
+	// A run of partitions declines the whole disks for being whole, and says
+	// which setting has them proposed.
+	partitions := Planner{}.Plan(fleet(), run(simplyblockv1alpha2.BlockDeviceUnitPartitions, true))
+	for _, refusal := range partitions.Refusals {
+		if refusal.Rule != OverlapRule {
+			continue
+		}
+		if !strings.Contains(refusal.Reason, "blockDeviceUnit") || strings.Contains(refusal.Reason, "enablePartitionedDevices") {
+			t.Errorf("the refusal of %s reads %q, want it to name blockDeviceUnit alone", refusal.Device, refusal.Reason)
+		}
+	}
+	if got, want := refusedBy(partitions, OverlapRule), []string{"vdd"}; !slices.Equal(got, want) {
+		t.Errorf("the whole disks declined beside partitions are %v, want %v", got, want)
+	}
+}
+
+// An NVMe run takes every device whole, and the unit is not read for it:
+// admission refuses the combination, and a spec that reached the planner
+// another way must not turn an NVMe run into one of partitions.
+func TestAnNVMeRunDoesNotReadTheBlockDeviceUnit(t *testing.T) {
+	spec := &simplyblockv1alpha2.DiscoverSpec{BlockDeviceUnit: simplyblockv1alpha2.BlockDeviceUnitPartitions}
+	if partitionsOnly(spec, ClassOf(spec)) {
+		t.Error("an NVMe run naming blockDeviceUnit Partitions is planned as a run of partitions")
+	}
+
+	plain := Planner{}.Plan(uniformFleet(3), nil)
+	withUnit := Planner{}.Plan(uniformFleet(3), spec)
+	if len(plain.NodeSets) == 0 || len(withUnit.NodeSets) != len(plain.NodeSets) || len(withUnit.Refusals) != len(plain.Refusals) {
+		t.Errorf("the unit changed an NVMe plan: %d node sets and %d refusals, against %d and %d without it",
+			len(withUnit.NodeSets), len(withUnit.Refusals), len(plain.NodeSets), len(plain.Refusals))
 	}
 }
 
