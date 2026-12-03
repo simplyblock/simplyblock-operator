@@ -239,8 +239,8 @@ spec:
         {{- end }}
         {{- if include "simplyblock.csiLinkCertSecret" . }}
         # The link's serving certificate. optional:true lets the pod start
-        # before cert-manager or the service-CA operator has issued it; the
-        # operator serves TLS only, and handshakes fail until it lands.
+        # before the operator or the service-CA operator has issued it, and TLS
+        # handshakes fail until it lands.
         - name: csi-link-certs
           secret:
             secretName: {{ include "simplyblock.csiLinkCertSecret" . }}

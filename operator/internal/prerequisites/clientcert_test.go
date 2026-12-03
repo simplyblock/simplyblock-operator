@@ -112,9 +112,8 @@ func TestTheBundleDeploymentIsRecreatedOnUpgrade(t *testing.T) {
 	t.Fatal("no Deployment in config/manager/manager.yaml")
 }
 
-// The chain issues the CSI link's serving certificate, which the chart cannot
-// render on a cluster that serves no cert-manager API until the operator has
-// installed it.
+// The chain issues the CSI link's serving certificate. An OLM install has no
+// chart to issue it, and the plugins verify the operator with the chain's CA.
 func TestTheIssuerChainIssuesTheCSILinkServingCertificate(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(clientgoscheme.Scheme).Build()
 	if err := EnsureCertManagerIssuerChain(context.Background(), c, "simplyblock"); err != nil {
@@ -138,4 +137,57 @@ func TestTheIssuerChainIssuesTheCSILinkServingCertificate(t *testing.T) {
 	if !slices.Contains(usages, "server auth") {
 		t.Errorf("usages = %v, want server auth", usages)
 	}
+}
+
+// The Deployment OLM installs serves the CSI link from that certificate. With
+// no certificate the hub serves plaintext only, and the CSI plugins of a
+// ControlPlane with TLS on dial TLS and never fall back, so none of them links.
+//
+// Regression: 2026-11-30-csi-link-plaintext-on-olm
+func TestTheBundleServesTheCSILinkFromTheIssuedCertificate(t *testing.T) {
+	raw, err := os.ReadFile("../../config/manager/manager.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d appsv1.Deployment
+	for _, doc := range splitYAML(raw) {
+		var probe struct{ Kind string }
+		if yaml.Unmarshal(doc, &probe) == nil && probe.Kind == kindDeployment {
+			if err := yaml.Unmarshal(doc, &d); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	container := d.Spec.Template.Spec.Containers[0]
+	var certPath string
+	for _, arg := range container.Args {
+		if p, ok := strings.CutPrefix(arg, "--csi-link-cert-path="); ok {
+			certPath = p
+		}
+	}
+	if certPath == "" {
+		t.Fatal("the operator is given no --csi-link-cert-path, so it serves the link in plaintext")
+	}
+	var volume string
+	for _, m := range container.VolumeMounts {
+		if m.MountPath == certPath {
+			volume = m.Name
+		}
+	}
+	if volume == "" {
+		t.Fatalf("nothing is mounted at %s", certPath)
+	}
+	for _, v := range d.Spec.Template.Spec.Volumes {
+		if v.Name != volume {
+			continue
+		}
+		if v.Secret == nil || v.Secret.SecretName != csiLinkSecretName {
+			t.Fatalf("volume %s is %+v, want Secret %s", volume, v.VolumeSource, csiLinkSecretName)
+		}
+		if v.Secret.Optional == nil || !*v.Secret.Optional {
+			t.Error("the Secret volume is not optional, so the operator could not start before it is issued")
+		}
+		return
+	}
+	t.Fatalf("volume %s is mounted but not declared", volume)
 }

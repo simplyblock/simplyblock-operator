@@ -37,7 +37,7 @@ const (
 	// presents to the management API; the bundle's Deployment mounts it.
 	OperatorClientSecretName = "simplyblock-operator-client-tls"
 
-	// The CSI link's Service and the serving certificate the chart mounts for it.
+	// The CSI link's Service and the serving certificate the operator mounts.
 	csiLinkServiceName = "simplyblock-csi-link"
 	csiLinkSecretName  = "simplyblock-csi-link-tls"
 
@@ -113,9 +113,8 @@ func EnsureCertManagerIssuerChain(ctx context.Context, c client.Client, namespac
 			"issuerRef":  map[string]any{"kind": "ClusterIssuer", "name": CAIssuerName},
 			"usages":     []any{"digital signature", "key encipherment", "client auth"},
 		}),
-		// The CSI link's serving certificate. A chart install on a cluster
-		// without cert-manager cannot render it until this operator installs
-		// cert-manager, so the operator issues it, with the chart's spec.
+		// The CSI link's serving certificate, on every install: OLM has no
+		// chart to issue it. The plugins verify it with the chain's CA.
 		certManagerObject("Certificate", namespace, csiLinkServiceName, map[string]any{
 			"secretName": csiLinkSecretName,
 			"commonName": csiLinkServiceName,
