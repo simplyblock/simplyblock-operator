@@ -456,11 +456,25 @@ func (r *StorageNodeOpsReconciler) enterInitialStep(
 		budget = requestingDeadline
 	}
 	deadline := metav1.NewTime(time.Now().Add(budget))
-	if err := r.recordStep(ctx, ops, machine.CurrentState(), &deadline); err != nil {
+	// A pass that read a cached copy from before the start finds, once its
+	// write conflicts and it reads the operation again, the first step already
+	// entered. It then neither moves that step's deadline nor announces the
+	// start a second time: only the pass that entered the step does.
+	started := false
+	if err := r.writeStatus(ctx, ops, func(status *simplyblockv1alpha2.StorageNodeOpsStatus) {
+		started = status.Step.State == ""
+		if !started {
+			return
+		}
+		status.Phase = simplyblockv1alpha2.StorageNodeOpsPhaseRunning
+		status.Step = statemachine.KubeSnapshot{State: string(machine.CurrentState()), Deadline: &deadline}
+	}); err != nil {
 		return ctrl.Result{}, err
 	}
-	r.emit(ctx, ops, corev1.EventTypeNormal, OperationStarted,
-		fmt.Sprintf("The operation acquired the lock on node %s and started", ops.Spec.NodeRef))
+	if started {
+		r.emit(ctx, ops, corev1.EventTypeNormal, OperationStarted,
+			fmt.Sprintf("The operation acquired the lock on node %s and started", ops.Spec.NodeRef))
+	}
 	return ctrl.Result{RequeueAfter: opsAdvance}, nil
 }
 
