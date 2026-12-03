@@ -849,6 +849,7 @@ data:
           "sizeBytes": 1048576,
           "kind": "Partition",
           "transport": "Virtio",
+          "parent": "sda",
           "numaNode": -1,
           "available": false,
           "rejections": [
@@ -870,6 +871,7 @@ data:
           "sizeBytes": 133169152,
           "kind": "Partition",
           "transport": "Virtio",
+          "parent": "sda",
           "numaNode": -1,
           "available": false,
           "rejections": [
@@ -891,6 +893,7 @@ data:
           "sizeBytes": 402653184,
           "kind": "Partition",
           "transport": "Virtio",
+          "parent": "sda",
           "numaNode": -1,
           "available": false,
           "rejections": [
@@ -912,6 +915,7 @@ data:
           "sizeBytes": 128311082496,
           "kind": "Partition",
           "transport": "Virtio",
+          "parent": "sda",
           "numaNode": -1,
           "available": false,
           "rejections": [

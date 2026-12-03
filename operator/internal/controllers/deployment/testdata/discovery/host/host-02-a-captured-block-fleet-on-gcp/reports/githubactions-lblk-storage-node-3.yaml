@@ -501,6 +501,7 @@ data:
           "sizeBytes": 209715200,
           "kind": "Partition",
           "transport": "Virtio",
+          "parent": "sda",
           "numaNode": -1,
           "available": false,
           "rejections": [
@@ -521,6 +522,7 @@ data:
           "sizeBytes": 48106618880,
           "kind": "Partition",
           "transport": "Virtio",
+          "parent": "sda",
           "numaNode": -1,
           "available": false,
           "rejections": [

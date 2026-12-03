@@ -496,6 +496,16 @@ type Device struct {
 	Kind      string `json:"kind"`
 	Transport string `json:"transport,omitempty"`
 
+	// Parent is the kernel name of the disk a partition is on, as the scan
+	// read it from sysfs, and is empty for anything that is not a partition.
+	// It is what groups the partitions of one disk: the kernel names them by
+	// two conventions (sda1, nvme0n1p1), and a reader is not to parse either.
+	//
+	// A partition with no parent is one whose disk the probe could not name,
+	// or one a probe built before the field wrote. A reader takes neither for
+	// a partition of any particular disk (see the discovery package).
+	Parent string `json:"parent,omitempty"`
+
 	Vendor     string `json:"vendor,omitempty"`
 	Model      string `json:"model,omitempty"`
 	Serial     string `json:"serial,omitempty"`

@@ -768,6 +768,13 @@ const (
 // its own, so a second partition of a disk would add capacity that fails with
 // the first. Denying the kept partition is how another one is proposed.
 //
+// The disk a partition is on is the one the probe read from sysfs and reported
+// (nodeprobe.Device.Parent). A partition reported without one is declined: it
+// may be a second partition of a disk this run already takes one of. The probe
+// runs the operator's own image, so this is a report written by a build from
+// before the field or a partition whose disk went away under the scan, and
+// the name is not parsed to cover for either.
+//
 // The reasons name no device and no worker: a refusal is counted by its
 // sentence when a run explains itself (ExplainWithin), and a sentence per
 // device would not fit an event.
@@ -777,11 +784,15 @@ func partitionsAndOneJournalDisk(worker string, admitted []nodeprobe.Device, jou
 		if device.Kind != string(blockdev.KindPartition) {
 			continue
 		}
-		disk := diskOf(device.Name)
-		best, found := largest[disk]
+		// A partition whose disk the report does not name belongs to no
+		// group: it is declined below and takes no part in the choice.
+		if device.Parent == "" {
+			continue
+		}
+		best, found := largest[device.Parent]
 		if !found || device.SizeBytes > best.SizeBytes ||
 			(device.SizeBytes == best.SizeBytes && device.Name < best.Name) {
-			largest[disk] = device
+			largest[device.Parent] = device
 		}
 	}
 
@@ -795,7 +806,16 @@ func partitionsAndOneJournalDisk(worker string, admitted []nodeprobe.Device, jou
 	for _, device := range admitted {
 		switch device.Kind {
 		case string(blockdev.KindPartition):
-			if largest[diskOf(device.Name)].Name == device.Name {
+			if device.Parent == "" {
+				refusals = append(refusals, Refusal{
+					Worker: worker, Device: device.Name, Rule: OnePartitionRule,
+					Reason: "the probe report does not name the disk the partition is on, so it " +
+						"cannot be told from a second partition of a disk this run already " +
+						"takes one of; run the discovery again",
+				})
+				continue
+			}
+			if largest[device.Parent].Name == device.Name {
 				kept = append(kept, device)
 				continue
 			}
@@ -871,47 +891,6 @@ func journalDiskOf(admitted []nodeprobe.Device, partitions map[string]nodeprobe.
 		}
 	}
 	return best.Name
-}
-
-// diskOf returns the kernel name of the disk the partition named partition is
-// on: the name without its partition number, and without the "p" that
-// separates the number from a disk name ending in a digit (sda1 is on sda,
-// nvme0n1p1 on nvme0n1, mmcblk0p2 on mmcblk0). It is the inverse of
-// isPartitionOf.
-func diskOf(partition string) string {
-	disk := strings.TrimRight(partition, "0123456789")
-	if disk == partition {
-		return ""
-	}
-	if rest, found := strings.CutSuffix(disk, "p"); found && isPartitionOf(partition, rest) {
-		return rest
-	}
-	return disk
-}
-
-// isPartitionOf reports whether the kernel name partition is a partition of
-// the disk named disk: the disk's name followed by the partition number, with
-// a "p" between them when the disk's own name ends in a digit (sda1,
-// nvme0n1p1, mmcblk0p2).
-func isPartitionOf(partition, disk string) bool {
-	number, found := strings.CutPrefix(partition, disk)
-	if !found || disk == "" {
-		return false
-	}
-	if last := disk[len(disk)-1]; last >= '0' && last <= '9' {
-		if number, found = strings.CutPrefix(number, "p"); !found {
-			return false
-		}
-	}
-	if number == "" {
-		return false
-	}
-	for _, c := range number {
-		if c < '0' || c > '9' {
-			return false
-		}
-	}
-	return true
 }
 
 // refuseWorker returns the first rule that declines the worker and its reason,

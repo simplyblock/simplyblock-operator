@@ -528,7 +528,7 @@ at the end, one sentence for each, such as
       "numaNode": -1, "available": false,
       "rejections": [ { "reason": "Partitioned", "detail": "the device carries the partitions [sda1 sda2]" } ] },
     { "name": "sda1", "path": "/dev/sda1", "sizeBytes": 1127219200, "kind": "Partition", "transport": "SATA",
-      "numaNode": -1, "available": false,
+      "parent": "sda", "numaNode": -1, "available": false,
       "rejections": [ { "reason": "NotAWholeDisk", "detail": "the device is a Partition" },
                       { "reason": "Mounted", "detail": "mounted at [/boot/efi]" } ] }
   ],

@@ -620,3 +620,47 @@ func deref(formats []NamespaceFormats) []string {
 	}
 	return out
 }
+
+// The disk a partition is on reaches the report as the scan read it. The
+// operator groups the partitions of a disk by it and never sees the machine,
+// so a parent the probe read and did not write down leaves only the kernel
+// name to guess from.
+func TestTheReportCarriesTheDiskAPartitionIsOn(t *testing.T) {
+	whole := oneFreeDisk()
+	partition := oneFreeDisk()
+	partition.Name = whole.Name + "p1"
+	partition.Path = whole.Path + "p1"
+	partition.Kind = blockdev.KindPartition
+	partition.Parent = whole.Name
+
+	report := FromInventory(testNode, probedAt, inventory.Inventory{
+		Devices: []blockdev.Candidate{whole, partition},
+	}, nil)
+
+	if len(report.Devices) != 2 {
+		t.Fatalf("rendered %d devices, want 2", len(report.Devices))
+	}
+	if got := report.Devices[0].Parent; got != "" {
+		t.Errorf("reported the parent %q for a whole disk", got)
+	}
+	if got := report.Devices[1].Parent; got != whole.Name {
+		t.Errorf("reported the partition on %q, want %q", got, whole.Name)
+	}
+
+	// The wire form, read back: a field the translation kept and the encoding
+	// dropped would look identical above.
+	encoded, err := Encode(report)
+	if err != nil {
+		t.Fatalf("encode the report: %v", err)
+	}
+	decoded, err := Decode(encoded)
+	if err != nil {
+		t.Fatalf("decode the report: %v", err)
+	}
+	if got := decoded.Devices[1].Parent; got != whole.Name {
+		t.Errorf("the decoded report puts the partition on %q, want %q", got, whole.Name)
+	}
+	if strings.Count(string(encoded), `"parent"`) != 1 {
+		t.Errorf("the encoded report writes a parent for something that is not a partition:\n%s", encoded)
+	}
+}

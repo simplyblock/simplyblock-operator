@@ -120,6 +120,42 @@ func TestScanReportsPartitionsOnTheDiskThatCarriesThem(t *testing.T) {
 	}
 }
 
+func TestScanNamesTheDiskAPartitionIsOn(t *testing.T) {
+	// The boot NVMe of the storage host, and beside it a SCSI disk carrying
+	// one partition: the two naming conventions, sdc1 on sdc and nvme1n1p1 on
+	// nvme1n1, which is why the parent is read from the tree and not from the
+	// name.
+	const scsi = "devices/pci0000:00/0000:00:1f.2/ata2/host2/target2:0:0/2:0:0:0/block/sdc"
+	host := storageHost()
+	host.blockAttrs(scsi, "8:32", 3907029168, true, false, false)
+	host.blockAttrs(scsi+"/sdc1", "8:33", 3907027120, true, false, false)
+	host.files[scsi+"/sdc1/partition"] = "1"
+	host.links["class/block/sdc"] = "../../" + scsi
+	host.links["class/block/sdc1"] = "../../" + scsi + "/sdc1"
+	host.links[scsi+"/device"] = "../.."
+	root := host.write(t)
+
+	disks, err := Scan(ScanConfig{SysfsRoot: root})
+	if err != nil {
+		t.Fatalf("scan the block devices: %v", err)
+	}
+
+	for partition, disk := range map[string]string{
+		"sdc1": "sdc", "nvme1n1p1": "nvme1n1", "nvme1n1p2": "nvme1n1",
+	} {
+		if got := scanned(t, disks, partition).Parent; got != disk {
+			t.Errorf("read the disk %s is on as %q, want %q", partition, got, disk)
+		}
+	}
+	// A whole disk is on no disk, partitioned or not, and neither is a device
+	// stacked on one.
+	for _, name := range []string{"sdc", "nvme1n1", "nvme0n1", "sda", "dm-0", "loop0"} {
+		if got := scanned(t, disks, name).Parent; got != "" {
+			t.Errorf("read the parent %q for %s, which is not a partition", got, name)
+		}
+	}
+}
+
 func TestScanReportsHoldersOnAClaimedDisk(t *testing.T) {
 	root := storageHost().write(t)
 

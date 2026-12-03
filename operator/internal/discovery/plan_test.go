@@ -124,6 +124,7 @@ func TestPlanRecordsWhatItDeclinedAndWhy(t *testing.T) {
 	boot := refused(disk("nvme4n1", "0000:d0:00.0", 0, tb), blockdev.ReasonMounted)
 	part := disk("nvme4n1p1", "0000:d0:00.0", 0, tb)
 	part.Kind = string(blockdev.KindPartition)
+	part.Parent = "nvme4n1"
 	held := refused(disk("nvme5n1", "0000:d1:00.0", 0, tb), blockdev.ReasonStacked)
 
 	fleet := uniformFleet(1)
@@ -486,10 +487,12 @@ func TestTheExplanationKeepsTheRulesApart(t *testing.T) {
 }
 
 // blockPartition is a partition as the probe reports it to a logical block
-// device run: refused for being one, and for whatever else is given.
-func blockPartition(name string, size uint64, content blockdev.Content, reasons ...blockdev.Reason) nodeprobe.Device {
+// device run: on the disk named, refused for being one, and for whatever else
+// is given.
+func blockPartition(parent, name string, size uint64, content blockdev.Content, reasons ...blockdev.Reason) nodeprobe.Device {
 	d := refused(blockDisk(name, size), append([]blockdev.Reason{blockdev.ReasonNotAWholeDisk}, reasons...)...)
 	d.Kind = string(blockdev.KindPartition)
+	d.Parent = parent
 	if content != blockdev.ContentUnknown {
 		d.Content = content.String()
 	}
@@ -548,13 +551,13 @@ func TestBlockRunProposesPartitionsOrWholeDisksByTheFlag(t *testing.T) {
 	fleet := func() []nodeprobe.Report {
 		return []nodeprobe.Report{report("worker-1",
 			refused(blockDisk("vdb", 4*tb), blockdev.ReasonPartitioned),
-			blockPartition("vdb1", tb, blockdev.ContentBlank),
-			blockPartition("vdb2", tb, blockdev.ContentFilesystem, blockdev.ReasonNotBlank),
+			blockPartition("vdb", "vdb1", tb, blockdev.ContentBlank),
+			blockPartition("vdb", "vdb2", tb, blockdev.ContentFilesystem, blockdev.ReasonNotBlank),
 			// A probe that refused the partition without reading it: nothing says
 			// it is empty, so nothing may hand it over.
-			blockPartition("vdb3", tb, blockdev.ContentUnknown),
+			blockPartition("vdb", "vdb3", tb, blockdev.ContentUnknown),
 			refused(blockDisk("nvme0n1", 4*tb), blockdev.ReasonPartitioned),
-			blockPartition("nvme0n1p1", tb, blockdev.ContentBlank),
+			blockPartition("nvme0n1", "nvme0n1p1", tb, blockdev.ContentBlank),
 			blockDisk("vdc", 2*tb),
 			// Not a partition of vdb, whatever its name starts with.
 			blockDisk("vdb10x", 2*tb),
@@ -591,7 +594,7 @@ func TestBlockRunProposesPartitionsOrWholeDisksByTheFlag(t *testing.T) {
 	}
 
 	// An NVMe run never takes a partition, read or not.
-	nvmeFleet := []nodeprobe.Report{report("worker-1", blockPartition("nvme0n1p1", tb, blockdev.ContentBlank))}
+	nvmeFleet := []nodeprobe.Report{report("worker-1", blockPartition("nvme0n1", "nvme0n1p1", tb, blockdev.ContentBlank))}
 	nvmeFleet[0].Devices[0].PCIAddress = "0000:5e:00.0"
 	if nvme := (Planner{}).Plan(nvmeFleet, nil); len(nvme.NodeSets) != 0 {
 		t.Errorf("an NVMe run built %+v from a partition", nvme.NodeSets)
@@ -604,13 +607,13 @@ func TestPlanProposesOnePartitionOfADisk(t *testing.T) {
 	fleet := func() []nodeprobe.Report {
 		return []nodeprobe.Report{report("worker-1",
 			refused(blockDisk("nvme0n1", 4*tb), blockdev.ReasonPartitioned),
-			blockPartition("nvme0n1p1", tb, blockdev.ContentBlank),
-			blockPartition("nvme0n1p2", 2*tb, blockdev.ContentBlank),
-			blockPartition("nvme0n1p3", tb, blockdev.ContentBlank),
+			blockPartition("nvme0n1", "nvme0n1p1", tb, blockdev.ContentBlank),
+			blockPartition("nvme0n1", "nvme0n1p2", 2*tb, blockdev.ContentBlank),
+			blockPartition("nvme0n1", "nvme0n1p3", tb, blockdev.ContentBlank),
 			refused(blockDisk("sdb", 4*tb), blockdev.ReasonPartitioned),
-			blockPartition("sdb2", tb, blockdev.ContentBlank),
-			blockPartition("sdb1", tb, blockdev.ContentBlank),
-			blockPartition("sdb11", tb, blockdev.ContentBlank),
+			blockPartition("sdb", "sdb2", tb, blockdev.ContentBlank),
+			blockPartition("sdb", "sdb1", tb, blockdev.ContentBlank),
+			blockPartition("sdb", "sdb11", tb, blockdev.ContentBlank),
 		)}
 	}
 
@@ -635,9 +638,9 @@ func TestPlanKeepsOneJournalDiskBesidePartitions(t *testing.T) {
 	worker := func(name string, extra ...nodeprobe.Device) nodeprobe.Report {
 		devices := append([]nodeprobe.Device{
 			refused(blockDisk("sdb", 4*tb), blockdev.ReasonPartitioned),
-			blockPartition("sdb1", 2*tb, blockdev.ContentBlank),
+			blockPartition("sdb", "sdb1", 2*tb, blockdev.ContentBlank),
 			refused(blockDisk("sdc", 4*tb), blockdev.ReasonPartitioned),
-			blockPartition("sdc1", 2*tb, blockdev.ContentBlank),
+			blockPartition("sdc", "sdc1", 2*tb, blockdev.ContentBlank),
 		}, extra...)
 		return report(name, devices...)
 	}
@@ -691,18 +694,18 @@ func TestPlanTakesBackWhatAPreviousDeploymentLeft(t *testing.T) {
 		return []nodeprobe.Report{report("worker-1",
 			// A disk of a whole-disk deployment: its journal and data partition.
 			refused(blockDisk("vdb", 4*tb), blockdev.ReasonPartitioned),
-			blockPartition("vdb1", tb/10, blockdev.ContentSimplyblock),
-			blockPartition("vdb2", 3*tb, blockdev.ContentSimplyblock),
+			blockPartition("vdb", "vdb1", tb/10, blockdev.ContentSimplyblock),
+			blockPartition("vdb", "vdb2", 3*tb, blockdev.ContentSimplyblock),
 			// The same beside a partition somebody else filled.
 			refused(blockDisk("vdc", 4*tb), blockdev.ReasonPartitioned),
-			blockPartition("vdc1", tb, blockdev.ContentSimplyblock),
-			blockPartition("vdc2", tb, blockdev.ContentFilesystem, blockdev.ReasonNotBlank),
+			blockPartition("vdc", "vdc1", tb, blockdev.ContentSimplyblock),
+			blockPartition("vdc", "vdc2", tb, blockdev.ContentFilesystem, blockdev.ReasonNotBlank),
 			// A table with a blank partition alone is nobody's leftover.
 			refused(blockDisk("vdd", 4*tb), blockdev.ReasonPartitioned),
-			blockPartition("vdd1", tb, blockdev.ContentBlank),
+			blockPartition("vdd", "vdd1", tb, blockdev.ContentBlank),
 			// A disk that is also mounted stays out whatever its partitions carry.
 			refused(blockDisk("vde", 4*tb), blockdev.ReasonPartitioned, blockdev.ReasonMounted),
-			blockPartition("vde1", tb, blockdev.ContentSimplyblock),
+			blockPartition("vde", "vde1", tb, blockdev.ContentSimplyblock),
 		)}
 	}
 
@@ -719,36 +722,70 @@ func TestPlanTakesBackWhatAPreviousDeploymentLeft(t *testing.T) {
 	}
 }
 
-func TestDiskOf(t *testing.T) {
-	for partition, want := range map[string]string{
-		"sda1": "sda", "sda12": "sda", "sdp1": "sdp", "nvme0n1p1": "nvme0n1",
-		"nvme10n1p12": "nvme10n1", "mmcblk0p2": "mmcblk0", "sda": "", "": "",
-	} {
-		if got := diskOf(partition); got != want {
-			t.Errorf("diskOf(%q) = %q, want %q", partition, got, want)
-		}
+// The disk a partition is on is the one the report names, and the kernel name
+// is not read for it. The names here are chosen to disagree with the report,
+// which no kernel does, so that a reader parsing them gives the other answer.
+func TestPlanGroupsPartitionsByTheDiskTheReportNames(t *testing.T) {
+	fleet := []nodeprobe.Report{report("worker-1",
+		// Two names of one disk, reported on two.
+		blockPartition("sdb", "sdb1", tb, blockdev.ContentBlank),
+		blockPartition("sdc", "sdb2", tb, blockdev.ContentBlank),
+		// Two names of two disks, reported on one.
+		blockPartition("sdd", "sdd1", 2*tb, blockdev.ContentBlank),
+		blockPartition("sdd", "sde1", tb, blockdev.ContentBlank),
+	)}
+
+	plan := Planner{}.Plan(fleet, blockRun(true, false))
+	if got, want := draftedBlock(plan), []string{"/dev/sdb1", "/dev/sdb2", "/dev/sdd1"}; !slices.Equal(got, want) {
+		t.Errorf("the draft names %v, want %v; refusals %+v", got, want, plan.Refusals)
+	}
+	if got, want := refusedBy(plan, OnePartitionRule), []string{"sde1"}; !slices.Equal(got, want) {
+		t.Errorf("the partitions declined for a larger one of their disk are %v, want %v", got, want)
 	}
 }
 
-func TestIsPartitionOf(t *testing.T) {
-	for _, c := range []struct {
-		partition, disk string
-		want            bool
-	}{
-		{"sda1", "sda", true},
-		{"sda12", "sda", true},
-		{"nvme0n1p1", "nvme0n1", true},
-		{"mmcblk0p2", "mmcblk0", true},
-		{"nvme0n11", "nvme0n1", false},
-		{"nvme0n1", "nvme0n1", false},
-		{"sdab1", "sda", false},
-		{"sdap1", "sda", false},
-		{"nvme0n1p", "nvme0n1", false},
-		{"sda1", "", false},
-	} {
-		if got := isPartitionOf(c.partition, c.disk); got != c.want {
-			t.Errorf("isPartitionOf(%q, %q) = %v, want %v", c.partition, c.disk, got, c.want)
-		}
+// A partition the report names no disk for is one nothing can place: it is
+// not proposed, and no partitioned disk of its worker is taken whole as a
+// previous deployment's, because the partition may be on that disk.
+func TestAPartitionWithNoReportedDiskIsNeverProposed(t *testing.T) {
+	fleet := func() []nodeprobe.Report {
+		return []nodeprobe.Report{report("worker-1",
+			refused(blockDisk("vdb", 4*tb), blockdev.ReasonPartitioned),
+			blockPartition("", "vdb1", tb/10, blockdev.ContentSimplyblock),
+			blockPartition("vdb", "vdb2", 3*tb, blockdev.ContentSimplyblock),
+			// A disk whose every partition is placed and simplyblock's own.
+			refused(blockDisk("vdc", 4*tb), blockdev.ReasonPartitioned),
+			blockPartition("vdc", "vdc1", tb/10, blockdev.ContentSimplyblock),
+			blockPartition("vdc", "vdc2", 3*tb, blockdev.ContentSimplyblock),
+		)}
+	}
+
+	partitions := Planner{}.Plan(fleet(), blockRun(true, false))
+	if got, want := draftedBlock(partitions), []string{"/dev/vdb2", "/dev/vdc2"}; !slices.Equal(got, want) {
+		t.Errorf("a run of partitions drafts %v, want %v; refusals %+v", got, want, partitions.Refusals)
+	}
+	if !slices.Contains(refusedBy(partitions, AvailableRule{}.Name()), "vdb1") {
+		t.Errorf("vdb1, a partition of no reported disk, is not declined as unavailable: %+v", partitions.Refusals)
+	}
+
+	disks := Planner{}.Plan(fleet(), blockRun(false, false))
+	if got := draftedBlock(disks); len(got) != 0 {
+		t.Errorf("a run of whole disks drafts %v beside a partition of no reported disk, want nothing", got)
+	}
+
+	// A partition that reaches the selection without a disk, which the probe
+	// does not write (it refuses every partition for being one), is declined
+	// there and is not grouped with the others that have none.
+	loose := blockDisk("vdd1", tb)
+	loose.Kind = string(blockdev.KindPartition)
+	other := blockDisk("vde1", tb)
+	other.Kind = string(blockdev.KindPartition)
+	unplaced := Planner{}.Plan([]nodeprobe.Report{report("worker-1", loose, other)}, blockRun(true, false))
+	if got := draftedBlock(unplaced); len(got) != 0 {
+		t.Errorf("the draft names %v, partitions of no reported disk", got)
+	}
+	if got, want := refusedBy(unplaced, OnePartitionRule), []string{"vdd1", "vde1"}; !slices.Equal(got, want) {
+		t.Errorf("the partitions declined for naming no disk are %v, want %v", got, want)
 	}
 }
 
