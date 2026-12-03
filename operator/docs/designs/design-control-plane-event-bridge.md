@@ -1,0 +1,393 @@
+# Design Document: Control-Plane Event Bridge
+
+**Status:** Proposed
+**Author:** geoffrey1330
+**Date:** 2026-12-03
+**Origin:** [`event-audit.md`](../event-audit.md) §3, priority P0
+**Depends on:** sbcli `ClusterLogEntryDTO` additions (§4), not yet made
+
+---
+
+## Table of Contents
+
+1. [Background](#1-background)
+2. [Goals and Non-Goals](#2-goals-and-non-goals)
+3. [What the Control Plane Offers Today](#3-what-the-control-plane-offers-today)
+4. [Control-Plane Changes](#4-control-plane-changes)
+5. [Architecture](#5-architecture)
+6. [Which Entries Are Forwarded](#6-which-entries-are-forwarded)
+7. [Mapping an Entry to an Object](#7-mapping-an-entry-to-an-object)
+8. [The Kubernetes Event](#8-the-kubernetes-event)
+9. [Delivery: Restarts, Gaps and Duplicates](#9-delivery-restarts-gaps-and-duplicates)
+10. [Volume and Noise Control](#10-volume-and-noise-control)
+11. [Alternatives Considered](#11-alternatives-considered)
+12. [Testing](#12-testing)
+13. [Implementation Phases](#13-implementation-phases)
+14. [Open Questions](#14-open-questions)
+
+---
+
+## 1. Background
+
+The control plane keeps a per-cluster event log (`EventObj`,
+`sbcli/simplyblock_core/models/events.py`). Its monitors and API write an entry
+whenever something happens to a cluster, node, device, pool, volume, snapshot,
+task, backup or migration. Many entries are things the operator cannot learn
+any other way:
+
+| Event | Written by | What it says |
+|---|---|---|
+| `DISTR_IO_ERROR` | distrib event collector | A distrib reported an I/O it could not serve |
+| `FENCE_LOOP` | storage events | A client LVS port was fenced again after every reopen, and the control plane stopped reopening it |
+| `LUN_TAKEOVER` | LUN takeover | An array LUN was, or could not be, taken over after its node failed |
+| `REPLICATION_STALLED` | lvol events | A replication step on the target keeps failing (merge out of memory, leaderless target, low space) |
+| `FLOOR` | cluster events | Online resources fell below an erasure-coding floor, or recovered |
+| `CAPACITY`, `LIMIT_REACHED` | cluster and management events | Capacity thresholds crossed; an object limit refused an operation |
+| `STATUS_CHANGE` (Warning or above) | storage and device events | RPC timeouts, port-check failures, orphaned objects, device latency outliers, a device shrink, a failed resize, a failed restart |
+
+The operator never reads this log, so none of it appears on a Kubernetes
+object (event audit §1, finding 1). It polls and streams *state*, so it can
+see that a node is offline but not the control plane's account of why, and it
+misses events that are not state at all.
+
+The goal set for the operator is that all relevant event information is on
+the operator object it concerns. This design adds a bridge that streams the
+log and records each relevant entry as a Kubernetes event on the matching CR.
+
+## 2. Goals and Non-Goals
+
+### Goals
+
+- Every Warning, Error or Critical log entry about an object the operator
+  manages appears as a Warning event on that object's CR within seconds.
+- Selected Info entries appear as Normal events where they explain a change
+  the operator does not already report (§6).
+- No entry is recorded twice: not across operator restarts, not across leader
+  changes, and not across the stream's hourly reconnects.
+- An entry that may have been lost is reported as a gap, never skipped
+  silently.
+- Every event identifies the control plane as its source and carries the
+  entry's identifiers, so it can be found in `sbctl cluster get-logs`.
+
+### Non-Goals
+
+- **Replacing the operator's own events.** The phase events added with the
+  audit (`NodeOffline`, `ClusterDegraded`, …) stay. The bridge does not repeat
+  plain status changes they already report (§6.2).
+- **Using events as reconcile triggers.** Events are an observability record
+  (design-sse-push-notifications §1). The bridge changes no CR status and
+  triggers no reconcile.
+- **Keeping a history.** Kubernetes keeps events for an hour by default. The
+  log itself, Grafana and `sbctl cluster get-logs` remain the history.
+- **The Docker (non-Kubernetes) deployment.** It has no CRs; its Grafana event
+  alerts are covered by `sbctl cluster event-alerts`.
+
+## 3. What the Control Plane Offers Today
+
+`GET /api/v2/clusters/{id}/logs?limit=N` returns the most recent entries,
+oldest first. `?watch=true` streams them
+(`simplyblock_web/api/v2/cluster/__init__.py:323`,
+`cluster_ops.watch_events`):
+
+- **The stream is a tailed scope.** The snapshot is the last
+  `EVENT_LOG_TAIL` = 50 entries, sorted by date. A new entry arrives as
+  `created`. An entry that ages out of the tail arrives as `deleted` with an
+  empty body.
+- **An entry can be updated.** The distrib event collector increments `count`
+  on a repeated event (`main_distr_event_collector.py:673`), which arrives as
+  `updated`.
+- **Every SSE event carries `id:`,** the entry's key. Nothing else is
+  replayed: `Last-Event-ID` is ignored, and a reconnect delivers a fresh
+  snapshot (design-sse-push-notifications §3.6).
+- **The stream closes after one hour,** as every watch stream does.
+
+The DTO the API returns (`ClusterLogEntryDTO`, `_dtos.py:298`) is too thin
+for the bridge:
+
+| Field | Present | Problem |
+|---|---|---|
+| `id`, `cluster_id`, `date`, `event`, `level`, `message`, `status` | yes | — |
+| `node_id` | yes | Not always a node: device entries put the **device** id here (`device_events._device_event`) |
+| `storage_id`, `vuid` | yes | Usable for distrib and JM entries only |
+| `object_name` (the model's class, e.g. `StorageNode`, `NVMeDevice`, `LVol`) | **no** | Without it the entry's kind is unknown |
+| `object_dict` id (the object's uuid) | **no** | Without it a pool, volume or cluster entry names no object |
+| `domain`, `caused_by` | **no** | Needed to tell a monitor's finding from an operator request |
+| `count` | **no** | Folded into the message text for two event types only |
+
+## 4. Control-Plane Changes
+
+The bridge needs these additions to `ClusterLogEntryDTO`. All are additive
+fields, so existing clients are unaffected:
+
+```python
+class ClusterLogEntryDTO(BaseModel):
+    ...                              # existing fields unchanged
+    domain: str                      # cluster | management | storage | distr | jm
+    caused_by: str                   # cli | api | monitor
+    count: int                       # repetitions folded into this entry
+    object_kind: str | None          # EventObj.object_name: StorageNode, NVMeDevice, LVol, Pool, Cluster, ...
+    object_id: str | None            # object_dict["uuid"]
+    object_node_id: str | None       # the storage node the object is on (devices, lvols), when known
+    object_pool_id: str | None       # the pool, for LVol and SnapShot entries
+    code: str | None                 # stable name of the situation (see below)
+```
+
+**`code`** is the one change that is more than a projection. Today's `event`
+values are coarse. `STATUS_CHANGE` covers a status change, an RPC timeout, a
+latency outlier and a shrink, so an event reason built from it cannot say which
+happened. The helper that writes each entry names the situation precisely
+(`snode_rpc_timeout`, `device_shrink_detected`,
+`replication_merge_failing`, …). Recording that name on the entry gives the
+bridge a stable, precise reason (§8). Entries written before the change have no
+`code`, and the bridge then falls back to `event`.
+
+## 5. Architecture
+
+```
+control plane                     operator (leader only)
+─────────────                     ──────────────────────────────────────────────
+/clusters/{id}/logs?watch=true ─► LogSubscription (cpinformer)       Ingest: decode, queue
+                                       │  per cluster scope           (no I/O on the stream goroutine)
+                                       ▼
+                                  bounded queue per cluster
+                                       │
+                                       ▼
+                                  EventBridge (manager.Runnable)
+                                    filter (§6) → map (§7) → write (§8)
+                                    mark + gap handling (§9)
+                                       │
+                                       ▼
+                                  events.k8s.io/v1 Event on the CR
+```
+
+- **`LogSubscription`** is a new `cpinformer` subscription. It has one scope
+  per StorageCluster, driven by the same `ScopeSet` the cluster stream uses,
+  and its path is `/api/v2/clusters/<id>/logs/`. `Ingest` follows the
+  subscription contract (`cpinformer/subscription.go`): it decodes the entry,
+  puts it on the cluster's queue, and returns. It does no API calls. The
+  queue is bounded (1000 entries). When it is full, the oldest queued entry is
+  dropped and counted, and the drop is reported as a gap (§9.3).
+- **`EventBridge`** drains the queues and does the Kubernetes writes. It is a
+  runnable rather than a reconciler, because it writes events and no state, so
+  there is nothing to reconcile.
+- **Leader election.** Both run on the leader only, as the subscription
+  manager already does (design-sse-push-notifications §8). On failover the new
+  leader opens the stream and resumes from the mark (§9).
+
+## 6. Which Entries Are Forwarded
+
+### 6.1 Rules
+
+| Entry | Forwarded as |
+|---|---|
+| Level Warning, Error or Critical, any kind | Warning |
+| Level Info, `FLOOR` (restored), `LUN_TAKEOVER`, `FENCE_LOOP` | Normal |
+| Level Info, `OBJ_CREATED` / `OBJ_DELETED` of a node, device or pool | Normal |
+| Level Info, `STATUS_CHANGE` of a kind the operator mirrors (cluster, node, device, pool) | **dropped** (§6.2) |
+| Level Info of a volume, snapshot, task, port or backup | **dropped** (§10) |
+| Level Debug | **dropped** |
+
+The rules are a table in code, so a rule can change without code elsewhere
+changing. The dropped Info kinds are counted in a metric, so whether they are
+worth forwarding can be decided from data rather than guessed.
+
+### 6.2 No double reporting of status
+
+The operator already reports a node, cluster, device or pool changing status
+(`NodeOffline`, `ClusterDegraded`, `DeviceFailed`, `PoolInactive`, …) from its
+own reading of the same state. If it also forwarded the control plane's Info
+`STATUS_CHANGE` entries, every transition would be recorded twice. Those
+entries are dropped.
+
+Entries of the same `event` value at Warning or above are kept, because they
+are not plain status changes: an RPC timeout, a port-check correlation, a
+latency outlier. This is where the `code` field (§4) matters: it is what lets
+the event say which of these it is.
+
+## 7. Mapping an Entry to an Object
+
+The entry's kind and id select the CR, using registries the operator already
+keeps. The mapping never reads the API, because it runs off the stream
+goroutine but on the bridge's hot path.
+
+| `object_kind` | CR | Lookup |
+|---|---|---|
+| `Cluster` | StorageCluster | `ClusterRegistry` (backend cluster id → object) |
+| `StorageNode` | StorageNode | `NodeRegistry` (backend node id → object) |
+| `NVMeDevice` | StorageDevice | `NodeRegistry` for `object_node_id`, then the device subscription's index by device id |
+| `Pool` | StoragePool | New `PoolRegistry`, registered by the StoragePool controller as it learns `status.uuid` |
+| `LVol`, `SnapShot` | the PVC bound to the volume (PV as related) | New index: PV `spec.csi.volumeHandle` → PV → `claimRef`. The handle is `cluster:pool:lvol`, built from `cluster_id`, `object_pool_id`, `object_id` |
+| `MgmtNode` | ControlPlane | The ControlPlane object in the operator namespace |
+| anything else, or no match | StorageCluster | The entry's cluster, with the object named in the message |
+
+**Fallback.** An entry is never dropped for lack of a target. If nothing
+more specific matches, the event goes on the StorageCluster, so nothing
+relevant is lost.
+
+**Fan-out.** An entry with a single object produces one event. The
+StorageCluster does not also receive every node and device entry; its own
+phase events summarize those.
+
+## 8. The Kubernetes Event
+
+| Field | Value |
+|---|---|
+| `regarding` | The CR from §7 |
+| `related` | The node, for a device entry. The PV, for a volume entry. Otherwise unset |
+| `type` | Warning or Normal, per §6.1 |
+| `reason` | `ControlPlane` + CamelCase of `code`, e.g. `ControlPlaneSnodeRpcTimeout`, `ControlPlaneDeviceShrinkDetected`. Without a `code`: `ControlPlane` + CamelCase of `event`, e.g. `ControlPlaneFenceLoop` |
+| `action` | The entry's `domain`, CamelCase: `Cluster`, `Storage`, `Distr`, `Jm`, `Management` |
+| `note` | The control plane's message, then `[cp-event <id>, <caused_by>, <date RFC3339>]`. A `storage_id` or `vuid` is added when present |
+| `reportingController` | `simplyblock.io/control-plane-bridge`, so the source can be filtered (`kubectl get events --field-selector reportingComponent=...`) |
+| `metadata.name` | `<regarding-name>.cp-<first 16 hex chars of the entry id>` (§9.1) |
+
+The `ControlPlane` prefix keeps these reasons apart from the operator's own
+reasons: a reader can tell the control plane's account from the operator's.
+
+## 9. Delivery: Restarts, Gaps and Duplicates
+
+The stream has no replay (§3), and the operator restarts, fails over and
+reconnects every hour. The bridge handles this in three layers.
+
+### 9.1 Deterministic event names
+
+The bridge writes `events.k8s.io/v1` Event objects itself, through the
+client, rather than through the recorder. Each event's name is derived from
+the entry id (§8). If the same entry is seen twice (a snapshot after a
+reconnect, a second leader), the create answers `AlreadyExists`, and that
+counts as success. This makes duplicates harmless for as long as Kubernetes
+keeps the event (one hour by default).
+
+The operator's ClusterRole already allows `create` and `patch` on events in
+every namespace (`config/rbac/role.yaml:75-84`), so no RBAC change is needed.
+
+### 9.2 The mark
+
+Each StorageCluster status gains a field:
+
+```yaml
+status:
+  controlPlaneEvents:
+    lastForwarded:        # the newest entry the bridge has written
+      date: "2026-12-03T10:04:11.412Z"
+      id: "6f3a…"
+    lastGap:              # set when a gap was reported, for §9.3
+      from: "…"
+      to: "…"
+```
+
+- **When it is written.** The bridge writes the mark at most every 30 s, and
+  on shutdown. It is not written per entry, which would mean one status write
+  per log entry.
+- **On every snapshot**, entries at or before the mark are skipped. Entries
+  between the mark and the moment the operator stopped fall inside the 30 s
+  window, and §9.1 catches those.
+- **The mark outlives the one-hour event TTL.** So a restart after a long
+  outage does not record a day of old entries again: the mark filters them out
+  before §9.1 would have to.
+
+### 9.3 Gaps
+
+A gap is possible when the oldest entry in a snapshot is newer than the mark
+and the snapshot is full (50 entries). Then more than 50 entries were written
+while the bridge was away. In that case:
+
+1. The bridge backfills with `GET /logs?limit=500` and forwards what lies
+   after the mark.
+2. If the backfill still does not reach the mark, or the queue dropped entries
+   (§5), it records one Warning on the StorageCluster,
+   `ControlPlaneEventsMissed`: "control-plane log entries between <mark> and
+   <oldest seen> may not have been recorded as events; see `sbctl cluster
+   get-logs <id>`". It also sets `lastGap`.
+
+### 9.4 Updated entries
+
+An `updated` entry with a higher `count` is the same occurrence repeated. The
+bridge patches the existing Event's `series.count` and
+`series.lastObservedTime`, the way the events API records a repetition. It
+does not create a new event.
+
+## 10. Volume and Noise Control
+
+- **What is dropped.** The filter (§6) removes most volume. Volume, snapshot
+  and task Info entries are created per object and make up the bulk of a busy
+  log; they are not forwarded.
+- **Per-object rate limit.** Each regarding object has a token bucket of 10
+  events per minute. Entries over the limit are folded into one
+  `ControlPlaneEventsSuppressed` Normal event per minute, with the count and
+  the reasons suppressed, and counted in a metric.
+- **Metrics.** The bridge exports counters for forwarded, dropped by rule,
+  dropped by rate, unmapped (sent to the StorageCluster), gaps and queue
+  overflow. They show whether the rules are right on a real cluster before any
+  of them is loosened.
+
+## 11. Alternatives Considered
+
+| Alternative | Why not |
+|---|---|
+| The control plane writes Kubernetes events itself (it already patches node CR status in Kubernetes mode) | A managed control plane runs on another Kubernetes cluster and cannot reach these CRs. The Docker deployment has no Kubernetes. It would also tie the control plane's event code to Kubernetes object names a second time |
+| Poll `GET /logs` | Polling is what the SSE design replaced. A 50-entry tail polled every N seconds loses entries in bursts and still needs the same mark and dedup |
+| Mirror the log into a CRD (`ClusterEventLog`) | It duplicates the log's storage in etcd and is not where `kubectl describe` looks. Events are the Kubernetes idiom for this |
+| Rely on Grafana alerts | Alerts are not on the object, and the Kubernetes deployment does not provision the event-log alerts |
+| Forward everything | One `OBJ_CREATED` per volume and snapshot would drown the entries that matter and strain the API server on a busy cluster |
+
+## 12. Testing
+
+Tests are written first, in the operator's style (behaviour-named, a fake
+control plane, a capturing recorder or fake client):
+
+- **Filter.** Every row of §6.1, including an Info `STATUS_CHANGE` of a
+  mirrored kind being dropped while the same event at Warning is kept.
+- **Mapping.** Every row of §7, the device entry whose `node_id` is the
+  device, the volume handle built from cluster, pool and lvol, and the
+  fallback to the StorageCluster for an unknown kind and for an id no
+  registry holds.
+- **Event fields.** Reason with and without `code`, action, the note carrying
+  the entry id, deterministic name, and the related object.
+- **Delivery.**
+  - Snapshot replay after a reconnect writes nothing new.
+  - The mark filters entries older than it.
+  - A full snapshot past the mark triggers the backfill, and then
+    `ControlPlaneEventsMissed` when the backfill doesn't reach the mark.
+  - An `updated` entry bumps `series.count`.
+  - Queue overflow reports a gap.
+- **Noise.** The rate limit folds the excess into `ControlPlaneEventsSuppressed`.
+- **Leader.** The runnable needs leader election.
+- **Live.**
+  - On a lab cluster, stop one storage node's SPDK, so the monitors write
+    `snode_rpc_timeout` and status entries. The StorageNode should show
+    `ControlPlaneSnodeRpcTimeout` beside the operator's `NodeFailed`.
+  - Restart the operator mid-burst and confirm no duplicate events and no
+    unreported gap.
+
+Mutation checks run on every guard (filter rules, mark comparison, gap
+condition, rate limit), as for the other event fixes.
+
+## 13. Implementation Phases
+
+| Phase | Scope | Repository |
+|---|---|---|
+| 0 | DTO additions and `code` on every `log_event_cluster` caller (§4), with API tests | sbcli |
+| 1 | `LogSubscription`, `EventBridge`, filter, mapping for cluster, node, device and pool, deterministic names, mark and gaps | operator |
+| 2 | Volume and snapshot entries to PVCs (new handle index), management entries to ControlPlane | operator |
+| 3 | Rate limit and suppression event, metrics, and a dashboard panel for them | operator |
+
+Phase 1 is useful without phase 2. It covers the node and device entries the
+audit ranked highest (I/O errors, fence loops, RPC timeouts). Phase 0 must
+ship before phase 1 is enabled. Until then the bridge can run in a degraded
+mode that maps only `node_id` entries, but that is not proposed as a release
+state.
+
+## 14. Open Questions
+
+1. **The `code` field.** Should it be the helper function's name or a new
+   enumerated constant? Constants are stabler; function names are free. This
+   design asks for a constant per helper, defined beside `EVENT_*` in
+   `events_controller.py`.
+2. **Retention.** Should the event TTL (`--event-ttl` on the API server,
+   default 1 h) be documented as a deployment recommendation for clusters that
+   want a longer window on objects? The log remains the long-term record
+   either way.
+3. **Supercluster members.** For a supercluster, should member-cluster entries
+   also be summarized on the supercluster StorageCluster? Proposed: no in
+   phase 1. The member clusters are StorageClusters of their own.
