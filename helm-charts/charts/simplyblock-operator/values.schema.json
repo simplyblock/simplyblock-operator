@@ -595,6 +595,10 @@
         "enableLogicalBlockDevices": {
           "type": "boolean"
         },
+        "blockDeviceUnit": {
+          "type": "string",
+          "enum": ["Disks", "Partitions"]
+        },
         "enablePartitionedDevices": {
           "type": "boolean"
         },

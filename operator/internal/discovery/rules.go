@@ -145,17 +145,19 @@ func (c DeviceClass) Address(device nodeprobe.Device) string {
 
 // AvailableRule admits a device the probe found free.
 //
-// There are two waivers, both narrow on purpose, and both are what
-// EnablePartitionedDevices asks for: which one depends on the class of the run
-// (BasicDeviceRules). An NVMe run admits a device whose only refusal is its
-// partition table, and a device that is also mounted, held, or unreadable is
-// not admitted. That is what blockdev.Candidate.OnlyRejectedFor guarantees on
-// the probe's side and what this rule spends here. A logical block device run
-// admits a partition whose only refusal is being one, and only when the probe
-// read it and found it empty; it takes no disk whole for its table.
+// There are three waivers, each narrow on purpose, and BasicDeviceRules says
+// which a run gets. EnablePartitionedDevices admits a device whose only refusal
+// is its partition table, and a device that is also mounted, held, or
+// unreadable is not admitted. That is what blockdev.Candidate.OnlyRejectedFor
+// guarantees on the probe's side and what this rule spends here. A logical
+// block device run of partitions (BlockDeviceUnit) admits a partition whose
+// only refusal is being one, and only when the probe read it and found nothing
+// anybody else put there; it takes no disk whole for its table. A logical block
+// device run of whole disks admits a disk whose partitions are all simplyblock's
+// own.
 type AvailableRule struct {
 	// AllowPartitioned waives a partition table, for the administrator who
-	// knows the table is stale.
+	// knows the table is stale. It is for a run that takes whole disks.
 	AllowPartitioned bool
 
 	// AllowPartitions waives NotAWholeDisk for a partition, for a logical
@@ -222,8 +224,21 @@ var detailNamesAThing = map[blockdev.Reason]bool{
 // simplyblock's own content is taken for the reason a whole disk carrying it
 // is (blockdev.ContentSimplyblock): a deployment that was removed leaves its
 // journal and data partitions behind, and the next discovery has to find them.
+//
+// The content alone does not say the deployment was removed. A running node
+// holds its logical block devices open without excluding anyone, so its
+// partitions read the same. What keeps them out of a draft is that a worker
+// with a StorageNode in this namespace is not part of a run
+// (workersAlreadyTaken). A worker that runs a node this namespace has no
+// StorageNode for is not covered: one of another namespace, one whose
+// StorageNode was deleted while SPDK is still up, or one deployed outside the
+// operator. The same holds for ownPartitionedDisk below.
+//
+// A partition the report names no disk for (nodeprobe.Device.Parent) is not
+// offered, whatever it carries: nothing says which disk is lost with it, and
+// the name is not parsed to find out.
 func offeredPartition(device nodeprobe.Device) bool {
-	if device.Kind != string(blockdev.KindPartition) ||
+	if device.Kind != string(blockdev.KindPartition) || device.Parent == "" ||
 		!device.OnlyRejectedFor(string(blockdev.ReasonNotAWholeDisk)) {
 		return false
 	}
@@ -239,8 +254,10 @@ func offeredPartition(device nodeprobe.Device) bool {
 // than that, nothing, or a released format. A partition somebody else uses,
 // mounts or filled makes the disk theirs, and it stays refused.
 //
-// The partitions are matched to the disk by kernel name (isPartitionOf); the
-// report carries no parent.
+// The partitions of the disk are the ones the report names it as the parent of
+// (nodeprobe.Device.Parent), which the probe read from sysfs. A report holding
+// a partition with no parent leaves every partitioned disk of its worker
+// refused: that partition may be on this disk and be somebody else's.
 func ownPartitionedDisk(report nodeprobe.Report, device nodeprobe.Device) bool {
 	if device.Kind != string(blockdev.KindDisk) ||
 		!device.OnlyRejectedFor(string(blockdev.ReasonPartitioned)) {
@@ -248,7 +265,13 @@ func ownPartitionedDisk(report nodeprobe.Report, device nodeprobe.Device) bool {
 	}
 	own := false
 	for _, other := range report.Devices {
-		if other.Kind != string(blockdev.KindPartition) || !isPartitionOf(other.Name, device.Name) {
+		if other.Kind != string(blockdev.KindPartition) {
+			continue
+		}
+		if other.Parent == "" {
+			return false
+		}
+		if other.Parent != device.Name {
 			continue
 		}
 		if !offeredPartition(other) {

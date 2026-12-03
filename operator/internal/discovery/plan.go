@@ -480,17 +480,21 @@ func BasicDeviceRules(run *simplyblockv1alpha2.DiscoverSpec) []DeviceRule {
 		ClassRule{Class: class},
 	}
 
-	// enablePartitionedDevices means one thing per class. An NVMe run waives a
-	// stale partition table and takes the disk whole. A logical block device
-	// run takes it as the choice of partitions over whole disks: set, its
-	// usable partitions are proposed and no disk is taken whole; unset, whole
-	// disks are proposed and no partition, and a disk is taken whole in spite
-	// of its table only when the table is what simplyblock left on it.
-	partitioned := partitionedDevices(run)
+	// Two settings decide what a partition table costs a disk, and each means
+	// one thing. blockDeviceUnit is the choice of a logical block device run
+	// between whole disks and partitions. enablePartitionedDevices waives a
+	// stale partition table, and the disk is taken whole.
+	//
+	// A run of partitions proposes the usable partitions and takes no disk
+	// whole, so the waiver has nothing to apply to. Every other run takes
+	// whole disks, and the waiver admits a disk whose only refusal is its
+	// table. A logical block device run of whole disks also takes a disk whose
+	// table is what simplyblock left on it, with the waiver or without.
+	partitions := partitionsOnly(run, class)
 	rules = append(rules, AvailableRule{
-		AllowPartitioned:    partitioned && class != ClassBlock,
-		AllowPartitions:     partitioned && class == ClassBlock,
-		AllowOwnPartitioned: !partitioned && class == ClassBlock,
+		AllowPartitioned:    partitionedDevices(run) && !partitions,
+		AllowPartitions:     partitions,
+		AllowOwnPartitioned: class == ClassBlock && !partitions,
 	})
 
 	if filter == nil {
@@ -557,7 +561,7 @@ func allowListFor(class DeviceClass, filter *simplyblockv1alpha2.DeviceFilter) [
 // one fleet produce the same draft.
 //
 // A run that asks for a dedicated journal device keeps one whole disk beside
-// the partitions of a worker (disksOrOnePartitionPerDisk), and whether the
+// the partitions of a worker (partitionsAndOneJournalDisk), and whether the
 // draft dedicates a journal device at all is decided over the whole fleet
 // (blockJournalDeviceFor): one worker of partitions without such a disk leaves
 // it unset for all of them. The pipeline then runs again without those disks,
@@ -738,7 +742,7 @@ const (
 )
 
 // partitionsAndOneJournalDisk is the selection of a logical block device run
-// with enablePartitionedDevices: partitions and only partitions, one of each
+// whose blockDeviceUnit is Partitions: partitions and only partitions, one of each
 // disk, and beside them at most the one whole disk that carries the journal.
 // It is a pass over the admitted devices and not a DeviceRule because it is
 // about devices that each passed every rule: a partition the deny list refused
@@ -746,7 +750,7 @@ const (
 //
 // Whole disks and partitions are two ways to hand storage over and a cluster
 // uses one of them, which sbcli enforces at configure. The run states which:
-// with enablePartitionedDevices every whole disk is refused, the one a
+// with blockDeviceUnit Partitions every whole disk is refused, the one a
 // proposed partition is on (taking it would destroy the partition the same
 // draft hands over) and every other one too. Before this, a disk carrying a
 // blank partition passed the rules twice, once whole and once as its
@@ -768,6 +772,13 @@ const (
 // its own, so a second partition of a disk would add capacity that fails with
 // the first. Denying the kept partition is how another one is proposed.
 //
+// The disk a partition is on is the one the probe read from sysfs and reported
+// (nodeprobe.Device.Parent). A partition reported without one is declined: it
+// may be a second partition of a disk this run already takes one of. The probe
+// runs the operator's own image, so this is a report written by a build from
+// before the field or a partition whose disk went away under the scan, and
+// the name is not parsed to cover for either.
+//
 // The reasons name no device and no worker: a refusal is counted by its
 // sentence when a run explains itself (ExplainWithin), and a sentence per
 // device would not fit an event.
@@ -777,11 +788,15 @@ func partitionsAndOneJournalDisk(worker string, admitted []nodeprobe.Device, jou
 		if device.Kind != string(blockdev.KindPartition) {
 			continue
 		}
-		disk := diskOf(device.Name)
-		best, found := largest[disk]
+		// A partition whose disk the report does not name belongs to no
+		// group: it is declined below and takes no part in the choice.
+		if device.Parent == "" {
+			continue
+		}
+		best, found := largest[device.Parent]
 		if !found || device.SizeBytes > best.SizeBytes ||
 			(device.SizeBytes == best.SizeBytes && device.Name < best.Name) {
-			largest[disk] = device
+			largest[device.Parent] = device
 		}
 	}
 
@@ -795,7 +810,16 @@ func partitionsAndOneJournalDisk(worker string, admitted []nodeprobe.Device, jou
 	for _, device := range admitted {
 		switch device.Kind {
 		case string(blockdev.KindPartition):
-			if largest[diskOf(device.Name)].Name == device.Name {
+			if device.Parent == "" {
+				refusals = append(refusals, Refusal{
+					Worker: worker, Device: device.Name, Rule: OnePartitionRule,
+					Reason: "the probe report does not name the disk the partition is on, so it " +
+						"cannot be told from a second partition of a disk this run already " +
+						"takes one of; run the discovery again",
+				})
+				continue
+			}
+			if largest[device.Parent].Name == device.Name {
 				kept = append(kept, device)
 				continue
 			}
@@ -810,12 +834,12 @@ func partitionsAndOneJournalDisk(worker string, admitted []nodeprobe.Device, jou
 				kept = append(kept, device)
 				continue
 			}
-			reason := "the run proposes partitions (enablePartitionedDevices), and a cluster runs " +
-				"on whole disks or on partitions, never both; unset enablePartitionedDevices to " +
+			reason := "the run proposes partitions (blockDeviceUnit: Partitions), and a cluster runs " +
+				"on whole disks or on partitions, never both; set blockDeviceUnit to Disks to " +
 				"have whole disks proposed"
 			if _, found := largest[device.Name]; found {
 				reason = "a partition of it is proposed by this run, and a draft names a disk or its " +
-					"partitions, never both; unset enablePartitionedDevices to have whole disks proposed"
+					"partitions, never both; set blockDeviceUnit to Disks to have whole disks proposed"
 			}
 			refusals = append(refusals, Refusal{
 				Worker: worker, Device: device.Name, Rule: OverlapRule, Reason: reason,
@@ -833,9 +857,12 @@ func partitionedDevices(run *simplyblockv1alpha2.DiscoverSpec) bool {
 }
 
 // partitionsOnly reports whether the run proposes partitions and no whole
-// disk: a logical block device run with enablePartitionedDevices.
+// disk: a logical block device run whose blockDeviceUnit is Partitions. Unset
+// is Disks. The unit of an NVMe run is not read: admission refuses it there,
+// and an NVMe device is taken whole whatever it says.
 func partitionsOnly(run *simplyblockv1alpha2.DiscoverSpec, class DeviceClass) bool {
-	return class == ClassBlock && partitionedDevices(run)
+	return class == ClassBlock && run != nil &&
+		run.BlockDeviceUnit == simplyblockv1alpha2.BlockDeviceUnitPartitions
 }
 
 // journalDiskBesidePartitions reports whether the run keeps a whole disk beside
@@ -871,47 +898,6 @@ func journalDiskOf(admitted []nodeprobe.Device, partitions map[string]nodeprobe.
 		}
 	}
 	return best.Name
-}
-
-// diskOf returns the kernel name of the disk the partition named partition is
-// on: the name without its partition number, and without the "p" that
-// separates the number from a disk name ending in a digit (sda1 is on sda,
-// nvme0n1p1 on nvme0n1, mmcblk0p2 on mmcblk0). It is the inverse of
-// isPartitionOf.
-func diskOf(partition string) string {
-	disk := strings.TrimRight(partition, "0123456789")
-	if disk == partition {
-		return ""
-	}
-	if rest, found := strings.CutSuffix(disk, "p"); found && isPartitionOf(partition, rest) {
-		return rest
-	}
-	return disk
-}
-
-// isPartitionOf reports whether the kernel name partition is a partition of
-// the disk named disk: the disk's name followed by the partition number, with
-// a "p" between them when the disk's own name ends in a digit (sda1,
-// nvme0n1p1, mmcblk0p2).
-func isPartitionOf(partition, disk string) bool {
-	number, found := strings.CutPrefix(partition, disk)
-	if !found || disk == "" {
-		return false
-	}
-	if last := disk[len(disk)-1]; last >= '0' && last <= '9' {
-		if number, found = strings.CutPrefix(number, "p"); !found {
-			return false
-		}
-	}
-	if number == "" {
-		return false
-	}
-	for _, c := range number {
-		if c < '0' || c > '9' {
-			return false
-		}
-	}
-	return true
 }
 
 // refuseWorker returns the first rule that declines the worker and its reason,

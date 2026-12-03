@@ -292,12 +292,19 @@ spec:
         path: discover.enableControlPlaneNodes
         x-descriptors:
         - 'urn:alm:descriptor:com.tectonic.ui:booleanSwitch'
-      - description: NVMe, also report devices that carry a stale partition table. Logical
-          block devices, propose partitions and no whole disks.
+      - description: Also report disks that carry a stale partition table. The disk is
+          taken whole.
         displayName: Report Partitioned Devices
         path: discover.enablePartitionedDevices
         x-descriptors:
         - 'urn:alm:descriptor:com.tectonic.ui:booleanSwitch'
+      - description: Logical block devices only. Propose whole disks, or one partition of
+          each disk. Unset proposes whole disks.
+        displayName: Block Device Unit
+        path: discover.blockDeviceUnit
+        x-descriptors:
+        - 'urn:alm:descriptor:com.tectonic.ui:select:Disks'
+        - 'urn:alm:descriptor:com.tectonic.ui:select:Partitions'
       statusDescriptors:
       - description: Lifecycle phase of the operation.
         displayName: Phase

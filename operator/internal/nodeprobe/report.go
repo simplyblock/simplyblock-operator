@@ -62,7 +62,13 @@ import (
 // holds, and is a bump because a version-10 report decodes with none. A run
 // asked to attach its storage nodes through a definition would read that as a
 // worker in a cluster without Multus and plan it onto host networking.
-const ReportVersion = 11
+//
+// Version 12 carries the disk each partition is on, and is a bump because a
+// version-11 report decodes with no parent on any partition. A reader groups
+// the partitions of a disk by it and proposes none it cannot place, so it
+// would decline every partition of an old probe's report for a reason that
+// says nothing about the report being old.
+const ReportVersion = 12
 
 // Report is one worker's inventory as the probe found it.
 type Report struct {
@@ -495,6 +501,16 @@ type Device struct {
 	// the spelling atlas/blockdev uses.
 	Kind      string `json:"kind"`
 	Transport string `json:"transport,omitempty"`
+
+	// Parent is the kernel name of the disk a partition is on, as the scan
+	// read it from sysfs, and is empty for anything that is not a partition.
+	// It is what groups the partitions of one disk: the kernel names them by
+	// two conventions (sda1, nvme0n1p1), and a reader is not to parse either.
+	//
+	// A partition with no parent is one whose disk the probe could not name,
+	// or one a probe built before the field wrote. A reader takes neither for
+	// a partition of any particular disk (see the discovery package).
+	Parent string `json:"parent,omitempty"`
 
 	Vendor     string `json:"vendor,omitempty"`
 	Model      string `json:"model,omitempty"`

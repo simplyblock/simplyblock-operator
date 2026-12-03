@@ -267,22 +267,35 @@ discovery:
   # selects the class rather than adding one.
   enableLogicalBlockDevices: false
 
-  # What a device carrying a partition table is to the run. It depends on the
-  # class, and so does the default, which is why the key is left unset here.
+  # What a logical block device run (enableLogicalBlockDevices) proposes: whole
+  # disks or partitions. A cluster is built from one of the two, so the run
+  # proposes one. It is refused on an NVMe run, which takes every device whole,
+  # and that is why the key is left unset here.
   #
-  # An NVMe run reports such a device alongside the available ones. On by
-  # default, because a machine that has held data before carries a table on
-  # every disk and refusing them makes the run meant to show a fleet what it has
-  # report that it has nothing. It waives the table and nothing else: a device
+  # Disks, which is also what unset means, proposes whole disks and no
+  # partition. Partitions proposes partitions and no whole disk, one partition
+  # of each disk, the largest, and with enableJournalDevice one whole disk per
+  # worker beside them for the journal.
+  # -- Logical block devices only: `Disks` proposes whole disks and `Partitions` proposes one partition of
+  # each disk. Unset means `Disks`.
+  # blockDeviceUnit: Disks
+
+  # Report a disk that carries a partition table alongside the available ones.
+  # The disk is taken whole. It waives the table and nothing else: a device
   # that is also mounted, held by the kernel, or carrying swap stays out.
   #
-  # A logical block device run (enableLogicalBlockDevices) takes it as the
-  # choice between partitions and whole disks. Off by default: the run proposes
-  # whole disks. On, it proposes partitions and no whole disk, one partition of
-  # each disk, and with enableJournalDevice one whole disk per worker beside
-  # them for the journal.
-  # -- NVMe: reports devices that carry a partition table (default true). Logical block devices:
-  # proposes partitions instead of whole disks (default false).
+  # The default depends on the class, which is why the key is left unset here.
+  # An NVMe run has it on, because a machine that has held data before carries
+  # a table on every disk and refusing them makes the run meant to show a fleet
+  # what it has report that it has nothing. A logical block device run has it
+  # off, because a table on such a disk more often describes partitions
+  # somebody uses. That run takes a disk whose partitions are all what a
+  # previous simplyblock deployment left with the setting on or off.
+  #
+  # It has no effect on a run whose blockDeviceUnit is Partitions, which takes
+  # no disk whole for its table.
+  # -- Reports disks that carry a partition table, and takes them whole (default true on an NVMe run, false
+  # on a logical block device run).
   # enablePartitionedDevices: true
 
   # Dedicate a journal device on a fleet whose disks do not say which one.

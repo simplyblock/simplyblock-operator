@@ -2,7 +2,7 @@ apiVersion: v1
 data:
   report.json: |-
     {
-      "version": 11,
+      "version": 12,
       "node": "worker-01",
       "probedAt": "2026-09-18T09:00:00Z",
       "cpu": {
@@ -122,6 +122,7 @@ data:
           "sizeBytes": 549755813888,
           "kind": "Partition",
           "transport": "NVMe",
+          "parent": "nvme0n1",
           "model": "SAMSUNG MZQL23T8HCLS-00A07",
           "numaNode": 0,
           "available": true,
@@ -134,6 +135,7 @@ data:
           "sizeBytes": 549755813888,
           "kind": "Partition",
           "transport": "NVMe",
+          "parent": "nvme0n1",
           "model": "SAMSUNG MZQL23T8HCLS-00A07",
           "numaNode": 0,
           "available": true,
