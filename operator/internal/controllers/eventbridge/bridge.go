@@ -57,6 +57,15 @@ const (
 	// a gap in it, or entries left out of it.
 	actionReadEventLog = "ReadEventLog"
 
+	// holdForDevice is how long an entry about a device whose StorageDevice
+	// does not exist yet is held before it goes on the device's node. The
+	// control plane writes a device's creation about a second before the
+	// operator creates its object.
+	holdForDevice = 20 * time.Second
+
+	// retryInterval is how often held entries are tried again.
+	retryInterval = 2 * time.Second
+
 	// flushInterval is how often the marks are written to the clusters.
 	flushInterval = 30 * time.Second
 )
@@ -96,6 +105,8 @@ type Bridge struct {
 
 	mapper  mapper
 	limiter rateLimiter
+	// held are entries waiting for their device's object.
+	held []heldEntry
 	// marks is, per backend cluster, the newest entry read; dirty those not
 	// yet written to the cluster's status.
 	marks map[string]position
@@ -115,6 +126,8 @@ func (b *Bridge) NeedLeaderElection() bool { return true }
 func (b *Bridge) Start(ctx context.Context) error {
 	ticker := time.NewTicker(flushInterval)
 	defer ticker.Stop()
+	retry := time.NewTicker(retryInterval)
+	defer retry.Stop()
 	for {
 		select {
 		case <-ctx.Done():
@@ -127,6 +140,8 @@ func (b *Bridge) Start(ctx context.Context) error {
 			b.process(ctx, batch)
 		case <-ticker.C:
 			b.flush(ctx)
+		case <-retry.C:
+			b.retryHeld(ctx)
 		}
 	}
 }
@@ -197,16 +212,67 @@ func (b *Bridge) backfill(
 	return read
 }
 
+// heldEntry is an entry waiting for its device's StorageDevice.
+type heldEntry struct {
+	clusterID string
+	entry     subscriptions.LogEntry
+	until     time.Time
+}
+
 // forward records one entry, if it is worth an event and its object is not
-// over its rate, and counts what became of it.
+// over its rate, and counts what became of it. An entry about a device whose
+// object does not exist yet is held instead (retryHeld).
 func (b *Bridge) forward(ctx context.Context, cluster *simplyblockv1alpha2.StorageCluster, e subscriptions.LogEntry) {
-	count := func(outcome string) { eventsTotal.WithLabelValues(cluster.Namespace, cluster.Name, outcome).Inc() }
 	eventType, ok := forwardAs(e)
 	if !ok {
-		count(outcomeDropped)
+		eventsTotal.WithLabelValues(cluster.Namespace, cluster.Name, outcomeDropped).Inc()
 		return
 	}
 	tgt := b.mapper.resolve(ctx, cluster, e)
+	if tgt.deviceMissing {
+		b.held = append(b.held, heldEntry{clusterID: cluster.Status.UUID, entry: e, until: b.now().Add(holdForDevice)})
+		return
+	}
+	b.record(ctx, cluster, e, tgt, eventType)
+}
+
+// retryHeld records each held entry whose device now has its object, and
+// each whose hold ran out on the device's node.
+func (b *Bridge) retryHeld(ctx context.Context) {
+	b.init()
+	still := b.held[:0]
+	for _, h := range b.held {
+		cluster := b.cluster(ctx, h.clusterID)
+		if cluster == nil {
+			continue
+		}
+		tgt := b.mapper.resolve(ctx, cluster, h.entry)
+		if tgt.deviceMissing && b.now().Before(h.until) {
+			still = append(still, h)
+			continue
+		}
+		eventType, _ := forwardAs(h.entry)
+		b.record(ctx, cluster, h.entry, tgt, eventType)
+	}
+	b.held = still
+}
+
+// holding reports whether an entry of the cluster is still held.
+func (b *Bridge) holding(clusterID string) bool {
+	for _, h := range b.held {
+		if h.clusterID == clusterID {
+			return true
+		}
+	}
+	return false
+}
+
+// record writes the entry's event on its target, within its object's rate.
+func (b *Bridge) record(
+	ctx context.Context, cluster *simplyblockv1alpha2.StorageCluster, e subscriptions.LogEntry, tgt target,
+	eventType string,
+) {
+	count := func(outcome string) { eventsTotal.WithLabelValues(cluster.Namespace, cluster.Name, outcome).Inc() }
 	if !b.limiter.allow(tgt.regarding, b.now()) {
 		b.limiter.suppress(tgt.regarding, reasonOf(e), b.now())
 		count(outcomeSuppressed)
@@ -333,6 +399,12 @@ func (b *Bridge) flush(ctx context.Context) {
 		b.summarize(ctx, s)
 	}
 	for clusterID := range b.dirty {
+		// The mark stays before an entry still held, so a restart reads it
+		// again; the event names keep what was recorded from being recorded
+		// twice.
+		if b.holding(clusterID) {
+			continue
+		}
 		cluster := b.cluster(ctx, clusterID)
 		if cluster == nil {
 			delete(b.dirty, clusterID)

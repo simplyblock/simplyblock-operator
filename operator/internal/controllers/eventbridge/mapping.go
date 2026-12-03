@@ -20,6 +20,9 @@ import (
 type target struct {
 	regarding client.Object
 	related   client.Object
+	// deviceMissing says the entry is about a device whose StorageDevice
+	// does not exist (yet), so regarding is its node instead.
+	deviceMissing bool
 }
 
 // mapper finds the object an entry is about (design-control-plane-event-bridge.md
@@ -52,7 +55,7 @@ func (m *mapper) resolve(
 		if device := m.device(ctx, node, e.ObjectID); device != nil {
 			return target{regarding: device, related: node}
 		}
-		return target{regarding: node}
+		return target{regarding: node, deviceMissing: true}
 	case kindPool:
 		if pool := m.pool(ctx, cluster, e.ObjectID); pool != nil {
 			return target{regarding: pool}

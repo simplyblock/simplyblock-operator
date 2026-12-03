@@ -217,7 +217,7 @@ no lookup, since it runs on the stream goroutine.
 |---|---|---|
 | `Cluster` | StorageCluster | `ClusterRegistry` (backend cluster id → object) |
 | `StorageNode` | StorageNode | `NodeRegistry` (backend node id → object) |
-| `NVMeDevice` | StorageDevice | The node by `object_node_id`, then the device named after it (`StorageDeviceName`). A device-created entry usually precedes its StorageDevice by about a second and so goes on the node |
+| `NVMeDevice` | StorageDevice | The node by `object_node_id`, then the device named after it (`StorageDeviceName`). The control plane writes a device's creation about a second before the operator creates its StorageDevice, so an entry whose device has no object yet is held, retried every 2 s for up to 20 s, and only then goes on the node. A cluster's mark is not written while one of its entries is held, so a restart reads the entry again |
 | none, with `storage_id` (a distrib's report) | The StorageDevice with that `status.clusterDeviceOrder` in the cluster, with the reporting node (`node_id`) related | A device lost on one node is reported by the others, so the report goes on the device, not on the node that noticed. `clusterDeviceOrder` is published on StorageDevice status from the control plane's `cluster_device_order` |
 | `Pool` | StoragePool | The cluster's StoragePool with that `status.uuid` |
 | `LVol` | The PVC bound to the volume, with the PV as related; the PV when no claim holds it | The manager's PV-by-volume-handle index (`kube.IndexPVByVolumeHandle`, now registered once in `cmd/main.go`), keyed `cluster:pool:lvol` from `cluster_id`, `object_pool_id`, `object_id`. Only simplyblock's PVs are keyed |

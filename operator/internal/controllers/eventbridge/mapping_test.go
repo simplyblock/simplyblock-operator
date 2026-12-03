@@ -153,3 +153,21 @@ func TestOnlyTheClustersOwnObjectsAreCandidates(t *testing.T) {
 		t.Errorf("on %q, want the cluster", regarding)
 	}
 }
+
+// The mapper says when a device's own object is missing, so the bridge can
+// wait for it rather than settle for the node.
+func TestAMissingDeviceIsFlagged(t *testing.T) {
+	objects := world()
+	m, cluster := newMapper(t, objects[0], objects[1], objects[3])
+
+	tgt := m.resolve(context.Background(), cluster,
+		entry{ObjectKind: "NVMeDevice", ObjectID: deviceUUID, ObjectNodeID: nodeUUID})
+
+	if !tgt.deviceMissing {
+		t.Error("a device without its object was not flagged")
+	}
+	if found := (&mapper{reader: newClient(t, nil, world()...)}).resolve(context.Background(), cluster,
+		entry{ObjectKind: "NVMeDevice", ObjectID: deviceUUID, ObjectNodeID: nodeUUID}); found.deviceMissing {
+		t.Error("a device with its object was flagged")
+	}
+}
