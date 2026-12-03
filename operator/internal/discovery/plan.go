@@ -557,7 +557,7 @@ func allowListFor(class DeviceClass, filter *simplyblockv1alpha2.DeviceFilter) [
 // one fleet produce the same draft.
 //
 // A run that asks for a dedicated journal device keeps one whole disk beside
-// the partitions of a worker (disksOrOnePartitionPerDisk), and whether the
+// the partitions of a worker (partitionsAndOneJournalDisk), and whether the
 // draft dedicates a journal device at all is decided over the whole fleet
 // (blockJournalDeviceFor): one worker of partitions without such a disk leaves
 // it unset for all of them. The pipeline then runs again without those disks,

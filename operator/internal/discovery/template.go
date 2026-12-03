@@ -907,7 +907,7 @@ func journalDeviceFor(plan Plan, force bool) (bool, string, error) {
 // which worker could not give up a disk.
 //
 // A worker of partitions carries the journal on the one whole disk the plan
-// kept beside them (disksOrOnePartitionPerDisk). Without that disk the draft
+// kept beside them (partitionsAndOneJournalDisk). Without that disk the draft
 // keeps the split too: a partition is never the dedicated journal device.
 func blockJournalDeviceFor(plan Plan, force bool) (bool, string, error) {
 	if !force {
@@ -973,17 +973,6 @@ const (
 	journalDiskImpossible
 )
 
-// smallestDisk returns the capacity and the draft's name of the disk a journal
-// would go on, and which of the three answers the worker gave.
-//
-// It works in the addresses the draft names rather than the devices the probe
-// reported, so a controller with two namespaces is one disk of their combined
-// size. An address the class cannot name is skipped, which is the same device
-// the draft would leave out.
-//
-// A tie is broken by address, ascending, so that two runs over one unchanged
-// fleet name the same disk. Two drafts differing in which disk they give up is a
-// diff nobody can account for, and the ordering costs nothing.
 // kindsOf counts the partitions and the whole disks a worker hands over.
 func kindsOf(worker Worker) (partitions, disks int) {
 	for _, device := range worker.Devices {
@@ -997,6 +986,17 @@ func kindsOf(worker Worker) (partitions, disks int) {
 	return partitions, disks
 }
 
+// smallestDisk returns the capacity and the draft's name of the disk a journal
+// would go on, and which of the three answers the worker gave.
+//
+// It works in the addresses the draft names rather than the devices the probe
+// reported, so a controller with two namespaces is one disk of their combined
+// size. An address the class cannot name is skipped, which is the same device
+// the draft would leave out.
+//
+// A tie is broken by address, ascending, so that two runs over one unchanged
+// fleet name the same disk. Two drafts differing in which disk they give up is a
+// diff nobody can account for, and the ordering costs nothing.
 func smallestDisk(worker Worker) (uint64, string, journalVerdict) {
 	capacity := map[string]uint64{}
 	for _, device := range worker.Devices {
