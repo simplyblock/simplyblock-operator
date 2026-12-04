@@ -53,7 +53,8 @@ const (
 	// added, which is the difference between a migration and a mistake.
 	NodeAdopted = "NodeAdopted"
 
-	// NodeOnline says the node came up and is carrying its share.
+	// NodeOnline says the node came up and is carrying its share, or came back
+	// from Degraded, Offline or Failed, which the message names.
 	NodeOnline = "NodeOnline"
 
 	// PodSchedulingFailed says the node's storage pod cannot be placed, which is
@@ -147,4 +148,21 @@ const (
 	// delete leaves the worker undrainable by anything until somebody removes
 	// it, with nothing but this event saying so.
 	MaintenanceMarkersLeft = "MaintenanceMarkersLeft"
+)
+
+// Phase change reasons, raised on the StorageNode once, when the phase the
+// control plane's report reads as changes, under the SyncStatus action. The
+// Warnings are a node that carries less than before; the rest is progress.
+const (
+	// actionSyncStatus is the operation these report: reading the node's state
+	// from the control plane.
+	actionSyncStatus = "SyncStatus"
+
+	NodeDegraded       = "NodeDegraded"
+	NodeOffline        = "NodeOffline"
+	NodeFailed         = "NodeFailed"
+	NodeRestarting     = "NodeRestarting"
+	NodeRemoving       = "NodeRemoving"
+	NodeRemoved        = "NodeRemoved"
+	BackendNodeMissing = "BackendNodeMissing"
 )

@@ -22,6 +22,7 @@ package subscriptions
 
 import (
 	"context"
+	"time"
 
 	"sigs.k8s.io/controller-runtime/pkg/event"
 
@@ -58,6 +59,24 @@ type ClusterDTO struct {
 	LostSiteState   string `json:"lost_site_state"`
 	// LeaderSite is the site the record names as a stretched cluster's leader.
 	LeaderSite string `json:"leader_site"`
+
+	// FloorViolations are the resource floors the online resources are below,
+	// empty when every floor is met. Nil is a control plane that does not
+	// report them, which says nothing about the floors, so the problem's
+	// condition is then left as it is.
+	FloorViolations *[]string `json:"floor_violations"`
+	// FenceLoops are the lvstores whose client ports a fence loop keeps
+	// fenced, nil on a control plane that does not report them.
+	FenceLoops *[]FenceLoop `json:"fence_loops"`
+}
+
+// FenceLoop is one lvstore's client ports left fenced, because SPDK fenced
+// them again after every release.
+type FenceLoop struct {
+	LVStore string   `json:"lvstore"`
+	NodeIDs []string `json:"node_ids"`
+	// Until is when the loop is reported to end, unless it is reported again.
+	Until time.Time `json:"until"`
 }
 
 // ClusterSubscription streams every cluster, decodes them into an in-memory

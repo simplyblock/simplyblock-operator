@@ -45,10 +45,17 @@ type Backend interface {
 type Server struct {
 	sitev1.UnimplementedSwitchoverServiceServer
 
-	// OnForced is told when a move escalated to a forced promote: the volume,
-	// the site it was served from, and the site it moved to. The operator
-	// raises the SyncPeerSiteOffline event from it.
+	// OnForced is told when the backend has taken a forced promote, the move
+	// having escalated because the site the volume was served from is not
+	// online: the volume, that site, and the site it moves to. A forced promote
+	// still running counts, since the backend has accepted it; one it turned
+	// down goes to OnForcedFailed instead. The operator raises the
+	// SyncForcedPromote event from it.
 	OnForced func(volume, from, to string)
+
+	// OnForcedFailed is told when the backend turned down or could not be
+	// asked a forced promote, with its answer.
+	OnForcedFailed func(volume, from, to string, err error)
 
 	backend Backend
 	log     *slog.Logger
@@ -119,10 +126,15 @@ func (s *Server) Move(ctx context.Context, req *sitev1.MoveRequest) (*sitev1.Mov
 	res, err := s.backend.SyncPromoteVolume(ctx, h, to, true)
 	if errors.Is(err, controlplane.ErrSyncPeerSiteOffline) && req.GetAllowForced() {
 		s.log.Warn("switchover: the volume's site is not online; forcing the promote", "volume", h, "from", from, "to", to)
-		if s.OnForced != nil {
-			s.OnForced(string(h), from, to)
-		}
 		res, err = s.backend.SyncPromoteVolume(ctx, h, to, false)
+		// Announced after the answer, so a promotion is never reported that
+		// the backend did not take.
+		switch {
+		case err == nil && s.OnForced != nil:
+			s.OnForced(string(h), from, to)
+		case err != nil && s.OnForcedFailed != nil:
+			s.OnForcedFailed(string(h), from, to, err)
+		}
 	}
 	if err != nil {
 		var refused *controlplane.SyncRefusedError

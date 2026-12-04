@@ -13,6 +13,7 @@ package pool
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -212,6 +213,8 @@ func hasSuffix(s, suffix string) bool {
 type recordedEvent struct {
 	Type   string
 	Reason string
+	// Note is the formatted message.
+	Note string
 }
 
 // recorder remembers the events it is told about. events.EventRecorder has one
@@ -222,9 +225,19 @@ type recorder struct {
 }
 
 func (r *recorder) Eventf(
-	_ runtime.Object, _ runtime.Object, eventType, reason, _, _ string, _ ...any,
+	_ runtime.Object, _ runtime.Object, eventType, reason, _, note string, args ...any,
 ) {
-	r.events = append(r.events, recordedEvent{Type: eventType, Reason: reason})
+	r.events = append(r.events, recordedEvent{Type: eventType, Reason: reason, Note: fmt.Sprintf(note, args...)})
+}
+
+// noteOf is the message of the last event carrying a reason.
+func (r *recorder) noteOf(reason string) string {
+	for i := len(r.events) - 1; i >= 0; i-- {
+		if r.events[i].Reason == reason {
+			return r.events[i].Note
+		}
+	}
+	return ""
 }
 
 // count returns how many events carried a reason, which is what a test asserting

@@ -319,6 +319,7 @@ rules:
   resources:
   - podmonitors
   - prometheuses
+  - prometheusrules
   - servicemonitors
   verbs:
   - create
@@ -393,6 +394,7 @@ rules:
 - apiGroups:
   - snapshot.storage.k8s.io
   resources:
+  - volumesnapshotcontents
   - volumesnapshots
   verbs:
   - get

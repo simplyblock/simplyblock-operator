@@ -135,3 +135,25 @@ func TestARunningTaskRaisesNothing(t *testing.T) {
 		t.Errorf("a running task raised %+v", rec.events)
 	}
 }
+
+// A cancel is a decision someone made, often that the task is no longer needed
+// (a node restart canceled because the node came back), not a failure: it is
+// reported, but as Normal, the way the cancel operation reports it too.
+func TestACanceledTaskIsReportedAsNormal(t *testing.T) {
+	rec := &recorder{}
+	cluster := aClusterRunning(simplyblockv1alpha2.ClusterTask{
+		ID: "5e3461bc", Type: "node_restart", Status: "running",
+	})
+	r := aTaskReader(rec, subscriptions.TaskDTO{
+		ID: "5e3461bc", Type: "node_restart", Status: "done", Canceled: true, Result: "canceled: node back online",
+	})
+
+	r.readTasks(context.Background(), cluster)
+
+	if got := rec.typeFor(TaskCanceled); got != corev1.EventTypeNormal {
+		t.Errorf("TaskCanceled is %q, want Normal", got)
+	}
+	if note := rec.noteFor(TaskCanceled); !strings.Contains(note, "node back online") {
+		t.Errorf("the note does not carry why: %s", note)
+	}
+}
