@@ -118,6 +118,10 @@ data:
         {
           "name": "nvme3n1",
           "path": "/dev/nvme3n1",
+          "stablePath": "/dev/disk/by-id/virtio-nvme3n1",
+          "links": [
+            "/dev/disk/by-id/virtio-nvme3n1"
+          ],
           "sizeBytes": 1099511627776,
           "kind": "Disk",
           "transport": "NVMeFabric",
@@ -134,6 +138,10 @@ data:
         {
           "name": "nvme0n1",
           "path": "/dev/nvme0n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00005e0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00005e0000001"
+          ],
           "pciAddress": "0000:5e:00.0",
           "sizeBytes": 3298534883328,
           "kind": "Disk",

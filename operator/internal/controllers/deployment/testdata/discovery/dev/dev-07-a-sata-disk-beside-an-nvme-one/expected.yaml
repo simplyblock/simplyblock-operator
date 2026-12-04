@@ -15,8 +15,8 @@ spec:
       - eth1
       devices:
         block:
-        - /dev/nvme0n1
-        - /dev/sda
+        - /dev/disk/by-id/nvme-eui.00005e0000001
+        - /dev/disk/by-id/virtio-sda
       mgmtInterface: eth0
       name: group-1-block-2x3.5T
       workers:

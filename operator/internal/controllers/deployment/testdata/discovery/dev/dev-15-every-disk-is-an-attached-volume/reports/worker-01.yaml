@@ -118,6 +118,10 @@ data:
         {
           "name": "nvme3n1",
           "path": "/dev/nvme3n1",
+          "stablePath": "/dev/disk/by-id/virtio-nvme3n1",
+          "links": [
+            "/dev/disk/by-id/virtio-nvme3n1"
+          ],
           "sizeBytes": 1099511627776,
           "kind": "Disk",
           "transport": "NVMeFabric",
@@ -134,6 +138,10 @@ data:
         {
           "name": "nvme4n1",
           "path": "/dev/nvme4n1",
+          "stablePath": "/dev/disk/by-id/virtio-nvme4n1",
+          "links": [
+            "/dev/disk/by-id/virtio-nvme4n1"
+          ],
           "sizeBytes": 1099511627776,
           "kind": "Disk",
           "transport": "NVMeFabric",
@@ -150,6 +158,10 @@ data:
         {
           "name": "nvme5n1",
           "path": "/dev/nvme5n1",
+          "stablePath": "/dev/disk/by-id/virtio-nvme5n1",
+          "links": [
+            "/dev/disk/by-id/virtio-nvme5n1"
+          ],
           "sizeBytes": 1099511627776,
           "kind": "Disk",
           "transport": "NVMeFabric",

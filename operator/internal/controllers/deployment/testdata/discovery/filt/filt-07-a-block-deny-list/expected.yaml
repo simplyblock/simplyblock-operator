@@ -12,11 +12,11 @@ spec:
       - eth1
       devices:
         block:
-        - /dev/sdb
-        - /dev/sdc
-        - /dev/vdb
-        - /dev/vdc
-        - /dev/vdd
+        - /dev/disk/by-id/virtio-sdb
+        - /dev/disk/by-id/virtio-sdc
+        - /dev/disk/by-id/virtio-vdb
+        - /dev/disk/by-id/virtio-vdc
+        - /dev/disk/by-id/virtio-vdd
       mgmtInterface: eth0
       name: group-1-block-5x3.19T
       workers:

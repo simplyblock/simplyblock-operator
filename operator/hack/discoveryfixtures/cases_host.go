@@ -82,6 +82,42 @@ func capturedFleet(dir string, memory statedMemory) []nodeprobe.Report {
 	return reports
 }
 
+// withStatedGCPLinks gives each disk of a captured GCP fleet the /dev/disk/by-id
+// links GCP publishes for it, where the capture recorded none.
+//
+// It is stated for the reason the memory is. The block fleet was captured
+// before the walker read /dev/disk, so its transcripts carry no links, and a
+// disk without one has no name a draft can record. GCP names an instance's
+// persistent disks persistent-disk-0 (the boot disk), persistent-disk-1, and on,
+// in attachment order, and its guest environment publishes each as
+// google-<name> and scsi-0Google_PersistentDisk_<name>, a partition with
+// -part<n> appended. The order is the kernel's sda, sdb, sdc, which is what an
+// instance with only persistent disks enumerates.
+func withStatedGCPLinks(reports []nodeprobe.Report) []nodeprobe.Report {
+	for i := range reports {
+		for j := range reports[i].Devices {
+			device := &reports[i].Devices[j]
+			if device.StablePath != "" || device.Vendor != "Google" {
+				continue
+			}
+			disk, part := device.Name, ""
+			if device.Parent != "" {
+				disk, part = device.Parent, "-part"+strings.TrimPrefix(device.Name, device.Parent)
+			}
+			if len(disk) != 3 || !strings.HasPrefix(disk, "sd") {
+				continue
+			}
+			name := fmt.Sprintf("persistent-disk-%d%s", disk[2]-'a', part)
+			device.Links = []string{
+				"/dev/disk/by-id/google-" + name,
+				"/dev/disk/by-id/scsi-0Google_PersistentDisk_" + name,
+			}
+			device.StablePath = device.Links[0]
+		}
+	}
+	return reports
+}
+
 // fleetAddress is the management address of the worker at this position.
 func fleetAddress(index int) string { return fmt.Sprintf("10.10.10.%d", index+1) }
 
@@ -292,7 +328,7 @@ func hostCases() map[string]Case {
 	qemuMemory := statedMemory{TotalBytes: 64 * gb, AvailableBytes: 64 * gb}
 
 	nvmeFleet := capturedFleet("gcp-k3s-nvme", nvmeMemory)
-	blockFleet := capturedFleet("gcp-k3s-block", blockMemory)
+	blockFleet := withStatedGCPLinks(capturedFleet("gcp-k3s-block", blockMemory))
 	qemuFleet := capturedFleet("qemu-nvme-with-optical", qemuMemory)
 
 	return map[string]Case{
@@ -322,7 +358,9 @@ func hostCases() map[string]Case {
 			Note: "The three storage workers of e2e run 35975993533 and the extra worker " +
 				"beside them. Each storage worker has two unpartitioned virtio disks " +
 				"beside a partitioned boot disk and no NVMe at all, which is the fleet " +
-				"the block class exists for.",
+				"the block class exists for. The capture predates the walker reading " +
+				"/dev/disk, so the by-id links GCP publishes are stated; see " +
+				"withStatedGCPLinks.",
 		},
 		"HOST-03": {
 			Family:   "host",

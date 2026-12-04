@@ -16,8 +16,8 @@ spec:
   - groups:
     - devices:
         block:
-        - /dev/sdb
-        - /dev/sdc
+        - /dev/disk/by-id/google-persistent-disk-1
+        - /dev/disk/by-id/google-persistent-disk-2
       mgmtInterface: eth0
       name: group-1-block-2x100G
       workers:

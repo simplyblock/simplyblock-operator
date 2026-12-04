@@ -15,6 +15,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/nodeprobe"
 	"github.com/simplyblock/simplyblock-operator/support-tool/internal/bundletest"
 	"github.com/simplyblock/simplyblock-operator/support-tool/internal/supportbundle"
 )
@@ -508,5 +509,19 @@ func TestWorkersWithDifferentAttachmentsDoNotShareAGroup(t *testing.T) {
 	}
 	if groups := len(built.Spec.NodeSets[0].Groups); groups != 2 {
 		t.Errorf("%d groups, want the changed worker in a group of its own", groups)
+	}
+}
+
+// A block device without a persistent /dev/disk name is not offered. Its kernel
+// path is all it has, and sbcli refuses a kernel path, so a document naming it
+// would fail at the node's configure.
+func TestABlockDeviceWithoutAPersistentNameIsNotOffered(t *testing.T) {
+	const stable = "/dev/disk/by-path/pci-0000:00:09.0"
+	r := nodeprobe.Report{Devices: []nodeprobe.Device{
+		{Name: "vdb", Path: "/dev/vdb", Kind: "Disk", Transport: "Virtio", Available: true},
+		{Name: "vdc", Path: "/dev/vdc", StablePath: stable, Kind: "Disk", Transport: "Virtio", Available: true},
+	}}
+	if got := available(r, ModeBlock); len(got) != 1 || got[0] != stable {
+		t.Errorf("offered %v, want only %s", got, stable)
 	}
 }

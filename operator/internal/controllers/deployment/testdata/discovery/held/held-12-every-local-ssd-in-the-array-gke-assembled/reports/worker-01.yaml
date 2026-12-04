@@ -102,6 +102,10 @@ data:
         {
           "name": "nvme0n1",
           "path": "/dev/nvme0n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000000400001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000000400001"
+          ],
           "pciAddress": "0000:00:04.0",
           "sizeBytes": 402653184000,
           "kind": "Disk",
@@ -123,6 +127,10 @@ data:
         {
           "name": "nvme0n2",
           "path": "/dev/nvme0n2",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000000400001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000000400001"
+          ],
           "pciAddress": "0000:00:04.0",
           "sizeBytes": 402653184000,
           "kind": "Disk",

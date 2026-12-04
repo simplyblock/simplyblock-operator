@@ -131,16 +131,15 @@ func ClassOf(run *simplyblockv1alpha2.DiscoverSpec) DeviceClass {
 // naming the first would be handed a different disk and nothing would say so.
 //
 // A device with no link but its slot's is named by its by-path link (see
-// nodeprobe.Device.StablePath). A device udev published nothing for falls back
-// to its kernel path, which is all there is. That is the weaker name and it carries the failure above, but
-// refusing the device would hold up a deployment on a host whose disks are
-// otherwise perfectly usable, over a udev that published no link.
+// nodeprobe.Device.StablePath). A device udev published nothing for has no
+// name here, and PersistentNameRule refuses it. Its kernel path is no fallback:
+// sbcli refuses a kernel path in --blk-names for the reason above, so a draft
+// carrying one fails at the node's configure instead of at the review. A filter
+// may still name the device by its kernel path (see Names), because selecting a
+// device is a question about this boot and recording it is not.
 func (c DeviceClass) Address(device nodeprobe.Device) string {
 	if c == ClassBlock {
-		if device.StablePath != "" {
-			return device.StablePath
-		}
-		return device.Path
+		return device.StablePath
 	}
 	return device.PCIAddress
 }
@@ -332,8 +331,11 @@ func (r ClassRule) Admit(_ nodeprobe.Report, device nodeprobe.Device) (bool, str
 			"which is a volume something else exported rather than a disk this machine has",
 			transportOrNone(device.Transport))
 	}
-	if address := r.Class.Address(device); address == "" {
-		return false, fmt.Sprintf("it has no %s to name it by", addressKind(r.Class))
+	// A logical block device with no persistent name is a disk this machine
+	// has, so it is refused by PersistentNameRule, which reaches the
+	// explanation, rather than here.
+	if r.Class == ClassNVMe && device.PCIAddress == "" {
+		return false, "it has no PCI address to name it by"
 	}
 	return true, ""
 }
@@ -346,12 +348,32 @@ func transportOrNone(transport string) string {
 	return transport
 }
 
-// addressKind is what a device of a class is named by, for a refusal.
-func addressKind(class DeviceClass) string {
-	if class == ClassBlock {
-		return "device path"
+// PersistentNameRule refuses a logical block device that has no persistent
+// /dev/disk name: no by-id, by-partuuid, or by-path link.
+//
+// A draft records a device by that name (see DeviceClass.Address), and the
+// kernel path the device does have is refused by sbcli, so admitting the device
+// would put into the document a name that cannot be deployed. The refusal says
+// how to give the disk a name, because the usual cause is a virtual machine
+// whose disk was defined without a serial: on most hypervisors a virtio-blk disk
+// with a serial is published as /dev/disk/by-id/virtio-<serial>.
+//
+// It applies to the block class only. An NVMe device is named by its PCI
+// address, which ClassRule checks.
+type PersistentNameRule struct {
+	Class DeviceClass
+}
+
+func (PersistentNameRule) Name() string { return "persistent name" }
+
+func (r PersistentNameRule) Admit(_ nodeprobe.Report, device nodeprobe.Device) (bool, string) {
+	if r.Class != ClassBlock || device.StablePath != "" {
+		return true, ""
 	}
-	return "PCI address"
+	return false, "it has no persistent /dev/disk name (no by-id, by-partuuid, or by-path " +
+		"link), and a kernel path names another disk after a reboot that enumerates the " +
+		"disks in another order; give the disk a serial in the machine's definition, " +
+		"which udev publishes as a by-id link"
 }
 
 // WholeDiskRule admits a whole disk, and a partition where the class can take

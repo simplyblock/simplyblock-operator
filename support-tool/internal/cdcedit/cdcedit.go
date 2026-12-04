@@ -304,8 +304,10 @@ func available(r nodeprobe.Report, mode string) []string {
 		switch {
 		case mode == ModeNVMe && d.Transport == "NVMe" && d.PCIAddress != "":
 			out = append(out, d.PCIAddress)
-		case mode == ModeBlock && d.Transport != "NVMeFabric":
-			out = append(out, cmpOr(d.StablePath, d.Path))
+		// A block device is offered by its persistent name only. sbcli refuses
+		// a kernel path, so a device without such a name cannot be deployed.
+		case mode == ModeBlock && d.Transport != "NVMeFabric" && d.StablePath != "":
+			out = append(out, d.StablePath)
 		}
 	}
 	// A controller with several namespaces is one PCI address, which a device
@@ -325,7 +327,7 @@ func chosenNodeCores(r nodeprobe.Report, mode string, chosen []string) int32 {
 	for _, d := range r.Devices {
 		id := d.PCIAddress
 		if mode == ModeBlock {
-			id = cmpOr(d.StablePath, d.Path)
+			id = d.StablePath
 		}
 		if !slices.Contains(chosen, id) {
 			continue

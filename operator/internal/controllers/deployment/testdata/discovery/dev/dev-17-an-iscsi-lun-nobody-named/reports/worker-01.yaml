@@ -118,6 +118,10 @@ data:
         {
           "name": "sdb",
           "path": "/dev/sdb",
+          "stablePath": "/dev/disk/by-id/scsi-LIO-ORG_lun-sdb",
+          "links": [
+            "/dev/disk/by-id/scsi-LIO-ORG_lun-sdb"
+          ],
           "sizeBytes": 2199023255552,
           "kind": "Disk",
           "transport": "iSCSI",
@@ -128,6 +132,10 @@ data:
         {
           "name": "vdb",
           "path": "/dev/vdb",
+          "stablePath": "/dev/disk/by-id/virtio-vdb",
+          "links": [
+            "/dev/disk/by-id/virtio-vdb"
+          ],
           "sizeBytes": 2199023255552,
           "kind": "Disk",
           "transport": "Virtio",
@@ -138,6 +146,10 @@ data:
         {
           "name": "vdc",
           "path": "/dev/vdc",
+          "stablePath": "/dev/disk/by-id/virtio-vdc",
+          "links": [
+            "/dev/disk/by-id/virtio-vdc"
+          ],
           "sizeBytes": 4398046511104,
           "kind": "Disk",
           "transport": "Virtio",

@@ -98,29 +98,30 @@ constructing one directly.
 
 ## 2. Device class and inventory shape
 
-| ID     | Mutation                                                    | Expected                                                                                    | Harness |
-|--------|-------------------------------------------------------------|---------------------------------------------------------------------------------------------|---------|
-| DEV-01 | 4 NVMe disks, one memory node, NVMe run                     | 1 group, `devices.nvme` holds the 4 addresses ascending, name `group-1-nvme-4x3T`           | `CM`    |
-| DEV-02 | 4 virtio disks, block run                                   | 1 group, `devices.block` holds the 4 paths, class `block`                                   | `CM`    |
-| DEV-03 | 4 virtio disks, NVMe run                                    | No node sets. Every device refused by `device class`, the worker by `has devices`           | `CM`    |
-| DEV-04 | 2 NVMe and 2 virtio disks on one worker, NVMe run           | Only the 2 PCI addresses reach the group                                                    | `CM`    |
-| DEV-05 | The same worker, block run                                  | All four disks: the kernel presents a local NVMe namespace as a block device like any other | `CM`    |
-| DEV-06 | One controller presenting two namespaces at one PCI address | The address is named once. `DeviceCount` is 1 for that controller                           | `CM`    |
-| DEV-07 | A SATA disk beside an NVMe one, block run                   | Both disks. The NVMe run over the same worker takes only the NVMe disk                      | `CM`    |
-| DEV-08 | A rotational HDD beside an SSD, both free                   | Both admitted: no rule reads `Rotational`. See §14, gap G-2                                 | `CM`    |
-| DEV-09 | 10 NVMe disks, one memory node                              | All 10 in one group, name `group-1-nvme-10x3T`                                              | `CM`    |
-| DEV-10 | A partition and a loopback device beside 4 disks            | Both pre-filtered: absent from `Plan.Explain`, present in `RefusalLines`                    | `CM`    |
-| DEV-11 | 128 NVMe disks on one worker                                | One group at the selection's `MaxItems`. The document still applies                         | `CM`    |
-| DEV-12 | A disk whose `Kind` is `disk` and whose `SizeBytes` is 0    | Admitted. The group is named `unsized`                                                      | `CM`    |
-| DEV-13 | A simplyblock volume attached to the worker, NVMe run       | Refused as this fleet's own volume, naming the cluster it belongs to                        | `CM`    |
-| DEV-14 | The same volume on a block run                              | Refused the same way, since the rule is in both pipelines and reads no filter               | `CM`    |
-| DEV-15 | A worker whose every disk is an attached volume             | No draft, and the explanation counts them together rather than listing each                 | `CM`    |
-| DEV-16 | A fabric namespace another product exported                 | Refused for being on a fabric, not as a simplyblock volume: the NQN does not parse as one   | `CM`    |
-| DEV-17 | An iSCSI LUN beside virtio disks, block run, no allow list  | Only the virtio disks. A LUN is storage across a network and is never taken by default      | `CM`    |
-| DEV-18 | The same worker with the allow list naming the LUN          | Both disks. Naming it is the decision a run cannot make for a fleet                         | `CM`    |
-| DEV-19 | An iSCSI LUN on an NVMe run                                 | Refused for being the other class, before the iSCSI rule is reached                         | `CM`    |
-| DEV-20 | 4 equal virtio disks, block run, enableJournalDevice unset  | Drafted with the journal split: enableJournalDevice unset, every disk carries data          | `CM`    |
-| DEV-21 | Blank, formatted, and unread partitions, block run          | Regression: the blank one only. `TestPlanProposesABlankPartitionInABlockRun`                | `GO`    |
+| ID     | Mutation                                                                                | Expected                                                                                                                                  | Harness |
+|--------|-----------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------|---------|
+| DEV-01 | 4 NVMe disks, one memory node, NVMe run                                                 | 1 group, `devices.nvme` holds the 4 addresses ascending, name `group-1-nvme-4x3T`                                                         | `CM`    |
+| DEV-02 | 4 virtio disks, block run                                                               | 1 group, `devices.block` holds the 4 paths, class `block`                                                                                 | `CM`    |
+| DEV-03 | 4 virtio disks, NVMe run                                                                | No node sets. Every device refused by `device class`, the worker by `has devices`                                                         | `CM`    |
+| DEV-04 | 2 NVMe and 2 virtio disks on one worker, NVMe run                                       | Only the 2 PCI addresses reach the group                                                                                                  | `CM`    |
+| DEV-05 | The same worker, block run                                                              | All four disks: the kernel presents a local NVMe namespace as a block device like any other                                               | `CM`    |
+| DEV-06 | One controller presenting two namespaces at one PCI address                             | The address is named once. `DeviceCount` is 1 for that controller                                                                         | `CM`    |
+| DEV-07 | A SATA disk beside an NVMe one, block run                                               | Both disks. The NVMe run over the same worker takes only the NVMe disk                                                                    | `CM`    |
+| DEV-08 | A rotational HDD beside an SSD, both free                                               | Both admitted: no rule reads `Rotational`. See §14, gap G-2                                                                               | `CM`    |
+| DEV-09 | 10 NVMe disks, one memory node                                                          | All 10 in one group, name `group-1-nvme-10x3T`                                                                                            | `CM`    |
+| DEV-10 | A partition and a loopback device beside 4 disks                                        | Both pre-filtered: absent from `Plan.Explain`, present in `RefusalLines`                                                                  | `CM`    |
+| DEV-11 | 128 NVMe disks on one worker                                                            | One group at the selection's `MaxItems`. The document still applies                                                                       | `CM`    |
+| DEV-12 | A disk whose `Kind` is `disk` and whose `SizeBytes` is 0                                | Admitted. The group is named `unsized`                                                                                                    | `CM`    |
+| DEV-13 | A simplyblock volume attached to the worker, NVMe run                                   | Refused as this fleet's own volume, naming the cluster it belongs to                                                                      | `CM`    |
+| DEV-14 | The same volume on a block run                                                          | Refused the same way, since the rule is in both pipelines and reads no filter                                                             | `CM`    |
+| DEV-15 | A worker whose every disk is an attached volume                                         | No draft, and the explanation counts them together rather than listing each                                                               | `CM`    |
+| DEV-16 | A fabric namespace another product exported                                             | Refused for being on a fabric, not as a simplyblock volume: the NQN does not parse as one                                                 | `CM`    |
+| DEV-17 | An iSCSI LUN beside virtio disks, block run, no allow list                              | Only the virtio disks. A LUN is storage across a network and is never taken by default                                                    | `CM`    |
+| DEV-18 | The same worker with the allow list naming the LUN                                      | Both disks. Naming it is the decision a run cannot make for a fleet                                                                       | `CM`    |
+| DEV-19 | An iSCSI LUN on an NVMe run                                                             | Refused for being the other class, before the iSCSI rule is reached                                                                       | `CM`    |
+| DEV-20 | 4 equal virtio disks, block run, enableJournalDevice unset                              | Drafted with the journal split: enableJournalDevice unset, every disk carries data                                                        | `CM`    |
+| DEV-21 | Blank, formatted, and unread partitions, block run                                      | Regression: the blank one only. `TestPlanProposesABlankPartitionInABlockRun`                                                              | `GO`    |
+| DEV-22 | A virtio disk with no persistent name beside two named ones, allow list in kernel paths | vdc and vdd drafted by their by-id links; vdb refused under the persistent name rule, the reason naming the serial that would give it one | `CM`    |
 
 ## 3. NUMA topology
 

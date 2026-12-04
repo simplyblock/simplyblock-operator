@@ -118,6 +118,10 @@ data:
         {
           "name": "nvme0n1",
           "path": "/dev/nvme0n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00005e0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00005e0000001"
+          ],
           "pciAddress": "0000:5e:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -130,6 +134,10 @@ data:
         {
           "name": "nvme1n1",
           "path": "/dev/nvme1n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00005f0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00005f0000001"
+          ],
           "pciAddress": "0000:5f:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -142,6 +150,10 @@ data:
         {
           "name": "nvme2n1",
           "path": "/dev/nvme2n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000600000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000600000001"
+          ],
           "pciAddress": "0000:60:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -154,6 +166,10 @@ data:
         {
           "name": "nvme3n1",
           "path": "/dev/nvme3n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000610000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000610000001"
+          ],
           "pciAddress": "0000:61:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -166,6 +182,10 @@ data:
         {
           "name": "nvme4n1",
           "path": "/dev/nvme4n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000620000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000620000001"
+          ],
           "pciAddress": "0000:62:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -178,6 +198,10 @@ data:
         {
           "name": "nvme5n1",
           "path": "/dev/nvme5n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000630000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000630000001"
+          ],
           "pciAddress": "0000:63:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -190,6 +214,10 @@ data:
         {
           "name": "nvme6n1",
           "path": "/dev/nvme6n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000640000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000640000001"
+          ],
           "pciAddress": "0000:64:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -202,6 +230,10 @@ data:
         {
           "name": "nvme7n1",
           "path": "/dev/nvme7n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000650000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000650000001"
+          ],
           "pciAddress": "0000:65:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -214,6 +246,10 @@ data:
         {
           "name": "nvme8n1",
           "path": "/dev/nvme8n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000660000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000660000001"
+          ],
           "pciAddress": "0000:66:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -226,6 +262,10 @@ data:
         {
           "name": "nvme9n1",
           "path": "/dev/nvme9n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000670000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000670000001"
+          ],
           "pciAddress": "0000:67:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -238,6 +278,10 @@ data:
         {
           "name": "nvme10n1",
           "path": "/dev/nvme10n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000680000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000680000001"
+          ],
           "pciAddress": "0000:68:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -250,6 +294,10 @@ data:
         {
           "name": "nvme11n1",
           "path": "/dev/nvme11n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000690000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000690000001"
+          ],
           "pciAddress": "0000:69:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -262,6 +310,10 @@ data:
         {
           "name": "nvme12n1",
           "path": "/dev/nvme12n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00006a0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00006a0000001"
+          ],
           "pciAddress": "0000:6a:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -274,6 +326,10 @@ data:
         {
           "name": "nvme13n1",
           "path": "/dev/nvme13n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00006b0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00006b0000001"
+          ],
           "pciAddress": "0000:6b:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -286,6 +342,10 @@ data:
         {
           "name": "nvme14n1",
           "path": "/dev/nvme14n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00006c0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00006c0000001"
+          ],
           "pciAddress": "0000:6c:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -298,6 +358,10 @@ data:
         {
           "name": "nvme15n1",
           "path": "/dev/nvme15n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00006d0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00006d0000001"
+          ],
           "pciAddress": "0000:6d:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -310,6 +374,10 @@ data:
         {
           "name": "nvme16n1",
           "path": "/dev/nvme16n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00006e0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00006e0000001"
+          ],
           "pciAddress": "0000:6e:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -322,6 +390,10 @@ data:
         {
           "name": "nvme17n1",
           "path": "/dev/nvme17n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00006f0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00006f0000001"
+          ],
           "pciAddress": "0000:6f:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -334,6 +406,10 @@ data:
         {
           "name": "nvme18n1",
           "path": "/dev/nvme18n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000700000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000700000001"
+          ],
           "pciAddress": "0000:70:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -346,6 +422,10 @@ data:
         {
           "name": "nvme19n1",
           "path": "/dev/nvme19n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000710000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000710000001"
+          ],
           "pciAddress": "0000:71:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -358,6 +438,10 @@ data:
         {
           "name": "nvme20n1",
           "path": "/dev/nvme20n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000720000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000720000001"
+          ],
           "pciAddress": "0000:72:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -370,6 +454,10 @@ data:
         {
           "name": "nvme21n1",
           "path": "/dev/nvme21n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000730000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000730000001"
+          ],
           "pciAddress": "0000:73:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -382,6 +470,10 @@ data:
         {
           "name": "nvme22n1",
           "path": "/dev/nvme22n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000740000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000740000001"
+          ],
           "pciAddress": "0000:74:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -394,6 +486,10 @@ data:
         {
           "name": "nvme23n1",
           "path": "/dev/nvme23n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000750000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000750000001"
+          ],
           "pciAddress": "0000:75:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -406,6 +502,10 @@ data:
         {
           "name": "nvme24n1",
           "path": "/dev/nvme24n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000760000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000760000001"
+          ],
           "pciAddress": "0000:76:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -418,6 +518,10 @@ data:
         {
           "name": "nvme25n1",
           "path": "/dev/nvme25n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000770000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000770000001"
+          ],
           "pciAddress": "0000:77:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -430,6 +534,10 @@ data:
         {
           "name": "nvme26n1",
           "path": "/dev/nvme26n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000780000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000780000001"
+          ],
           "pciAddress": "0000:78:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -442,6 +550,10 @@ data:
         {
           "name": "nvme27n1",
           "path": "/dev/nvme27n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000790000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000790000001"
+          ],
           "pciAddress": "0000:79:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -454,6 +566,10 @@ data:
         {
           "name": "nvme28n1",
           "path": "/dev/nvme28n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00007a0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00007a0000001"
+          ],
           "pciAddress": "0000:7a:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -466,6 +582,10 @@ data:
         {
           "name": "nvme29n1",
           "path": "/dev/nvme29n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00007b0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00007b0000001"
+          ],
           "pciAddress": "0000:7b:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -478,6 +598,10 @@ data:
         {
           "name": "nvme30n1",
           "path": "/dev/nvme30n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00007c0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00007c0000001"
+          ],
           "pciAddress": "0000:7c:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -490,6 +614,10 @@ data:
         {
           "name": "nvme31n1",
           "path": "/dev/nvme31n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00007d0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00007d0000001"
+          ],
           "pciAddress": "0000:7d:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -502,6 +630,10 @@ data:
         {
           "name": "nvme32n1",
           "path": "/dev/nvme32n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00007e0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00007e0000001"
+          ],
           "pciAddress": "0000:7e:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -514,6 +646,10 @@ data:
         {
           "name": "nvme33n1",
           "path": "/dev/nvme33n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00007f0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00007f0000001"
+          ],
           "pciAddress": "0000:7f:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -526,6 +662,10 @@ data:
         {
           "name": "nvme34n1",
           "path": "/dev/nvme34n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000800000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000800000001"
+          ],
           "pciAddress": "0000:80:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -538,6 +678,10 @@ data:
         {
           "name": "nvme35n1",
           "path": "/dev/nvme35n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000810000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000810000001"
+          ],
           "pciAddress": "0000:81:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -550,6 +694,10 @@ data:
         {
           "name": "nvme36n1",
           "path": "/dev/nvme36n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000820000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000820000001"
+          ],
           "pciAddress": "0000:82:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -562,6 +710,10 @@ data:
         {
           "name": "nvme37n1",
           "path": "/dev/nvme37n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000830000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000830000001"
+          ],
           "pciAddress": "0000:83:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -574,6 +726,10 @@ data:
         {
           "name": "nvme38n1",
           "path": "/dev/nvme38n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000840000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000840000001"
+          ],
           "pciAddress": "0000:84:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -586,6 +742,10 @@ data:
         {
           "name": "nvme39n1",
           "path": "/dev/nvme39n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000850000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000850000001"
+          ],
           "pciAddress": "0000:85:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -598,6 +758,10 @@ data:
         {
           "name": "nvme40n1",
           "path": "/dev/nvme40n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000860000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000860000001"
+          ],
           "pciAddress": "0000:86:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -610,6 +774,10 @@ data:
         {
           "name": "nvme41n1",
           "path": "/dev/nvme41n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000870000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000870000001"
+          ],
           "pciAddress": "0000:87:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -622,6 +790,10 @@ data:
         {
           "name": "nvme42n1",
           "path": "/dev/nvme42n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000880000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000880000001"
+          ],
           "pciAddress": "0000:88:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -634,6 +806,10 @@ data:
         {
           "name": "nvme43n1",
           "path": "/dev/nvme43n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000890000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000890000001"
+          ],
           "pciAddress": "0000:89:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -646,6 +822,10 @@ data:
         {
           "name": "nvme44n1",
           "path": "/dev/nvme44n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00008a0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00008a0000001"
+          ],
           "pciAddress": "0000:8a:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -658,6 +838,10 @@ data:
         {
           "name": "nvme45n1",
           "path": "/dev/nvme45n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00008b0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00008b0000001"
+          ],
           "pciAddress": "0000:8b:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -670,6 +854,10 @@ data:
         {
           "name": "nvme46n1",
           "path": "/dev/nvme46n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00008c0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00008c0000001"
+          ],
           "pciAddress": "0000:8c:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -682,6 +870,10 @@ data:
         {
           "name": "nvme47n1",
           "path": "/dev/nvme47n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00008d0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00008d0000001"
+          ],
           "pciAddress": "0000:8d:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -694,6 +886,10 @@ data:
         {
           "name": "nvme48n1",
           "path": "/dev/nvme48n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00008e0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00008e0000001"
+          ],
           "pciAddress": "0000:8e:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -706,6 +902,10 @@ data:
         {
           "name": "nvme49n1",
           "path": "/dev/nvme49n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00008f0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00008f0000001"
+          ],
           "pciAddress": "0000:8f:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -718,6 +918,10 @@ data:
         {
           "name": "nvme50n1",
           "path": "/dev/nvme50n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000900000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000900000001"
+          ],
           "pciAddress": "0000:90:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -730,6 +934,10 @@ data:
         {
           "name": "nvme51n1",
           "path": "/dev/nvme51n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000910000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000910000001"
+          ],
           "pciAddress": "0000:91:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -742,6 +950,10 @@ data:
         {
           "name": "nvme52n1",
           "path": "/dev/nvme52n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000920000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000920000001"
+          ],
           "pciAddress": "0000:92:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -754,6 +966,10 @@ data:
         {
           "name": "nvme53n1",
           "path": "/dev/nvme53n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000930000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000930000001"
+          ],
           "pciAddress": "0000:93:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -766,6 +982,10 @@ data:
         {
           "name": "nvme54n1",
           "path": "/dev/nvme54n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000940000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000940000001"
+          ],
           "pciAddress": "0000:94:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -778,6 +998,10 @@ data:
         {
           "name": "nvme55n1",
           "path": "/dev/nvme55n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000950000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000950000001"
+          ],
           "pciAddress": "0000:95:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -790,6 +1014,10 @@ data:
         {
           "name": "nvme56n1",
           "path": "/dev/nvme56n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000960000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000960000001"
+          ],
           "pciAddress": "0000:96:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -802,6 +1030,10 @@ data:
         {
           "name": "nvme57n1",
           "path": "/dev/nvme57n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000970000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000970000001"
+          ],
           "pciAddress": "0000:97:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -814,6 +1046,10 @@ data:
         {
           "name": "nvme58n1",
           "path": "/dev/nvme58n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000980000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000980000001"
+          ],
           "pciAddress": "0000:98:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -826,6 +1062,10 @@ data:
         {
           "name": "nvme59n1",
           "path": "/dev/nvme59n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000990000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000990000001"
+          ],
           "pciAddress": "0000:99:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -838,6 +1078,10 @@ data:
         {
           "name": "nvme60n1",
           "path": "/dev/nvme60n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00009a0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00009a0000001"
+          ],
           "pciAddress": "0000:9a:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -850,6 +1094,10 @@ data:
         {
           "name": "nvme61n1",
           "path": "/dev/nvme61n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00009b0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00009b0000001"
+          ],
           "pciAddress": "0000:9b:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -862,6 +1110,10 @@ data:
         {
           "name": "nvme62n1",
           "path": "/dev/nvme62n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00009c0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00009c0000001"
+          ],
           "pciAddress": "0000:9c:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -874,6 +1126,10 @@ data:
         {
           "name": "nvme63n1",
           "path": "/dev/nvme63n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00009d0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00009d0000001"
+          ],
           "pciAddress": "0000:9d:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -886,6 +1142,10 @@ data:
         {
           "name": "nvme64n1",
           "path": "/dev/nvme64n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00009e0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00009e0000001"
+          ],
           "pciAddress": "0000:9e:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -898,6 +1158,10 @@ data:
         {
           "name": "nvme65n1",
           "path": "/dev/nvme65n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00009f0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00009f0000001"
+          ],
           "pciAddress": "0000:9f:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -910,6 +1174,10 @@ data:
         {
           "name": "nvme66n1",
           "path": "/dev/nvme66n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000a00000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000a00000001"
+          ],
           "pciAddress": "0000:a0:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -922,6 +1190,10 @@ data:
         {
           "name": "nvme67n1",
           "path": "/dev/nvme67n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000a10000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000a10000001"
+          ],
           "pciAddress": "0000:a1:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -934,6 +1206,10 @@ data:
         {
           "name": "nvme68n1",
           "path": "/dev/nvme68n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000a20000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000a20000001"
+          ],
           "pciAddress": "0000:a2:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -946,6 +1222,10 @@ data:
         {
           "name": "nvme69n1",
           "path": "/dev/nvme69n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000a30000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000a30000001"
+          ],
           "pciAddress": "0000:a3:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -958,6 +1238,10 @@ data:
         {
           "name": "nvme70n1",
           "path": "/dev/nvme70n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000a40000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000a40000001"
+          ],
           "pciAddress": "0000:a4:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -970,6 +1254,10 @@ data:
         {
           "name": "nvme71n1",
           "path": "/dev/nvme71n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000a50000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000a50000001"
+          ],
           "pciAddress": "0000:a5:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -982,6 +1270,10 @@ data:
         {
           "name": "nvme72n1",
           "path": "/dev/nvme72n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000a60000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000a60000001"
+          ],
           "pciAddress": "0000:a6:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -994,6 +1286,10 @@ data:
         {
           "name": "nvme73n1",
           "path": "/dev/nvme73n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000a70000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000a70000001"
+          ],
           "pciAddress": "0000:a7:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1006,6 +1302,10 @@ data:
         {
           "name": "nvme74n1",
           "path": "/dev/nvme74n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000a80000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000a80000001"
+          ],
           "pciAddress": "0000:a8:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1018,6 +1318,10 @@ data:
         {
           "name": "nvme75n1",
           "path": "/dev/nvme75n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000a90000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000a90000001"
+          ],
           "pciAddress": "0000:a9:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1030,6 +1334,10 @@ data:
         {
           "name": "nvme76n1",
           "path": "/dev/nvme76n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000aa0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000aa0000001"
+          ],
           "pciAddress": "0000:aa:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1042,6 +1350,10 @@ data:
         {
           "name": "nvme77n1",
           "path": "/dev/nvme77n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000ab0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000ab0000001"
+          ],
           "pciAddress": "0000:ab:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1054,6 +1366,10 @@ data:
         {
           "name": "nvme78n1",
           "path": "/dev/nvme78n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000ac0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000ac0000001"
+          ],
           "pciAddress": "0000:ac:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1066,6 +1382,10 @@ data:
         {
           "name": "nvme79n1",
           "path": "/dev/nvme79n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000ad0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000ad0000001"
+          ],
           "pciAddress": "0000:ad:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1078,6 +1398,10 @@ data:
         {
           "name": "nvme80n1",
           "path": "/dev/nvme80n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000ae0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000ae0000001"
+          ],
           "pciAddress": "0000:ae:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1090,6 +1414,10 @@ data:
         {
           "name": "nvme81n1",
           "path": "/dev/nvme81n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000af0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000af0000001"
+          ],
           "pciAddress": "0000:af:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1102,6 +1430,10 @@ data:
         {
           "name": "nvme82n1",
           "path": "/dev/nvme82n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000b00000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000b00000001"
+          ],
           "pciAddress": "0000:b0:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1114,6 +1446,10 @@ data:
         {
           "name": "nvme83n1",
           "path": "/dev/nvme83n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000b10000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000b10000001"
+          ],
           "pciAddress": "0000:b1:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1126,6 +1462,10 @@ data:
         {
           "name": "nvme84n1",
           "path": "/dev/nvme84n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000b20000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000b20000001"
+          ],
           "pciAddress": "0000:b2:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1138,6 +1478,10 @@ data:
         {
           "name": "nvme85n1",
           "path": "/dev/nvme85n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000b30000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000b30000001"
+          ],
           "pciAddress": "0000:b3:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1150,6 +1494,10 @@ data:
         {
           "name": "nvme86n1",
           "path": "/dev/nvme86n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000b40000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000b40000001"
+          ],
           "pciAddress": "0000:b4:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1162,6 +1510,10 @@ data:
         {
           "name": "nvme87n1",
           "path": "/dev/nvme87n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000b50000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000b50000001"
+          ],
           "pciAddress": "0000:b5:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1174,6 +1526,10 @@ data:
         {
           "name": "nvme88n1",
           "path": "/dev/nvme88n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000b60000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000b60000001"
+          ],
           "pciAddress": "0000:b6:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1186,6 +1542,10 @@ data:
         {
           "name": "nvme89n1",
           "path": "/dev/nvme89n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000b70000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000b70000001"
+          ],
           "pciAddress": "0000:b7:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1198,6 +1558,10 @@ data:
         {
           "name": "nvme90n1",
           "path": "/dev/nvme90n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000b80000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000b80000001"
+          ],
           "pciAddress": "0000:b8:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1210,6 +1574,10 @@ data:
         {
           "name": "nvme91n1",
           "path": "/dev/nvme91n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000b90000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000b90000001"
+          ],
           "pciAddress": "0000:b9:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1222,6 +1590,10 @@ data:
         {
           "name": "nvme92n1",
           "path": "/dev/nvme92n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000ba0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000ba0000001"
+          ],
           "pciAddress": "0000:ba:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1234,6 +1606,10 @@ data:
         {
           "name": "nvme93n1",
           "path": "/dev/nvme93n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000bb0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000bb0000001"
+          ],
           "pciAddress": "0000:bb:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1246,6 +1622,10 @@ data:
         {
           "name": "nvme94n1",
           "path": "/dev/nvme94n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000bc0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000bc0000001"
+          ],
           "pciAddress": "0000:bc:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1258,6 +1638,10 @@ data:
         {
           "name": "nvme95n1",
           "path": "/dev/nvme95n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000bd0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000bd0000001"
+          ],
           "pciAddress": "0000:bd:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1270,6 +1654,10 @@ data:
         {
           "name": "nvme96n1",
           "path": "/dev/nvme96n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000be0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000be0000001"
+          ],
           "pciAddress": "0000:be:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1282,6 +1670,10 @@ data:
         {
           "name": "nvme97n1",
           "path": "/dev/nvme97n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000bf0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000bf0000001"
+          ],
           "pciAddress": "0000:bf:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1294,6 +1686,10 @@ data:
         {
           "name": "nvme98n1",
           "path": "/dev/nvme98n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000c00000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000c00000001"
+          ],
           "pciAddress": "0000:c0:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1306,6 +1702,10 @@ data:
         {
           "name": "nvme99n1",
           "path": "/dev/nvme99n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000c10000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000c10000001"
+          ],
           "pciAddress": "0000:c1:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1318,6 +1718,10 @@ data:
         {
           "name": "nvme100n1",
           "path": "/dev/nvme100n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000c20000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000c20000001"
+          ],
           "pciAddress": "0000:c2:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1330,6 +1734,10 @@ data:
         {
           "name": "nvme101n1",
           "path": "/dev/nvme101n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000c30000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000c30000001"
+          ],
           "pciAddress": "0000:c3:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1342,6 +1750,10 @@ data:
         {
           "name": "nvme102n1",
           "path": "/dev/nvme102n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000c40000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000c40000001"
+          ],
           "pciAddress": "0000:c4:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1354,6 +1766,10 @@ data:
         {
           "name": "nvme103n1",
           "path": "/dev/nvme103n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000c50000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000c50000001"
+          ],
           "pciAddress": "0000:c5:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1366,6 +1782,10 @@ data:
         {
           "name": "nvme104n1",
           "path": "/dev/nvme104n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000c60000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000c60000001"
+          ],
           "pciAddress": "0000:c6:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1378,6 +1798,10 @@ data:
         {
           "name": "nvme105n1",
           "path": "/dev/nvme105n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000c70000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000c70000001"
+          ],
           "pciAddress": "0000:c7:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1390,6 +1814,10 @@ data:
         {
           "name": "nvme106n1",
           "path": "/dev/nvme106n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000c80000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000c80000001"
+          ],
           "pciAddress": "0000:c8:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1402,6 +1830,10 @@ data:
         {
           "name": "nvme107n1",
           "path": "/dev/nvme107n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000c90000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000c90000001"
+          ],
           "pciAddress": "0000:c9:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1414,6 +1846,10 @@ data:
         {
           "name": "nvme108n1",
           "path": "/dev/nvme108n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000ca0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000ca0000001"
+          ],
           "pciAddress": "0000:ca:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1426,6 +1862,10 @@ data:
         {
           "name": "nvme109n1",
           "path": "/dev/nvme109n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000cb0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000cb0000001"
+          ],
           "pciAddress": "0000:cb:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1438,6 +1878,10 @@ data:
         {
           "name": "nvme110n1",
           "path": "/dev/nvme110n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000cc0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000cc0000001"
+          ],
           "pciAddress": "0000:cc:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1450,6 +1894,10 @@ data:
         {
           "name": "nvme111n1",
           "path": "/dev/nvme111n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000cd0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000cd0000001"
+          ],
           "pciAddress": "0000:cd:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1462,6 +1910,10 @@ data:
         {
           "name": "nvme112n1",
           "path": "/dev/nvme112n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000ce0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000ce0000001"
+          ],
           "pciAddress": "0000:ce:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1474,6 +1926,10 @@ data:
         {
           "name": "nvme113n1",
           "path": "/dev/nvme113n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000cf0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000cf0000001"
+          ],
           "pciAddress": "0000:cf:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1486,6 +1942,10 @@ data:
         {
           "name": "nvme114n1",
           "path": "/dev/nvme114n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000d00000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000d00000001"
+          ],
           "pciAddress": "0000:d0:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1498,6 +1958,10 @@ data:
         {
           "name": "nvme115n1",
           "path": "/dev/nvme115n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000d10000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000d10000001"
+          ],
           "pciAddress": "0000:d1:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1510,6 +1974,10 @@ data:
         {
           "name": "nvme116n1",
           "path": "/dev/nvme116n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000d20000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000d20000001"
+          ],
           "pciAddress": "0000:d2:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1522,6 +1990,10 @@ data:
         {
           "name": "nvme117n1",
           "path": "/dev/nvme117n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000d30000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000d30000001"
+          ],
           "pciAddress": "0000:d3:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1534,6 +2006,10 @@ data:
         {
           "name": "nvme118n1",
           "path": "/dev/nvme118n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000d40000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000d40000001"
+          ],
           "pciAddress": "0000:d4:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1546,6 +2022,10 @@ data:
         {
           "name": "nvme119n1",
           "path": "/dev/nvme119n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000d50000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000d50000001"
+          ],
           "pciAddress": "0000:d5:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1558,6 +2038,10 @@ data:
         {
           "name": "nvme120n1",
           "path": "/dev/nvme120n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000d60000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000d60000001"
+          ],
           "pciAddress": "0000:d6:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1570,6 +2054,10 @@ data:
         {
           "name": "nvme121n1",
           "path": "/dev/nvme121n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000d70000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000d70000001"
+          ],
           "pciAddress": "0000:d7:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1582,6 +2070,10 @@ data:
         {
           "name": "nvme122n1",
           "path": "/dev/nvme122n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000d80000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000d80000001"
+          ],
           "pciAddress": "0000:d8:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1594,6 +2086,10 @@ data:
         {
           "name": "nvme123n1",
           "path": "/dev/nvme123n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000d90000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000d90000001"
+          ],
           "pciAddress": "0000:d9:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1606,6 +2102,10 @@ data:
         {
           "name": "nvme124n1",
           "path": "/dev/nvme124n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000da0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000da0000001"
+          ],
           "pciAddress": "0000:da:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1618,6 +2118,10 @@ data:
         {
           "name": "nvme125n1",
           "path": "/dev/nvme125n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000db0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000db0000001"
+          ],
           "pciAddress": "0000:db:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1630,6 +2134,10 @@ data:
         {
           "name": "nvme126n1",
           "path": "/dev/nvme126n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000dc0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000dc0000001"
+          ],
           "pciAddress": "0000:dc:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",
@@ -1642,6 +2150,10 @@ data:
         {
           "name": "nvme127n1",
           "path": "/dev/nvme127n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000dd0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000dd0000001"
+          ],
           "pciAddress": "0000:dd:00.0",
           "sizeBytes": 549755813888,
           "kind": "Disk",

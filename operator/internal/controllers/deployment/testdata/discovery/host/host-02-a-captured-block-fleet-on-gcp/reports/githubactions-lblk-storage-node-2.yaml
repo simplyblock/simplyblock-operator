@@ -474,6 +474,11 @@ data:
         {
           "name": "sda",
           "path": "/dev/sda",
+          "stablePath": "/dev/disk/by-id/google-persistent-disk-0",
+          "links": [
+            "/dev/disk/by-id/google-persistent-disk-0",
+            "/dev/disk/by-id/scsi-0Google_PersistentDisk_persistent-disk-0"
+          ],
           "pciAddress": "0000:00:03.0",
           "sizeBytes": 48318382080,
           "kind": "Disk",
@@ -539,6 +544,11 @@ data:
         {
           "name": "sdb",
           "path": "/dev/sdb",
+          "stablePath": "/dev/disk/by-id/google-persistent-disk-1",
+          "links": [
+            "/dev/disk/by-id/google-persistent-disk-1",
+            "/dev/disk/by-id/scsi-0Google_PersistentDisk_persistent-disk-1"
+          ],
           "pciAddress": "0000:00:03.0",
           "sizeBytes": 107374182400,
           "kind": "Disk",
@@ -555,6 +565,11 @@ data:
         {
           "name": "sdc",
           "path": "/dev/sdc",
+          "stablePath": "/dev/disk/by-id/google-persistent-disk-2",
+          "links": [
+            "/dev/disk/by-id/google-persistent-disk-2",
+            "/dev/disk/by-id/scsi-0Google_PersistentDisk_persistent-disk-2"
+          ],
           "pciAddress": "0000:00:03.0",
           "sizeBytes": 107374182400,
           "kind": "Disk",
