@@ -367,10 +367,18 @@ func judge(ctx context.Context, prober *Prober, disk Disk, usage Usage, byName m
 		// below: a content this package adds later must not become available by
 		// default the way this one would have.
 	case ContentSimplyblock:
-		// Not a rejection, and the reading is what says so: a device a storage
-		// node is driving is bound to a userspace driver, which takes the block
-		// device away, so a device whose superblock can be read here is one no
-		// node currently holds. What is left on it is a previous deployment's,
+		// Not a rejection. For an NVMe device the reading is what says so: a
+		// device a storage node is driving is bound to a userspace driver,
+		// which takes the block device away, so a device whose superblock can
+		// be read here is one no node currently holds.
+		//
+		// For a logical block device the reading says no such thing. SPDK
+		// opens one without O_EXCL (bdev_aio, bdev_uring), so the device of a
+		// running node passes the busy check and reads as simplyblock's like
+		// one a removed deployment left. Nothing in this package tells the two
+		// apart; the caller has to know which workers run a node.
+		//
+		// What is left on it is taken to be a previous deployment's,
 		// and the reading carries that to the caller, which decides whether to
 		// take it back.
 		//

@@ -137,7 +137,7 @@ func devCases() map[string]Case {
 			Family: "dev", Slug: "partitions-and-loopbacks-beside-disks",
 			Reports: []nodeprobe.Report{host("worker-01", single, disks(append(
 				oneNodeFourNVMe(),
-				nvme("nvme0n1p1", "0000:5e:00.0", 0, 512*gb, partOf()),
+				nvme("nvme0n1p1", "0000:5e:00.0", 0, 512*gb, partOf("nvme0n1")),
 				blk("loop0", 64*gb, looped()),
 				blk("loop1", 64*gb, looped()),
 			)...))},

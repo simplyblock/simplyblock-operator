@@ -209,6 +209,7 @@ func devicesOf(candidates []blockdev.Candidate) []Device {
 			SizeBytes:  c.SizeBytes,
 			Kind:       string(c.Kind),
 			Transport:  string(c.Transport),
+			Parent:     c.Parent,
 			Vendor:     c.Vendor,
 			Model:      c.Model,
 			Serial:     c.Serial,

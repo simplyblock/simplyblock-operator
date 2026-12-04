@@ -536,6 +536,38 @@ checkDiscovery() {
     ok=0
   fi
 
+  # A logical-block-device run does not waive a partition table unless asked to,
+  # and names no unit unless one is stated, which leaves the run's own default
+  # of whole disks.
+  got="$(operatorOps standalone --set discovery.enableLogicalBlockDevices=true |
+    "$yq" '(.spec.discover.enablePartitionedDevices | tostring) + " " + (.spec.discover | has("blockDeviceUnit") | tostring)')"
+  if [ "$got" != "false false" ]; then
+    echo "  discovery: a block run rendered the waiver and whether it names a unit as [${got}], want [false false]"
+    ok=0
+  fi
+  got="$(operatorOps standalone --set discovery.enableLogicalBlockDevices=true \
+    --set discovery.enablePartitionedDevices=true |
+    "$yq" '(.spec.discover.enablePartitionedDevices | tostring)')"
+  if [ "$got" != "true" ]; then
+    echo "  discovery: a block run asking for the waiver rendered [${got}], want [true]"
+    ok=0
+  fi
+  got="$(operatorOps standalone --set discovery.enableLogicalBlockDevices=true \
+    --set discovery.blockDeviceUnit=Partitions |
+    "$yq" '.spec.discover.blockDeviceUnit + " " + (.spec.discover.enablePartitionedDevices | tostring)')"
+  if [ "$got" != "Partitions false" ]; then
+    echo "  discovery: a block run of partitions rendered [${got}], want [Partitions false]"
+    ok=0
+  fi
+
+  # The unit belongs to a logical-block-device run. An NVMe run naming one fails
+  # the render, so it does not reach the cluster to be refused there.
+  doc="$(operatorOps standalone --set discovery.blockDeviceUnit=Partitions)"
+  if [ -n "$doc" ]; then
+    echo "  discovery: an NVMe run naming a blockDeviceUnit rendered a run"
+    ok=0
+  fi
+
   doc="$(operatorOps standalone \
     --set discovery.nodeSelector.node-role\\.kubernetes\\.io/simplyblock-storage="" \
     --set discovery.enableControlPlaneNodes=true \

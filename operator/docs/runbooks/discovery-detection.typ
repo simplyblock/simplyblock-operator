@@ -489,7 +489,7 @@ at the end, one sentence for each, such as
 #set par(leading: 0.42em)
 ```json
 {
-  "version": 11,
+  "version": 12,
   "node": "worker-01",
   "probedAt": "2026-09-18T09:00:00Z",
   "cpu": {
@@ -528,7 +528,7 @@ at the end, one sentence for each, such as
       "numaNode": -1, "available": false,
       "rejections": [ { "reason": "Partitioned", "detail": "the device carries the partitions [sda1 sda2]" } ] },
     { "name": "sda1", "path": "/dev/sda1", "sizeBytes": 1127219200, "kind": "Partition", "transport": "SATA",
-      "numaNode": -1, "available": false,
+      "parent": "sda", "numaNode": -1, "available": false,
       "rejections": [ { "reason": "NotAWholeDisk", "detail": "the device is a Partition" },
                       { "reason": "Mounted", "detail": "mounted at [/boot/efi]" } ] }
   ],
@@ -591,7 +591,7 @@ rejections document.
   [Leave a disk out], [NVMe mode: `deviceFilter.pcieDenyList` (PCI addresses), `pcieAllowList`, or `pcieModel`. Logical block device mode: `blockDenyList` or `blockAllowList` (`/dev/...` paths). Either mode: `driveSizeRange`, for example `500G-4T`.], [Remove it from the group's `devices.nvme` (PCI addresses) or `devices.block` (paths). The list holds for every worker of the group, so a disk only some workers should leave out needs a group of its own for those workers.],
   [Take a disk that was refused], [Resolve its reason (rejections, section 4). A leftover partition table alone: `enablePartitionedDevices: true`. An iSCSI disk: name it in `blockAllowList`.], [Add it to the group's devices. `enableDriveFormat` is on in every draft, so the disk is formatted when the cluster takes it, whatever the probe found on it. Add one only when its data is known to be disposable.],
   [Take the disks of the other NUMA node], [Nothing: the run takes the disks of the NUMA node with the most.], [Add their addresses to the group's devices.],
-  [Use logical block devices instead of NVMe], [`enableLogicalBlockDevices: true`. Disks are then named by `/dev/disk/by-id` path, and partitions can be taken.], [Not by an edit: the device names, the journal, and the checks differ. Run discovery again.],
+  [Use logical block devices instead of NVMe], [`enableLogicalBlockDevices: true`. Disks are then named by `/dev/disk/by-id` path, and partitions can be taken with `blockDeviceUnit: Partitions`.], [Not by an edit: the device names, the journal, and the checks differ. Run discovery again.],
 )
 
 == Network

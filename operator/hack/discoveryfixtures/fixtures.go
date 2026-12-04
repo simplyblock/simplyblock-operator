@@ -576,9 +576,13 @@ func spinning() devOpt {
 	return func(d *nodeprobe.Device) { d.Rotational = true; d.Model = "SEAGATE ST16000NM" }
 }
 
-// partOf makes the device a partition rather than a whole disk.
-func partOf() devOpt {
-	return func(d *nodeprobe.Device) { d.Kind = string(blockdev.KindPartition) }
+// partOf makes the device a partition of the disk named, rather than a whole
+// disk.
+func partOf(disk string) devOpt {
+	return func(d *nodeprobe.Device) {
+		d.Kind = string(blockdev.KindPartition)
+		d.Parent = disk
+	}
 }
 
 // looped makes the device a loopback device, which is what a machine presents

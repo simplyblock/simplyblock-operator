@@ -107,6 +107,26 @@ spec:
                           Discover parameterizes action Discover. Immutable: a different discovery
                           is a new run.
                         properties:
+                          blockDeviceUnit:
+                            description: |-
+                              BlockDeviceUnit chooses what a logical block device run proposes: whole
+                              disks or partitions. Unset means Disks. It is valid only together with
+                              EnableLogicalBlockDevices, because an NVMe device is always taken whole.
+
+                              Disks proposes whole disks and no partition. A disk carrying a partition
+                              table is refused, with two exceptions. A disk whose every partition is
+                              what a previous simplyblock deployment left is taken whole again. With
+                              EnablePartitionedDevices, a disk whose only refusal is its table is taken
+                              whole as well.
+
+                              Partitions proposes partitions and no whole disk: of each disk the largest
+                              usable partition. A run that also sets ForceJournalDevice keeps one whole
+                              disk per worker beside the partitions, for the journal.
+                              EnablePartitionedDevices has no effect in this mode.
+                            enum:
+                            - Disks
+                            - Partitions
+                            type: string
                           clusterRef:
                             description: |-
                               ClusterRef names an existing StorageCluster the draft grows rather than
@@ -236,17 +256,22 @@ spec:
                             type: boolean
                           enablePartitionedDevices:
                             description: |-
-                              EnablePartitionedDevices reports devices carrying a partition table
-                              alongside the available ones, for the administrator who knows the table is
-                              stale and intends to hand the device over anyway. It is the only one of the
-                              three availability conditions that can be waived: a mounted or otherwise
-                              busy device is never reported, because simplyblock taking it would corrupt
-                              whatever is using it.
+                              EnablePartitionedDevices reports a disk that carries a partition table
+                              alongside the available ones, and the disk is taken whole. It is for the
+                              administrator who knows the table is stale and intends to hand the disk
+                              over anyway.
+
+                              The partition table is the only one of the three availability conditions
+                              that can be waived: a mounted or otherwise busy device is never reported,
+                              because simplyblock taking it would corrupt whatever is using it.
+
+                              It applies to an NVMe run and to a logical block device run that proposes
+                              whole disks. It has no effect on a run whose BlockDeviceUnit is
+                              Partitions, which takes no disk for its table.
 
                               It is a statement about the run rather than a member of DeviceFilter for
-                              the reason EnableLogicalBlockDevices is: it waives an availability
-                              condition for whichever class is scanned, and so widens what is reported,
-                              where every member of the filter narrows it.
+                              the reason EnableLogicalBlockDevices is: it decides which devices are looked
+                              at, where every member of the filter narrows them.
                             type: boolean
                           failureDomainLabel:
                             default: topology.kubernetes.io/zone
@@ -643,6 +668,12 @@ spec:
                           rule: (has(self.enableLogicalBlockDevices) && self.enableLogicalBlockDevices)
                             || !has(self.deviceFilter) || !(has(self.deviceFilter.blockAllowList)
                             || has(self.deviceFilter.blockDenyList))
+                        - message: blockDeviceUnit chooses between whole disks and
+                            partitions of logical block devices and requires enableLogicalBlockDevices;
+                            remove it from an NVMe run, where enablePartitionedDevices
+                            is what takes a disk that carries a stale partition table
+                          rule: '!has(self.blockDeviceUnit) || (has(self.enableLogicalBlockDevices)
+                            && self.enableLogicalBlockDevices)'
                         - message: spec.discover names workers and also carries a
                             nodeSelector; state one or the other
                           rule: '!(has(self.workers) && size(self.workers) > 0 &&
