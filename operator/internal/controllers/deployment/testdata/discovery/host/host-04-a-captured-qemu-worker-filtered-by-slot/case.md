@@ -1,0 +1,9 @@
+# HOST-04
+
+**Mutation.** The HOST-03 worker, its allow list naming one disk by its `by-path` link
+
+**Expected.** One group, `devices.block` holding only that disk, named by its `nvme-eui.` link: the slot is matched and never recorded. The other NVMe disk refused as not in the allow list
+
+**Harness.** `CM`
+
+**Note.** The QEMU worker of HOST-03 with an allow list naming one of its two NVMe disks by its by-path link, the name an administrator reads off `ls -l /dev/disk/by-path` on a virtual machine. The draft proposes that disk alone and still names it by its by-id link, because a slot is matched but never recorded.

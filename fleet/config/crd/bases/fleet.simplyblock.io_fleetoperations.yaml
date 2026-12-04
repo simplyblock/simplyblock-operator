@@ -152,22 +152,23 @@ spec:
                             properties:
                               blockAllowList:
                                 description: |-
-                                  BlockAllowList restricts candidates to these device paths ("/dev/sdb").
-                                  This and BlockDenyList are the block class's half of the filter, and they
-                                  require EnableLogicalBlockDevices for the same reason the PCI filters
-                                  forbid it.
+                                  BlockAllowList restricts candidates to these device paths: the kernel
+                                  path ("/dev/sdb") or any /dev/disk link of the device, by-id and by-path
+                                  included ("/dev/disk/by-path/virtio-pci-0000:08:00.0"). This and
+                                  BlockDenyList are the block class's half of the filter, and they require
+                                  EnableLogicalBlockDevices for the same reason the PCI filters forbid it.
                                 items:
-                                  pattern: ^/dev/[a-zA-Z0-9._/-]+$
+                                  pattern: ^/dev/[a-zA-Z0-9._:/-]+$
                                   type: string
                                 type: array
                                 x-kubernetes-list-type: set
                               blockDenyList:
                                 description: |-
-                                  BlockDenyList excludes these device paths. On a fleet that boots from
-                                  /dev/sda, this is the one entry that keeps the root disk out of every group
-                                  of every draft.
+                                  BlockDenyList excludes these device paths, in the same forms as
+                                  BlockAllowList. On a fleet that boots from /dev/sda, this is the one entry
+                                  that keeps the root disk out of every group of every draft.
                                 items:
-                                  pattern: ^/dev/[a-zA-Z0-9._/-]+$
+                                  pattern: ^/dev/[a-zA-Z0-9._:/-]+$
                                   type: string
                                 type: array
                                 x-kubernetes-list-type: set

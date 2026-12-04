@@ -12,6 +12,7 @@ package blockdev
 
 import (
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -221,5 +222,93 @@ func TestACandidateCarriesItsPersistentName(t *testing.T) {
 	// kernel path as though that were persistent.
 	if got := found(t, cands, "vda").StablePath; got != "" {
 		t.Errorf("vda carries the persistent name %q, and udev made it none", got)
+	}
+}
+
+// A by-path link is a name the device answers to, so it is reported, but it is
+// never the one recorded. It names the slot the device sits in, which hands the
+// link to the replacement when a disk is swapped; a virtio disk without a
+// serial has no other /dev/disk name, and a filter written for a VM names it
+// this way.
+func TestABySlotLinkIsANameButNeverTheOneRecorded(t *testing.T) {
+	dev := devTree(t, map[string]string{
+		"disk/by-path/virtio-pci-0000:08:00.0": "vdb",
+		"disk/by-path/pci-0000:08:00.0":        "vdb",
+	})
+
+	set, err := ReadStableLinks(ScanConfig{DevRoot: dev})
+	if err != nil {
+		t.Fatalf("read the stable links: %v", err)
+	}
+
+	device := filepath.Join(dev, "vdb")
+	want := filepath.Join(dev, "disk/by-path/virtio-pci-0000:08:00.0")
+	if links := set.Links(device); !slices.Contains(links, want) {
+		t.Errorf("vdb answers to %v, want %q among them", links, want)
+	}
+	if got := set.Preferred(device); got != "" {
+		t.Errorf("preferred %q, want none: a slot is not the device's identity", got)
+	}
+}
+
+// Beside a by-id link, the by-path link is still reported and the by-id link is
+// still the one recorded.
+func TestABySlotLinkDoesNotDisplaceTheDevicesOwnName(t *testing.T) {
+	dev := devTree(t, map[string]string{
+		"disk/by-path/virtio-pci-0000:08:00.0": "vdb",
+		"disk/by-id/virtio-data01":             "vdb",
+	})
+
+	set, err := ReadStableLinks(ScanConfig{DevRoot: dev})
+	if err != nil {
+		t.Fatalf("read the stable links: %v", err)
+	}
+
+	device := filepath.Join(dev, "vdb")
+	if got, want := set.Preferred(device), filepath.Join(dev, "disk/by-id/virtio-data01"); got != want {
+		t.Errorf("preferred %q, want %q", got, want)
+	}
+	if got := len(set.Links(device)); got != 2 {
+		t.Errorf("vdb answers to %d links, want 2", got)
+	}
+}
+
+// A candidate carries every link its device answers to, by-path included, so a
+// filter can name the device by any of them.
+func TestACandidateCarriesEveryLinkItAnswersTo(t *testing.T) {
+	host := storageHost()
+	host.files["self/mountinfo"] = mountedBootDisk
+	host.files["swaps"] = swapOnVirtio
+	sysfs := host.write(t)
+
+	dev := devTree(t, map[string]string{
+		"disk/by-id/wwn-0x5000c500a1b2c3d4":     "sdb",
+		"disk/by-path/pci-0000:00:1f.2-ata-2.0": "sdb",
+		"disk/by-path/virtio-pci-0000:08:00.0":  "vda",
+	})
+
+	in := Inspector{
+		Config:    ScanConfig{SysfsRoot: sysfs, ProcRoot: sysfs, DevRoot: dev},
+		Prober:    NewProberWithOpener(contentOpener(nil), WithRegionSize(MinRegionSize)),
+		Exclusive: free,
+	}
+	cands, err := in.Candidates(t.Context())
+	if err != nil {
+		t.Fatalf("read the candidates: %v", err)
+	}
+
+	for name, want := range map[string][]string{
+		"sdb": {
+			filepath.Join(dev, "disk/by-id/wwn-0x5000c500a1b2c3d4"),
+			filepath.Join(dev, "disk/by-path/pci-0000:00:1f.2-ata-2.0"),
+		},
+		"vda": {filepath.Join(dev, "disk/by-path/virtio-pci-0000:08:00.0")},
+	} {
+		if got := found(t, cands, name).Links; !slices.Equal(got, want) {
+			t.Errorf("%s carries the links %v, want %v", name, got, want)
+		}
+	}
+	if got := found(t, cands, "vda").StablePath; got != "" {
+		t.Errorf("vda carries the persistent name %q, and a slot is not one", got)
 	}
 }

@@ -179,6 +179,11 @@ type Candidate struct {
 	// come from different places: a Disk is what sysfs says, and is readable
 	// from a captured tree, while these links exist only in a live /dev.
 	StablePath string
+
+	// Links is every /dev/disk link the device answers to, StablePath and its
+	// by-path link included, or nil when udev published none. A filter entry
+	// may name the device by any of them; only StablePath is recorded.
+	Links []string
 }
 
 // Available reports whether the device may be handed to a storage cluster.
@@ -273,6 +278,7 @@ func (in Inspector) Candidates(ctx context.Context) ([]Candidate, error) {
 	for _, disk := range disks {
 		candidate := judge(ctx, prober, disk, usage[disk.Name], byName)
 		candidate.StablePath = links.Preferred(disk.Path)
+		candidate.Links = links.Links(disk.Path)
 		candidates = append(candidates, candidate)
 	}
 	return candidates, nil

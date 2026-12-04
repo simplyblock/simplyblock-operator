@@ -205,6 +205,7 @@ func devicesOf(candidates []blockdev.Candidate) []Device {
 			Name:       c.Name,
 			Path:       c.Path,
 			StablePath: c.StablePath,
+			Links:      c.Links,
 			PCIAddress: c.PCIAddress,
 			SizeBytes:  c.SizeBytes,
 			Kind:       string(c.Kind),

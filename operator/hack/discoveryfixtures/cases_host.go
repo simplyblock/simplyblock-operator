@@ -35,6 +35,7 @@ import (
 	"github.com/simplyblock/atlas/inventory/transcript"
 	atlasnvme "github.com/simplyblock/atlas/nvme"
 
+	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/nodeprobe"
 )
 
@@ -169,8 +170,8 @@ func capturedHost(path, name, address string, memory statedMemory) nodeprobe.Rep
 	// fixture carrying one reviewer's scratch directory would be rewritten by
 	// the next reviewer to carry theirs.
 	//
-	// The kernel path is rebuilt from the device's name and the persistent one
-	// rewritten, because the second is a udev link whose own name this does not
+	// The kernel path is rebuilt from the device's name and the links
+	// rewritten, because each is a udev link whose own name this does not
 	// know — it is whatever the captured machine's udev called it.
 	devRoot := transcript.DevRootOf(root)
 	for i := range inventoryOf.Devices {
@@ -179,6 +180,9 @@ func capturedHost(path, name, address string, memory statedMemory) nodeprobe.Rep
 		if device.StablePath != "" {
 			device.StablePath = strings.Replace(
 				device.StablePath, devRoot, blockdev.DefaultDevRoot, 1)
+		}
+		for j, link := range device.Links {
+			device.Links[j] = strings.Replace(link, devRoot, blockdev.DefaultDevRoot, 1)
 		}
 	}
 
@@ -337,6 +341,24 @@ func hostCases() map[string]Case {
 				"other ground admits it. Beside them are a partitioned virtio boot disk " +
 				"and sixteen nbd devices. Memory is stated rather than captured; see " +
 				"statedMemory.",
+		},
+		"HOST-04": {
+			Family:  "host",
+			Slug:    "a-captured-qemu-worker-filtered-by-slot",
+			Reports: qemuFleet,
+			Nodes:   capturedNodes(qemuFleet),
+			Discover: func() *simplyblockv1alpha2.DiscoverSpec {
+				spec := blockClass()
+				spec.DeviceFilter = &simplyblockv1alpha2.DeviceFilter{
+					BlockAllowList: []string{"/dev/disk/by-path/pci-0000:02:00.0-nvme-1"},
+				}
+				return spec
+			}(),
+			Note: "The QEMU worker of HOST-03 with an allow list naming one of its two " +
+				"NVMe disks by its by-path link, the name an administrator reads off " +
+				"`ls -l /dev/disk/by-path` on a virtual machine. The draft proposes that " +
+				"disk alone and still names it by its by-id link, because a slot is " +
+				"matched but never recorded.",
 		},
 	}
 }

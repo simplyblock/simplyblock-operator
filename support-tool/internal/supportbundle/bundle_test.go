@@ -229,3 +229,20 @@ func TestAnArchiveOfTooManyEntriesIsRefused(t *testing.T) {
 		t.Error("an archive of more entries than the limit was read")
 	}
 }
+
+// Version 13 adds every /dev/disk link of a device, which only the operator's
+// filter matching reads, so a version-13 report is read as a version-12 one is.
+func TestReadAVersion13Bundle(t *testing.T) {
+	b := read(t, bundletest.Archive(t, "../../testdata/bundle-v11", func(name string, data []byte) ([]byte, bool) {
+		return bytes.Replace(data, []byte(`"version": 11`), []byte(`"version": 13`), 1), true
+	}))
+
+	if len(b.Reports) != 3 {
+		t.Fatalf("read %d reports, want 3", len(b.Reports))
+	}
+	for _, r := range b.Reports {
+		if r.Err != "" || r.Version != 13 {
+			t.Errorf("report %s: version %d, error %q", r.File, r.Version, r.Err)
+		}
+	}
+}

@@ -15,6 +15,7 @@ package discovery
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/simplyblock/atlas/blockdev"
@@ -435,6 +436,10 @@ func (r AllowDenyRule) Admit(_ nodeprobe.Report, device nodeprobe.Device) (bool,
 // stops admitting the disk it names; a deny list stops denying it, which puts a
 // mounted boot disk into a document whose whole purpose is to list free ones.
 //
+// The spellings are the kernel path and every /dev/disk link the probe
+// reported, by-path included. A virtio disk without a serial has no by-id link,
+// so its by-path link is the only persistent name an administrator can write.
+//
 // The NVMe class has one spelling and keeps it. A controller is named by its
 // slot, a filter names the slot, and a udev link on one of its namespaces is not
 // another name for the controller.
@@ -442,8 +447,13 @@ func (c DeviceClass) Names(device nodeprobe.Device, entry string) bool {
 	if c != ClassBlock {
 		return strings.EqualFold(device.PCIAddress, entry)
 	}
-	return (device.Path != "" && strings.EqualFold(device.Path, entry)) ||
-		(device.StablePath != "" && strings.EqualFold(device.StablePath, entry))
+	if (device.Path != "" && strings.EqualFold(device.Path, entry)) ||
+		(device.StablePath != "" && strings.EqualFold(device.StablePath, entry)) {
+		return true
+	}
+	return slices.ContainsFunc(device.Links, func(link string) bool {
+		return strings.EqualFold(link, entry)
+	})
 }
 
 // ModelRule admits a device whose model string contains the wanted text.

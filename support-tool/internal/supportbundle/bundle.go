@@ -31,7 +31,7 @@ import (
 )
 
 // SupportedReportVersions are the probe report versions this tool reads.
-var SupportedReportVersions = []int{9, 10, 11, 12}
+var SupportedReportVersions = []int{9, 10, 11, 12, 13}
 
 // MaxEntryBytes is the largest file a bundle may hold. A bundle is mostly YAML
 // and logs, and a limit keeps a hostile or broken archive from exhausting
