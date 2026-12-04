@@ -72,6 +72,17 @@ func localControlPlane() *simplyblockv1alpha2.ControlPlane {
 	}
 }
 
+// monitoredControlPlane is localControlPlane with monitoring enabled, which is
+// what runs the FoundationDB exporter and its ServiceMonitor.
+func monitoredControlPlane() *simplyblockv1alpha2.ControlPlane {
+	cp := localControlPlane()
+	cp.Spec.Source.Local.Observability = &simplyblockv1alpha2.ControlPlaneObservability{
+		EnableMonitoring: true,
+		SecretRef:        &corev1.LocalObjectReference{Name: "simplyblock-grafana-secrets"},
+	}
+	return cp
+}
+
 // managedControlPlane names a control plane that already exists.
 func managedControlPlane(endpoint string) *simplyblockv1alpha2.ControlPlane {
 	return &simplyblockv1alpha2.ControlPlane{

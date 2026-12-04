@@ -76,13 +76,15 @@ func prometheusObjects(cp *simplyblockv1alpha2.ControlPlane) []client.Object {
 		prometheusToken(ns),
 		prometheusRole(ns),
 		prometheusRoleBinding(ns),
-		fdbExporterMonitor(ns),
 		rebalancerProbeMonitor(ns),
 		// The job's Secret goes first: the operator syncs the resource at once,
 		// and fails against a Secret that does not exist yet.
 		prometheusScrapeConfigSecret(cp),
 		prometheusResource(cp),
 		prometheusService(ns),
+	}
+	if cp.Spec.Source.Local.MonitoringEnabled() {
+		objects = append(objects, fdbExporterMonitor(ns))
 	}
 	if prometheusHasOwnCertificate(cp.Spec.Source.Local) {
 		objects = append(objects, prometheusClientCertificateObject(ns))

@@ -23,7 +23,9 @@ import (
 // and not the constant that happens to hold it.
 const stampAnnotation = "storage.simplyblock.io/cluster-file-hash"
 
-// clusterFileWorkloads are the Deployments that mount the cluster file.
+// clusterFileWorkloads are the Deployments that mount the cluster file. The
+// exporter is among them only with monitoring enabled, so the tests that walk
+// this list run a monitoredControlPlane.
 var clusterFileWorkloads = []string{
 	ComponentWebAPI, ComponentTasks, ComponentMonitoring, ComponentAdminControl, ComponentFDBExporter,
 }
@@ -48,7 +50,7 @@ func stampOf(t *testing.T, c client.Client, name string) string {
 // were rolled by a third-party controller with cluster-wide Secret read and
 // workload patch rights. The operator rolls them itself, by the file's hash.
 func TestEveryWorkloadMountingTheClusterFileCarriesItsHash(t *testing.T) {
-	cp := localControlPlane()
+	cp := monitoredControlPlane()
 	c := newClient(t, cp, clusterFileConfigMap("sb:abc@10.0.0.1:4500"))
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
 
@@ -103,7 +105,7 @@ func TestAChangedClusterFileChangesTheStampAndAnUnchangedOneDoesNot(t *testing.T
 // install that waits for it would deadlock on the step that applies the workloads
 // the database's clients are among.
 func TestAMissingClusterFileIsNotAnErrorAndStampsNothing(t *testing.T) {
-	cp := localControlPlane()
+	cp := monitoredControlPlane()
 	c := newClient(t, cp)
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
 
@@ -122,7 +124,7 @@ func TestAMissingClusterFileIsNotAnErrorAndStampsNothing(t *testing.T) {
 // and the file's return rolled them all again.
 func TestAFileThatVanishesLeavesTheStampItsWorkloadsCarry(t *testing.T) {
 	ctx := context.Background()
-	cp := localControlPlane()
+	cp := monitoredControlPlane()
 	cm := clusterFileConfigMap("sb:abc@10.0.0.1:4500")
 	c := newClient(t, cp, cm)
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}

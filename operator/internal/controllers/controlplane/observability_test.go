@@ -73,6 +73,12 @@ func TestMonitoringStaysOffWithoutTheObservabilityBlock(t *testing.T) {
 			t.Errorf("%s carries MONITORING_SECRET with monitoring off: %v", name, got)
 		}
 	}
+
+	for _, obj := range objects {
+		if obj.GetName() == ComponentFDBExporter {
+			t.Errorf("the install carries the exporter's %T with monitoring off", obj)
+		}
+	}
 }
 
 func assertMonitoringSecretFrom(t *testing.T, workload string, env []corev1.EnvVar, secret string) {
