@@ -125,6 +125,10 @@ const (
 	// native NVMe multipath, which can host a storage node and cannot mount a
 	// volume over more than one path.
 	NVMeMultipathUnavailable = "NVMeMultipathUnavailable"
+
+	// DeviceNamedBySlot names a worker whose drafted devices are named by a
+	// /dev/disk/by-path link.
+	DeviceNamedBySlot = "DeviceNamedBySlot"
 )
 
 // PlacementGroupLabel assigns a worker to a member: workers carrying one value
@@ -696,6 +700,7 @@ func (p Planner) plan(reports []nodeprobe.Report, run *simplyblockv1alpha2.Disco
 	if run == nil || run.EnableFailureDomains == nil || *run.EnableFailureDomains {
 		plan.assignFailureDomains(failureDomainLabelOf(run))
 	}
+	plan.findSlotNames()
 	plan.noteMultipath()
 
 	if len(plan.Workers) > 0 && plan.Workers[0].Attachment == nil {

@@ -149,3 +149,39 @@ func TestWorkersGroupOnThePersistentNamesTheyShare(t *testing.T) {
 		t.Errorf("two machines with different disks made %d groups, want 2", len(groups))
 	}
 }
+
+// A disk recorded by its slot is drafted, and the draft says what that costs:
+// a by-path link names whichever disk sits in the slot, so a disk replaced
+// there is taken as this one. The finding names the worker and its disks once,
+// and a worker whose disks have names of their own raises none.
+func TestADiskRecordedByItsSlotRaisesAFinding(t *testing.T) {
+	const slot = "/dev/disk/by-path/pci-0000:00:08.0"
+	bySlot := namedDisk("vdb", slot)
+	bySlot.Transport = string(blockdev.TransportVirtio)
+	byID := namedDisk("vdc", "/dev/disk/by-id/virtio-data01")
+	byID.Transport = string(blockdev.TransportVirtio)
+
+	run := &simplyblockv1alpha2.DiscoverSpec{EnableLogicalBlockDevices: ptr.To(true)}
+	plan := Planner{}.Plan([]nodeprobe.Report{
+		report("worker-1", bySlot, byID),
+		report("worker-2", namedDisk("vdc", "/dev/disk/by-id/virtio-data02")),
+	}, run)
+
+	var found []Finding
+	for _, finding := range plan.Findings {
+		if finding.Reason == DeviceNamedBySlot {
+			found = append(found, finding)
+		}
+	}
+	if len(found) != 1 {
+		t.Fatalf("raised %d %s findings, want 1 for worker-1: %+v", len(found), DeviceNamedBySlot, plan.Findings)
+	}
+	for _, want := range []string{"worker-1", "vdb", slot, "serial"} {
+		if !strings.Contains(found[0].Message, want) {
+			t.Errorf("the finding %q does not mention %q", found[0].Message, want)
+		}
+	}
+	if strings.Contains(found[0].Message, "vdc") {
+		t.Errorf("the finding %q names vdc, which has a by-id link", found[0].Message)
+	}
+}

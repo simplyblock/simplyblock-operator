@@ -247,6 +247,18 @@ func devCases() map[string]Case {
 				"which selects them, and the draft records vdc and vdd by their persistent " +
 				"names and refuses vdb with a reason that says to give the disk a serial.",
 		},
+		"DEV-23": {
+			Family: "dev", Slug: "a-disk-named-by-its-slot",
+			Discover: blockClass(),
+			Reports: []nodeprobe.Report{host("worker-01", single, disks(
+				blk("vdb", 2*tb, bySlot("0000:00:08.0")),
+				blk("vdc", 2*tb),
+			))},
+			Note: "vdb is a virtio disk defined without a serial, so its only links are " +
+				"by-path ones, and the draft records it by its pci- link. The run raises a " +
+				"DeviceNamedBySlot warning naming vdb, because a slot link follows whatever " +
+				"disk sits in the slot.",
+		},
 		"DEV-16": {
 			Family: "dev", Slug: "a-fabric-namespace-of-another-product",
 			Reports: []nodeprobe.Report{host("worker-01", single, disks(

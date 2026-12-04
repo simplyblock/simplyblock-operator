@@ -122,6 +122,7 @@ constructing one directly.
 | DEV-20 | 4 equal virtio disks, block run, enableJournalDevice unset                              | Drafted with the journal split: enableJournalDevice unset, every disk carries data                                                        | `CM`    |
 | DEV-21 | Blank, formatted, and unread partitions, block run                                      | Regression: the blank one only. `TestPlanProposesABlankPartitionInABlockRun`                                                              | `GO`    |
 | DEV-22 | A virtio disk with no persistent name beside two named ones, allow list in kernel paths | vdc and vdd drafted by their by-id links; vdb refused under the persistent name rule, the reason naming the serial that would give it one | `CM`    |
+| DEV-23 | A virtio disk without a serial beside one with a serial, block run                      | Both drafted, vdb by `/dev/disk/by-path/pci-0000:00:08.0`; a `DeviceNamedBySlot` Warning event names vdb                                  | `CM`    |
 
 ## 3. NUMA topology
 

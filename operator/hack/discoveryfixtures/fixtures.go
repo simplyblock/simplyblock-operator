@@ -529,6 +529,15 @@ func unnamed() devOpt {
 	return func(d *nodeprobe.Device) { d.StablePath, d.Links = "", nil }
 }
 
+// bySlot is a virtio disk defined without a serial: udev publishes only its
+// by-path links, and the probe records the pci- one.
+func bySlot(address string) devOpt {
+	return func(d *nodeprobe.Device) {
+		d.StablePath = "/dev/disk/by-path/pci-" + address
+		d.Links = []string{d.StablePath, "/dev/disk/by-path/virtio-pci-" + address}
+	}
+}
+
 // device applies a device's options.
 func device(d nodeprobe.Device, opts ...devOpt) nodeprobe.Device {
 	for _, opt := range opts {
