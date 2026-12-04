@@ -467,6 +467,11 @@ func (r *ControlPlaneReconciler) applyEverything(
 	if err := r.removeObjectStore(ctx, cp.Namespace); err != nil {
 		return err
 	}
+	if !cp.Spec.Source.Local.MonitoringEnabled() {
+		if err := r.removeFDBExporter(ctx, cp.Namespace); err != nil {
+			return err
+		}
+	}
 	return r.removeAnyUIDSCCBinding(ctx, cp.Namespace)
 }
 
