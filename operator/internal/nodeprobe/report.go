@@ -503,9 +503,9 @@ type Device struct {
 	// Links is every /dev/disk link the device answers to, StablePath and the
 	// by-path link included. A device filter entry is matched against these as
 	// well as against Path, because an administrator writes whichever name they
-	// read off the host. On a virtual machine the by-path link is often the only
-	// one: a virtio disk without a serial has no by-id link and so no
-	// StablePath.
+	// read off the host. For a virtio disk without a serial, StablePath is its
+	// pci- by-path link, and Links is the only place its virtio-pci- link
+	// appears.
 	Links []string `json:"links,omitempty"`
 
 	// PCIAddress is the slot, in the form an NVMe deployment names a device by.
