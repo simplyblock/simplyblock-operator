@@ -45,10 +45,9 @@ var _ = ginkgo.Describe("SPDKCSI-RECONNECT-FULLLOSS", func() {
 		// kubelet unstages the old mount. We then verify the replacement pod comes
 		// up with the volume restaged and usable again.
 		//
-		// Because an unclean total loss can roll back the filesystem journal, we
-		// assert the volume is writable+readable again rather than that the exact
-		// pre-outage marker survived. Run for raw block, `ext4`, and `xfs`, since each
-		// filesystem behaves differently when its backing device disappears.
+		// The marker was synced before the outage, so it must survive: a journal
+		// replay never rolls back synced data, and raw block has no journal. Run for
+		// raw block, `ext4`, and `xfs`, since each reacts differently to losing its device.
 		modes := []fullLossMode{
 			{name: "raw block", block: true},
 			{name: "ext4 filesystem", fsType: "ext4"},
@@ -73,18 +72,19 @@ var _ = ginkgo.Describe("SPDKCSI-RECONNECT-FULLLOSS", func() {
 					w.pod.Name,
 				)
 
-				ginkgo.By("wait for the replacement pod to restage the mount and make the volume usable")
-				// Total path loss leaves the in-place mount dead (I/O error), and it
-				// recovers when the replacement pod's NodePublish restages the volume.
-				// Poll until it is writable+readable again. The generous timeout also
-				// covers the fallback where the guardian, not the test's force-delete,
-				// drives the restart on its poll cycle (default 5m). We assert
-				// usability rather than that the pre-outage marker survived: an unclean
-				// total loss can roll back the journal.
+				ginkgo.By("wait for the replacement pod to restage the volume with the marker intact")
+				// The timeout also covers the guardian driving the restart on its own
+				// poll cycle (default 5m) instead of the force-delete.
+				gomega.Eventually(func() error {
+					return verifyMarkerE(f, w.ns, w.appLabel, m, w.marker)
+				}, 12*time.Minute, 10*time.Second).Should(gomega.Succeed(),
+					"the pre-outage marker is not on the volume after full path loss + restage")
+
+				ginkgo.By("write and read back a fresh token")
 				token := "recovered-" + w.ns
 				gomega.Eventually(func() error {
 					return verifyVolumeUsableE(f, w.ns, w.appLabel, m, token)
-				}, 12*time.Minute, 10*time.Second).Should(gomega.Succeed(),
+				}, 2*time.Minute, 10*time.Second).Should(gomega.Succeed(),
 					"volume not usable after full path loss + restage")
 			})
 		}
@@ -223,11 +223,29 @@ func writeMarker(f *framework.Framework, ns, appLabel string, m fullLossMode, ma
 	execCommandInPod(f, fmt.Sprintf("printf '%%s' '%s' > %s && sync", marker, fullLossFSPath), ns, &opt)
 }
 
+// verifyMarkerE reads the marker writeMarker left, from the current app=appLabel
+// pod. An unreachable pod or volume is an error to retry. Different content stops
+// the poll: the volume came back without the data written before the outage.
+// Call it before verifyVolumeUsableE, which overwrites the marker.
+func verifyMarkerE(f *framework.Framework, ns, appLabel string, m fullLossMode, marker string) error {
+	opt := metav1.ListOptions{LabelSelector: "app=" + appLabel}
+	readCmd := "cat " + fullLossFSPath
+	if m.block {
+		readCmd = fmt.Sprintf("dd if=%s bs=1 count=%d 2>/dev/null", fullLossBlockPath, len(marker))
+	}
+	out, _, err := execCommandInPodE(f, readCmd, ns, &opt)
+	if err != nil {
+		return err
+	}
+	if out = strings.TrimSpace(out); out != marker {
+		return gomega.StopTrying(fmt.Sprintf("the volume holds %q, want the pre-outage marker %q", out, marker))
+	}
+	return nil
+}
+
 // verifyVolumeUsableE writes a fresh token to the volume and reads it back from
 // the current app=appLabel pod, returning an error if the volume is not usable
-// (e.g., still on a dead mount, or no ready pod). It proves the volume recovered
-// without relying on pre-outage data surviving an unclean total path loss, which
-// can roll back the ext4/xfs journal.
+// (e.g., still on a dead mount, or no ready pod).
 func verifyVolumeUsableE(f *framework.Framework, ns, appLabel string, m fullLossMode, token string) error {
 	opt := metav1.ListOptions{LabelSelector: "app=" + appLabel}
 	writeCmd := fmt.Sprintf("printf '%%s' '%s' > %s && sync", token, fullLossFSPath)
