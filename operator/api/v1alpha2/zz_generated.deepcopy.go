@@ -1414,8 +1414,8 @@ func (in *DiscoverSpec) DeepCopyInto(out *DiscoverSpec) {
 		*out = new(bool)
 		**out = **in
 	}
-	if in.ForceJournalDevice != nil {
-		in, out := &in.ForceJournalDevice, &out.ForceJournalDevice
+	if in.EnableJournalDevice != nil {
+		in, out := &in.EnableJournalDevice, &out.EnableJournalDevice
 		*out = new(bool)
 		**out = **in
 	}

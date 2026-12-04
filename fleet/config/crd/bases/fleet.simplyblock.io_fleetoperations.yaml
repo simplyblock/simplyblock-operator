@@ -120,8 +120,8 @@ spec:
                               whole as well.
 
                               Partitions proposes partitions and no whole disk: of each disk the largest
-                              usable partition. A run that also sets ForceJournalDevice keeps one whole
-                              disk per worker beside the partitions, for the journal.
+                              usable partition. A run that also sets EnableJournalDevice to true keeps one
+                              whole disk per worker beside the partitions, for the journal.
                               EnablePartitionedDevices has no effect in this mode.
                             enum:
                             - Disks
@@ -240,6 +240,35 @@ spec:
                               activation rules, which approval checks. Unset leaves the decision to the
                               run, and is the usual first run.
                             type: boolean
+                          enableJournalDevice:
+                            description: |-
+                              EnableJournalDevice asks the run to give every storage node a dedicated
+                              journal device, a whole disk that carries the journal and no data.
+
+                              Unset, the run decides. An NVMe run proposes a dedicated journal device
+                              when every worker hands over one disk smaller than its others, because a
+                              fleet built that way was built that way on purpose; where several disks
+                              share the smallest size it proposes none, and every drive gets a journal
+                              partition. A logical block device run proposes none: each node's journal is
+                              carved from its devices, and every device carries data.
+
+                              True, the run dedicates one. On whole disks that is the smallest disk of
+                              every node, the first by address where several share the smallest size. In
+                              a logical block device run of partitions (BlockDeviceUnit Partitions) it is
+                              one whole disk per worker, kept beside the partitions: the smallest that
+                              carries no proposed partition and is no larger than the smallest of them.
+
+                              It does not ask for the impossible. A worker handing over a single disk
+                              keeps the journal split, and so does a worker of partitions with no such
+                              whole disk; one worker like that leaves the dedicated journal device unset
+                              for the whole fleet, and the draft says which worker it was.
+
+                              False, the run proposes none, also where an NVMe fleet has a smaller disk
+                              on every worker.
+
+                              The draft states the outcome in its own enableJournalDevice, which is what
+                              the cluster is built with.
+                            type: boolean
                           enableLogicalBlockDevices:
                             description: |-
                               EnableLogicalBlockDevices scans a worker's available logical block devices
@@ -251,7 +280,7 @@ spec:
                               It is a statement about the run rather than a member of DeviceFilter,
                               because it does not narrow the devices reported: it decides which class of
                               them is looked at, which filters in DeviceFilter apply, and what
-                              ForceJournalDevice resolves, since the two classes lay out a journal
+                              EnableJournalDevice resolves, since the two classes lay out a journal
                               differently.
                             type: boolean
                           enablePartitionedDevices:
@@ -283,37 +312,6 @@ spec:
                               failure domain is reported as well, naming the worker, and not used.
                             maxLength: 317
                             type: string
-                          forceJournalDevice:
-                            description: |-
-                              ForceJournalDevice makes the run dedicate a journal device even where the
-                              fleet's disks do not say which one.
-
-                              A run proposes a dedicated journal device when every worker hands over one
-                              disk smaller than its others, because a fleet built that way was built that
-                              way on purpose. Where several disks share the smallest size, nothing says
-                              which to take, and taking one spends a whole disk the fleet did not set
-                              aside: on a worker with ten 10 TB disks that is 10 TB, silently. So the run
-                              does not guess.
-
-                              An NVMe cluster with no dedicated journal device carves a journal
-                              partition out of every device, so the run leaves the field unset, says so,
-                              and every disk stays storage. Setting this is what asks for one of the
-                              equal disks to be taken anyway, and the draft says the disk was taken
-                              rather than offered.
-
-                              A logical block-device cluster never proposes a dedicated journal device
-                              on its own: by default each storage node's journal is a partition carved
-                              from its smallest device (the journal split), and every disk carries data.
-                              For that class, setting this dedicates the smallest disk of every node to
-                              the journal, provided every worker hands over at least two disks.
-
-                              It does not force the cases that are impossible rather than ambiguous. A
-                              worker handing over a single disk is refused with it or without it, because
-                              dedicating that disk leaves the worker nothing to store on, and so is a
-                              worker whose disks report no size. The tie it does resolve is broken by
-                              address, ascending, so two runs over one unchanged fleet propose the same
-                              document.
-                            type: boolean
                           images:
                             description: |-
                               Images are the container images the draft pins, copied into its

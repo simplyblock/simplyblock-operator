@@ -500,7 +500,7 @@ func blockPartition(parent, name string, size uint64, content blockdev.Content, 
 }
 
 // blockRun is a logical block device run: of partitions (blockDeviceUnit
-// Partitions) or of whole disks (the unit left unset), with forceJournalDevice
+// Partitions) or of whole disks (the unit left unset), with enableJournalDevice
 // as given.
 func blockRun(partitions, journal bool, deny ...string) *simplyblockv1alpha2.DiscoverSpec {
 	spec := &simplyblockv1alpha2.DiscoverSpec{EnableLogicalBlockDevices: ptr.To(true)}
@@ -508,7 +508,7 @@ func blockRun(partitions, journal bool, deny ...string) *simplyblockv1alpha2.Dis
 		spec.BlockDeviceUnit = simplyblockv1alpha2.BlockDeviceUnitPartitions
 	}
 	if journal {
-		spec.ForceJournalDevice = ptr.To(true)
+		spec.EnableJournalDevice = ptr.To(true)
 	}
 	if len(deny) > 0 {
 		spec.DeviceFilter = &simplyblockv1alpha2.DeviceFilter{BlockDenyList: deny}

@@ -981,9 +981,9 @@ writes describes one cluster and a cluster is built out of one class
 both would write a document no reviewer could approve and no CEL rule would admit
 (§3.1).
 
-The field sits on `spec.discover` beside `forceJournalDevice` rather than inside
+The field sits on `spec.discover` beside `enableJournalDevice` rather than inside
 `deviceFilter`, because it does not narrow the candidates. It decides which class
-of them is looked at, which of the filters apply, and what `forceJournalDevice`
+of them is looked at, which of the filters apply, and what `enableJournalDevice`
 resolves, since the two classes lay out a journal differently.
 
 Unset is the conservative default for two reasons. Upgrading to 26.4 must not
@@ -1051,7 +1051,7 @@ and no partition, and takes a partitioned disk whole when its partitions are
 what a previous simplyblock deployment left or when `enablePartitionedDevices`
 waives its table. `Partitions` proposes partitions (one of each disk, the
 largest) and no whole disk but the one journal disk of a run that also sets
-`forceJournalDevice`, and `enablePartitionedDevices` has no effect on it. The
+`enableJournalDevice: true`, and `enablePartitionedDevices` has no effect on it. The
 unit is refused on an NVMe run, which takes every device whole.
 
 Naming a partitioned device in a group is
@@ -2191,7 +2191,7 @@ type DiscoverSpec struct {
 	// It is a statement about the run rather than a member of DeviceFilter,
 	// because it does not narrow the devices reported: it decides which class of
 	// them is looked at, which filters in DeviceFilter apply, and what
-	// ForceJournalDevice resolves, since the two classes lay out a journal
+	// EnableJournalDevice resolves, since the two classes lay out a journal
 	// differently.
 	// +optional
 	EnableLogicalBlockDevices *bool `json:"enableLogicalBlockDevices,omitempty"`
@@ -2207,8 +2207,8 @@ type DiscoverSpec struct {
 	// whole as well.
 	//
 	// Partitions proposes partitions and no whole disk: of each disk the largest
-	// usable partition. A run that also sets ForceJournalDevice keeps one whole
-	// disk per worker beside the partitions, for the journal.
+	// usable partition. A run that also sets EnableJournalDevice to true keeps one
+	// whole disk per worker beside the partitions, for the journal.
 	// EnablePartitionedDevices has no effect in this mode.
 	// +optional
 	BlockDeviceUnit BlockDeviceUnit `json:"blockDeviceUnit,omitempty"`
