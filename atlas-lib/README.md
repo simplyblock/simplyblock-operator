@@ -128,6 +128,7 @@ atlas/
 │   └── id.go               DNS-label-safe short ids / object names
 ├── controlplane/           Client for the simplyblock control-plane v2 API
 │   ├── client.go           Config + New (bearer auth, timeout)
+│   ├── ca_transport.go     ParseCABundle / CATransport: a remote cluster's own CA bundle, and nothing else, verifies it
 │   ├── errors.go           StatusError: a refused call, its status, and its body
 │   ├── errordetail.go      ErrorDetail: the bounded message of an error response, for events and status
 │   ├── volumes.go          create / clone / list / resize / delete / connection

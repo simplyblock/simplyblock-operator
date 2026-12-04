@@ -1000,7 +1000,7 @@ func (r *SimplyblockDriverReconciler) driversWithMDS(ctx context.Context, _ clie
 }
 
 // driversReferencingSecret maps a Secret event to the drivers whose
-// spec.remoteClusters name it.
+// spec.remoteClusters name it, for credentials or a CA bundle.
 func (r *SimplyblockDriverReconciler) driversReferencingSecret(ctx context.Context, obj client.Object) []reconcile.Request {
 	var drivers simplyblockv1alpha2.SimplyblockDriverList
 	if err := r.List(ctx, &drivers, client.InNamespace(obj.GetNamespace())); err != nil {
@@ -1010,7 +1010,8 @@ func (r *SimplyblockDriverReconciler) driversReferencingSecret(ctx context.Conte
 	var requests []reconcile.Request
 	for _, d := range drivers.Items {
 		if slices.ContainsFunc(d.Spec.RemoteClusters, func(rc simplyblockv1alpha2.RemoteStorageCluster) bool {
-			return rc.CredentialsSecretRef.Name == obj.GetName()
+			return rc.CredentialsSecretRef.Name == obj.GetName() ||
+				(rc.CABundleSecretRef != nil && rc.CABundleSecretRef.Name == obj.GetName())
 		}) {
 			requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&d)})
 		}
