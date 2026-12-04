@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"strings"
 
@@ -53,6 +54,11 @@ type Config struct {
 	// group runs on this site's own control plane, from the copies here: the
 	// other site's may be cut off, which is when a fail-over is ordered.
 	Peer bool `json:"peer,omitempty"`
+	// ClusterCA is the PEM CA bundle this cluster's endpoint is verified
+	// against (written for a remote cluster with a private CA). When set, it
+	// replaces the SB_TLS_* settings for this cluster: the endpoint is dialed as
+	// written, with no client certificate.
+	ClusterCA string `json:"cluster_ca,omitempty"`
 }
 
 // Info is the secret file as a whole.
@@ -189,10 +195,11 @@ func Client(ctx context.Context, clusterID, poolIDOrName string) (*controlplane.
 		clusterConfig.ClusterEndpoint,
 	)
 
-	client, err := controlplane.NewClusterClient(clusterID, clusterConfig.ClusterEndpoint, credential)
+	endpoint, transport, err := connect(clusterConfig)
 	if err != nil {
 		return nil, err
 	}
+	client := controlplane.NewClusterClientOver(clusterID, endpoint, credential, transport)
 
 	if poolIDOrName != "" {
 		poolUUID, err := resolvePoolUUID(ctx, client, poolIDOrName)
@@ -221,11 +228,25 @@ func ReplicationClient(_ context.Context, clusterID string) (*atlascp.Client, er
 	// replication path reaches a TLS control plane exactly as every other RPC
 	// does. Without this a sync-cluster DeleteVolume fails its replica-chain
 	// cleanup on every call.
-	endpoint, transport, err := controlplane.TLSConnect(clusterConfig.ClusterEndpoint)
+	endpoint, transport, err := connect(clusterConfig)
 	if err != nil {
 		return nil, err
 	}
 	return atlascp.New(atlascp.Config{Endpoint: endpoint, Token: credential, Transport: transport})
+}
+
+// connect is the endpoint and transport for a cluster: its own CA bundle when
+// the entry carries one, dialing the endpoint as written, and otherwise the
+// SB_TLS_* settings of the local control plane.
+func connect(cfg *Config) (string, http.RoundTripper, error) {
+	if cfg.ClusterCA == "" {
+		return controlplane.TLSConnect(cfg.ClusterEndpoint)
+	}
+	transport, err := atlascp.CATransport([]byte(cfg.ClusterCA))
+	if err != nil {
+		return "", nil, fmt.Errorf("cluster %s: %w", cfg.ClusterID, err)
+	}
+	return cfg.ClusterEndpoint, transport, nil
 }
 
 // resolve looks up the named cluster's endpoint and credential in the driver's

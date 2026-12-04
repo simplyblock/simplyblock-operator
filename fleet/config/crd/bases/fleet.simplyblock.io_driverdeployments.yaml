@@ -568,6 +568,24 @@ spec:
                         RemoteStorageCluster is a storage cluster whose control plane runs outside
                         this Kubernetes cluster, and which the CSI driver provisions volumes on.
                       properties:
+                        caBundleSecretRef:
+                          description: |-
+                            CABundleSecretRef names a Secret in this namespace that holds the PEM CA
+                            bundle signing the endpoint's certificate, under the key ca.crt. When set,
+                            the operator and the CSI driver trust only this bundle for the cluster,
+                            and the endpoint must be an HTTPS URL.
+                          properties:
+                            name:
+                              default: ""
+                              description: |-
+                                Name of the referent.
+                                This field is effectively required, but due to backwards compatibility is
+                                allowed to be empty. Instances of this type with an empty value here are
+                                almost certainly wrong.
+                                More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                              type: string
+                          type: object
+                          x-kubernetes-map-type: atomic
                         clusterID:
                           description: ClusterID is the storage cluster's UUID.
                           pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
@@ -591,7 +609,8 @@ spec:
                         endpoint:
                           description: |-
                             Endpoint is the base URL of the management API serving the cluster. An
-                            HTTPS endpoint must present a certificate from a publicly trusted CA.
+                            HTTPS endpoint must present a certificate from a publicly trusted CA,
+                            unless caBundleSecretRef names the CA that signs it.
                           maxLength: 2048
                           type: string
                           x-kubernetes-validations:
@@ -603,6 +622,10 @@ spec:
                       - credentialsSecretRef
                       - endpoint
                       type: object
+                      x-kubernetes-validations:
+                      - message: caBundleSecretRef requires an https endpoint
+                        rule: '!has(self.caBundleSecretRef) || url(self.endpoint).getScheme()
+                          == ''https'''
                     maxItems: 64
                     type: array
                     x-kubernetes-list-map-keys:

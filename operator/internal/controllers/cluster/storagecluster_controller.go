@@ -230,6 +230,9 @@ type CSIClusterEntry struct {
 	// that control plane's. This site's control plane does not list the
 	// cluster, so the prune of unlisted entries keeps it; the pair removes it.
 	Peer bool `json:"peer,omitempty"`
+	// ClusterCA is the PEM CA bundle a remote cluster's endpoint is verified
+	// against, in place of the driver's TLS settings. Empty is those settings.
+	ClusterCA string `json:"cluster_ca,omitempty"`
 }
 
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=storageclusters,verbs=get;list;watch;create;update;patch;delete

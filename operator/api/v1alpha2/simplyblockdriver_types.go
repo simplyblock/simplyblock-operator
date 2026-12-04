@@ -406,13 +406,15 @@ type SimplyblockDriverSpec struct {
 
 // RemoteStorageCluster is a storage cluster whose control plane runs outside
 // this Kubernetes cluster, and which the CSI driver provisions volumes on.
+// +kubebuilder:validation:XValidation:rule="!has(self.caBundleSecretRef) || url(self.endpoint).getScheme() == 'https'",message="caBundleSecretRef requires an https endpoint"
 type RemoteStorageCluster struct {
 	// ClusterID is the storage cluster's UUID.
 	// +kubebuilder:validation:Pattern=`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`
 	ClusterID string `json:"clusterID"`
 
 	// Endpoint is the base URL of the management API serving the cluster. An
-	// HTTPS endpoint must present a certificate from a publicly trusted CA.
+	// HTTPS endpoint must present a certificate from a publicly trusted CA,
+	// unless caBundleSecretRef names the CA that signs it.
 	// +kubebuilder:validation:MaxLength=2048
 	// +kubebuilder:validation:XValidation:rule="isURL(self) && url(self).getScheme() in ['https', 'http']",message="endpoint must be an http or https URL"
 	Endpoint string `json:"endpoint"`
@@ -420,6 +422,13 @@ type RemoteStorageCluster struct {
 	// CredentialsSecretRef names a Secret in this namespace that holds the
 	// cluster secret under the key cluster_secret.
 	CredentialsSecretRef corev1.LocalObjectReference `json:"credentialsSecretRef"`
+
+	// CABundleSecretRef names a Secret in this namespace that holds the PEM CA
+	// bundle signing the endpoint's certificate, under the key ca.crt. When set,
+	// the operator and the CSI driver trust only this bundle for the cluster,
+	// and the endpoint must be an HTTPS URL.
+	// +optional
+	CABundleSecretRef *corev1.LocalObjectReference `json:"caBundleSecretRef,omitempty"`
 }
 
 // RemoteStorageClusterState is the outcome of the last check of a remote cluster.
@@ -437,7 +446,9 @@ const (
 	// the cluster secret. Its entry is kept.
 	RemoteStorageClusterUnauthorized RemoteStorageClusterState = "Unauthorized"
 	// RemoteStorageClusterCredentialsMissing is a cluster whose Secret or its
-	// cluster_secret key does not exist. No entry is written for it.
+	// cluster_secret key does not exist, or whose CA bundle Secret is missing
+	// or holds no certificate under ca.crt. No new entry is written for it, and
+	// an entry written before is kept.
 	RemoteStorageClusterCredentialsMissing RemoteStorageClusterState = "CredentialsMissing"
 	// RemoteStorageClusterConflict is a cluster ID a local StorageCluster
 	// already manages. The local entry stays.
