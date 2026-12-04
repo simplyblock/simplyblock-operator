@@ -49,6 +49,7 @@ import (
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/cpinformer"
 	"github.com/simplyblock/simplyblock-operator/internal/cpinformer/subscriptions"
+	"github.com/simplyblock/simplyblock-operator/internal/problems"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
 	"github.com/simplyblock/simplyblock-operator/internal/webapi"
 )
@@ -838,6 +839,10 @@ func (r *StorageClusterReconciler) sync(
 	previousStatus := cluster.Status.Status
 
 	ftt := int32(reading.MaxFaultTolerance) //nolint:gosec // a fault tolerance is a small count
+	now := metav1.Now()
+	var floorChange problems.Change
+	var openProblems []simplyblockv1alpha2.OpenProblem
+	nodeProblems := r.problemSources(ctx, cluster)
 	err = r.writeStatus(ctx, cluster, func(status *simplyblockv1alpha2.StorageClusterStatus) {
 		status.Status = reading.Status
 		status.NQN = reading.NQN
@@ -852,10 +857,16 @@ func (r *StorageClusterReconciler) sync(
 		if serviceClassesRead {
 			status.ServiceClasses = serviceClasses
 		}
+		// The write may be retried on a conflict, and the last attempt's
+		// changes are the ones written.
+		floorChange = setFloorProblem(status, cluster.Generation, reading, now)
+		openProblems = rollUpProblems(status, cluster.Name, nodeProblems)
 	})
 	if err != nil {
 		return ctrl.Result{}, err
 	}
+	problems.Announce(r.Recorder, cluster, floorChange)
+	observeProblems(cluster, openProblems)
 	r.announceStretched(cluster, before, stretched)
 	r.announceStatus(cluster, previousStatus, ftt)
 	r.observePhase(cluster)
@@ -1135,6 +1146,7 @@ func (r *StorageClusterReconciler) teardown(
 	}
 
 	clusterPhaseState.DeletePartialMatch(map[string]string{"cluster": cluster.Name})
+	problemOpen.DeletePartialMatch(map[string]string{"namespace": cluster.Namespace, "cluster": cluster.Name})
 	operationActiveState.DeleteLabelValues(cluster.Name)
 
 	// Both spellings are removed. The rename is the one change in this

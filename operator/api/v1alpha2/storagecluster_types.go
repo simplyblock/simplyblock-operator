@@ -1455,6 +1455,23 @@ type StorageClusterStatus struct {
 	// +optional
 	Tasks []ClusterTask `json:"tasks,omitempty"`
 
+	// Conditions are the cluster's problems that last, one per type: True
+	// while the problem is open, with the time it opened, and False with
+	// reason Resolved once it is over. BelowFloor is a cluster whose online
+	// resources are below an erasure-coding resource floor. They are read from
+	// the control plane's state, and an event is recorded each time one opens
+	// or is resolved.
+	// +listType=map
+	// +listMapKey=type
+	// +optional
+	Conditions []metav1.Condition `json:"conditions,omitempty"`
+
+	// OpenProblems lists every problem open now on the cluster and its
+	// StorageNodes, so whether anything is wrong is one read: the conditions
+	// above, and those of the nodes, that are True.
+	// +optional
+	OpenProblems *OpenProblems `json:"openProblems,omitempty"`
+
 	// ProvisioningSlots are the workers whose node add is outstanding. The list
 	// is the metadata of the Provisioning phase, and it is also the mutex that
 	// caps concurrent adds at spec.storageNodes.nodeProvisioningBudget.
@@ -1558,6 +1575,35 @@ type StorageClusterStatus struct {
 	// from, so a stale status can be told from a current one.
 	// +optional
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+}
+
+// OpenProblems are the problems open now on a cluster and its objects.
+type OpenProblems struct {
+	// Count is how many problems are open.
+	Count int32 `json:"count"`
+	// Critical is how many of them are critical: I/O is or may be failing.
+	Critical int32 `json:"critical"`
+	// Items are the open problems, the most severe and then the oldest first,
+	// capped at twenty; Count is not capped.
+	// +kubebuilder:validation:MaxItems=20
+	// +optional
+	Items []OpenProblem `json:"items,omitempty"`
+}
+
+// OpenProblem is one open problem: an object's condition that is True.
+type OpenProblem struct {
+	// Kind and Name are the object the problem is on, in this namespace.
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+	// Type is the condition type, e.g. BelowFloor or PortFenceLoop.
+	Type string `json:"type"`
+	// Severity is Critical or Warning.
+	Severity string `json:"severity"`
+	// Since is when the problem opened.
+	Since metav1.Time `json:"since"`
+	// Message is the condition's message.
+	// +optional
+	Message string `json:"message,omitempty"`
 }
 
 // PlacementStrategy is how the operator ranks the members of a supercluster
@@ -1733,6 +1779,8 @@ type FailureDomainIndex struct {
 // +kubebuilder:printcolumn:name="Members",type=integer,JSONPath=".status.memberCount",priority=1
 // +kubebuilder:printcolumn:name="Step",type=string,JSONPath=".status.step.state"
 // +kubebuilder:printcolumn:name="Status",type=string,JSONPath=".status.status"
+// +kubebuilder:printcolumn:name="Problems",type=integer,JSONPath=".status.openProblems.count"
+// +kubebuilder:printcolumn:name="Critical",type=integer,JSONPath=".status.openProblems.critical",priority=1
 // +kubebuilder:printcolumn:name="EC",type=string,JSONPath=".status.erasureCodingScheme"
 // +kubebuilder:printcolumn:name="FTT",type=integer,JSONPath=".status.maxFaultTolerance",priority=1
 // +kubebuilder:printcolumn:name="UUID",type=string,JSONPath=".status.uuid"

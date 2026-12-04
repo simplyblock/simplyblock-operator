@@ -1,7 +1,9 @@
 # Design Document: Control-Plane Event Bridge
 
-**Status:** Phases 1–3 implemented and live-tested on cluster_111; phase 4
-(conditions for lasting problems, the open-problem view) designed, not implemented
+**Status:** Phases 1–3 implemented and live-tested on cluster_111. Phase 4
+implemented for the floor and the fence loop (state, gauges, conditions, the
+open-problem view, alerts), not live-tested; the other lasting problems of §6.1
+are still to come
 **Author:** geoffrey1330
 **Date:** 2026-12-03
 **Origin:** [`event-audit.md`](../event-audit.md) §3, priority P0
@@ -213,8 +215,10 @@ one of them, because they expire after an hour.
 | **A change the operator already reports** (a status change) | Nowhere new: the operator's own phase event (§6.6) | `kubectl describe` |
 | **History** | The control-plane log, as today | `sbctl cluster get-logs`, Grafana |
 
-Alerting is built on the metrics: the chart ships PrometheusRules for the
-gauges and counters below (none ship today). A condition is there for
+Alerting is built on the metrics: the Prometheus the operator runs for the
+control plane evaluates a PrometheusRule over the gauges below (none shipped
+before). It is applied beside that Prometheus and its monitors, and selected
+the same way, so the rules exist exactly where that Prometheus does. A condition is there for
 installations without Prometheus (an OpenShift cluster without user workload
 monitoring, see #1029), and because a metric does not show in `kubectl describe`.
 
@@ -277,8 +281,9 @@ resolved, with `lastTransitionTime`, a `reason` and a `message`.
   would stay open forever in those cases. Built from state, it closes when the
   state does.
 - **The bridge sets no condition.** It stays a writer of events only (§2).
-- **Where conditions live.** StorageCluster, StoragePool, StorageDevice and the
-  ControlPlane gain `status.conditions`. StorageNode already has the field. A
+- **Where conditions live.** StorageCluster gains `status.conditions`;
+  StorageNode already has the field. StoragePool, StorageDevice and the
+  ControlPlane gain it with their first condition. A
   PVC is not the operator's to add conditions to: a volume's lasting problem
   is a condition on its StorageCluster that lists the claims, and the PVC
   receives the opening and closing events.
@@ -306,8 +311,8 @@ So the pair *opened / resolved* is always readable:
 ### 6.5 One view of every open problem
 
 To answer "is anything wrong in this cluster" without visiting every object,
-the StorageCluster reconciler rolls up the open conditions of the cluster's
-own objects:
+the StorageCluster reconciler rolls up the open conditions of the cluster
+and of its StorageNodes (and of its other objects as they gain conditions):
 
 ```yaml
 status:
@@ -333,9 +338,9 @@ status:
   `PortFenceLoop`, `JournalDegraded` with `jm_corrupt_not_wiped`,
   and `CapacityHigh` at `Critical`.
 - **Printer column.** `kubectl get storagecluster` shows `PROBLEMS` (the
-  count) and `CRITICAL`.
-- **Metric.** `simplyblock_operator_problem_open{cluster,kind,name,type,severity}`
-  is 1 while a condition is open. It is the operator-side view, for
+  count), and `-o wide` adds `CRITICAL`.
+- **Metric.** `simplyblock_storagecluster_problem_state{namespace,cluster,kind,name,type,severity}`
+  is 1 while a condition is open, and its series is removed once it closes. It is the operator-side view, for
   installations whose Prometheus scrapes the operator but not the control
   plane.
 
@@ -553,11 +558,11 @@ condition, rate limit), as for the other event fixes.
 | 2 | Volume entries to PVCs, snapshot entries to VolumeSnapshots, management entries to ControlPlane (done) | operator |
 | 3 | (done) Rate limit and suppression event, and the metrics `simplyblock_storagecluster_controlplane_events_total{outcome}` (`forwarded`, `forwarded_to_cluster`, `dropped`, `suppressed`) and `simplyblock_storagecluster_controlplane_event_gaps_total{cause}` (`tail`, `queue`). Not done: a dashboard panel, since the chart ships no operator dashboard to add one to | operator |
 
-| 4a | State fields and the new gauges and counters (§4.1) | sbcli |
-| 4b | Bridge rules of §6.2: drop the lasting rows and the device-removal reports | operator |
-| 4c | `status.conditions` on StorageCluster, StoragePool, StorageDevice and ControlPlane; the conditions of §6.1 from state; the event pair of §6.4 | operator |
-| 4d | `status.openProblems`, the printer columns and `simplyblock_operator_problem_open` (§6.5) | operator |
-| 4e | PrometheusRules in the chart for the gauges and counters, off when no Prometheus Operator is installed | operator (chart) |
+| 4a | State fields and the new gauges and counters (§4.1). Done for the floor (`Cluster.floor_violations`, kept by the monitor) and the fence loop (`Cluster.fence_loops`, kept when a loop is reported), with `simplyblock_cluster_floor_violation` and `simplyblock_snode_fence_loop_active`. To come: the journal and lvstore-member state, and the counters | sbcli |
+| 4b | Bridge rules of §6.2. Done: a lasting entry is dropped once its condition exists (a table its conditions add their codes to), and the device-removal report is dropped | operator |
+| 4c | Conditions from state and the event pair of §6.4. Done: `BelowFloor` on StorageCluster (which gains `status.conditions`) and `PortFenceLoop` on StorageNode. A reading without the field leaves the condition as it is. To come: `CapacityHigh`, `ReplicationStalled`, `MigrationBlocked`, `JournalDegraded`, `LvstoreMemberDegraded`, `ControlPlaneDegraded` | operator |
+| 4d | Done: `status.openProblems`, the `Problems` and `Critical` printer columns and `simplyblock_storagecluster_problem_state` (§6.5) | operator |
+| 4e | Done: the `simplyblock-problems` PrometheusRule on the operator-managed Prometheus (floor, fence loop, capacity warning and critical, replication degraded), selected by its `ruleSelector`, and removed by the cleanup script | operator |
 
 Phase 1 is useful without phase 2. It covers the node and device entries the
 audit ranked highest (I/O errors, fence loops, RPC timeouts). Phase 0 must

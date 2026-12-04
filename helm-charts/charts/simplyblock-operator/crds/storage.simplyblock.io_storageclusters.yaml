@@ -614,6 +614,13 @@ spec:
         - jsonPath: .status.status
           name: Status
           type: string
+        - jsonPath: .status.openProblems.count
+          name: Problems
+          type: integer
+        - jsonPath: .status.openProblems.critical
+          name: Critical
+          priority: 1
+          type: integer
         - jsonPath: .status.erasureCodingScheme
           name: EC
           type: string
@@ -2128,6 +2135,71 @@ spec:
                 clusterName:
                   description: ClusterName is the resolved backend name.
                   type: string
+                conditions:
+                  description: |-
+                    Conditions are the cluster's problems that last, one per type: True
+                    while the problem is open, with the time it opened, and False with
+                    reason Resolved once it is over. BelowFloor is a cluster whose online
+                    resources are below an erasure-coding resource floor. They are read from
+                    the control plane's state, and an event is recorded each time one opens
+                    or is resolved.
+                  items:
+                    description: Condition contains details for one aspect of the current state of this API Resource.
+                    properties:
+                      lastTransitionTime:
+                        description: |-
+                          lastTransitionTime is the last time the condition transitioned from one status to another.
+                          This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                        format: date-time
+                        type: string
+                      message:
+                        description: |-
+                          message is a human readable message indicating details about the transition.
+                          This may be an empty string.
+                        maxLength: 32768
+                        type: string
+                      observedGeneration:
+                        description: |-
+                          observedGeneration represents the .metadata.generation that the condition was set based upon.
+                          For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                          with respect to the current state of the instance.
+                        format: int64
+                        minimum: 0
+                        type: integer
+                      reason:
+                        description: |-
+                          reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                          Producers of specific condition types may define expected values and meanings for this field,
+                          and whether the values are considered a guaranteed API.
+                          The value should be a CamelCase string.
+                          This field may not be empty.
+                        maxLength: 1024
+                        minLength: 1
+                        pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                        type: string
+                      status:
+                        description: status of the condition, one of True, False, Unknown.
+                        enum:
+                          - "True"
+                          - "False"
+                          - Unknown
+                        type: string
+                      type:
+                        description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                        maxLength: 316
+                        pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                        type: string
+                    required:
+                      - lastTransitionTime
+                      - message
+                      - reason
+                      - status
+                      - type
+                    type: object
+                  type: array
+                  x-kubernetes-list-map-keys:
+                    - type
+                  x-kubernetes-list-type: map
                 configured:
                   description: Configured records that initial setup completed.
                   type: boolean
@@ -2308,6 +2380,58 @@ spec:
                     from, so a stale status can be told from a current one.
                   format: int64
                   type: integer
+                openProblems:
+                  description: |-
+                    OpenProblems lists every problem open now on the cluster and its
+                    StorageNodes, so whether anything is wrong is one read: the conditions
+                    above, and those of the nodes, that are True.
+                  properties:
+                    count:
+                      description: Count is how many problems are open.
+                      format: int32
+                      type: integer
+                    critical:
+                      description: 'Critical is how many of them are critical: I/O is or may be failing.'
+                      format: int32
+                      type: integer
+                    items:
+                      description: |-
+                        Items are the open problems, the most severe and then the oldest first,
+                        capped at twenty; Count is not capped.
+                      items:
+                        description: 'OpenProblem is one open problem: an object''s condition that is True.'
+                        properties:
+                          kind:
+                            description: Kind and Name are the object the problem is on, in this namespace.
+                            type: string
+                          message:
+                            description: Message is the condition's message.
+                            type: string
+                          name:
+                            type: string
+                          severity:
+                            description: Severity is Critical or Warning.
+                            type: string
+                          since:
+                            description: Since is when the problem opened.
+                            format: date-time
+                            type: string
+                          type:
+                            description: Type is the condition type, e.g. BelowFloor or PortFenceLoop.
+                            type: string
+                        required:
+                          - kind
+                          - name
+                          - severity
+                          - since
+                          - type
+                        type: object
+                      maxItems: 20
+                      type: array
+                  required:
+                    - count
+                    - critical
+                  type: object
                 phase:
                   description: Phase is the operator's own view of this cluster.
                   enum:

@@ -114,6 +114,18 @@ var (
 		[]string{"cluster"},
 	)
 
+	// problemOpen is 1 for each problem open on a cluster or its objects
+	// (design-control-plane-event-bridge.md §6.5), and has no series once it
+	// closes. It is the operator's own view, for a Prometheus that scrapes the
+	// operator but not the control plane.
+	problemOpen = prometheus.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Name: "simplyblock_storagecluster_problem_state",
+			Help: "1 while a problem is open on a StorageCluster or one of its objects; the series is removed once it is resolved.",
+		},
+		[]string{"namespace", "cluster", "kind", "name", "type", "severity"},
+	)
+
 	clusterPhaseState = prometheus.NewGaugeVec(
 		prometheus.GaugeOpts{
 			Name: "simplyblock_storagecluster_phase_state",
@@ -154,6 +166,7 @@ func init() {
 		rollingRestartNodeIndex,
 		rollingRestartNodeCount,
 		clusterPhaseState,
+		problemOpen,
 		superclusterMembers,
 		superclusterCapacityBytes,
 	)

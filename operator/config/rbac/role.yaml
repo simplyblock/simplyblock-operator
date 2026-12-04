@@ -310,6 +310,7 @@ rules:
   resources:
   - podmonitors
   - prometheuses
+  - prometheusrules
   - servicemonitors
   verbs:
   - create

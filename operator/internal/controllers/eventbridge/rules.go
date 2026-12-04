@@ -10,6 +10,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 
 	"github.com/simplyblock/simplyblock-operator/internal/cpinformer/subscriptions"
+	"github.com/simplyblock/simplyblock-operator/internal/problems"
 )
 
 // The control plane's log levels.
@@ -54,16 +55,48 @@ var lifecycleCodes = map[string]bool{
 	"pool_add": true, "pool_remove": true,
 }
 
-// forwardAs is the type of the event an entry becomes, or false when it is
-// not forwarded (design-control-plane-event-bridge.md §6.1).
+// reportedByCondition maps the situations (`code`) of a problem that lasts to
+// the condition that reports it (§6.3). Such an entry is not an event: the
+// event would expire within the hour while the problem is still there, and
+// the condition says when it opened and when it was resolved.
 //
-// Every Warning, Error and Critical entry is forwarded. Of the Info entries,
-// only a floor restored, a LUN takeover, a fence loop, and a node, device or
-// pool created or deleted are: a plain status change of a cluster, node,
-// device or pool is one the operator already reports from its own reading
-// (§6.2), and volume, snapshot and task entries are one per object and the
-// bulk of a busy log (§10).
+// A code is added here with the condition that reports it, never before, so a
+// problem is never left with neither. An entry without a code (an older
+// control plane) is not matched, since its coarse event also covers
+// situations no condition reports.
+var reportedByCondition = map[string]string{
+	"cluster_floor_violation":   problems.BelowFloor,
+	"cluster_floor_restored":    problems.BelowFloor,
+	"snode_fence_loop_detected": problems.PortFenceLoop,
+}
+
+// The distrib's report that one of its devices went away. Every node using
+// the device reports it, and the operator already records the transition
+// on the StorageDevice from the device's own state (§6.6). The distrib's
+// other device reports, its read, write and open errors, are happenings the
+// operator cannot see, and stay.
+const (
+	distribDeviceStatus = "device_status"
+	distribDeviceRemove = "SPDK_BDEV_EVENT_REMOVE"
+)
+
+// forwardAs is the type of the event an entry becomes, or false when it is
+// not forwarded (design-control-plane-event-bridge.md §6.2).
+//
+// Every Warning, Error and Critical entry is forwarded, except one a
+// condition reports and a distrib's device removal. Of the Info entries, only
+// a floor restored, a LUN takeover, a fence loop, and a node, device or pool
+// created or deleted are: a plain status change of a cluster, node, device or
+// pool is one the operator already reports from its own reading (§6.6), and
+// volume, snapshot and task entries are one per object and the bulk of a
+// busy log (§10).
 func forwardAs(e subscriptions.LogEntry) (string, bool) {
+	if _, ok := reportedByCondition[e.Code]; ok {
+		return "", false
+	}
+	if e.Code == distribDeviceStatus && e.Message == distribDeviceRemove {
+		return "", false
+	}
 	switch e.Level {
 	case levelWarning, levelError, levelCritical:
 		return corev1.EventTypeWarning, true

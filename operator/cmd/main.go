@@ -1159,6 +1159,7 @@ func main() {
 		Recorder: mgr.GetEventRecorder("storagenode-controller"),
 		API:      nodecontroller.NewControlPlane(controlPlaneEndpoint),
 		Nodes:    nodeSubscription,
+		Clusters: clusterSubscription,
 		Registries: []nodecontroller.NodeObjectRegistry{
 			deviceSubscription, nodeSubscription,
 		},

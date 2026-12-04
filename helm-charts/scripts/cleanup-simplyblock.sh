@@ -566,9 +566,9 @@ fi
 # deletes, and step 5b keeps the prometheus-operator while these remain. The
 # StatefulSet and its Secrets are owned by the Prometheus resource and follow it.
 if $KUBECTL api-resources --api-group=monitoring.coreos.com -o name 2>/dev/null | grep -q '^prometheuses\.'; then
-    section "Removing the Prometheus resource and its monitors"
+    section "Removing the Prometheus resource, its monitors and its rules"
     # One kind at a time: an older prometheus-operator serves no ScrapeConfig.
-    for kind in prometheuses scrapeconfigs servicemonitors podmonitors; do
+    for kind in prometheuses scrapeconfigs servicemonitors podmonitors prometheusrules; do
         $KUBECTL delete "$kind.monitoring.coreos.com" --all -n "$NAMESPACE" \
             --ignore-not-found --timeout=60s >/dev/null 2>&1 || true
     done

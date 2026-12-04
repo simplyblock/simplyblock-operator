@@ -44,6 +44,21 @@ func TestWhichEntriesAreForwardedAndAsWhat(t *testing.T) {
 		{"a snapshot created", entry{Level: "Info", Event: "OBJ_CREATED", ObjectKind: "SnapShot"}, ""},
 		{"a task update", entry{Level: "Info", Event: "STATUS_CHANGE", ObjectKind: "JobSchedule"}, ""},
 		{"debug", entry{Level: "Debug", Event: "STATUS_CHANGE"}, ""},
+		// A distrib's report that a device went away is the transition the
+		// operator reports as DeviceStateUnknown itself (§6.6).
+		{"a distrib's device removal", entry{Level: "Error", Domain: "distr", Event: "device_status", Code: "device_status",
+			Message: "SPDK_BDEV_EVENT_REMOVE"}, ""},
+		// Its I/O errors are not: they are happenings the operator cannot see.
+		{"a distrib's read error", entry{Level: "Error", Domain: "distr", Event: "device_status", Code: "device_status",
+			Message: "error_read"}, corev1.EventTypeWarning},
+		{"a distrib's open error", entry{Level: "Error", Domain: "distr", Event: "device_status", Code: "device_status",
+			Message: "error_open"}, corev1.EventTypeWarning},
+		// Problems that last are conditions: BelowFloor and PortFenceLoop (§6.3).
+		{"a floor violation", entry{Level: "Warning", Event: "FLOOR", Code: "cluster_floor_violation"}, ""},
+		{"a floor restored, by code", entry{Level: "Info", Event: "FLOOR", Code: "cluster_floor_restored"}, ""},
+		{"a fence loop", entry{Level: "Error", Event: "FENCE_LOOP", Code: "snode_fence_loop_detected"}, ""},
+		{"a stalled replication, which no condition reports yet",
+			entry{Level: "Error", Event: "REPLICATION_STALLED", Code: "replication_merge_failing"}, corev1.EventTypeWarning},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, ok := forwardAs(tc.e)
@@ -51,6 +66,28 @@ func TestWhichEntriesAreForwardedAndAsWhat(t *testing.T) {
 				t.Errorf("forwardAs = %q, %v; want %q", got, ok, tc.want)
 			}
 		})
+	}
+}
+
+// A problem that lasts is a condition, not an event (§6.2, §6.3). Its entries
+// are dropped, but only those of a problem a condition already reports, so a
+// problem never goes unreported while its condition is still to come.
+func TestAnEntryOfAProblemAConditionReportsIsDropped(t *testing.T) {
+	saved := reportedByCondition
+	t.Cleanup(func() { reportedByCondition = saved })
+	reportedByCondition = map[string]string{"snode_fence_loop_detected": "PortFenceLoop"}
+
+	if _, ok := forwardAs(entry{Level: "Error", Event: "FENCE_LOOP", Code: "snode_fence_loop_detected"}); ok {
+		t.Error("a fence loop the PortFenceLoop condition reports was forwarded")
+	}
+	if got, ok := forwardAs(entry{Level: "Error", Event: "REPLICATION_STALLED", Code: "replication_merge_failing"}); !ok ||
+		got != corev1.EventTypeWarning {
+		t.Error("a problem no condition reports yet was dropped")
+	}
+	// An older control plane writes no code, and its entry cannot be told
+	// apart from the situations a condition does not cover: it is forwarded.
+	if _, ok := forwardAs(entry{Level: "Error", Event: "FENCE_LOOP"}); !ok {
+		t.Error("an entry without a code was dropped")
 	}
 }
 

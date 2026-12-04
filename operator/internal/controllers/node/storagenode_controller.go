@@ -32,6 +32,7 @@ import (
 	"unicode/utf8"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -52,6 +53,7 @@ import (
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/cpinformer"
+	"github.com/simplyblock/simplyblock-operator/internal/problems"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
@@ -93,6 +95,11 @@ type StorageNodeReconciler struct {
 	// and which adoption matches against. It is optional: a deployment without the
 	// control-plane informer falls back to reading the control plane directly.
 	Nodes NodeCache
+
+	// Clusters is the cluster stream's cache, read for the cluster-wide state
+	// a node's conditions come from: the fence loops keeping its client ports
+	// fenced. Optional: without it those conditions are left as they are.
+	Clusters ClusterReading
 
 	// Registries are told which Kubernetes object a backend node id belongs to,
 	// once this reconcile has resolved one. The control plane knows nothing of
@@ -1083,9 +1090,15 @@ func (r *StorageNodeReconciler) syncStatus(
 	previous, previousStatus := node.Status.Phase, node.Status.Status
 	sample, sampled := r.capacitySample(ctx, cluster.Status.UUID, node.Status.UUID)
 
+	now := metav1.Now()
+	loops := r.fenceLoops(cluster.Status.UUID)
+	var fenceChange problems.Change
 	err = r.writeStatus(ctx, node, func(status *simplyblockv1alpha2.StorageNodeStatus) {
 		applyReading(status, reading)
 		status.Phase = phaseOf(reading)
+		// The write may be retried on a conflict; the last attempt's change is
+		// the one written.
+		fenceChange = setFenceLoopProblem(status, node.Generation, loops, node.Status.UUID, now.Time)
 		// A node on a network is not online until the CSI node plugins reach its
 		// listener: a volume cannot attach to one they cannot reach.
 		if status.Phase == simplyblockv1alpha2.StorageNodePhaseOnline && r.networkGateHolds(node, cluster) {
@@ -1102,6 +1115,8 @@ func (r *StorageNodeReconciler) syncStatus(
 	if err != nil {
 		return ctrl.Result{}, err
 	}
+
+	problems.Announce(r.Recorder, node, fenceChange)
 
 	if err := r.syncNetwork(ctx, node, cluster); err != nil {
 		return ctrl.Result{RequeueAfter: nodeRetry}, err
@@ -2022,7 +2037,7 @@ func equalNodeStatus(a, b simplyblockv1alpha2.StorageNodeStatus) bool {
 		return false
 	}
 	return equalResources(a.Resources, b.Resources) && equalPorts(a.Ports, b.Ports) &&
-		equalNetworkStatus(a.Network, b.Network)
+		equalNetworkStatus(a.Network, b.Network) && equality.Semantic.DeepEqual(a.Conditions, b.Conditions)
 }
 
 func equalResources(a, b *simplyblockv1alpha2.StorageNodeResources) bool {
