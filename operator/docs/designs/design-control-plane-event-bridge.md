@@ -1,6 +1,7 @@
 # Design Document: Control-Plane Event Bridge
 
-**Status:** Phases 1–3 implemented, not live-tested; no dashboard panel yet
+**Status:** Phases 1–3 implemented and live-tested on cluster_111; phase 4
+(conditions for lasting problems, the open-problem view) designed, not implemented
 **Author:** geoffrey1330
 **Date:** 2026-12-03
 **Origin:** [`event-audit.md`](../event-audit.md) §3, priority P0
@@ -15,7 +16,7 @@
 3. [What the Control Plane Offers Today](#3-what-the-control-plane-offers-today)
 4. [Control-Plane Changes](#4-control-plane-changes)
 5. [Architecture](#5-architecture)
-6. [Which Entries Are Forwarded](#6-which-entries-are-forwarded)
+6. [Where Each Entry Goes](#6-where-each-entry-goes)
 7. [Mapping an Entry to an Object](#7-mapping-an-entry-to-an-object)
 8. [The Kubernetes Event](#8-the-kubernetes-event)
 9. [Delivery: Restarts, Gaps and Duplicates](#9-delivery-restarts-gaps-and-duplicates)
@@ -59,7 +60,11 @@ log and records each relevant entry as a Kubernetes event on the matching CR.
 ### Goals
 
 - Every Warning, Error or Critical log entry about an object the operator
-  manages appears as a Warning event on that object's CR within seconds.
+  manages is visible on that object's CR within seconds: a one-off happening as
+  a Warning event, a lasting problem as a condition that stays until it is
+  resolved (§6).
+- Every open problem in a cluster is listed in one place, the StorageCluster,
+  and each one is paired with the event that resolved it (§6.4, §6.5).
 - Selected Info entries appear as Normal events where they explain a change
   the operator does not already report (§6).
 - No entry is recorded twice: not across operator restarts, not across leader
@@ -73,12 +78,16 @@ log and records each relevant entry as a Kubernetes event on the matching CR.
 
 - **Replacing the operator's own events.** The phase events added with the
   audit (`NodeOffline`, `ClusterDegraded`, …) stay. The bridge does not repeat
-  plain status changes they already report (§6.2).
+  plain status changes they already report (§6.6).
 - **Using events as reconcile triggers.** Events are an observability record
   (design-sse-push-notifications §1). The bridge changes no CR status and
-  triggers no reconcile.
-- **Keeping a history.** Kubernetes keeps events for an hour by default. The
-  log itself, Grafana and `sbctl cluster get-logs` remain the history.
+  triggers no reconcile. Problems that last are conditions, which the
+  reconcilers set from control-plane state, not from log entries (§6.3).
+- **Using events for problems that last.** Kubernetes keeps events for an hour
+  by default (`--event-ttl`), while a fence loop or a stalled replication can
+  outlast that. Such a problem is a condition and a metric (§6).
+- **Keeping a history.** The log itself, Grafana and `sbctl cluster get-logs`
+  remain the history.
 - **The Docker (non-Kubernetes) deployment.** It has no CRs; its Grafana event
   alerts are covered by `sbctl cluster event-alerts`.
 
@@ -141,6 +150,24 @@ happened. The helper that writes each entry names the situation precisely
 bridge a stable, precise reason (§8). Entries written before the change have no
 `code`, and the bridge then falls back to `event`.
 
+### 4.1 State for conditions, and the missing metrics
+
+A condition is built from state (§6.3), so each lasting problem needs its
+state readable through the API, not only written to the log:
+
+| Problem | Readable today | sbcli addition |
+|---|---|---|
+| Below a floor | No: only the log entry, and `degraded` status without the reason | `floor_violations: list[str]` on the cluster DTO; gauge `simplyblock_cluster_floor_violation` |
+| Capacity over a threshold | Yes: the cluster DTO's `capacity` and its thresholds | — |
+| Fence loop | No: the `FenceReleaseLedger` is not exposed | `fence_loops: [{lvstore, until}]` on the node DTO; gauge `simplyblock_snode_fence_loop_active{lvstore}` |
+| Replication stalled | Yes: the replication status read (`state`), and `simplyblock_replication_degraded` | — |
+| Journal degraded, lvstore member failing | No | A `journal` and `lvstore_members` health field on the node DTO, and gauges |
+| Management-node usage and API latency | No | Gauges |
+
+Counters for the one-off rows of §6.1, incremented where the entry is written:
+`simplyblock_distr_io_errors_total`, `simplyblock_lun_takeover_total{outcome}`,
+`simplyblock_rpc_timeouts_total`, `simplyblock_device_latency_outliers_total`.
+
 ## 5. Architecture
 
 ```
@@ -174,30 +201,157 @@ control plane                     operator (leader only)
   manager already does (design-sse-push-notifications §8). On failover the new
   leader opens the stream and resumes from the mark (§9).
 
-## 6. Which Entries Are Forwarded
+## 6. Where Each Entry Goes
 
-### 6.1 Rules
+An entry is one of four things, and each has its own place. Events are only
+one of them, because they expire after an hour.
+
+| Kind of entry | Where it goes | Read with |
+|---|---|---|
+| **A problem that lasts** until something fixes it | A condition on the CR (§6.3), and a gauge metric | `kubectl describe`, `kubectl get` (printer column), Prometheus |
+| **A one-off happening** (an I/O error, a LUN takeover, an RPC timeout) | An Event on the CR (this bridge), and a counter metric | `kubectl describe` within the hour, Prometheus |
+| **A change the operator already reports** (a status change) | Nowhere new: the operator's own phase event (§6.6) | `kubectl describe` |
+| **History** | The control-plane log, as today | `sbctl cluster get-logs`, Grafana |
+
+Alerting is built on the metrics: the chart ships PrometheusRules for the
+gauges and counters below (none ship today). A condition is there for
+installations without Prometheus (an OpenShift cluster without user workload
+monitoring, see #1029), and because a metric does not show in `kubectl describe`.
+
+### 6.1 Per entry type
+
+`code` is the field added in §4. The counters marked *new* and the state the
+conditions are derived from are sbcli additions (§4.1).
+
+| Entry (`event` / `code`) | Kind | Condition (on) | Metric | Event (bridge) |
+|---|---|---|---|---|
+| `FLOOR` / `cluster_floor_violation`, `cluster_floor_restored` | Lasting | `BelowFloor` (StorageCluster), reason the floor text | `simplyblock_cluster_floor_violation` *new* | No; the condition's transitions record `BelowFloor` / `FloorRestored` |
+| `CAPACITY` / `cluster_cap_warn`, `cluster_cap_crit`, `cluster_prov_cap_*` | Lasting | `CapacityHigh` (StorageCluster), reason `Warning` or `Critical` | `simplyblock_cluster_size_used_bytes` against `..._capacity_*_threshold_ratio` (exist) | No |
+| `CAPACITY` / `dist_usage_warning`, `api_latency_warning` | Lasting | `ControlPlaneDegraded` (ControlPlane) | *new* gauges | No |
+| `FENCE_LOOP` / `snode_fence_loop_detected` | Lasting, up to the ledger window | `PortFenceLoop` (StorageNode), naming the lvstore and when the window ends | `simplyblock_snode_fence_loop_active{lvstore}` *new* | No |
+| `REPLICATION_STALLED` / `replication_merge_failing`, `replication_target_leaderless` | Lasting | `ReplicationStalled` (StorageCluster), listing the volumes; the PVC gets the opening event | `simplyblock_replication_degraded`, `..._lag_seconds` (exist) | No |
+| `REPLICATION_STALLED` / `migration_space_low` | Lasting | `MigrationBlocked` (StorageCluster) | *new* gauge | No |
+| `STATUS_CHANGE` / `jm_corrupt_not_wiped`, `jm_raid_not_rebuilt`, `jm_raid_rebuild_failing` | Lasting | `JournalDegraded` (StorageNode) | `simplyblock_snode_journal_degraded` *new* | No |
+| `LVS_MEMBER_REGISTER_FAILING` | Lasting | `LvstoreMemberDegraded` (StorageNode) | *new* gauge | No |
+| `DISTR_IO_ERROR` / `snode_distrib_io_error` | One-off | — | `simplyblock_distr_io_errors_total` *new* | Warning on the StorageDevice |
+| `LUN_TAKEOVER` / `lun_taken_over`, `lun_takeover_failed`, `lun_cold_open_failed`, `lun_*` | One-off | — | `simplyblock_lun_takeover_total{outcome}` *new* | Warning on the StorageNode |
+| `STATUS_CHANGE` / `snode_rpc_timeout` | One-off | — | `simplyblock_rpc_timeouts_total` *new* | Warning on the StorageNode |
+| `STATUS_CHANGE` / `snode_port_check_correlated`, `snode_orphaned_objects`, `node_ports_changed`, `sync_site_returned` | One-off | — | — | Warning on the StorageNode |
+| `STATUS_CHANGE` / `device_latency_outlier`, `device_shrink_detected`, `device_resize_failed`, `device_restart_teardown_warning` | One-off | — | `simplyblock_device_latency_outliers_total` *new* | Warning on the StorageDevice |
+| `LVS_MEMBER_REPAIR`, `LVS_MEMBER_AUTO_RESTART`, `LVS_MEMBER_BLOCKS_DELTA` | One-off | — | — | Warning on the StorageNode |
+| `REPLICATION_FULL_SEND`, `migration_failed`, `migration_cancelled` | One-off | — | — | Warning on the PVC |
+| `LIMIT_REACHED` / `limit_reached_*` | One-off | — | — | Warning on the object refused |
+| `STATUS_CHANGE` Info of a cluster, node, device or pool; distrib device-removal reports (`SPDK_BDEV_EVENT_REMOVE`) | Already reported | — | (status gauges exist) | No (§6.6) |
+| Info of a volume, snapshot, task, port, backup or migration | History | — | — | No |
+
+### 6.2 Bridge rules
+
+What is left for the bridge is the one-off rows of §6.1. The rules:
 
 | Entry | Forwarded as |
 |---|---|
-| Level Warning, Error or Critical, any kind | Warning |
-| Level Info, `FLOOR` (restored), `LUN_TAKEOVER`, `FENCE_LOOP` | Normal |
+| A `code` of a lasting row of §6.1, or an `event` of `FLOOR`, `CAPACITY`, `FENCE_LOOP`, `REPLICATION_STALLED` | **dropped**: a condition reports it (§6.3) |
+| Level Warning, Error or Critical, any other kind | Warning |
+| Level Info, `LUN_TAKEOVER` | Normal |
 | Level Info, `OBJ_CREATED` / `OBJ_DELETED` of a node, device or pool, whose `code` is that object's creation or deletion (`snode_add`, `device_create`, `pool_add`, and their deletions; any, on an entry with no code) | Normal. A port allowed or denied is also recorded as created on a node, and is not forwarded |
-| Level Info, `STATUS_CHANGE` of a kind the operator mirrors (cluster, node, device, pool) | **dropped** (§6.2) |
+| Level Info, `STATUS_CHANGE` of a kind the operator mirrors (cluster, node, device, pool) | **dropped** (§6.6) |
+| A distrib's device-removal report (`SPDK_BDEV_EVENT_REMOVE`) | **dropped** (§6.6) |
 | Level Info of a volume, snapshot, task, port or backup | **dropped** (§10) |
 | Level Debug | **dropped** |
 
 The rules are a table in code, so a rule can change without code elsewhere
-changing. The dropped Info kinds are counted in a metric, so whether they are
-worth forwarding can be decided from data rather than guessed.
+changing. The dropped entries are counted in a metric by rule, so whether they
+are worth forwarding can be decided from data rather than guessed.
 
-### 6.2 No double reporting of status
+### 6.3 Conditions for problems that last
+
+A lasting problem is a condition with the standard `metav1.Condition`
+semantics: `status: "True"` while the problem is open, `"False"` once it is
+resolved, with `lastTransitionTime`, a `reason` and a `message`.
+
+- **Derived from state, never from log entries.** The reconciler of the CR
+  sets the condition from what the control plane reports *now* (a DTO field,
+  §4.1), on every sync. A log entry can be missed (§9.3), and several have no
+  resolving entry at all: nothing is written when a fence loop's window rolls
+  past or a stalled replication catches up. A condition built from entries
+  would stay open forever in those cases. Built from state, it closes when the
+  state does.
+- **The bridge sets no condition.** It stays a writer of events only (§2).
+- **Where conditions live.** StorageCluster, StoragePool, StorageDevice and the
+  ControlPlane gain `status.conditions`. StorageNode already has the field. A
+  PVC is not the operator's to add conditions to: a volume's lasting problem
+  is a condition on its StorageCluster that lists the claims, and the PVC
+  receives the opening and closing events.
+- **Bounded.** One condition per problem type and object, not per occurrence.
+  A list inside a condition (the stalled volumes, the fenced lvstores) is cut
+  at 10 names, followed by "and N more".
+
+### 6.4 Open and resolved
+
+Each condition transition records one event, after the status write:
+
+| Transition | Event |
+|---|---|
+| `False`/absent → `True` | Warning `<Type>`, e.g. `PortFenceLoop`: what, where, since when |
+| `True` → `False` | Normal `<Type>Resolved`, e.g. `PortFenceLoopResolved`: how long it was open, and what resolved it when the state says (the node restarted, the window rolled past, replication caught up) |
+
+So the pair *opened / resolved* is always readable:
+
+- **Open now:** the conditions with `status: "True"`. They do not expire.
+- **Resolved recently:** the condition with `status: "False"` keeps its
+  `lastTransitionTime` and the resolving reason until it opens again. The
+  `<Type>Resolved` event shows it for the hour after.
+- **Earlier:** the control-plane log.
+
+### 6.5 One view of every open problem
+
+To answer "is anything wrong in this cluster" without visiting every object,
+the StorageCluster reconciler rolls up the open conditions of the cluster's
+own objects:
+
+```yaml
+status:
+  openProblems:
+    count: 2
+    critical: 1
+    items:                          # at most 20, most severe and oldest first
+      - kind: StorageNode
+        name: vm03
+        type: PortFenceLoop
+        severity: Critical
+        since: "2026-12-04T10:02:11Z"
+        message: "lvstore LVS_4033 fenced on this node until 10:12:11"
+      - kind: StorageCluster
+        name: simplyblock
+        type: CapacityHigh
+        severity: Warning
+        since: "2026-12-04T08:40:00Z"
+```
+
+- **Severity** is fixed per condition type in a table in code (§6.1). A
+  `Critical` type is one where I/O is or may be failing: `BelowFloor`,
+  `PortFenceLoop`, `JournalDegraded` with `jm_corrupt_not_wiped`,
+  and `CapacityHigh` at `Critical`.
+- **Printer column.** `kubectl get storagecluster` shows `PROBLEMS` (the
+  count) and `CRITICAL`.
+- **Metric.** `simplyblock_operator_problem_open{cluster,kind,name,type,severity}`
+  is 1 while a condition is open. It is the operator-side view, for
+  installations whose Prometheus scrapes the operator but not the control
+  plane.
+
+### 6.6 No double reporting of status
 
 The operator already reports a node, cluster, device or pool changing status
 (`NodeOffline`, `ClusterDegraded`, `DeviceFailed`, `PoolInactive`, …) from its
 own reading of the same state. If it also forwarded the control plane's Info
 `STATUS_CHANGE` entries, every transition would be recorded twice. Those
 entries are dropped.
+
+The same holds for a distrib's report that a device was removed
+(`SPDK_BDEV_EVENT_REMOVE`). On cluster_111 it put `ControlPlaneDeviceStatus` on
+each device beside the operator's own `DeviceStateUnknown` for the same
+transition. It is dropped and counted. The reporting peers it named are not
+lost: they are in the log.
 
 Entries of the same `event` value at Warning or above are kept, because they
 are not plain status changes: an RPC timeout, a port-check correlation, a
@@ -248,7 +402,7 @@ phase events summarize those.
 |---|---|
 | `regarding` | The CR from §7 |
 | `related` | The node, for a device entry. The PV, for a volume entry. Otherwise unset |
-| `type` | Warning or Normal, per §6.1 |
+| `type` | Warning or Normal, per §6.2 |
 | `reason` | `ControlPlane` + CamelCase of `code`, e.g. `ControlPlaneSnodeRpcTimeout`, `ControlPlaneDeviceShrinkDetected`. Without a `code`: `ControlPlane` + CamelCase of `event`, e.g. `ControlPlaneFenceLoop` |
 | `action` | The entry's `domain`, CamelCase: `Cluster`, `Storage`, `Distr`, `Jm`, `Management` |
 | `note` | The control plane's message, then `[cp-event <id>, <caused_by>, <date RFC3339>]`. A `storage_id` or `vuid` is added when present |
@@ -351,6 +505,9 @@ does not create a new event.
 |---|---|
 | The control plane writes Kubernetes events itself (it already patches node CR status in Kubernetes mode) | A managed control plane runs on another Kubernetes cluster and cannot reach these CRs. The Docker deployment has no Kubernetes. It would also tie the control plane's event code to Kubernetes object names a second time |
 | Poll `GET /logs` | Polling is what the SSE design replaced. A 50-entry tail polled every N seconds loses entries in bursts and still needs the same mark and dedup |
+| Events for everything, including lasting problems | Events expire after an hour (`--event-ttl`). A fence loop, a stalled replication or a floor violation can outlast that, and someone checking later sees nothing. Several also have no resolving log entry, so nothing would say they ended (§6.3) |
+| Metrics only | Prometheus is not always installed, and a metric does not show in `kubectl describe`. Conditions cover both (§6) |
+| Conditions set by the bridge from log entries | An entry can be missed (§9.3), and fence loops and stalls write no resolving entry, so the condition would never close. Conditions are set from state by the reconcilers |
 | Mirror the log into a CRD (`ClusterEventLog`) | It duplicates the log's storage in etcd and is not where `kubectl describe` looks. Events are the Kubernetes idiom for this |
 | Rely on Grafana alerts | Alerts are not on the object, and the Kubernetes deployment does not provision the event-log alerts |
 | Forward everything | One `OBJ_CREATED` per volume and snapshot would drown the entries that matter and strain the API server on a busy cluster |
@@ -360,7 +517,7 @@ does not create a new event.
 Tests are written first, in the operator's style (behaviour-named, a fake
 control plane, a capturing recorder or fake client):
 
-- **Filter.** Every row of §6.1, including an Info `STATUS_CHANGE` of a
+- **Filter.** Every row of §6.2, including an Info `STATUS_CHANGE` of a
   mirrored kind being dropped while the same event at Warning is kept.
 - **Mapping.** Every row of §7, the device entry whose `node_id` is the
   device, the volume handle built from cluster, pool and lvol, and the
@@ -395,6 +552,12 @@ condition, rate limit), as for the other event fixes.
 | 1 | (done) `LogSubscription`, `EventBridge`, filter, mapping for cluster, node, device and pool, deterministic names, mark and gaps | operator |
 | 2 | Volume entries to PVCs, snapshot entries to VolumeSnapshots, management entries to ControlPlane (done) | operator |
 | 3 | (done) Rate limit and suppression event, and the metrics `simplyblock_storagecluster_controlplane_events_total{outcome}` (`forwarded`, `forwarded_to_cluster`, `dropped`, `suppressed`) and `simplyblock_storagecluster_controlplane_event_gaps_total{cause}` (`tail`, `queue`). Not done: a dashboard panel, since the chart ships no operator dashboard to add one to | operator |
+
+| 4a | State fields and the new gauges and counters (§4.1) | sbcli |
+| 4b | Bridge rules of §6.2: drop the lasting rows and the device-removal reports | operator |
+| 4c | `status.conditions` on StorageCluster, StoragePool, StorageDevice and ControlPlane; the conditions of §6.1 from state; the event pair of §6.4 | operator |
+| 4d | `status.openProblems`, the printer columns and `simplyblock_operator_problem_open` (§6.5) | operator |
+| 4e | PrometheusRules in the chart for the gauges and counters, off when no Prometheus Operator is installed | operator (chart) |
 
 Phase 1 is useful without phase 2. It covers the node and device entries the
 audit ranked highest (I/O errors, fence loops, RPC timeouts). Phase 0 must
