@@ -103,19 +103,20 @@ type DeviceFilter struct {
 	// +optional
 	PcieModel string `json:"pcieModel,omitempty"`
 
-	// BlockAllowList restricts candidates to these device paths ("/dev/sdb").
-	// This and BlockDenyList are the block class's half of the filter, and they
-	// require EnableLogicalBlockDevices for the same reason the PCI filters
-	// forbid it.
-	// +kubebuilder:validation:items:Pattern=`^/dev/[a-zA-Z0-9._/-]+$`
+	// BlockAllowList restricts candidates to these device paths: the kernel
+	// path ("/dev/sdb") or any /dev/disk link of the device, by-id and by-path
+	// included ("/dev/disk/by-path/virtio-pci-0000:08:00.0"). This and
+	// BlockDenyList are the block class's half of the filter, and they require
+	// EnableLogicalBlockDevices for the same reason the PCI filters forbid it.
+	// +kubebuilder:validation:items:Pattern=`^/dev/[a-zA-Z0-9._:/-]+$`
 	// +listType=set
 	// +optional
 	BlockAllowList []string `json:"blockAllowList,omitempty"`
 
-	// BlockDenyList excludes these device paths. On a fleet that boots from
-	// /dev/sda, this is the one entry that keeps the root disk out of every group
-	// of every draft.
-	// +kubebuilder:validation:items:Pattern=`^/dev/[a-zA-Z0-9._/-]+$`
+	// BlockDenyList excludes these device paths, in the same forms as
+	// BlockAllowList. On a fleet that boots from /dev/sda, this is the one entry
+	// that keeps the root disk out of every group of every draft.
+	// +kubebuilder:validation:items:Pattern=`^/dev/[a-zA-Z0-9._:/-]+$`
 	// +listType=set
 	// +optional
 	BlockDenyList []string `json:"blockDenyList,omitempty"`

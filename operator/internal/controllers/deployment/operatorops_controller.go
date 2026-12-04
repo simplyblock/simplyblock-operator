@@ -685,9 +685,15 @@ func (r *OperatorOpsReconciler) write(
 		r.event(ops, corev1.EventTypeNormal, DeviceDeclined, refusal)
 	}
 	// What the draft leaves for a reviewer to correct, such as topology only
-	// some workers carry, under the reason the generator found it under.
+	// some workers carry, under the reason the generator found it under. Each
+	// one is logged too: an event expires within the hour, and a finding such
+	// as a disk recorded by its slot explains a failure that can arrive months
+	// later.
+	log := logf.FromContext(ctx)
 	for _, found := range plan.Findings {
 		r.event(ops, corev1.EventTypeWarning, found.Reason, found.Message)
+		log.Info("the draft carries a finding", "reason", found.Reason, "finding", found.Message,
+			"config", config.Name)
 	}
 
 	ops.Status.ConfigRef = config.Name

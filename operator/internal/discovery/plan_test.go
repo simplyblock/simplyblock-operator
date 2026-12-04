@@ -247,8 +247,8 @@ func TestPlanScansTheBlockClassWhenAskedTo(t *testing.T) {
 		t.Fatalf("built %+v", plan.NodeSets)
 	}
 	group := plan.NodeSets[0].Groups[0]
-	if !slices.Equal(group.Devices.Block, []string{"/dev/vdb", "/dev/vdc"}) {
-		t.Errorf("the group names %v, want the two paths", group.Devices.Block)
+	if !slices.Equal(group.Devices.Block, byIDs("vdb", "vdc")) {
+		t.Errorf("the group names %v, want the two persistent names", group.Devices.Block)
 	}
 	if len(group.Devices.NVMe) != 0 {
 		t.Error("a block run named NVMe addresses")
@@ -424,7 +424,7 @@ func TestTheRunDecidesTheClassWithoutBeingToldTwice(t *testing.T) {
 	if len(plan.NodeSets) != 1 || len(plan.NodeSets[0].Groups) != 1 {
 		t.Fatalf("built %+v", plan.NodeSets)
 	}
-	if got := plan.NodeSets[0].Groups[0].Devices.Block; !slices.Equal(got, []string{"/dev/vdb"}) {
+	if got := plan.NodeSets[0].Groups[0].Devices.Block; !slices.Equal(got, byIDs("vdb")) {
 		t.Errorf("the group names %v, want the deny list to have been applied", got)
 	}
 }
@@ -566,7 +566,7 @@ func TestBlockRunProposesPartitionsOrWholeDisksByTheUnit(t *testing.T) {
 	}
 
 	partitions := Planner{}.Plan(fleet(), blockRun(true, false))
-	if got, want := draftedBlock(partitions), []string{"/dev/nvme0n1p1", "/dev/vdb1"}; !slices.Equal(got, want) {
+	if got, want := draftedBlock(partitions), byIDs("nvme0n1p1", "vdb1"); !slices.Equal(got, want) {
 		t.Errorf("with blockDeviceUnit Partitions the draft names %v, want the partitions %v", got, want)
 	}
 	if got, want := refusedBy(partitions, OverlapRule), []string{"vdb10x", "vdc"}; !slices.Equal(got, want) {
@@ -580,7 +580,7 @@ func TestBlockRunProposesPartitionsOrWholeDisksByTheUnit(t *testing.T) {
 	}
 
 	disks := Planner{}.Plan(fleet(), blockRun(false, false))
-	if got, want := draftedBlock(disks), []string{"/dev/vdb10x", "/dev/vdc"}; !slices.Equal(got, want) {
+	if got, want := draftedBlock(disks), byIDs("vdb10x", "vdc"); !slices.Equal(got, want) {
 		t.Errorf("with blockDeviceUnit unset the draft names %v, want the whole disks %v", got, want)
 	}
 	if got := refusedBy(disks, OverlapRule); len(got) != 0 {
@@ -636,12 +636,12 @@ func TestEnablePartitionedDevicesWaivesATableAndNothingElse(t *testing.T) {
 		waive bool
 		want  []string
 	}{
-		{"unit unset", unset, false, []string{"/dev/vdd"}},
-		{"Disks", simplyblockv1alpha2.BlockDeviceUnitDisks, false, []string{"/dev/vdd"}},
-		{"unit unset, table waived", unset, true, []string{"/dev/vdb", "/dev/vdd"}},
-		{"Disks, table waived", simplyblockv1alpha2.BlockDeviceUnitDisks, true, []string{"/dev/vdb", "/dev/vdd"}},
-		{"Partitions", simplyblockv1alpha2.BlockDeviceUnitPartitions, false, []string{"/dev/vdb2"}},
-		{"Partitions, table waived", simplyblockv1alpha2.BlockDeviceUnitPartitions, true, []string{"/dev/vdb2"}},
+		{"unit unset", unset, false, byIDs("vdd")},
+		{"Disks", simplyblockv1alpha2.BlockDeviceUnitDisks, false, byIDs("vdd")},
+		{"unit unset, table waived", unset, true, byIDs("vdb", "vdd")},
+		{"Disks, table waived", simplyblockv1alpha2.BlockDeviceUnitDisks, true, byIDs("vdb", "vdd")},
+		{"Partitions", simplyblockv1alpha2.BlockDeviceUnitPartitions, false, byIDs("vdb2")},
+		{"Partitions, table waived", simplyblockv1alpha2.BlockDeviceUnitPartitions, true, byIDs("vdb2")},
 	} {
 		plan := Planner{}.Plan(fleet(), run(c.unit, c.waive))
 		if got := draftedBlock(plan); !slices.Equal(got, c.want) {
@@ -699,7 +699,7 @@ func TestPlanProposesOnePartitionOfADisk(t *testing.T) {
 	}
 
 	plan := Planner{}.Plan(fleet(), blockRun(true, false))
-	if got, want := draftedBlock(plan), []string{"/dev/nvme0n1p2", "/dev/sdb1"}; !slices.Equal(got, want) {
+	if got, want := draftedBlock(plan), byIDs("nvme0n1p2", "sdb1"); !slices.Equal(got, want) {
 		t.Fatalf("the draft names %v, want %v; refusals %+v", got, want, plan.Refusals)
 	}
 	if got, want := refusedBy(plan, OnePartitionRule), []string{"nvme0n1p1", "nvme0n1p3", "sdb11", "sdb2"}; !slices.Equal(got, want) {
@@ -708,7 +708,7 @@ func TestPlanProposesOnePartitionOfADisk(t *testing.T) {
 
 	// Denying the kept partition is how another one of the disk is proposed.
 	denied := Planner{}.Plan(fleet(), blockRun(true, false, "/dev/nvme0n1p2"))
-	if got, want := draftedBlock(denied), []string{"/dev/nvme0n1p1", "/dev/sdb1"}; !slices.Equal(got, want) {
+	if got, want := draftedBlock(denied), byIDs("nvme0n1p1", "sdb1"); !slices.Equal(got, want) {
 		t.Errorf("with the largest partition denied the draft names %v, want %v", got, want)
 	}
 }
@@ -732,7 +732,7 @@ func TestPlanKeepsOneJournalDiskBesidePartitions(t *testing.T) {
 	}
 
 	asked := Planner{}.Plan([]nodeprobe.Report{worker("worker-1", disks...)}, blockRun(true, true))
-	if got, want := draftedBlock(asked), []string{"/dev/sdb1", "/dev/sdc1", "/dev/sde"}; !slices.Equal(got, want) {
+	if got, want := draftedBlock(asked), byIDs("sdb1", "sdc1", "sde"); !slices.Equal(got, want) {
 		t.Errorf("a run asking for a journal device drafts %v, want %v; refusals %+v", got, want, asked.Refusals)
 	}
 	if propose, note, err := journalDeviceFor(asked, true); err != nil || !propose {
@@ -740,14 +740,14 @@ func TestPlanKeepsOneJournalDiskBesidePartitions(t *testing.T) {
 	}
 
 	notAsked := Planner{}.Plan([]nodeprobe.Report{worker("worker-1", disks...)}, blockRun(true, false))
-	if got, want := draftedBlock(notAsked), []string{"/dev/sdb1", "/dev/sdc1"}; !slices.Equal(got, want) {
+	if got, want := draftedBlock(notAsked), byIDs("sdb1", "sdc1"); !slices.Equal(got, want) {
 		t.Errorf("a run not asking for a journal device drafts %v, want %v", got, want)
 	}
 
 	// No whole disk small enough: the partitions alone, and the template says
 	// why it sets no journal device.
 	tooLarge := Planner{}.Plan([]nodeprobe.Report{worker("worker-1", blockDisk("sdg", 3*tb))}, blockRun(true, true))
-	if got, want := draftedBlock(tooLarge), []string{"/dev/sdb1", "/dev/sdc1"}; !slices.Equal(got, want) {
+	if got, want := draftedBlock(tooLarge), byIDs("sdb1", "sdc1"); !slices.Equal(got, want) {
 		t.Errorf("with no disk small enough the draft names %v, want %v", got, want)
 	}
 	propose, note, err := journalDeviceFor(tooLarge, true)
@@ -792,13 +792,13 @@ func TestPlanTakesBackWhatAPreviousDeploymentLeft(t *testing.T) {
 
 	// A run of whole disks takes the disk whole again.
 	disks := Planner{}.Plan(fleet(), blockRun(false, false))
-	if got, want := draftedBlock(disks), []string{"/dev/vdb"}; !slices.Equal(got, want) {
+	if got, want := draftedBlock(disks), byIDs("vdb"); !slices.Equal(got, want) {
 		t.Errorf("a run of whole disks drafts %v, want %v; refusals %+v", got, want, disks.Refusals)
 	}
 
 	// A run of partitions takes the partitions, one of each disk.
 	partitions := Planner{}.Plan(fleet(), blockRun(true, false))
-	if got, want := draftedBlock(partitions), []string{"/dev/vdb2", "/dev/vdc1", "/dev/vdd1", "/dev/vde1"}; !slices.Equal(got, want) {
+	if got, want := draftedBlock(partitions), byIDs("vdb2", "vdc1", "vdd1", "vde1"); !slices.Equal(got, want) {
 		t.Errorf("a run of partitions drafts %v, want %v", got, want)
 	}
 }
@@ -817,7 +817,7 @@ func TestPlanGroupsPartitionsByTheDiskTheReportNames(t *testing.T) {
 	)}
 
 	plan := Planner{}.Plan(fleet, blockRun(true, false))
-	if got, want := draftedBlock(plan), []string{"/dev/sdb1", "/dev/sdb2", "/dev/sdd1"}; !slices.Equal(got, want) {
+	if got, want := draftedBlock(plan), byIDs("sdb1", "sdb2", "sdd1"); !slices.Equal(got, want) {
 		t.Errorf("the draft names %v, want %v; refusals %+v", got, want, plan.Refusals)
 	}
 	if got, want := refusedBy(plan, OnePartitionRule), []string{"sde1"}; !slices.Equal(got, want) {
@@ -842,7 +842,7 @@ func TestAPartitionWithNoReportedDiskIsNeverProposed(t *testing.T) {
 	}
 
 	partitions := Planner{}.Plan(fleet(), blockRun(true, false))
-	if got, want := draftedBlock(partitions), []string{"/dev/vdb2", "/dev/vdc2"}; !slices.Equal(got, want) {
+	if got, want := draftedBlock(partitions), byIDs("vdb2", "vdc2"); !slices.Equal(got, want) {
 		t.Errorf("a run of partitions drafts %v, want %v; refusals %+v", got, want, partitions.Refusals)
 	}
 	if !slices.Contains(refusedBy(partitions, AvailableRule{}.Name()), "vdb1") {
@@ -915,7 +915,7 @@ func TestDevicesARunningNodeHoldsAreNeverProposed(t *testing.T) {
 	}
 
 	partitions := Planner{}.Plan(fleet(), blockRun(true, false))
-	if got, want := draftedBlock(partitions), []string{"/dev/vdc2"}; !slices.Equal(got, want) {
+	if got, want := draftedBlock(partitions), byIDs("vdc2"); !slices.Equal(got, want) {
 		t.Errorf("a run of partitions drafts %v, want %v; refusals %+v", got, want, partitions.Refusals)
 	}
 	if got := refusedBy(partitions, AvailableRule{}.Name()); !slices.Contains(got, "vdb2") {
@@ -928,7 +928,7 @@ func TestDevicesARunningNodeHoldsAreNeverProposed(t *testing.T) {
 	}
 
 	disks := Planner{}.Plan(fleet(), blockRun(false, false))
-	if got, want := draftedBlock(disks), []string{"/dev/vdc"}; !slices.Equal(got, want) {
+	if got, want := draftedBlock(disks), byIDs("vdc"); !slices.Equal(got, want) {
 		t.Errorf("a run of whole disks drafts %v, want %v; refusals %+v", got, want, disks.Refusals)
 	}
 }

@@ -68,7 +68,12 @@ import (
 // the partitions of a disk by it and proposes none it cannot place, so it
 // would decline every partition of an old probe's report for a reason that
 // says nothing about the report being old.
-const ReportVersion = 12
+//
+// Version 13 carries every /dev/disk link of a device, and is a bump because a
+// version-12 report decodes with none. A filter naming a disk by its by-path
+// link would match nothing in an old probe's report, and the allow list would
+// decline the disk as though the administrator had named another one.
+const ReportVersion = 13
 
 // Report is one worker's inventory as the probe found it.
 type Report struct {
@@ -485,12 +490,23 @@ type Device struct {
 	// hands /dev/sdb to a different disk, and a deployment that recorded it
 	// would select that other disk on the next configure. This is read off the
 	// device itself (its WWN, or the identifier in its own partition table),
-	// and outlives the reboot.
+	// and outlives the reboot. A device that reports no identifier, such as a
+	// virtio disk without a serial, is named by its by-path link instead: the
+	// PCI address of its slot, which outlives the reboot too and moves only
+	// when the disk's own slot does.
 	//
 	// Empty for a device udev published no link for, which is an answer rather
 	// than an omission: such a device has no persistent name, and a reader has
 	// to be able to tell that apart from one this probe did not look up.
 	StablePath string `json:"stablePath,omitempty"`
+
+	// Links is every /dev/disk link the device answers to, StablePath and the
+	// by-path link included. A device filter entry is matched against these as
+	// well as against Path, because an administrator writes whichever name they
+	// read off the host. For a virtio disk without a serial, StablePath is its
+	// pci- by-path link, and Links is the only place its virtio-pci- link
+	// appears.
+	Links []string `json:"links,omitempty"`
 
 	// PCIAddress is the slot, in the form an NVMe deployment names a device by.
 	PCIAddress string `json:"pciAddress,omitempty"`

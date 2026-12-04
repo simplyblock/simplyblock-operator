@@ -53,6 +53,25 @@ func TestABlockRunStatesItsClassOnTheDiscoverBlock(t *testing.T) {
 	}
 }
 
+// A block filter may name a device by its by-path link, which carries the
+// colons of the PCI address. A virtio disk without a serial has no other
+// /dev/disk name, so refusing the colon left a VM nothing to write but the
+// kernel name.
+func TestABlockFilterAcceptsASlotLink(t *testing.T) {
+	apiClient := apiServer(t)
+
+	run := aDiscoverRun(map[string]any{
+		"enableLogicalBlockDevices": true,
+		"deviceFilter": map[string]any{
+			"blockAllowList": []any{"/dev/disk/by-path/virtio-pci-0000:08:00.0"},
+			"blockDenyList":  []any{"/dev/disk/by-path/pci-0000:00:1f.2-ata-1.0"},
+		},
+	})
+	if err := apiClient.Create(context.Background(), run, client.FieldValidation("Strict")); err != nil {
+		t.Fatalf("a block run naming devices by their slot link was refused: %v", err)
+	}
+}
+
 // The filter narrows devices and does not choose their class, so the class
 // stated inside it is a field the schema does not carry.
 func TestTheDeviceFilterNoLongerCarriesTheClass(t *testing.T) {

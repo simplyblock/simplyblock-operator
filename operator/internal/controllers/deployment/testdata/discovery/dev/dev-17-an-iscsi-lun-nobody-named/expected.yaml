@@ -15,8 +15,8 @@ spec:
       - eth1
       devices:
         block:
-        - /dev/vdb
-        - /dev/vdc
+        - /dev/disk/by-id/virtio-vdb
+        - /dev/disk/by-id/virtio-vdc
       mgmtInterface: eth0
       name: group-1-block-2x3T
       workers:

@@ -265,7 +265,7 @@ type StorageNodeConfig struct {
 	// controller folds the deprecated pcieAllowList into it. The webhook
 	// refuses a change from anyone else; an immutability marker would refuse the
 	// migration too.
-	// +kubebuilder:validation:items:Pattern=`^([0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]|/dev/[a-zA-Z0-9._/-]+|[a-zA-Z0-9._-]+)$`
+	// +kubebuilder:validation:items:Pattern=`^([0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]|/dev/[a-zA-Z0-9._:/-]+|[a-zA-Z0-9._-]+)$`
 	// +optional
 	// +simplyblock:operatorManaged
 	DeviceNames []string `json:"deviceNames,omitempty"`

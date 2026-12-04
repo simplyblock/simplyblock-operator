@@ -619,7 +619,7 @@ func TestADocumentMixingHostNetworkingAndAttachmentsIsRefused(t *testing.T) {
 }
 
 // Regression: the cluster template embeds the StorageCluster's block types, and
-// their update rules froze backup, network, openshift, and stretched settings
+// their update rules froze backup, network, OpenShift, and stretched settings
 // on a draft nobody had approved yet, so a reviewer's correction meant deleting
 // the draft and discovering again. A document is frozen by its approval, which
 // is the webhook's (TestEditingAnApprovedDocumentIsRefused), and by nothing
@@ -697,5 +697,19 @@ func TestAnUnapprovedDocumentTakesAnyEdit(t *testing.T) {
 				t.Fatalf("changing the block on a draft nobody approved: %v", err)
 			}
 		})
+	}
+}
+
+// A block group may name a device by its by-path link, which is what discovery
+// records for a disk with no by-id link: a virtio disk without a serial has
+// nothing else. The link carries the colons of the PCI address.
+func TestABlockGroupAcceptsASlotLink(t *testing.T) {
+	apiClient := apiServer(t)
+	config := aStoredDocument(t, apiClient, "slot-link")
+	config.Spec.NodeSets[0].Groups[0].Devices = &simplyblockv1alpha2.DeviceSelection{
+		Block: []string{"/dev/disk/by-path/pci-0000:00:08.0"},
+	}
+	if err := apiClient.Update(context.Background(), config); err != nil {
+		t.Errorf("a block group naming a device by its slot link was refused: %v", err)
 	}
 }

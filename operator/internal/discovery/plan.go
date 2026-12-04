@@ -125,6 +125,10 @@ const (
 	// native NVMe multipath, which can host a storage node and cannot mount a
 	// volume over more than one path.
 	NVMeMultipathUnavailable = "NVMeMultipathUnavailable"
+
+	// DeviceNamedBySlot names a worker whose drafted devices are named by a
+	// /dev/disk/by-path link.
+	DeviceNamedBySlot = "DeviceNamedBySlot"
 )
 
 // PlacementGroupLabel assigns a worker to a member: workers carrying one value
@@ -467,7 +471,18 @@ func claimable(controller nodeprobe.Controller) bool {
 // disks proposed none. Putting the specific answer first is what puts it in
 // front of the reviewer, since the class rule's is a pre-filter and never
 // reaches the explanation.
+//
+// The persistent name rule comes last. A disk the run's filter excludes is
+// reported as excluded, which is the answer to the question the filter asked;
+// only a disk the run would have taken is reported as having no name to take
+// it by.
 func BasicDeviceRules(run *simplyblockv1alpha2.DiscoverSpec) []DeviceRule {
+	return append(classAndFilterRules(run), PersistentNameRule{Class: ClassOf(run)})
+}
+
+// classAndFilterRules is BasicDeviceRules without the persistent name rule:
+// what the device is, whether it is free, and whether this run's filter wants it.
+func classAndFilterRules(run *simplyblockv1alpha2.DiscoverSpec) []DeviceRule {
 	class := ClassOf(run)
 	var filter *simplyblockv1alpha2.DeviceFilter
 	if run != nil {
@@ -685,6 +700,7 @@ func (p Planner) plan(reports []nodeprobe.Report, run *simplyblockv1alpha2.Disco
 	if run == nil || run.EnableFailureDomains == nil || *run.EnableFailureDomains {
 		plan.assignFailureDomains(failureDomainLabelOf(run))
 	}
+	plan.findSlotNames()
 	plan.noteMultipath()
 
 	if len(plan.Workers) > 0 && plan.Workers[0].Attachment == nil {

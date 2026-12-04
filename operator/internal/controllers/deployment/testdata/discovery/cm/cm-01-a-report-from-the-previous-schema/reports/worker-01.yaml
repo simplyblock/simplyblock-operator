@@ -54,48 +54,64 @@ data:
           "available": true,
           "content": "Blank",
           "kind": "Disk",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00005e0000001"
+          ],
           "model": "SAMSUNG MZQL23T8HCLS-00A07",
           "name": "nvme0n1",
           "numaNode": 0,
           "path": "/dev/nvme0n1",
           "pciAddress": "0000:5e:00.0",
           "sizeBytes": 3298534883328,
+          "stablePath": "/dev/disk/by-id/nvme-eui.00005e0000001",
           "transport": "NVMe"
         },
         {
           "available": true,
           "content": "Blank",
           "kind": "Disk",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00005f0000001"
+          ],
           "model": "SAMSUNG MZQL23T8HCLS-00A07",
           "name": "nvme1n1",
           "numaNode": 0,
           "path": "/dev/nvme1n1",
           "pciAddress": "0000:5f:00.0",
           "sizeBytes": 3298534883328,
+          "stablePath": "/dev/disk/by-id/nvme-eui.00005f0000001",
           "transport": "NVMe"
         },
         {
           "available": true,
           "content": "Blank",
           "kind": "Disk",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000af0000001"
+          ],
           "model": "SAMSUNG MZQL23T8HCLS-00A07",
           "name": "nvme2n1",
           "numaNode": 0,
           "path": "/dev/nvme2n1",
           "pciAddress": "0000:af:00.0",
           "sizeBytes": 3298534883328,
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000af0000001",
           "transport": "NVMe"
         },
         {
           "available": true,
           "content": "Blank",
           "kind": "Disk",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000b00000001"
+          ],
           "model": "SAMSUNG MZQL23T8HCLS-00A07",
           "name": "nvme3n1",
           "numaNode": 0,
           "path": "/dev/nvme3n1",
           "pciAddress": "0000:b0:00.0",
           "sizeBytes": 3298534883328,
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000b00000001",
           "transport": "NVMe"
         }
       ],
@@ -194,7 +210,7 @@ data:
       },
       "node": "worker-01",
       "probedAt": "2026-09-18T09:00:00Z",
-      "version": 11
+      "version": 12
     }
 kind: ConfigMap
 metadata:

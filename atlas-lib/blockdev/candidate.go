@@ -172,13 +172,19 @@ type Candidate struct {
 	// StablePath is the persistent /dev/disk name of this device, or empty when
 	// udev published none. It is what a caller accepting the candidate records,
 	// because Path is a position in this boot's enumeration order and names
-	// another device after the next reboot. StableLinkSet documents which link
-	// is chosen and why.
+	// another device after the next reboot. It is a by-path link only for a
+	// device with no link that names the device itself. StableLinkSet documents
+	// which link is chosen and why.
 	//
 	// It is on the candidate rather than on the embedded Disk because the two
 	// come from different places: a Disk is what sysfs says, and is readable
 	// from a captured tree, while these links exist only in a live /dev.
 	StablePath string
+
+	// Links is every /dev/disk link the device answers to, StablePath and its
+	// by-path link included, or nil when udev published none. A filter entry
+	// may name the device by any of them; only StablePath is recorded.
+	Links []string
 }
 
 // Available reports whether the device may be handed to a storage cluster.
@@ -273,6 +279,7 @@ func (in Inspector) Candidates(ctx context.Context) ([]Candidate, error) {
 	for _, disk := range disks {
 		candidate := judge(ctx, prober, disk, usage[disk.Name], byName)
 		candidate.StablePath = links.Preferred(disk.Path)
+		candidate.Links = links.Links(disk.Path)
 		candidates = append(candidates, candidate)
 	}
 	return candidates, nil

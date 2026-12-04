@@ -227,6 +227,38 @@ func devCases() map[string]Case {
 				"partition out of the smallest disk, so every disk keeps carrying data. " +
 				"The note names enableJournalDevice for a run that wants a disk dedicated.",
 		},
+		"DEV-22": {
+			Family: "dev", Slug: "a-disk-with-no-persistent-name",
+			Discover: &simplyblockv1alpha2.DiscoverSpec{
+				EnableLogicalBlockDevices: ptr.To(true),
+				DeviceFilter: &simplyblockv1alpha2.DeviceFilter{
+					BlockAllowList: []string{"/dev/vdb", "/dev/vdc", "/dev/vdd"},
+				},
+				EnableJournalDevice: ptr.To(true),
+			},
+			Reports: []nodeprobe.Report{host("worker-01", single, disks(
+				blk("vdb", 2*tb, unnamed()),
+				blk("vdc", 2*tb),
+				blk("vdd", 2*tb),
+			))},
+			Note: "vdb has a kernel path and nothing else: no by-id, by-partuuid, or by-path " +
+				"link. sbcli refuses a kernel path in --blk-names, so a draft naming it would " +
+				"fail at the node's configure. The allow list names all three by kernel path, " +
+				"which selects them, and the draft records vdc and vdd by their persistent " +
+				"names and refuses vdb with a reason that says to give the disk a serial.",
+		},
+		"DEV-23": {
+			Family: "dev", Slug: "a-disk-named-by-its-slot",
+			Discover: blockClass(),
+			Reports: []nodeprobe.Report{host("worker-01", single, disks(
+				blk("vdb", 2*tb, bySlot("0000:00:08.0")),
+				blk("vdc", 2*tb),
+			))},
+			Note: "vdb is a virtio disk defined without a serial, so its only links are " +
+				"by-path ones, and the draft records it by its pci- link. The run raises a " +
+				"DeviceNamedBySlot warning naming vdb, because a slot link follows whatever " +
+				"disk sits in the slot.",
+		},
 		"DEV-16": {
 			Family: "dev", Slug: "a-fabric-namespace-of-another-product",
 			Reports: []nodeprobe.Report{host("worker-01", single, disks(
@@ -268,6 +300,8 @@ func attachedVolume(name, volumeID string) nodeprobe.Device {
 func iscsiLUN(name string, size uint64) nodeprobe.Device {
 	device := blk(name, size)
 	device.Transport = string(blockdev.TransportISCSI)
+	device.StablePath = "/dev/disk/by-id/scsi-LIO-ORG_lun-" + name
+	device.Links = []string{device.StablePath}
 	return device
 }
 
