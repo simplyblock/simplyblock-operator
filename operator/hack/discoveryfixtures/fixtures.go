@@ -546,6 +546,8 @@ func refusalDetail(reason blockdev.Reason) string {
 		return "a member of the MD RAID array md0 (raid0)"
 	case blockdev.ReasonBusy:
 		return "the kernel refused an exclusive open: dm-0 holds it"
+	case blockdev.ReasonHeldOpen:
+		return "held open by reactor_0 (pid 4182)"
 	}
 	return "as the probe found it"
 }

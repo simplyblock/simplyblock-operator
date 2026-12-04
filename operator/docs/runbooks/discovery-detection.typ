@@ -379,6 +379,7 @@ The bus is read from the directories the device's sysfs path passes through. The
   [Swap], [`/proc/swaps`], [The device or a partition is active swap.], [`SwapArea`.],
   [Holders], [`/sys/class/block/<dev>/holders`], [Device-mapper, RAID, or multipath devices built on top.], [`Stacked`.],
   [Exclusive open], [Opening the device with `O_EXCL`], [The kernel refuses with nothing above to explain it.], [`Busy`.],
+  [Open files], [`/proc/<pid>/fd` (host), resolved to the device number], [A running process holds the device or a partition of it open, including one that did not exclude anyone (SPDK on a logical block device).], [`HeldOpen`.],
 )
 
 == Content on the device
