@@ -1055,6 +1055,7 @@ const (
 	GroupBackupCommit     TaskDTOFunctionName = "group_backup_commit"
 	GroupBackupDelete     TaskDTOFunctionName = "group_backup_delete"
 	JcCompResume          TaskDTOFunctionName = "jc_comp_resume"
+	JmRaidReshape         TaskDTOFunctionName = "jm_raid_reshape"
 	LvolBatchMigration    TaskDTOFunctionName = "lvol_batch_migration"
 	LvolMigration         TaskDTOFunctionName = "lvol_migration"
 	LvolSyncDel           TaskDTOFunctionName = "lvol_sync_del"
@@ -1099,6 +1100,8 @@ func (e TaskDTOFunctionName) Valid() bool {
 	case GroupBackupDelete:
 		return true
 	case JcCompResume:
+		return true
+	case JmRaidReshape:
 		return true
 	case LvolBatchMigration:
 		return true

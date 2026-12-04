@@ -69,6 +69,10 @@ spec:
           - --leader-elect
           - --health-probe-bind-address=:8081
           - --csi-link
+          # The link's serving certificate, which the operator issues once a
+          # ControlPlane with TLS exists. Peers that dial plaintext, under a
+          # ControlPlane with TLS off, are served plaintext.
+          - --csi-link-cert-path=/etc/simplyblock/csi-link-certs
         ports:
         - containerPort: 9500
           name: csi-link
@@ -106,6 +110,9 @@ spec:
         - name: tls
           mountPath: /etc/simplyblock/tls
           readOnly: true
+        - name: csi-link-certs
+          mountPath: /etc/simplyblock/csi-link-certs
+          readOnly: true
         securityContext:
           readOnlyRootFilesystem: true
           allowPrivilegeEscalation: false
@@ -138,5 +145,9 @@ spec:
       - name: tls
         secret:
           secretName: simplyblock-operator-client-tls
+          optional: true
+      - name: csi-link-certs
+        secret:
+          secretName: simplyblock-csi-link-tls
           optional: true
       terminationGracePeriodSeconds: 10
