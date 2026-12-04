@@ -130,8 +130,9 @@ func ClassOf(run *simplyblockv1alpha2.DiscoverSpec) DeviceClass {
 // each name to another disk. Both names exist and both resolve, so a deployment
 // naming the first would be handed a different disk and nothing would say so.
 //
-// A device udev published nothing for falls back to its kernel path, which is
-// all there is. That is the weaker name and it carries the failure above, but
+// A device with no link but its slot's is named by its by-path link (see
+// nodeprobe.Device.StablePath). A device udev published nothing for falls back
+// to its kernel path, which is all there is. That is the weaker name and it carries the failure above, but
 // refusing the device would hold up a deployment on a host whose disks are
 // otherwise perfectly usable, over a udev that published no link.
 func (c DeviceClass) Address(device nodeprobe.Device) string {
@@ -438,7 +439,8 @@ func (r AllowDenyRule) Admit(_ nodeprobe.Report, device nodeprobe.Device) (bool,
 //
 // The spellings are the kernel path and every /dev/disk link the probe
 // reported, by-path included. A virtio disk without a serial has no by-id link,
-// so its by-path link is the only persistent name an administrator can write.
+// so its by-path link is the only persistent name an administrator can write,
+// and it is the name the draft records.
 //
 // The NVMe class has one spelling and keeps it. A controller is named by its
 // slot, a filter names the slot, and a udev link on one of its namespaces is not

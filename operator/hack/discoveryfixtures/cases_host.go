@@ -357,8 +357,8 @@ func hostCases() map[string]Case {
 			Note: "The QEMU worker of HOST-03 with an allow list naming one of its two " +
 				"NVMe disks by its by-path link, the name an administrator reads off " +
 				"`ls -l /dev/disk/by-path` on a virtual machine. The draft proposes that " +
-				"disk alone and still names it by its by-id link, because a slot is " +
-				"matched but never recorded.",
+				"disk alone and still names it by its by-id link, which ranks above the " +
+				"slot: a slot is recorded only for a disk with no other link.",
 		},
 	}
 }

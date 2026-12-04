@@ -71,12 +71,13 @@ var selfReportedPrefixes = []string{
 // which mkfs writes and which moves to whatever disk an image is restored onto,
 // so they are not names of the device at all.
 //
-// by-path is read, but a link from it is never the one recorded (see
-// Preferred). It names the slot the device is plugged into, which hands the
-// link to the replacement when a disk is swapped. It is still a name the device
-// answers to, and on a virtual machine it is often the only one: a virtio disk
-// without a serial has no by-id link, so a filter written for such a disk names
-// it by its slot or by its kernel name.
+// by-path names the slot the device is plugged into rather than the device, and
+// hands its link to the replacement when a disk is swapped, so it ranks below
+// every link that names the device (see stableLinkRank). It is still the better
+// of the two names a device without such a link has left. A virtio disk without
+// a serial has no by-id link, and its kernel name moves whenever a disk ahead
+// of it is added or removed, while its PCI address moves only with its own
+// slot.
 var stableLinkDirs = []string{linkDirByPartUUID, linkDirByID, linkDirByPath}
 
 // StableLinkSet is every /dev/disk link the host publishes that names a device
@@ -138,15 +139,13 @@ func ReadStableLinks(cfg ScanConfig) (StableLinkSet, error) {
 }
 
 // Preferred is the one link to write down for the device at path, or the empty
-// string when udev published none that identifies the device.
+// string when udev published none.
 //
 // The order is the ordering of the set, which is documented on stableLinkRank.
-// A by-path link sorts last and is never returned: a device that has only a
-// slot has no persistent identity, and the caller falls back to the kernel path
-// and says so, as it does for a device with no link at all.
+// A by-path link is returned only for a device that has no other link.
 func (s StableLinkSet) Preferred(device string) string {
 	links := s[device]
-	if len(links) == 0 || isSlotLink(links[0]) {
+	if len(links) == 0 {
 		return ""
 	}
 	return links[0]
@@ -157,11 +156,6 @@ func (s StableLinkSet) Preferred(device string) string {
 // the filter picks whichever name they read off the host.
 func (s StableLinkSet) Links(device string) []string {
 	return slices.Clone(s[device])
-}
-
-// isSlotLink reports whether link names a slot rather than a device.
-func isSlotLink(link string) bool {
-	return filepath.Base(filepath.Dir(link)) == linkDirByPath
 }
 
 // linkTarget resolves one link to the device path it names, in the /dev the
@@ -198,11 +192,17 @@ func linkTarget(base, link string) (string, bool) {
 // from the model and serial the enclosure or the controller exports, which name
 // the thing the device is plugged into rather than the device.
 //
-// The by-path links come last, after every link that names the device.
+// The by-path links come last, after every link that names the device. Among
+// them the pci- link comes first: udev's current rules name a virtio device
+// that way, and the virtio-pci- link beside it is kept only for compatibility
+// with older rules, so it is the one a later udev may stop publishing.
 func stableLinkRank(link string) int {
 	switch filepath.Base(filepath.Dir(link)) {
 	case linkDirByPath:
-		return 3
+		if strings.HasPrefix(filepath.Base(link), "pci-") {
+			return 3
+		}
+		return 4
 	case linkDirByPartUUID:
 		return 0
 	case linkDirByID:

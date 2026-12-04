@@ -97,8 +97,7 @@ func TestEveryLinkOfADeviceIsReported(t *testing.T) {
 func TestTheFilesystemsOwnNamesAreNotStableLinks(t *testing.T) {
 	dev := devTree(t, map[string]string{
 		"disk/by-uuid/0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9": "sda",
-		"disk/by-label/data":                  "sda",
-		"disk/by-path/pci-0000:00:1f.2-ata-1": "sda",
+		"disk/by-label/data": "sda",
 	})
 
 	set, err := ReadStableLinks(ScanConfig{DevRoot: dev})
@@ -225,12 +224,13 @@ func TestACandidateCarriesItsPersistentName(t *testing.T) {
 	}
 }
 
-// A by-path link is a name the device answers to, so it is reported, but it is
-// never the one recorded. It names the slot the device sits in, which hands the
-// link to the replacement when a disk is swapped; a virtio disk without a
-// serial has no other /dev/disk name, and a filter written for a VM names it
-// this way.
-func TestABySlotLinkIsANameButNeverTheOneRecorded(t *testing.T) {
+// A device whose only /dev/disk links are by-path ones is recorded by its slot.
+// A virtio disk without a serial has nothing else, and the slot is the better
+// of the two names left: /dev/vdb moves when a disk ahead of it is added or
+// removed, while the PCI address moves only when this disk's own slot does.
+// The pci- link is chosen over virtio-pci-, which udev keeps only for
+// compatibility with older rules.
+func TestASlotIsRecordedWhenTheDeviceHasNoOtherName(t *testing.T) {
 	dev := devTree(t, map[string]string{
 		"disk/by-path/virtio-pci-0000:08:00.0": "vdb",
 		"disk/by-path/pci-0000:08:00.0":        "vdb",
@@ -242,12 +242,11 @@ func TestABySlotLinkIsANameButNeverTheOneRecorded(t *testing.T) {
 	}
 
 	device := filepath.Join(dev, "vdb")
-	want := filepath.Join(dev, "disk/by-path/virtio-pci-0000:08:00.0")
-	if links := set.Links(device); !slices.Contains(links, want) {
-		t.Errorf("vdb answers to %v, want %q among them", links, want)
+	if got, want := set.Preferred(device), filepath.Join(dev, "disk/by-path/pci-0000:08:00.0"); got != want {
+		t.Errorf("preferred %q, want %q", got, want)
 	}
-	if got := set.Preferred(device); got != "" {
-		t.Errorf("preferred %q, want none: a slot is not the device's identity", got)
+	if got := len(set.Links(device)); got != 2 {
+		t.Errorf("vdb answers to %d links, want 2", got)
 	}
 }
 
@@ -308,7 +307,7 @@ func TestACandidateCarriesEveryLinkItAnswersTo(t *testing.T) {
 			t.Errorf("%s carries the links %v, want %v", name, got, want)
 		}
 	}
-	if got := found(t, cands, "vda").StablePath; got != "" {
-		t.Errorf("vda carries the persistent name %q, and a slot is not one", got)
+	if got, want := found(t, cands, "vda").StablePath, filepath.Join(dev, "disk/by-path/virtio-pci-0000:08:00.0"); got != want {
+		t.Errorf("vda carries the persistent name %q, want its slot %q", got, want)
 	}
 }

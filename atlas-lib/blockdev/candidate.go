@@ -172,8 +172,9 @@ type Candidate struct {
 	// StablePath is the persistent /dev/disk name of this device, or empty when
 	// udev published none. It is what a caller accepting the candidate records,
 	// because Path is a position in this boot's enumeration order and names
-	// another device after the next reboot. StableLinkSet documents which link
-	// is chosen and why.
+	// another device after the next reboot. It is a by-path link only for a
+	// device with no link that names the device itself. StableLinkSet documents
+	// which link is chosen and why.
 	//
 	// It is on the candidate rather than on the embedded Disk because the two
 	// come from different places: a Disk is what sysfs says, and is readable

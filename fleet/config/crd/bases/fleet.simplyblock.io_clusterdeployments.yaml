@@ -1257,13 +1257,16 @@ spec:
                                 properties:
                                   block:
                                     description: |-
-                                      Block names logical block devices by path ("/dev/sdb"). It expands into the
+                                      Block names logical block devices by path: a persistent /dev/disk name
+                                      such as /dev/disk/by-id/wwn-0x5000c500a1b2c3d4, the by-path link
+                                      /dev/disk/by-path/pci-0000:00:08.0 for a disk that reports no
+                                      identifier, or a kernel path such as /dev/sdb. It expands into the
                                       same config.deviceNames as NVMe, which takes a PCI address and a device
                                       path in one list. It is the alternative to NVMe rather than a companion of
                                       it: the two classes are not mixed within a cluster.
                                     items:
                                       maxLength: 255
-                                      pattern: ^/dev/[a-zA-Z0-9._/-]+$
+                                      pattern: ^/dev/[a-zA-Z0-9._:/-]+$
                                       type: string
                                     maxItems: 128
                                     type: array

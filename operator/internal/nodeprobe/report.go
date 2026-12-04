@@ -490,7 +490,10 @@ type Device struct {
 	// hands /dev/sdb to a different disk, and a deployment that recorded it
 	// would select that other disk on the next configure. This is read off the
 	// device itself (its WWN, or the identifier in its own partition table),
-	// and outlives the reboot.
+	// and outlives the reboot. A device that reports no identifier, such as a
+	// virtio disk without a serial, is named by its by-path link instead: the
+	// PCI address of its slot, which outlives the reboot too and moves only
+	// when the disk's own slot does.
 	//
 	// Empty for a device udev published no link for, which is an answer rather
 	// than an omission: such a device has no persistent name, and a reader has

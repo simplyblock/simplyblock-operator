@@ -331,7 +331,7 @@ The probe lists every block device in `/sys/class/block`. Hidden NVMe multipath 
 
 #grid(cols, head,
   [Name, path], [The kernel name and `/dev/<name>`], [For example `sdb`, `nvme0n1`.], [Fallback name in logical block device mode.],
-  [Stable path], [`/dev/disk/by-partuuid`, `/dev/disk/by-id`], [Preferred in this order: `by-partuuid`, then by-id links built from the device's own identifier (`wwn-`, `nvme-eui.`, `nvme-uuid.`), then other by-id links (model and serial). `by-path` links are reported but never chosen; `by-uuid` and `by-label` are never read.], [The device name in logical block device mode.],
+  [Stable path], [`/dev/disk/by-partuuid`, `/dev/disk/by-id`, `/dev/disk/by-path`], [Preferred in this order: `by-partuuid`, then by-id links built from the device's own identifier (`wwn-`, `nvme-eui.`, `nvme-uuid.`), then other by-id links (model and serial), then `by-path` links (`pci-` before `virtio-pci-`). A `by-path` link is chosen only for a device with no other link, such as a virtio disk without a serial. `by-uuid` and `by-label` are never read.], [The device name in logical block device mode.],
   [Links], [`/dev/disk/by-partuuid`, `/dev/disk/by-id`, `/dev/disk/by-path`], [Every link the device answers to, the stable path included.], [Matched by `blockAllowList` and `blockDenyList`, together with the kernel path.],
   [PCI address], [The controller of the device], [For example `0000:5e:00.0`.], [The device name in NVMe mode.],
   [Size], [`size` (512-byte sectors)], [Bytes. 0 is refused as `NoCapacity`.], [Size filter, journal disk, grouping.],

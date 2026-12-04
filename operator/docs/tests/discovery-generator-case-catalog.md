@@ -542,7 +542,7 @@ other ground admits it.
 | HOST-01 | The six NVMe workers of e2e run 35988660084, replayed from sysfs         | One group per worker. One PCI address each, the two namespaces counted once. The extra worker refused: its only disk is its boot disk                                                                                                  | `CM`    |
 | HOST-02 | The three block workers of e2e run 35975993533, on a block run           | One group per worker, `devices.block` holding `sdb` and `sdc`. The partitioned boot disk refused, and the extra worker with it                                                                                                         | `CM`    |
 | HOST-03 | A QEMU worker with two NVMe disks and a DVD-ROM, on a block run          | One group, `devices.block` holding each namespace's own `nvme-eui.` link rather than `/dev/nvme0n1` and `/dev/nvme1n1`, which name this boot's enumeration order. The optical drive refused as removable, the boot disk as partitioned | `CM`    |
-| HOST-04 | The HOST-03 worker, its allow list naming one disk by its `by-path` link | One group, `devices.block` holding only that disk, named by its `nvme-eui.` link: the slot is matched and never recorded. The other NVMe disk refused as not in the allow list                                                         | `CM`    |
+| HOST-04 | The HOST-03 worker, its allow list naming one disk by its `by-path` link | One group, `devices.block` holding only that disk, named by its `nvme-eui.` link, which ranks above the slot. The other NVMe disk refused as not in the allow list                                                                     | `CM`    |
 
 ---
 
