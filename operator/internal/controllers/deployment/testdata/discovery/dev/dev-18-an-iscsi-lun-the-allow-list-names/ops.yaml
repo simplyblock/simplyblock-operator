@@ -11,7 +11,7 @@ spec:
       - /dev/sdb
       - /dev/vdb
     enableLogicalBlockDevices: true
-    forceJournalDevice: true
+    enableJournalDevice: true
 status:
   environment: K3s
   step: {}

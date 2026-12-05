@@ -62,6 +62,12 @@ func (cs *Server) ValidateVolumeCapabilities(
 			return &csi.ValidateVolumeCapabilitiesResponse{Message: ""}, nil
 		}
 	}
+	// The advertised modes are the driver's, not every volume's: a ReadOnlyMany
+	// filesystem is refused here as CreateVolume refuses it, because a static
+	// or pre-existing volume reaches a node without passing CreateVolume.
+	if err := refuseReadOnlyMany(req.GetVolumeCapabilities()); err != nil {
+		return &csi.ValidateVolumeCapabilitiesResponse{Message: status.Convert(err).Message()}, nil
+	}
 	return &csi.ValidateVolumeCapabilitiesResponse{
 		Confirmed: &csi.ValidateVolumeCapabilitiesResponse_Confirmed{
 			VolumeCapabilities: req.GetVolumeCapabilities(),
@@ -82,6 +88,11 @@ func (cs *Server) ControllerGetVolume(
 		return nil, err
 	}
 
+	// A peer cluster's volume that failed over onto this site is read from
+	// its clone here, not from the other site, which may be cut off.
+	if moved, ok := movedOnThisSite(ctx, volumeID, spdkVol); ok {
+		spdkVol = moved
+	}
 	sbclient, err := clusters.Client(ctx, spdkVol.ClusterID, spdkVol.PoolRef)
 	if err != nil {
 		klog.Errorf("failed to create spdk client: %v", err)

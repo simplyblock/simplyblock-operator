@@ -84,6 +84,12 @@ type ControlPlane interface {
 	// of a stretched cluster. Setting the value it already has is a success.
 	SetLeaderSite(ctx context.Context, clusterID, site string) error
 
+	// SetClusterBackupConfig sets the cluster's backup location. The control
+	// plane accepts this only once per cluster, refused (*atlascp.StatusError,
+	// status 400) once it already has one -- a repeat call is expected to
+	// refuse this way and is not an error a caller needs to guard against.
+	SetClusterBackupConfig(ctx context.Context, clusterID string, backup atlascp.ClusterBackup) error
+
 	// Reachability has the control plane probe the given management addresses
 	// once, with the storage-node monitor's own check. ErrReachabilityUnsupported
 	// when the control plane has no such probe.
@@ -189,6 +195,16 @@ func (c *httpControlPlane) Cluster(
 		return atlascp.Cluster{}, err
 	}
 	return api.GetCluster(ctx, clusterID)
+}
+
+func (c *httpControlPlane) SetClusterBackupConfig(
+	ctx context.Context, clusterID string, backup atlascp.ClusterBackup,
+) error {
+	api, err := c.atlasFor(ctx)
+	if err != nil {
+		return err
+	}
+	return api.SetClusterBackupConfig(ctx, clusterID, backup)
 }
 
 func (c *httpControlPlane) Clusters(ctx context.Context) ([]atlascp.Cluster, error) {
@@ -457,14 +473,15 @@ func (c *httpControlPlane) call(
 
 // ControlPlaneError is a request the control plane refused. It carries the
 // status and the whole body, because the body is where the control plane says
-// why.
+// why. Error carries only the control plane's message from it, through
+// webapi.ErrorDetail, because the text reaches events and status.
 type ControlPlaneError struct {
 	Status int
 	Body   string
 }
 
 func (e *ControlPlaneError) Error() string {
-	return fmt.Sprintf("the control plane answered %d: %s", e.Status, e.Body)
+	return fmt.Sprintf("the control plane answered %d: %s", e.Status, webapi.ErrorDetail([]byte(e.Body)))
 }
 
 // clientFor is the client this call goes out on.

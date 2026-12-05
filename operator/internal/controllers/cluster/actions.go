@@ -35,6 +35,7 @@ import (
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/stepclaim"
 	"github.com/simplyblock/simplyblock-operator/internal/cpinformer"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
+	"github.com/simplyblock/simplyblock-operator/internal/webapi"
 )
 
 // perform runs one step of one action and reports whether it has finished.
@@ -188,7 +189,7 @@ func (r *StorageClusterOpsReconciler) requestGrowDevices(
 		var refusal *ControlPlaneError
 		if errors.As(err, &refusal) && refusal.Status == http.StatusConflict {
 			return false, fatalf("the control plane refused to grow the devices of cluster %s: %s",
-				ops.Spec.ClusterRef, refusal.Body)
+				ops.Spec.ClusterRef, webapi.ErrorDetail([]byte(refusal.Body)))
 		}
 		return false, fmt.Errorf("grow the devices of cluster %s: %w", ops.Spec.ClusterRef, err)
 	}

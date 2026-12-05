@@ -233,7 +233,7 @@ func (r *BackupImportReconciler) exportBackup(
 		return nil, fmt.Errorf("backup %s not found on source cluster", backupID)
 	}
 	if status >= 300 {
-		return nil, fmt.Errorf("export API failed: status=%d body=%s", status, string(body))
+		return nil, fmt.Errorf("export API failed: status=%d body=%s", status, webapi.ErrorDetail(body))
 	}
 	// An export that carries no manifest would import as a success and leave the
 	// restore with nothing to read, so it is refused here instead.
@@ -260,7 +260,7 @@ func (r *BackupImportReconciler) importBackup(
 		return 0, err
 	}
 	if status >= 300 {
-		return 0, fmt.Errorf("import API failed: status=%d body=%s", status, string(body))
+		return 0, fmt.Errorf("import API failed: status=%d body=%s", status, webapi.ErrorDetail(body))
 	}
 	var resp importBackupsResponse
 	if err := json.Unmarshal(body, &resp); err != nil {

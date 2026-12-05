@@ -156,3 +156,29 @@ func TestRefusedClusterGrowthFails(t *testing.T) {
 		t.Errorf("a failed operation kept the cluster locked by %q", cluster.Status.ActiveOpsRef)
 	}
 }
+
+// Regression: simplyblock-operator#1014 review. A refused growth put the whole
+// response body into the operation's status.message, stack trace included.
+func TestRefusedClusterGrowthCarriesOnlyTheControlPlanesMessage(t *testing.T) {
+	api := &fakeControlPlane{
+		cluster: func(string) (atlascp.Cluster, error) { return activeCluster(), nil },
+		growDevices: func(string) (atlascp.ClusterDeviceGrowth, error) {
+			return atlascp.ClusterDeviceGrowth{}, &ControlPlaneError{
+				Status: http.StatusConflict,
+				Body: `{"detail":"Online device growth needs a cluster in lblk device mode",` +
+					`"stacktrace":"Traceback (most recent call last): File \"/app/x.py\""}`,
+			}
+		},
+	}
+	ops := newTestOps(simplyblockv1alpha2.StorageClusterOpsActionGrowDevices)
+	r := newOpsReconciler(t, api, &recorder{}, newTestCluster(), ops)
+
+	got, _ := reconcileOps(t, r, 6)
+
+	if !strings.Contains(got.Status.Message, "needs a cluster in lblk device mode") {
+		t.Errorf("message = %q, want the control plane's reason", got.Status.Message)
+	}
+	if strings.Contains(got.Status.Message, "Traceback") || strings.Contains(got.Status.Message, `"detail"`) {
+		t.Errorf("message = %q, want the reason without the body around it", got.Status.Message)
+	}
+}

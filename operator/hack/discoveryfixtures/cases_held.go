@@ -163,8 +163,8 @@ func failCases() map[string]Case {
 	}
 	partitions := func(name string) nodeprobe.Report {
 		return host(name, cpu(1, 16, 2), disks(
-			nvme("nvme0n1p1", "0000:5e:00.0", 0, 512*gb, partOf()),
-			nvme("nvme0n1p2", "0000:5e:00.0", 0, 512*gb, partOf()),
+			nvme("nvme0n1p1", "0000:5e:00.0", 0, 512*gb, partOf("nvme0n1")),
+			nvme("nvme0n1p2", "0000:5e:00.0", 0, 512*gb, partOf("nvme0n1")),
 		))
 	}
 

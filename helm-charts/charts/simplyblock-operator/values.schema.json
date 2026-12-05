@@ -401,18 +401,6 @@
                 }
               }
             },
-            "thanos": {
-              "type": "object",
-              "properties": {
-                "pullPolicy": {
-                  "enum": [
-                    "Always",
-                    "IfNotPresent",
-                    "Never"
-                  ]
-                }
-              }
-            },
             "fluentbit": {
               "type": "object",
               "properties": {
@@ -479,6 +467,10 @@
         },
         "enableNVMeTCPModuleInstall": {
           "type": "boolean"
+        },
+        "maxAttachedVolumesPerWorker": {
+          "type": "integer",
+          "minimum": 0
         },
         "controllerNodeSelector": {
           "type": "object"
@@ -628,10 +620,14 @@
         "enableLogicalBlockDevices": {
           "type": "boolean"
         },
+        "blockDeviceUnit": {
+          "type": "string",
+          "enum": ["Disks", "Partitions"]
+        },
         "enablePartitionedDevices": {
           "type": "boolean"
         },
-        "forceJournalDevice": {
+        "enableJournalDevice": {
           "type": "boolean"
         },
         "network": {

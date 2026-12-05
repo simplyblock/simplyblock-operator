@@ -53,6 +53,25 @@ func TestABlockRunStatesItsClassOnTheDiscoverBlock(t *testing.T) {
 	}
 }
 
+// A block filter may name a device by its by-path link, which carries the
+// colons of the PCI address. A virtio disk without a serial has no other
+// /dev/disk name, so refusing the colon left a VM nothing to write but the
+// kernel name.
+func TestABlockFilterAcceptsASlotLink(t *testing.T) {
+	apiClient := apiServer(t)
+
+	run := aDiscoverRun(map[string]any{
+		"enableLogicalBlockDevices": true,
+		"deviceFilter": map[string]any{
+			"blockAllowList": []any{"/dev/disk/by-path/virtio-pci-0000:08:00.0"},
+			"blockDenyList":  []any{"/dev/disk/by-path/pci-0000:00:1f.2-ata-1.0"},
+		},
+	})
+	if err := apiClient.Create(context.Background(), run, client.FieldValidation("Strict")); err != nil {
+		t.Fatalf("a block run naming devices by their slot link was refused: %v", err)
+	}
+}
+
 // The filter narrows devices and does not choose their class, so the class
 // stated inside it is a field the schema does not carry.
 func TestTheDeviceFilterNoLongerCarriesTheClass(t *testing.T) {
@@ -67,6 +86,48 @@ func TestTheDeviceFilterNoLongerCarriesTheClass(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "enableLogicalBlockDevices") {
 		t.Errorf("refused for the wrong reason: %v", err)
+	}
+}
+
+// The unit a logical block device run hands over, whole disks or partitions, is
+// a statement about that class alone. An NVMe run takes every device whole, so
+// one naming a unit is refused, and the refusal says what to set.
+func TestTheBlockDeviceUnitNeedsTheBlockClass(t *testing.T) {
+	apiClient := apiServer(t)
+	ctx := context.Background()
+
+	for _, unit := range []string{"Disks", "Partitions"} {
+		block := aDiscoverRun(map[string]any{"enableLogicalBlockDevices": true, "blockDeviceUnit": unit})
+		if err := apiClient.Create(ctx, block, client.FieldValidation("Strict")); err != nil {
+			t.Errorf("a block run of %s was refused: %v", unit, err)
+		}
+	}
+	// The waiver beside the unit is accepted in both modes: it applies to a run
+	// of whole disks and is ignored by a run of partitions.
+	both := aDiscoverRun(map[string]any{
+		"enableLogicalBlockDevices": true, "blockDeviceUnit": "Partitions", "enablePartitionedDevices": true,
+	})
+	if err := apiClient.Create(ctx, both, client.FieldValidation("Strict")); err != nil {
+		t.Errorf("a block run of partitions that also sets the waiver was refused: %v", err)
+	}
+
+	for name, discover := range map[string]map[string]any{
+		"with the class unset": {"blockDeviceUnit": "Partitions"},
+		"with the class false": {"enableLogicalBlockDevices": false, "blockDeviceUnit": "Disks"},
+	} {
+		err := apiClient.Create(ctx, aDiscoverRun(discover), client.FieldValidation("Strict"))
+		if err == nil {
+			t.Errorf("an NVMe run %s naming a blockDeviceUnit was stored", name)
+			continue
+		}
+		if !strings.Contains(err.Error(), "blockDeviceUnit") || !strings.Contains(err.Error(), "requires enableLogicalBlockDevices") {
+			t.Errorf("an NVMe run %s was refused for the wrong reason: %v", name, err)
+		}
+	}
+
+	unknown := aDiscoverRun(map[string]any{"enableLogicalBlockDevices": true, "blockDeviceUnit": "Volumes"})
+	if err := apiClient.Create(ctx, unknown, client.FieldValidation("Strict")); err == nil {
+		t.Error("a run naming a unit that is neither Disks nor Partitions was stored")
 	}
 }
 

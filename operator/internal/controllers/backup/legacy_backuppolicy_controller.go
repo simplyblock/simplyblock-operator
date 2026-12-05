@@ -384,7 +384,7 @@ func (r *BackupPolicyReconciler) handleDeletion(
 		if status >= 300 && status != http.StatusNotFound {
 			log.Info("Backup policy delete returned non-success status", "status", status, "body", string(body))
 			r.Recorder.Eventf(policyCR, nil, corev1.EventTypeWarning, eventReasonPolicyDeleteFailed, eventReasonPolicyDeleteFailed,
-				"Backup policy delete returned status %d: %s", status, string(body))
+				"Backup policy delete returned status %d: %s", status, webapi.ErrorDetail(body))
 			return ctrl.Result{RequeueAfter: backupPolicyReconcileRequeue}, nil
 		}
 	}
@@ -450,7 +450,7 @@ func (r *BackupPolicyReconciler) listPolicies(
 		return nil, err
 	}
 	if status >= 300 {
-		return nil, fmt.Errorf("list backup policies failed: status=%d body=%s", status, string(body))
+		return nil, fmt.Errorf("list backup policies failed: status=%d body=%s", status, webapi.ErrorDetail(body))
 	}
 
 	var policies []backupPolicyAPIResponse
@@ -480,7 +480,7 @@ func (r *BackupPolicyReconciler) createPolicy(
 		return "", err
 	}
 	if status >= 300 {
-		return "", fmt.Errorf("create backup policy failed: status=%d body=%s", status, string(body))
+		return "", fmt.Errorf("create backup policy failed: status=%d body=%s", status, webapi.ErrorDetail(body))
 	}
 
 	policyID := headers.Get("X-Policy-Id")
@@ -507,7 +507,7 @@ func (r *BackupPolicyReconciler) attachPolicy(
 		return err
 	}
 	if status >= 300 {
-		return fmt.Errorf("attach policy failed: status=%d body=%s", status, string(body))
+		return fmt.Errorf("attach policy failed: status=%d body=%s", status, webapi.ErrorDetail(body))
 	}
 	return nil
 }
@@ -539,7 +539,7 @@ func (r *BackupPolicyReconciler) detachPolicy(
 		if isAttachmentNotFound(status, body) {
 			return nil
 		}
-		return fmt.Errorf("detach policy failed: status=%d body=%s", status, string(body))
+		return fmt.Errorf("detach policy failed: status=%d body=%s", status, webapi.ErrorDetail(body))
 	}
 	return nil
 }

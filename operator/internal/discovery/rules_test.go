@@ -93,6 +93,7 @@ func TestClassRuleRefusesADeviceItCannotName(t *testing.T) {
 func TestWholeDiskRuleRefusesAPartition(t *testing.T) {
 	part := disk("nvme0n1p1", "0000:5e:00.0", 0, tb)
 	part.Kind = string(blockdev.KindPartition)
+	part.Parent = "nvme0n1"
 
 	if ok, why := admit(WholeDiskRule{}, part); ok {
 		t.Error("admitted a partition as backend storage")

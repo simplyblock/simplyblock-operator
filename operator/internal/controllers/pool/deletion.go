@@ -188,7 +188,7 @@ func (r *StoragePoolReconciler) deleteBackendPool(
 	case status == http.StatusNotFound:
 		return nil
 	case status >= 300:
-		return fmt.Errorf("status %d: %s", status, string(body))
+		return fmt.Errorf("status %d: %s", status, webapi.ErrorDetail(body))
 	}
 	return nil
 }

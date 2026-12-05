@@ -17,10 +17,8 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	atlascp "github.com/simplyblock/atlas/controlplane"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	clustercontroller "github.com/simplyblock/simplyblock-operator/internal/controllers/cluster"
-	"github.com/simplyblock/simplyblock-operator/internal/webapi"
 )
 
 const (
@@ -80,10 +78,10 @@ func (r *SimplyblockDriverReconciler) readCSICredentials(
 	return creds, nil
 }
 
-// clusterListenerPorts asks one cluster's control plane for its nodes' ports.
+// clusterListenerPorts asks one cluster's control plane for its nodes' ports,
+// over the entry's cluster_ca when it carries one.
 func clusterListenerPorts(ctx context.Context, e clustercontroller.CSIClusterEntry) ([]int32, error) {
-	cfg := webapi.NewClient(e.ClusterEndpoint).AtlasConfig(webapi.WithBearerToken(ctx, e.ClusterSecret))
-	api, err := atlascp.New(cfg)
+	api, err := remoteAPI(ctx, e.ClusterEndpoint, e.ClusterSecret, e.ClusterCA)
 	if err != nil {
 		return nil, fmt.Errorf("control-plane client for cluster %s: %w", e.ClusterID, err)
 	}

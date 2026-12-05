@@ -106,7 +106,7 @@ func envNamed(env []corev1.EnvVar, name string) *corev1.EnvVar {
 // Regression: 2026-10-06-graylog-receives-nothing — no database pod was marked,
 // so the processes holding every cluster definition never reached Graylog.
 func TestEveryDatabaseProcessClassIsShippedToTheLogCollector(t *testing.T) {
-	cluster := foundationDBCluster(localControlPlane())
+	cluster := foundationDBCluster(localControlPlane(), fdbSpread{})
 
 	for _, class := range []string{"general", "storage", "log"} {
 		annotations, _, _ := unstructured.NestedStringMap(cluster.Object,
@@ -119,7 +119,7 @@ func TestEveryDatabaseProcessClassIsShippedToTheLogCollector(t *testing.T) {
 }
 
 // Every workload the install applies is marked for the log collector: the
-// database's operator and its exporter, the object store, the management API
+// database's operator and its exporter, the management API
 // and the service pools beside it, and the index Job.
 //
 // Regression: 2026-10-06-graylog-receives-nothing — the FoundationDB operator,
@@ -127,8 +127,8 @@ func TestEveryDatabaseProcessClassIsShippedToTheLogCollector(t *testing.T) {
 // Graylog while the services beside them did.
 func TestEveryWorkloadTheInstallAppliesIsShippedToTheLogCollector(t *testing.T) {
 	cp := localControlPlane()
-	objects := append(foundationDBObjects(cp),
-		append(datastoreObjects(cp), managementAPIObjects(cp)...)...)
+	objects := append(foundationDBObjects(cp, fdbSpread{}),
+		managementAPIObjects(cp)...)
 	objects = append(objects, indexJob(cp))
 
 	for _, obj := range objects {

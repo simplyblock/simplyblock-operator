@@ -28,6 +28,8 @@ import (
 const (
 	// remoteClusterSecretKey is where a credentials Secret holds the cluster secret.
 	remoteClusterSecretKey = "cluster_secret"
+	// caBundleKey is where a CA bundle Secret holds the bundle.
+	caBundleKey = "ca.crt"
 
 	reasonRemoteClusterConnected          = "RemoteClusterConnected"
 	reasonRemoteClusterUnreachable        = "RemoteClusterUnreachable"
@@ -135,14 +137,69 @@ func (r *SimplyblockDriverReconciler) checkRemoteCluster(
 		return status, nil, nil
 	}
 
+	bundle, err := r.caBundle(ctx, namespace, item.CABundleSecretRef)
+	if errors.Is(err, errCABundleUnavailable) || errors.Is(err, atlascp.ErrInvalidCABundle) {
+		status.State = simplyblockv1alpha2.RemoteStorageClusterCredentialsMissing
+		status.Message = err.Error()
+		return status, nil, nil
+	}
+	if err != nil {
+		return status, nil, err
+	}
+
 	now := metav1.Now()
 	status.LastProbeTime = &now
-	status.State, status.Message = remoteStateOf(probeRemoteCluster(ctx, item.Endpoint, item.ClusterID, secret))
+	status.State, status.Message = remoteStateOf(probeRemoteCluster(ctx, item.Endpoint, item.ClusterID, secret, bundle))
 	return status, &clustercontroller.CSIClusterEntry{
 		ClusterID:       item.ClusterID,
 		ClusterEndpoint: item.Endpoint,
 		ClusterSecret:   secret,
+		ClusterCA:       bundle,
 	}, nil
+}
+
+// errCABundleUnavailable is a CA bundle Secret, or its ca.crt key, that does
+// not exist.
+var errCABundleUnavailable = errors.New("the CA bundle is unavailable")
+
+// caBundle reads the PEM bundle a CA reference names, or "" for no reference.
+// A missing Secret or key wraps errCABundleUnavailable, and a bundle with no
+// certificate atlascp.ErrInvalidCABundle.
+func (r *SimplyblockDriverReconciler) caBundle(
+	ctx context.Context, namespace string, ref *corev1.LocalObjectReference,
+) (string, error) {
+	if ref == nil {
+		return "", nil
+	}
+	key := caBundleKey
+	var secret corev1.Secret
+	if err := r.Get(ctx, client.ObjectKey{Namespace: namespace, Name: ref.Name}, &secret); err != nil {
+		if apierrors.IsNotFound(err) {
+			return "", fmt.Errorf("%w: Secret %s does not exist", errCABundleUnavailable, ref.Name)
+		}
+		return "", fmt.Errorf("reading the CA bundle Secret %s: %w", ref.Name, err)
+	}
+	bundle, ok := secret.Data[key]
+	if !ok {
+		return "", fmt.Errorf("%w: Secret %s has no %s key", errCABundleUnavailable, ref.Name, key)
+	}
+	if _, err := atlascp.ParseCABundle(bundle); err != nil {
+		return "", fmt.Errorf("the %s key of Secret %s: %w", key, ref.Name, err)
+	}
+	return string(bundle), nil
+}
+
+// remoteAPI is the client for a remote cluster's management API: verified
+// against bundle alone when there is one, and otherwise as any other endpoint.
+func remoteAPI(ctx context.Context, endpoint, secret, bundle string) (*atlascp.Client, error) {
+	if bundle == "" {
+		return atlascp.New(webapi.NewClient(endpoint).AtlasConfig(webapi.WithBearerToken(ctx, secret)))
+	}
+	transport, err := atlascp.CATransport([]byte(bundle))
+	if err != nil {
+		return nil, err
+	}
+	return atlascp.New(atlascp.Config{Endpoint: endpoint, Token: secret, Timeout: webapi.RequestTimeout, Transport: transport})
 }
 
 // clusterSecret reads the cluster secret from a credentials Secret.
@@ -163,8 +220,8 @@ func (r *SimplyblockDriverReconciler) clusterSecret(
 // probeRemoteCluster asks a cluster's management API for its storage nodes,
 // which needs a reachable endpoint, an accepted cluster secret, and a cluster
 // of that ID.
-func probeRemoteCluster(ctx context.Context, endpoint, clusterID, secret string) error {
-	api, err := atlascp.New(webapi.NewClient(endpoint).AtlasConfig(webapi.WithBearerToken(ctx, secret)))
+func probeRemoteCluster(ctx context.Context, endpoint, clusterID, secret, bundle string) error {
+	api, err := remoteAPI(ctx, endpoint, secret, bundle)
 	if err != nil {
 		return err
 	}

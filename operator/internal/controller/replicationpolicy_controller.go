@@ -225,7 +225,7 @@ func (r *ReplicationPolicyReconciler) reconcileDelete(
 		body, status, err := apiClient.Do(ctx, http.MethodDelete, endpoint, nil)
 		if err != nil || (status >= 300 && status != http.StatusNotFound) {
 			if err == nil {
-				err = fmt.Errorf("status %d: %s", status, string(body))
+				err = fmt.Errorf("status %d: %s", status, webapi.ErrorDetail(body))
 			}
 			log.Error(err, "failed to delete backend ReplicationPolicy", "id", policy.Status.BackendPolicyID)
 			return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
@@ -253,7 +253,7 @@ func (r *ReplicationPolicyReconciler) ensureBackendPolicy(
 	body, status, err := apiClient.Do(ctx, http.MethodGet, listEndpoint, nil)
 	if err != nil || status >= 300 {
 		if err == nil {
-			err = fmt.Errorf("status %d: %s", status, string(body))
+			err = fmt.Errorf("status %d: %s", status, webapi.ErrorDetail(body))
 		}
 		return "", fmt.Errorf("list replication policies: %w", err)
 	}
@@ -282,7 +282,7 @@ func (r *ReplicationPolicyReconciler) ensureBackendPolicy(
 	body, status, err = apiClient.Do(ctx, http.MethodPost, listEndpoint, reqBody)
 	if err != nil || status >= 300 {
 		if err == nil {
-			err = fmt.Errorf("status %d: %s", status, string(body))
+			err = fmt.Errorf("status %d: %s", status, webapi.ErrorDetail(body))
 		}
 		return "", fmt.Errorf("create replication policy: %w", err)
 	}
@@ -291,7 +291,7 @@ func (r *ReplicationPolicyReconciler) ensureBackendPolicy(
 		return "", fmt.Errorf("unmarshal create-policy response: %w", err)
 	}
 	if created.ID == "" {
-		return "", fmt.Errorf("create replication policy: empty id in response: %s", string(body))
+		return "", fmt.Errorf("create replication policy: empty id in response: %s", webapi.ErrorDetail(body))
 	}
 	return created.ID, nil
 }
