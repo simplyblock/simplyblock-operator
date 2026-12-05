@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/simplyblock/simplyblock-operator/test/integration/fabric"
+	"github.com/simplyblock/simplyblock-operator/test/integration/testresult"
 )
 
 // The grown volume's identity, and the sizes it moves between. Small, because
@@ -215,8 +216,8 @@ func runOnNode(ctx context.Context, t *testing.T, sh *fabric.Shell, env map[stri
 	if err != nil {
 		t.Fatalf("%s failed on %s: %v", phase, sh.Node(), err)
 	}
-	if !strings.Contains(out, "PASS") || strings.Contains(out, "FAIL") {
-		t.Fatalf("%s did not pass on %s", phase, sh.Node())
+	if verdict := testresult.Judge(out, []string{phase}, noSkip); verdict != nil {
+		t.Fatalf("%s did not pass on %s: %v", phase, sh.Node(), verdict)
 	}
 }
 

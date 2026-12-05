@@ -276,6 +276,25 @@ call, and a fake `nvme` first on `PATH` plays the nvme-cli that cannot be reaped
 | U-132 | A plugin that does not know its pod, or has no API client, records no event and reports that it did not                                   | Negative   | `TestStartRefusalWithoutAPodIsNotRecorded`         |
 | U-133 | On a host whose kernel is not Ubuntu's, the refusal names the module and no package                                                       | Negative   | `TestRefusalNamesNoPackageOnAHostThatIsNotUbuntu`  |
 
+### The Integration Suite's Verdict
+
+File: `test/integration/testresult/testresult_test.go` (new)
+
+The suites drivers read the on-node binary's output back as text. They used to
+accept any output containing `PASS` and no `FAIL`, so a skipped phase read as a
+pass (`2026-12-04-integration-skip-reads-as-pass`). `Judge` reads the per-test
+outcome lines instead.
+
+| ID    | Scenario                                                                                 | Type       | Test                                     |
+|-------|------------------------------------------------------------------------------------------|------------|------------------------------------------|
+| U-134 | A driven phase that skips and still prints `PASS` is judged as not run, naming the phase | Regression | `TestJudgeFailsAPhaseThatSkipped`        |
+| U-135 | A run that selects no test is judged as failed                                           | Regression | `TestJudgeFailsARunThatSelectedNothing`  |
+| U-136 | A skip outside the allowlist fails a full on-node run, naming the test                   | Regression | `TestJudgeFailsASkipOutsideTheAllowlist` |
+| U-137 | A skip on the allowlist, such as a VDO case on Talos, does not fail the run              | Positive   | `TestJudgeAcceptsAllowedSkips`           |
+| U-138 | A passing case that logs a line containing `FAILED` is still judged as passing           | Regression | `TestJudgeIgnoresFailInsideLogLines`     |
+| U-139 | A failed test fails the run, naming the test                                             | Negative   | `TestJudgeFailsAFailedTest`              |
+| U-140 | A wanted test missing from the output fails the run, naming it                           | Negative   | `TestJudgeFailsWhenAWantedTestIsMissing` |
+
 ---
 
 ## 2. Integration Tests
