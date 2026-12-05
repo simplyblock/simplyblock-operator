@@ -11,12 +11,12 @@ image:
     # -- CSI snapshot controller image pull policy.
     pullPolicy: Always
   csiAddonsController:
-    # Upstream registry until the image is mirrored to quay.io/simplyblock-io,
-    # which is the convention every other component follows. Keep the tag in
+    # The upstream image (quay.io/csiaddons/k8s-controller) copied unchanged to
+    # quay.io/simplyblock-io, the registry of every other component. Keep the tag in
     # lockstep with the vendored CRDs and RBAC (templates/*csi-addons*,
     # templates/csiaddons.openshift.io_*, templates/replication.storage.*).
     # -- CSI-Addons controller image, used when `csiaddons.create` is `true`.
-    repository: quay.io/csiaddons/k8s-controller
+    repository: quay.io/simplyblock-io/csi-addons-k8s-controller
     # -- CSI-Addons controller image tag.
     tag: v0.15.0
     # -- CSI-Addons controller image pull policy.
@@ -627,10 +627,8 @@ driver:
 
   # Overrides for the seven CSI sidecars, as full `repository:tag` references.
   # Empty takes the version this operator release ships, which is the
-  # combination it was tested against. csiAddons's own default is already the
-  # real upstream image (quay.io/csiaddons/k8s-sidecar) rather than a
-  # quay.io/simplyblock-io mirror, which does not exist yet -- see
-  # SimplyblockDriverSpec.SidecarImages.CSIAddons.
+  # combination it was tested against. Every default, csiAddons included,
+  # is pulled from quay.io/simplyblock-io.
   sidecarImages:
     # -- Override for the CSI provisioner sidecar, as a full `repository:tag` reference from a
     # simplyblock registry.
