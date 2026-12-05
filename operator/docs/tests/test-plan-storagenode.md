@@ -744,6 +744,8 @@ Files: `operator/internal/controllers/node/hostmaintenance_test.go`,
 | U-617 | A window is not held by its own admission                                                            | Negative   | `TestAWindowIsNotHeldByItsOwnAdmission`                     |
 | U-618 | An admission that never showed in the window's step is forgotten                                     | Boundary   | `TestAnAdmissionThatNeverShowedIsForgotten`                 |
 | U-619 | An admission is dropped once the window is read past Holding                                         | Boundary   | `TestAnAdmissionIsDroppedOnceTheStepIsSeen`                 |
+| U-620 | A shutdown in flight is waited for before it shows on the node                                       | Boundary   | `TestAWindowWaitsForAShutdownThatHasNotShownOnTheNodeYet`   |
+| U-621 | A failure domain whose only nodes are leaving is not counted                                         | Boundary   | `TestAFailureDomainThatIsLeavingIsNotCounted`               |
 
 ### Ops Shape: The Step Machine (design §6.3)
 
