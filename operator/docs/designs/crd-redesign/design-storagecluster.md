@@ -1333,7 +1333,9 @@ fleet it was started against, and neither is a failure.
 or `removed_failed`) belongs to its removal: a shutdown writes over the removal's
 status, and a restart brings the node back into service mid-removal. Such a node is
 left out of `nodes`, and a planned node whose removal starts mid-walk is skipped,
-the same as one the control plane stops listing.
+the same as one the control plane stops listing. Where that node is one of a batch
+already sized, it stops being a node of the batch and is a peer again: its removal
+holds the rest of the batch, as a removal holds any walk.
 
 **A skip is recorded as a skip.** The walk records a skipped node in
 `status.rollingRestart.skipped` when the skip is first seen, emits `NodeSkipped`
@@ -1481,8 +1483,9 @@ was sized: a rebalance that started, a journal still replicating, a migration
 running on some node. Holding there would keep part of a failure domain down for
 as long as the refusal lasted. The walk writes the smaller `batchSize` instead,
 emits `BatchShortened`, restarts the nodes already down, and walks the refused node
-next as a batch of its own, where a refusal holds the walk with nothing down, as it
-does for any first node. A call that failed for a passing reason is treated the
+next as the first node of a new batch. That batch is sized as any other, so the
+refused node takes the rest of its failure domain with it, and a refusal there
+holds the walk with nothing down, as it does for any first node. A call that failed for a passing reason is treated the
 same way, because the two cannot be told apart and a shorter batch costs only time.
 
 The budget of `ShuttingDownNode` is that of one shutdown, and the first call

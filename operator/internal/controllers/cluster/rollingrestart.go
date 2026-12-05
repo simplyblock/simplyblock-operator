@@ -442,7 +442,7 @@ func batchSizeAt(
 			workerOf[node.UUID] = node.UUID
 		}
 	}
-	if len(domains)-layout.tolerance < layout.chunks {
+	if !utils.FailureDomainIsTheUnit(layout.chunks, layout.parity, layout.tolerance, len(domains)) {
 		return 1
 	}
 
@@ -551,7 +551,15 @@ func peersNotOnline(nodes []utils.NodeStatusResponse, batch []string) []string {
 		// A removed node is gone from the cluster, whatever its record says,
 		// and nothing it could report would ever satisfy the check. A removal
 		// still running, or one the control plane gave up on, does hold it.
-		if slices.Contains(batch, node.UUID) || lower(node.Status) == utils.NodeStatusRemoved {
+		status := lower(node.Status)
+		if status == utils.NodeStatusRemoved {
+			continue
+		}
+		// A node of the batch is the batch's to take down, and not being
+		// online is what the batch does to it. One whose removal started
+		// after the batch was sized is not walked any more: it is a removal
+		// running beside the walk, and a peer like any other.
+		if slices.Contains(batch, node.UUID) && !utils.NodeIsLeaving(status) {
 			continue
 		}
 		if lower(node.Status) != utils.NodeStatusOnline {
@@ -698,6 +706,15 @@ func (r *StorageClusterOpsReconciler) shortenBatch(
 
 // asked reports whether the walk has a call for the node in the given step
 // whose lease has not run out.
+//
+// The lease bounds how long a call with no visible effect is taken to be in
+// flight. The control plane writes in_shutdown when it accepts a shutdown, so
+// one that took shows on the node within seconds of the call, long before the
+// lease ends, and the walk then reads the node's status and not this record.
+// A node still online when the lease ends is read as one whose call did not
+// take. If it did and only shows later, the node the walk cut out of the batch
+// is down until the walk comes to it as the first node of the next batch: down
+// longer, and restarted by the walk all the same.
 func asked(ops *simplyblockv1alpha2.StorageClusterOps, current step, nodeID string) bool {
 	if ops.Status.RollingRestart == nil {
 		return false

@@ -976,3 +976,35 @@ func TestABatchIsNotShortenedToNothing(t *testing.T) {
 		t.Error("a batch was reported shortened to no node")
 	}
 }
+
+// A node of the batch whose removal starts after the batch was sized is not
+// walked, and it is no longer a node the batch takes down: it is a removal
+// running beside the walk, which holds it like any other. The batch's members
+// were left out of the peer check whatever they had become, so the walk went
+// on taking the rest of the failure domain down beside the removal.
+func TestANodeOfTheBatchThatStartedLeavingIsAPeerAgain(t *testing.T) {
+	batch := []string{nodeA1, nodeA2}
+	fleet := func(statusOfA2 string) []utils.NodeStatusResponse {
+		return []utils.NodeStatusResponse{
+			{UUID: nodeA1, Status: utils.NodeStatusOnline},
+			{UUID: nodeA2, Status: statusOfA2},
+			{UUID: nodeB1, Status: utils.NodeStatusOnline},
+		}
+	}
+
+	for _, status := range []string{
+		utils.NodeStatusPendingRemoval, utils.NodeStatusMigratingDevices,
+		utils.NodeStatusMigratingLvols, utils.NodeStatusInRemoval, utils.NodeStatusRemovedFailed,
+	} {
+		if offline := peersNotOnline(fleet(status), batch); len(offline) != 1 {
+			t.Errorf("a batch member that is %s holds the walk as %v, want it named once", status, offline)
+		}
+	}
+	for _, status := range []string{
+		utils.NodeStatusOffline, utils.NodeStatusInShutdown, utils.NodeStatusInRestart, utils.NodeStatusRemoved,
+	} {
+		if offline := peersNotOnline(fleet(status), batch); len(offline) != 0 {
+			t.Errorf("a batch member that is %s holds its own batch: %v", status, offline)
+		}
+	}
+}
