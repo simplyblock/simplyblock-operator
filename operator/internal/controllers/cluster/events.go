@@ -136,6 +136,11 @@ const (
 	// after the walk was planned.
 	NodeSkipped = "NodeSkipped"
 
+	// BatchShortened says the control plane refused to shut down a later node
+	// of a failure domain the walk was taking down together, so the nodes
+	// already down are restarted without it and it is walked afterward.
+	BatchShortened = "BatchShortened"
+
 	// NodeCurrent says an OutOfDate walk passed over a node because it already
 	// ran its desired images when the walk reached it.
 	NodeCurrent = "NodeCurrent"
