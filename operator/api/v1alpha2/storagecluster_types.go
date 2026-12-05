@@ -1168,13 +1168,17 @@ type StorageClusterSpec struct {
 	// +optional
 	CriticalThreshold *CapacityThresholdSpec `json:"criticalThreshold,omitempty"`
 
-	// MaxConcurrentWorkerRestarts caps how many Kubernetes workers the operator
-	// may drain and restart at once. The effective value is the smaller of this
-	// and status.maxFaultTolerance, published as
-	// status.maxConcurrentWorkerRestarts so tooling reads one authoritative
-	// number rather than recomputing it.
+	// MaxConcurrentWorkerRestarts caps how many Kubernetes workers may be in
+	// maintenance at once, for the sake of whatever else runs on them. It is
+	// counted in workers on every cluster, and a cluster that states none has no
+	// cap of this kind.
+	//
+	// It is applied on top of what the storage can afford and cannot widen it.
+	// That limit is status.maxFaultTolerance, counted in failure domains on a
+	// cluster with enableFailureDomains set whose failure domains, less that
+	// tolerance, are at least as many as a stripe has chunks, and in workers
+	// everywhere else.
 	// +kubebuilder:validation:Minimum=1
-	// +kubebuilder:default=1
 	// +optional
 	MaxConcurrentWorkerRestarts *int32 `json:"maxConcurrentWorkerRestarts,omitempty"`
 
@@ -1448,8 +1452,10 @@ type StorageClusterStatus struct {
 	// +optional
 	MaxFaultTolerance *int32 `json:"maxFaultTolerance,omitempty"`
 
-	// MaxConcurrentWorkerRestarts is the effective limit, the smaller of
-	// spec.maxConcurrentWorkerRestarts and maxFaultTolerance.
+	// MaxConcurrentWorkerRestarts is the worker cap in force: the one
+	// spec.maxConcurrentWorkerRestarts states, and absent when it states none.
+	// What the storage can afford is maxFaultTolerance, and the maintenance
+	// gate applies the two apart.
 	// +optional
 	MaxConcurrentWorkerRestarts *int32 `json:"maxConcurrentWorkerRestarts,omitempty"`
 

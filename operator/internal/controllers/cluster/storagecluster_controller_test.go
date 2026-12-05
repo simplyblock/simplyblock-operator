@@ -582,10 +582,12 @@ func TestAFailedTaskReadLeavesTheWindowAlone(t *testing.T) {
 	}
 }
 
-// The effective restart concurrency is the smaller of what the spec asks for
-// and what the cluster's fault tolerance allows, published so tooling reads
-// one authoritative number rather than recomputing it.
-func TestTheEffectiveRestartLimitIsClampedToTheFaultTolerance(t *testing.T) {
+// The published worker cap is the one the spec states, beside the fault
+// tolerance and not clamped to it. The cap counts workers and the fault
+// tolerance counts failure domains where a domain is the unit, so the smaller
+// of the two said "1" for a cluster whose gate lets four workers of one
+// failure domain go.
+func TestTheStatedWorkerCapIsPublishedBesideTheFaultTolerance(t *testing.T) {
 	api := &fakeControlPlane{
 		cluster: func(string) (atlascp.Cluster, error) { return activeCluster(), nil },
 	}
@@ -595,9 +597,26 @@ func TestTheEffectiveRestartLimitIsClampedToTheFaultTolerance(t *testing.T) {
 	r := newClusterReconciler(t, api, &recorder{}, asked)
 
 	cluster := reconcileCluster(t, r, 1)
-	if got := cluster.Status.MaxConcurrentWorkerRestarts; got == nil || *got != 1 {
-		t.Errorf("status.maxConcurrentWorkerRestarts = %v, want it clamped to the "+
-			"fault tolerance of 1", got)
+	if got := cluster.Status.MaxConcurrentWorkerRestarts; got == nil || *got != 4 {
+		t.Errorf("status.maxConcurrentWorkerRestarts = %v, want the stated cap of 4", got)
+	}
+	if got := cluster.Status.MaxFaultTolerance; got == nil || *got != 1 {
+		t.Errorf("status.maxFaultTolerance = %v, want the cluster's 1", got)
+	}
+}
+
+// A cluster that states no cap publishes none. It published one, and one
+// worker at a time is not what such a cluster does.
+func TestAClusterThatStatesNoWorkerCapPublishesNone(t *testing.T) {
+	api := &fakeControlPlane{
+		cluster: func(string) (atlascp.Cluster, error) { return activeCluster(), nil },
+	}
+	r := newClusterReconciler(t, api, &recorder{}, newTestCluster())
+
+	cluster := reconcileCluster(t, r, 1)
+	if got := cluster.Status.MaxConcurrentWorkerRestarts; got != nil {
+		t.Errorf("status.maxConcurrentWorkerRestarts = %d, want none for a cluster "+
+			"that states no cap", *got)
 	}
 }
 

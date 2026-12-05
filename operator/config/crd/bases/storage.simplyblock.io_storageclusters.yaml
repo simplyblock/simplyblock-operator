@@ -159,10 +159,10 @@ spec:
                   type: object
                 maxConcurrentWorkerRestarts:
                   description: |-
-                    MaxConcurrentWorkerRestarts is the maximum number of Kubernetes worker nodes the operator
-                    may drain and restart simultaneously. The effective concurrency applied by the drain
-                    coordinator is min(MaxConcurrentWorkerRestarts, MaxFaultTolerance).
-                    Defaults to 1 when unset.
+                    MaxConcurrentWorkerRestarts caps how many Kubernetes workers may be in
+                    maintenance at once, counted in workers. A cluster that states none has no
+                    cap of this kind. It is applied on top of what the storage can afford,
+                    status.maxFaultTolerance, and cannot widen it.
                   format: int32
                   minimum: 1
                   type: integer
@@ -474,10 +474,10 @@ spec:
                   type: string
                 maxConcurrentWorkerRestarts:
                   description: |-
-                    MaxConcurrentWorkerRestarts is the effective concurrent-restart limit applied
-                    by the drain coordinator: min(spec.MaxConcurrentWorkerRestarts, MaxFaultTolerance).
-                    Defaults to 1. Exposed here so controllers and tooling can read a single
-                    authoritative value without re-computing it.
+                    MaxConcurrentWorkerRestarts is the worker cap in force: the one
+                    spec.maxConcurrentWorkerRestarts states, and absent when it states none.
+                    What the storage can afford is maxFaultTolerance, and the maintenance
+                    gate applies the two apart.
                   format: int32
                   type: integer
                 maxFaultTolerance:
@@ -1016,13 +1016,17 @@ spec:
                       type: object
                   type: object
                 maxConcurrentWorkerRestarts:
-                  default: 1
                   description: |-
-                    MaxConcurrentWorkerRestarts caps how many Kubernetes workers the operator
-                    may drain and restart at once. The effective value is the smaller of this
-                    and status.maxFaultTolerance, published as
-                    status.maxConcurrentWorkerRestarts so tooling reads one authoritative
-                    number rather than recomputing it.
+                    MaxConcurrentWorkerRestarts caps how many Kubernetes workers may be in
+                    maintenance at once, for the sake of whatever else runs on them. It is
+                    counted in workers on every cluster, and a cluster that states none has no
+                    cap of this kind.
+
+                    It is applied on top of what the storage can afford and cannot widen it.
+                    That limit is status.maxFaultTolerance, counted in failure domains on a
+                    cluster with enableFailureDomains set whose failure domains, less that
+                    tolerance, are at least as many as a stripe has chunks, and in workers
+                    everywhere else.
                   format: int32
                   minimum: 1
                   type: integer
@@ -2210,8 +2214,10 @@ spec:
                   type: string
                 maxConcurrentWorkerRestarts:
                   description: |-
-                    MaxConcurrentWorkerRestarts is the effective limit, the smaller of
-                    spec.maxConcurrentWorkerRestarts and maxFaultTolerance.
+                    MaxConcurrentWorkerRestarts is the worker cap in force: the one
+                    spec.maxConcurrentWorkerRestarts states, and absent when it states none.
+                    What the storage can afford is maxFaultTolerance, and the maintenance
+                    gate applies the two apart.
                   format: int32
                   type: integer
                 maxFaultTolerance:
