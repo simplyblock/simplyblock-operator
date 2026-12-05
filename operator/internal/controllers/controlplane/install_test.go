@@ -112,7 +112,7 @@ func TestTheStepEnumAndTheGraphAgree(t *testing.T) {
 // step a no-op, and therefore why the machine carries no triggered flag.
 func TestReApplyingAStepCorrectsWhatWasChangedUnderIt(t *testing.T) {
 	ctx := context.Background()
-	cp := localControlPlane()
+	cp := monitoredControlPlane()
 	c := newClient(t, cp)
 	scheme := testScheme(t)
 

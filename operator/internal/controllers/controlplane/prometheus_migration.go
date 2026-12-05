@@ -192,6 +192,23 @@ func (r *ControlPlaneReconciler) removeObjectStore(ctx context.Context, ns strin
 	return nil
 }
 
+// removeFDBExporter deletes the FoundationDB exporter, its Service, and its
+// ServiceMonitor, which a control plane runs only while monitoring is enabled.
+// A cluster that serves no ServiceMonitor kind has none to delete.
+func (r *ControlPlaneReconciler) removeFDBExporter(ctx context.Context, ns string) error {
+	named := metav1.ObjectMeta{Name: ComponentFDBExporter, Namespace: ns}
+	for _, obj := range []client.Object{
+		&appsv1.Deployment{ObjectMeta: named},
+		&corev1.Service{ObjectMeta: named},
+		fdbExporterMonitor(ns),
+	} {
+		if err := client.IgnoreNotFound(r.Delete(ctx, obj)); err != nil && !meta.IsNoMatchError(err) {
+			return fmt.Errorf("remove %s: %w", obj.GetName(), err)
+		}
+	}
+	return nil
+}
+
 // stopLegacyPrometheus deletes the old StatefulSet, its configuration, and its
 // headless Service. The StatefulSet's claim stays.
 func (r *ControlPlaneReconciler) stopLegacyPrometheus(ctx context.Context, ns string) error {

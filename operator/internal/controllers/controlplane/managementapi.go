@@ -66,8 +66,11 @@ func managementAPIObjects(cp *simplyblockv1alpha2.ControlPlane) []client.Object 
 		tasksDeployment(cp),
 		monitoringDeployment(cp),
 		adminControlDeployment(cp),
-		fdbExporterDeployment(cp),
-		fdbExporterService(ns),
+	}
+	// The exporter feeds only the monitoring stack, so a control plane without
+	// one does not run it, and an air-gapped install need not mirror its image.
+	if cp.Spec.Source.Local.MonitoringEnabled() {
+		objects = append(objects, fdbExporterDeployment(cp), fdbExporterService(ns))
 	}
 	// The serving Certificate goes before the monitoring objects. Every pod
 	// above mounts the Secret it issues, and monitoring is optional: an object
