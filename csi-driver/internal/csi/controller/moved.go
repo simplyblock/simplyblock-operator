@@ -110,7 +110,7 @@ func movedOnThisSite(ctx context.Context, volumeID string, h *lvol.Handle) (*lvo
 	if err != nil || len(local) == 0 {
 		return nil, false
 	}
-	end, err := failedOverOnto(ctx, volumeID, h, local)
+	end, err := failedOverOnto(ctx, h, local)
 	if err != nil {
 		klog.Warningf("volume %s: %v", volumeID, err)
 	}
@@ -124,7 +124,7 @@ func movedOnThisSite(ctx context.Context, volumeID string, h *lvol.Handle) (*lvo
 // failedOverOnto is the end of the chain recorded for h on the first of the
 // clusters local whose chain moves h, or nil when none does. err is the first
 // cluster that could not be asked, when no other cluster's chain moved h.
-func failedOverOnto(ctx context.Context, volumeID string, h *lvol.Handle, local []string) (*lvol.Handle, error) {
+func failedOverOnto(ctx context.Context, h *lvol.Handle, local []string) (*lvol.Handle, error) {
 	var firstErr error
 	for _, cluster := range local {
 		client, err := clusters.ReplicationClient(ctx, cluster)
@@ -152,12 +152,13 @@ func failedOverOnto(ctx context.Context, volumeID string, h *lvol.Handle, local 
 // volume, or a later volume in its chain there, may be what a PV on that site
 // runs on, and that site deletes it when its own PV goes.
 func deleteFailedOverClone(ctx context.Context, volumeID string, h *lvol.Handle, local []string) error {
-	clone, err := failedOverOnto(ctx, volumeID, h, local)
+	clone, err := failedOverOnto(ctx, h, local)
 	if err != nil {
 		return err
 	}
 	if clone == nil {
-		klog.Infof("volume %s is on another site's control plane and has no fail-over on this site; deleting nothing", volumeID)
+		klog.Infof("volume %s is on another site's control plane and has no fail-over on this site; "+
+			"deleting nothing", volumeID)
 		return nil
 	}
 	if !slices.Contains(local, clone.ClusterID) {
@@ -169,7 +170,8 @@ func deleteFailedOverClone(ctx context.Context, volumeID string, h *lvol.Handle,
 		return err
 	}
 	klog.Infof("volume %s failed over onto this site; deleting its clone %s", volumeID, clone.Handle())
-	if err := client.UnpublishVolume(ctx, clone.VolumeID); err != nil && !errors.Is(err, controlplane.ErrVolumeUnpublished) {
+	err = client.UnpublishVolume(ctx, clone.VolumeID)
+	if err != nil && !errors.Is(err, controlplane.ErrVolumeUnpublished) {
 		return err
 	}
 	if err := client.DeleteVolume(ctx, clone.VolumeID); err != nil && !errors.Is(err, controlplane.ErrVolumeNotFound) {
