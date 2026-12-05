@@ -1950,6 +1950,11 @@ func equalNodeStatus(a, b simplyblockv1alpha2.StorageNodeStatus) bool {
 		a.Step.State != b.Step.State || !equalTime(a.Step.Deadline, b.Step.Deadline) {
 		return false
 	}
+	if a.SpdkImage != b.SpdkImage || a.SpdkProxyImage != b.SpdkProxyImage ||
+		a.DesiredSpdkImage != b.DesiredSpdkImage || a.DesiredSpdkProxyImage != b.DesiredSpdkProxyImage ||
+		!equalBool(a.ImagesCurrent, b.ImagesCurrent) {
+		return false
+	}
 	return equalResources(a.Resources, b.Resources) && equalPorts(a.Ports, b.Ports) &&
 		equalNetworkStatus(a.Network, b.Network)
 }

@@ -247,3 +247,34 @@ func TestTheOutOfDateGaugeFollowsTheNode(t *testing.T) {
 		}
 	}
 }
+
+// A node's images are part of its status. The comparison that decides whether a
+// pass has anything to write left them out, so a desired image that changed on
+// its own was computed on every pass, raised its event every time, and was
+// never stored: an OutOfDate walk read a fleet that was all current.
+func TestAChangeOfANodesImagesAloneIsWritten(t *testing.T) {
+	stored := simplyblockv1alpha2.StorageNodeStatus{
+		SpdkImage: defaultSpdkImage, SpdkProxyImage: defaultProxyImage,
+		DesiredSpdkImage: defaultSpdkImage, DesiredSpdkProxyImage: defaultProxyImage,
+		ImagesCurrent: ptr.To(true),
+	}
+	if !equalNodeStatus(stored, *stored.DeepCopy()) {
+		t.Fatal("a status that did not move is written again")
+	}
+	for name, move := range map[string]func(*simplyblockv1alpha2.StorageNodeStatus){
+		"the running SPDK image":  func(s *simplyblockv1alpha2.StorageNodeStatus) { s.SpdkImage = oldSpdkImage },
+		"the running proxy image": func(s *simplyblockv1alpha2.StorageNodeStatus) { s.SpdkProxyImage = oldSpdkProxyImage },
+		"the desired SPDK image":  func(s *simplyblockv1alpha2.StorageNodeStatus) { s.DesiredSpdkImage = oldSpdkImage },
+		"the desired proxy image": func(s *simplyblockv1alpha2.StorageNodeStatus) { s.DesiredSpdkProxyImage = oldSpdkProxyImage },
+		"going out of date":       func(s *simplyblockv1alpha2.StorageNodeStatus) { s.ImagesCurrent = ptr.To(false) },
+		"becoming unknown":        func(s *simplyblockv1alpha2.StorageNodeStatus) { s.ImagesCurrent = nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			moved := *stored.DeepCopy()
+			move(&moved)
+			if equalNodeStatus(stored, moved) {
+				t.Error("the change is not written")
+			}
+		})
+	}
+}
