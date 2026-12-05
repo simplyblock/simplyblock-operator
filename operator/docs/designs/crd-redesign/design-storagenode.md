@@ -1499,9 +1499,20 @@ the window's own domain and still an obstacle in another. A
 device of another domain that is `unavailable`, `failed`, `read_only`, or
 `cannot_allocate`, or whose status is not reported, is a chunk already missing
 from stripes the window's node holds a chunk of, and holds the window too. A
-device that is `removed`, `failed_and_migrated`, or `new` holds no chunk and does
-not. A journal still replicating shows in neither the nodes nor the devices, and
-the control plane's refusal of the shutdown is what covers that case.
+`removed` device is one of these: the host lost it, and its chunks are missing
+until it comes back or is failed and migrated. A device that is
+`failed_and_migrated` or `new` holds no chunk and does not hold the window. A
+journal still replicating shows in neither the nodes nor the devices, and the
+control plane's refusal of the shutdown is what covers that case.
+
+A device out in the window's own unit is the exception to the held window. The
+host with the device out is the one that has to be drained for the device to be
+replaced, and its node holds one chunk of a stripe at most, the chunk the
+device already cost. Its window is admitted to the degraded cluster when a
+device of its own unit is out and nothing of any other unit is, neither a
+device nor a node. The unit is the failure domain where a domain is the unit
+and the worker everywhere else, so this holds on a cluster counted by worker
+too.
 
 **The gate is an admission check, asked once and never of an admitted
 operation.** A held operation stays `Pending` and holds nothing: it has not taken
