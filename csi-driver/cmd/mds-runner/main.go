@@ -277,6 +277,16 @@ func run(ctx context.Context, c config) error {
 	return sup.Run(ctx)
 }
 
+// lookupTimeout and lookupAttempts bound one control-plane lookup of a
+// volume's connection, which answers in about 100 ms. A connection routed to a
+// replica on a dead node hangs until its timeout, and on cluster 66 two of two
+// replicas' attempts in a row did, so attempts are short and many: at most 16 s,
+// where the client's own timeout is 120 s.
+const (
+	lookupTimeout  = 2 * time.Second
+	lookupAttempts = 8
+)
+
 // linkWhenReady dials the operator once the guest first turns healthy, and
 // from then on relays its export and role calls to the guest agent. Linking earlier
 // would advertise an export service the guest cannot answer yet. The session
@@ -303,11 +313,14 @@ func linkWhenReady(ctx context.Context, c config, peer link.PeerID, sup *runner.
 	tracker := &relay.Tracker{
 		Relay: relay.Relay{
 			Guest:   nfsexportrpc.Remote(guest),
-			Resolve: nfsexport.PublishedConnection,
+			Resolve: relay.FailFast(nfsexport.PublishedConnection, lookupTimeout, lookupAttempts),
 		},
 		Log: klog.Infof,
 	}
-	roles := relay.MDS{Guest: nfsexportrpc.RemoteMDS(guest), Tracker: tracker}
+	roles := relay.MDS{
+		Guest: nfsexportrpc.RemoteMDS(guest), Tracker: tracker,
+		OnPromoteStart: sup.PromoteStarted, OnPromoteEnd: sup.PromoteEnded,
+	}
 	register, capabilities, err := relay.Services(tracker, roles)
 	if err != nil {
 		klog.Errorf("relay: %v", err)

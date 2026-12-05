@@ -80,6 +80,14 @@ type HubConfig struct {
 	// Yamux tunes the multiplexer. Nil means [DefaultYamuxConfig].
 	Yamux *yamux.Config
 
+	// Heartbeats pings the peers of each kind named, and drops a peer that
+	// misses too many in a row. Kinds not named rely on yamux's keepalive.
+	Heartbeats map[PeerKind]Heartbeat
+
+	// OnDisconnect, when set, is called with each identified peer whose
+	// session ended, after it left the registry.
+	OnDisconnect func(PeerID)
+
 	// Logger receives session lifecycle events. Nil means slog.Default.
 	Logger *slog.Logger
 
@@ -239,6 +247,9 @@ func (h *Hub) handle(raw net.Conn) {
 	if id, ok := hs.identity(); ok {
 		h.registry.unregister(id, sess)
 		h.log.Info("link: peer disconnected", "peer", id, "remote", remote)
+		if h.cfg.OnDisconnect != nil {
+			h.cfg.OnDisconnect(id)
+		}
 	}
 }
 
@@ -350,6 +361,13 @@ func (hs *handshake) Hello(ctx context.Context, req *linkv1.HelloRequest) (*link
 		h.log.Info("link: superseding earlier session for peer",
 			"peer", identity.ID, "previous", old.InstanceUID, "current", identity.InstanceUID)
 		go func() { _ = old.Close() }()
+	}
+
+	if hb, ok := h.cfg.Heartbeats[identity.ID.Kind]; ok && hb.Interval > 0 && hb.Misses > 0 {
+		go sess.heartbeat(hb, func() {
+			h.log.Warn("link: peer missed its heartbeats; closing session",
+				"peer", identity.ID, "interval", hb.Interval, "misses", hb.Misses)
+		})
 	}
 
 	h.log.Info("link: peer linked",

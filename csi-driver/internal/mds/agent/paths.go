@@ -64,7 +64,10 @@ type PathKeeper struct {
 type kept struct {
 	conn    lvol.Connection
 	hostNQN string
-	state   nvmeof.PathState
+	// assembled is an export kept through Create, whose filesystem is mounted.
+	// One a promotion connected waits for its Create before it is checked.
+	assembled bool
+	state     nvmeof.PathState
 	// down is every path last seen down, by address, with the reason.
 	down    map[string]string
 	lastErr string
@@ -129,6 +132,7 @@ func (k *PathKeeper) keep(spec export.Spec) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.store(spec.Path, *spec.Connection, spec.HostNQN)
+	k.exports[spec.Path].assembled = true
 }
 
 // store records name's connection with k.mu held.
@@ -142,6 +146,7 @@ func (k *PathKeeper) store(name string, conn lvol.Connection, hostNQN string) {
 		// What was said about the paths stays said: a reassembly does not
 		// make a path that is still down news again.
 		next.down, next.state, next.lastErr = prev.down, prev.state, prev.lastErr
+		next.assembled = prev.assembled
 	}
 	k.exports[name] = next
 }
@@ -264,13 +269,16 @@ func (k *PathKeeper) Run(ctx context.Context, interval time.Duration) {
 	}
 }
 
-// CheckFilesystems runs statfs on every kept export's mount point and returns
-// the first failure. A filesystem that shut down on an I/O error fails it.
+// CheckFilesystems runs statfs on every assembled export's mount point and
+// returns the first failure. A filesystem that shut down on an I/O error fails
+// it. The state volume has its own checks.
 func (k *PathKeeper) CheckFilesystems(statfs func(path string) error) error {
 	k.mu.Lock()
 	paths := make([]string, 0, len(k.exports))
-	for path := range k.exports {
-		paths = append(paths, path)
+	for path, e := range k.exports {
+		if e.assembled {
+			paths = append(paths, path)
+		}
 	}
 	k.mu.Unlock()
 	sort.Strings(paths)

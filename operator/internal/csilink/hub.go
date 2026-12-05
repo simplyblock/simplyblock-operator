@@ -83,6 +83,12 @@ type Config struct {
 	// (design-superclusters.md §7.2). Nil serves none.
 	Register     func(grpc.ServiceRegistrar)
 	Capabilities []string
+
+	// MDSHeartbeat pings the metadata server pods, whose loss starts a
+	// takeover, faster than yamux's keepalive. Zero leaves them on it.
+	MDSHeartbeat link.Heartbeat
+	// OnDisconnect is called with each peer whose session ended.
+	OnDisconnect func(link.PeerID)
 }
 
 // The hub needs to verify peer tokens, and — on clusters whose API server does
@@ -143,6 +149,8 @@ func Setup(mgr ctrl.Manager, cfg Config) (*link.Registry, error) {
 		},
 		Register:     cfg.Register,
 		Capabilities: cfg.Capabilities,
+		Heartbeats:   map[link.PeerKind]link.Heartbeat{link.PeerKindMDS: cfg.MDSHeartbeat},
+		OnDisconnect: cfg.OnDisconnect,
 		Logger:       slog.New(logr.ToSlogHandler(mgr.GetLogger().WithName("csi-link"))),
 	})
 	if err != nil {
