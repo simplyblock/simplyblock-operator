@@ -414,6 +414,11 @@ func (r *StorageClusterOpsReconciler) stripeLayout(
 func batchSizeAt(
 	planned []string, start int, nodes []utils.NodeStatusResponse, layout stripeLayout,
 ) int32 {
+	// A position past the plan has no batch. An OutOfDate walk of a fleet
+	// that is all current plans no node at all, and is sized like any other.
+	if start >= len(planned) {
+		return 0
+	}
 	if !layout.failureDomains || layout.parity < 1 {
 		return 1
 	}
