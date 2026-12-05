@@ -9,6 +9,7 @@ package driver
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	storagev1 "k8s.io/api/storage/v1"
@@ -142,16 +143,36 @@ func TestSidecarsDefaultToTheOperatorsRelease(t *testing.T) {
 	}
 }
 
-// The csi-addons sidecar's default names the real upstream image
-// (quay.io/csiaddons/k8s-sidecar) rather than a quay.io/simplyblock-io mirror
-// that does not exist yet -- unlike the other six sidecars, which do have one.
-// TestSidecarsDefaultToTheOperatorsRelease checks defaultCSIAddonsImage
-// against itself, so a wrong constant would still pass it; this pins the
-// literal a pod actually pulls.
-func TestTheCSIAddonsSidecarDefaultsToTheRealUpstreamImage(t *testing.T) {
-	const wantImage = "quay.io/csiaddons/k8s-sidecar:v0.15.0"
+// The csi-addons sidecar's default names the quay.io/simplyblock-io copy of
+// the upstream image (quay.io/csiaddons/k8s-sidecar), like the other six
+// sidecars. TestSidecarsDefaultToTheOperatorsRelease checks
+// defaultCSIAddonsImage against itself, so a wrong constant would still pass
+// it; this pins the literal a pod actually pulls.
+func TestTheCSIAddonsSidecarDefaultsToTheSimplyblockCopy(t *testing.T) {
+	const wantImage = "quay.io/simplyblock-io/csi-addons-k8s-sidecar:v0.15.0"
 	if got := sidecars(testDriver("simplyblock")).csiAddons; got != wantImage {
-		t.Errorf("csiAddons default = %q, want the real upstream image %q", got, wantImage)
+		t.Errorf("csiAddons default = %q, want the simplyblock copy %q", got, wantImage)
+	}
+}
+
+// Every default sidecar is pulled from quay.io/simplyblock-io: an air-gapped
+// installation mirrors that one namespace, and a default that points
+// anywhere else is an image the mirror does not hold.
+func TestEveryDefaultSidecarComesFromTheSimplyblockRegistry(t *testing.T) {
+	const registry = "quay.io/simplyblock-io/"
+	s := sidecars(testDriver("simplyblock"))
+	for name, image := range map[string]string{
+		"provisioner":         s.provisioner,
+		"attacher":            s.attacher,
+		"resizer":             s.resizer,
+		"snapshotter":         s.snapshotter,
+		"healthMonitor":       s.healthMonitor,
+		"nodeDriverRegistrar": s.nodeDriverRegistrar,
+		"csiAddons":           s.csiAddons,
+	} {
+		if !strings.HasPrefix(image, registry) {
+			t.Errorf("%s default = %q, want an image under %s", name, image, registry)
+		}
 	}
 }
 
