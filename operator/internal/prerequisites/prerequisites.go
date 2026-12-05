@@ -412,13 +412,26 @@ func localPathPresent(ctx context.Context, c client.Reader) (bool, error) {
 
 // defaultClassIfNone marks the installed class as the default on a
 // cluster that has none, and never displaces an existing default.
+//
+// The installed class itself does not count as an existing default. Install
+// is a server-side apply, so a class applied without the annotation loses it:
+// counting our own class made every second install (a control plane installed
+// again, an outdated add-on upgraded) take the default away from the class the
+// first one had given it, and the FoundationDB claims, which name no class,
+// then stayed Pending.
 func defaultClassIfNone(ctx context.Context, c client.Reader, objs []*unstructured.Unstructured) error {
+	installed := map[string]bool{}
+	for _, o := range objs {
+		if o.GetKind() == "StorageClass" {
+			installed[o.GetName()] = true
+		}
+	}
 	var classes storagev1.StorageClassList
 	if err := c.List(ctx, &classes); err != nil {
 		return fmt.Errorf("listing StorageClasses: %w", err)
 	}
 	for _, sc := range classes.Items {
-		if sc.Annotations[defaultClassAnnotation] == annotationTrue {
+		if sc.Annotations[defaultClassAnnotation] == annotationTrue && !installed[sc.Name] {
 			return nil
 		}
 	}
