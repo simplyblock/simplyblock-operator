@@ -1,0 +1,1 @@
+worker-01/vdb: declined by persistent name because it has no persistent /dev/disk name (no by-id, by-partuuid, or by-path link), and a kernel path names another disk after a reboot that enumerates the disks in another order; give the disk a serial in the machine's definition, which udev publishes as a by-id link

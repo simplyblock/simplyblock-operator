@@ -39,12 +39,11 @@ import (
 func TestTheInstallationGraphIsALine(t *testing.T) {
 	graph := installGraph()
 
-	if graph.Initial != stepApplyingDatastore {
-		t.Errorf("the install starts at %s, want %s", graph.Initial, stepApplyingDatastore)
+	if graph.Initial != stepApplyingFoundationDB {
+		t.Errorf("the install starts at %s, want %s", graph.Initial, stepApplyingFoundationDB)
 	}
 
 	want := map[installStep]installStep{
-		stepApplyingDatastore:    stepApplyingFoundationDB,
 		stepApplyingFoundationDB: stepAwaitingFoundationDB,
 		stepAwaitingFoundationDB: stepBuildingIndices,
 		stepBuildingIndices:      stepApplyingAPI,
@@ -94,7 +93,6 @@ func TestTheStepEnumAndTheGraphAgree(t *testing.T) {
 		simplyblockv1alpha2.ControlPlaneStepApplyingFoundationDB,
 		simplyblockv1alpha2.ControlPlaneStepAwaitingFoundationDB,
 		simplyblockv1alpha2.ControlPlaneStepBuildingIndices,
-		simplyblockv1alpha2.ControlPlaneStepApplyingDatastore,
 		simplyblockv1alpha2.ControlPlaneStepApplyingAPI,
 		simplyblockv1alpha2.ControlPlaneStepAwaitingAPI,
 	}
@@ -174,7 +172,7 @@ func TestOwnershipFollowsTheObjectsScope(t *testing.T) {
 	cp := localControlPlane()
 	scheme := testScheme(t)
 
-	for _, obj := range append(foundationDBObjects(cp), managementAPIObjects(cp)...) {
+	for _, obj := range append(foundationDBObjects(cp, fdbSpread{}), managementAPIObjects(cp)...) {
 		if err := setOwnership(cp, obj, scheme); err != nil {
 			t.Fatalf("set ownership on %s: %v", obj.GetName(), err)
 		}
@@ -291,7 +289,7 @@ func TestBuildingIndicesHoldsUntilTheJobSucceeds(t *testing.T) {
 	c := newClient(t, cp)
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
 
-	done, held, err := r.performInstallStep(ctx, cp, stepBuildingIndices)
+	done, held, err := r.performInstallStep(ctx, cp, stepBuildingIndices, tasksHold{})
 	if err != nil {
 		t.Fatalf("performInstallStep: %v", err)
 	}
@@ -308,7 +306,7 @@ func TestBuildingIndicesHoldsUntilTheJobSucceeds(t *testing.T) {
 		t.Fatalf("the step held without creating the job: %v", err)
 	}
 
-	done, _, err = r.performInstallStep(ctx, cp, stepBuildingIndices)
+	done, _, err = r.performInstallStep(ctx, cp, stepBuildingIndices, tasksHold{})
 	if err != nil {
 		t.Fatalf("performInstallStep with the job running: %v", err)
 	}
@@ -323,7 +321,7 @@ func TestBuildingIndicesHoldsUntilTheJobSucceeds(t *testing.T) {
 		t.Fatalf("complete the job: %v", err)
 	}
 
-	done, _, err = r.performInstallStep(ctx, cp, stepBuildingIndices)
+	done, _, err = r.performInstallStep(ctx, cp, stepBuildingIndices, tasksHold{})
 	if err != nil {
 		t.Fatalf("performInstallStep with the job complete: %v", err)
 	}
@@ -354,7 +352,7 @@ func TestAFailedIndexJobFailsTheInstallation(t *testing.T) {
 	recorder := &recordingRecorder{}
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t), Recorder: recorder}
 
-	result, err := r.install(ctx, cp)
+	result, err := r.install(ctx, cp, tasksHold{})
 	if err != nil {
 		t.Fatalf("install: %v", err)
 	}
@@ -436,7 +434,7 @@ func TestAFailedIndexJobIsReplacedWhenTheImageChanges(t *testing.T) {
 	c := newClient(t, cp, failed)
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
 
-	done, _, err := r.performInstallStep(ctx, cp, stepBuildingIndices)
+	done, _, err := r.performInstallStep(ctx, cp, stepBuildingIndices, tasksHold{})
 	if err != nil {
 		t.Fatalf("performInstallStep: %v", err)
 	}
@@ -456,7 +454,7 @@ func TestAFailedIndexJobIsReplacedWhenTheImageChanges(t *testing.T) {
 			job.Spec.Template.Spec.Containers[0].Image, testImage)
 	}
 
-	if _, _, err := r.performInstallStep(ctx, cp, stepBuildingIndices); err != nil {
+	if _, _, err := r.performInstallStep(ctx, cp, stepBuildingIndices, tasksHold{}); err != nil {
 		t.Fatalf("performInstallStep after the removal: %v", err)
 	}
 	if err := c.Get(ctx, key, &job); err != nil {
@@ -482,7 +480,7 @@ func TestBuildingIndicesLeavesAJobThatAlreadyExistsAlone(t *testing.T) {
 	c := newClient(t, cp, existing)
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
 
-	if _, _, err := r.performInstallStep(ctx, cp, stepBuildingIndices); err != nil {
+	if _, _, err := r.performInstallStep(ctx, cp, stepBuildingIndices, tasksHold{}); err != nil {
 		t.Fatalf("performInstallStep: %v", err)
 	}
 
@@ -508,7 +506,7 @@ func TestAwaitingAPIHoldsUntilTheProbePasses(t *testing.T) {
 		Client: newClient(t, cp), Scheme: testScheme(t), Prober: prober,
 	}
 
-	done, held, err := r.performInstallStep(context.Background(), cp, stepAwaitingAPI)
+	done, held, err := r.performInstallStep(context.Background(), cp, stepAwaitingAPI, tasksHold{})
 	if err != nil {
 		t.Fatalf("performInstallStep: %v", err)
 	}
@@ -520,7 +518,7 @@ func TestAwaitingAPIHoldsUntilTheProbePasses(t *testing.T) {
 	}
 
 	prober.ready = true
-	done, _, err = r.performInstallStep(context.Background(), cp, stepAwaitingAPI)
+	done, _, err = r.performInstallStep(context.Background(), cp, stepAwaitingAPI, tasksHold{})
 	if err != nil {
 		t.Fatalf("performInstallStep: %v", err)
 	}
@@ -547,7 +545,7 @@ func TestTheCoordinatorCountAndTheRedundancyModeAgree(t *testing.T) {
 			Replicas: &tc.replicas,
 		}
 
-		cluster := foundationDBCluster(cp)
+		cluster := foundationDBCluster(cp, fdbSpread{})
 		mode, _, _ := unstructured.NestedString(cluster.Object,
 			"spec", "databaseConfiguration", "redundancy_mode")
 		logs, _, _ := unstructured.NestedInt64(cluster.Object, "spec", "processCounts", "log")
@@ -571,7 +569,7 @@ func TestStatelessProcessesMatchTheLogCount(t *testing.T) {
 		cp := localControlPlane()
 		cp.Spec.Source.Local.FoundationDB = &simplyblockv1alpha2.FoundationDBSpec{Replicas: &replicas}
 
-		cluster := foundationDBCluster(cp)
+		cluster := foundationDBCluster(cp, fdbSpread{})
 		stateless, _, _ := unstructured.NestedInt64(cluster.Object, "spec", "processCounts", "stateless")
 		logs, _, _ := unstructured.NestedInt64(cluster.Object, "spec", "processCounts", "log")
 
@@ -611,7 +609,7 @@ func TestSchedulingReachesEveryPodTheInstallCreates(t *testing.T) {
 		Key: "simplyblock.io/dedicated", Operator: corev1.TolerationOpExists,
 	}}
 
-	for _, obj := range append(foundationDBObjects(cp), append(datastoreObjects(cp), managementAPIObjects(cp)...)...) {
+	for _, obj := range append(foundationDBObjects(cp, fdbSpread{}), managementAPIObjects(cp)...) {
 		var spec *corev1.PodSpec
 		switch typed := obj.(type) {
 		case *appsv1.Deployment:
@@ -649,7 +647,7 @@ func TestPinningTheDatabasePinsTheDatabaseAlone(t *testing.T) {
 	// Every process class, because the FoundationDB operator replaces
 	// general.podTemplate wholesale for a class that overrides it.
 	want := map[string]any{"storage.simplyblock.io/foundationdb": ""}
-	cluster := foundationDBCluster(cp)
+	cluster := foundationDBCluster(cp, fdbSpread{})
 	for _, class := range []string{"general", "storage", "log"} {
 		got := nestedAny(t, cluster.Object,
 			"spec", "processes", class, "podTemplate", "spec", "nodeSelector")
@@ -678,7 +676,7 @@ func TestAnUnpinnedDatabaseStaysWithTheControlPlane(t *testing.T) {
 	cp.Spec.Source.Local.NodeSelector = map[string]string{"simplyblock.io/control-plane": "true"}
 
 	want := map[string]any{"simplyblock.io/control-plane": "true"}
-	cluster := foundationDBCluster(cp)
+	cluster := foundationDBCluster(cp, fdbSpread{})
 	for _, class := range []string{"general", "storage", "log"} {
 		got := nestedAny(t, cluster.Object,
 			"spec", "processes", class, "podTemplate", "spec", "nodeSelector")
@@ -702,7 +700,7 @@ func TestAnUntoleratedDatabaseTakesTheControlPlanesTolerations(t *testing.T) {
 	want := []any{map[string]any{
 		"key": "simplyblock.io/dedicated", "operator": "Exists", "effect": "NoSchedule",
 	}}
-	cluster := foundationDBCluster(cp)
+	cluster := foundationDBCluster(cp, fdbSpread{})
 	for _, class := range []string{"general", "storage", "log"} {
 		got := nestedAny(t, cluster.Object,
 			"spec", "processes", class, "podTemplate", "spec", "tolerations")
@@ -731,7 +729,7 @@ func TestTheDatabasesOwnTolerationsWinForTheDatabaseAlone(t *testing.T) {
 		"key": "storage.simplyblock.io/foundationdb", "operator": "Equal",
 		"value": "true", "effect": "NoSchedule",
 	}}
-	cluster := foundationDBCluster(cp)
+	cluster := foundationDBCluster(cp, fdbSpread{})
 	for _, class := range []string{"general", "storage", "log"} {
 		got := nestedAny(t, cluster.Object,
 			"spec", "processes", class, "podTemplate", "spec", "tolerations")
@@ -754,7 +752,7 @@ func TestTheDatabasesOwnTolerationsWinForTheDatabaseAlone(t *testing.T) {
 
 // With no tolerations anywhere, the process templates carry none.
 func TestADatabaseWithNoTolerationsAnywhereCarriesNone(t *testing.T) {
-	cluster := foundationDBCluster(localControlPlane())
+	cluster := foundationDBCluster(localControlPlane(), fdbSpread{})
 	for _, class := range []string{"general", "storage", "log"} {
 		if got := nestedAny(t, cluster.Object,
 			"spec", "processes", class, "podTemplate", "spec", "tolerations"); got != nil {
@@ -773,7 +771,7 @@ func TestAnInstalledControlPlaneReportsInstalled(t *testing.T) {
 	c := newClient(t, cp)
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t), Prober: &stubProber{ready: true}}
 
-	if _, err := r.steadyState(context.Background(), cp); err != nil {
+	if _, err := r.steadyState(context.Background(), cp, tasksHold{}); err != nil {
 		t.Fatalf("steadyState: %v", err)
 	}
 
@@ -786,5 +784,28 @@ func TestAnInstalledControlPlaneReportsInstalled(t *testing.T) {
 	}
 	if got.Status.Step.Deadline != nil {
 		t.Errorf("the terminal step carries a deadline %v, want none", got.Status.Step.Deadline)
+	}
+}
+
+// Regression: 2026-11-27-ocp-scrapeconfig-crd. A step that outlived its
+// deadline reported so and returned without performing the step again, so the
+// install stayed in that step for good once whatever had held it was fixed: on
+// OpenShift the ApplyingAPI step stopped retrying after its budget ran out, and
+// the missing CRD added afterward changed nothing.
+func TestAStepPastItsDeadlineIsStillPerformed(t *testing.T) {
+	cp := localControlPlane()
+	past := metav1.NewTime(time.Now().Add(-time.Hour))
+	cp.Status.Phase = simplyblockv1alpha2.ControlPlanePhaseInstalling
+	cp.Status.Step = statemachine.KubeSnapshot{State: string(stepApplyingAPI), Deadline: &past}
+	c := newClient(t, cp)
+	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+
+	if _, err := r.install(context.Background(), cp, tasksHold{}); err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	var api appsv1.Deployment
+	key := client.ObjectKey{Namespace: testNamespace, Name: ComponentWebAPI}
+	if err := c.Get(context.Background(), key, &api); err != nil {
+		t.Errorf("the ApplyingAPI step was not performed once past its deadline: %v", err)
 	}
 }

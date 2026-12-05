@@ -47,6 +47,22 @@ func OpenExclusive(path string) error {
 	return unix.Close(fd)
 }
 
+// blockDeviceNumber follows path to the file it names and answers whether that
+// is a block device and which one. ReadOpeners hands it a process's open file
+// under /proc/<pid>/fd, which stat resolves to the file the process has open,
+// whatever mount namespace the process named it in.
+func blockDeviceNumber(path string) (DeviceNumber, bool, error) {
+	var st unix.Stat_t
+	if err := unix.Stat(path, &st); err != nil {
+		return DeviceNumber{}, false, err
+	}
+	if st.Mode&unix.S_IFMT != unix.S_IFBLK {
+		return DeviceNumber{}, false, nil
+	}
+	rdev := uint64(st.Rdev) //nolint:unconvert // Rdev is not uint64 on every architecture.
+	return DeviceNumber{Major: unix.Major(rdev), Minor: unix.Minor(rdev)}, true, nil
+}
+
 // OpenLocal opens dev for probing on this host, read-only and with O_DIRECT.
 //
 // A kernel or filesystem that refuses O_DIRECT falls back to a buffered read

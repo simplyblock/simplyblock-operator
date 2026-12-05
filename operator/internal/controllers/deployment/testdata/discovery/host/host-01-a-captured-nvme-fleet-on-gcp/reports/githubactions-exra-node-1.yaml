@@ -2,7 +2,7 @@ apiVersion: v1
 data:
   report.json: |-
     {
-      "version": 11,
+      "version": 13,
       "node": "githubactions-exra-node-1",
       "probedAt": "2026-09-18T09:00:00Z",
       "cpu": {
@@ -563,6 +563,7 @@ data:
           "sizeBytes": 209715200,
           "kind": "Partition",
           "transport": "NVMe",
+          "parent": "nvme0n1",
           "numaNode": -1,
           "available": false,
           "rejections": [
@@ -583,6 +584,7 @@ data:
           "sizeBytes": 48106618880,
           "kind": "Partition",
           "transport": "NVMe",
+          "parent": "nvme0n1",
           "numaNode": -1,
           "available": false,
           "rejections": [

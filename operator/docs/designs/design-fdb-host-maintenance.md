@@ -105,8 +105,11 @@ FoundationDB is installed by the ControlPlane controller as a
 `FoundationDBCluster` custom resource, reconciled by the upstream
 `fdb-kubernetes-operator` ([`design-controlplane.md`](crd-redesign/design-controlplane.md)
 §5.1). The upstream operator creates one pod per process group, each with its own
-PersistentVolumeClaim, places them with a *preferred* anti-affinity per process
-class, and writes the cluster file into the ConfigMap
+PersistentVolumeClaim, places the log and storage pods with a *required*
+anti-affinity per process class (no two of a class on one worker) where the
+cluster has a worker for every storage process, and one spare beyond the log
+processes (a log pod is replaced, new before old), and a *preferred* one where
+it does not (`fdb_placement.go`), and writes the cluster file into the ConfigMap
 `simplyblock-fdb-cluster-config` under the key `cluster-file`. The fault domain
 key is `kubernetes.io/hostname`, so a zone is a worker. The coordinators are DNS
 names of the form `<pod>.simplyblock-fdb-cluster.<namespace>.svc.<dnsDomain>`,
@@ -264,7 +267,7 @@ behind is the one this design is built around: a drain is never refused.
                                │ Job: fdb-kubernetes-monitor image, cluster file mounted
 ┌──────────────────────────────▼─────────────────────────────────────────────┐
 │  FoundationDB 7.3 (fdbcli)                                                 │
-│  maintenance on <zone> <seconds>    coordinators <dns:port> ...            │
+│  maintenance on <zone> <seconds>    coordinators <dns:port[:tls]> ...      │
 │  exclude locality_instance_id:<id>  include locality_instance_id:<id>      │
 │  maintenance (status)               maintenance off                        │
 └────────────────────────────────────────────────────────────────────────────┘
@@ -619,9 +622,11 @@ write status.hostMaintenance.coordinators = set, then Job "coordinators <set>"
 ```
 
 `address(g)` is
-`<cluster>-<processGroupID>.<cluster>.<namespace>.svc.<dnsDomain>:<port>`, with
-the port taken from the entries of the current cluster file, which all carry the
-same one.
+`<cluster>-<processGroupID>.<cluster>.<namespace>.svc.<dnsDomain>:<port>`, and
+`...:<port>:tls` under mutual TLS, with the port and the `:tls` suffix taken
+from the entries of the current cluster file, which all carry the same ones. A
+file whose entries disagree on either is one the window does not extend: the
+step completes with the set unchanged and `CoordinatorsNotMoved` says why.
 
 ### 5.6 Verifying the move
 
@@ -711,21 +716,47 @@ not leave silent.
 
 ### 5.10 A worker that is also a storage host
 
-On a converged worker both windows are raised by the same cordon, and both hold
-the FoundationDB pods: the storage node's through its `evictionTargets` entry
-and the label `storage.simplyblock.io/maintenance-worker`, this one through its
-own label. The drain proceeds when both budgets are gone. The storage node's
-window keeps FoundationDB on the host until the SPDK shutdown is done, which is
-what its entry is for, and this window keeps it until the coordinators have had
-their chance to move.
+On a converged worker both windows are raised by the same cordon, and both
+hold the FoundationDB pods: the storage node's through its `evictionTargets`
+entry and the label `storage.simplyblock.io/maintenance-worker`, this one
+through its own label. The storage node's window keeps FoundationDB on the host
+until the SPDK shutdown is done, which is what its entry is for, and this window
+keeps it until the coordinators have had their chance to move.
 
-Neither window reads the other. The storage node's `Releasing` deletes
-`sb-maintenance-<hash>` and clears its own label, and this window's deletes
-`sb-fdb-maintenance-<hash>` and clears its own. A pod carrying both labels is
-held until both are gone. The storage node's window begins its shutdown at the
-cordon, so on a converged worker the drain's first eviction usually finds the
-SPDK node already offline, and this window's move is what the drain
-then waits the few seconds for.
+Two budgets selecting one pod do not add up to a stronger hold. The eviction
+API answers a refusing budget with a 429, and a pod under two budgets with a
+500: "This pod has more than one PodDisruptionBudget, which the eviction
+subresource does not support." `kubectl drain` retries a 429 and gives up
+on anything else, so a pod under two budgets leaves the worker cordoned and
+undrainable (regression `2026-11-28-fdb-pod-two-budgets`: run 46110609823 left
+vm204 cordoned with its log and stateless processes on it). The same holds for
+the management API pod, which the storage node's window also holds and the
+always-on `simplyblock-webappapi` budget covers.
+
+Each pod is therefore selected by exactly one budget at every moment:
+
+- This window's budget and the `simplyblock-webappapi` budget carry a
+  `storage.simplyblock.io/maintenance-worker DoesNotExist` term. A pod the
+  storage node's window has labeled is that window's alone.
+- The storage node's window raises its budget before it labels the first pod,
+  and takes its labels off before it deletes its budget. A label patch moves one
+  pod from one budget to the other in a single write, and neither order leaves a
+  labeled pod under no budget.
+
+A FoundationDB pod on a converged worker is held by the storage node's budget
+until that window's `Releasing`, and by this window's budget from then until
+this window's `Releasing`. If this window releases first, the storage node's
+budget still holds the pod. Either way the drain proceeds once both windows have
+released, and neither window reads the other.
+
+A held management API replica still counts toward its Deployment's replicas, so
+while the storage node's window holds it the `simplyblock-webappapi` budget
+allows no eviction of the other replica either. That lasts until the held
+replica is evicted and its replacement is ready, which is what the budget is for.
+
+A budget that selects no pod is synced by the disruption controller with zero
+disruptions allowed, so `Holding` (§5.2) still completes on a converged worker
+whose FoundationDB pods all carry the storage node's label.
 
 ### 5.11 A rolling update of a node pool
 

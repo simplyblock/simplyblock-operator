@@ -1,0 +1,250 @@
+# The Red Hat certification runs on a fresh OpenShift cluster on AWS: create the
+# cluster, install OpenShift Virtualization and simplyblock from this commit,
+# run Level 2 and Level 1, and destroy the cluster again.
+#
+# The work is one job, on a self-hosted x64 runner: a full run takes five to
+# six hours, which is the ceiling of a GitHub-hosted runner, while a
+# self-hosted job may run for days. Each step has its own deadline, and the
+# first step that fails ends the run: a later level on a cluster that already
+# failed one says nothing new.
+#
+# The cleanup job is the safety net for a run that never reached its own
+# destroy: a job canceled or past its deadline, or a runner that went away. It
+# destroys the cluster from the installer's metadata.json, which the certify
+# job uploads as the run's cluster-metadata artifact right after create. It
+# runs on a GitHub-hosted runner, so it does not depend on the runner whose
+# loss it may be cleaning up after. A cluster left behind costs three metal
+# instances by the hour.
+#
+# Secrets (repository or the openshift-certification environment):
+#   OCP_CERT_AWS_ACCESS_KEY_ID      an IAM user's static key; temporary credentials
+#   OCP_CERT_AWS_SECRET_ACCESS_KEY  do not survive an install (aws/cluster.sh)
+#   OCP_CERT_PULL_SECRET            the Red Hat pull secret, the JSON document
+name: "OpenShift: Certification"
+
+on:
+  workflow_dispatch:
+    inputs:
+      ocp_version:
+        description: "OpenShift release or channel (4.22.22, stable-4.22)"
+        default: stable-4.22
+      levels:
+        description: "Which certification levels to run"
+        type: choice
+        default: all
+        options:
+          - all
+          - level1
+          - level1-main
+          - level2
+      keep_cluster:
+        description: "Leave the cluster up after the run (destroy it with make aws-destroy)"
+        type: boolean
+        default: false
+
+# One cluster at a time: the account's Elastic IP quota holds one more cluster,
+# and a second run would queue behind the first rather than fail at create.
+concurrency:
+  group: openshift-certification-aws
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  CLUSTER_NAME: sb-ci-${{ github.run_number }}
+  OCP_VERSION: ${{ inputs.ocp_version }}
+  AWS_ACCESS_KEY_ID: ${{ secrets.OCP_CERT_AWS_ACCESS_KEY_ID }}
+  AWS_SECRET_ACCESS_KEY: ${{ secrets.OCP_CERT_AWS_SECRET_ACCESS_KEY }}
+  AWS_DEFAULT_REGION: us-east-1
+  OWNER: github-actions/${{ github.actor }}
+
+jobs:
+  certify:
+    name: Certify
+    runs-on: [self-hosted, Linux, X64]
+    environment: openshift-certification
+    timeout-minutes: 720
+    outputs:
+      destroyed: ${{ steps.destroy.outcome == 'success' || inputs.keep_cluster }}
+    defaults:
+      run:
+        working-directory: test/certification
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      # A self-hosted runner has what was installed on it, and a missing tool
+      # found here costs a minute rather than a cluster.
+      - name: Check the runner's tools
+        run: |
+          missing=""
+          for tool in bash curl dig gh git helm make perl python3 ssh-keygen tar; do
+            command -v "$tool" >/dev/null || missing="$missing $tool"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::not on the runner:$missing"
+            exit 1
+          fi
+
+      - name: Compute image tag
+        id: tag
+        uses: ./.github/actions/image-tag
+        with:
+          version: ${{ github.ref_name }}
+
+      # The install takes the branch's images, which the build workflows push
+      # for this commit. A cluster created before they exist would run the
+      # previous commit's operator.
+      - name: Wait for this commit's images
+        timeout-minutes: 45
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          for workflow in "Operator: Docker Build" "CSI: Docker Build"; do
+            while :; do
+              state="$(gh run list --repo "$GITHUB_REPOSITORY" --commit "$SHA" --workflow "$workflow" \
+                --json status,conclusion -q '.[0] | "\(.status)/\(.conclusion)"')"
+              echo "$workflow: ${state:-no run}"
+              case "$state" in
+                completed/success) break ;;
+                completed/*) echo "::error::$workflow did not succeed for $SHA"; exit 1 ;;
+                "") echo "::error::$workflow has no run for $SHA"; exit 1 ;;
+              esac
+              sleep 60
+            done
+          done
+
+      - name: Prepare credentials
+        run: |
+          umask 077
+          printf '%s' "$PULL_SECRET" >"$RUNNER_TEMP/pull-secret.json"
+          ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/id_ed25519"
+          echo "PULL_SECRET_FILE=$RUNNER_TEMP/pull-secret.json" >>"$GITHUB_ENV"
+          echo "SSH_KEY_FILE=$RUNNER_TEMP/id_ed25519.pub" >>"$GITHUB_ENV"
+          echo "OPERATOR_IMAGE=registry.simplyblock.ai/simplyblock/simplyblock-operator:${{ steps.tag.outputs.tag }}" >>"$GITHUB_ENV"
+        env:
+          PULL_SECRET: ${{ secrets.OCP_CERT_PULL_SECRET }}
+
+      - name: Create the OpenShift cluster
+        id: create
+        timeout-minutes: 75
+        run: |
+          ./aws/cluster.sh create
+          echo "KUBECONFIG=$(./aws/cluster.sh kubeconfig)" >>"$GITHUB_ENV"
+          echo "$PWD/aws/bin/$(cat "aws/clusters/$CLUSTER_NAME/ocp-version")" >>"$GITHUB_PATH"
+
+      # What a destroy needs, and nothing else: metadata.json has no
+      # credentials, while the rest of the install directory holds the
+      # kubeadmin password and the kubeconfig.
+      - name: Keep the cluster's metadata for the cleanup job
+        if: always() && steps.create.outcome != 'skipped'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: cluster-metadata
+          path: |
+            test/certification/aws/clusters/${{ env.CLUSTER_NAME }}/ocp-version
+            test/certification/aws/clusters/${{ env.CLUSTER_NAME }}/install/metadata.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Install OpenShift Virtualization
+        timeout-minutes: 25
+        run: ./aws/cluster.sh install-virt
+
+      - name: Install simplyblock
+        timeout-minutes: 100
+        run: ./aws/cluster.sh install-simplyblock
+
+      - name: Cluster status
+        run: ./aws/cluster.sh status
+
+      # Level 2 first: it takes ten minutes and fails on what would also fail
+      # Level 1's longer runs.
+      - name: Level 2, KubeVirt storage checkup
+        if: inputs.levels == 'all' || inputs.levels == 'level2'
+        timeout-minutes: 40
+        run: make level2
+
+      - name: Level 1, main profile
+        if: inputs.levels == 'all' || inputs.levels == 'level1' || inputs.levels == 'level1-main'
+        timeout-minutes: 150
+        run: make level1
+
+      - name: Level 1, block-multinode profile
+        if: inputs.levels == 'all' || inputs.levels == 'level1'
+        timeout-minutes: 90
+        run: make level1-block-multinode
+
+      - name: Upload results and logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: certification-results
+          path: |
+            test/certification/level1/results/
+            test/certification/level2/results/
+            test/certification/aws/logs/
+            test/certification/aws/clusters/${{ env.CLUSTER_NAME }}/install-config.public.yaml
+          if-no-files-found: ignore
+          retention-days: 90
+
+      - name: Destroy the cluster
+        id: destroy
+        if: always() && steps.create.outcome != 'skipped' && !inputs.keep_cluster
+        timeout-minutes: 45
+        run: ./aws/cluster.sh destroy
+
+      - name: Upload the destroy log
+        if: always() && steps.destroy.outcome != 'skipped'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: destroy-log
+          path: test/certification/aws/logs/
+          if-no-files-found: ignore
+          retention-days: 90
+
+      # The runner outlives the job, so the pull secret and the node key do not
+      # stay on it for the next one.
+      - name: Remove the credentials from the runner
+        if: always()
+        run: rm -f "$RUNNER_TEMP/pull-secret.json" "$RUNNER_TEMP/id_ed25519" "$RUNNER_TEMP/id_ed25519.pub"
+
+  cleanup:
+    name: Destroy a cluster the run left behind
+    needs: certify
+    if: always() && needs.certify.outputs.destroyed != 'true' && !inputs.keep_cluster
+    runs-on: ubuntu-latest
+    environment: openshift-certification
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: test/certification
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Fetch the cluster's metadata
+        id: metadata
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cluster-metadata
+          path: test/certification/aws/clusters/${{ env.CLUSTER_NAME }}
+
+      # No metadata means create never wrote any, and the installer created
+      # nothing a destroy could find either.
+      - name: Destroy the cluster
+        if: steps.metadata.outcome == 'success'
+        run: ./aws/cluster.sh destroy
+
+      - name: Upload the destroy log
+        if: always() && steps.metadata.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: cleanup-destroy-log
+          path: test/certification/aws/logs/
+          if-no-files-found: ignore
+          retention-days: 90

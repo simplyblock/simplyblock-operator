@@ -62,9 +62,16 @@ const (
 	awaitingClusterDeadline = 30 * time.Minute
 	creatingNodesDeadline   = 10 * time.Minute
 
-	// activatingDeadline covers every node this document created coming online,
-	// which is a node add per worker and the cap serializes them. It is the
-	// longest step for that reason rather than because activating is slow.
+	// activatingDeadline bounds the step once no node add is on its way any
+	// more: every node online and the activation not asked for, or a node that
+	// has stopped short of Online. While a node is in a step of its add the
+	// step's deadline is moved (nodeBeingProvisioned), because that wait is
+	// already bounded and grows with the fleet: a node add per worker,
+	// serialized by the cap. The longest of those bounds is the wait for a slot,
+	// four hours for each node, so a document can stay Expanding that long for
+	// a node before this deadline starts to run. A document that runs it out
+	// still activates if its nodes arrive within lateActivationWindow
+	// (activateLate).
 	activatingDeadline = 60 * time.Minute
 )
 
@@ -799,11 +806,12 @@ func (r *ClusterDeploymentConfigReconciler) buildNode(
 				DeviceNames: devicesOf(group),
 				// The NICs are the node's own: a fleet's workers do not agree on
 				// what their NICs are called, and the node-add is made per node.
-				MgmtInterface:    group.MgmtInterface,
-				DataInterfaces:   group.DataInterfaces,
-				FailureDomain:    group.FailureDomain,
-				Site:             groupSite(group, cluster),
-				SpdkSystemMemory: group.SpdkSystemMemory,
+				MgmtInterface:  group.MgmtInterface,
+				DataInterfaces: group.DataInterfaces,
+				FailureDomain:  group.FailureDomain,
+				Site:           groupSite(group, cluster),
+				// Deprecated, and still carried for the release it is kept.
+				SpdkSystemMemory: group.SpdkSystemMemory, //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
 				// The core ids this group's machines hold back. It reaches the
 				// node's own entry in the per-node ConfigMap, which is where a
 				// per-node value has somewhere to go: the pod's environment
@@ -1043,6 +1051,117 @@ func (r *ClusterDeploymentConfigReconciler) firstNodeRefNotOnline(
 		}
 	}
 	return "", "", nil
+}
+
+// nodeBeingProvisioned describes a node the document created whose add is on
+// its way under a deadline of its own, or "" when there is none. The
+// description is what the document reports it is waiting on: the node, its
+// phase, the step it is in, and the node's own message.
+//
+// Only such a node holds the step's deadline, because only then is the wait
+// the add's and bounded by somebody. The steps that count are the ones the
+// cap and the add produce (stepOfTheAdd). A node held in a configuration or
+// network check is waiting on an administrator, for as long as a day, and a
+// node that is Pending or Provisioning with no step, or with a step whose
+// deadline has passed, is waiting on nothing that ends: one the control plane
+// recorded and never finished creating, one nobody has reconciled. Those run
+// the step's deadline as before, and so does any node that has stopped short
+// of Online (Failed, Offline). activateLate is what finishes the deployment if
+// they come online afterward.
+func (r *ClusterDeploymentConfigReconciler) nodeBeingProvisioned(
+	ctx context.Context, config *simplyblockv1alpha2.ClusterDeploymentConfig,
+) (string, error) {
+	var waiting string
+	for _, name := range config.Status.NodeRefs {
+		var node simplyblockv1alpha2.StorageNode
+		key := client.ObjectKey{Namespace: config.Namespace, Name: name}
+		if err := r.Get(ctx, key, &node); err != nil {
+			if apierrors.IsNotFound(err) {
+				continue
+			}
+			return "", fmt.Errorf("reading StorageNode %s: %w", name, err)
+		}
+		switch node.Status.Phase {
+		case simplyblockv1alpha2.StorageNodePhaseOnline:
+		case "", simplyblockv1alpha2.StorageNodePhasePending, simplyblockv1alpha2.StorageNodePhaseProvisioning:
+			step := simplyblockv1alpha2.StorageNodeStep(node.Status.Step.State)
+			deadline, bounded := node.Status.Step.KubeDeadline()
+			if !stepOfTheAdd(step) || !bounded || !deadline.After(time.Now()) {
+				return "", nil
+			}
+			if waiting == "" {
+				waiting = fmt.Sprintf("StorageNode %s is %s in step %s",
+					name, phaseOrPending(node.Status.Phase), step)
+				if node.Status.Message != "" {
+					waiting += ": " + node.Status.Message
+				}
+			}
+		default:
+			return "", nil
+		}
+	}
+	return waiting, nil
+}
+
+// stepOfTheAdd reports a provisioning step that is part of a node add on its
+// way: the wait for a slot under the cluster's cap, the add itself, and the
+// wait for the worker the add rebooted. The checks ahead of them wait on what
+// an administrator has yet to supply, which is not the add taking its time.
+func stepOfTheAdd(step simplyblockv1alpha2.StorageNodeStep) bool {
+	switch step {
+	case simplyblockv1alpha2.StorageNodeStepAwaitingSlot,
+		simplyblockv1alpha2.StorageNodeStepPosting,
+		simplyblockv1alpha2.StorageNodeStepResolving,
+		simplyblockv1alpha2.StorageNodeStepAwaitingWorker:
+		return true
+	default:
+		return false
+	}
+}
+
+// phaseOrPending names a node's phase, and one the node controller has not
+// reported yet as Pending, which is what it is.
+func phaseOrPending(phase simplyblockv1alpha2.StorageNodePhase) simplyblockv1alpha2.StorageNodePhase {
+	if phase == "" {
+		return simplyblockv1alpha2.StorageNodePhasePending
+	}
+	return phase
+}
+
+// everyNodeRefOnline reports whether the nodes the document created are all
+// Online, and there is at least one. A node somebody removed is not waited for,
+// as in the step; a document with none left has no cluster to activate.
+func (r *ClusterDeploymentConfigReconciler) everyNodeRefOnline(
+	ctx context.Context, config *simplyblockv1alpha2.ClusterDeploymentConfig,
+) (bool, error) {
+	found := 0
+	for _, name := range config.Status.NodeRefs {
+		var node simplyblockv1alpha2.StorageNode
+		key := client.ObjectKey{Namespace: config.Namespace, Name: name}
+		if err := r.Get(ctx, key, &node); err != nil {
+			if apierrors.IsNotFound(err) {
+				continue
+			}
+			return false, fmt.Errorf("reading StorageNode %s: %w", name, err)
+		}
+		if node.Status.Phase != simplyblockv1alpha2.StorageNodePhaseOnline {
+			return false, nil
+		}
+		found++
+	}
+	return found > 0, nil
+}
+
+// rearmActivating moves the Activating step's deadline a full step ahead. It is
+// written only once half of it is spent, not on every pass.
+func (r *ClusterDeploymentConfigReconciler) rearmActivating(
+	ctx context.Context, config *simplyblockv1alpha2.ClusterDeploymentConfig,
+) error {
+	if deadline, has := config.Status.Step.KubeDeadline(); has && time.Until(deadline) >= activatingDeadline/2 {
+		return nil
+	}
+	rearmed := metav1.NewTime(time.Now().Add(activatingDeadline))
+	return r.recordStep(ctx, config, stepActivating, &rearmed)
 }
 
 // awaitingPeerSite reports a stretched leader whose own nodes are all online

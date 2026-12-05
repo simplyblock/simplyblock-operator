@@ -4,6 +4,9 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.21.0
+    simplyblock.io/advanced-fields: '{"v1alpha2":["spec.clientDataIfname","spec.disableDataRealignment","spec.disablePlacement","spec.enableChecksumValidation","spec.enableVolumeAutoPlacement","spec.nvmfBasePort","spec.rpcBasePort","spec.serviceClasses.classes","spec.serviceClasses.defaultWeight","spec.serviceClasses.replicationShare","spec.snodeApiPort","spec.storageNodes.enableFormat4K","spec.storageNodes.enableKubeletConfiguration","spec.storageNodes.image","spec.storageNodes.imagePullPolicy","spec.storageNodes.network.podNetwork","spec.storageNodes.network.spdkOnHostNetwork","spec.storageNodes.nodesPerSocket","spec.storageNodes.openshift.machineConfigPool","spec.storageNodes.reservedSystemCPU","spec.storageNodes.socketsToUse","spec.storageNodes.talos","spec.storageNodes.talosMachineConfig","spec.storageNodes.talosctlImage","spec.storageNodes.ubuntuHost","spec.supercluster.placement.strategy","spec.superclusterRef","spec.volumeAutoPlacement.baselineColdStart","spec.volumeAutoPlacement.baselineMinSamples","spec.volumeAutoPlacement.baselineOutlierK","spec.volumeAutoPlacement.baselineStrategy","spec.volumeAutoPlacement.baselineWindow","spec.volumeAutoPlacement.defaultCoolDownSeconds","spec.volumeAutoPlacement.disableMigration","spec.volumeAutoPlacement.enableLatencyBenchmark","spec.volumeAutoPlacement.evaluationInterval","spec.volumeAutoPlacement.imbalanceThreshold","spec.volumeAutoPlacement.iopsWeight","spec.volumeAutoPlacement.latencyBenchmarkInterval","spec.volumeAutoPlacement.maxVolumeMigrationsPerCycle","spec.volumeAutoPlacement.minHotColdDifferencePct","spec.volumeAutoPlacement.prometheusURL","spec.volumeAutoPlacement.storageNodeCandidateCount","spec.volumeAutoPlacement.throughputWeight","spec.volumeMigrationSettings.dataRealignment.interval","spec.volumeMigrationSettings.dataRealignment.minMoves","spec.volumeMigrationSettings.rebalancerImage"]}'
+    simplyblock.io/invisible-fields: '{"v1alpha2":["spec.enableArbitration","spec.enableAtomicity4K","spec.enableMetadataJournal","spec.storageNodes.enableCpuTopology","spec.storageNodes.enableJournalDevice","spec.stretched","status.stretched"]}'
+    simplyblock.io/operator-managed-fields: '{"v1alpha2":["spec.stretched.peerCluster","spec.stretched.role"]}'
   name: storageclusters.storage.simplyblock.io
 spec:
   group: storage.simplyblock.io
@@ -145,9 +148,14 @@ spec:
                   description: HashicorpVaultSettings configures the Vault endpoint used by the cluster for key storage.
                   properties:
                     baseURL:
-                      description: BaseURL is the HashiCorp Vault endpoint (e.g., https://vault.example.com:8200).
-                      pattern: ^https?://[a-zA-Z0-9.-]+(:[0-9]{1,5})?(/.*)?$
+                      description: |-
+                        BaseURL is the HashiCorp Vault endpoint (e.g., https://vault.example.com:8200).
+                        It must use HTTPS.
+                      pattern: ^[a-zA-Z][a-zA-Z0-9+.-]*://[a-zA-Z0-9.-]+(:[0-9]{1,5})?(/.*)?$
                       type: string
+                      x-kubernetes-validations:
+                        - message: the Vault endpoint must use https://, for example https://vault.example.com:8200, because the control plane refuses any other scheme
+                          rule: self.startsWith('https://')
                   type: object
                 maxConcurrentWorkerRestarts:
                   description: |-
@@ -670,15 +678,6 @@ spec:
                     on. Omitted values take the arbiter's defaults. Only valid when
                     clusterMode is Dual.
                   properties:
-                    holdMs:
-                      description: |-
-                        HoldMs is how long a node holds writes after losing its peer before it
-                        acts on its own. It must stay below the hosts' NVMe keep-alive timeout
-                        (5000 ms), or clients fail I/O before the verdict arrives.
-                      format: int32
-                      maximum: 4500
-                      minimum: 500
-                      type: integer
                     hostFencing:
                       description: |-
                         HostFencing lets Kubernetes follow the arbiter's fence of a node whose
@@ -690,26 +689,18 @@ spec:
                         winner instead of stopping I/O on both nodes. Requires the NodeHealthCheck
                         operator.
                       type: boolean
-                    leaseTtlMs:
-                      description: |-
-                        LeaseTtlMs is how long a lease from the arbiter stays valid. It only
-                        matters while a node is holding; a healthy pair is never fenced by a
-                        late renewal.
-                      format: int32
-                      maximum: 10000
-                      minimum: 500
-                      type: integer
                   type: object
-                  x-kubernetes-validations:
-                    - message: leaseTtlMs must be shorter than holdMs
-                      rule: '!has(self.holdMs) || !has(self.leaseTtlMs) || self.leaseTtlMs < self.holdMs'
                 backup:
                   description: |-
                     Backup is the S3 location this cluster's backups live in, and it is both
                     the target copies are written to and the inventory the operator walks to
-                    produce StorageBackup objects. Mutable: a cluster that has never had a
-                    store gains one by acquiring the field, and every backup already in that
-                    bucket becomes visible.
+                    produce StorageBackup objects. Settable once: a cluster that has never
+                    had a store gains one by acquiring the field, and every backup already in
+                    that bucket becomes visible. It cannot be cleared once set (CRD-enforced,
+                    below). Changing its content once the control plane has accepted it is
+                    refused at admission by the StorageCluster validating webhook, which asks
+                    the control plane whether this cluster already has one -- not by a CEL
+                    rule, since that fact lives outside this object and CEL cannot reach it.
                   properties:
                     bucket:
                       description: Bucket is the bucket backups are written to and read from.
@@ -797,10 +788,13 @@ spec:
                 clientDataIfname:
                   description: |-
                     ClientDataIfname is the network interface clients reach the data plane
-                    on. It is mutable: the control plane reads it on every connect rather than
-                    once at cluster-add, so an edit moves the next attach onto the named
-                    interface.
+                    on. It is fixed at creation: the operator sends it to the control plane
+                    only in the request that creates the cluster, so an edit here would
+                    change nothing the clients connect over.
                   type: string
+                  x-kubernetes-validations:
+                    - message: field is immutable
+                      rule: self == oldSelf
                 clusterMode:
                   default: Standard
                   description: |-
@@ -1009,9 +1003,14 @@ spec:
                         endpoint:
                           description: |-
                             Endpoint is the Vault endpoint, for example, https://vault.example.com:8200.
-                            Rejected unless it resolves to an external address.
-                          pattern: ^https?://[a-zA-Z0-9.-]+(:[0-9]{1,5})?(/.*)?$
+                            It must use HTTPS, because the control plane talks to Vault over TLS only
+                            and refuses any other scheme. Rejected unless it resolves to an external
+                            address.
+                          pattern: ^[a-zA-Z][a-zA-Z0-9+.-]*://[a-zA-Z0-9.-]+(:[0-9]{1,5})?(/.*)?$
                           type: string
+                          x-kubernetes-validations:
+                            - message: the Vault endpoint must use https://, for example https://vault.example.com:8200, because the control plane refuses any other scheme
+                              rule: self.startsWith('https://')
                       required:
                         - endpoint
                       type: object
@@ -1031,8 +1030,11 @@ spec:
                   description: |-
                     MaxSubsystemCount is the maximum number of NVMe-oF subsystems per storage
                     node. It is the cluster's and no node carries a copy: every node's
-                    configuration is generated from this field, so changing it reaches the
-                    nodes that already exist as each of them next restarts.
+                    configuration is generated from this field. It is fixed at creation,
+                    because the operator sends it to the control plane only in the request
+                    that creates the cluster. A later value would reach each node's
+                    configuration as the node restarts while the control plane kept the
+                    original, so nodes and the cluster record would disagree.
                     Required on every cluster except a supercluster: it sizes huge pages, and
                     a node that receives no value fails config generation outright rather
                     than falling back to a default.
@@ -1040,6 +1042,9 @@ spec:
                   maximum: 500
                   minimum: 10
                   type: integer
+                  x-kubernetes-validations:
+                    - message: field is immutable
+                      rule: self == oldSelf
                 minHugePagesSize:
                   description: |-
                     MinHugePagesSize is the smallest huge-page allocation each storage node
@@ -1049,6 +1054,9 @@ spec:
                     count requires, so simplyblock takes more when it needs more. Omitted,
                     the computed minimum is used.
                   type: string
+                  x-kubernetes-validations:
+                    - message: field is immutable
+                      rule: self == oldSelf
                 nvmfBasePort:
                   default: 4420
                   description: |-
@@ -1280,10 +1288,16 @@ spec:
                         configuration changes it needs. Off by default, which is the behavior the
                         retired skipKubeletConfiguration expressed by being set.
                       type: boolean
+                      x-kubernetes-validations:
+                        - message: field is immutable
+                          rule: self == oldSelf
                     image:
                       description: |-
                         Image is the storage-node container image. Defaults to the ControlPlane
                         singleton's spec.image when unset, so a deployment states the version once.
+                        A pin takes precedence over the ControlPlane's image, so it stays
+                        editable: changing it moves the nodes to another release, and clearing
+                        it hands the version back to the ControlPlane.
                       pattern: ^($|(([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)*|\[[a-fA-F0-9:]+\])(:[0-9]+)?/)?[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*)*(:[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}(@sha256:[a-f0-9]{64})?|@sha256:[a-f0-9]{64}))$
                       type: string
                     imagePullPolicy:
@@ -1300,6 +1314,9 @@ spec:
                         - Never
                         - IfNotPresent
                       type: string
+                      x-kubernetes-validations:
+                        - message: field is immutable
+                          rule: self == oldSelf
                     initContainerResources:
                       description: InitContainerResources does the same for the init container.
                       properties:
@@ -1516,6 +1533,9 @@ spec:
                     reservedSystemCPU:
                       description: ReservedSystemCPU is the CPU set held back from SPDK for system workloads.
                       type: string
+                      x-kubernetes-validations:
+                        - message: field is immutable
+                          rule: self == oldSelf
                     socketsToUse:
                       description: |-
                         SocketsToUse restricts deployment to selected NUMA sockets. Empty means
@@ -1523,6 +1543,26 @@ spec:
                       items:
                         type: string
                       type: array
+                      x-kubernetes-validations:
+                        - message: field is immutable
+                          rule: self == oldSelf
+                    spdkImage:
+                      description: |-
+                        SpdkImage is the SPDK image every storage node of this cluster runs,
+                        unless the node's own spec.config.spdkImage overrides it. Unset follows
+                        the control plane's default SPDK image (status.defaultSpdkImage), so a
+                        cluster that states no image moves with its control plane. A change takes
+                        effect at each node's next restart, and nothing restarts a node because
+                        it changed.
+                      pattern: ^($|(([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)*|\[[a-fA-F0-9:]+\])(:[0-9]+)?/)?[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*)*(:[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}(@sha256:[a-f0-9]{64})?|@sha256:[a-f0-9]{64}))$
+                      type: string
+                    spdkProxyImage:
+                      description: |-
+                        SpdkProxyImage is the SPDK proxy image every storage node of this cluster
+                        runs, unless the node's own spec.config.spdkProxyImage overrides it. It
+                        resolves like SpdkImage, against status.defaultSpdkProxyImage.
+                      pattern: ^($|(([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)*|\[[a-fA-F0-9:]+\])(:[0-9]+)?/)?[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*)*(:[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}(@sha256:[a-f0-9]{64})?|@sha256:[a-f0-9]{64}))$
+                      type: string
                     talos:
                       description: |-
                         Talos states that the workers run Talos Linux: an immutable host with no
@@ -1532,6 +1572,9 @@ spec:
                         sets it from spec.environment, as it sets OpenShift; the node agent reads
                         it as TALOS_CLUSTER.
                       type: boolean
+                      x-kubernetes-validations:
+                        - message: field is immutable
+                          rule: self == oldSelf
                     talosMachineConfig:
                       description: |-
                         TalosMachineConfig is who writes a Talos worker's machine config: the
@@ -1547,6 +1590,9 @@ spec:
                         - Preprovisioned
                         - Managed
                       type: string
+                      x-kubernetes-validations:
+                        - message: field is immutable
+                          rule: self == oldSelf
                     talosctlImage:
                       description: |-
                         TalosctlImage is the talosctl image the node runs as a Job on a Talos
@@ -1554,6 +1600,9 @@ spec:
                         a deployment pins it to the cluster's Talos minor, or to a mirror on an
                         air-gapped site. It is spec.images.talosctl on the deployment config.
                       type: string
+                      x-kubernetes-validations:
+                        - message: field is immutable
+                          rule: self == oldSelf
                     tolerations:
                       description: Tolerations are applied to the storage-node pods.
                       items:
@@ -1599,14 +1648,21 @@ spec:
                         UbuntuHost states that the worker's host OS is Ubuntu, which changes how
                         the node configures huge pages and the kernel modules it loads.
                       type: boolean
+                      x-kubernetes-validations:
+                        - message: field is immutable
+                          rule: self == oldSelf
                   type: object
                   x-kubernetes-validations:
+                    - message: field imagePullPolicy is immutable once set
+                      rule: '!has(oldSelf.imagePullPolicy) || has(self.imagePullPolicy)'
                     - message: field mgmtInterface is immutable once set
                       rule: '!has(oldSelf.mgmtInterface) || has(self.mgmtInterface)'
                     - message: field dataInterfaces is immutable once set
                       rule: '!has(oldSelf.dataInterfaces) || has(self.dataInterfaces)'
                     - message: field network is immutable once set
                       rule: '!has(oldSelf.network) || has(self.network)'
+                    - message: field socketsToUse is immutable once set
+                      rule: '!has(oldSelf.socketsToUse) || has(self.socketsToUse)'
                     - message: field nodesPerSocket is immutable once set
                       rule: '!has(oldSelf.nodesPerSocket) || has(self.nodesPerSocket)'
                     - message: field enableJournalDevice is immutable once set
@@ -1615,8 +1671,22 @@ spec:
                       rule: '!has(oldSelf.enableFormat4K) || has(self.enableFormat4K)'
                     - message: field enableBlockFormat is immutable once set
                       rule: '!has(oldSelf.enableBlockFormat) || has(self.enableBlockFormat)'
+                    - message: field reservedSystemCPU is immutable once set
+                      rule: '!has(oldSelf.reservedSystemCPU) || has(self.reservedSystemCPU)'
+                    - message: field enableKubeletConfiguration is immutable once set
+                      rule: '!has(oldSelf.enableKubeletConfiguration) || has(self.enableKubeletConfiguration)'
+                    - message: field ubuntuHost is immutable once set
+                      rule: '!has(oldSelf.ubuntuHost) || has(self.ubuntuHost)'
+                    - message: field talos is immutable once set
+                      rule: '!has(oldSelf.talos) || has(self.talos)'
+                    - message: field talosctlImage is immutable once set
+                      rule: '!has(oldSelf.talosctlImage) || has(self.talosctlImage)'
+                    - message: field talosMachineConfig is immutable once set
+                      rule: '!has(oldSelf.talosMachineConfig) || has(self.talosMachineConfig)'
                     - message: dataInterfaces are allowed only with network.spdkOnHostNetwork
                       rule: '!has(self.dataInterfaces) || !has(self.network) || (has(self.network.spdkOnHostNetwork) && self.network.spdkOnHostNetwork)'
+                    - message: spec.storageNodes.openshift.machineConfigPool is immutable once set
+                      rule: '!has(oldSelf.openshift) || !has(self.openshift) || !has(oldSelf.openshift.machineConfigPool) || (has(self.openshift.machineConfigPool) && self.openshift.machineConfigPool == oldSelf.openshift.machineConfigPool)'
                 stretched:
                   description: |-
                     Stretched marks this StorageCluster as one site of a synchronously
@@ -1632,24 +1702,27 @@ spec:
                         PeerCluster is the other site's managed cluster: the name the hub knows
                         it by, and the one the site link reaches that site's operator by. Empty
                         means the same as peerSite.
+
+                        The operator writes it on a StorageCluster, and the hub's work agent on a
+                        site's ClusterDeploymentConfig, which embeds this type.
                       maxLength: 63
                       type: string
                     peerSite:
                       description: |-
                         PeerSite is the other site's backend name. Nodes the control plane reports
-                        on it are listed here as remote StorageNodes. Immutable.
+                        on it are listed here as remote StorageNodes. Immutable on a
+                        StorageCluster.
                       maxLength: 63
                       pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$
                       type: string
-                      x-kubernetes-validations:
-                        - message: field is immutable
-                          rule: self == oldSelf
                     role:
                       description: |-
                         Role is Leader or Follower. A leader creates and activates the backend
                         cluster and runs every cluster-wide operation; a follower adopts the
                         cluster and manages only its own site's nodes. A change is a role swap,
-                        delivered from the hub.
+                        delivered from the hub: the hub's work agent re-delivers a site's
+                        ClusterDeploymentConfig with the new role, and the operator carries it onto
+                        the StorageCluster.
                       enum:
                         - Leader
                         - Follower
@@ -1657,13 +1730,10 @@ spec:
                     site:
                       description: |-
                         Site is the backend site every node this StorageCluster adds belongs to.
-                        Immutable: a site is a property of the installation.
+                        Immutable on a StorageCluster: a site is a property of the installation.
                       maxLength: 63
                       pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$
                       type: string
-                      x-kubernetes-validations:
-                        - message: field is immutable
-                          rule: self == oldSelf
                   required:
                     - peerSite
                     - role
@@ -1718,7 +1788,13 @@ spec:
                             - LeastProvisioned
                             - LeastVolumes
                           type: string
+                          x-kubernetes-validations:
+                            - message: field is immutable
+                              rule: self == oldSelf
                       type: object
+                      x-kubernetes-validations:
+                        - message: field strategy is immutable once set
+                          rule: '!has(oldSelf.strategy) || has(self.strategy)'
                   type: object
                 superclusterRef:
                   description: |-
@@ -1727,6 +1803,9 @@ spec:
                     created. Set at creation and never changed.
                   maxLength: 63
                   type: string
+                  x-kubernetes-validations:
+                    - message: field is immutable
+                      rule: self == oldSelf
                 vcpuCount:
                   description: |-
                     VCPUCount is the number of vCPUs allocated to SPDK on each storage node,
@@ -1743,6 +1822,9 @@ spec:
                   format: int32
                   minimum: 4
                   type: integer
+                  x-kubernetes-validations:
+                    - message: field is immutable
+                      rule: self == oldSelf
                 volumeAutoPlacement:
                   description: VolumeAutoPlacement configures automatic, latency-driven rebalancing.
                   properties:
@@ -1831,13 +1913,6 @@ spec:
                         Defaults to 10.
                       format: int32
                       type: integer
-                    metricsBackend:
-                      description: MetricsBackend selects the source of I/O metrics. Defaults to Prometheus.
-                      enum:
-                        - ControlPlane
-                        - Prometheus
-                        - Uniform
-                      type: string
                     minHotColdDifferencePct:
                       description: |-
                         MinHotColdDifferencePct is how far below the hot source, in percentage
@@ -1872,6 +1947,7 @@ spec:
                       description: DataRealignment tunes the post-migration realignment.
                       properties:
                         interval:
+                          default: 10m
                           description: |-
                             Interval is a floor on the spacing between realignment requests, and not
                             a ceiling on how long one takes: a realignment blocks every volume
@@ -1880,6 +1956,7 @@ spec:
                             to 10m.
                           type: string
                         minMoves:
+                          default: 1
                           description: |-
                             MinMoves is how many volume moves accumulate before a realignment is
                             requested. It defaults to 1, which makes migration and realignment
@@ -1896,7 +1973,13 @@ spec:
                         and the rebalancer's latency and baseline Jobs run. It must carry
                         nvme-cli, and for rebalancing also fio and jq.
                       type: string
+                      x-kubernetes-validations:
+                        - message: field is immutable
+                          rule: self == oldSelf
                   type: object
+                  x-kubernetes-validations:
+                    - message: field rebalancerImage is immutable once set
+                      rule: '!has(oldSelf.rebalancerImage) || has(self.rebalancerImage)'
                 warningThreshold:
                   description: WarningThreshold is the capacity level at which the cluster warns.
                   properties:
@@ -1911,10 +1994,18 @@ spec:
                   type: object
               type: object
               x-kubernetes-validations:
+                - message: field maxSubsystemCount is immutable once set
+                  rule: '!has(oldSelf.maxSubsystemCount) || has(self.maxSubsystemCount)'
+                - message: field vcpuCount is immutable once set
+                  rule: '!has(oldSelf.vcpuCount) || has(self.vcpuCount)'
+                - message: field minHugePagesSize is immutable once set
+                  rule: '!has(oldSelf.minHugePagesSize) || has(self.minHugePagesSize)'
                 - message: field stripe is immutable once set
                   rule: '!has(oldSelf.stripe) || has(self.stripe)'
                 - message: field fabricType is immutable once set
                   rule: '!has(oldSelf.fabricType) || has(self.fabricType)'
+                - message: field clientDataIfname is immutable once set
+                  rule: '!has(oldSelf.clientDataIfname) || has(self.clientDataIfname)'
                 - message: field nvmfBasePort is immutable once set
                   rule: '!has(oldSelf.nvmfBasePort) || has(self.nvmfBasePort)'
                 - message: field rpcBasePort is immutable once set
@@ -1935,6 +2026,8 @@ spec:
                   rule: '!has(oldSelf.enableMetadataJournal) || has(self.enableMetadataJournal)'
                 - message: field deviceClass is immutable once set
                   rule: '!has(oldSelf.deviceClass) || has(self.deviceClass)'
+                - message: field superclusterRef is immutable once set
+                  rule: '!has(oldSelf.superclusterRef) || has(self.superclusterRef)'
                 - message: kms is immutable once set
                   rule: '!has(oldSelf.kms) || self.kms == oldSelf.kms'
                 - message: enableArbitration and arbitration are only valid when clusterMode is Dual
@@ -1961,6 +2054,12 @@ spec:
                   rule: has(self.superclusterRef) || !has(self.disablePlacement)
                 - message: a data network attached through a NetworkAttachmentDefinition serves NVMe/TCP only
                   rule: '!has(self.storageNodes) || !has(self.storageNodes.network) || !has(self.storageNodes.network.data) || self.storageNodes.network.data.size() == 0 || !has(self.fabricType) || self.fabricType == ''tcp'''
+                - message: spec.backup cannot be cleared once set
+                  rule: '!has(oldSelf.backup) || has(self.backup)'
+                - message: 'spec.stretched.site is immutable: a site is a property of the installation'
+                  rule: '!has(oldSelf.stretched) || !has(self.stretched) || self.stretched.site == oldSelf.stretched.site'
+                - message: spec.stretched.peerSite is immutable
+                  rule: '!has(oldSelf.stretched) || !has(self.stretched) || self.stretched.peerSite == oldSelf.stretched.peerSite'
             status:
               properties:
                 activeOpsRef:
@@ -2049,6 +2148,16 @@ spec:
                 configured:
                   description: Configured records that initial setup completed.
                   type: boolean
+                defaultSpdkImage:
+                  description: |-
+                    DefaultSpdkImage is the SPDK image the control plane starts a node with
+                    when nothing names one, which a node's desired image falls back to.
+                  type: string
+                defaultSpdkProxyImage:
+                  description: |-
+                    DefaultSpdkProxyImage is the SPDK proxy image the control plane starts a
+                    node with when nothing names one.
+                  type: string
                 erasureCodingScheme:
                   description: |-
                     ErasureCodingScheme is the active layout, rendered as ndcs, an x, and
@@ -2542,6 +2651,15 @@ spec:
                     - spdkProxyService
                     - spdkProxyTLSSecret
                   type: object
+                writeProtection:
+                  description: |-
+                    WriteProtection is the distrib write-protection scheme the control plane
+                    reports for the cluster. A StorageClusterOps SwitchWriteProtection moves
+                    it from V1 to V2. Empty until the control plane has reported it.
+                  enum:
+                    - V1
+                    - V2
+                  type: string
               type: object
           type: object
           x-kubernetes-validations:

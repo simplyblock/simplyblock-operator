@@ -1,0 +1,4 @@
+hostOS is unstated: no worker's os-release could be read, which on a probe is the host's root filesystem not having been mounted into it. The cluster this expands into states no host OS either
+stripe is 1+0 as a single-node cluster (clusterMode Single), which protects nothing: the worker hands over 1 device for data, and a redundant scheme places each chunk of a stripe on its own device, so 1+1 needs two. A cluster's stripe cannot be changed afterward
+enableMetadataJournal is off, because every device completes a 4K write whole as a storage node will have it: its blocks are 4K, or the atomic write unit it reports covers 4K.
+wrote discovered-discover-host-04 in Draft: 1 workers with 1 block devices, in 1 group(s) across 1 node set(s); 23 refusal(s)

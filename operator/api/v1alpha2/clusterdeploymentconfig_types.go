@@ -55,7 +55,10 @@ const (
 	ClusterDeploymentConfigPhaseExpanded ClusterDeploymentConfigPhase = "Expanded"
 
 	// ClusterDeploymentConfigPhaseFailed is a document the expansion refused or
-	// could not finish.
+	// could not finish. It is final, with one exception: a document that failed
+	// in its last step, waiting for nodes it had already created, becomes
+	// Expanded if those nodes come online within a day and the activation it
+	// owed is asked for.
 	ClusterDeploymentConfigPhaseFailed ClusterDeploymentConfigPhase = "Failed"
 )
 
@@ -219,11 +222,14 @@ type DeviceSelection struct {
 	// +optional
 	NVMe []string `json:"nvme,omitempty"`
 
-	// Block names logical block devices by path ("/dev/sdb"). It expands into the
+	// Block names logical block devices by path: a persistent /dev/disk name
+	// such as /dev/disk/by-id/wwn-0x5000c500a1b2c3d4, the by-path link
+	// /dev/disk/by-path/pci-0000:00:08.0 for a disk that reports no
+	// identifier, or a kernel path such as /dev/sdb. It expands into the
 	// same config.deviceNames as NVMe, which takes a PCI address and a device
 	// path in one list. It is the alternative to NVMe rather than a companion of
 	// it: the two classes are not mixed within a cluster.
-	// +kubebuilder:validation:items:Pattern=`^/dev/[a-zA-Z0-9._/-]+$`
+	// +kubebuilder:validation:items:Pattern=`^/dev/[a-zA-Z0-9._:/-]+$`
 	// +kubebuilder:validation:items:MaxLength=255
 	// +kubebuilder:validation:MaxItems=128
 	// +listType=set
@@ -319,9 +325,13 @@ type NodeGroup struct {
 
 	// SpdkSystemMemory is the memory the control plane starts SPDK with on these
 	// nodes.
+	//
+	// Deprecated: the control plane sizes SPDK's memory itself, and the field is
+	// removed in the next release. It still reaches every node of the group.
 	// +kubebuilder:validation:Pattern=`^[0-9]+(G|GI|GB|GiB|M|MI|MB|MiB|g|gi|gb|gib|m|mi|mb|mib)?$`
 	// +kubebuilder:validation:MaxLength=32
 	// +optional
+	// +simplyblock:invisible
 	SpdkSystemMemory string `json:"spdkSystemMemory,omitempty"`
 
 	// ReservedSystemCPU is the CPU set held back from SPDK for the system on
@@ -731,6 +741,7 @@ type ClusterTemplate struct {
 	// StorageCluster. Requires enableSyncReplication; every node group's site
 	// must equal stretched.site.
 	// +optional
+	// +simplyblock:invisible
 	Stretched *StretchedSpec `json:"stretched,omitempty"`
 
 	// EnableNodeAffinity has the data plane serve an erasure-coded volume's I/O
@@ -916,12 +927,6 @@ type ClusterDeploymentConfigSpec struct {
 	// carries the family for the reviewer reading the document.
 	// +optional
 	HostOS *HostOSSpec `json:"hostOS,omitempty"`
-
-	// EdgeCluster states that this is an edge deployment. An edge deployment
-	// differs from a datacenter one in topology and scale rather than in kind,
-	// so it is the same StorageCluster with fewer, smaller nodes.
-	// +optional
-	EdgeCluster *bool `json:"edgeCluster,omitempty"`
 
 	// ClusterRef names an existing StorageCluster this document adds to: the
 	// nodes of every node set to a standalone cluster or a member, and one new

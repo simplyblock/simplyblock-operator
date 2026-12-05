@@ -1,0 +1,49 @@
+name: "Fleet: Manifests"
+
+# Fails when a committed fleet manifest no longer matches what the fleet's
+# generators produce from the code: the CRDs, the DeepCopy methods, the add-on
+# template, and the RBAC roles. The fleet CRDs embed operator API types, and
+# the fleet API imports atlas-lib, so a change to either regenerates them too.
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "fleet/**"
+      - "operator/api/**"
+      - "atlas-lib/**"
+      - ".github/workflows/fleet_manifests.yaml"
+  pull_request:
+    paths:
+      - "fleet/**"
+      - "operator/api/**"
+      - "atlas-lib/**"
+      - ".github/workflows/fleet_manifests.yaml"
+
+jobs:
+  manifests:
+    name: Run on Ubuntu
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: fleet
+    steps:
+      - name: Clone the code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Setup Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: fleet/go.mod
+
+      - name: Check generated manifests are up to date
+        run: |
+          make manifests generate
+          git status --porcelain -- . >&2
+          if [ -n "$(git status --porcelain -- .)" ]; then
+            echo "::error::Generated fleet files are out of date. Run 'make -C fleet manifests generate' and commit the result."
+            exit 1
+          fi

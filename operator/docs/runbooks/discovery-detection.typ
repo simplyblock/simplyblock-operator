@@ -118,7 +118,7 @@ service. On EKS, GKE, AKS, OKE, and Talos the storage node leaves the kubelet co
 = Kubernetes node facts
 
 #grid(cols, head,
-  [Role], [Labels `node-role.kubernetes.io/<role>`], [`control-plane` and `master` mean ControlPlane, `infra` means Infra, `worker` means Worker. A node with no role label is a Worker. A node with several roles counts as ControlPlane first, then Infra.], [Worker and Infra nodes are used. ControlPlane nodes only with `spec.discover.enableControlPlaneNodes`. The draft gets one node set per role, named `discovered`, `infra`, or `control-plane`.],
+  [Role], [Labels `node-role.kubernetes.io/<role>`], [`control-plane` and `master` mean ControlPlane, `infra` means Infra, `worker` means Worker. A node with no role label is a Worker. A node with several roles counts as ControlPlane first, then Infra.], [Worker and Infra nodes are used. ControlPlane nodes only with `spec.discover.enableControlPlaneNodes`, or, when the field is unset, on a compact cluster: every node is a control-plane node that also carries the `worker` role. The draft gets one node set per role, named `discovered`, `infra`, or `control-plane`.],
   [Schedulability], [`spec.unschedulable`, `spec.taints`], [Cordoned, or a taint with effect `NoSchedule` or `NoExecute` that `spec.discover.tolerations` does not tolerate.], [Such a node is skipped.],
   [Internal IP], [`status.addresses` of type `InternalIP`], [The first such address.], [Pins the management interface (section 7.2).],
   [CPU and memory], [`status.capacity` and `status.allocatable`], [`cpu`, `memory`. Reserved memory is capacity minus allocatable.], [Shown for review next to the probe's own readings.],
@@ -330,8 +330,9 @@ from approval with the finding `NetworkAttachmentNotDeployable`.
 The probe lists every block device in `/sys/class/block`. Hidden NVMe multipath path devices are skipped.
 
 #grid(cols, head,
-  [Name, path], [The kernel name and `/dev/<name>`], [For example `sdb`, `nvme0n1`.], [Fallback name in logical block device mode.],
-  [Stable path], [`/dev/disk/by-partuuid`, `/dev/disk/by-id`], [Preferred in this order: `by-partuuid`, then by-id links built from the device's own identifier (`wwn-`, `nvme-eui.`, `nvme-uuid.`), then other by-id links (model and serial). `by-uuid`, `by-label`, and `by-path` are never used.], [The device name in logical block device mode.],
+  [Name, path], [The kernel name and `/dev/<name>`], [For example `sdb`, `nvme0n1`.], [Matched by `blockAllowList` and `blockDenyList`. Never recorded: sbcli refuses a kernel path.],
+  [Stable path], [`/dev/disk/by-partuuid`, `/dev/disk/by-id`, `/dev/disk/by-path`], [Preferred in this order: `by-partuuid`, then by-id links built from the device's own identifier (`wwn-`, `nvme-eui.`, `nvme-uuid.`), then other by-id links (model and serial), then `by-path` links (`pci-` before `virtio-pci-`). A `by-path` link is chosen only for a device with no other link, such as a virtio disk without a serial. `by-uuid` and `by-label` are never read.], [The device name in logical block device mode. A device without one is refused under "persistent name". A device named by a `by-path` link raises a Warning event `DeviceNamedBySlot` on the OperatorOps, also written to the operator's log: the link follows whatever disk sits in the slot.],
+  [Links], [`/dev/disk/by-partuuid`, `/dev/disk/by-id`, `/dev/disk/by-path`], [Every link the device answers to, the stable path included.], [Matched by `blockAllowList` and `blockDenyList`, together with the kernel path.],
   [PCI address], [The controller of the device], [For example `0000:5e:00.0`.], [The device name in NVMe mode.],
   [Size], [`size` (512-byte sectors)], [Bytes. 0 is refused as `NoCapacity`.], [Size filter, journal disk, grouping.],
   [Block sizes], [`queue/logical_block_size`, `queue/physical_block_size`], [Bytes.], [Content reading, `enableMetadataJournal`.],
@@ -379,6 +380,7 @@ The bus is read from the directories the device's sysfs path passes through. The
   [Swap], [`/proc/swaps`], [The device or a partition is active swap.], [`SwapArea`.],
   [Holders], [`/sys/class/block/<dev>/holders`], [Device-mapper, RAID, or multipath devices built on top.], [`Stacked`.],
   [Exclusive open], [Opening the device with `O_EXCL`], [The kernel refuses with nothing above to explain it.], [`Busy`.],
+  [Open files], [`/proc/<pid>/fd` (host), resolved to the device number], [A running process holds the device or a partition of it open, including one that did not exclude anyone (SPDK on a logical block device).], [`HeldOpen`.],
 )
 
 == Content on the device
@@ -465,7 +467,7 @@ draft's `spec.images` unchanged.]
   [`vcpuCount`], [Physical cores of the chosen NUMA node], [Smallest across the workers, at least 4.],
   [`minHugePagesSize`], [Free huge pages on the chosen NUMA node], [Smallest across the workers, whole GiB. Unset when a worker has none or under 1 GiB.],
   [`maxSubsystemCount`], [Not a reading], [30, unless the installation states otherwise.],
-  [`enableJournalDevice`], [Disk sizes per worker], [Set when every worker has exactly one disk smaller than all its others. Disks tied for smallest are taken only with `forceJournalDevice`. In logical block device mode a worker without such a disk fails the run.],
+  [`enableJournalDevice`], [Disk sizes per worker], [Set when every worker has exactly one disk smaller than all its others. Disks tied for smallest are taken only with `enableJournalDevice`. In logical block device mode a worker without such a disk fails the run.],
   [`stripe`, `clusterMode`], [Worker count, disk count], [3 or more nodes: 2+1 (1+1 when the scheme needs more nodes). 2 nodes: 1+1 and `clusterMode: Dual`. 1 node: 2+1 with 3 or more data disks, 1+1 with 2, 1+0 with 1, and `clusterMode: Single`.],
   [`enableFailureDomains`], [Failure-domain label], [On when every worker carries a valid value and the stripe fits the domains.],
   [`enableMetadataJournal`], [Block size, power-fail atomicity, atomic write unit, LBA formats], [On unless every device completes a 4K write whole as a storage node will have it: 4K blocks, or an aligned 4K write within the drive's power-fail atomicity and across none of its boundaries, or, where the drive states nothing, an atomic write unit from at most 4K up to at least 4K. With `enableDriveFormat`, an NVMe namespace not at 4K is judged at the plain 4K format it is reformatted to, or at format 0 where it has none, and its atomic write unit no longer applies. A device with no reading counts as one that needs the journal.],
@@ -489,7 +491,7 @@ at the end, one sentence for each, such as
 #set par(leading: 0.42em)
 ```json
 {
-  "version": 11,
+  "version": 12,
   "node": "worker-01",
   "probedAt": "2026-09-18T09:00:00Z",
   "cpu": {
@@ -528,7 +530,7 @@ at the end, one sentence for each, such as
       "numaNode": -1, "available": false,
       "rejections": [ { "reason": "Partitioned", "detail": "the device carries the partitions [sda1 sda2]" } ] },
     { "name": "sda1", "path": "/dev/sda1", "sizeBytes": 1127219200, "kind": "Partition", "transport": "SATA",
-      "numaNode": -1, "available": false,
+      "parent": "sda", "numaNode": -1, "available": false,
       "rejections": [ { "reason": "NotAWholeDisk", "detail": "the device is a Partition" },
                       { "reason": "Mounted", "detail": "mounted at [/boot/efi]" } ] }
   ],
@@ -591,7 +593,7 @@ rejections document.
   [Leave a disk out], [NVMe mode: `deviceFilter.pcieDenyList` (PCI addresses), `pcieAllowList`, or `pcieModel`. Logical block device mode: `blockDenyList` or `blockAllowList` (`/dev/...` paths). Either mode: `driveSizeRange`, for example `500G-4T`.], [Remove it from the group's `devices.nvme` (PCI addresses) or `devices.block` (paths). The list holds for every worker of the group, so a disk only some workers should leave out needs a group of its own for those workers.],
   [Take a disk that was refused], [Resolve its reason (rejections, section 4). A leftover partition table alone: `enablePartitionedDevices: true`. An iSCSI disk: name it in `blockAllowList`.], [Add it to the group's devices. `enableDriveFormat` is on in every draft, so the disk is formatted when the cluster takes it, whatever the probe found on it. Add one only when its data is known to be disposable.],
   [Take the disks of the other NUMA node], [Nothing: the run takes the disks of the NUMA node with the most.], [Add their addresses to the group's devices.],
-  [Use logical block devices instead of NVMe], [`enableLogicalBlockDevices: true`. Disks are then named by `/dev/disk/by-id` path, and partitions can be taken.], [Not by an edit: the device names, the journal, and the checks differ. Run discovery again.],
+  [Use logical block devices instead of NVMe], [`enableLogicalBlockDevices: true`. Disks are then named by `/dev/disk/by-id` path, and partitions can be taken with `blockDeviceUnit: Partitions`.], [Not by an edit: the device names, the journal, and the checks differ. Run discovery again.],
 )
 
 == Network
@@ -622,7 +624,7 @@ under `spec.nodeSets[].cluster`, on a document with more than one node set or on
   [`maxSubsystemCount`], [30, not a reading.], [How many subsystems a node serves follows from the workload, not from the hardware.],
   [`enableDriveFormat`], [On.], [With it off, a listed disk that carries anything is not usable.],
   [`stripe`, `clusterMode`], [Derived from the worker and disk counts (section 10).], [Cannot be changed once the cluster exists. The draft check refuses a stripe the fleet is too small for.],
-  [`enableJournalDevice`], [On when every worker has exactly one disk smaller than all its others.], [`spec.discover.forceJournalDevice` before the run picks one where disks tie. Logical block device mode requires it.],
+  [`enableJournalDevice`], [On when every worker has exactly one disk smaller than all its others.], [`spec.discover.enableJournalDevice` before the run picks one where disks tie. Logical block device mode requires it.],
   [`enableFailureDomains`], [On when every worker carries a valid failure domain.], [See topology above.],
   [`enableMetadataJournal`], [On unless every device completes a 4K write whole once formatted (section 10).], [Cannot be changed once the cluster exists. Turning it off over a device that can tear a 4K write leaves the lvstore metadata exposed to a power loss.],
   [`enableChecksumValidation`, `socketsToUse`, `nodesPerSocket`], [Not set. Nothing the probe reads decides them. A note says what checksum validation would need on these devices.], [`enableChecksumValidation` is applied to each disk when the cluster is created and never afterward, so a cluster created without it cannot have it. Set `enableAtomicity4K` with it when the note names devices that need it.],

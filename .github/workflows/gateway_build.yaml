@@ -1,20 +1,19 @@
 name: "Gateway: Docker Build"
 
 # Unlike CSI/Operator: Docker Build, this pushes to registry.simplyblock.ai
-# and Docker Hub only, not ECR Public/Quay. ECR Public needs its repository
-# created in advance of the first push (unlike Docker Hub, which creates one
-# on push), and nobody has created the gateway repository in the account's
-# ECR Public namespace yet; until that is done (or decided against), ECR
-# stays out. Quay ships customer-facing images (see operator_build.yaml), and
-# this repository has no tagged releases yet, so it stays out too. Docker Hub
-# is in because ObjectStoreSpec.Image's admission pattern
-# (api/objectstore/v1alpha1/objectstore_types.go) only ever accepted
-# quay.io/simplyblock-io, docker.io/simplyblock, or public.ecr.aws/simply-block
-# — publishing to registry.simplyblock.ai alone left no image any cluster's
-# ObjectStore could actually reference. No MDS job and no integration-suite
-# job here, because gateway has neither: it is one image, and the suite that
-# would exercise it (design-objectstore.md's ObjectStore reconciler driving a
-# gateway Deployment) does not exist yet.
+# always, and to Docker Hub only on a release run (one that names a version).
+# ECR Public needs its repository created in advance of the first push (unlike
+# Docker Hub, which creates one on push), and nobody has created the gateway
+# repository in the account's ECR Public namespace yet; until that is done (or
+# decided against), ECR stays out. Quay ships customer-facing images (see
+# operator_build.yaml), and this repository has no tagged releases yet, so it
+# stays out too. ObjectStoreSpec.Image (crdtypes.ImageReference) accepts a
+# reference from any registry, so a branch build pushing only to
+# registry.simplyblock.ai still leaves every cluster's ObjectStore able to
+# reference it. No MDS job and no integration-suite job here, because gateway
+# has neither: it is one image, and the suite that would exercise it
+# (design-objectstore.md's ObjectStore reconciler driving a gateway
+# Deployment) does not exist yet.
 
 on:
   push:
@@ -39,12 +38,16 @@ jobs:
     - name: Check out code
       uses: actions/checkout@v4
 
+    # Docker Hub is a public registry, so only a release run (one that names a
+    # version) logs in and pushes there. A branch build pushes only to the
+    # internal registry.
     - name: Log in to registries
       uses: ./.github/actions/registry-login
       with:
-        ecr: "false"
+        dockerhub: ${{ inputs.version != '' }}
         dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
         dockerhub-password: ${{ secrets.DOCKERHUB_TOKEN }}
+        ecr: "false"
         internal-username: ${{ secrets.INTERNAL_USERNAME }}
         internal-password: ${{ secrets.INTERNAL_PASSWORD }}
 
@@ -54,13 +57,24 @@ jobs:
     - name: Set up Docker Buildx
       uses: docker/setup-buildx-action@v3
 
+    # Docker Hub is only listed on a release run, matching the login step above.
+    - name: Determine target registries
+      id: registries
+      run: |
+        {
+          echo "images<<EOF"
+          echo "${INTERNAL_IMAGE_NAME}"
+          if [ -n "${{ inputs.version }}" ]; then
+            echo "${DOCKERHUB_IMAGE_NAME}"
+          fi
+          echo "EOF"
+        } >> "$GITHUB_OUTPUT"
+
     - name: Extract metadata
       id: meta
       uses: docker/metadata-action@v5
       with:
-        images: |
-          ${{ env.DOCKERHUB_IMAGE_NAME }}
-          ${{ env.INTERNAL_IMAGE_NAME }}
+        images: ${{ steps.registries.outputs.images }}
         tags: |
           type=raw,value=${{ inputs.version }},enable=${{ inputs.version != '' }}
           type=raw,value=latest,enable=${{ github.ref_name == 'main' || github.event_name == 'release' || inputs.version != '' }}

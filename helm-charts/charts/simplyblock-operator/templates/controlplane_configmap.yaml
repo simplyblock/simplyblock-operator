@@ -101,7 +101,6 @@ data:
     end
 {{- end }}
 
-{{- /* simplyblock-prometheus-config is the operator's: the ControlPlane installs Prometheus. */}}
 {{- if .Values.controlplane.observability.enabled }}
 ---
 apiVersion: v1
@@ -115,9 +114,9 @@ data:
   datasource.yaml: |
     apiVersion: 1
     datasources:
-    - name: Thanos
+    - name: Prometheus
       type: prometheus
-      url: http://simplyblock-thanos:9091
+      url: http://simplyblock-prometheus:9090
       isDefault: true
       access: proxy
       uid: PBFA97CFB590B2093

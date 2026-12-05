@@ -27,6 +27,7 @@ import (
 	"net/http"
 	"sync"
 
+	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/controlplane"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
 	"github.com/simplyblock/simplyblock-operator/internal/webapi"
@@ -60,6 +61,11 @@ type NodeReading struct {
 	LvolPort           int32  `json:"lvol_subsys_port"`
 	NVMeOFPort         int32  `json:"nvmf_port"`
 
+	// Socket is the NUMA socket the node runs on, nil from a control plane that
+	// does not report it. It is what says which of a multi-socket worker's nodes
+	// fills which slot.
+	Socket *int32 `json:"socket,omitempty"`
+
 	// FailureDomain is the group the control plane actually assigned. It is an
 	// integer on the wire and a label on the object, so the status write renders
 	// the digits: the control plane's own vocabulary is what it is, and the
@@ -75,6 +81,12 @@ type NodeReading struct {
 	// there as well.
 	SecondaryNodeID string `json:"secondary_node_id"`
 	TertiaryNodeID  string `json:"tertiary_node_id"`
+
+	// SpdkImage and SpdkProxyImage are the images the control plane starts the
+	// node with: those of its last add or restart. Empty from a control plane
+	// that does not report them, which says nothing about what the node runs.
+	SpdkImage      string `json:"spdk_image"`
+	SpdkProxyImage string `json:"spdk_proxy_image"`
 }
 
 // The lifecycle values the control plane reports, in its own spelling. They are
@@ -84,7 +96,7 @@ const (
 	nodeStatusOnline     = "online"
 	nodeStatusSuspended  = "suspended"
 	nodeStatusOffline    = "offline"
-	nodeStatusInCreation = "in_creation"
+	nodeStatusInCreation = simplyblockv1alpha2.StorageNodeStatusInCreation
 	nodeStatusInRestart  = "in_restart"
 	nodeStatusInShutdown = "in_shutdown"
 	nodeStatusDown       = "down"
@@ -138,6 +150,12 @@ type RestartParams struct {
 	Force          bool     `json:"force,omitempty"`
 	ReattachVolume bool     `json:"reattach_volume,omitempty"`
 	NewSsdPcie     []string `json:"new_ssd_pcie,omitempty"`
+
+	// SpdkImage and SpdkProxyImage are the images to start the node on, the
+	// node's desired ones (design-release-upgrade.md §5.2). Empty keeps the
+	// images the control plane last started it with.
+	SpdkImage      string `json:"spdk_image,omitempty"`
+	SpdkProxyImage string `json:"spdk_proxy_image,omitempty"`
 }
 
 // TaskReading is a control-plane task as far as a node reads it.
@@ -477,14 +495,16 @@ func ignoreGone(err error) error {
 }
 
 // ControlPlaneError is a request the control plane refused. It carries the status
-// and the whole body, because the body is where the control plane says why.
+// and the whole body, because the body is where the control plane says why, and
+// refusalReason reads it whole. Error carries only the control plane's message
+// from it, through webapi.ErrorDetail, because the text reaches events and status.
 type ControlPlaneError struct {
 	Status int
 	Body   string
 }
 
 func (e *ControlPlaneError) Error() string {
-	return fmt.Sprintf("the control plane answered %d: %s", e.Status, e.Body)
+	return fmt.Sprintf("the control plane answered %d: %s", e.Status, webapi.ErrorDetail([]byte(e.Body)))
 }
 
 // clientFor is the client this call goes out on.
