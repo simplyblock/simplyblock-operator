@@ -880,7 +880,9 @@ func TestANodeOfABatchThatBecameCurrentIsPassedOver(t *testing.T) {
 	fleet := newDomainFleet(3)
 	api := domainAPI(fleet)
 	rec := &recorder{}
-	objects := []client.Object{domainCluster(), rollingOps(simplyblockv1alpha2.RollingRestartSelectionOutOfDate)}
+	objects := make([]client.Object, 0, 2+len(fleet.order))
+	objects = append(objects, domainCluster(),
+		rollingOps(simplyblockv1alpha2.RollingRestartSelectionOutOfDate))
 	for _, id := range fleet.order {
 		objects = append(objects, aStorageNode("node-"+id, id, ptr.To(false)))
 	}
