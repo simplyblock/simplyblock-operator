@@ -835,3 +835,38 @@ func TestAnAdmissionIsDroppedOnceTheStepIsSeen(t *testing.T) {
 		t.Error("the admission of a finished window was kept")
 	}
 }
+
+// The wait for a shutdown in flight does not rest on the node's status: the
+// other window is at ShuttingDown and its node still reads online, which is the
+// time between the step being entered and the control plane acting on it.
+func TestAWindowWaitsForAShutdownThatHasNotShownOnTheNodeYet(t *testing.T) {
+	other, itsNode := aWindowIn("another-window", "another-node", opsElsewhere, rackA)
+	other.Status.Step = kubeStep(stepShuttingDown)
+	itsNode.Status.Status = nodeStatusOnline
+	r, apiClient := anOpsWorld(t, aControlPlane(), other, itsNode,
+		aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC))
+	laidOutInDomains(t, apiClient, "1x1")
+
+	if !held(t, r, aWindow("a-window")) {
+		t.Error("a window was admitted while another window was at ShuttingDown with its node still online")
+	}
+}
+
+// A failure domain whose only nodes are leaving the cluster is not one that
+// stays, and the rolling restart does not count it either. Counted, 2+1 on four
+// racks with one rack leaving read as having a spare domain: whole racks were
+// admitted, and once the fourth was gone the control plane refused the last
+// shutdown of a rack.
+func TestAFailureDomainThatIsLeavingIsNotCounted(t *testing.T) {
+	nodes := []simplyblockv1alpha2.StorageNode{
+		*aNodeIn("node-a", "worker-a", rackA), *aNodeIn("node-b", "worker-b", rackB),
+		*aNodeIn("node-c", "worker-c", rackC), *aNodeIn("node-d", "worker-d", rackD),
+	}
+	if !domainIsTheUnit("2x1", 1, nodes) {
+		t.Fatal("2+1 on four racks is not counted by failure domain")
+	}
+	nodes[3].Status.Status = utils.NodeStatusPendingRemoval
+	if domainIsTheUnit("2x1", 1, nodes) {
+		t.Error("a rack whose only node is being removed was counted as a spare failure domain")
+	}
+}

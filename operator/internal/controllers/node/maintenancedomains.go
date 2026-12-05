@@ -133,6 +133,12 @@ func domainIsTheUnit(scheme string, tolerance int32, nodes []simplyblockv1alpha2
 
 	domains := map[string]struct{}{}
 	for i := range nodes {
+		// A node on its way out of the cluster is not one of the nodes that
+		// stay, and a failure domain that holds no other is not one that is
+		// left when another goes down. The rolling restart counts the same way.
+		if utils.NodeIsLeaving(nodes[i].Status.Status) {
+			continue
+		}
 		domain := nodes[i].Spec.Config.FailureDomain
 		if domain == "" {
 			return false
