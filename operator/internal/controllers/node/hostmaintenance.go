@@ -35,6 +35,8 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -175,7 +177,62 @@ func (r *StorageNodeOpsReconciler) maintenanceHold(
 		return false, blockedf(MaintenanceQueued,
 			"node %s is on its way down or back; this window follows it", peer)
 	}
+	r.admitted.record(ops)
 	return true, nil
+}
+
+// admissionTrust is how long a window this process admitted is counted as past
+// Holding while it is still read there.
+const admissionTrust = 2 * time.Minute
+
+// admissions are the windows this process let out of Holding and has not yet
+// read past it.
+//
+// The gate counts the windows past Holding from the cache, and a window's step
+// reaches the cache some time after the pass that admitted it. The next pass,
+// for a window of another unit, read nobody in maintenance and admitted a
+// second unit. The control plane refused that node's shutdown, the window
+// failed on its ShuttingDown budget, its markers came down, and the drain took
+// a node that was serving. Whole-domain admission puts many windows in Holding
+// at once, so the next pass is usually such a window.
+//
+// This is the process's own memory of what it decided, which is all that is
+// missing: the passes of this controller run one at a time in the one process
+// that leads, and a process that takes over starts from a cache read after the
+// last write of the one before it. An entry is dropped when its window is read
+// past Holding, and no longer trusted after admissionTrust, which covers a
+// window whose step was never written or which was aborted where it stood.
+type admissions struct {
+	mu sync.Mutex
+	at map[types.NamespacedName]time.Time
+}
+
+func (a *admissions) record(ops *simplyblockv1alpha2.StorageNodeOps) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.at == nil {
+		a.at = map[types.NamespacedName]time.Time{}
+	}
+	a.at[client.ObjectKeyFromObject(ops)] = time.Now()
+}
+
+func (a *admissions) forget(ops *simplyblockv1alpha2.StorageNodeOps) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	delete(a.at, client.ObjectKeyFromObject(ops))
+}
+
+// pending reports a window admitted here within admissionTrust.
+func (a *admissions) pending(ops *simplyblockv1alpha2.StorageNodeOps) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	key := client.ObjectKeyFromObject(ops)
+	admitted, ok := a.at[key]
+	if ok && time.Since(admitted) > admissionTrust {
+		delete(a.at, key)
+		return false
+	}
+	return ok
 }
 
 // downBesides names the units, other than the node's own, that are down when
@@ -318,7 +375,9 @@ func (r *StorageNodeOpsReconciler) guardWorker(
 //
 // A window still in Holding holds no slot: it is queued behind the same gate, and
 // counting it would let a deployment deadlock with every window waiting for every
-// other.
+// other. The exception is a window this process has just let out of Holding and
+// still reads there (admissions): it is counted as shutting its node down, which
+// is what it is about to do.
 func (r *StorageNodeOpsReconciler) unitsInMaintenance(
 	ctx context.Context,
 	ops *simplyblockv1alpha2.StorageNodeOps,
@@ -334,11 +393,18 @@ func (r *StorageNodeOpsReconciler) unitsInMaintenance(
 	busy := map[string]struct{}{}
 	for i := range operations.Items {
 		other := &operations.Items[i]
-		if other.Name == ops.Name ||
-			other.Spec.Action != simplyblockv1alpha2.StorageNodeOpsActionHostMaintenance ||
-			terminalOps(other.Status.Phase) ||
-			other.Status.Step.State == "" ||
-			other.Status.Step.State == string(stepHolding) {
+		if other.Spec.Action != simplyblockv1alpha2.StorageNodeOpsActionHostMaintenance {
+			continue
+		}
+		waiting := other.Status.Step.State == "" || other.Status.Step.State == string(stepHolding)
+		if !waiting || terminalOps(other.Status.Phase) {
+			r.admitted.forget(other)
+		}
+		if other.Name == ops.Name || terminalOps(other.Status.Phase) {
+			continue
+		}
+		justAdmitted := waiting && r.admitted.pending(other)
+		if waiting && !justAdmitted {
 			continue
 		}
 		var target simplyblockv1alpha2.StorageNode
@@ -358,7 +424,7 @@ func (r *StorageNodeOpsReconciler) unitsInMaintenance(
 		busy[target.Spec.WorkerNode] = struct{}{}
 		// A worker whose node is on the way down is waited for whatever unit it
 		// is in: the control plane takes one node down at a time.
-		if other.Status.Step.State == string(stepShuttingDown) {
+		if justAdmitted || other.Status.Step.State == string(stepShuttingDown) {
 			goingDown = append(goingDown, target.Spec.WorkerNode)
 		}
 		// A worker of this operation's own failure domain holds no second slot

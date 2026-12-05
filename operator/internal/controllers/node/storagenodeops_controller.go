@@ -122,6 +122,10 @@ type StorageNodeOpsReconciler struct {
 	// maintenance window holds. Three of the seven actions touch it, and the
 	// objects behind it belong to the StorageCluster (§5.1).
 	Workload *Workload
+
+	// admitted are the maintenance windows this process let out of Holding and
+	// has not yet read past it (hostmaintenance.go).
+	admitted admissions
 }
 
 // NodeCache is the part of the storage-node subscription this package reads.

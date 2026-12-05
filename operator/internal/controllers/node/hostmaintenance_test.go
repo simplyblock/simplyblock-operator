@@ -59,6 +59,13 @@ func aRunningWindow(
 	return ops, node
 }
 
+// backdate moves a window's admission into the past.
+func (a *admissions) backdate(ops *simplyblockv1alpha2.StorageNodeOps, by time.Duration) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.at[client.ObjectKeyFromObject(ops)] = time.Now().Add(-by)
+}
+
 // allowing states how many units the storage can afford to have down at once,
 // which is the fault tolerance the control plane reports.
 func allowing(t *testing.T, apiClient client.Client, windows int32) {

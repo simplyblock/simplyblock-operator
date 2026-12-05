@@ -17,6 +17,7 @@ package node
 import (
 	"context"
 	"testing"
+	"time"
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -739,5 +740,98 @@ func TestAWindowWaitsWhileAWorkerOfAnotherUnitIsStillGoingDown(t *testing.T) {
 
 	if !held(t, r, aWindow("a-window")) {
 		t.Error("the window left Holding while the window of another worker was shutting its node down")
+	}
+}
+
+// twoWindowsWaiting is a cluster with every node online and a window in Holding
+// on a worker other than the fixture's own, which it returns. The fixture's
+// window (a-window) is the second one.
+func twoWindowsWaiting(
+	t *testing.T,
+) (*StorageNodeOpsReconciler, client.Client, *simplyblockv1alpha2.StorageNodeOps) {
+	t.Helper()
+	first, itsNode := aRunningWindow("another-window", "another-node", opsElsewhere)
+	first.Status.Step = kubeStep(stepHolding)
+	itsNode.Status.UUID = "uuid-of-another-node"
+	itsNode.Status.Status = nodeStatusOnline
+	r, apiClient := anOpsWorld(t, aControlPlane(), first, itsNode)
+
+	var node simplyblockv1alpha2.StorageNode
+	key := client.ObjectKey{Namespace: opsNamespace, Name: opsNodeName}
+	if err := apiClient.Get(context.Background(), key, &node); err != nil {
+		t.Fatalf("reading the node: %v", err)
+	}
+	node.Status.Status = nodeStatusOnline
+	if err := apiClient.Status().Update(context.Background(), &node); err != nil {
+		t.Fatalf("reporting the node online: %v", err)
+	}
+	return r, apiClient, first
+}
+
+// Two windows of different units wait in Holding. The first is admitted, and
+// the pass for the second reads the operations from a cache that has not seen
+// the first one's step move yet: it found nobody in maintenance and admitted
+// the second too. The control plane then refused the second node's shutdown,
+// the window failed on its budget, and the drain took a serving node.
+func TestAWindowJustAdmittedHoldsTheNextBeforeItsStepIsSeen(t *testing.T) {
+	r, _, first := twoWindowsWaiting(t)
+
+	if held(t, r, first) {
+		t.Fatal("the first window was not admitted")
+	}
+	// The stored window still reads Holding, as a cache that lags does.
+	if !held(t, r, aWindow("a-window")) {
+		t.Error("a second unit was admitted on the pass after the first, before its step was seen")
+	}
+}
+
+// The window that was admitted is not held by its own admission when its pass
+// runs again, which it does when the write of its step failed.
+func TestAWindowIsNotHeldByItsOwnAdmission(t *testing.T) {
+	r, _, first := twoWindowsWaiting(t)
+
+	if held(t, r, first) || held(t, r, first) {
+		t.Error("a window waited for its own admission")
+	}
+}
+
+// An admission is trusted for a bounded time. A window that was admitted and is
+// still read in Holding after it never left: its step was not written and its
+// own pass has not come again, or it was aborted there.
+func TestAnAdmissionThatNeverShowedIsForgotten(t *testing.T) {
+	r, _, first := twoWindowsWaiting(t)
+
+	if held(t, r, first) {
+		t.Fatal("the first window was not admitted")
+	}
+	r.admitted.backdate(first, admissionTrust+time.Second)
+	if held(t, r, aWindow("a-window")) {
+		t.Error("a window waited for an admission that never showed in the other window's step")
+	}
+}
+
+// Once the admitted window is read past Holding, its step is what counts, and
+// the admission is dropped: a window that finished holds nobody.
+func TestAnAdmissionIsDroppedOnceTheStepIsSeen(t *testing.T) {
+	r, apiClient, first := twoWindowsWaiting(t)
+
+	if held(t, r, first) {
+		t.Fatal("the first window was not admitted")
+	}
+	var stored simplyblockv1alpha2.StorageNodeOps
+	key := client.ObjectKeyFromObject(first)
+	if err := apiClient.Get(context.Background(), key, &stored); err != nil {
+		t.Fatalf("reading the first window: %v", err)
+	}
+	stored.Status.Step = kubeStep(stepCleanup)
+	stored.Status.Phase = simplyblockv1alpha2.StorageNodeOpsPhaseSucceeded
+	if err := apiClient.Status().Update(context.Background(), &stored); err != nil {
+		t.Fatalf("finishing the first window: %v", err)
+	}
+	if held(t, r, aWindow("a-window")) {
+		t.Error("a window waited for one that had finished")
+	}
+	if r.admitted.pending(first) {
+		t.Error("the admission of a finished window was kept")
 	}
 }

@@ -740,6 +740,10 @@ Files: `operator/internal/controllers/node/hostmaintenance_test.go`,
 | U-601 | As many failure domains as a stripe has chunks: the count is by worker                               | Boundary   | `TestExactlyEnoughFailureDomainsAreCountedByWorker`         |
 | U-602 | 2+2 at a fault tolerance of 2: by worker on five failure domains, by domain on six                   | Boundary   | `TestAHigherFaultToleranceTakesMoreSpareDomains`            |
 | U-603 | A degraded cluster with no spare failure domain holds the window                                     | Boundary   | `TestAWindowWaitsOnADegradedClusterWithNoSpareDomain`       |
+| U-616 | A window just admitted holds the next one before its step is seen in the cache                       | Regression | `TestAWindowJustAdmittedHoldsTheNextBeforeItsStepIsSeen`    |
+| U-617 | A window is not held by its own admission                                                            | Negative   | `TestAWindowIsNotHeldByItsOwnAdmission`                     |
+| U-618 | An admission that never showed in the window's step is forgotten                                     | Boundary   | `TestAnAdmissionThatNeverShowedIsForgotten`                 |
+| U-619 | An admission is dropped once the window is read past Holding                                         | Boundary   | `TestAnAdmissionIsDroppedOnceTheStepIsSeen`                 |
 
 ### Ops Shape: The Step Machine (design §6.3)
 
