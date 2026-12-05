@@ -790,8 +790,10 @@ func TestAWindowJustAdmittedHoldsTheNextBeforeItsStepIsSeen(t *testing.T) {
 func TestAWindowIsNotHeldByItsOwnAdmission(t *testing.T) {
 	r, _, first := twoWindowsWaiting(t)
 
-	if held(t, r, first) || held(t, r, first) {
-		t.Error("a window waited for its own admission")
+	for pass := 1; pass <= 2; pass++ {
+		if held(t, r, first) {
+			t.Errorf("pass %d: a window waited for its own admission", pass)
+		}
 	}
 }
 
