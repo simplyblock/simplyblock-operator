@@ -251,6 +251,15 @@ func (r *StorageNodeOpsReconciler) guardWorker(
 // The pod is therefore held from a window's ShuttingDown to its Releasing and
 // at no other time, and a waiting window is what enforces the second half.
 //
+// On a worker with several sockets there is a moment in which it is not held
+// although a shutdown is about to begin: a sibling window has just left
+// ShuttingDown, this pass read that from the cache and took the label off, and
+// the other sibling's pass, which enters ShuttingDown and labels the pod again,
+// has not run yet. A drain that reaches the pod in that moment evicts it. The
+// next pass of either window puts the label back, and an eviction there costs
+// what any eviction of a management API pod costs: the pod finishes what it
+// runs within its grace period.
+//
 // Regression: 2026-12-02-api-pod-stays-held-across-the-upgrade.
 func (r *StorageNodeOpsReconciler) leaveManagementAPI(
 	ctx context.Context,
