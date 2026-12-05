@@ -218,3 +218,35 @@ func TestAStoppingManagementAPIPodHasTimeToFinishANodeRestart(t *testing.T) {
 			*spec.TerminationGracePeriodSeconds, left, sleep, wait)
 	}
 }
+
+// The server closes its open connections for a bounded time before it waits
+// for its operations, and that time comes off the grace period too. It is
+// handed to the management API, as the wait is, so the pod's grace period is
+// sized from the numbers the API runs with and not from its defaults.
+func TestAStoppingManagementAPIPodIsToldItsConnectionDrain(t *testing.T) {
+	spec := webAPIDeployment(aLocalControlPlane(simplyblockv1alpha2.ControlPlaneTLS{})).Spec.Template.Spec
+
+	seconds := map[string]int{}
+	for _, e := range spec.Containers[0].Env {
+		if e.Name == "SB_OPERATION_WAIT_SECONDS" || e.Name == "SB_CONNECTION_DRAIN_SECONDS" {
+			value, err := strconv.Atoi(e.Value)
+			if err != nil {
+				t.Fatalf("%s is %q, want a number of seconds", e.Name, e.Value)
+			}
+			seconds[e.Name] = value
+		}
+	}
+	drain, told := seconds["SB_CONNECTION_DRAIN_SECONDS"]
+	if !told {
+		t.Fatal("the management API is not told how long to close its connections for")
+	}
+	sleep, err := strconv.Atoi(spec.Containers[0].Lifecycle.PreStop.Exec.Command[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	used := sleep + drain + seconds["SB_OPERATION_WAIT_SECONDS"]
+	if left := int(*spec.TerminationGracePeriodSeconds) - used; left < 5 {
+		t.Errorf("the sleep, the connection drain, and the wait take %d s of a grace period of %d s, "+
+			"which leaves the process %d s to exit", used, *spec.TerminationGracePeriodSeconds, left)
+	}
+}

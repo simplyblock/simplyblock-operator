@@ -321,6 +321,7 @@ func webAPIDeployment(cp *simplyblockv1alpha2.ControlPlane) *appsv1.Deployment {
 		// How long a stopping management API waits for the operations it is
 		// running, which the grace period below is sized from.
 		{Name: "SB_OPERATION_WAIT_SECONDS", Value: strconv.Itoa(webAPIOperationWaitSeconds)},
+		{Name: "SB_CONNECTION_DRAIN_SECONDS", Value: strconv.Itoa(webAPIConnectionDrainSeconds)},
 	}
 	if ref := managed.AdminTokenSecretRef; ref != nil && ref.Name != "" {
 		// Sourced from the Secret directly rather than read and copied in here,
@@ -367,7 +368,8 @@ func webAPIDeployment(cp *simplyblockv1alpha2.ControlPlane) *appsv1.Deployment {
 			}},
 		}},
 		TerminationGracePeriodSeconds: ptr.To(int64(
-			webAPIDrainSeconds + webAPIOperationWaitSeconds + webAPIShutdownSeconds)),
+			webAPIDrainSeconds + webAPIConnectionDrainSeconds +
+				webAPIOperationWaitSeconds + webAPIShutdownSeconds)),
 		Volumes: append([]corev1.Volume{clusterFileVolumeSource()},
 			tlsVolume(managed)...),
 	}
@@ -464,9 +466,10 @@ func webAPIProbe(managed *simplyblockv1alpha2.LocalControlPlane, path string) *c
 }
 
 // webAPIDrainSeconds is how long a stopping management API pod keeps serving,
-// webAPIOperationWaitSeconds how long it then waits for the operations it is
-// running, and webAPIShutdownSeconds what the server itself has beside that to
-// close its connections and exit.
+// webAPIConnectionDrainSeconds how long its server then closes the connections
+// still open, webAPIOperationWaitSeconds how long it then waits for the
+// operations it is running, and webAPIShutdownSeconds what the process has
+// beside that to exit.
 //
 // The operations are a storage node's shutdown and restart, and a cluster's
 // start, shutdown, activation, and expansion. The management API answers 202
@@ -480,11 +483,15 @@ func webAPIProbe(managed *simplyblockv1alpha2.LocalControlPlane, path string) *c
 //
 // The wait is the pod's to end early: one with nothing in flight stops as fast
 // as before. It is handed to the management API in SB_OPERATION_WAIT_SECONDS,
-// so the two cannot drift apart.
+// and the connection drain in SB_CONNECTION_DRAIN_SECONDS, so the grace period
+// is the sum of the numbers the management API runs with and cannot drift
+// apart from them. The drain was part of webAPIShutdownSeconds before, at the
+// management API's own default.
 const (
-	webAPIDrainSeconds         = 10
-	webAPIOperationWaitSeconds = 270
-	webAPIShutdownSeconds      = 20
+	webAPIDrainSeconds           = 10
+	webAPIConnectionDrainSeconds = 10
+	webAPIOperationWaitSeconds   = 270
+	webAPIShutdownSeconds        = 10
 )
 
 // webAPIDisruptionBudget lets a drain take one management API pod at a time.
