@@ -72,25 +72,29 @@ const (
 // ClusterDeploymentConfig carries the explicit list the filter produced, not the
 // rule that produced it.
 //
-// Every member narrows the devices of the class a run scans. Neither choosing
-// that class nor waiving an availability condition is a member: both are
-// statements about the run, spec.discover.enableLogicalBlockDevices and
-// spec.discover.enablePartitionedDevices, because the first decides which kind
-// of cluster the draft describes and the second widens what is reported. The
-// filters come in two sets, one per class, and the rules on DiscoverSpec reject
-// the set belonging to the class the run is not scanning.
+// Every member narrows the devices of the class a run scans. Choosing that
+// class, choosing between whole disks and partitions, and waiving an
+// availability condition are not members. They are statements about the run:
+// spec.discover.enableLogicalBlockDevices decides which kind of cluster the
+// draft describes, spec.discover.blockDeviceUnit decides what a logical block
+// device run hands over, and spec.discover.enablePartitionedDevices widens what
+// is reported. The filters come in two sets, one per class, and the rules on
+// DiscoverSpec reject the set belonging to the class the run is not scanning.
 type DeviceFilter struct {
 	// PcieAllowList restricts candidates to these PCI addresses. This and the two
 	// PCI filters below narrow the NVMe class alone, because a logical block
 	// device has no PCI address to match, so setting any of them on a run that
-	// scans the block class is rejected by the rule on this type.
+	// scans the block class is rejected by the rule on this type. Each entry is a
+	// PCI address in domain:bus:device.function form, such as 0000:3b:00.0.
+	// +kubebuilder:validation:items:Pattern=`^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$`
 	// +listType=set
 	// +optional
 	PcieAllowList []string `json:"pcieAllowList,omitempty"`
 
 	// PcieDenyList excludes these PCI addresses. On a fleet that is uniform
 	// about which slot holds the boot device, this is what keeps that device out
-	// of every group of every draft.
+	// of every group of every draft. Entries take the same form as pcieAllowList.
+	// +kubebuilder:validation:items:Pattern=`^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$`
 	// +listType=set
 	// +optional
 	PcieDenyList []string `json:"pcieDenyList,omitempty"`
@@ -99,19 +103,20 @@ type DeviceFilter struct {
 	// +optional
 	PcieModel string `json:"pcieModel,omitempty"`
 
-	// BlockAllowList restricts candidates to these device paths ("/dev/sdb").
-	// This and BlockDenyList are the block class's half of the filter, and they
-	// require EnableLogicalBlockDevices for the same reason the PCI filters
-	// forbid it.
-	// +kubebuilder:validation:items:Pattern=`^/dev/[a-zA-Z0-9._/-]+$`
+	// BlockAllowList restricts candidates to these device paths: the kernel
+	// path ("/dev/sdb") or any /dev/disk link of the device, by-id and by-path
+	// included ("/dev/disk/by-path/virtio-pci-0000:08:00.0"). This and
+	// BlockDenyList are the block class's half of the filter, and they require
+	// EnableLogicalBlockDevices for the same reason the PCI filters forbid it.
+	// +kubebuilder:validation:items:Pattern=`^/dev/[a-zA-Z0-9._:/-]+$`
 	// +listType=set
 	// +optional
 	BlockAllowList []string `json:"blockAllowList,omitempty"`
 
-	// BlockDenyList excludes these device paths. On a fleet that boots from
-	// /dev/sda, this is the one entry that keeps the root disk out of every group
-	// of every draft.
-	// +kubebuilder:validation:items:Pattern=`^/dev/[a-zA-Z0-9._/-]+$`
+	// BlockDenyList excludes these device paths, in the same forms as
+	// BlockAllowList. On a fleet that boots from /dev/sda, this is the one entry
+	// that keeps the root disk out of every group of every draft.
+	// +kubebuilder:validation:items:Pattern=`^/dev/[a-zA-Z0-9._:/-]+$`
 	// +listType=set
 	// +optional
 	BlockDenyList []string `json:"blockDenyList,omitempty"`
@@ -121,6 +126,21 @@ type DeviceFilter struct {
 	// +optional
 	DriveSizeRange string `json:"driveSizeRange,omitempty"`
 }
+
+// BlockDeviceUnit is what a logical block device run hands to a cluster: whole
+// disks or partitions. A cluster is built from one of the two and never both.
+// +kubebuilder:validation:Enum=Disks;Partitions
+type BlockDeviceUnit string
+
+const (
+	// BlockDeviceUnitDisks proposes whole disks and no partition. It is what
+	// an unset spec.discover.blockDeviceUnit means.
+	BlockDeviceUnitDisks BlockDeviceUnit = "Disks"
+
+	// BlockDeviceUnitPartitions proposes partitions, one of each disk, and no
+	// whole disk except the one a dedicated journal device needs.
+	BlockDeviceUnitPartitions BlockDeviceUnit = "Partitions"
+)
 
 // DiscoverSpec parameterizes the Discover action.
 //
@@ -136,6 +156,7 @@ type DeviceFilter struct {
 // administrator reads as having narrowed a draft that was never narrowed.
 // +kubebuilder:validation:XValidation:rule="!(has(self.enableLogicalBlockDevices) && self.enableLogicalBlockDevices) || !has(self.deviceFilter) || !(has(self.deviceFilter.pcieAllowList) || has(self.deviceFilter.pcieDenyList) || has(self.deviceFilter.pcieModel))",message="the PCI filters select NVMe devices and cannot be combined with enableLogicalBlockDevices; use blockAllowList and blockDenyList"
 // +kubebuilder:validation:XValidation:rule="(has(self.enableLogicalBlockDevices) && self.enableLogicalBlockDevices) || !has(self.deviceFilter) || !(has(self.deviceFilter.blockAllowList) || has(self.deviceFilter.blockDenyList))",message="blockAllowList and blockDenyList select logical block devices and require enableLogicalBlockDevices"
+// +kubebuilder:validation:XValidation:rule="!has(self.blockDeviceUnit) || (has(self.enableLogicalBlockDevices) && self.enableLogicalBlockDevices)",message="blockDeviceUnit chooses between whole disks and partitions of logical block devices and requires enableLogicalBlockDevices; remove it from an NVMe run, where enablePartitionedDevices is what takes a disk that carries a stale partition table"
 // +kubebuilder:validation:XValidation:rule="!(has(self.workers) && size(self.workers) > 0 && has(self.nodeSelector) && size(self.nodeSelector) > 0)",message="spec.discover names workers and also carries a nodeSelector; state one or the other"
 // +kubebuilder:validation:XValidation:rule="!has(self.network) || !has(self.network.spdkOnHostNetwork) || !self.network.spdkOnHostNetwork || !has(self.networkAttachment)",message="network.spdkOnHostNetwork cannot be combined with networkAttachment, which attaches the storage nodes through Multus"
 type DiscoverSpec struct {
@@ -240,55 +261,75 @@ type DiscoverSpec struct {
 	// It is a statement about the run rather than a member of DeviceFilter,
 	// because it does not narrow the devices reported: it decides which class of
 	// them is looked at, which filters in DeviceFilter apply, and what
-	// ForceJournalDevice resolves, since the two classes lay out a journal
+	// EnableJournalDevice resolves, since the two classes lay out a journal
 	// differently.
 	// +optional
 	EnableLogicalBlockDevices *bool `json:"enableLogicalBlockDevices,omitempty"`
 
-	// EnablePartitionedDevices reports devices carrying a partition table
-	// alongside the available ones, for the administrator who knows the table is
-	// stale and intends to hand the device over anyway. It is the only one of the
-	// three availability conditions that can be waived: a mounted or otherwise
-	// busy device is never reported, because simplyblock taking it would corrupt
-	// whatever is using it.
+	// BlockDeviceUnit chooses what a logical block device run proposes: whole
+	// disks or partitions. Unset means Disks. It is valid only together with
+	// EnableLogicalBlockDevices, because an NVMe device is always taken whole.
+	//
+	// Disks proposes whole disks and no partition. A disk carrying a partition
+	// table is refused, with two exceptions. A disk whose every partition is
+	// what a previous simplyblock deployment left is taken whole again. With
+	// EnablePartitionedDevices, a disk whose only refusal is its table is taken
+	// whole as well.
+	//
+	// Partitions proposes partitions and no whole disk: of each disk the largest
+	// usable partition. A run that also sets EnableJournalDevice to true keeps one
+	// whole disk per worker beside the partitions, for the journal.
+	// EnablePartitionedDevices has no effect in this mode.
+	// +optional
+	BlockDeviceUnit BlockDeviceUnit `json:"blockDeviceUnit,omitempty"`
+
+	// EnablePartitionedDevices reports a disk that carries a partition table
+	// alongside the available ones, and the disk is taken whole. It is for the
+	// administrator who knows the table is stale and intends to hand the disk
+	// over anyway.
+	//
+	// The partition table is the only one of the three availability conditions
+	// that can be waived: a mounted or otherwise busy device is never reported,
+	// because simplyblock taking it would corrupt whatever is using it.
+	//
+	// It applies to an NVMe run and to a logical block device run that proposes
+	// whole disks. It has no effect on a run whose BlockDeviceUnit is
+	// Partitions, which takes no disk for its table.
 	//
 	// It is a statement about the run rather than a member of DeviceFilter for
-	// the reason EnableLogicalBlockDevices is: it waives an availability
-	// condition for whichever class is scanned, and so widens what is reported,
-	// where every member of the filter narrows it.
+	// the reason EnableLogicalBlockDevices is: it decides which devices are looked
+	// at, where every member of the filter narrows them.
 	// +optional
 	EnablePartitionedDevices *bool `json:"enablePartitionedDevices,omitempty"`
 
-	// ForceJournalDevice makes the run dedicate a journal device even where the
-	// fleet's disks do not say which one.
+	// EnableJournalDevice asks the run to give every storage node a dedicated
+	// journal device, a whole disk that carries the journal and no data.
 	//
-	// A run proposes a dedicated journal device when every worker hands over one
-	// disk smaller than its others, because a fleet built that way was built that
-	// way on purpose. Where several disks share the smallest size, nothing says
-	// which to take, and taking one spends a whole disk the fleet did not set
-	// aside: on a worker with ten 10 TB disks that is 10 TB, silently. So the run
-	// does not guess.
+	// Unset, the run decides. An NVMe run proposes a dedicated journal device
+	// when every worker hands over one disk smaller than its others, because a
+	// fleet built that way was built that way on purpose; where several disks
+	// share the smallest size it proposes none, and every drive gets a journal
+	// partition. A logical block device run proposes none: each node's journal is
+	// carved from its devices, and every device carries data.
 	//
-	// An NVMe cluster with no dedicated journal device carves a journal
-	// partition out of every device, so the run leaves the field unset, says so,
-	// and every disk stays storage. Setting this is what asks for one of the
-	// equal disks to be taken anyway, and the draft says the disk was taken
-	// rather than offered.
+	// True, the run dedicates one. On whole disks that is the smallest disk of
+	// every node, the first by address where several share the smallest size. In
+	// a logical block device run of partitions (BlockDeviceUnit Partitions) it is
+	// one whole disk per worker, kept beside the partitions: the smallest that
+	// carries no proposed partition and is no larger than the smallest of them.
 	//
-	// A logical block-device cluster never proposes a dedicated journal device
-	// on its own: by default each storage node's journal is a partition carved
-	// from its smallest device (the journal split), and every disk carries data.
-	// For that class, setting this dedicates the smallest disk of every node to
-	// the journal, provided every worker hands over at least two disks.
+	// It does not ask for the impossible. A worker handing over a single disk
+	// keeps the journal split, and so does a worker of partitions with no such
+	// whole disk; one worker like that leaves the dedicated journal device unset
+	// for the whole fleet, and the draft says which worker it was.
 	//
-	// It does not force the cases that are impossible rather than ambiguous. A
-	// worker handing over a single disk is refused with it or without it, because
-	// dedicating that disk leaves the worker nothing to store on, and so is a
-	// worker whose disks report no size. The tie it does resolve is broken by
-	// address, ascending, so two runs over one unchanged fleet propose the same
-	// document.
+	// False, the run proposes none, also where an NVMe fleet has a smaller disk
+	// on every worker.
+	//
+	// The draft states the outcome in its own enableJournalDevice, which is what
+	// the cluster is built with.
 	// +optional
-	ForceJournalDevice *bool `json:"forceJournalDevice,omitempty"`
+	EnableJournalDevice *bool `json:"enableJournalDevice,omitempty"`
 
 	// NetworkAttachment attaches the proposed storage nodes through Multus
 	// NetworkAttachmentDefinitions in the run's namespace instead of host
@@ -341,6 +382,9 @@ type DiscoverSpec struct {
 // It carries no target reference. Every other Ops kind in this group names the
 // entity it acts on; this one acts on the operator process, which is not a
 // resource in this API group, and the absent field is the signal.
+//
+// +kubebuilder:validation:XValidation:rule="has(self.discover) == has(oldSelf.discover) && (!has(self.discover) || self.discover == oldSelf.discover)",message="spec.discover is immutable: the run reads it again at every step, so a change would mix two discoveries into one draft, and a finished run is the record of what produced its draft; create a new run instead"
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.abort) || !oldSelf.abort || (has(self.abort) && self.abort)",message="spec.abort cannot be withdrawn: the operation may already be unwinding, and resuming it would run the forward steps against a partly undone operation"
 type OperatorOpsSpec struct {
 	// Action is the operation to perform.
 	// +kubebuilder:validation:Required
@@ -351,10 +395,13 @@ type OperatorOpsSpec struct {
 	// Whether an abort is expressible from the current step is declared by that
 	// action's graph rather than checked here. Discovery changes nothing, so an
 	// aborted run leaves behind at most the config it had already written.
+	// Setting it is final: an unwind withdrawn midway would resume the forward
+	// steps against a partly undone operation, so it cannot be withdrawn.
 	// +optional
 	Abort bool `json:"abort,omitempty"`
 
-	// Discover parameterizes action Discover.
+	// Discover parameterizes action Discover. Immutable: a different discovery
+	// is a new run.
 	// +optional
 	Discover *DiscoverSpec `json:"discover,omitempty"`
 }

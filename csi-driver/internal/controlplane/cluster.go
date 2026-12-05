@@ -186,12 +186,22 @@ func NewClusterClient(clusterID, endpoint, clusterSecret string) (*ClusterClient
 	if err != nil {
 		return nil, err
 	}
-	client := APIClient{
-		ClusterID:  clusterID,
-		Credential: clusterSecret,
-		conn:       conn,
+	return newClusterClient(clusterID, clusterSecret, conn), nil
+}
+
+// NewClusterClientOver creates a cluster-scoped API client that dials endpoint
+// as written over transport. The caller resolves both, as TLSConnect does, or
+// from a cluster's own CA bundle.
+func NewClusterClientOver(clusterID, endpoint, clusterSecret string, transport http.RoundTripper) *ClusterClient {
+	conn := &Connection{
+		Endpoint: endpoint,
+		HTTP:     &http.Client{Timeout: cfgRPCTimeoutSeconds * time.Second, Transport: transport},
 	}
-	return &ClusterClient{API: &client}, nil
+	return newClusterClient(clusterID, clusterSecret, conn)
+}
+
+func newClusterClient(clusterID, clusterSecret string, conn *Connection) *ClusterClient {
+	return &ClusterClient{API: &APIClient{ClusterID: clusterID, Credential: clusterSecret, conn: conn}}
 }
 
 func (c *ClusterClient) Info() string {

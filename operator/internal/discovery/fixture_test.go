@@ -44,19 +44,21 @@ func refused(d nodeprobe.Device, reasons ...blockdev.Reason) nodeprobe.Device {
 	return d
 }
 
-// blockDisk is a free disk of the other class: a virtio disk with a path and no
-// PCI address the draft would name it by. It sits on the first memory node,
-// which is where every case that uses it puts its disks.
+// blockDisk is a free disk of the other class: a virtio disk with a path, the
+// by-id link a disk with a serial gets, and no PCI address. It sits on the first
+// memory node, which is where every case that uses it puts its disks.
 func blockDisk(name string, sizeBytes uint64) nodeprobe.Device {
 	return nodeprobe.Device{
-		Name:      name,
-		Path:      "/dev/" + name,
-		SizeBytes: sizeBytes,
-		Kind:      string(blockdev.KindDisk),
-		Transport: string(blockdev.TransportVirtio),
-		NUMANode:  0,
-		Available: true,
-		Content:   "Blank",
+		Name:       name,
+		Path:       "/dev/" + name,
+		StablePath: byID(name),
+		Links:      []string{byID(name)},
+		SizeBytes:  sizeBytes,
+		Kind:       string(blockdev.KindDisk),
+		Transport:  string(blockdev.TransportVirtio),
+		NUMANode:   0,
+		Available:  true,
+		Content:    "Blank",
 	}
 }
 
@@ -123,6 +125,19 @@ func addresses(devices []nodeprobe.Device) []string {
 	out := make([]string, 0, len(devices))
 	for _, device := range devices {
 		out = append(out, device.PCIAddress)
+	}
+	return out
+}
+
+// byID is the persistent name blockDisk gives each device named, in order: the
+// name a draft records it by.
+func byID(name string) string { return "/dev/disk/by-id/virtio-" + name }
+
+// byIDs is byID over several devices.
+func byIDs(names ...string) []string {
+	out := make([]string, 0, len(names))
+	for _, name := range names {
+		out = append(out, byID(name))
 	}
 	return out
 }

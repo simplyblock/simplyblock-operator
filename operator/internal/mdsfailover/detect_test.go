@@ -53,6 +53,40 @@ func TestO18ALossShorterThanTheWindowIsHeld(t *testing.T) {
 	}
 }
 
+// Regression: SFAM-2868. A node already silent for the node controller's grace
+// or half its Lease was confirmed lost before the window began; 20 s more only
+// delayed the takeover.
+func TestALossOnASilentNodeWaitsOnlyTheShortWindow(t *testing.T) {
+	clk := newFakeClock()
+	d := NewDetector(20 * time.Second)
+	silent := lostConditions
+	silent.Silent = true
+
+	if got := d.Judge(clk.Now(), silent); got != VerdictHeld {
+		t.Fatalf("first observation = %v, want held", got)
+	}
+	clk.advance(silentDetectionWindow)
+	if got := d.Judge(clk.Now(), silent); got != VerdictHeld {
+		t.Errorf("exactly at the short window = %v, want held", got)
+	}
+	clk.advance(time.Nanosecond)
+	if got := d.Judge(clk.Now(), silent); got != VerdictLost {
+		t.Errorf("one tick past the short window = %v, want lost", got)
+	}
+}
+
+// A loss nothing has confirmed yet (a dropped session and a pod failing its
+// readiness probe) still waits the full window.
+func TestALossOnANodeNotSilentStillWaitsTheFullWindow(t *testing.T) {
+	clk := newFakeClock()
+	d := NewDetector(20 * time.Second)
+	d.Judge(clk.Now(), lostConditions)
+	clk.advance(silentDetectionWindow + time.Second)
+	if got := d.Judge(clk.Now(), lostConditions); got != VerdictHeld {
+		t.Errorf("past the short window without silence = %v, want held", got)
+	}
+}
+
 func TestO19TheWindowIsExclusiveAtItsEnd(t *testing.T) {
 	clk := newFakeClock()
 	d := NewDetector(20 * time.Second)
@@ -351,5 +385,40 @@ func TestAHungActiveNeedsEachOfItsSignalsAndAStandby(t *testing.T) {
 		if got := d.Judge(clk.Now(), c); got != VerdictHealthy {
 			t.Errorf("%s: verdict = %v, want healthy", name, got)
 		}
+	}
+}
+
+// Review of PR #1011: a guest that holds its session shows its node reaches
+// the operator. A node under pressure can miss Lease renewals and Describe
+// answers together, and that must not cut the window to 3 s.
+func TestASilentNodeWhoseGuestHoldsItsSessionWaitsTheFullWindow(t *testing.T) {
+	d := NewDetector(20 * time.Second)
+	c := Conditions{Unresponsive: true, Unready: true, Silent: true, StandbyUp: true}
+	if got := d.Window(c); got != 20*time.Second {
+		t.Errorf("window for a silent node whose guest holds its session = %s, want 20s", got)
+	}
+}
+
+// Review of PR #1011: the short window counts silence, not the loss before it.
+// A loss held 10 s on a node still talking, whose node then turns silent, is
+// held another 3 s rather than taken over at once.
+func TestTheShortWindowCountsOnlyTheSilence(t *testing.T) {
+	clk := newFakeClock()
+	d := NewDetector(20 * time.Second)
+	d.Judge(clk.Now(), lostConditions)
+	clk.advance(10 * time.Second)
+
+	silent := lostConditions
+	silent.Silent = true
+	if got := d.Judge(clk.Now(), silent); got != VerdictHeld {
+		t.Fatalf("first pass that sees the node silent = %v, want held", got)
+	}
+	clk.advance(silentDetectionWindow)
+	if got := d.Judge(clk.Now(), silent); got != VerdictHeld {
+		t.Errorf("exactly 3 s of silence = %v, want held", got)
+	}
+	clk.advance(time.Nanosecond)
+	if got := d.Judge(clk.Now(), silent); got != VerdictLost {
+		t.Errorf("past 3 s of silence = %v, want lost", got)
 	}
 }

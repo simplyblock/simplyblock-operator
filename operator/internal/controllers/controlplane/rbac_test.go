@@ -15,10 +15,20 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
+// machineConfigGroup is the API group of OpenShift's MachineConfigPools.
+const machineConfigGroup = "machineconfiguration.openshift.io"
+
 // permits reports whether the objects applied for this namespace let
-// serviceAccountName perform verb on resource in it, through either a namespaced
-// Role or a ClusterRole, as long as a binding names the account.
+// serviceAccountName perform verb on a core resource in it.
 func permits(objects []client.Object, namespace, verb, resource string) bool {
+	return permitsIn(objects, namespace, "", verb, resource)
+}
+
+// permitsIn reports whether the objects applied for this namespace let
+// serviceAccountName perform verb on resource of the API group in it, through
+// either a namespaced Role or a ClusterRole, as long as a binding names the
+// account.
+func permitsIn(objects []client.Object, namespace, group, verb, resource string) bool {
 	clusterRoles := map[string]*rbacv1.ClusterRole{}
 	roles := map[string]*rbacv1.Role{}
 	for _, obj := range objects {
@@ -32,7 +42,7 @@ func permits(objects []client.Object, namespace, verb, resource string) bool {
 
 	grants := func(rules []rbacv1.PolicyRule) bool {
 		for _, rule := range rules {
-			if slices.Contains(rule.APIGroups, "") && slices.Contains(rule.Resources, resource) &&
+			if slices.Contains(rule.APIGroups, group) && slices.Contains(rule.Resources, resource) &&
 				slices.Contains(rule.Verbs, verb) {
 				return true
 			}
@@ -103,6 +113,55 @@ func TestTheControlPlaneMayDeleteTheServiceOfAnAbortedPodNetworkAdd(t *testing.T
 	if !permits(managementAPIObjects(cp), cp.Namespace, "delete", "services") {
 		t.Errorf("the control plane's account cannot delete a Service in %s, "+
 			"so the teardown of a pod-network node's Service is forbidden", cp.Namespace)
+	}
+}
+
+// Activating a cluster on OpenShift narrows the storage MachineConfigPool's
+// maxUnavailable from its bring-up width (set_storage_mcp_max_unavailable in
+// the control plane's cluster_activate). The call is a patch of the pool.
+// Without the verb it is a 403 the control plane logs as a warning, and the
+// pool keeps the bring-up width: a MachineConfig rollout then takes that many
+// workers at once, whatever the cluster can afford. The chart's role had the
+// rule (#372) and the move of the role into the operator dropped it (#554).
+func TestTheControlPlaneMayNarrowTheStorageMachineConfigPool(t *testing.T) {
+	cp := localControlPlane()
+
+	if !permitsIn(managementAPIObjects(cp), cp.Namespace, machineConfigGroup, "patch", "machineconfigpools") {
+		t.Errorf("the control plane's account cannot patch a MachineConfigPool, " +
+			"so the pool keeps its bring-up maxUnavailable after activation")
+	}
+}
+
+// The control plane reads the pool before it patches it once the pool carries
+// the limit its workers were under before simplyblock: a wider value is
+// narrowed to that limit, which is on the pool and nowhere else.
+func TestTheControlPlaneMayReadTheStorageMachineConfigPool(t *testing.T) {
+	cp := localControlPlane()
+
+	if !permitsIn(managementAPIObjects(cp), cp.Namespace, machineConfigGroup, "get", "machineconfigpools") {
+		t.Errorf("the control plane's account cannot read a MachineConfigPool, " +
+			"so it cannot keep to the limit recorded on it")
+	}
+}
+
+// The machine-config grant is the pool and the two verbs. The MachineConfigs
+// and KubeletConfigs a storage node needs are written by the node-bootstrap
+// Job under its own account, and nothing in the control plane creates or
+// deletes a pool.
+func TestTheMachineConfigGrantIsThePoolAndTwoVerbs(t *testing.T) {
+	cp := localControlPlane()
+	objects := managementAPIObjects(cp)
+
+	if !permitsIn(objects, cp.Namespace, machineConfigGroup, "patch", "machineconfigpools") {
+		t.Fatal("there is no machine-config grant to bound")
+	}
+	for _, resource := range []string{"machineconfigpools", "machineconfigs", "kubeletconfigs", "*"} {
+		for _, verb := range []string{"get", "list", "watch", "create", "update", "patch", "delete", "*"} {
+			wanted := resource == "machineconfigpools" && (verb == "get" || verb == "patch")
+			if got := permitsIn(objects, cp.Namespace, machineConfigGroup, verb, resource); got != wanted {
+				t.Errorf("%s on %s: permitted=%t, want %t", verb, resource, got, wanted)
+			}
+		}
 	}
 }
 

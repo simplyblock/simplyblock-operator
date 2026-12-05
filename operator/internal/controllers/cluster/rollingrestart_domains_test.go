@@ -24,6 +24,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	atlascp "github.com/simplyblock/atlas/controlplane"
 	"github.com/simplyblock/atlas/ptr"
@@ -868,5 +869,80 @@ func TestTheWorkerCapCountsTwoNodesOfOneWorkerOnce(t *testing.T) {
 	if fleet.mostDown != 2 {
 		t.Errorf("%d nodes were down at once, want the 2 of the shared worker and no more",
 			fleet.mostDown)
+	}
+}
+
+// An OutOfDate walk checks a node again when the walk reaches it. In a batch
+// that is each node of the failure domain: one that became current since the
+// plan is passed over and recorded as current, and the rest of its failure
+// domain is restarted without it.
+func TestANodeOfABatchThatBecameCurrentIsPassedOver(t *testing.T) {
+	fleet := newDomainFleet(3)
+	api := domainAPI(fleet)
+	rec := &recorder{}
+	objects := []client.Object{domainCluster(), rollingOps(simplyblockv1alpha2.RollingRestartSelectionOutOfDate)}
+	for _, id := range fleet.order {
+		objects = append(objects, aStorageNode("node-"+id, id, ptr.To(false)))
+	}
+	r := newOpsReconciler(t, api, rec, objects...)
+
+	// The walk is planned over all six nodes before one of them moves.
+	for pass := 0; ; pass++ {
+		planned, _ := reconcileOps(t, r, 1)
+		if planned.Status.RollingRestart != nil {
+			if len(planned.Status.RollingRestart.Nodes) != 6 {
+				t.Fatalf("planned %v, want all six nodes", planned.Status.RollingRestart.Nodes)
+			}
+			break
+		}
+		if pass > 20 {
+			t.Fatal("the walk was not planned")
+		}
+	}
+	markCurrent(t, r, "node-"+nodeB2)
+
+	ops := walkDomains(t, r, fleet, 3)
+	if ops.Status.Phase != simplyblockv1alpha2.StorageClusterOpsPhaseSucceeded {
+		t.Fatalf("phase = %q, want Succeeded (step %q, message %q)",
+			ops.Status.Phase, ops.Status.Step.State, ops.Status.Message)
+	}
+	if diff := cmp.Diff([]string{nodeB2}, ops.Status.RollingRestart.Current); diff != "" {
+		t.Errorf("the walk's record of current nodes is wrong (-want +got):\n%s", diff)
+	}
+	if slices.Contains(fleet.shutdowns, nodeB2) || slices.Contains(fleet.restarts, nodeB2) {
+		t.Errorf("shutdowns = %v, restarts = %v, want the current node left alone",
+			fleet.shutdowns, fleet.restarts)
+	}
+	if len(fleet.shutdowns) != 5 || len(fleet.restarts) != 5 {
+		t.Errorf("shutdowns = %v, restarts = %v, want one of each for the five other nodes",
+			fleet.shutdowns, fleet.restarts)
+	}
+	if fleet.mostDown != 2 || fleet.domainsDown != 1 {
+		t.Errorf("%d node(s) in %d failure domain(s) were down at once, want 2 in 1",
+			fleet.mostDown, fleet.domainsDown)
+	}
+	if rec.count(NodeRestarted) != 5 || rec.count(NodeCurrent) != 1 {
+		t.Errorf("NodeRestarted = %d, NodeCurrent = %d, want 5 and 1",
+			rec.count(NodeRestarted), rec.count(NodeCurrent))
+	}
+}
+
+// Shortening a batch to the nodes before one that is not in it, or is its
+// first, would write a size the CRD refuses on every later write.
+func TestABatchIsNotShortenedToNothing(t *testing.T) {
+	fleet := newDomainFleet(3)
+	rec := &recorder{}
+	ops := newTestOps(simplyblockv1alpha2.StorageClusterOpsActionRollingRestart)
+	r := newOpsReconciler(t, domainAPI(fleet), rec, domainCluster(), ops)
+	refusal := errors.New("409: refused")
+
+	for _, nodeID := range []string{nodeB1, nodeA1} {
+		err := r.shortenBatch(t.Context(), ops, []string{nodeA1, nodeA2}, nodeID, refusal)
+		if !errors.Is(err, refusal) {
+			t.Errorf("shortening before %s returned %v, want the refusal itself", nodeID, err)
+		}
+	}
+	if rec.has(BatchShortened) {
+		t.Error("a batch was reported shortened to no node")
 	}
 }

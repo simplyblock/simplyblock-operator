@@ -2,7 +2,7 @@ apiVersion: v1
 data:
   report.json: |-
     {
-      "version": 11,
+      "version": 13,
       "node": "githubactions-storage-node-2",
       "probedAt": "2026-09-18T09:00:00Z",
       "cpu": {
@@ -543,6 +543,7 @@ data:
           "sizeBytes": 209715200,
           "kind": "Partition",
           "transport": "Virtio",
+          "parent": "sda",
           "numaNode": -1,
           "available": false,
           "rejections": [
@@ -563,6 +564,7 @@ data:
           "sizeBytes": 48106618880,
           "kind": "Partition",
           "transport": "Virtio",
+          "parent": "sda",
           "numaNode": -1,
           "available": false,
           "rejections": [

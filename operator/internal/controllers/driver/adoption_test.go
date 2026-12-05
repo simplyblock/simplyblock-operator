@@ -471,3 +471,19 @@ func TestFinalizerReachesADisabledSnapshotClass(t *testing.T) {
 		t.Error("a snapshot class applied before the toggle went false would outlive the object")
 	}
 }
+
+// The csi-addons auth-delegator binding is cluster-scoped, so the garbage
+// collector never removes it. Left behind, it grants system:auth-delegator to
+// any later ServiceAccount that takes the controller plugin's name.
+func TestFinalizerReachesTheCSIAddonsAuthDelegatorBinding(t *testing.T) {
+	r := &SimplyblockDriverReconciler{Scheme: reconcilerScheme(t)}
+	d := testDriver("simplyblock")
+	want := csiAddonsAuthDelegatorBinding(d).GetName()
+
+	for _, obj := range r.ownedClusterScoped(d) {
+		if _, ok := obj.(*rbacv1.ClusterRoleBinding); ok && obj.GetName() == want {
+			return
+		}
+	}
+	t.Errorf("the ClusterRoleBinding %s would outlive the object", want)
+}

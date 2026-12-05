@@ -50,10 +50,12 @@ type StorageNodeOverrides struct {
 	JournalManagerSpec *JournalManagerSpec `json:"journalManager,omitempty"`
 
 	// PcieAllowList overrides the list of PCI addresses allowed for use on this node.
+	// +kubebuilder:validation:items:Pattern=`^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$`
 	// +optional
 	PcieAllowList []string `json:"pcieAllowList,omitempty"`
 
 	// PcieDenyList overrides the list of PCI addresses excluded from use on this node.
+	// +kubebuilder:validation:items:Pattern=`^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$`
 	// +optional
 	PcieDenyList []string `json:"pcieDenyList,omitempty"`
 

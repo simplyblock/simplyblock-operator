@@ -73,6 +73,27 @@ func TestReadAVersion11Bundle(t *testing.T) {
 	}
 }
 
+// Version 12 adds the disk each partition is on, which nothing in this tool
+// reads, so a version-12 report is read as a version-11 one is. The fixture is
+// the version-11 bundle with its reports restamped.
+func TestReadAVersion12Bundle(t *testing.T) {
+	b := read(t, bundletest.Archive(t, "../../testdata/bundle-v11", func(name string, data []byte) ([]byte, bool) {
+		return bytes.Replace(data, []byte(`"version": 11`), []byte(`"version": 12`), 1), true
+	}))
+
+	if len(b.Reports) != 3 {
+		t.Fatalf("read %d reports, want 3", len(b.Reports))
+	}
+	for _, r := range b.Reports {
+		if r.Err != "" || r.Version != 12 {
+			t.Errorf("report %s: version %d, error %q", r.File, r.Version, r.Err)
+		}
+		if !r.KernelReported() || !r.NetworkAttachmentsReported() {
+			t.Errorf("report %s of version 12 claims no kernel facts or no network attachments", r.File)
+		}
+	}
+}
+
 // Before version 11 an absent attachment reading is no reading at all, not a
 // cluster without Multus.
 func TestAVersion10ReportCarriesNoNetworkAttachmentReading(t *testing.T) {
@@ -206,5 +227,22 @@ func TestAnArchiveOfTooManyEntriesIsRefused(t *testing.T) {
 
 	if _, err := Read(bytes.NewReader(bundletest.Archive(t, "../../testdata/bundle-v10", nil))); err == nil {
 		t.Error("an archive of more entries than the limit was read")
+	}
+}
+
+// Version 13 adds every /dev/disk link of a device, which only the operator's
+// filter matching reads, so a version-13 report is read as a version-12 one is.
+func TestReadAVersion13Bundle(t *testing.T) {
+	b := read(t, bundletest.Archive(t, "../../testdata/bundle-v11", func(name string, data []byte) ([]byte, bool) {
+		return bytes.Replace(data, []byte(`"version": 11`), []byte(`"version": 13`), 1), true
+	}))
+
+	if len(b.Reports) != 3 {
+		t.Fatalf("read %d reports, want 3", len(b.Reports))
+	}
+	for _, r := range b.Reports {
+		if r.Err != "" || r.Version != 13 {
+			t.Errorf("report %s: version %d, error %q", r.File, r.Version, r.Err)
+		}
 	}
 }

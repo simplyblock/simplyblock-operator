@@ -23,7 +23,6 @@ var (
 	prometheusGVK     = schema.GroupVersionKind{Group: "monitoring.coreos.com", Version: "v1", Kind: "Prometheus"}
 	serviceMonitorGVK = schema.GroupVersionKind{Group: "monitoring.coreos.com", Version: "v1", Kind: "ServiceMonitor"}
 	podMonitorGVK     = schema.GroupVersionKind{Group: "monitoring.coreos.com", Version: "v1", Kind: "PodMonitor"}
-	scrapeConfigGVK   = schema.GroupVersionKind{Group: "monitoring.coreos.com", Version: "v1alpha1", Kind: "ScrapeConfig"}
 )
 
 const (
@@ -32,8 +31,8 @@ const (
 	// prometheusServiceAccount is the account the management API trusts for
 	// scrapes, through SB_K8S_METRICS_SERVICE_ACCOUNTS.
 	prometheusServiceAccount = "simplyblock-prometheus"
-	// prometheusTokenSecret holds the account's token, which the ScrapeConfig
-	// presents: the kind takes credentials from a Secret only.
+	// prometheusTokenSecret holds the account's token, which the management API
+	// job presents.
 	prometheusTokenSecret = "simplyblock-prometheus-token"
 
 	// prometheusName is the Prometheus resource. The prometheus-operator derives
@@ -74,9 +73,11 @@ func prometheusObjects(cp *simplyblockv1alpha2.ControlPlane) []client.Object {
 		prometheusToken(ns),
 		prometheusRole(ns),
 		prometheusRoleBinding(ns),
-		prometheusScrapeConfig(cp),
 		fdbExporterMonitor(ns),
 		rebalancerProbeMonitor(ns),
+		// The job's Secret goes first: the operator syncs the resource at once,
+		// and fails against a Secret that does not exist yet.
+		prometheusScrapeConfigSecret(cp),
 		prometheusResource(cp),
 		prometheusService(ns),
 	}
@@ -160,51 +161,6 @@ func monitoringObject(gvk schema.GroupVersionKind, namespace, name string, spec 
 	return u
 }
 
-// prometheusScrapeConfig scrapes the management API through its Service, once.
-// A ServiceMonitor would scrape every replica, and each serves the same
-// cluster-wide series.
-func prometheusScrapeConfig(cp *simplyblockv1alpha2.ControlPlane) *unstructured.Unstructured {
-	local := cp.Spec.Source.Local
-	spec := map[string]any{
-		"jobName":        "simplyblock_metrics",
-		"staticConfigs":  []any{map[string]any{"targets": []any{ComponentWebAPI + ":5000"}}},
-		"metricsPath":    "/api/v2/metrics",
-		"scrapeInterval": "30s",
-		"scrapeTimeout":  "30s",
-		"authorization": map[string]any{
-			"type":        "Bearer",
-			"credentials": map[string]any{"name": prometheusTokenSecret, "key": corev1.ServiceAccountTokenKey},
-		},
-	}
-	if local.ServesTLS() {
-		spec["scheme"] = "HTTPS"
-		spec["tlsConfig"] = prometheusTLSConfig(local)
-	}
-	return monitoringObject(scrapeConfigGVK, cp.Namespace, "simplyblock-metrics", spec)
-}
-
-// prometheusTLSConfig verifies the management API against its CA and, under
-// mutual TLS, presents Prometheus's own certificate where it has one and the
-// serving certificate on OpenShift (#863).
-func prometheusTLSConfig(local *simplyblockv1alpha2.LocalControlPlane) map[string]any {
-	secretKey := func(secret, key string) map[string]any {
-		return map[string]any{"secret": map[string]any{"name": secret, "key": key}}
-	}
-	certSecret := ServingCertSecret
-	if prometheusHasOwnCertificate(local) {
-		certSecret = prometheusClientSecret
-	}
-	tls := map[string]any{"serverName": ComponentWebAPI, "ca": secretKey(certSecret, "ca.crt")}
-	if local.TLSProvider() == simplyblockv1alpha2.ControlPlaneTLSOpenShift {
-		tls["ca"] = map[string]any{"configMap": map[string]any{"name": openShiftCAConfigMap, "key": openShiftCAKey}}
-	}
-	if local.RequiresClientCertificate() {
-		tls["cert"] = secretKey(certSecret, corev1.TLSCertKey)
-		tls["keySecret"] = map[string]any{"name": certSecret, "key": corev1.TLSPrivateKeyKey}
-	}
-	return tls
-}
-
 // fdbExporterMonitor scrapes the database exporter, keeping the labels it sets.
 func fdbExporterMonitor(namespace string) *unstructured.Unstructured {
 	return monitoringObject(serviceMonitorGVK, namespace, ComponentFDBExporter, map[string]any{
@@ -239,6 +195,17 @@ func rebalancerProbeMonitor(namespace string) *unstructured.Unstructured {
 // prometheusResource is one server with a volume. It runs
 // the image and user the StatefulSet it replaces ran, so a copied volume is
 // readable, and carries the label the Service selects.
+//
+// The volume is mounted whole, not by the subdirectory the prometheus-operator
+// would use: a local-path volume is not mounted by subPath. A subPath is a
+// directory the kubelet makes where the kubelet sees the volume, and on Talos
+// the kubelet runs in a container that does not have
+// /var/local-path-provisioner mounted. The directory it made was not on the
+// volume and was root's; Prometheus crash-looped on "open
+// /prometheus/queries.active: permission denied" and the ControlPlane stayed
+// Degraded (Talos lab, 2026-12-02). Where the kubelet sees the volume the
+// subPath works: it is made with the volume's own mode, which
+// local-path-provisioner sets to 0777.
 func prometheusResource(cp *simplyblockv1alpha2.ControlPlane) *unstructured.Unstructured {
 	local := cp.Spec.Source.Local
 	selector := map[string]any{"matchLabels": map[string]any{scrapedByLabel: prometheusName}}
@@ -266,11 +233,17 @@ func prometheusResource(cp *simplyblockv1alpha2.ControlPlane) *unstructured.Unst
 		"externalLabels":         map[string]any{"monitor": "codelab-monitor"},
 		"retention":              prometheusRetention,
 		"retentionSize":          prometheusRetentionSize,
-		"scrapeConfigSelector":   selector,
 		"serviceMonitorSelector": selector,
 		"podMonitorSelector":     selector,
 		"resources":              resources("100m", "512Mi", "500m", "1Gi"),
-		"storage":                map[string]any{"volumeClaimTemplate": map[string]any{"spec": claim}},
+		"storage": map[string]any{
+			// Marked deprecated in the prometheus-operator's CRD (v0.95.2:
+			// "subPath usage will be removed in a future release"). A CRD
+			// that drops the field prunes it without a word and the subPath
+			// is back: check for it when the bundled operator is updated.
+			"disableMountSubPath": true,
+			"volumeClaimTemplate": map[string]any{"spec": claim},
+		},
 	}
 	if len(local.NodeSelector) > 0 {
 		spec["nodeSelector"] = toUnstructured(local.NodeSelector)
@@ -282,6 +255,7 @@ func prometheusResource(cp *simplyblockv1alpha2.ControlPlane) *unstructured.Unst
 	u.SetGroupVersionKind(prometheusGVK)
 	u.SetNamespace(cp.Namespace)
 	u.SetName(prometheusName)
+	withManagementAPIJob(local, u)
 	return u
 }
 

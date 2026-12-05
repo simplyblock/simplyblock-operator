@@ -6,6 +6,7 @@ package controlplane
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"slices"
@@ -20,9 +21,11 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/simplyblock/atlas/ptr"
 
@@ -80,20 +83,69 @@ func TestTheInstallRunsPrometheusThroughThePrometheusOperator(t *testing.T) {
 		}
 	}
 
-	scrape := findUnstructured(t, objects, "ScrapeConfig", "simplyblock-metrics")
-	targets, _, _ := unstructured.NestedSlice(scrape.Object, "spec", "staticConfigs")
-	if len(targets) != 1 || !strings.Contains(fmt.Sprint(targets), "simplyblock-webappapi:5000") {
-		t.Errorf("staticConfigs = %v, want the management API Service once", targets)
+	for _, obj := range objects {
+		if obj.GetObjectKind().GroupVersionKind().Kind == "ScrapeConfig" {
+			t.Error("the install applies a ScrapeConfig, a v1alpha1 kind OpenShift does not serve")
+		}
 	}
-	token, _, _ := unstructured.NestedString(scrape.Object, "spec", "authorization", "credentials", "name")
-	secret := findTyped[*corev1.Secret](t, objects, token)
+	job, mounted := scrapeJob(t, objects)
+	if !strings.Contains(job, "targets: ['simplyblock-webappapi:5000']") {
+		t.Errorf("the job does not target the management API Service once:\n%s", job)
+	}
+	if !strings.Contains(job, "credentials_file: /etc/prometheus/secrets/"+prometheusTokenSecret+"/token") ||
+		!slices.Contains(mounted, prometheusTokenSecret) {
+		t.Errorf("the job does not read the mounted %s (mounted %v):\n%s", prometheusTokenSecret, mounted, job)
+	}
+	secret := findTyped[*corev1.Secret](t, objects, prometheusTokenSecret)
 	if secret.Type != corev1.SecretTypeServiceAccountToken ||
 		secret.Annotations[corev1.ServiceAccountNameKey] != prometheusServiceAccount {
 		t.Errorf("token Secret %s is %s for %q, want a token of %s",
-			token, secret.Type, secret.Annotations[corev1.ServiceAccountNameKey], prometheusServiceAccount)
+			prometheusTokenSecret, secret.Type, secret.Annotations[corev1.ServiceAccountNameKey], prometheusServiceAccount)
 	}
 	findUnstructured(t, objects, "ServiceMonitor", ComponentFDBExporter)
 	findUnstructured(t, objects, "PodMonitor", "simplyblock-rebalancer-probe")
+}
+
+// scrapeJob is the management API job the Prometheus resource reads from its
+// additional scrape configuration, and the Secrets it mounts.
+func scrapeJob(t *testing.T, objects []client.Object) (string, []string) {
+	t.Helper()
+	prom := findUnstructured(t, objects, "Prometheus", prometheusName)
+	ref, _, _ := unstructured.NestedStringMap(prom.Object, "spec", "additionalScrapeConfigs")
+	if ref["name"] == "" {
+		t.Fatal("the Prometheus resource names no additional scrape configuration")
+	}
+	mounted, _, _ := unstructured.NestedStringSlice(prom.Object, "spec", "secrets")
+	return findTyped[*corev1.Secret](t, objects, ref["name"]).StringData[ref["key"]], mounted
+}
+
+// The data directory is the volume itself: a local-path volume is not mounted
+// by subPath. A subPath is made by the kubelet where the kubelet sees the
+// volume, and on Talos the kubelet does not see /var/local-path-provisioner.
+func TestPrometheusMountsItsVolumeWithoutASubPath(t *testing.T) {
+	prom := findUnstructured(t, managementAPIObjects(localControlPlane()), "Prometheus", "simplyblock")
+
+	if off, _, _ := unstructured.NestedBool(prom.Object, "spec", "storage", "disableMountSubPath"); !off {
+		t.Error("the volume is mounted by the prometheus-operator's subdirectory")
+	}
+	if _, found, _ := unstructured.NestedMap(prom.Object, "spec", "storage", "volumeClaimTemplate", "spec"); !found {
+		t.Error("the claim is gone from the storage spec")
+	}
+	if inits, found, _ := unstructured.NestedSlice(prom.Object, "spec", "initContainers"); found {
+		t.Errorf("init containers = %v, want none", inits)
+	}
+}
+
+// The copy of an upgrade lands where the data directory is.
+func TestTheUpgradeCopyWritesToTheTopOfTheNewVolume(t *testing.T) {
+	job := prometheusCopyJobObject(localControlPlane())
+	script := job.Spec.Template.Spec.Containers[0].Command[2]
+	if strings.Contains(script, "prometheus-db") {
+		t.Errorf("the copy still writes into the subdirectory: %s", script)
+	}
+	if !strings.Contains(script, "cp -R /old/. /new/") {
+		t.Errorf("the copy does not write to the top of the volume: %s", script)
+	}
 }
 
 // Prometheus is watched, and a Prometheus at zero degrades the control plane
@@ -137,9 +189,10 @@ func TestPrometheusPresentsItsOwnClientCertificate(t *testing.T) {
 	}
 	objects := managementAPIObjects(cp)
 
-	scrape := findUnstructured(t, objects, "ScrapeConfig", "simplyblock-metrics")
-	if got, _, _ := unstructured.NestedString(scrape.Object, "spec", "tlsConfig", "cert", "secret", "name"); got != prometheusClientSecret {
-		t.Errorf("Prometheus presents the certificate of Secret %q, want its own %s", got, prometheusClientSecret)
+	job, mounted := scrapeJob(t, objects)
+	if !strings.Contains(job, "cert_file: /etc/prometheus/secrets/"+prometheusClientSecret+"/tls.crt") ||
+		!slices.Contains(mounted, prometheusClientSecret) {
+		t.Errorf("Prometheus does not present its own %s (mounted %v):\n%s", prometheusClientSecret, mounted, job)
 	}
 
 	var cert *unstructured.Unstructured
@@ -183,7 +236,7 @@ func TestPrometheusClientCertificateOnlyUnderCertManagerMutualTLS(t *testing.T) 
 func monitoringClient(t *testing.T, objects ...client.Object) client.Client {
 	t.Helper()
 	mapper := meta.NewDefaultRESTMapper(nil)
-	for _, gvk := range []schema.GroupVersionKind{prometheusGVK, scrapeConfigGVK, serviceMonitorGVK, podMonitorGVK} {
+	for _, gvk := range []schema.GroupVersionKind{prometheusGVK, serviceMonitorGVK, podMonitorGVK} {
 		mapper.Add(gvk, meta.RESTScopeNamespace)
 	}
 	return fake.NewClientBuilder().WithScheme(testScheme(t)).WithRESTMapper(mapper).WithObjects(objects...).Build()
@@ -284,5 +337,91 @@ func TestAnUpgradeRemovesTheObjectStore(t *testing.T) {
 		if err := c.Get(ctx, client.ObjectKeyFromObject(obj), obj); !apierrors.IsNotFound(err) {
 			t.Errorf("%T %s is still there (%v)", obj, obj.GetName(), err)
 		}
+	}
+}
+
+// openShiftMonitoringClient serves what an OpenShift cluster serves: the
+// prometheus-operator kinds its own monitoring stack installs, which do not
+// include ScrapeConfig, and cert-manager's Certificate. The fake client applies
+// any kind it is given, so the apply of a custom kind the mapper does not serve
+// is refused here the way the API server refuses it. refusedKind is refused as a webhook
+// would refuse it, and nothing is refused that way when it is empty.
+func openShiftMonitoringClient(t *testing.T, refusedKind string, objects ...client.Object) client.Client {
+	t.Helper()
+	mapper := meta.NewDefaultRESTMapper(nil)
+	for _, gvk := range []schema.GroupVersionKind{
+		prometheusGVK, serviceMonitorGVK, podMonitorGVK,
+		{Group: "cert-manager.io", Version: "v1", Kind: "Certificate"},
+	} {
+		mapper.Add(gvk, meta.RESTScopeNamespace)
+	}
+	scheme := testScheme(t)
+	base := fake.NewClientBuilder().WithScheme(scheme).WithRESTMapper(mapper).WithObjects(objects...).Build()
+	return interceptor.NewClient(base, interceptor.Funcs{
+		Apply: func(ctx context.Context, c client.WithWatch, obj runtime.ApplyConfiguration, opts ...client.ApplyOption) error {
+			raw, err := json.Marshal(obj)
+			if err != nil {
+				return err
+			}
+			var u unstructured.Unstructured
+			if err := u.UnmarshalJSON(raw); err != nil {
+				return err
+			}
+			gvk := u.GroupVersionKind()
+			if _, err := mapper.RESTMapping(gvk.GroupKind(), gvk.Version); err != nil && !scheme.Recognizes(gvk) {
+				return err
+			}
+			if refusedKind != "" && gvk.Kind == refusedKind {
+				return fmt.Errorf("admission webhook denied the request")
+			}
+			return c.Apply(ctx, obj, opts...)
+		},
+	})
+}
+
+func servingCertificateApplied(t *testing.T, c client.Client) bool {
+	t.Helper()
+	u := &unstructured.Unstructured{}
+	u.SetGroupVersionKind(schema.GroupVersionKind{Group: "cert-manager.io", Version: "v1", Kind: "Certificate"})
+	return c.Get(context.Background(), client.ObjectKey{Namespace: testNamespace, Name: ComponentWebAPI}, u) == nil
+}
+
+// Regression: 2026-11-27-ocp-scrapeconfig-crd. OpenShift serves the Prometheus
+// kind and not ScrapeConfig, and the install applied every prometheus-operator
+// object once Prometheus was served. The ScrapeConfig's apply failed on every
+// pass, the ApplyingAPI step never finished, and the management API's serving
+// Certificate behind it was never created, so no control-plane pod started.
+func TestAKindTheClusterDoesNotServeIsLeftOutOfTheInstall(t *testing.T) {
+	cp := localControlPlane()
+	c := openShiftMonitoringClient(t, "", cp)
+	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+
+	if err := r.applyEverything(context.Background(), cp, tasksHold{}); err != nil {
+		t.Fatalf("apply on a cluster without ScrapeConfig: %v", err)
+	}
+	if !servingCertificateApplied(t, c) {
+		t.Error("the management API's serving Certificate was not applied")
+	}
+	monitor := &unstructured.Unstructured{}
+	monitor.SetGroupVersionKind(serviceMonitorGVK)
+	key := client.ObjectKey{Namespace: testNamespace, Name: "simplyblock-fdb-exporter"}
+	if err := c.Get(context.Background(), key, monitor); err != nil {
+		t.Errorf("the ServiceMonitor, whose kind is served, was not applied: %v", err)
+	}
+}
+
+// Regression: 2026-11-27-ocp-scrapeconfig-crd. The serving Certificate was the
+// last object of the step, so any monitoring object the API server refused kept
+// the management API from starting. Monitoring is optional and the API is not.
+func TestARefusedMonitoringObjectDoesNotHoldBackTheServingCertificate(t *testing.T) {
+	cp := localControlPlane()
+	c := openShiftMonitoringClient(t, "ServiceMonitor", cp)
+	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+
+	if err := r.applyEverything(context.Background(), cp, tasksHold{}); err == nil {
+		t.Error("the refused ServiceMonitor was not reported")
+	}
+	if !servingCertificateApplied(t, c) {
+		t.Error("a refused ServiceMonitor kept the serving Certificate from being applied")
 	}
 }

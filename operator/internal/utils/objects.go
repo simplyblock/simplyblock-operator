@@ -34,6 +34,10 @@ type NodeStatusResponse struct {
 	// value, is a node in no failure domain: a control plane that does not
 	// report the field leaves it unset.
 	FailureDomain *int `json:"failure_domain,omitempty"`
+	// SpdkImage and SpdkProxyImage are the images the control plane starts the
+	// node with, empty from a control plane that does not report them.
+	SpdkImage      string `json:"spdk_image"`
+	SpdkProxyImage string `json:"spdk_proxy_image"`
 }
 
 type Lvol struct {
@@ -335,7 +339,7 @@ func ActivateCluster(
 		return fmt.Errorf(
 			"cluster activation failed: status=%d body=%s",
 			status,
-			string(body),
+			webapi.ErrorDetail(body),
 		)
 	}
 
@@ -379,7 +383,7 @@ func GetClusterID(
 func GetClusterByName(ctx context.Context, apiClient *webapi.Client, name string) (*ClusterListEntry, error) {
 	body, status, err := apiClient.Do(ctx, http.MethodGet, "/api/v2/clusters/", nil)
 	if err != nil || status >= 300 {
-		return nil, fmt.Errorf("list clusters failed, status %d: %v, body: %s", status, err, string(body))
+		return nil, fmt.Errorf("list clusters failed, status %d: %v, body: %s", status, err, webapi.ErrorDetail(body))
 	}
 	var entries []ClusterListEntry
 	if err := json.Unmarshal(body, &entries); err != nil {
@@ -415,7 +419,7 @@ func IsClusterActive(
 		return false, "", fmt.Errorf(
 			"failed to get cluster status: status=%d body=%s",
 			status,
-			string(body),
+			webapi.ErrorDetail(body),
 		)
 	}
 
@@ -493,7 +497,7 @@ func ClusterSuspended(ctx context.Context, apiClient *webapi.Client, clusterUUID
 	endpoint := fmt.Sprintf("/api/v2/clusters/%s/", clusterUUID)
 	body, status, err := apiClient.Do(ctx, http.MethodGet, endpoint, nil)
 	if err != nil || status >= 300 {
-		return false, fmt.Errorf("failed to get cluster %s, status %d: %v, body: %s", clusterUUID, status, err, string(body))
+		return false, fmt.Errorf("failed to get cluster %s, status %d: %v, body: %s", clusterUUID, status, err, webapi.ErrorDetail(body))
 	}
 
 	var resp ClusterGetResponse
@@ -516,7 +520,7 @@ func AllStorageNodeSetsUnreachable(
 	if err != nil || status >= 300 {
 		return false, fmt.Errorf(
 			"failed to list storage nodes for cluster %s, status %d: %v, body: %s",
-			clusterUUID, status, err, string(body),
+			clusterUUID, status, err, webapi.ErrorDetail(body),
 		)
 	}
 
@@ -594,7 +598,7 @@ func GetPoolByName(ctx context.Context, apiClient *webapi.Client, clusterUUID, n
 	endpoint := fmt.Sprintf("/api/v2/clusters/%s/storage-pools/", clusterUUID)
 	body, status, err := apiClient.Do(ctx, http.MethodGet, endpoint, nil)
 	if err != nil || status >= 300 {
-		return nil, fmt.Errorf("list pools failed, status %d: %v, body: %s", status, err, string(body))
+		return nil, fmt.Errorf("list pools failed, status %d: %v, body: %s", status, err, webapi.ErrorDetail(body))
 	}
 	var entries []PoolListEntry
 	if err := json.Unmarshal(body, &entries); err != nil {
@@ -613,7 +617,7 @@ func GetPoolUUIDs(ctx context.Context, apiClient *webapi.Client, clusterUUID str
 	endpoint := fmt.Sprintf("/api/v2/clusters/%s/storage-pools/", clusterUUID)
 	body, status, err := apiClient.Do(ctx, http.MethodGet, endpoint, nil)
 	if err != nil || status >= 300 {
-		return nil, fmt.Errorf("failed to list pools, status %d: %v, body: %s", status, err, string(body))
+		return nil, fmt.Errorf("failed to list pools, status %d: %v, body: %s", status, err, webapi.ErrorDetail(body))
 	}
 
 	log.Info("GetPoolUUIDs API call",
@@ -646,7 +650,7 @@ func GetLvols(ctx context.Context, apiClient *webapi.Client, clusterUUID, poolUU
 	)
 	body, status, err := apiClient.Do(ctx, http.MethodGet, endpoint, nil)
 	if err != nil || status >= 300 {
-		return nil, fmt.Errorf("failed to list lvols for pool %s, status %d: %v, body: %s", poolUUID, status, err, string(body))
+		return nil, fmt.Errorf("failed to list lvols for pool %s, status %d: %v, body: %s", poolUUID, status, err, webapi.ErrorDetail(body))
 	}
 
 	log.Info("GetLvols API call",
@@ -694,7 +698,7 @@ func GetLvol(
 	if status >= 300 {
 		return nil, fmt.Errorf(
 			"failed to get lvol %s for pool %s, status %d: body: %s",
-			lvolUUID, poolUUID, status, string(body),
+			lvolUUID, poolUUID, status, webapi.ErrorDetail(body),
 		)
 	}
 
@@ -761,7 +765,7 @@ func GetSnapshotTasks(
 			lvolUUID,
 			status,
 			err,
-			string(body),
+			webapi.ErrorDetail(body),
 		)
 	}
 
@@ -827,7 +831,7 @@ func GetReplicationActiveSides(
 		return false, fmt.Errorf("failed to get lvol %s: %w", lvolUUID, err)
 	}
 	if status >= 300 {
-		return false, fmt.Errorf("failed to get lvol %s, status %d: %s", lvolUUID, status, string(body))
+		return false, fmt.Errorf("failed to get lvol %s, status %d: %s", lvolUUID, status, webapi.ErrorDetail(body))
 	}
 
 	var resp lvolActiveSidesResponse

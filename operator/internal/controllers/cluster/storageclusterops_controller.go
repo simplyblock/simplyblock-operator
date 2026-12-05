@@ -562,6 +562,7 @@ var stepBudgets = map[step]time.Duration{
 	stepAwaitingPod:      podRefreshDeadline,
 	stepRestartingNode:   nodeRestartDeadline,
 	stepRebalancing:      rebalancingDeadline,
+	stepSwitching:        awaitingDeadline,
 }
 
 // resultOf is the metric label for a terminal phase, lowercased because a label
@@ -912,6 +913,7 @@ func equalOpsStatus(a, b simplyblockv1alpha2.StorageClusterOpsStatus) bool {
 		a.RollingRestart.BatchSize == b.RollingRestart.BatchSize &&
 		slices.Equal(a.RollingRestart.Nodes, b.RollingRestart.Nodes) &&
 		slices.Equal(a.RollingRestart.Skipped, b.RollingRestart.Skipped) &&
+		slices.Equal(a.RollingRestart.Current, b.RollingRestart.Current) &&
 		slices.EqualFunc(a.RollingRestart.Calls, b.RollingRestart.Calls,
 			func(x, y simplyblockv1alpha2.RollingRestartCall) bool {
 				return x.Node == y.Node && x.Step == y.Step && x.LeaseUntil.Equal(&y.LeaseUntil)
@@ -933,12 +935,22 @@ func (r *StorageClusterOpsReconciler) successMessage(
 ) string {
 	if ops.Spec.Action == simplyblockv1alpha2.StorageClusterOpsActionRollingRestart {
 		walk := walkOf(ops)
+		if len(walk.Nodes) == 0 && selectionOf(ops) == simplyblockv1alpha2.RollingRestartSelectionOutOfDate {
+			return "every node runs its desired images; none was restarted"
+		}
+		if len(walk.Current) > 0 && len(walk.Skipped) == 0 {
+			return fmt.Sprintf("%d of %d nodes restarted; %s already ran their desired images",
+				len(walk.Nodes)-len(walk.Current), len(walk.Nodes), strings.Join(walk.Current, ", "))
+		}
 		if len(walk.Skipped) == 0 {
 			return fmt.Sprintf("all %d nodes restarted", len(walk.Nodes))
 		}
 		return fmt.Sprintf("%d of %d nodes restarted; skipped %s, which left the cluster after "+
 			"the walk was planned", len(walk.Nodes)-len(walk.Skipped), len(walk.Nodes),
 			strings.Join(walk.Skipped, ", "))
+	}
+	if ops.Spec.Action == simplyblockv1alpha2.StorageClusterOpsActionSwitchWriteProtection {
+		return fmt.Sprintf("cluster %s runs v2 write protection", ops.Spec.ClusterRef)
 	}
 	return fmt.Sprintf("the %s completed on cluster %s",
 		ops.Spec.Action, ops.Spec.ClusterRef)

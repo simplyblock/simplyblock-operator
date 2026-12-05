@@ -8,8 +8,9 @@ it writes; the rest are accepted and unused.
 
 Rendered into the simplyblock-bootstrap-objects ConfigMap rather than as a
 release resource, for the reason _bootstrap_controlplane.tpl gives. The
-operator applies it once and does not create it again while its key is
-unchanged, so a finished run is not repeated on an upgrade. In the release
+operator creates it once and never rewrites it: a run's discover block is
+immutable, so an upgrade that changes the values here keeps the existing run,
+and a new discovery.name is what starts another. In the release
 namespace it is owned by that ConfigMap, so `helm uninstall` still removes it;
 one written to discovery.namespace is left for the cleanup script.
 
@@ -24,6 +25,12 @@ calls the conversion webhook.
 {{- if gt (len (printf "discovered-%s-cluster" $name)) 37 }}
 {{- fail (printf "discovery.name %q would make the draft's StorageCluster %d characters, and the control plane accepts at most 37. Use a name of at most 18 characters." $name (len (printf "discovered-%s-cluster" $name))) }}
 {{- end }}
+{{- /* A missing key reads as nil, so the class is made a boolean here and nil is never negated. */}}
+{{- $block := $d.enableLogicalBlockDevices | default false }}
+{{- /* The run's own admission refuses the unit on an NVMe run; failing here says so at install time. */}}
+{{- if and $d.blockDeviceUnit (not $block) }}
+{{- fail (printf "discovery.blockDeviceUnit is %q and discovery.enableLogicalBlockDevices is not true. The unit chooses between whole disks and partitions of logical block devices, so set enableLogicalBlockDevices or remove blockDeviceUnit." $d.blockDeviceUnit) }}
+{{- end }}
 apiVersion: storage.simplyblock.io/v1alpha2
 kind: OperatorOps
 metadata:
@@ -32,11 +39,16 @@ metadata:
 spec:
   action: Discover
   discover:
-    # The partition waiver is on unless stated, because a machine that held data
-    # before carries a table on every disk. The rest are left out of the spec when
-    # they are at their default, which keeps an empty PCI filter from reaching a
-    # logical-block-device run that refuses one.
-    enablePartitionedDevices: {{ if hasKey $d "enablePartitionedDevices" }}{{ $d.enablePartitionedDevices }}{{ else }}true{{ end }}
+    # Unless stated, an NVMe run waives a partition table, because a machine that
+    # held data before carries one on every disk, and a logical-block-device run
+    # does not. The rest are left out of the spec when they are at their default,
+    # which keeps an empty PCI filter from reaching a logical-block-device run
+    # that refuses one.
+    enablePartitionedDevices: {{ if hasKey $d "enablePartitionedDevices" }}{{ $d.enablePartitionedDevices }}{{ else }}{{ ternary false true $block }}{{ end }}
+    {{- /* Rendered only when stated: unset, the run proposes whole disks. */}}
+    {{- with $d.blockDeviceUnit }}
+    blockDeviceUnit: {{ . }}
+    {{- end }}
     {{- /* Tri-state: rendered only when stated, so an unset value leaves the run's own auto decision. */}}
     {{- if hasKey $d "enableFailureDomains" }}
     enableFailureDomains: {{ $d.enableFailureDomains }}
@@ -49,7 +61,7 @@ spec:
     tolerations:
       {{- toYaml . | nindent 6 }}
     {{- end }}
-    {{- range $field := list "enableControlPlaneNodes" "enableLogicalBlockDevices" "forceJournalDevice" }}
+    {{- range $field := list "enableControlPlaneNodes" "enableLogicalBlockDevices" "enableJournalDevice" }}
     {{- if index $d $field }}
     {{ $field }}: true
     {{- end }}

@@ -223,6 +223,13 @@ spec:
       kind: VolumeGroupSnapshotOps
       name: volumegroupsnapshotops.storage.simplyblock.io
       version: v1alpha2
+    - description: VolumeGroupReplicationOps is a one-shot operation on a VolumeGroupReplication's
+        consistency group. The Fence action stops the replication of a group that was
+        failed over to another cluster.
+      displayName: Volume Group Replication Ops
+      kind: VolumeGroupReplicationOps
+      name: volumegroupreplicationops.storage.simplyblock.io
+      version: v1alpha2
     - description: VolumeMigration is the Schema for the volumemigrations API.
       displayName: Volume Migration
       kind: VolumeMigration
@@ -285,11 +292,19 @@ spec:
         path: discover.enableControlPlaneNodes
         x-descriptors:
         - 'urn:alm:descriptor:com.tectonic.ui:booleanSwitch'
-      - description: Also report devices that carry a stale partition table.
+      - description: Also report disks that carry a stale partition table. The disk is
+          taken whole.
         displayName: Report Partitioned Devices
         path: discover.enablePartitionedDevices
         x-descriptors:
         - 'urn:alm:descriptor:com.tectonic.ui:booleanSwitch'
+      - description: Logical block devices only. Propose whole disks, or one partition of
+          each disk. Unset proposes whole disks.
+        displayName: Block Device Unit
+        path: discover.blockDeviceUnit
+        x-descriptors:
+        - 'urn:alm:descriptor:com.tectonic.ui:select:Disks'
+        - 'urn:alm:descriptor:com.tectonic.ui:select:Partitions'
       statusDescriptors:
       - description: Lifecycle phase of the operation.
         displayName: Phase

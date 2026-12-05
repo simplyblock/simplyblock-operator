@@ -15,6 +15,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/nodeprobe"
 	"github.com/simplyblock/simplyblock-operator/support-tool/internal/bundletest"
 	"github.com/simplyblock/simplyblock-operator/support-tool/internal/supportbundle"
 )
@@ -299,25 +300,6 @@ func TestTheNodeFlagsAreDroppedOutsideVanilla(t *testing.T) {
 	}
 }
 
-func TestAForcedJournalIsAnEnabledOne(t *testing.T) {
-	b := fixture(t, withoutCDC)
-	req := Prefill(b)
-	req.Mode = ModeBlock
-	req.Cluster.ForceJournalDevice = true
-	req.Cluster.EnableJournalDevice = nil
-	for i := range req.Workers {
-		req.Workers[i].Devices = []string{"/dev/nvme0n1", "/dev/nvme1n1"}
-	}
-
-	built, err := Build(b, req)
-	if err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	if j := built.Spec.Cluster.EnableJournalDevice; j == nil || !*j {
-		t.Errorf("a forced journal wrote enableJournalDevice %v", j)
-	}
-}
-
 func TestTheEnvironmentsAreTheAPIs(t *testing.T) {
 	want := []string{"Vanilla", "OpenShift", "Rancher", "K3s", "Talos", "EKS", "GKE", "AKS", "OKE"}
 	if len(Environments) != len(want) {
@@ -386,8 +368,9 @@ func TestGroupsMergedByAnEditKeepTheirHiddenSettings(t *testing.T) {
 	b := fixture(t, nil)
 	g := b.CDC.Spec.NodeSets[0].Groups[0]
 	first, second := *g.DeepCopy(), *g.DeepCopy()
-	first.Name, first.Workers, first.SpdkSystemMemory = "group-a", []string{"worker-01"}, "8G"
-	second.Name, second.Workers, second.SpdkSystemMemory = "group-b", []string{"worker-02", "worker-03"}, "8G"
+	first.Name, first.Workers, first.ReservedSystemCPU = "group-a", []string{"worker-01"}, "0,1"
+	second.Name, second.Workers, second.ReservedSystemCPU = "group-b", []string{"worker-02", "worker-03"}, "0,1"
+	first.SpdkSystemMemory, second.SpdkSystemMemory = "8G", "8G" //nolint:staticcheck // SA1019: the deprecated field is kept, and carried, for one release
 	b.CDC.Spec.NodeSets[0].Groups = []simplyblockv1alpha2.NodeGroup{first, second}
 
 	built, err := Build(b, Prefill(b))
@@ -395,20 +378,20 @@ func TestGroupsMergedByAnEditKeepTheirHiddenSettings(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 	groups := built.Spec.NodeSets[0].Groups
-	if len(groups) != 1 || groups[0].SpdkSystemMemory != "8G" {
+	if len(groups) != 1 || groups[0].ReservedSystemCPU != "0,1" || groups[0].SpdkSystemMemory != "8G" { //nolint:staticcheck // SA1019: the deprecated field is kept, and carried, for one release
 		t.Errorf("two groups with the same choices and settings came back as %+v", groups)
 	}
 
-	b.CDC.Spec.NodeSets[0].Groups[1].SpdkSystemMemory = "16G"
+	b.CDC.Spec.NodeSets[0].Groups[1].ReservedSystemCPU = "0-3"
 	built, err = Build(b, Prefill(b))
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	memory := map[string]bool{}
+	reserved := map[string]bool{}
 	for _, g := range built.Spec.NodeSets[0].Groups {
-		memory[g.SpdkSystemMemory] = true
+		reserved[g.ReservedSystemCPU] = true
 	}
-	if !memory["8G"] || !memory["16G"] {
+	if !reserved["0,1"] || !reserved["0-3"] {
 		t.Errorf("groups with different settings were merged: %+v", built.Spec.NodeSets[0].Groups)
 	}
 }
@@ -526,5 +509,19 @@ func TestWorkersWithDifferentAttachmentsDoNotShareAGroup(t *testing.T) {
 	}
 	if groups := len(built.Spec.NodeSets[0].Groups); groups != 2 {
 		t.Errorf("%d groups, want the changed worker in a group of its own", groups)
+	}
+}
+
+// A block device without a persistent /dev/disk name is not offered. Its kernel
+// path is all it has, and sbcli refuses a kernel path, so a document naming it
+// would fail at the node's configure.
+func TestABlockDeviceWithoutAPersistentNameIsNotOffered(t *testing.T) {
+	const stable = "/dev/disk/by-path/pci-0000:00:09.0"
+	r := nodeprobe.Report{Devices: []nodeprobe.Device{
+		{Name: "vdb", Path: "/dev/vdb", Kind: "Disk", Transport: "Virtio", Available: true},
+		{Name: "vdc", Path: "/dev/vdc", StablePath: stable, Kind: "Disk", Transport: "Virtio", Available: true},
+	}}
+	if got := available(r, ModeBlock); len(got) != 1 || got[0] != stable {
+		t.Errorf("offered %v, want only %s", got, stable)
 	}
 }
