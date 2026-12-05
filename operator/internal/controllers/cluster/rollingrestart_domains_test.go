@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -926,6 +927,33 @@ func TestANodeOfABatchThatBecameCurrentIsPassedOver(t *testing.T) {
 	if rec.count(NodeRestarted) != 5 || rec.count(NodeCurrent) != 1 {
 		t.Errorf("NodeRestarted = %d, NodeCurrent = %d, want 5 and 1",
 			rec.count(NodeRestarted), rec.count(NodeCurrent))
+	}
+}
+
+// An OutOfDate walk of a fleet that is all current plans no node. The plan sized
+// its first batch from its first node, which an empty plan does not have, and
+// in failure-domain mode every pass of the operation panicked there.
+func TestAnOutOfDateWalkOfACurrentFleetWithDomainsRestartsNothing(t *testing.T) {
+	fleet := newDomainFleet(3)
+	api := domainAPI(fleet)
+	objects := make([]client.Object, 0, 2+len(fleet.order))
+	objects = append(objects, domainCluster(),
+		rollingOps(simplyblockv1alpha2.RollingRestartSelectionOutOfDate))
+	for _, id := range fleet.order {
+		objects = append(objects, aStorageNode("node-"+id, id, ptr.To(true)))
+	}
+	r := newOpsReconciler(t, api, &recorder{}, objects...)
+
+	ops, _ := reconcileOps(t, r, 10)
+	if ops.Status.Phase != simplyblockv1alpha2.StorageClusterOpsPhaseSucceeded {
+		t.Fatalf("phase = %q, want Succeeded (step %q, message %q)",
+			ops.Status.Phase, ops.Status.Step.State, ops.Status.Message)
+	}
+	if len(fleet.shutdowns) != 0 || len(fleet.restarts) != 0 {
+		t.Errorf("shutdowns = %v, restarts = %v, want none", fleet.shutdowns, fleet.restarts)
+	}
+	if !strings.Contains(ops.Status.Message, "every node runs its desired images") {
+		t.Errorf("message = %q, want it to say why nothing was restarted", ops.Status.Message)
 	}
 }
 
