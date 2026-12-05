@@ -871,11 +871,11 @@ func TestAFailureDomainThatIsLeavingIsNotCounted(t *testing.T) {
 		*aNodeIn("node-a", "worker-a", rackA), *aNodeIn("node-b", "worker-b", rackB),
 		*aNodeIn("node-c", "worker-c", rackC), *aNodeIn("node-d", "worker-d", rackD),
 	}
-	if !domainIsTheUnit("2x1", 1, nodes) {
+	if !domainIsTheUnit(3, 1, 1, nodes) {
 		t.Fatal("2+1 on four racks is not counted by failure domain")
 	}
 	nodes[3].Status.Status = utils.NodeStatusPendingRemoval
-	if domainIsTheUnit("2x1", 1, nodes) {
+	if domainIsTheUnit(3, 1, 1, nodes) {
 		t.Error("a rack whose only node is being removed was counted as a spare failure domain")
 	}
 }
@@ -952,5 +952,151 @@ func TestAWindowHoldsBesideARemovedDeviceInAnotherDomain(t *testing.T) {
 
 	if !held(t, r, aWindow("a-window")) {
 		t.Error("the window left Holding beside a removed device of another failure domain")
+	}
+}
+
+// degradedAround runs one pass of a new window against a cluster the control
+// plane reports degraded, after the given change to the world, and reports
+// whether the cluster gate held the window.
+func degradedAround(
+	t *testing.T, scheme string, reading subscriptions.ClusterDTO,
+	change func(apiClient client.Client), objects ...client.Object,
+) bool {
+	t.Helper()
+	ops := aWindow("a-window")
+	ops.Finalizers = []string{OpsFinalizer}
+	r, apiClient := anOpsWorld(t, aControlPlane(), append([]client.Object{ops}, objects...)...)
+	laidOutInDomains(t, apiClient, scheme)
+	if change != nil {
+		change(apiClient)
+	}
+	reading.ID, reading.Status = opsClusterID, utils.ClusterStatusDegraded
+	r.Clusters = &deliveredCluster{synced: true, reading: reading}
+
+	pass(t, r, "a-window")
+	return announcedReason(r, ClusterNotReady)
+}
+
+// theWindowsNodeIs writes a status onto the node the window is for.
+func theWindowsNodeIs(t *testing.T, status string) func(client.Client) {
+	t.Helper()
+	return func(apiClient client.Client) {
+		var node simplyblockv1alpha2.StorageNode
+		key := client.ObjectKey{Namespace: opsNamespace, Name: opsNodeName}
+		if err := apiClient.Get(context.Background(), key, &node); err != nil {
+			t.Fatalf("reading the node: %v", err)
+		}
+		node.Status.Status = status
+		if err := apiClient.Status().Update(context.Background(), &node); err != nil {
+			t.Fatalf("writing the node's status: %v", err)
+		}
+	}
+}
+
+// A node that failed degrades the cluster, and its host is the one to drain
+// for the repair. The window's own node was left out of what accounts for a
+// degraded cluster, so the window of the host that failed waited on the
+// cluster its own failure degraded, for as long as the node was down.
+func TestAWindowOfANodeThatIsDownIsAdmitted(t *testing.T) {
+	for _, scheme := range []string{"1x1", "2x1"} {
+		t.Run(scheme, func(t *testing.T) {
+			if degradedAround(t, scheme, subscriptions.ClusterDTO{}, theWindowsNodeIs(t, nodeStatusOffline),
+				aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC)) {
+				t.Error("the window was held on a cluster that only its own node being down degraded")
+			}
+		})
+	}
+
+	down := aNodeIn("node-b", "worker-b", rackB)
+	down.Status.Status = nodeStatusOffline
+	if !degradedAround(t, "1x1", subscriptions.ClusterDTO{}, theWindowsNodeIs(t, nodeStatusOffline),
+		down, aNodeIn("node-c", "worker-c", rackC)) {
+		t.Error("the window was admitted although a node of another failure domain is down as well")
+	}
+}
+
+// A node still being added has a record in the control plane and holds no
+// chunk yet. Not being online, it read as a node of the window's own domain
+// that is down, and accounted for a cluster something else degraded.
+func TestANodeBeingAddedDoesNotAccountForADegradedCluster(t *testing.T) {
+	adding := aNodeIn("node-a2", "worker-a2", rackA)
+	adding.Status.Status = nodeStatusInCreation
+	if !degradedWith(t, adding,
+		aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC)) {
+		t.Error("the window was admitted to a degraded cluster on the strength of a node of " +
+			"its own failure domain that is still being added")
+	}
+}
+
+// A removal the control plane gave up on leaves its node removed_failed for
+// good. What it still costs the cluster is in its devices: with every one of
+// them failed and migrated it costs nothing, and its status held every window
+// of the other failure domains for as long as the record stayed.
+func TestANodeWhoseRemovalFailedIsJudgedByItsDevices(t *testing.T) {
+	world := func(device string) []client.Object {
+		down := aNodeIn("node-a2", "worker-a2", rackA)
+		down.Status.Status = nodeStatusOffline
+		stranded := aNodeIn("node-b2", "worker-b2", rackB)
+		stranded.Status.Status = utils.NodeStatusRemovedFailed
+		return []client.Object{down, stranded,
+			aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC),
+			aDeviceOf("node-b2", "device-b2", device)}
+	}
+	if degradedWith(t, world(cpDeviceFailedAndMigrated)...) {
+		t.Error("the window was held by a node whose removal failed after its devices were migrated")
+	}
+	if !degradedWith(t, world(cpDeviceUnavailable)...) {
+		t.Error("the window was admitted beside a node whose removal failed with a device still out")
+	}
+}
+
+// The same node beside a window that waits in Holding on an active cluster.
+func TestAWindowLeavesHoldingBesideANodeWhoseRemovalFailed(t *testing.T) {
+	stranded := aNodeIn("node-b2", "worker-b2", rackB)
+	stranded.Status.Status = utils.NodeStatusRemovedFailed
+	r, apiClient := anOpsWorld(t, aControlPlane(), stranded,
+		aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC),
+		aDeviceOf("node-b2", "device-b2", cpDeviceFailedAndMigrated))
+	laidOutInDomains(t, apiClient, "1x1")
+
+	if held(t, r, aWindow("a-window")) {
+		t.Error("the window stayed in Holding beside a node whose removal failed and that holds no data")
+	}
+}
+
+// The rolling restart reads the stripe and the fault tolerance from the
+// control plane's own reading of the cluster. Host maintenance read them from
+// the StorageCluster's status, which is written from that reading and can be
+// behind it or empty. Where the control plane's reading states a layout it is
+// the one that counts, so the two walk a cluster by the same unit.
+func TestTheLayoutIsTheControlPlanesWhereItStatesOne(t *testing.T) {
+	down := func() *simplyblockv1alpha2.StorageNode {
+		node := aNodeIn("node-a2", "worker-a2", rackA)
+		node.Status.Status = nodeStatusOffline
+		return node
+	}
+	others := func() []client.Object {
+		return []client.Object{down(),
+			aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC)}
+	}
+
+	// The status says 1+1, which three racks spare a domain for. The control
+	// plane says 2+1, which they do not.
+	if !degradedAround(t, "1x1", subscriptions.ClusterDTO{NDCS: 2, NPCS: 1, MaxFaultTolerance: 1}, nil, others()...) {
+		t.Error("the window was admitted by domain on the status's layout, against the control plane's")
+	}
+	// And the other way round.
+	if degradedAround(t, "2x1", subscriptions.ClusterDTO{NDCS: 1, NPCS: 1, MaxFaultTolerance: 1}, nil, others()...) {
+		t.Error("the window was held by worker on the status's layout, against the control plane's")
+	}
+	// A fault tolerance of two takes two spare domains.
+	if !degradedAround(t, "1x1", subscriptions.ClusterDTO{NDCS: 1, NPCS: 1, MaxFaultTolerance: 2}, nil, others()...) {
+		t.Error("the window was admitted by domain although the control plane's fault tolerance " +
+			"of two leaves one domain for a stripe of two chunks")
+	}
+	// A reading that states no layout leaves the status's.
+	if degradedAround(t, "1x1", subscriptions.ClusterDTO{}, nil, others()...) {
+		t.Error("the window was held although the status's layout spares a domain and the " +
+			"control plane's reading states none")
 	}
 }

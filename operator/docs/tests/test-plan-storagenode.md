@@ -750,6 +750,12 @@ Files: `operator/internal/controllers/node/hostmaintenance_test.go`,
 | U-625 | A device out on another host of the domain: the same unit by domain, another by worker               | Boundary   | `TestADeviceOutOnAnotherHostOfTheDomainCountsByTheUnit`     |
 | U-626 | A device out on the own host does not account for a node or a device out in another unit             | Negative   | `TestADeviceOutOnTheOwnHostDoesNotAccountForAnotherUnit`    |
 | U-627 | A window holds at `Holding` beside a `removed` device of another failure domain                      | Regression | `TestAWindowHoldsBesideARemovedDeviceInAnotherDomain`       |
+| U-628 | A window of a node that is down is admitted to the cluster its own node degraded                     | Regression | `TestAWindowOfANodeThatIsDownIsAdmitted`                    |
+| U-629 | A node still being added does not account for a degraded cluster                                     | Regression | `TestANodeBeingAddedDoesNotAccountForADegradedCluster`      |
+| U-630 | A node whose removal failed holds a window by its devices, not by its status                         | Regression | `TestANodeWhoseRemovalFailedIsJudgedByItsDevices`           |
+| U-631 | A window leaves `Holding` beside a node whose removal failed and that holds no data                  | Regression | `TestAWindowLeavesHoldingBesideANodeWhoseRemovalFailed`     |
+| U-632 | The stripe and the fault tolerance are the control plane's reading where it states them              | Regression | `TestTheLayoutIsTheControlPlanesWhereItStatesOne`           |
+| U-633 | The failure-domain rule shared with the rolling restart (`internal/utils`)                           | Boundary   | `TestFailureDomainIsTheUnit`                                |
 
 ### Ops Shape: The Step Machine (design §6.3)
 

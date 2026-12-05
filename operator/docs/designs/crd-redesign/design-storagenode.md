@@ -1505,14 +1505,26 @@ until it comes back or is failed and migrated. A device that is
 journal still replicating shows in neither the nodes nor the devices, and the
 control plane's refusal of the shutdown is what covers that case.
 
-A device out in the window's own unit is the exception to the held window. The
-host with the device out is the one that has to be drained for the device to be
-replaced, and its node holds one chunk of a stripe at most, the chunk the
-device already cost. Its window is admitted to the degraded cluster when a
-device of its own unit is out and nothing of any other unit is, neither a
-device nor a node. The unit is the failure domain where a domain is the unit
-and the worker everywhere else, so this holds on a cluster counted by worker
-too.
+The window's own unit is the exception to the held window. The host with a
+device out, or with the node that failed, is the one that has to be drained for
+the repair, and its node holds one chunk of a stripe at most, the chunk already
+missing. Its window is admitted to the degraded cluster when its own unit is
+impaired, by a device that is out or by a node that is down, the window's own
+node included, and nothing of any other unit is, neither a device nor a node.
+The unit is the failure domain where a domain is the unit and the worker
+everywhere else, so this holds on a cluster counted by worker too.
+
+Two statuses are not read as a node that is down. A node that is `in_creation`
+has a record in the control plane and holds no chunk yet, so it does not
+account for a degraded cluster. A node that is `removed_failed` stays so for
+good after a removal the control plane gave up on, and what it still costs the
+cluster is in its devices: one that is out holds a window, and with every one
+failed and migrated the node holds none, at the cluster gate and at `Holding`.
+
+The stripe and the fault tolerance that decide the unit are the control plane's
+own reading of the cluster where it has delivered one that states them, which
+is where the rolling restart reads them, and the `StorageCluster` status
+otherwise. Both ask the same function, `utils.FailureDomainIsTheUnit`.
 
 **The gate is an admission check, asked once and never of an admitted
 operation.** A held operation stays `Pending` and holds nothing: it has not taken

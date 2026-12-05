@@ -35,6 +35,7 @@ import (
 	"github.com/simplyblock/atlas/ptr"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/cpinformer/subscriptions"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
@@ -66,22 +67,62 @@ func (r *StorageNodeOpsReconciler) maintenanceLayout(
 		}
 		layout.nodes = append(layout.nodes, *node)
 	}
+	chunks, parity := r.stripeOf(cluster)
 	layout.byDomain = ptr.BoolFromOrFalse(cluster.Spec.EnableFailureDomains) &&
-		domainIsTheUnit(cluster.Status.ErasureCodingScheme,
-			affordableUnits(cluster), joined(layout.nodes))
+		domainIsTheUnit(chunks, parity, int(r.affordableUnits(cluster)), joined(layout.nodes))
 	return layout, nil
 }
 
+// liveLayout is the control plane's own reading of the cluster, where it has
+// delivered one that states a stripe.
+//
+// The rolling restart sizes its batches from this reading. The StorageCluster's
+// status is written from it and can be behind it, or empty on a cluster that
+// has not been read yet, and a maintenance window that went by the status
+// could count a cluster by another unit than the rolling restart does.
+func (r *StorageNodeOpsReconciler) liveLayout(
+	cluster *simplyblockv1alpha2.StorageCluster,
+) (subscriptions.ClusterDTO, bool) {
+	if r.Clusters == nil || !r.Clusters.SyncedRoot() || cluster.Status.UUID == "" {
+		return subscriptions.ClusterDTO{}, false
+	}
+	reading, ok := r.Clusters.Lookup(cluster.Status.UUID)
+	return reading, ok && reading.NDCS > 0
+}
+
 // affordableUnits is how many units the storage can afford down at once, which
-// is the fault tolerance the control plane reports.
+// is the fault tolerance the control plane reports: in its own reading of the
+// cluster where there is one, and in the StorageCluster's status otherwise.
 //
 // A cluster whose fault tolerance is unknown is read as one that can afford
 // one unit down, which is the safe reading.
-func affordableUnits(cluster *simplyblockv1alpha2.StorageCluster) int32 {
+func (r *StorageNodeOpsReconciler) affordableUnits(cluster *simplyblockv1alpha2.StorageCluster) int32 {
+	if reading, ok := r.liveLayout(cluster); ok && reading.MaxFaultTolerance > 0 {
+		return int32(reading.MaxFaultTolerance) //nolint:gosec // a fault tolerance is a handful
+	}
 	if tolerance := cluster.Status.MaxFaultTolerance; tolerance != nil && *tolerance > 0 {
 		return *tolerance
 	}
 	return 1
+}
+
+// stripeOf is how many chunks a stripe of the cluster has, and how many of
+// them are parity, from the same two places. A layout that cannot be read is
+// no chunks at all, which domainIsTheUnit answers no to.
+func (r *StorageNodeOpsReconciler) stripeOf(cluster *simplyblockv1alpha2.StorageCluster) (chunks, parity int) {
+	if reading, ok := r.liveLayout(cluster); ok {
+		return reading.NDCS + reading.NPCS, reading.NPCS
+	}
+	scheme := cluster.Status.ErasureCodingScheme
+	chunks, err := utils.RequiredNodesFromErasureCodingScheme(scheme)
+	if err != nil {
+		return 0, 0
+	}
+	parity, err = utils.ParityChunksFromErasureCodingScheme(scheme)
+	if err != nil {
+		return 0, 0
+	}
+	return chunks, parity
 }
 
 // joined are the nodes the control plane has registered.
@@ -121,16 +162,7 @@ func joined(nodes []simplyblockv1alpha2.StorageNode) []simplyblockv1alpha2.Stora
 // its first node after stripes were placed holds none of their chunks until
 // they are placed again, and this does not see that: the control plane's own
 // refusal of a shutdown is what stands behind it.
-func domainIsTheUnit(scheme string, tolerance int32, nodes []simplyblockv1alpha2.StorageNode) bool {
-	chunks, err := utils.RequiredNodesFromErasureCodingScheme(scheme)
-	if err != nil {
-		return false
-	}
-	parity, err := utils.ParityChunksFromErasureCodingScheme(scheme)
-	if err != nil || parity < 1 {
-		return false
-	}
-
+func domainIsTheUnit(chunks, parity, tolerance int, nodes []simplyblockv1alpha2.StorageNode) bool {
 	domains := map[string]struct{}{}
 	for i := range nodes {
 		// A node on its way out of the cluster is not one of the nodes that
@@ -145,7 +177,7 @@ func domainIsTheUnit(scheme string, tolerance int32, nodes []simplyblockv1alpha2
 		}
 		domains[domain] = struct{}{}
 	}
-	return len(domains)-int(tolerance) >= chunks
+	return utils.FailureDomainIsTheUnit(chunks, parity, tolerance, len(domains))
 }
 
 // unitOf names what the node's unavailability is counted as: its failure
@@ -168,31 +200,54 @@ func (l maintenanceLayout) unitOf(node *simplyblockv1alpha2.StorageNode) string 
 // A node of the window's own domain has to be down for the answer to be yes.
 // With every node online the cluster is degraded by something else, a device
 // out or a journal still replicating, and no node ties that to this domain.
-// deviceOutOnlyInOwnUnit is what answers for the device.
+// impairedOnlyInOwnUnit is what answers for the device.
 //
 // Down is a node that held chunks and is not serving them. A node the control
 // plane has not registered never held one, so it is neither a reason in the
 // window's own domain nor an obstacle in another. A node being removed is
 // still serving until its removal takes it down: it is no reason in the
 // window's own domain, and in another it counts against the answer like any
-// node this cannot vouch for.
+// node this cannot vouch for. A node still being added holds no chunk yet and
+// is no reason either (accountsForDegraded). A node whose removal failed is
+// judged by its devices and not by its status (judgedByItsDevices).
 func (l maintenanceLayout) downOnlyIn(node *simplyblockv1alpha2.StorageNode) bool {
 	if !l.byDomain {
 		return false
 	}
 	ownDomainDown := false
 	for _, other := range joined(l.nodes) {
-		if other.Name == node.Name || other.Status.Status == nodeStatusOnline {
+		if other.Name == node.Name || other.Status.Status == nodeStatusOnline ||
+			judgedByItsDevices(other.Status.Status) {
 			continue
 		}
 		if other.Spec.Config.FailureDomain != node.Spec.Config.FailureDomain {
 			return false
 		}
-		if !utils.NodeIsLeaving(other.Status.Status) {
+		if accountsForDegraded(other.Status.Status) {
 			ownDomainDown = true
 		}
 	}
 	return ownDomainDown
+}
+
+// accountsForDegraded reports a status of a node that is not online and held
+// chunks it is no longer serving, which is what degrades a cluster.
+//
+// A node being removed is still serving until its removal takes it down. A
+// node still being added has a record in the control plane and holds no chunk
+// yet: read as down, it accounted for a cluster that something else degraded.
+func accountsForDegraded(status string) bool {
+	return status != nodeStatusOnline && status != nodeStatusInCreation && !utils.NodeIsLeaving(status)
+}
+
+// judgedByItsDevices reports the status of a node whose removal the control
+// plane gave up on. The record stays removed_failed for good, and what the
+// node still costs the cluster is in its devices: one that is out holds a
+// window like any device that is out, and with every one of them failed and
+// migrated the node costs nothing. Its status alone held every window of the
+// other failure domains for as long as the record stayed.
+func judgedByItsDevices(status string) bool {
+	return status == utils.NodeStatusRemovedFailed
 }
 
 // deviceOut reports a device that holds chunks and is not serving them.
@@ -236,36 +291,42 @@ func (l maintenanceLayout) deviceOutElsewhere(
 	return "", false
 }
 
-// deviceOutOnlyInOwnUnit reports whether a device of the given node's own unit
-// is out and nothing of any other unit is: no device out, and no node that
-// joined the cluster not online.
+// impairedOnlyInOwnUnit reports whether the given node's own unit is what
+// degrades the cluster and nothing of any other unit is: no device out, and no
+// node that joined the cluster not online. The own unit is impaired by a
+// device of it that is out, or by a node of it that is down, the window's own
+// node included.
 //
-// It is what tells a cluster degraded by a device of the window's own host
-// from one degraded by anything else. The host with the device out is the one
-// that has to be drained for the device to be replaced, and its node holds one
-// chunk of a stripe at most, which is the chunk the device already cost: the
+// It is what tells a cluster degraded by the window's own host from one
+// degraded by anything else. The host with the device out, or with the node
+// that failed, is the one that has to be drained for the repair, and its node
+// holds one chunk of a stripe at most, which is the chunk already missing: the
 // node going down costs no stripe a second one. That holds where the unit is
 // the worker as much as where it is the failure domain, so this asks about the
 // unit and not the domain.
 //
-// A node whose status is unknown counts as it does for downOnlyIn.
-func (l maintenanceLayout) deviceOutOnlyInOwnUnit(
+// A node whose status is unknown counts against the answer in another unit, as
+// it does for downOnlyIn, and is no reason in the window's own.
+func (l maintenanceLayout) impairedOnlyInOwnUnit(
 	node *simplyblockv1alpha2.StorageNode, devices []simplyblockv1alpha2.StorageDevice,
 ) bool {
 	own := l.unitOf(node)
 	unitOfNode := map[string]string{}
+	ownOut := false
 	for i := range l.nodes {
 		other := &l.nodes[i]
 		unitOfNode[other.Name] = l.unitOf(other)
-		if other.Name == node.Name || other.Status.UUID == "" ||
-			other.Status.Status == nodeStatusOnline {
+		status := other.Status.Status
+		if other.Status.UUID == "" || status == nodeStatusOnline || judgedByItsDevices(status) {
 			continue
 		}
 		if l.unitOf(other) != own {
 			return false
 		}
+		if status != "" && accountsForDegraded(status) {
+			ownOut = true
+		}
 	}
-	ownOut := false
 	for i := range devices {
 		unit, ofThisCluster := unitOfNode[devices[i].Spec.NodeRef]
 		if !ofThisCluster || !deviceOut(devices[i].Status.DeviceStatus) {
@@ -308,8 +369,9 @@ func (l maintenanceLayout) inTransition(node *simplyblockv1alpha2.StorageNode) (
 // the window shut its own node down beside it. A unit that is down by itself
 // costs the cluster what a unit down for maintenance costs it.
 //
-// A node whose status is unknown and a node being removed count as they do for
-// downOnlyIn, and a device as it does for deviceOutElsewhere.
+// A node whose status is unknown, a node being removed, and a node whose
+// removal failed count as they do for downOnlyIn, and a device as it does for
+// deviceOutElsewhere.
 func (l maintenanceLayout) impairedElsewhere(
 	node *simplyblockv1alpha2.StorageNode, devices []simplyblockv1alpha2.StorageDevice,
 ) []string {
@@ -320,7 +382,8 @@ func (l maintenanceLayout) impairedElsewhere(
 		other := &l.nodes[i]
 		unitOfNode[other.Name] = l.unitOf(other)
 		if other.Name == node.Name || l.unitOf(other) == own ||
-			other.Status.UUID == "" || other.Status.Status == nodeStatusOnline {
+			other.Status.UUID == "" || other.Status.Status == nodeStatusOnline ||
+			judgedByItsDevices(other.Status.Status) {
 			continue
 		}
 		units[l.unitOf(other)] = struct{}{}

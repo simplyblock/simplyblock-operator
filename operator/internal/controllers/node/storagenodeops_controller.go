@@ -921,12 +921,12 @@ func (r *StorageNodeOpsReconciler) clusterReady(
 
 // degradedByOwnDomain reports a maintenance window whose cluster is degraded
 // only by nodes of the window's own failure domain, on a cluster where a
-// failure domain is the unit, or only by a device of the window's own unit, on
-// any cluster (maintenancedomains.go).
+// failure domain is the unit, or only by the window's own unit, on any cluster
+// (maintenancedomains.go).
 //
-// The second is the host with a device out, which is the host that has to be
-// drained for the device to be replaced: held on the degraded cluster its own
-// device made, its window waited for as long as the device was out.
+// The second is the host with a device out or with the node that failed, which
+// is the host that has to be drained for the repair: held on the degraded
+// cluster it made itself, its window waited for as long as the fault lasted.
 //
 // Such a cluster can take one more node of that domain down: the stripes the
 // node holds a chunk of have lost nothing to the nodes already down. That is
@@ -964,7 +964,7 @@ func (r *StorageNodeOpsReconciler) degradedByOwnDomain(
 		_, out := layout.deviceOutElsewhere(node, devices.Items)
 		return !out, nil
 	}
-	return layout.deviceOutOnlyInOwnUnit(node, devices.Items), nil
+	return layout.impairedOnlyInOwnUnit(node, devices.Items), nil
 }
 
 // clusterLabel is the metric label for the operation's cluster. It is the object
