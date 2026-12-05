@@ -377,10 +377,16 @@ func aDeviceOf(nodeName, name, status string) *simplyblockv1alpha2.StorageDevice
 // whether the cluster gate held the window.
 func degradedWith(t *testing.T, objects ...client.Object) bool {
 	t.Helper()
+	return degradedLaidOutWith(t, "1x1", objects...)
+}
+
+// degradedLaidOutWith is degradedWith on a cluster of the given layout.
+func degradedLaidOutWith(t *testing.T, scheme string, objects ...client.Object) bool {
+	t.Helper()
 	ops := aWindow("a-window")
 	ops.Finalizers = []string{OpsFinalizer}
 	r, apiClient := anOpsWorld(t, aControlPlane(), append([]client.Object{ops}, objects...)...)
-	laidOutInDomains(t, apiClient, "1x1")
+	laidOutInDomains(t, apiClient, scheme)
 	r.Clusters = &deliveredCluster{synced: true, reading: subscriptions.ClusterDTO{
 		ID: opsClusterID, Status: utils.ClusterStatusDegraded,
 	}}
@@ -408,7 +414,9 @@ func TestAWindowWaitsWhileADeviceOfAnotherDomainIsOut(t *testing.T) {
 	down := aNodeIn("node-a2", "worker-a2", rackA)
 	down.Status.Status = nodeStatusOffline
 
-	for _, status := range []string{cpDeviceUnavailable, cpDeviceFailed, cpDeviceReadOnly, ""} {
+	for _, status := range []string{
+		cpDeviceUnavailable, cpDeviceFailed, cpDeviceReadOnly, cpDeviceRemoved, "",
+	} {
 		t.Run("device "+status, func(t *testing.T) {
 			if !degradedWith(t, down.DeepCopy(),
 				aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC),
@@ -421,8 +429,8 @@ func TestAWindowWaitsWhileADeviceOfAnotherDomainIsOut(t *testing.T) {
 }
 
 // The devices of the window's own failure domain are out with their nodes,
-// and a device the cluster has given up or not taken in yet holds no chunk.
-// Neither holds the window.
+// and a device whose data the cluster has moved away or that it has not taken
+// in yet holds no chunk. Neither holds the window.
 func TestAWindowIsNotHeldByDevicesThatCostNothingMore(t *testing.T) {
 	down := aNodeIn("node-a2", "worker-a2", rackA)
 	down.Status.Status = nodeStatusOffline
@@ -433,10 +441,9 @@ func TestAWindowIsNotHeldByDevicesThatCostNothingMore(t *testing.T) {
 		aDeviceOf("node-b", "device-b1", cpDeviceOnline),
 		aDeviceOf("node-b", "device-b-journal", cpDeviceJournal),
 		aDeviceOf("node-b", "device-b-gone", cpDeviceFailedAndMigrated),
-		aDeviceOf("node-c", "device-c-removed", cpDeviceRemoved),
 		aDeviceOf("node-c", "device-c-new", cpDeviceNew)) {
 		t.Error("the window was held by devices that are down with its own domain, " +
-			"given up, or not in the cluster yet")
+			"migrated away, or not in the cluster yet")
 	}
 }
 
@@ -660,7 +667,7 @@ func TestAWindowWaitsInHoldingBesideADeviceOutInAnotherDomain(t *testing.T) {
 		aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC),
 		aDeviceOf("node-b", "device-b1", cpDeviceUnavailable),
 		aDeviceOf(opsNodeName, "device-a1", cpDeviceUnavailable),
-		aDeviceOf("node-c", "device-c1", cpDeviceRemoved))
+		aDeviceOf("node-c", "device-c1", cpDeviceFailedAndMigrated))
 	laidOutInDomains(t, apiClient, "1x1")
 
 	if !held(t, r, aWindow("a-window")) {
@@ -870,5 +877,80 @@ func TestAFailureDomainThatIsLeavingIsNotCounted(t *testing.T) {
 	nodes[3].Status.Status = utils.NodeStatusPendingRemoval
 	if domainIsTheUnit("2x1", 1, nodes) {
 		t.Error("a rack whose only node is being removed was counted as a spare failure domain")
+	}
+}
+
+// A device out on the window's own host degrades the cluster, and that host is
+// the one that has to be drained for the device to be replaced. Its node holds
+// one chunk of a stripe at most, the chunk the device already cost, so taking
+// the node down costs no stripe a second one. Found on a nine-node cluster: the
+// window of a host with a device pulled waited on the degraded cluster that
+// device made, for as long as the device was out.
+func TestAWindowIsAdmittedWhenADeviceOfItsOwnUnitIsOut(t *testing.T) {
+	for _, scheme := range []string{"1x1", "2x1"} {
+		for _, status := range []string{cpDeviceRemoved, cpDeviceUnavailable, cpDeviceFailed} {
+			t.Run(scheme+" device "+status, func(t *testing.T) {
+				if degradedLaidOutWith(t, scheme,
+					aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC),
+					aDeviceOf(opsNodeName, "device-a1", status),
+					aDeviceOf("node-b", "device-b1", cpDeviceOnline)) {
+					t.Errorf("the window was held on a cluster that only a %s device of "+
+						"its own host degraded", status)
+				}
+			})
+		}
+	}
+}
+
+// Where a failure domain is the unit, a device out on another host of the
+// window's own domain is the same chunk. Where the worker is the unit, it is a
+// chunk of another unit and the window waits.
+func TestADeviceOutOnAnotherHostOfTheDomainCountsByTheUnit(t *testing.T) {
+	world := func() []client.Object {
+		return []client.Object{
+			aNodeIn("node-a2", "worker-a2", rackA),
+			aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC),
+			aDeviceOf("node-a2", "device-a2", cpDeviceRemoved),
+		}
+	}
+	if degradedLaidOutWith(t, "1x1", world()...) {
+		t.Error("the window was held although the device that is out is in its own failure domain")
+	}
+	if !degradedLaidOutWith(t, "2x1", world()...) {
+		t.Error("the window was admitted beside a device out on another worker, " +
+			"on a cluster counted by worker")
+	}
+}
+
+// A device out on the window's own host accounts for nothing that is out
+// anywhere else: a second device or a node down in another unit is a second
+// chunk missing.
+func TestADeviceOutOnTheOwnHostDoesNotAccountForAnotherUnit(t *testing.T) {
+	down := aNodeIn("node-b", "worker-b", rackB)
+	down.Status.Status = nodeStatusOffline
+
+	if !degradedWith(t, down, aNodeIn("node-c", "worker-c", rackC),
+		aDeviceOf(opsNodeName, "device-a1", cpDeviceRemoved)) {
+		t.Error("the window was admitted although a node of another failure domain is down")
+	}
+	if !degradedWith(t, aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC),
+		aDeviceOf(opsNodeName, "device-a1", cpDeviceRemoved),
+		aDeviceOf("node-c", "device-c1", cpDeviceUnavailable)) {
+		t.Error("the window was admitted although a device of another failure domain is out")
+	}
+}
+
+// A removed device is one the host lost, not one the cluster has moved the
+// data away from: its chunks are missing until it is failed and migrated, and
+// the control plane counts the cluster degraded for it. Beside one in another
+// failure domain a window does not leave Holding.
+func TestAWindowHoldsBesideARemovedDeviceInAnotherDomain(t *testing.T) {
+	r, apiClient := anOpsWorld(t, aControlPlane(),
+		aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC),
+		aDeviceOf("node-c", "device-c1", cpDeviceRemoved))
+	laidOutInDomains(t, apiClient, "1x1")
+
+	if !held(t, r, aWindow("a-window")) {
+		t.Error("the window left Holding beside a removed device of another failure domain")
 	}
 }

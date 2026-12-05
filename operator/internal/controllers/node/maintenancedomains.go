@@ -167,7 +167,8 @@ func (l maintenanceLayout) unitOf(node *simplyblockv1alpha2.StorageNode) string 
 //
 // A node of the window's own domain has to be down for the answer to be yes.
 // With every node online the cluster is degraded by something else, a device
-// out or a journal still replicating, and nothing ties that to this domain.
+// out or a journal still replicating, and no node ties that to this domain.
+// deviceOutOnlyInOwnUnit is what answers for the device.
 //
 // Down is a node that held chunks and is not serving them. A node the control
 // plane has not registered never held one, so it is neither a reason in the
@@ -194,15 +195,27 @@ func (l maintenanceLayout) downOnlyIn(node *simplyblockv1alpha2.StorageNode) boo
 	return ownDomainDown
 }
 
-// deviceOutElsewhere names a device of another failure domain that holds
-// chunks and is not serving them.
+// deviceOut reports a device that holds chunks and is not serving them.
+//
+// A device whose data the cluster has moved away, failed and migrated, holds
+// no chunk any more, and one it has not taken in yet never did. A removed
+// device is neither: the host lost it, its chunks are missing until it comes
+// back or is failed and migrated, and the control plane counts the cluster
+// degraded for it. A status this cannot read counts as out.
+func deviceOut(status string) bool {
+	switch status {
+	case cpDeviceOnline, cpDeviceJournal, cpDeviceNew, cpDeviceFailedAndMigrated:
+		return false
+	default:
+		return true
+	}
+}
+
+// deviceOutElsewhere names a device of another failure domain that is out.
 //
 // A node down in the window's own domain accounts for a degraded cluster and
 // says nothing about a device out on an online host of another domain, which
 // is a chunk already missing from stripes the window's node holds a chunk of.
-// A device the cluster has given up, removed or failed and migrated, holds no
-// chunk any more, and one it has not taken in yet never did. A status this
-// cannot read counts as out.
 func (l maintenanceLayout) deviceOutElsewhere(
 	node *simplyblockv1alpha2.StorageNode, devices []simplyblockv1alpha2.StorageDevice,
 ) (string, bool) {
@@ -216,13 +229,54 @@ func (l maintenanceLayout) deviceOutElsewhere(
 		if !ofThisCluster || domain == node.Spec.Config.FailureDomain {
 			continue
 		}
-		switch device.Status.DeviceStatus {
-		case cpDeviceOnline, cpDeviceJournal, cpDeviceNew, cpDeviceRemoved, cpDeviceFailedAndMigrated:
-		default:
+		if deviceOut(device.Status.DeviceStatus) {
 			return device.Name, true
 		}
 	}
 	return "", false
+}
+
+// deviceOutOnlyInOwnUnit reports whether a device of the given node's own unit
+// is out and nothing of any other unit is: no device out, and no node that
+// joined the cluster not online.
+//
+// It is what tells a cluster degraded by a device of the window's own host
+// from one degraded by anything else. The host with the device out is the one
+// that has to be drained for the device to be replaced, and its node holds one
+// chunk of a stripe at most, which is the chunk the device already cost: the
+// node going down costs no stripe a second one. That holds where the unit is
+// the worker as much as where it is the failure domain, so this asks about the
+// unit and not the domain.
+//
+// A node whose status is unknown counts as it does for downOnlyIn.
+func (l maintenanceLayout) deviceOutOnlyInOwnUnit(
+	node *simplyblockv1alpha2.StorageNode, devices []simplyblockv1alpha2.StorageDevice,
+) bool {
+	own := l.unitOf(node)
+	unitOfNode := map[string]string{}
+	for i := range l.nodes {
+		other := &l.nodes[i]
+		unitOfNode[other.Name] = l.unitOf(other)
+		if other.Name == node.Name || other.Status.UUID == "" ||
+			other.Status.Status == nodeStatusOnline {
+			continue
+		}
+		if l.unitOf(other) != own {
+			return false
+		}
+	}
+	ownOut := false
+	for i := range devices {
+		unit, ofThisCluster := unitOfNode[devices[i].Spec.NodeRef]
+		if !ofThisCluster || !deviceOut(devices[i].Status.DeviceStatus) {
+			continue
+		}
+		if unit != own {
+			return false
+		}
+		ownOut = true
+	}
+	return ownOut
 }
 
 // inTransition names a node of the cluster, other than the given one, that the
@@ -276,9 +330,7 @@ func (l maintenanceLayout) impairedElsewhere(
 		if !ofThisCluster || unit == own {
 			continue
 		}
-		switch devices[i].Status.DeviceStatus {
-		case cpDeviceOnline, cpDeviceJournal, cpDeviceNew, cpDeviceRemoved, cpDeviceFailedAndMigrated:
-		default:
+		if deviceOut(devices[i].Status.DeviceStatus) {
 			units[unit] = struct{}{}
 		}
 	}

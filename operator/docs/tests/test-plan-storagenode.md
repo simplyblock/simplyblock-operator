@@ -721,7 +721,7 @@ Files: `operator/internal/controllers/node/hostmaintenance_test.go`,
 | U-546 | A relocation is still held on a cluster its own failure domain degraded                              | Negative   | `TestOnlyAMaintenanceWindowIsAdmittedToADegradedCluster`    |
 | U-547 | A degraded cluster with every node online holds the window                                           | Negative   | `TestAWindowWaitsOnADegradedClusterWithEveryNodeOnline`     |
 | U-548 | A device of another failure domain that is out holds the window                                      | Negative   | `TestAWindowWaitsWhileADeviceOfAnotherDomainIsOut`          |
-| U-549 | Devices of the own domain, given up, or not taken in do not hold the window                          | Boundary   | `TestAWindowIsNotHeldByDevicesThatCostNothingMore`          |
+| U-549 | Devices of the own domain, migrated away, or not taken in do not hold the window                     | Boundary   | `TestAWindowIsNotHeldByDevicesThatCostNothingMore`          |
 | U-550 | A node the control plane has not registered is no failure domain                                     | Boundary   | `TestANodeThatNeverJoinedIsNoFailureDomain`                 |
 | U-551 | A node that has not joined and declares no domain does not hide the domains                          | Boundary   | `TestANodeThatNeverJoinedDoesNotHideTheDomains`             |
 | U-552 | A window holds at `Holding` while another node is `in_shutdown` or `in_restart`                      | Negative   | `TestAWindowWaitsInHoldingForAPeerOnItsWayBack`             |
@@ -747,6 +747,10 @@ Files: `operator/internal/controllers/node/hostmaintenance_test.go`,
 | U-619 | An admission is dropped once the window is read past Holding                                         | Boundary   | `TestAnAdmissionIsDroppedOnceTheStepIsSeen`                 |
 | U-620 | A shutdown in flight is waited for before it shows on the node                                       | Boundary   | `TestAWindowWaitsForAShutdownThatHasNotShownOnTheNodeYet`   |
 | U-621 | A failure domain whose only nodes are leaving is not counted                                         | Boundary   | `TestAFailureDomainThatIsLeavingIsNotCounted`               |
+| U-624 | A device out in the window's own unit alone admits the window to the degraded cluster                | Regression | `TestAWindowIsAdmittedWhenADeviceOfItsOwnUnitIsOut`         |
+| U-625 | A device out on another host of the domain: the same unit by domain, another by worker               | Boundary   | `TestADeviceOutOnAnotherHostOfTheDomainCountsByTheUnit`     |
+| U-626 | A device out on the own host does not account for a node or a device out in another unit             | Negative   | `TestADeviceOutOnTheOwnHostDoesNotAccountForAnotherUnit`    |
+| U-627 | A window holds at `Holding` beside a `removed` device of another failure domain                      | Regression | `TestAWindowHoldsBesideARemovedDeviceInAnotherDomain`       |
 | #     | Scenario                                                                            | Type       | Test                                                        |
 |-------|-------------------------------------------------------------------------------------|------------|-------------------------------------------------------------|
 | U-201 | A worker becomes unschedulable: a `HostMaintenance` operation is raised             | Positive   | `TestACordonedWorkerRaisesItsMaintenanceWindow`             |
