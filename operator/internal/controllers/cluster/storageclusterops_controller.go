@@ -1053,18 +1053,19 @@ func (r *StorageClusterOpsReconciler) authenticatedContext(
 	return webapi.WithBearerToken(ctx, secret)
 }
 
-// effectiveConcurrentRestarts is min(specVal, FTT), defaulting to 1 when the
-// spec says nothing. Both inputs may be absent, because the fault tolerance
-// comes from the control plane.
-func effectiveConcurrentRestarts(specVal, ftt *int32) *int32 {
-	effective := int32(1)
-	if specVal != nil && *specVal > 0 {
-		effective = *specVal
+// statedWorkerCap is the worker cap status publishes: the one the spec states,
+// or none.
+//
+// It is not clamped to the fault tolerance. The cap counts workers and the
+// fault tolerance counts failure domains where a domain is the unit, so the
+// smaller of the two is a number of neither, and the maintenance gate applies
+// them apart (node/hostmaintenance.go). A spec that says nothing publishes
+// nothing: one worker at a time is not what such a cluster does.
+func statedWorkerCap(specVal *int32) *int32 {
+	if specVal == nil || *specVal <= 0 {
+		return nil
 	}
-	if ftt != nil && *ftt > 0 && *ftt < effective {
-		effective = *ftt
-	}
-	return ptr.To(effective)
+	return ptr.To(*specVal)
 }
 
 // onFollowerSite reports whether the operation's cluster is a stretched

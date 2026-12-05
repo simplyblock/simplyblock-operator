@@ -1484,6 +1484,28 @@ layout. The operation holds rather than fails, emits `ClusterNotReady`, and is
 admitted when the cluster is ready. It applies to the two actions that move data,
 `Migrate` and `HostMaintenance`, and to no others.
 
+**A maintenance window is admitted to a cluster its own failure domain degraded.**
+On a cluster where a failure domain is the unit of unavailability (§10), a window
+is admitted to a `degraded` cluster when a node of the window's own failure
+domain is not `online`, no node of another domain is, and no device of another
+domain is out. The first worker of a domain to be shut down is what degrades the
+cluster, and a gate that held the second worker's window on that reading made
+the maintenance of a failure domain one worker at a time. A cluster that is
+rebalancing still holds the window, and so does one degraded by a node of
+another domain.
+
+A cluster is degraded by more than nodes being down. With every node `online`
+nothing ties the reading to the window's own domain, and the window is held.
+Only a node the control plane has registered counts either way, and a node
+being removed, which serves until its removal takes it down, is no reason in
+the window's own domain and still an obstacle in another. A
+device of another domain that is `unavailable`, `failed`, `read_only`, or
+`cannot_allocate`, or whose status is not reported, is a chunk already missing
+from stripes the window's node holds a chunk of, and holds the window too. A
+device that is `removed`, `failed_and_migrated`, or `new` holds no chunk and does
+not. A journal still replicating shows in neither the nodes nor the devices, and
+the control plane's refusal of the shutdown is what covers that case.
+
 **The gate is an admission check, asked once and never of an admitted
 operation.** A held operation stays `Pending` and holds nothing: it has not taken
 the node's lock, so an operation queued on the same node is not queued behind a
@@ -2044,14 +2066,61 @@ The shutdown call is skipped when the node is already `in_shutdown` as well as
 refusal the step reads as an error spends the window's budget backing off against
 its own progress.
 
-**`Holding` is the concurrency gate, and it is a cluster-wide count.** How many
-workers may be in maintenance at once is
-`StorageCluster.status.maxConcurrentWorkerRestarts`, which is
-`min(spec.maxConcurrentWorkerRestarts, status.maxFaultTolerance)` computed by the
-cluster ([`design-storagecluster.md`](design-storagecluster.md) §3.3). Counting
+**`Holding` is the concurrency gate, and it is a cluster-wide count.** It applies
+two limits apart and the stricter decides. What the storage can afford is
+`StorageCluster.status.maxFaultTolerance`, counted in units: failure domains
+where a domain is the unit, and workers everywhere else. What the owner allows is
+`StorageCluster.spec.maxConcurrentWorkerRestarts`, counted in workers on every
+cluster and absent unless stated
+([`design-storagecluster.md`](design-storagecluster.md) §3.1). Counting
 operations rather than nodes is what makes the gate correct across a multi-socket
 worker: two nodes on one host go into maintenance together, and the pair is one
 worker's worth of unavailability.
+
+**A failure domain is counted as one unit where a whole one may be down at
+once.** That is a cluster with `enableFailureDomains` set, whose every node
+declares a failure domain, and whose remaining failure domains keep the control
+plane's floor. The control plane refuses a planned shutdown that leaves fewer
+failure domains with an online node than a stripe has chunks. A failure domain
+is therefore the unit only when the failure domains that remain keep that floor:
+`domains - tolerance >= ndcs + npcs`, where `tolerance` is the number of units
+the storage can afford down at once (`status.maxFaultTolerance`, read as 1 when
+unknown). Otherwise, the unit stays the worker. 1+1 on three failure domains at a
+tolerance of 1 is counted by domain, 2+1 on three by worker, and 2+2 at a
+tolerance of 2 takes six. Only
+the nodes the control plane has registered are counted: a node still being
+provisioned holds no chunk, and its domain is not one the stripes are spread
+over. Every
+worker of one domain being down then costs a stripe what one worker being down
+costs it, so the workers of a domain are admitted together and the limit counts
+domains: at a fault tolerance of one, one whole failure domain may be in
+maintenance at once. With exactly `ndcs + npcs` domains the control plane
+refuses the shutdown of the last node of a domain while the others of the domain
+are down, and with fewer a domain holds several chunks of a stripe: on both the
+count stays by worker. How many workers of the domain are
+cordoned at once is what the drain decides, a MachineConfigPool's
+`maxUnavailable` for example. `spec.maxConcurrentWorkerRestarts`, where the
+cluster states one, caps the workers in maintenance inside a domain too: a
+worker cordoned beyond it holds at `Holding` until one of the others is back.
+
+The workers of a domain still go down one after another, because the control
+plane takes one node through a shutdown at a time. A window waits at `Holding`
+while another window of the cluster is at `ShuttingDown`, whatever unit it is
+in, and while any other node of the cluster is `in_shutdown` or `in_restart`. `ShuttingDown` sends no
+shutdown in that state either, and the wait is taken at `Holding` first because
+`ShuttingDown` has the budget of one shutdown: a window that spent it waiting
+for a peer to restart failed, and its worker went to the drain with the node
+still up.
+
+**A unit that is down by itself takes a slot too.** The cluster gate looks at
+the rest of the cluster once, when the window is admitted, and a window can then
+wait at `Holding` for hours. A node of another unit that fails during that wait,
+or a device of another unit that goes out, is a chunk already missing from the
+stripes the window's node holds a chunk of. `Holding` therefore counts the units
+in maintenance together with the units that have a registered node not `online`
+or a device out, each unit once, against the same limit. A window whose own node
+is already `offline` is not held by this: it costs the cluster nothing more, and
+it is how the host gets the maintenance that brings the node back.
 
 **The PodDisruptionBudget is the throttle, and it runs backward from the usual
 one.** A per-node PDB with no disruption allowed is created *before* the shutdown,
