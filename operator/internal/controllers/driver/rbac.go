@@ -147,11 +147,29 @@ var csiAddonsRoleRules = []rbacv1.PolicyRule{
 	rule(core, []string{"events"}, "create", "patch"),
 }
 
+// csiAddonsOwnerRule lets the sidecar name the controller StatefulSet as the
+// owner of its CSIAddonsNode. The sidecar sets blockOwnerDeletion on that
+// reference, and OpenShift's OwnerReferencesPermissionEnforcement admission
+// refuses it unless the creator may update the owner's finalizers; without
+// the rule the CSIAddonsNode is never created there. It is scoped to the one
+// StatefulSet the sidecar runs in.
+func csiAddonsOwnerRule(statefulSet string) rbacv1.PolicyRule {
+	// rbac-justified: update on finalizers of this one StatefulSet only, the
+	// permission the admission check asks for; it grants no access to the
+	// StatefulSet's spec.
+	r := rule([]string{"apps"}, []string{"statefulsets/finalizers"}, "update")
+	r.ResourceNames = []string{statefulSet}
+	return r
+}
+
 func csiAddonsRole(d *simplyblockv1alpha2.SimplyblockDriver) *rbacv1.Role {
 	n := names(d)
+	rules := make([]rbacv1.PolicyRule, 0, len(csiAddonsRoleRules)+1)
+	rules = append(rules, csiAddonsRoleRules...)
+	rules = append(rules, csiAddonsOwnerRule(n.controllerStatefulSet))
 	return &rbacv1.Role{
 		ObjectMeta: metav1.ObjectMeta{Name: n.csiAddonsRole, Namespace: d.Namespace},
-		Rules:      csiAddonsRoleRules,
+		Rules:      rules,
 	}
 }
 
