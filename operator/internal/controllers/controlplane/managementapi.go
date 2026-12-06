@@ -22,6 +22,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -867,4 +868,22 @@ func adminServiceAccounts(namespace string) string {
 		}
 	}
 	return strings.Join(accounts, ",")
+}
+
+// webAPIStartAllowance is how long a replacement management API pod is given
+// to be scheduled, pull nothing new, and report ready.
+const webAPIStartAllowance = 2 * time.Minute
+
+// webAPIRollBudget is how long a roll of the management API can take at the
+// worst, for the steps that wait for one to size their deadlines by.
+//
+// The Deployment replaces one replica at a time with no surge, and its pods
+// may not share a host. On a cluster with as many eligible hosts as replicas
+// the replacement has nowhere to go until the pod it replaces is gone, and
+// that pod is given its whole grace period to finish the operations it
+// started. So each replica costs the grace period and a start.
+func webAPIRollBudget(replicas int32) time.Duration {
+	grace := time.Duration(webAPIDrainSeconds+webAPIConnectionDrainSeconds+
+		webAPIOperationWaitSeconds+webAPIShutdownSeconds) * time.Second
+	return time.Duration(replicas) * (grace + webAPIStartAllowance)
 }
