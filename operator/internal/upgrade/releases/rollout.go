@@ -182,8 +182,13 @@ func awaitOperator(target Version, o Options) upgrade.Step {
 				return false, fmt.Sprintf("the operator runs %s", c.Image), nil
 			}
 		}
+		// The available count includes the old pods, and right after `helm
+		// upgrade` the old pod is still available and still holds the leader
+		// lease while the new one is the updated one. So no pod may remain beside
+		// the updated ones, and they have to be the available ones, which is what
+		// `kubectl rollout status` waits for.
 		if d.Status.ObservedGeneration < d.Generation || d.Status.UpdatedReplicas < replicas(d) ||
-			d.Status.AvailableReplicas < replicas(d) {
+			d.Status.Replicas > d.Status.UpdatedReplicas || d.Status.AvailableReplicas < d.Status.UpdatedReplicas {
 			return false, "the operator Deployment has not finished rolling out", nil
 		}
 		return true, "", nil

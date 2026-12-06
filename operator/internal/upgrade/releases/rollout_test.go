@@ -259,3 +259,19 @@ func TestOperationNamesCarryTheRelease(t *testing.T) {
 		t.Errorf("tag of a digest-only reference = %q, want none", got)
 	}
 }
+
+// Regression: the step passed while the old operator pod still ran and held
+// the leader lease. Right after `helm upgrade` the new pod is the updated one
+// and the old one is still available, so the available count alone is met.
+func TestTheOperatorIsNotReadyWhileAnOldPodRemains(t *testing.T) {
+	d := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: operatorDeployment, Namespace: ns}}
+	d.Spec.Template.Spec.Containers = []corev1.Container{{Name: operatorContainer,
+		Image: "quay.io/simplyblock-io/simplyblock-operator:v26.4.0-beta7"}}
+	d.Status.Replicas, d.Status.UpdatedReplicas, d.Status.AvailableReplicas = 2, 1, 1
+
+	action, err := awaitOperator(MustVersion("26.4.0-beta7"), fastOptions()).
+		Describe(context.Background(), scopeWith(t, d), upgrade.TheUpgrade(ns))
+	if err != nil || action == nil {
+		t.Errorf("action = %+v, %v; the old pod is still running, so the operator is not the target yet", action, err)
+	}
+}
