@@ -79,6 +79,14 @@ rules:
   - apiGroups: ["admissionregistration.k8s.io"]
     resources: ["validatingadmissionpolicies", "validatingadmissionpolicybindings"]
     verbs: ["get", "list", "delete"]
+  # The pNFS metadata server's Service and EndpointSlice, which a release module
+  # takes off a StatefulSet it deletes so that the mount address survives it.
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["get", "list", "update"]
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices"]
+    verbs: ["get", "list", "update"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

@@ -11,6 +11,16 @@ spec:
     matchLabels:
       app: simplyblock-operator
   replicas: 1
+  # The old pod stops before the new one starts. Only the leader writes the
+  # webhook certificate, and a pod is ready only once it has one, so a new pod
+  # started beside the old leader never becomes ready, and the default rolling
+  # update never stops the old one. Not Recreate: an upgrade keeps the
+  # rollingUpdate the earlier default left, and Recreate refuses it.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
   template:
     metadata:
       annotations:

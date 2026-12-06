@@ -16,6 +16,7 @@ import (
 	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	discoveryv1 "k8s.io/api/discovery/v1"
 	storagev1 "k8s.io/api/storage/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -141,7 +142,8 @@ func (pnfsMDSLegacyState) Stage() upgrade.Stage   { return upgrade.StageReleaseR
 func (pnfsMDSLegacyState) Phase() upgrade.Phase   { return "" }
 func (pnfsMDSLegacyState) Requires() []upgrade.ID { return nil }
 func (pnfsMDSLegacyState) Description() string {
-	return "removes the beta6 pNFS metadata server's state disk, so the target operator recreates it with its standby"
+	return "removes the beta6 pNFS metadata server's state disk, so the target operator recreates it with its standby; " +
+		"its Service, the address every pNFS volume is mounted at, is kept"
 }
 
 // legacy is everything the step removes, as it stands now.
@@ -163,7 +165,7 @@ func (pnfsMDSLegacyState) read(ctx context.Context, s *upgrade.Scope) (legacy, e
 		return out, fmt.Errorf("list the StatefulSets: %w", err)
 	}
 	for _, set := range sets.Items {
-		if !strings.Contains(set.Name, "-pnfs-mds-") {
+		if !strings.Contains(set.Name, "-pnfs-mds-") || deleting(&set) {
 			continue
 		}
 		for _, template := range set.Spec.VolumeClaimTemplates {
@@ -179,6 +181,9 @@ func (pnfsMDSLegacyState) read(ctx context.Context, s *upgrade.Scope) (legacy, e
 		return out, fmt.Errorf("list the claims: %w", err)
 	}
 	for _, claim := range claims.Items {
+		if deleting(&claim) {
+			continue
+		}
 		if claim.Spec.StorageClassName != nil && strings.HasSuffix(*claim.Spec.StorageClassName, legacyStateSuffix) {
 			out.claims = append(out.claims, claim)
 		}
@@ -189,7 +194,7 @@ func (pnfsMDSLegacyState) read(ctx context.Context, s *upgrade.Scope) (legacy, e
 		return out, fmt.Errorf("list the StorageClasses: %w", err)
 	}
 	for _, class := range classes.Items {
-		if strings.HasSuffix(class.Name, legacyStateSuffix) {
+		if strings.HasSuffix(class.Name, legacyStateSuffix) && !deleting(&class) {
 			out.classes = append(out.classes, class)
 		}
 	}
@@ -200,11 +205,19 @@ func (pnfsMDSLegacyState) read(ctx context.Context, s *upgrade.Scope) (legacy, e
 		return out, fmt.Errorf("list the admission policies: %w", err)
 	}
 	for _, policy := range policies.Items {
-		if strings.HasSuffix(policy.Name, legacyStateSuffix) {
+		if strings.HasSuffix(policy.Name, legacyStateSuffix) && !deleting(&policy) {
 			out.policies = append(out.policies, policy.Name)
 		}
 	}
 	return out, nil
+}
+
+// deleting is an object whose deletion was asked for and waits on a finalizer:
+// the state disk's claim, which stays until the pod using it is gone, and the
+// garbage collector removes the pod only after its StatefulSet. It is removed
+// as far as the step goes.
+func deleting(obj client.Object) bool {
+	return !obj.GetDeletionTimestamp().IsZero()
 }
 
 // notServed is an error saying the kind is not served, which an API server
@@ -262,6 +275,9 @@ func (p pnfsMDSLegacyState) Apply(ctx context.Context, s *upgrade.Scope, subject
 	background := client.PropagationPolicy(metav1.DeletePropagationBackground)
 	var objects []client.Object
 	for i := range found.statefulSets {
+		if err := releaseMountAddress(ctx, s, &found.statefulSets[i]); err != nil {
+			return err
+		}
 		objects = append(objects, &found.statefulSets[i])
 	}
 	for i := range found.claims {
@@ -278,6 +294,49 @@ func (p pnfsMDSLegacyState) Apply(ctx context.Context, s *upgrade.Scope, subject
 	for _, obj := range objects {
 		if err := s.Client.Delete(ctx, obj, background); err != nil && !apierrors.IsNotFound(err) {
 			return fmt.Errorf("delete %s: %w", obj.GetName(), err)
+		}
+	}
+	return nil
+}
+
+// releaseMountAddress takes the metadata server StatefulSet's ownership off its
+// Service and EndpointSlice, so that the garbage collector leaves them when the
+// StatefulSet is deleted. The Service's ClusterIP is the address every pNFS
+// volume of the metadata server is mounted at and recorded in its
+// PersistentVolume: a Service created again gets another one, and every mount
+// fails. The target operator points the EndpointSlice at the recreated pod and
+// gives it that pod's StatefulSet as its owner again. It leaves an existing
+// Service as it is, so the Service stays unowned.
+func releaseMountAddress(ctx context.Context, s *upgrade.Scope, set *appsv1.StatefulSet) error {
+	var services corev1.ServiceList
+	if err := s.Client.List(ctx, &services, client.InNamespace(s.Namespace)); err != nil {
+		return fmt.Errorf("list the Services: %w", err)
+	}
+	var endpointSlices discoveryv1.EndpointSliceList
+	if err := s.Client.List(ctx, &endpointSlices, client.InNamespace(s.Namespace)); err != nil {
+		return fmt.Errorf("list the EndpointSlices: %w", err)
+	}
+	var owned []client.Object
+	for i := range services.Items {
+		owned = append(owned, &services.Items[i])
+	}
+	for i := range endpointSlices.Items {
+		owned = append(owned, &endpointSlices.Items[i])
+	}
+	for _, obj := range owned {
+		refs := obj.GetOwnerReferences()
+		kept := make([]metav1.OwnerReference, 0, len(refs))
+		for _, ref := range refs {
+			if ref.UID != set.UID {
+				kept = append(kept, ref)
+			}
+		}
+		if len(kept) == len(refs) {
+			continue
+		}
+		obj.SetOwnerReferences(kept)
+		if err := s.Client.Update(ctx, obj); err != nil {
+			return fmt.Errorf("release %s from StatefulSet %s: %w", obj.GetName(), set.Name, err)
 		}
 	}
 	return nil
