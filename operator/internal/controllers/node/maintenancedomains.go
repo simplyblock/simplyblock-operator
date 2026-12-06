@@ -252,14 +252,20 @@ func judgedByItsDevices(status string) bool {
 
 // deviceOut reports a device that holds chunks and is not serving them.
 //
-// A device whose data the cluster has moved away, failed and migrated, holds
-// no chunk any more, and one it has not taken in yet never did. A removed
-// device is neither: the host lost it, its chunks are missing until it comes
-// back or is failed and migrated, and the control plane counts the cluster
-// degraded for it. A status this cannot read counts as out.
+// It follows what the control plane counts when it decides whether a cluster
+// is degraded. A device that is read_only or cannot_allocate takes no new
+// writes and still serves the chunks it holds, and the control plane counts it
+// as online: a full device stays cannot_allocate for as long as it is full,
+// and read as out it held every window of the other units on a cluster the
+// control plane calls active. A device whose data the cluster has moved away,
+// failed and migrated, holds no chunk any more, and one it has not taken in
+// yet never did. A removed device is neither: the host lost it, its chunks are
+// missing until it comes back or is failed and migrated, and the control plane
+// counts the cluster degraded for it. A status this cannot read counts as out.
 func deviceOut(status string) bool {
 	switch status {
-	case cpDeviceOnline, cpDeviceJournal, cpDeviceNew, cpDeviceFailedAndMigrated:
+	case cpDeviceOnline, cpDeviceJournal, cpDeviceReadOnly, cpDeviceCannotAllocate,
+		cpDeviceNew, cpDeviceFailedAndMigrated:
 		return false
 	default:
 		return true

@@ -415,7 +415,7 @@ func TestAWindowWaitsWhileADeviceOfAnotherDomainIsOut(t *testing.T) {
 	down.Status.Status = nodeStatusOffline
 
 	for _, status := range []string{
-		cpDeviceUnavailable, cpDeviceFailed, cpDeviceReadOnly, cpDeviceRemoved, "",
+		cpDeviceUnavailable, cpDeviceFailed, cpDeviceRemoved, "",
 	} {
 		t.Run("device "+status, func(t *testing.T) {
 			if !degradedWith(t, down.DeepCopy(),
@@ -1098,5 +1098,40 @@ func TestTheLayoutIsTheControlPlanesWhereItStatesOne(t *testing.T) {
 	if degradedAround(t, "1x1", subscriptions.ClusterDTO{}, nil, others()...) {
 		t.Error("the window was held although the status's layout spares a domain and the " +
 			"control plane's reading states none")
+	}
+}
+
+// A device that is read_only or cannot_allocate takes no new writes and still
+// serves the chunks it holds. The control plane counts both as online when it
+// decides whether a cluster is degraded, and a full device stays that way for
+// as long as it is full: read as out, it held every window of the other units
+// on a cluster the control plane calls active.
+func TestADeviceThatStillServesItsChunksHoldsNoWindow(t *testing.T) {
+	for _, status := range []string{cpDeviceReadOnly, cpDeviceCannotAllocate} {
+		t.Run("gate "+status, func(t *testing.T) {
+			down := aNodeIn("node-a2", "worker-a2", rackA)
+			down.Status.Status = nodeStatusOffline
+			if degradedWith(t, down,
+				aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC),
+				aDeviceOf("node-b", "device-b1", status)) {
+				t.Errorf("the window was held by a %s device of another failure domain", status)
+			}
+		})
+		t.Run("holding "+status, func(t *testing.T) {
+			r, apiClient := anOpsWorld(t, aControlPlane(),
+				aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC),
+				aDeviceOf("node-b", "device-b1", status))
+			laidOutInDomains(t, apiClient, "1x1")
+			if held(t, r, aWindow("a-window")) {
+				t.Errorf("the window stayed in Holding beside a %s device of another failure domain", status)
+			}
+		})
+		t.Run("own "+status, func(t *testing.T) {
+			if !degradedWith(t,
+				aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC),
+				aDeviceOf(opsNodeName, "device-a1", status)) {
+				t.Errorf("a %s device of the window's own host accounted for a degraded cluster", status)
+			}
+		})
 	}
 }

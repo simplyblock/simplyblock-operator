@@ -756,6 +756,7 @@ Files: `operator/internal/controllers/node/hostmaintenance_test.go`,
 | U-631 | A window leaves `Holding` beside a node whose removal failed and that holds no data                  | Regression | `TestAWindowLeavesHoldingBesideANodeWhoseRemovalFailed`     |
 | U-632 | The stripe and the fault tolerance are the control plane's reading where it states them              | Regression | `TestTheLayoutIsTheControlPlanesWhereItStatesOne`           |
 | U-633 | The failure-domain rule shared with the rolling restart (`internal/utils`)                           | Boundary   | `TestFailureDomainIsTheUnit`                                |
+| U-635 | A `read_only` or `cannot_allocate` device still serves its chunks and holds no window                | Regression | `TestADeviceThatStillServesItsChunksHoldsNoWindow`          |
 
 ### Ops Shape: The Step Machine (design §6.3)
 

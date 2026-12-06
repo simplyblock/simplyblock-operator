@@ -1496,12 +1496,15 @@ nothing ties the reading to the window's own domain, and the window is held.
 Only a node the control plane has registered counts either way, and a node
 being removed, which serves until its removal takes it down, is no reason in
 the window's own domain and still an obstacle in another. A
-device of another domain that is `unavailable`, `failed`, `read_only`, or
-`cannot_allocate`, or whose status is not reported, is a chunk already missing
+device of another domain that is `unavailable` or `failed`, or whose status is
+not reported, is a chunk already missing
 from stripes the window's node holds a chunk of, and holds the window too. A
 `removed` device is one of these: the host lost it, and its chunks are missing
 until it comes back or is failed and migrated. A device that is
-`failed_and_migrated` or `new` holds no chunk and does not hold the window. A
+`failed_and_migrated` or `new` holds no chunk and does not hold the window.
+Neither does one that is `read_only` or `cannot_allocate`: it takes no new
+writes and still serves the chunks it holds, and the control plane counts it as
+online when it decides whether the cluster is degraded. A
 journal still replicating shows in neither the nodes nor the devices, and the
 control plane's refusal of the shutdown is what covers that case.
 
