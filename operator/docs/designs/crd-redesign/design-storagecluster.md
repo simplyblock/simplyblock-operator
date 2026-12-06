@@ -1461,8 +1461,10 @@ claim for the step, and a batch makes one call per node in it. The passes that
 follow a restart still read every node of the batch as offline until the control
 plane has moved them, so each of those passes would ask again. `calls` holds a
 record per node, written before the call at the version the pass read the
-operation at, with the same lease a step's claim has. The records go when the walk
-advances.
+operation at, with the same lease a step's claim has. The records are a step's
+data, as its claim is: the write that records a step transition clears them, so a
+record of another step is never there for a step to read, and the write that
+advances the walk to the next batch clears them too.
 
 A batch of one node keeps no record and makes its call under the step's own
 claim, as every walk did before batches. A cluster without failure domains walks
