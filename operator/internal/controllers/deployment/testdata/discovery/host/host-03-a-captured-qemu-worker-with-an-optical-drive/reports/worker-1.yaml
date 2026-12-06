@@ -2,7 +2,7 @@ apiVersion: v1
 data:
   report.json: |-
     {
-      "version": 11,
+      "version": 13,
       "node": "worker-1",
       "probedAt": "2026-09-18T09:00:00Z",
       "cpu": {
@@ -785,6 +785,12 @@ data:
           "name": "nvme0n1",
           "path": "/dev/nvme0n1",
           "stablePath": "/dev/disk/by-id/nvme-eui.34333930547014240025384300000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.34333930547014240025384300000001",
+            "/dev/disk/by-id/nvme-SAMSUNG_MZQLB1T9HAJR-00007_S439NC0T701424",
+            "/dev/disk/by-id/nvme-SAMSUNG_MZQLB1T9HAJR-00007_S439NC0T701424_1",
+            "/dev/disk/by-path/pci-0000:03:00.0-nvme-1"
+          ],
           "pciAddress": "0000:03:00.0",
           "sizeBytes": 1920383410176,
           "kind": "Disk",
@@ -803,6 +809,12 @@ data:
           "name": "nvme1n1",
           "path": "/dev/nvme1n1",
           "stablePath": "/dev/disk/by-id/nvme-eui.34333930547013130025384300000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.34333930547013130025384300000001",
+            "/dev/disk/by-id/nvme-SAMSUNG_MZQLB1T9HAJR-00007_S439NC0T701313",
+            "/dev/disk/by-id/nvme-SAMSUNG_MZQLB1T9HAJR-00007_S439NC0T701313_1",
+            "/dev/disk/by-path/pci-0000:02:00.0-nvme-1"
+          ],
           "pciAddress": "0000:02:00.0",
           "sizeBytes": 1920383410176,
           "kind": "Disk",
@@ -821,6 +833,10 @@ data:
           "name": "sda",
           "path": "/dev/sda",
           "stablePath": "/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi0",
+          "links": [
+            "/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi0",
+            "/dev/disk/by-path/pci-0000:09:01.0-scsi-0:0:0:0"
+          ],
           "pciAddress": "0000:09:01.0",
           "sizeBytes": 128849018880,
           "kind": "Disk",
@@ -845,10 +861,15 @@ data:
           "name": "sda1",
           "path": "/dev/sda1",
           "stablePath": "/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi0-part1",
+          "links": [
+            "/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi0-part1",
+            "/dev/disk/by-path/pci-0000:09:01.0-scsi-0:0:0:0-part1"
+          ],
           "pciAddress": "0000:09:01.0",
           "sizeBytes": 1048576,
           "kind": "Partition",
           "transport": "Virtio",
+          "parent": "sda",
           "numaNode": -1,
           "available": false,
           "rejections": [
@@ -866,10 +887,15 @@ data:
           "name": "sda2",
           "path": "/dev/sda2",
           "stablePath": "/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi0-part2",
+          "links": [
+            "/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi0-part2",
+            "/dev/disk/by-path/pci-0000:09:01.0-scsi-0:0:0:0-part2"
+          ],
           "pciAddress": "0000:09:01.0",
           "sizeBytes": 133169152,
           "kind": "Partition",
           "transport": "Virtio",
+          "parent": "sda",
           "numaNode": -1,
           "available": false,
           "rejections": [
@@ -887,10 +913,15 @@ data:
           "name": "sda3",
           "path": "/dev/sda3",
           "stablePath": "/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi0-part3",
+          "links": [
+            "/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi0-part3",
+            "/dev/disk/by-path/pci-0000:09:01.0-scsi-0:0:0:0-part3"
+          ],
           "pciAddress": "0000:09:01.0",
           "sizeBytes": 402653184,
           "kind": "Partition",
           "transport": "Virtio",
+          "parent": "sda",
           "numaNode": -1,
           "available": false,
           "rejections": [
@@ -908,10 +939,15 @@ data:
           "name": "sda4",
           "path": "/dev/sda4",
           "stablePath": "/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi0-part4",
+          "links": [
+            "/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi0-part4",
+            "/dev/disk/by-path/pci-0000:09:01.0-scsi-0:0:0:0-part4"
+          ],
           "pciAddress": "0000:09:01.0",
           "sizeBytes": 128311082496,
           "kind": "Partition",
           "transport": "Virtio",
+          "parent": "sda",
           "numaNode": -1,
           "available": false,
           "rejections": [
@@ -929,6 +965,11 @@ data:
           "name": "sr0",
           "path": "/dev/sr0",
           "stablePath": "/dev/disk/by-id/ata-QEMU_DVD-ROM_QM00003",
+          "links": [
+            "/dev/disk/by-id/ata-QEMU_DVD-ROM_QM00003",
+            "/dev/disk/by-path/pci-0000:00:1f.2-ata-2",
+            "/dev/disk/by-path/pci-0000:00:1f.2-ata-2.0"
+          ],
           "pciAddress": "0000:00:1f.2",
           "sizeBytes": 924243968,
           "kind": "Disk",

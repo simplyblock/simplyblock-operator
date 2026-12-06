@@ -7,7 +7,7 @@ spec:
   action: Discover
   discover:
     enableLogicalBlockDevices: true
-    forceJournalDevice: true
+    enableJournalDevice: true
 status:
   environment: K3s
   step: {}

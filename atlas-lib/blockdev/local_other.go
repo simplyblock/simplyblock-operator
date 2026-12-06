@@ -37,3 +37,8 @@ func ResolveDevice(string) (Device, error) { return Device{}, errNotLinux }
 // nothing about the device, and answering "busy" would put a reason on a
 // refusal that this platform never established.
 func OpenExclusive(string) error { return errNotLinux }
+
+// blockDeviceNumber reports that an open file cannot be resolved to a device
+// here, for the reason OpenExclusive gives: an answer this platform never
+// established is not "no device".
+func blockDeviceNumber(string) (DeviceNumber, bool, error) { return DeviceNumber{}, false, errNotLinux }

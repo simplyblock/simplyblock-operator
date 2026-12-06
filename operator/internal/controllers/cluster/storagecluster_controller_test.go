@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -797,5 +798,48 @@ func TestTheClusterReconcilerLeavesASuperclusterAlone(t *testing.T) {
 	if cluster.Status.Step.State != "" || cluster.Status.Phase != "" {
 		t.Errorf("the creation machine ran on a supercluster: step %q, phase %q",
 			cluster.Status.Step.State, cluster.Status.Phase)
+	}
+}
+
+// leakyRefusalBody is a refusal that carries the control plane's message beside
+// a stack trace, the way the storage-node API answers.
+const leakyRefusalBody = `{"error":"Preconditions are not met","detail":"distr_ndcs must be positive",` +
+	`"stacktrace":"Traceback (most recent call last): File \"/app/simplyblock_core/db.py\""}`
+
+// Regression: simplyblock-operator#1014 review. A refused creation put the
+// whole response body into the ClusterCreationFailed event and status.message,
+// for both the atlas client's StatusError and the operator's ControlPlaneError,
+// so a stack trace reached anyone who can read the StorageCluster.
+func TestARefusedCreationCarriesOnlyTheControlPlanesMessage(t *testing.T) {
+	for name, refusal := range map[string]error{
+		"the atlas client": &atlascp.StatusError{
+			Op: "create cluster", StatusCode: http.StatusBadRequest, Body: leakyRefusalBody,
+		},
+		"the operator's own client": &ControlPlaneError{
+			Status: http.StatusBadRequest, Body: leakyRefusalBody,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api := &fakeControlPlane{
+				create: func(atlascp.CreateClusterParams) (atlascp.Cluster, error) {
+					return atlascp.Cluster{}, refusal
+				},
+			}
+			rec := &recorder{}
+			r := newClusterReconciler(t, api, rec, newUncreatedCluster())
+
+			cluster := reconcileCluster(t, r, 5)
+			for what, text := range map[string]string{
+				"event":          rec.noteFor(ClusterCreationFailed),
+				"status.message": cluster.Status.Message,
+			} {
+				if !strings.Contains(text, "distr_ndcs must be positive") {
+					t.Errorf("%s = %q, want the control plane's message", what, text)
+				}
+				if strings.Contains(text, "Traceback") || strings.Contains(text, `"detail"`) {
+					t.Errorf("%s = %q, want the message without the body around it", what, text)
+				}
+			}
+		})
 	}
 }

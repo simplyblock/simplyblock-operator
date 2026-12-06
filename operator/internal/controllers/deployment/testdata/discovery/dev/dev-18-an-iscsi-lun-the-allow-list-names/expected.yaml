@@ -15,8 +15,8 @@ spec:
       - eth1
       devices:
         block:
-        - /dev/sdb
-        - /dev/vdb
+        - /dev/disk/by-id/scsi-LIO-ORG_lun-sdb
+        - /dev/disk/by-id/virtio-vdb
       mgmtInterface: eth0
       name: group-1-block-2x2T
       workers:

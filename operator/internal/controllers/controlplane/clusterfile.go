@@ -38,7 +38,11 @@ const clusterFileHashAnnotation = "storage.simplyblock.io/cluster-file-hash"
 func (r *ControlPlaneReconciler) managementAPIStamped(
 	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane, hold tasksHold,
 ) ([]client.Object, error) {
-	objects, err := r.prometheusGated(ctx, cp, managementAPIObjects(cp))
+	objects := managementAPIObjects(cp)
+	if r.OpenShift {
+		objects = openShiftPrometheus(cp, objects)
+	}
+	objects, err := r.prometheusGated(ctx, cp, objects)
 	if err != nil {
 		return nil, err
 	}

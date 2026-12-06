@@ -280,6 +280,12 @@ func (r *StorageNodeReconciler) Reconcile(
 	if err := r.adopt(ctx, &node, cluster); err != nil {
 		return ctrl.Result{}, err
 	}
+	if err := r.foldAllowList(ctx, &node, cluster); err != nil {
+		return ctrl.Result{}, err
+	}
+	if err := r.reportDeprecated(ctx, &node); err != nil {
+		return ctrl.Result{}, err
+	}
 
 	// A pod the scheduler has refused holds a provisioning node in CheckingHost
 	// and takes a running one offline, and neither path can name the cause from
@@ -1071,8 +1077,10 @@ func (r *StorageNodeReconciler) syncStatus(
 	wasOnline := node.Status.Phase == simplyblockv1alpha2.StorageNodePhaseOnline
 	sample, sampled := r.capacitySample(ctx, cluster.Status.UUID, node.Status.UUID)
 
+	outOfDate := false
 	err = r.writeStatus(ctx, node, func(status *simplyblockv1alpha2.StorageNodeStatus) {
 		applyReading(status, reading)
+		outOfDate = applyImages(status, node, cluster, reading)
 		status.Phase = phaseOf(reading)
 		// A node on a network is not online until the CSI node plugins reach its
 		// listener: a volume cannot attach to one they cannot reach.
@@ -1095,6 +1103,13 @@ func (r *StorageNodeReconciler) syncStatus(
 		return ctrl.Result{RequeueAfter: nodeRetry}, err
 	}
 
+	observeImages(node)
+	if outOfDate {
+		r.emit(node, corev1.EventTypeNormal, ImageOutOfDate,
+			fmt.Sprintf("Node %s runs %s and %s, and its desired images are %s and %s; its next restart moves it",
+				node.Status.UUID, node.Status.SpdkImage, node.Status.SpdkProxyImage,
+				node.Status.DesiredSpdkImage, node.Status.DesiredSpdkProxyImage))
+	}
 	if !wasOnline && node.Status.Phase == simplyblockv1alpha2.StorageNodePhaseOnline {
 		r.emit(node, corev1.EventTypeNormal, NodeOnline,
 			fmt.Sprintf("Node %s is online and carrying its share", node.Status.UUID))
@@ -1677,20 +1692,21 @@ func (r *StorageNodeReconciler) addParams(
 	}
 
 	params := utils.StorageNodeSetAddParams{
-		NodeAddress:      r.Workload.NodeAddress(ctx, node.Namespace, node.Spec.ClusterRef, node.Spec.WorkerNode),
-		InterfaceName:    firstNonEmpty(config.MgmtInterface, workload.MgmtInterface),
-		SPDKImage:        config.SpdkImage,
-		SPDKProxyImage:   config.SpdkProxyImage,
-		DataNics:         nicsOf(config.DataInterfaces, workload.DataInterfaces),
-		Namespace:        node.Namespace,
-		JMPercent:        journalPercent(config.JournalManager),
-		Partitions:       partitionsPerDevice(workload, cluster.Spec.DeviceClass),
-		HaJMCount:        journalCount(config.JournalManager),
-		CRName:           cluster.Name,
-		CRNameSpace:      cluster.Namespace,
-		CRPlural:         "storageclusters",
-		Format4K:         ptr.BoolFromOrFalse(workload.EnableFormat4K),
-		SpdkSystemMemory: config.SpdkSystemMemory,
+		NodeAddress:    r.Workload.NodeAddress(ctx, node.Namespace, node.Spec.ClusterRef, node.Spec.WorkerNode),
+		InterfaceName:  firstNonEmpty(config.MgmtInterface, workload.MgmtInterface),
+		SPDKImage:      config.SpdkImage,
+		SPDKProxyImage: config.SpdkProxyImage,
+		DataNics:       nicsOf(config.DataInterfaces, workload.DataInterfaces),
+		Namespace:      node.Namespace,
+		JMPercent:      journalPercent(config.JournalManager),
+		Partitions:     partitionsPerDevice(workload, cluster.Spec.DeviceClass),
+		HaJMCount:      journalCount(config.JournalManager),
+		CRName:         cluster.Name,
+		CRNameSpace:    cluster.Namespace,
+		CRPlural:       "storageclusters",
+		Format4K:       ptr.BoolFromOrFalse(workload.EnableFormat4K),
+		// Deprecated, and still sent for the release it is kept.
+		SpdkSystemMemory: config.SpdkSystemMemory, //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
 		Expand:           ptr.BoolFromOrFalse(config.Expand),
 		Site:             config.Site,
 	}
@@ -1932,6 +1948,11 @@ func equalNodeStatus(a, b simplyblockv1alpha2.StorageNodeStatus) bool {
 		a.FailureDomain != b.FailureDomain || a.ActiveOpsRef != b.ActiveOpsRef ||
 		a.Message != b.Message || a.ObservedGeneration != b.ObservedGeneration ||
 		a.Step.State != b.Step.State || !equalTime(a.Step.Deadline, b.Step.Deadline) {
+		return false
+	}
+	if a.SpdkImage != b.SpdkImage || a.SpdkProxyImage != b.SpdkProxyImage ||
+		a.DesiredSpdkImage != b.DesiredSpdkImage || a.DesiredSpdkProxyImage != b.DesiredSpdkProxyImage ||
+		!equalBool(a.ImagesCurrent, b.ImagesCurrent) {
 		return false
 	}
 	return equalResources(a.Resources, b.Resources) && equalPorts(a.Ports, b.Ports) &&

@@ -264,7 +264,7 @@ func (r *ReplicationSlotReconciler) reconcileAttach(
 	body, status, err := apiClient.Do(ctx, http.MethodPut, endpoint, reqBody)
 	if err != nil || status >= 300 {
 		if err == nil {
-			err = fmt.Errorf("status %d: %s", status, string(body))
+			err = fmt.Errorf("status %d: %s", status, webapi.ErrorDetail(body))
 		}
 		log.Error(err, "PUT volume replication_policy_id failed", "slot", slot.Name)
 		return r.setError(ctx, slot, fmt.Sprintf("attach failed: %v", err))
@@ -520,7 +520,7 @@ func (r *ReplicationSlotReconciler) reconcileDetach(
 	body, status, err := apiClient.Do(ctx, http.MethodPut, endpoint, reqBody)
 	if err != nil || (status >= 300 && status != http.StatusNotFound && status != http.StatusConflict) {
 		if err == nil {
-			err = fmt.Errorf("status %d: %s", status, string(body))
+			err = fmt.Errorf("status %d: %s", status, webapi.ErrorDetail(body))
 		}
 		log.Error(err, "PUT volume replication_policy_id=null failed; retrying", "slot", slot.Name)
 		return ctrl.Result{RequeueAfter: replSlotRequeueError}, nil
@@ -578,7 +578,7 @@ func (r *ReplicationSlotReconciler) fetchReplicationStatus(
 		return nil, nil
 	}
 	if status >= 300 {
-		return nil, fmt.Errorf("status %d: %s", status, string(body))
+		return nil, fmt.Errorf("status %d: %s", status, webapi.ErrorDetail(body))
 	}
 	var rs replVolumeReplicationStatus
 	if err := json.Unmarshal(body, &rs); err != nil {
@@ -983,7 +983,7 @@ func (r *ReplicationSlotReconciler) callCutoverProceed(
 	if status == http.StatusOK || status == http.StatusNoContent || status == http.StatusNotFound {
 		return nil
 	}
-	return fmt.Errorf("POST cutover-proceed: status %d: %s", status, string(body))
+	return fmt.Errorf("POST cutover-proceed: status %d: %s", status, webapi.ErrorDetail(body))
 }
 
 // applyAdvancedBackendState transitions the slot from cutover_pending to whatever
@@ -1121,7 +1121,7 @@ func (r *ReplicationSlotReconciler) cutoverInFlight(
 		return false, nil
 	}
 	if status >= 300 {
-		return false, fmt.Errorf("status %d: %s", status, string(body))
+		return false, fmt.Errorf("status %d: %s", status, webapi.ErrorDetail(body))
 	}
 	var h replVolumeReplicationHealth
 	if err := json.Unmarshal(body, &h); err != nil {

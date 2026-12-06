@@ -61,6 +61,19 @@ const (
 	// LeaderSiteRecorded says the leader wrote its site to the cluster record.
 	LeaderSiteRecorded = "LeaderSiteRecorded"
 
+	// BackupConfigured says spec.backup was sent to the control plane and
+	// accepted: the cluster had no backup configuration, and now does. It
+	// never fires again for a given cluster, because the control plane
+	// refuses a second one.
+	BackupConfigured = "BackupConfigured"
+
+	// BackupConfigRefused says spec.backup was sent to the control plane and
+	// refused as invalid (the credentials or the location itself), quoting
+	// its message. Not fired for the already-configured refusal, which is the
+	// ordinary outcome of every pass after the first that sent it
+	// successfully and carries nothing to report.
+	BackupConfigRefused = "BackupConfigRefused"
+
 	// WorkerUnreachable holds a follower one of whose workers the control plane
 	// cannot reach.
 	WorkerUnreachable = "WorkerUnreachable"
@@ -122,6 +135,14 @@ const (
 	// because the control plane stopped listing it or its removal started
 	// after the walk was planned.
 	NodeSkipped = "NodeSkipped"
+
+	// NodeCurrent says an OutOfDate walk passed over a node because it already
+	// ran its desired images when the walk reached it.
+	NodeCurrent = "NodeCurrent"
+
+	// ImageMismatch says a node came back from the walk's restart on images
+	// other than its desired ones, so the walk stopped.
+	ImageMismatch = "ImageMismatch"
 
 	// FailureDomainNotReady says an activation is waiting because the cluster's
 	// failure domains do not yet hold an equal number of hosts.

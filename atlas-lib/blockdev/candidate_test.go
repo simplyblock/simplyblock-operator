@@ -76,6 +76,7 @@ func inspectorOver(t *testing.T, contents map[string]sparse, exclusive Exclusive
 		Config:    ScanConfig{SysfsRoot: root, ProcRoot: root},
 		Prober:    NewProberWithOpener(contentOpener(contents), WithRegionSize(MinRegionSize)),
 		Exclusive: exclusive,
+		Openers:   heldByNobody,
 	}
 }
 

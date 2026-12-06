@@ -33,7 +33,7 @@ func plainNode(name string) *corev1.Node {
 }
 
 func wantedNames(cp *simplyblockv1alpha2.ControlPlane, chooseEBSClass bool) []string {
-	wanted := wantedPrerequisites(cp, chooseEBSClass)
+	wanted := wantedPrerequisites(cp, chooseEBSClass, false)
 	names := make([]string, 0, len(wanted))
 	for _, w := range wanted {
 		names = append(names, w.Name)

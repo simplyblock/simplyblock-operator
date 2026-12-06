@@ -324,16 +324,27 @@ cannot sit under the rebalancing policy that is only one of its three sources.
 **`spec.backup` is where the cluster's backups live, and setting it is what makes
 them visible.** It names an S3 endpoint, a bucket, and the Secret
 holding the credentials, and it is the one location the control plane writes copies to
-and the operator reads them from. Setting it at creation and setting it a year later are
-the same operation, which is why it is one of the few mutable fields here: a cluster
-that has never had a store gains one by acquiring the field, and every backup already in
-that bucket becomes a `StorageBackup`
+and the operator reads them from. Setting it at creation and setting it later are the
+same operation: a cluster that has never had a store gains one by acquiring the field,
+and every backup already in that bucket becomes a `StorageBackup`
 ([`design-storagebackup.md`](design-storagebackup.md) §5.1).
 
-**Repointing it changes which backups have objects, and destroys nothing.** The object
-set is derived from the location on every walk rather than accumulated across walks, so
-a store swapped for another leaves the first store's backups where they are and stops
-representing them. Unsetting the field is the same statement with an empty answer.
+**The control plane accepts this once per cluster, and the field cannot be cleared
+afterward.** Unlike most of this type's once-set fields, that acceptance is not
+something the CRD can decide on its own: whether a given `spec.backup` would still be
+accepted depends on whether the control plane already holds one, which is a fact about
+the control plane's own record rather than about this object. `spec.backup` therefore
+carries a CEL rule for only the half CEL can answer -- it cannot be cleared once set
+(`!has(oldSelf.backup) || has(self.backup)`) -- and a validating webhook for the other
+half: a content change (bucket, endpoint, credentials) asks the control plane whether
+this cluster's reading already says `backup_enabled`, and refuses the write at admission
+if it does. A cluster with no backend record yet (no `status.uuid`) needs no such read,
+because there is nothing yet for the control plane to have accepted. Setting the field
+from none always reaches this far unobstructed; the steady-state send itself
+(`StorageClusterReconciler.recordBackupConfig`) tells a benign repeat (the control plane
+already holds this value, reported as 409) apart from a genuine refusal (400, reported as
+a `BackupConfigRefused` Warning event) by status code alone, never by matching the
+control plane's wording.
 
 **Each policy's on-off switch is a field of the spec, and there are two of them.**
 `spec.disableDataRealignment` and `spec.enableVolumeAutoPlacement` sit beside the blocks
@@ -1957,9 +1968,13 @@ type KMSSpec struct {
 // walks to produce StorageBackup objects (design-storagebackup.md §5.1), because
 // those are the same bucket.
 //
-// The whole block is mutable. A cluster can be created without a store and given
-// one later, and what changes when it changes is which backups have objects, since
-// the object set is derived from the location rather than accumulated.
+// A cluster can be created without a store and given one later, which is the
+// unset-to-set transition this block allows. It cannot be cleared once set
+// (CEL), and a content change once the control plane has accepted it is
+// refused by the StorageCluster validating webhook, which asks the control
+// plane whether this cluster already has one -- not by a CEL rule, since that
+// fact lives outside this object and CEL cannot reach it. See §3.1's
+// spec.backup paragraphs.
 type BackupStoreSpec struct {
 	// Endpoint is the S3 endpoint, for example https://s3.example.com.
 	// +kubebuilder:validation:Pattern=`^https?://[a-zA-Z0-9.-]+(:[0-9]{1,5})?(/.*)?$`
@@ -2142,8 +2157,8 @@ type StorageClusterSpec struct {
 
 	// Backup is the S3 location this cluster's backups live in, and it is both the
 	// target copies are written to and the inventory the operator walks to produce
-	// StorageBackup objects (design-storagebackup.md §5.1). Mutable, and the type
-	// is above.
+	// StorageBackup objects (design-storagebackup.md §5.1). Settable once, from
+	// none; the type above says what happens after.
 	// +optional
 	Backup *BackupStoreSpec `json:"backup,omitempty"`
 

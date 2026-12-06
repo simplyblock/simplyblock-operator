@@ -482,11 +482,16 @@ func unkinded() ifaceOpt {
 // devOpt changes one thing about a block device.
 type devOpt func(*nodeprobe.Device)
 
-// `nvme` is one free NVMe disk in a slot, on a memory node.
+// `nvme` is one free NVMe disk in a slot, on a memory node. Its persistent
+// name is the EUI link a namespace publishes, which a block run records it by;
+// an NVMe run names it by the slot.
 func nvme(name, address string, node int, size uint64, opts ...devOpt) nodeprobe.Device {
+	stable := "/dev/disk/by-id/nvme-eui." + strings.NewReplacer(":", "", ".", "").Replace(address) + "0001"
 	return device(nodeprobe.Device{
 		Name:       name,
 		Path:       "/dev/" + name,
+		StablePath: stable,
+		Links:      []string{stable},
 		PCIAddress: address,
 		SizeBytes:  size,
 		Kind:       string(blockdev.KindDisk),
@@ -498,20 +503,39 @@ func nvme(name, address string, node int, size uint64, opts ...devOpt) nodeprobe
 	}, opts...)
 }
 
-// blk is one free disk of the other class: a virtio disk with a path and no PCI
-// address a draft could name it by. It sits on the first memory node, which is
-// where every case that reaches for this class of disk puts it.
+// blk is one free disk of the other class: a virtio disk with a path, the by-id
+// link a virtio disk with a serial gets, and no PCI address. It sits on the
+// first memory node, which is where every case that reaches for this class of
+// disk puts it.
 func blk(name string, size uint64, opts ...devOpt) nodeprobe.Device {
+	stable := "/dev/disk/by-id/virtio-" + name
 	return device(nodeprobe.Device{
-		Name:      name,
-		Path:      "/dev/" + name,
-		SizeBytes: size,
-		Kind:      string(blockdev.KindDisk),
-		Transport: string(blockdev.TransportVirtio),
-		NUMANode:  0,
-		Available: true,
-		Content:   "Blank",
+		Name:       name,
+		Path:       "/dev/" + name,
+		StablePath: stable,
+		Links:      []string{stable},
+		SizeBytes:  size,
+		Kind:       string(blockdev.KindDisk),
+		Transport:  string(blockdev.TransportVirtio),
+		NUMANode:   0,
+		Available:  true,
+		Content:    "Blank",
 	}, opts...)
+}
+
+// unnamed is a device udev published no /dev/disk link for, such as a virtio
+// disk defined without a serial on a host whose udev reads no by-path link.
+func unnamed() devOpt {
+	return func(d *nodeprobe.Device) { d.StablePath, d.Links = "", nil }
+}
+
+// bySlot is a virtio disk defined without a serial: udev publishes only its
+// by-path links, and the probe records the pci- one.
+func bySlot(address string) devOpt {
+	return func(d *nodeprobe.Device) {
+		d.StablePath = "/dev/disk/by-path/pci-" + address
+		d.Links = []string{d.StablePath, "/dev/disk/by-path/virtio-pci-" + address}
+	}
 }
 
 // device applies a device's options.
@@ -546,6 +570,8 @@ func refusalDetail(reason blockdev.Reason) string {
 		return "a member of the MD RAID array md0 (raid0)"
 	case blockdev.ReasonBusy:
 		return "the kernel refused an exclusive open: dm-0 holds it"
+	case blockdev.ReasonHeldOpen:
+		return "held open by reactor_0 (pid 4182)"
 	}
 	return "as the probe found it"
 }
@@ -576,9 +602,13 @@ func spinning() devOpt {
 	return func(d *nodeprobe.Device) { d.Rotational = true; d.Model = "SEAGATE ST16000NM" }
 }
 
-// partOf makes the device a partition rather than a whole disk.
-func partOf() devOpt {
-	return func(d *nodeprobe.Device) { d.Kind = string(blockdev.KindPartition) }
+// partOf makes the device a partition of the disk named, rather than a whole
+// disk.
+func partOf(disk string) devOpt {
+	return func(d *nodeprobe.Device) {
+		d.Kind = string(blockdev.KindPartition)
+		d.Parent = disk
+	}
 }
 
 // looped makes the device a loopback device, which is what a machine presents

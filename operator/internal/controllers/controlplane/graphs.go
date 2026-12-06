@@ -93,17 +93,29 @@ const (
 	// learns the wait is no longer normal.
 	drainingDeadline = 2 * time.Hour
 
+	// restartingDeadline covers writing the restart stamp onto each workload,
+	// which is a handful of writes against the API server. The step ends when
+	// they are written and waits for no pod: the pods going and coming back
+	// are the next step's, and its budget is the one a slow roll runs against.
 	restartingDeadline = 5 * time.Minute
 
 	// awaitingOpsDeadline covers pods coming back, or a backup reporting a
 	// snapshot.
+	//
+	// The roll it has to cover is the management API's (webAPIRollBudget):
+	// one replica at a time, each given its whole grace period to finish the
+	// operations it started. With the two replicas a control plane runs by
+	// default that is a quarter of an hour at the worst, and the budget covers
+	// five. A control plane stated with more, every one of them in the middle
+	// of an operation when the roll begins, can run this step out.
 	awaitingOpsDeadline = 30 * time.Minute
 
 	preflightDeadline = 10 * time.Minute
 	applyingDeadline  = 5 * time.Minute
 
 	// verifyingDeadline covers the rollout finishing and the new version being
-	// reported. It is the upgrade's own rolling update plus the probe interval.
+	// reported. It is the upgrade's own rolling update plus the probe interval,
+	// and that roll is the same one awaitingOpsDeadline is sized for.
 	verifyingDeadline = 30 * time.Minute
 
 	requestingDeadline = 5 * time.Minute

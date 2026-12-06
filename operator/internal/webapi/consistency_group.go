@@ -40,7 +40,7 @@ func (c *Client) GetConsistencyGroupByName(
 		return nil, fmt.Errorf("get consistency group %q: %w", name, err)
 	}
 	if statusCode >= 300 {
-		return nil, fmt.Errorf("get consistency group %q: status %d: %s", name, statusCode, string(body))
+		return nil, fmt.Errorf("get consistency group %q: status %d: %s", name, statusCode, ErrorDetail(body))
 	}
 	var groups []ConsistencyGroupInfo
 	if err := json.Unmarshal(body, &groups); err != nil {
@@ -65,7 +65,7 @@ func (c *Client) GetConsistencyGroupMembers(
 		return nil, fmt.Errorf("list group %q members: %w", groupUUID, err)
 	}
 	if statusCode >= 300 {
-		return nil, fmt.Errorf("list group %q members: status %d: %s", groupUUID, statusCode, string(body))
+		return nil, fmt.Errorf("list group %q members: status %d: %s", groupUUID, statusCode, ErrorDetail(body))
 	}
 	var members []ConsistencyGroupMember
 	if err := json.Unmarshal(body, &members); err != nil {

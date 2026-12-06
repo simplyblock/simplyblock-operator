@@ -176,8 +176,12 @@ func (r *OperatorOpsReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		return r.finalize(ctx, &ops)
 	}
 	if !slices.Contains(ops.Finalizers, operatorOpsFinalizer) {
+		// A patch, not an Update: a typed Update re-serializes the spec through
+		// omitempty, and an explicitly empty discover block would then read as
+		// a new discovery to the immutability rule.
+		base := client.MergeFromWithOptions(ops.DeepCopy(), client.MergeFromWithOptimisticLock{})
 		ops.Finalizers = append(ops.Finalizers, operatorOpsFinalizer)
-		return ctrl.Result{}, r.Update(ctx, &ops)
+		return ctrl.Result{}, r.Patch(ctx, &ops, base)
 	}
 
 	// Terminal and staying that way: the run is the audit record now.
@@ -681,9 +685,15 @@ func (r *OperatorOpsReconciler) write(
 		r.event(ops, corev1.EventTypeNormal, DeviceDeclined, refusal)
 	}
 	// What the draft leaves for a reviewer to correct, such as topology only
-	// some workers carry, under the reason the generator found it under.
+	// some workers carry, under the reason the generator found it under. Each
+	// one is logged too: an event expires within the hour, and a finding such
+	// as a disk recorded by its slot explains a failure that can arrive months
+	// later.
+	log := logf.FromContext(ctx)
 	for _, found := range plan.Findings {
 		r.event(ops, corev1.EventTypeWarning, found.Reason, found.Message)
+		log.Info("the draft carries a finding", "reason", found.Reason, "finding", found.Message,
+			"config", config.Name)
 	}
 
 	ops.Status.ConfigRef = config.Name
@@ -833,7 +843,8 @@ func (r *OperatorOpsReconciler) draftFor(
 
 		template, err := discoverypkg.ClusterTemplateFor(clusterName, plan,
 			discoverypkg.TemplateOptions{
-				ForceJournalDevice:   ptr.BoolFromOrFalse(spec.ForceJournalDevice),
+				EnableJournalDevice:  ptr.BoolFromOrFalse(spec.EnableJournalDevice),
+				NoJournalDevice:      spec.EnableJournalDevice != nil && !*spec.EnableJournalDevice,
 				Network:              spec.Network,
 				EnableFailureDomains: spec.EnableFailureDomains,
 			})
@@ -960,10 +971,11 @@ func (r *OperatorOpsReconciler) finalize(
 		}
 	}
 
+	base := client.MergeFromWithOptions(ops.DeepCopy(), client.MergeFromWithOptimisticLock{})
 	ops.Finalizers = slices.DeleteFunc(ops.Finalizers, func(f string) bool {
 		return f == operatorOpsFinalizer
 	})
-	return ctrl.Result{}, r.Update(ctx, ops)
+	return ctrl.Result{}, r.Patch(ctx, ops, base)
 }
 
 // fail ends a run with a reason.

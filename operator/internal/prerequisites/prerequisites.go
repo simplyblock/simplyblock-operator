@@ -168,6 +168,20 @@ var (
 		AutoUpgrade: true,
 		file:        "manifests/prometheus-operator.yaml.gz",
 	}
+	// PrometheusOperatorOpenShift runs the control plane's Prometheus on
+	// OpenShift, on the CRDs the platform serves: it carries none, renames every
+	// object off the platform's prometheus-operator names, and watches the
+	// control-plane namespace alone. Its ClusterRole is the marker, since the
+	// manifest has no CRD to carry one.
+	PrometheusOperatorOpenShift = Prerequisite{
+		Name:        "prometheus-operator-openshift",
+		probe:       schema.GroupVersionKind{Group: "monitoring.coreos.com", Version: "v1", Kind: "Prometheus"},
+		marker:      objectRef{schema.GroupVersionKind{Group: "rbac.authorization.k8s.io", Version: "v1", Kind: "ClusterRole"}, openShiftPrometheusOperator, ""},
+		workload:    deploymentRef(openShiftPrometheusManifestNamespace, openShiftPrometheusOperator),
+		relocatable: true,
+		AutoUpgrade: true,
+		file:        "manifests/prometheus-operator-openshift.yaml",
+	}
 	LocalPathProvisioner = Prerequisite{
 		Name:         "local-path-provisioner",
 		present:      localPathPresent,
@@ -185,7 +199,23 @@ var (
 
 // All lists every prerequisite, in the order they are checked.
 func All() []Prerequisite {
-	return []Prerequisite{FoundationDBCRDs, CertManager, EBSCSIDriver, EBSStorageClass, LocalPathProvisioner, SnapshotController, PrometheusOperator}
+	return []Prerequisite{FoundationDBCRDs, CertManager, EBSCSIDriver, EBSStorageClass, LocalPathProvisioner, SnapshotController, PrometheusOperator, PrometheusOperatorOpenShift}
+}
+
+const (
+	// openShiftPrometheusOperator names every object of the OpenShift
+	// prometheus-operator, off the platform's prometheus-operator names.
+	openShiftPrometheusOperator = "simplyblock-prometheus-operator"
+	// openShiftPrometheusManifestNamespace is the namespace its manifest is
+	// written for, replaced on relocation.
+	openShiftPrometheusManifestNamespace = "prometheus-operator"
+)
+
+// OpenShiftPrometheusControllerID is the controller ID the OpenShift
+// prometheus-operator runs under in namespace. A Prometheus resource it is to
+// reconcile carries it in operator.prometheus.io/controller-id.
+func OpenShiftPrometheusControllerID(namespace string) string {
+	return namespace + "/" + openShiftPrometheusOperator
 }
 
 // Present reports whether the add-on is already on the cluster.
@@ -274,6 +304,9 @@ func (p Prerequisite) objects(opts InstallOptions) ([]*unstructured.Unstructured
 // binding names, into namespace.
 func relocate(u *unstructured.Unstructured, namespace string) {
 	if u.GetNamespace() != "" {
+		if u.GetKind() == kindDeployment {
+			rescopeArgs(u, u.GetNamespace(), namespace)
+		}
 		u.SetNamespace(namespace)
 	}
 	subjects, found, _ := unstructured.NestedSlice(u.Object, "subjects")
@@ -286,6 +319,33 @@ func relocate(u *unstructured.Unstructured, namespace string) {
 		}
 	}
 	_ = unstructured.SetNestedSlice(u.Object, subjects, "subjects")
+}
+
+// rescopeArgs moves the flags that name the Deployment's own namespace, the
+// prometheus-operator's --namespaces and --controller-id, from one namespace to
+// another.
+func rescopeArgs(u *unstructured.Unstructured, from, to string) {
+	containers, found, _ := unstructured.NestedSlice(u.Object, "spec", "template", "spec", "containers")
+	if !found {
+		return
+	}
+	for _, c := range containers {
+		container, ok := c.(map[string]any)
+		if !ok {
+			continue
+		}
+		args, _ := container["args"].([]any)
+		for i, a := range args {
+			arg, _ := a.(string)
+			switch {
+			case arg == "--namespaces="+from:
+				args[i] = "--namespaces=" + to
+			case strings.HasPrefix(arg, "--controller-id="+from+"/"):
+				args[i] = "--controller-id=" + to + "/" + strings.TrimPrefix(arg, "--controller-id="+from+"/")
+			}
+		}
+	}
+	_ = unstructured.SetNestedSlice(u.Object, containers, "spec", "template", "spec", "containers")
 }
 
 // isMarker reports whether u is the object State reads.
