@@ -105,7 +105,7 @@ manifests: controller-gen yq ## Generate WebhookConfiguration, ClusterRole and C
 	@# every metadata-only update off them: removing a finalizer while the
 	@# operator is down must not wait for the operator. A webhook marker cannot
 	@# express matchConditions, so they are set on the generated file.
-	@"$(YQ)" -i '(select(.kind == "ValidatingWebhookConfiguration") | .webhooks[] | select(.name | test("^voperatormanaged-")) | .matchConditions) = [{"name": "spec-changed", "expression": "!has(object.spec) || !has(oldObject.spec) || object.spec != oldObject.spec"}]' config/webhook/manifests.yaml
+	@"$(YQ)" -i '(select(.kind == "ValidatingWebhookConfiguration") | .webhooks[] | select(.name | test("^vmanaged-")) | .matchConditions) = [{"name": "spec-changed", "expression": "!has(object.spec) || !has(oldObject.spec) || object.spec != oldObject.spec"}]' config/webhook/manifests.yaml
 
 .PHONY: generate
 generate: controller-gen openapi ## Generate code containing DeepCopy, DeepCopyInto, and DeepCopyObject method implementations.
