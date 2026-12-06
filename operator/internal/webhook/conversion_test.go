@@ -390,3 +390,48 @@ func TestReconcileCertToleratesAMissingCRD(t *testing.T) {
 		t.Fatalf("reconcileCert with no CRD present: %v", err)
 	}
 }
+
+// The seven converting CRDs ship with strategy Webhook, and the Operator
+// Lifecycle Manager installs them exactly as the bundle carries them. So a bundle
+// that carries those CRDs and not the webhook they dial installs kinds whose
+// v1alpha1 reads all fail, and whose next install plan fails with them: the
+// Operator Lifecycle Manager lists the existing objects at every served version
+// before it replaces a CRD, and that list goes through conversion.
+//
+// The Helm chart leaves the webhook to the upgrade tool, because Helm never
+// replaces a CRD and nothing on a new deployment asks for v1alpha1. Neither holds
+// under the Operator Lifecycle Manager, so the bundle's kustomization has to name
+// the webhook's manifests beside the CRDs.
+func TestTheBundleInstallsTheConversionWebhookItsCRDsDial(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "config", "manifests", "kustomization.yaml"))
+	if err != nil {
+		t.Fatalf("read the bundle's kustomization.yaml: %v", err)
+	}
+	var kustomization struct {
+		Resources []string `json:"resources"`
+	}
+	if err := yaml.Unmarshal(raw, &kustomization); err != nil {
+		t.Fatalf("parse the bundle's kustomization.yaml: %v", err)
+	}
+	if !slices.Contains(kustomization.Resources, "../conversion-webhook") {
+		t.Errorf("the bundle's kustomization.yaml does not build ../conversion-webhook, so the bundle ships "+
+			"CRDs that dial a conversion webhook it does not install; resources: %v", kustomization.Resources)
+	}
+
+	raw, err = os.ReadFile(filepath.Join("..", "..", "config", "conversion-webhook", "service.yaml"))
+	if err != nil {
+		t.Fatalf("read the conversion webhook's service.yaml: %v", err)
+	}
+	var service struct {
+		Metadata struct {
+			Name string `json:"name"`
+		} `json:"metadata"`
+	}
+	if err := yaml.Unmarshal(raw, &service); err != nil {
+		t.Fatalf("parse the conversion webhook's service.yaml: %v", err)
+	}
+	if service.Metadata.Name != utils.ConversionWebhookServiceName {
+		t.Errorf("the conversion webhook's Service is named %q, and the CRDs are pointed at %q",
+			service.Metadata.Name, utils.ConversionWebhookServiceName)
+	}
+}

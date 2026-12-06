@@ -1,4 +1,10 @@
 resources:
   - bases/simplyblock-operator.clusterserviceversion.yaml
   - ../default
+  # The conversion webhook the seven converting CRDs dial. The Helm chart leaves
+  # it to the upgrade tool, which this bundle cannot do: the Operator Lifecycle
+  # Manager lists every existing object at every served version before it
+  # replaces a CRD, and the v1alpha1 list is a conversion. Without the webhook
+  # every install plan after the first object fails.
+  - ../conversion-webhook
   - ../samples

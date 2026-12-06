@@ -329,8 +329,15 @@ generate_bundle() {
           {"name": "simplyblock", "image": strenv(CLUSTER_IMG)},
           {"name": "ultra-spdk", "image": strenv(SPDK_IMG)},
           {"name": "simplyblock-rebalancer", "image": strenv(REBALANCER_IMG)}]
-        | .spec.install.spec.deployments[0].spec.template.spec.containers[0].image = strenv(OPERATOR_IMG)' \
+        | (.spec.install.spec.deployments[]
+            | select(.name == "simplyblock-operator-controller-manager" or .name == "simplyblock-operator-conversion-webhook")
+            | .spec.template.spec.containers[0].image) = strenv(OPERATOR_IMG)
+        | del(.spec.webhookdefinitions[] | select(.type == "ConversionWebhook"))' \
         -i bundle/manifests/simplyblock-operator.clusterserviceversion.yaml
+
+    # The same check `make bundle` ends with: the CRDs dial a conversion webhook,
+    # and the bundle has to be the thing that installs it.
+    "$SCRIPT_DIR/check-bundle-conversion-webhook.sh" bundle "$YQ"
 
     OPENSHIFT_VERSION="$OPENSHIFT_VERSION" \
       "$YQ" e '.annotations."com.redhat.openshift.versions" = strenv(OPENSHIFT_VERSION)' \

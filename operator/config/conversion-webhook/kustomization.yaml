@@ -1,11 +1,17 @@
-# The conversion webhook's workload, applied by the upgrade tool rather than by
-# the chart or config/default.
+# The conversion webhook's workload, applied by the upgrade tool on a Helm
+# install and built into the OLM bundle by config/manifests.
 #
-# It is deliberately not part of the operator's install (design-api-upgrade.md
-# §5). A fresh install stores v1alpha2 from the first write and converts nothing,
-# so the webhook has no work to do there; it exists for the span of an upgrade,
-# and §28 removes it. Keeping it out of the Helm release is also what stops a
-# later `helm upgrade` from adopting or pruning objects the upgrade tool owns.
+# It is deliberately not part of the chart or of config/default
+# (design-api-upgrade.md §5). A fresh Helm install stores v1alpha2 from the first
+# write and converts nothing, so the webhook has no work to do there; it exists
+# for the span of an upgrade, and §28 removes it. Keeping it out of the Helm
+# release is also what stops a later `helm upgrade` from adopting or pruning
+# objects the upgrade tool owns.
+#
+# The bundle is the exception (§13.2). The Operator Lifecycle Manager lists the
+# existing objects at every served version before it replaces a CRD, which
+# converts them, so a bundle without the webhook fails every install plan that
+# follows the first object.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 

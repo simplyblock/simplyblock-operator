@@ -5,8 +5,9 @@
 # be read while the webhook is unreachable, and the resources an administrator
 # reads in order to diagnose a failed operator are simplyblock custom resources.
 #
-# These manifests are applied by the upgrade tool rather than by the chart, which
-# is why they live in a directory of their own rather than under config/default.
+# These manifests are applied by the upgrade tool rather than by the chart, and
+# built into the OLM bundle by config/manifests, which is why they live in a
+# directory of their own rather than under config/default.
 # The binary ships in the operator image under a second entry point (§29.3), so
 # the image here is the operator's.
 apiVersion: apps/v1

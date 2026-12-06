@@ -829,7 +829,7 @@ radius:
 |---------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------|
 | Control plane       | `FoundationDBCluster/simplyblock-fdb-cluster`, the `simplyblock-webappapi`, `admin-control`, `monitoring`, `tasks`, `fdb-controller-manager`, and `fdb-exporter` Deployments, `StatefulSet/simplyblock-minio`, their Services, and the `simplyblock-config`, `prometheus-config`, and `objstore-config` ConfigMaps                                                                                                                                                                             | `ControlPlane`, `design-controlplane.md` §5.1           |
 | CSI driver          | `CSIDriver/csi.simplyblock.io`, `StatefulSet/simplyblock-csi-controller`, `DaemonSet/simplyblock-csi-node`, their two ServiceAccounts and five ClusterRole and ClusterRoleBinding pairs, the `simplyblock-csi-cm` and `simplyblock-csi-nodeservercm` ConfigMaps, and `VolumeSnapshotClass/simplyblock-csi-snapshotclass`. `simplyblock-csi-secret-v2` is not in the set: the StorageCluster reconciler writes it and the driver only mounts it. `simplyblock-csi-secret` is mounted by nothing | `SimplyblockDriver`, `design-simplyblockdriver.md` §4.3 |
-| The adopter itself  | `ControlPlane/simplyblock`, which the chart renders from `templates/_bootstrap_controlplane.tpl` into the `simplyblock-bootstrap-objects` ConfigMap the operator applies                                                                                                                                                                                                                                                                                                                                                                                                      | Nothing. It is the adopter (§12.2)                      |
+| The adopter itself  | `ControlPlane/simplyblock`, which the chart renders from `templates/_bootstrap_controlplane.tpl` into the `simplyblock-bootstrap-objects` ConfigMap the operator applies                                                                                                                                                                                                                                                                                                                       | Nothing. It is the adopter (§12.2)                      |
 | Ecosystem subcharts | The Prometheus `StatefulSet`, its two Services and its ConfigMap, `Deployment/simplyblock-reloader`, and the MongoDB and OpenSearch releases where `controlplane.observability.enabled` is set                                                                                                                                                                                                                                                                                                 | Undecided (§32, Q5)                                     |
 | Unattributed        | `StorageClass/local-hostpath`, `DaemonSet/simplyblock-numa-resource-plugin` and its ConfigMap, and `ConfigMap/simplyblock-caching-node-restart-script-cm`                                                                                                                                                                                                                                                                                                                                      | Undecided (§32, Q5)                                     |
 | Already kept        | The three `snapshot.storage.k8s.io` CRDs and `Deployment/simplyblock-snapshot-controller`                                                                                                                                                                                                                                                                                                                                                                                                      | Helm already leaves them (§12.2)                        |
@@ -977,11 +977,29 @@ owns the CRDs in the bundle. The installer does not run `helm upgrade` there,
 and it must not apply CRDs OLM considers its own, because OLM reconciles them
 back.
 
-The phase therefore inverts: the installer deploys the conversion webhook and
-proves it works, then the user approves the `InstallPlan`, and the installer
-verifies afterward that the CRDs OLM applied carry both versions and the
-conversion stanza. Whether the bundle can declare the conversion webhook at all,
-given that its deployment is not part of the bundle, is unsettled (§32, Q1).
+**The bundle installs the conversion webhook itself**, which the chart does not
+(§5). `config/manifests` builds `config/conversion-webhook` beside the CRDs, so
+the `ClusterServiceVersion` carries the webhook as a second Deployment with its
+own service account, and the bundle carries its Service. It is a plain
+Deployment rather than a `ConversionWebhook` definition: the webhook issues its
+own certificate and corrects the CRDs' service reference and CA bundle itself
+(§8), and a definition would have OLM write the same two fields from a
+certificate of its own. `operator-sdk` generates such a definition as soon as the
+bundle holds the Deployment, and the bundle recipe deletes it.
+
+The chart's reasons for leaving the webhook out do not hold here. Before OLM
+replaces a CRD it lists the existing objects of that kind at every served
+version and validates them against the new schema, and the `v1alpha1` list is a
+conversion. A bundle whose CRDs dial a webhook it does not install therefore
+fails every `InstallPlan` that follows the first object, a new deployment's
+included, and `hack/check-bundle-conversion-webhook.sh` fails a generated bundle
+that is in that state.
+
+The phase therefore inverts: the user approves the `InstallPlan`, and the
+installer verifies afterward that the CRDs OLM applied carry both versions and
+the conversion stanza, and that conversion works. What the installer does about
+a webhook the bundle already installed, and what §28 removes when OLM owns the
+Deployment, is unsettled (§32, Q1).
 
 ### 13.3 Operator Smoke Test
 
@@ -2610,7 +2628,7 @@ prose, its check is here and not repeated in both places.
 
 | #   | Question                                                                                                                                                                                                                                                                                                                                                                                                         | Owner         |
 |-----|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------|
-| Q1  | How does an OLM bundle declare a conversion webhook whose deployment the bundle does not contain? A `ClusterServiceVersion` can declare a `ConversionWebhook` for a deployment it installs, which the temporary webhook of §6.1 is not                                                                                                                                                                           | Operator team |
+| Q1  | The OLM bundle installs the conversion webhook as a Deployment of its own (§13.2). What does `upgrade` do where that Deployment already exists, and what does §28 remove when OLM owns it and would put it back?                                                                                                                                                                                                 | Operator team |
 | Q2  | What becomes of the registered `Task` kind? `design-crd-model.md` §9.1 states explicitly that this is not decided, and the answer decides whether §16.2 gains a fifth row                                                                                                                                                                                                                                        | Operator team |
 | Q3  | Does `MaxLength` join the marker set the `api-design` skill owns, and does `check-crds.py` audit a name-bearing field that carries none? No field in the seventeen kinds carries one today, so every one of them is a finding on the audit's first run                                                                                                                                                           | Operator team |
 | Q4  | May the migration rewrite a derived name into the truncate-and-hash form on a user's behalf? It resolves the violation without a data migration, and it changes a string a runbook or a dashboard may select on. §19.5 says the value has to keep working when it is already inside live `PersistentVolume` objects, which is the case that decides this                                                         | Operator team |

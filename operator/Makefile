@@ -25,16 +25,36 @@ SPDK_IMAGE_TAG     ?= $(RELEASE_IMAGE_TAG)
 NUMA_PLUGIN_IMAGE_BASE ?= quay.io/simplyblock-io/numa-resource-plugin
 NUMA_PLUGIN_IMAGE_TAG  ?= v1.0.0
 
+# The two Deployments the bundle's ClusterServiceVersion installs, by name. The
+# image rewrite below selects each by name rather than by position, because
+# operator-sdk does not promise an order and a rewrite that lands on the wrong
+# Deployment leaves the other on the placeholder image.
+MANAGER_DEPLOYMENT            := simplyblock-operator-controller-manager
+CONVERSION_WEBHOOK_DEPLOYMENT := simplyblock-operator-conversion-webhook
+
+# operator-sdk writes a ConversionWebhook definition into the ClusterServiceVersion
+# once the bundle holds the Deployment behind the converting CRDs' Service, and
+# the rewrite below deletes it. Under that definition the Operator Lifecycle
+# Manager issues a serving certificate of its own and writes its CA and its
+# Service into the CRDs, while the conversion webhook serves the certificate it
+# issued itself and keeps the same two fields current (internal/webhook). Two
+# writers of one trust is a read failure whenever the wrong one wrote last, so
+# the webhook stays a plain Deployment and the only writer.
+
 YQ_CSV_EXPR = .metadata.annotations.containerImage = strenv(OPERATOR_IMG) \
   | .spec.relatedImages = [{"name": "simplyblock-operator", "image": strenv(OPERATOR_IMG)}, \
     {"name": "simplyblock", "image": strenv(CLUSTER_IMG)}, \
     {"name": "ultra-spdk", "image": strenv(SPDK_IMG)}, \
     {"name": "simplyblock-rebalancer", "image": strenv(REBALANCER_IMG)}] \
-  | .spec.install.spec.deployments[0].spec.template.spec.containers[0].image = strenv(OPERATOR_IMG) \
-  | (.spec.install.spec.deployments[0].spec.template.spec.containers[0].env[] | select(.name == "SB_NODEPROBE_IMAGE")).value = strenv(OPERATOR_IMG) \
-  | (.spec.install.spec.deployments[0].spec.template.spec.containers[0].env[] | select(.name == "SB_OPERATOR_IMAGE")).value = strenv(OPERATOR_TAGGED_IMG) \
-  | (.spec.install.spec.deployments[0].spec.template.spec.containers[0].env[] | select(.name == "SB_NUMA_PLUGIN_IMAGE")).value = strenv(NUMA_PLUGIN_IMG) \
-  | .spec.install.spec.deployments[0].spec.template.spec.containers[0].env += [{"name": "SIMPLYBLOCK_REBALANCER_IMAGE", "value": strenv(REBALANCER_IMG)}] \
+  | with(.spec.install.spec.deployments[] | select(.name == "$(MANAGER_DEPLOYMENT)") | .spec.template.spec.containers[0]; \
+      .image = strenv(OPERATOR_IMG) \
+      | (.env[] | select(.name == "SB_NODEPROBE_IMAGE")).value = strenv(OPERATOR_IMG) \
+      | (.env[] | select(.name == "SB_OPERATOR_IMAGE")).value = strenv(OPERATOR_TAGGED_IMG) \
+      | (.env[] | select(.name == "SB_NUMA_PLUGIN_IMAGE")).value = strenv(NUMA_PLUGIN_IMG) \
+      | .env += [{"name": "SIMPLYBLOCK_REBALANCER_IMAGE", "value": strenv(REBALANCER_IMG)}]) \
+  | with(.spec.install.spec.deployments[] | select(.name == "$(CONVERSION_WEBHOOK_DEPLOYMENT)") | .spec.template.spec.containers[0]; \
+      .image = strenv(OPERATOR_IMG)) \
+  | del(.spec.webhookdefinitions[] | select(.type == "ConversionWebhook")) \
   | .metadata.annotations."operatorframework.io/initialization-resource" |= (from_json | .spec.source.local.image = strenv(CLUSTER_IMG) | to_json(0)) \
   | .metadata.annotations."alm-examples" |= (from_json | (.[] | select(.kind == "ControlPlane") | .spec.source.local.image) = strenv(CLUSTER_IMG) | to_json)
 YQ_ANNOTATIONS_EXPR = .annotations."com.redhat.openshift.versions" = strenv(OPENSHIFT_VERSION)
@@ -388,7 +408,8 @@ bundle: yq kustomize verify-config-yaml verify-crd-kustomization ## Generate bun
 	NUMA_PLUGIN_IMG="$(NUMA_PLUGIN_IMAGE_BASE):$(NUMA_PLUGIN_IMAGE_TAG)@$$NUMA_PLUGIN_DIGEST" \
 	"$(YQ)" e '$(YQ_CSV_EXPR)' -i bundle/manifests/simplyblock-operator.clusterserviceversion.yaml; \
 	OPENSHIFT_VERSION="$(OPENSHIFT_VERSION)" \
-	"$(YQ)" e '$(YQ_ANNOTATIONS_EXPR)' -i bundle/metadata/annotations.yaml;
+	"$(YQ)" e '$(YQ_ANNOTATIONS_EXPR)' -i bundle/metadata/annotations.yaml; \
+	hack/check-bundle-conversion-webhook.sh bundle "$(YQ)"
 
 .PHONY: bundle-validate
 bundle-validate: ## Validate the generated bundle with the operatorframework suite OperatorHub certification runs
@@ -406,7 +427,8 @@ bundle-dev: yq kustomize ## Generate a bundle that references images by tag, for
 	SPDK_IMG="$(SPDK_IMAGE_BASE):$(SPDK_IMAGE_TAG)" \
 	REBALANCER_IMG="$(REBALANCER_IMG_BASE):$(IMG_TAG)" \
 	NUMA_PLUGIN_IMG="$(NUMA_PLUGIN_IMAGE_BASE):$(NUMA_PLUGIN_IMAGE_TAG)" \
-	"$(YQ)" e '$(YQ_CSV_EXPR)' -i bundle/manifests/simplyblock-operator.clusterserviceversion.yaml
+	"$(YQ)" e '$(YQ_CSV_EXPR)' -i bundle/manifests/simplyblock-operator.clusterserviceversion.yaml; \
+	hack/check-bundle-conversion-webhook.sh bundle "$(YQ)"
 
 .PHONY: bundle-build
 bundle-build: bundle
