@@ -460,7 +460,7 @@ func TestConversionServiceReferenceRestoresTheCABundleOfAReappliedCRD(t *testing
 	}
 
 	secret := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: utils.ConversionWebhookServerCertSecret, Namespace: "tenant-a"},
+		ObjectMeta: metav1.ObjectMeta{Name: utils.ConversionWebhookServerCertSecret, Namespace: bootstrapNamespace},
 		Data: map[string][]byte{
 			caCrtKey:        []byte(testCAData),
 			tlsCertFileName: []byte(testCertData),
@@ -469,7 +469,7 @@ func TestConversionServiceReferenceRestoresTheCABundleOfAReappliedCRD(t *testing
 	}
 
 	c := fake.NewClientBuilder().WithScheme(newScheme(t)).WithObjects(crd, secret).Build()
-	r := &conversionServiceReconciler{client: c, apiReader: c, namespace: "tenant-a"}
+	r := &conversionServiceReconciler{client: c, apiReader: c, namespace: bootstrapNamespace}
 
 	if err := r.reconcileOnce(context.Background()); err != nil {
 		t.Fatalf("reconcileOnce: %v", err)
@@ -484,7 +484,7 @@ func TestConversionServiceReferenceRestoresTheCABundleOfAReappliedCRD(t *testing
 		t.Errorf("conversion caBundle = %q, want %q: the API server cannot verify the webhook it was pointed at",
 			cc.CABundle, testCAData)
 	}
-	if cc.Service == nil || cc.Service.Namespace != "tenant-a" {
-		t.Errorf("conversion service = %+v, want namespace tenant-a", cc.Service)
+	if cc.Service == nil || cc.Service.Namespace != bootstrapNamespace {
+		t.Errorf("conversion service = %+v, want namespace %s", cc.Service, bootstrapNamespace)
 	}
 }
