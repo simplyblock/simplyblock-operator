@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Stamps the operator chart's values.yaml with the chart version and writes
+# files/values-defaults.yaml, the copy of values.yaml the chart's upgrade guards
+# read the defaults from. With --check it writes nothing and fails on drift.
+#
+# A template cannot read the chart's values.yaml: Helm loads it as the defaults
+# and leaves it out of .Files, so the guards in templates/validate-values.yaml
+# read this copy instead. `make helm-sync` runs this script, and so does the
+# release stamp, so a packaged chart carries a copy of its stamped values.
+#
+# The version defaults to Chart.yaml's. The release stamp passes the version it
+# packages the chart as, which `helm package --version` sets and Chart.yaml
+# does not carry.
+set -euo pipefail
+
+usage() {
+  echo "usage: $(basename "$0") [--check] <chart-dir> [version]" >&2
+  exit 2
+}
+
+check=false
+if [ "${1:-}" = "--check" ]; then
+  check=true
+  shift
+fi
+[ "$#" -ge 1 ] && [ "$#" -le 2 ] || usage
+
+CHART="$1"
+VERSION="${2:-}"
+VALUES="$CHART/values.yaml"
+COPY="$CHART/files/values-defaults.yaml"
+
+if [ -z "$VERSION" ]; then
+  VERSION="$(sed -nE 's/^version:[[:space:]]*"?([^"[:space:]]+)"?.*/\1/p' "$CHART/Chart.yaml")"
+fi
+if [ -z "$VERSION" ]; then
+  echo "$(basename "$0"): no version in $CHART/Chart.yaml" >&2
+  exit 1
+fi
+
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+
+# An anchored line rewrite rather than a yq edit: yq drops every blank line in
+# the file it writes, and values.yaml is documentation a user reads.
+awk -v version="$VERSION" '
+  /^chartDefaultsVersion:/ { print "chartDefaultsVersion: \"" version "\""; found = 1; next }
+  { print }
+  END { if (!found) exit 3 }
+' "$VALUES" >"$WORK/values.yaml" || {
+  echo "$(basename "$0"): $VALUES has no top-level chartDefaultsVersion to stamp" >&2
+  exit 1
+}
+
+{
+  echo "# This file is generated from values.yaml by helm-charts/scripts/sync-chart-defaults.sh;"
+  echo "# do not edit it by hand: edit values.yaml and run \`make helm-sync\`. The upgrade guards"
+  echo "# in templates/validate-values.yaml read the chart's defaults here, because Helm keeps"
+  echo "# values.yaml out of what a template can read."
+  cat "$WORK/values.yaml"
+} >"$WORK/values-defaults.yaml"
+
+if $check; then
+  drift=false
+  if ! diff -q <(tr -d '\r' <"$VALUES") "$WORK/values.yaml" >/dev/null; then
+    echo "$(basename "$0"): $VALUES is not stamped with chartDefaultsVersion \"$VERSION\"" >&2
+    drift=true
+  fi
+  if [ ! -f "$COPY" ] || ! diff -q <(tr -d '\r' <"$COPY") "$WORK/values-defaults.yaml" >/dev/null; then
+    echo "$(basename "$0"): $COPY is not a copy of $VALUES" >&2
+    drift=true
+  fi
+  if $drift; then
+    echo "Run \`make helm-sync\` and commit the result." >&2
+    exit 1
+  fi
+  exit 0
+fi
+
+mkdir -p "$CHART/files"
+cp "$WORK/values.yaml" "$VALUES"
+cp "$WORK/values-defaults.yaml" "$COPY"
+echo "Stamped $VALUES with chartDefaultsVersion \"$VERSION\" and wrote $COPY"

@@ -612,6 +612,28 @@ explain it. A removed key therefore stays in the schema for the release after
 its removal, marked deprecated and ignored, and the release module reports it
 (§6.6).
 
+**An upgrade that loses the release's values is refused.** Which values an
+upgrade gets is decided by a Helm client flag, which a chart cannot set, and two
+of the choices reset the deployment: `--reuse-values` keeps the old chart's
+defaults, so the target's new keys are missing and its new image tags never
+apply, and a `helm upgrade` that passes no values resets every value the
+release set. `templates/validate-values.yaml` refuses both at render time,
+before any hook runs:
+
+- `values.yaml` carries `chartDefaultsVersion`, the version of the chart whose
+  defaults it holds, and a render under another chart's defaults fails.
+- Every release records, in the ConfigMap `simplyblock-chart-values`, the paths
+  of the values that differ from the chart's defaults. An upgrade that no longer
+  sets one the target chart still has fails and names it, unless it sets
+  `upgrade.allowDroppedValues`. A release installed before the record existed
+  fails only when the upgrade sets no values at all.
+
+The upgrade passes the values with `--reset-then-reuse-values` (Helm 3.14 or
+later), or with `-f` and the deployment's values file. The defaults are read
+from `files/values-defaults.yaml`, a copy of `values.yaml` that
+`make helm-sync` and the release stamp write, because Helm keeps `values.yaml`
+out of what a template can read.
+
 ### 7.5 Running It by Hand
 
 Every step of the Jobs is a command, so a deployment that cannot use the hooks
@@ -622,7 +644,7 @@ who wants to watch each step) runs the same sequence:
 simplyblock-upgrade release plan
 simplyblock-upgrade release prepare
 helm upgrade simplyblock-operator simplyblock/simplyblock-operator \
-    --version <target> -n simplyblock --reuse-values --no-hooks
+    --version <target> -n simplyblock --reset-then-reuse-values --no-hooks
 simplyblock-upgrade release rollout
 ```
 
