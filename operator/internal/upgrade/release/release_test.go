@@ -275,7 +275,7 @@ func TestDeployed_ReadsTheChartVersion(t *testing.T) {
 	payload, err := json.Marshal(map[string]any{
 		"name": "simplyblock-operator", "namespace": "simplyblock", "version": 1,
 		"manifest": manifest,
-		"chart":    map[string]any{"metadata": map[string]any{"name": "simplyblock-operator", "version": "26.4.0-beta6.2"}},
+		"chart":    map[string]any{"metadata": map[string]any{"name": "simplyblock-operator", "version": beta6}},
 	})
 	if err != nil {
 		t.Fatalf("encoding: %v", err)
@@ -294,7 +294,7 @@ func TestDeployed_ReadsTheChartVersion(t *testing.T) {
 	if err != nil || !found {
 		t.Fatalf("Deployed: %v, found=%v", err, found)
 	}
-	if deployed.ChartVersion != "26.4.0-beta6.2" {
+	if deployed.ChartVersion != beta6 {
 		t.Errorf("chart version = %q, want the deployed chart's", deployed.ChartVersion)
 	}
 }

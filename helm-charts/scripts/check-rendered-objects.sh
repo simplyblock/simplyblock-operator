@@ -705,6 +705,31 @@ checkCSILinkCertificate() {
   echo "  csi link: the operator alone issues the link's certificate"
 }
 
+# checkOperatorRollout asserts that an upgrade replaces the operator pod rather
+# than starting the new one beside it.
+#
+# Only the leader writes the webhook certificate, and a pod is ready only once
+# it has one, so a new pod started beside the old leader never becomes ready,
+# and the default rolling update never stops the old one. Not Recreate: an
+# upgrade keeps the rollingUpdate the earlier default left, and Recreate refuses
+# it.
+# Regression: 2026-12-06-operator-rollout-leader-deadlock (beta6 to main upgrade test)
+checkOperatorRollout() {
+  local yq="${YQ:-yq}"
+  local got
+
+  got="$(chart_template --namespace simplyblock "${CAPABILITIES[@]}" 2>/dev/null |
+    "$yq" -N 'select(.kind == "Deployment" and .metadata.name == "simplyblock-operator") |
+      (.spec.strategy.type | tostring) + " " + (.spec.strategy.rollingUpdate.maxSurge | tostring) + " " +
+      (.spec.strategy.rollingUpdate.maxUnavailable | tostring)')"
+  if [ "$got" != "RollingUpdate 0 1" ]; then
+    echo "  operator rollout: the operator Deployment's strategy is [${got}], want [RollingUpdate 0 1]"
+    fail=1
+  else
+    echo "  operator rollout: an upgrade stops the old operator pod before it starts the new one"
+  fi
+}
+
 checkBootstrapNotRendered
 check standalone "${COMMON[@]}"
 check managed "${COMMON[@]}"
@@ -718,5 +743,6 @@ checkDiscovery
 checkOperatorOpsWebhook
 checkNUMAPlugin
 checkCSILinkCertificate
+checkOperatorRollout
 
 exit "$fail"
