@@ -293,11 +293,26 @@ absolute `capacity` and a `provisionedCapacity` value, passed to the backend at
 creation as four separate parameters.
 
 **Operational policy, freely mutable.** `maxConcurrentWorkerRestarts` caps how
-many Kubernetes worker nodes the operator may drain and restart at once, with a
-minimum of 1 and a default of 1 when unset. The effective value is
-`min(spec.maxConcurrentWorkerRestarts, status.maxFaultTolerance)`, computed by
-`effectiveConcurrentRestarts` and published to `status` so tooling reads one
-authoritative number rather than recomputing it.
+many Kubernetes worker nodes may be in maintenance at once, with a minimum of 1
+and no default. It is the owner's cap, for the sake of whatever else runs on the
+workers, and it is counted in workers on every cluster. A cluster that states
+none has none.
+
+It is one of two limits, and the maintenance gate applies them apart
+([`design-storagenode.md`](design-storagenode.md) §10). The other is what the
+storage can afford, `status.maxFaultTolerance`, which is not configurable and is
+counted in failure domains on a cluster whose remaining failure domains keep the
+control plane's floor (`domains - tolerance >= ndcs + npcs`), and in workers
+everywhere else. The cap is applied on top of that
+limit and cannot widen it. `status.maxConcurrentWorkerRestarts` publishes the cap
+as stated, and is absent when none is.
+
+The field had a default of 1 and its effective value was the smaller of it and
+the fault tolerance. On a cluster in failure-domain mode that made one worker at
+a time the behavior nobody had asked for, and the smaller of a count of workers
+and a count of failure domains is a number of neither. A cluster created while
+the default existed has 1 stored, and keeps one worker at a time until the field
+is cleared.
 
 **Two separate migration policies, deliberately not one.**
 `volumeMigrationSettings` controls manual migration and the post-migration data
@@ -465,9 +480,9 @@ layout rendered as `"<ndcs>x<npcs>"`. `status.status` is the backend-reported
 lifecycle status, and `status.configured` records that initial setup completed.
 
 `status.maxFaultTolerance` is the backend-reported number of nodes that may be
-simultaneously offline without violating redundancy, and it is the ceiling in the
-`effectiveConcurrentRestarts` computation published as
-`status.maxConcurrentWorkerRestarts`.
+simultaneously offline without violating redundancy, and it is the limit the
+maintenance gate applies beside the cap `status.maxConcurrentWorkerRestarts`
+publishes.
 
 `status.activeOpsRef` is the operation lock (§8). `status.rebalancingMetrics` is
 written by the auto-rebalancer each evaluation cycle and is specified in
@@ -656,7 +671,7 @@ status:
   erasureCodingScheme: 2x1
   configured: true
   maxFaultTolerance: 1
-  maxConcurrentWorkerRestarts: 1
+  maxConcurrentWorkerRestarts: 2
   rebalancing: false
   volumeMoveGeneration: 412
   realignedGeneration: 412
@@ -666,8 +681,8 @@ status:
 
 `status.step` is absent because the creation machine is terminal, and
 `status.activeOpsRef` is absent because no operation holds the lock.
-`maxConcurrentWorkerRestarts` reads 1 rather than the 2 the spec asks for, because
-the effective value is clamped to `maxFaultTolerance` (§3.1).
+`maxConcurrentWorkerRestarts` reads the 2 the spec states. It is the cap in
+workers, beside `maxFaultTolerance` and not clamped to it (§3.1).
 
 ---
 
@@ -2245,13 +2260,11 @@ type StorageClusterSpec struct {
 	// +optional
 	CriticalThreshold *CapacityThresholdSpec `json:"criticalThreshold,omitempty"`
 
-	// MaxConcurrentWorkerRestarts caps how many Kubernetes workers the operator
-	// may drain and restart at once. The effective value is the smaller of this
-	// and status.maxFaultTolerance, published as
-	// status.maxConcurrentWorkerRestarts so tooling reads one authoritative
-	// number rather than recomputing it.
+	// MaxConcurrentWorkerRestarts caps how many Kubernetes workers may be in
+	// maintenance at once, counted in workers on every cluster. It is applied
+	// on top of what the storage can afford, status.maxFaultTolerance, and
+	// cannot widen it. A cluster that states none has none.
 	// +kubebuilder:validation:Minimum=1
-	// +kubebuilder:default=1
 	// +optional
 	MaxConcurrentWorkerRestarts *int32 `json:"maxConcurrentWorkerRestarts,omitempty"`
 
@@ -2399,8 +2412,8 @@ type StorageClusterStatus struct {
 	// +optional
 	MaxFaultTolerance *int32 `json:"maxFaultTolerance,omitempty"`
 
-	// MaxConcurrentWorkerRestarts is the effective limit, the smaller of
-	// spec.maxConcurrentWorkerRestarts and maxFaultTolerance.
+	// MaxConcurrentWorkerRestarts is the worker cap in force: the one
+	// spec.maxConcurrentWorkerRestarts states, and absent when it states none.
 	// +optional
 	MaxConcurrentWorkerRestarts *int32 `json:"maxConcurrentWorkerRestarts,omitempty"`
 

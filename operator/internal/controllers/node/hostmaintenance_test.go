@@ -43,24 +43,31 @@ func aWindow(name string) *simplyblockv1alpha2.StorageNodeOps {
 }
 
 // aRunningWindow is somebody else's window, past Holding and therefore holding a
-// slot, against a node of its own on the given worker.
+// slot, against a node of its own on the given worker, which it has shut down.
 func aRunningWindow(
 	name, nodeName, worker string,
 ) (*simplyblockv1alpha2.StorageNodeOps, *simplyblockv1alpha2.StorageNode) {
 	ops := aWindow(name)
 	ops.Spec.NodeRef = nodeName
 	ops.Status.Phase = simplyblockv1alpha2.StorageNodeOpsPhaseRunning
-	ops.Status.Step = kubeStep(stepShuttingDown)
+	ops.Status.Step = kubeStep(stepAwaitingHost)
 
 	node := anOpsNode()
 	node.Name = nodeName
 	node.Spec.WorkerNode = worker
+	node.Status.Status = nodeStatusOffline
 	return ops, node
 }
 
-// allowing states how many workers the cluster can afford to have down at once,
-// which is the smaller of what it asks for and the fault tolerance the control
-// plane reports.
+// backdate moves a window's admission into the past.
+func (a *admissions) backdate(ops *simplyblockv1alpha2.StorageNodeOps, by time.Duration) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.at[client.ObjectKeyFromObject(ops)] = time.Now().Add(-by)
+}
+
+// allowing states how many units the storage can afford to have down at once,
+// which is the fault tolerance the control plane reports.
 func allowing(t *testing.T, apiClient client.Client, windows int32) {
 	t.Helper()
 	var cluster simplyblockv1alpha2.StorageCluster
@@ -68,9 +75,24 @@ func allowing(t *testing.T, apiClient client.Client, windows int32) {
 	if err := apiClient.Get(context.Background(), key, &cluster); err != nil {
 		t.Fatalf("reading the cluster: %v", err)
 	}
-	cluster.Status.MaxConcurrentWorkerRestarts = ptr.To(windows)
+	cluster.Status.MaxFaultTolerance = ptr.To(windows)
 	if err := apiClient.Status().Update(context.Background(), &cluster); err != nil {
-		t.Fatalf("stating the cluster's concurrency: %v", err)
+		t.Fatalf("stating the cluster's fault tolerance: %v", err)
+	}
+}
+
+// cappedAt states how many workers the cluster's owner lets restart at once,
+// which is spec.maxConcurrentWorkerRestarts.
+func cappedAt(t *testing.T, apiClient client.Client, workers int32) {
+	t.Helper()
+	var cluster simplyblockv1alpha2.StorageCluster
+	key := client.ObjectKey{Namespace: opsNamespace, Name: opsCluster}
+	if err := apiClient.Get(context.Background(), key, &cluster); err != nil {
+		t.Fatalf("reading the cluster: %v", err)
+	}
+	cluster.Spec.MaxConcurrentWorkerRestarts = ptr.To(workers)
+	if err := apiClient.Update(context.Background(), &cluster); err != nil {
+		t.Fatalf("capping the cluster's worker restarts: %v", err)
 	}
 }
 
@@ -118,6 +140,7 @@ func TestTheClusterSaysHowManyWorkersMayBeDownAtOnce(t *testing.T) {
 func TestAWindowStillWaitingHoldsNoSlot(t *testing.T) {
 	queued, itsNode := aRunningWindow("another-window", "another-node", opsElsewhere)
 	queued.Status.Step = kubeStep(stepHolding)
+	itsNode.Status.Status = nodeStatusOnline
 	r, _ := anOpsWorld(t, aControlPlane(), queued, itsNode)
 
 	if held(t, r, aWindow("a-window")) {
@@ -129,6 +152,7 @@ func TestAWindowStillWaitingHoldsNoSlot(t *testing.T) {
 func TestAFinishedWindowHoldsNoSlot(t *testing.T) {
 	over, itsNode := aRunningWindow("another-window", "another-node", opsElsewhere)
 	over.Status.Phase = simplyblockv1alpha2.StorageNodeOpsPhaseSucceeded
+	itsNode.Status.Status = nodeStatusOnline
 	r, _ := anOpsWorld(t, aControlPlane(), over, itsNode)
 
 	if held(t, r, aWindow("a-window")) {
@@ -552,6 +576,7 @@ func TestAFailedWindowLeavesTheWorkerDrainable(t *testing.T) {
 // prevent.
 func TestTheWorkersBudgetOutlivesTheFirstSocketToRelease(t *testing.T) {
 	sibling, itsNode := aRunningWindow("the-siblings-window", "the-sibling", opsWorker)
+	sibling.Status.Step = kubeStep(stepShuttingDown)
 	r, apiClient := anOpsWorld(t, aControlPlane(),
 		sibling, itsNode, aReadyStoragePod(opsWorker),
 		anSpdkPod(opsWorker, "4420"), anSpdkPod(opsWorker, "4422"))
@@ -593,6 +618,7 @@ func TestTheWorkersBudgetOutlivesTheFirstSocketToRelease(t *testing.T) {
 // review).
 func TestAFailedWindowLeavesASiblingsGuardStanding(t *testing.T) {
 	sibling, itsNode := aRunningWindow("the-siblings-window", "the-sibling", opsWorker)
+	sibling.Status.Step = kubeStep(stepShuttingDown)
 	spdk := anSpdkPod(opsWorker, "4420")
 	ops := anAdvancingOperation("a-window",
 		simplyblockv1alpha2.StorageNodeOpsActionHostMaintenance, stepShuttingDown)
