@@ -757,6 +757,12 @@ func (r *StorageClusterOpsReconciler) note(
 // recordStep persists the step the operation is about to be in, with the
 // instant it expires. Both travel together, because a step persisted without
 // its deadline restores as a step that can never time out.
+//
+// What the step before held goes in the same write. Its claim goes with
+// status.step, which is replaced whole, and the records of the calls a rolling
+// restart made for the nodes of its batch go with it: they are a step's data
+// as the claim is, and a record left for the next step to tell apart from its
+// own would be state the state machine does not hold.
 func (r *StorageClusterOpsReconciler) recordStep(
 	ctx context.Context,
 	ops *simplyblockv1alpha2.StorageClusterOps,
@@ -766,6 +772,9 @@ func (r *StorageClusterOpsReconciler) recordStep(
 	return r.writeStatus(ctx, ops, func(status *simplyblockv1alpha2.StorageClusterOpsStatus) {
 		status.Phase = simplyblockv1alpha2.StorageClusterOpsPhaseRunning
 		status.Step = statemachine.KubeSnapshot{State: string(next), Deadline: deadline}
+		if status.RollingRestart != nil {
+			status.RollingRestart.Calls = nil
+		}
 	})
 }
 

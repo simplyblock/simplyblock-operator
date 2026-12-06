@@ -1008,3 +1008,33 @@ func TestANodeOfTheBatchThatStartedLeavingIsAPeerAgain(t *testing.T) {
 		}
 	}
 }
+
+// The records of the calls made for a batch are a step's data, as its claim
+// is, and they go with the step. A record of the step before, left for the
+// next step to tell apart from its own, is state the state machine does not
+// hold: nothing of a step outlives the transition out of it.
+func TestTheRecordsOfAStepGoWithTheStep(t *testing.T) {
+	fleet := newDomainFleet(3)
+	r := newOpsReconciler(t, domainAPI(fleet), &recorder{}, domainCluster(),
+		newTestOps(simplyblockv1alpha2.StorageClusterOpsActionRollingRestart))
+
+	// The steps the batch was seen holding records in.
+	recorded := map[string]bool{}
+	for pass := 0; pass < 40 && len(recorded) < 2; pass++ {
+		ops, _ := reconcileOps(t, r, 1)
+		if ops.Status.RollingRestart == nil {
+			continue
+		}
+		for _, made := range ops.Status.RollingRestart.Calls {
+			recorded[ops.Status.Step.State] = true
+			if string(made.Step) != ops.Status.Step.State {
+				t.Fatalf("step %s holds a record of the call for node %s in step %s",
+					ops.Status.Step.State, made.Node, made.Step)
+			}
+		}
+	}
+	if len(recorded) < 2 {
+		t.Fatalf("the batch recorded calls in %d step(s), want two, so that one followed another",
+			len(recorded))
+	}
+}
