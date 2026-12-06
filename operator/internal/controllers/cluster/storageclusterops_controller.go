@@ -47,7 +47,6 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	"github.com/simplyblock/atlas/ptr"
 	"github.com/simplyblock/atlas/statemachine"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
@@ -1074,7 +1073,7 @@ func statedWorkerCap(specVal *int32) *int32 {
 	if specVal == nil || *specVal <= 0 {
 		return nil
 	}
-	return ptr.To(*specVal)
+	return specVal
 }
 
 // onFollowerSite reports whether the operation's cluster is a stretched
