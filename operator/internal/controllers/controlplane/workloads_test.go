@@ -426,6 +426,13 @@ func TestTheServicePoolsRunWhatTheyDeclare(t *testing.T) {
 				tc.name, len(d.Spec.Template.Spec.Containers), len(tc.services))
 		}
 
+		// A service with a command of its own, one an older image ships as a
+		// binary, is tested on its own (collector_test.go).
+		ownCommand := map[string]bool{}
+		for _, s := range tc.services {
+			ownCommand[s.name] = len(s.command) > 0
+		}
+
 		seen := map[string]bool{}
 		for _, container := range d.Spec.Template.Spec.Containers {
 			if seen[container.Name] {
@@ -433,6 +440,9 @@ func TestTheServicePoolsRunWhatTheyDeclare(t *testing.T) {
 			}
 			seen[container.Name] = true
 
+			if ownCommand[container.Name] {
+				continue
+			}
 			if len(container.Command) != 2 || container.Command[0] != "python3" {
 				t.Errorf("%s/%s runs %v, want a python3 module", tc.name, container.Name,
 					container.Command)
@@ -692,14 +702,14 @@ func TestNoExtraAdminServiceAccountsMeansTheOperatorAlone(t *testing.T) {
 	}
 }
 
-// The two-node arbiter and event collector must name what the control-plane
-// image ships (sbcli simplyblock_core/services/two_node_arbiter.py,
-// two_node_event_collector.py), or they crash-loop and pin the monitoring pod.
+// The two-node arbiter must name what the control-plane image ships (sbcli
+// simplyblock_core/services/two_node_arbiter.py), or it crash-loops and pins the
+// monitoring pod. The event collector, which older images ship as a binary, is
+// collector_test.go's.
 func TestTheTwoNodeServicesNameWhatTheImageShips(t *testing.T) {
 	d := findDeployment(t, managementAPIObjects(localControlPlane()), ComponentMonitoring)
 	want := map[string][]string{
-		"two-node-arbiter":         {"python3", "simplyblock_core/services/two_node_arbiter.py"},
-		"two-node-event-collector": {"python3", "simplyblock_core/services/two_node_event_collector.py"},
+		"two-node-arbiter": {"python3", "simplyblock_core/services/two_node_arbiter.py"},
 	}
 	for _, c := range d.Spec.Template.Spec.Containers {
 		if w, ok := want[c.Name]; ok {

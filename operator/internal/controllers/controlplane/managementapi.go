@@ -610,9 +610,26 @@ func monitoringServices() []service {
 		// model has no per-cluster gate, and both idle while no cluster is a
 		// two-node cluster with arbitration on.
 		{name: "two-node-arbiter", module: "simplyblock_core/services/two_node_arbiter.py"},
-		{name: "two-node-event-collector", module: "simplyblock_core/services/two_node_event_collector.py"},
+		// The images up to 26.4.0-beta6 ship the collector as a binary, later
+		// ones as a module. The operator is upgraded before the control plane,
+		// so it runs whichever the image has: a collector that names only the
+		// module crash-loops on the older image, and the ControlPlane, Degraded,
+		// never passes the upgrade's Preflight.
+		{
+			name:    "two-node-event-collector",
+			module:  twoNodeEventCollectorModule,
+			command: []string{"/bin/sh", "-c", "if [ -e " + twoNodeEventCollectorModule + " ]; then exec python3 " +
+				twoNodeEventCollectorModule + "; else exec " + twoNodeEventCollectorBinary + "; fi"},
+		},
 	}
 }
+
+// The two-node event collector as the images ship it: a Python module after
+// 26.4.0-beta6, a binary up to it.
+const (
+	twoNodeEventCollectorModule = "simplyblock_core/services/two_node_event_collector.py"
+	twoNodeEventCollectorBinary = "/usr/local/bin/sb-event-collector"
+)
 
 // taskServices are the runners that execute queued work. Their work is queued,
 // which is what makes this component non-essential in the phase table: a runner

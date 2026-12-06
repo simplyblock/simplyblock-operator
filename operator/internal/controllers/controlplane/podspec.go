@@ -176,9 +176,9 @@ type service struct {
 	// the image's working directory.
 	module string
 
-	// command, when set, replaces "python3 <module>": for a service the image
-	// ships as a binary rather than a Python module (the two-node event
-	// collector).
+	// command, when set, replaces "python3 <module>": for a service that is not
+	// shipped as a Python module by every image the operator meets (the two-node
+	// event collector, a binary up to 26.4.0-beta6).
 	command []string
 
 	// extraEnv is what this one service needs that the shared set does not
