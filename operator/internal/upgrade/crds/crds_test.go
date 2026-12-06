@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	"k8s.io/utils/ptr"
 )
 
 func TestLoad_ReadsEveryEmbeddedCRD(t *testing.T) {
@@ -102,6 +103,50 @@ func TestMatches_SeesARealConversionStrategy(t *testing.T) {
 	none.Spec.Conversion = &apiextensionsv1.CustomResourceConversion{Strategy: apiextensionsv1.NoneConverter}
 	if definition.Matches(none) {
 		t.Error("a CRD that converts by nothing matches one that converts by webhook")
+	}
+}
+
+func TestMatches_HoldsAgainstAConversionWebhookTheAPIServerCompleted(t *testing.T) {
+	// The generated file names the webhook's service without a port and
+	// without a CA bundle. The API server stores port 443, and the bundle is
+	// set at run time. Without both allowances, the CRD step failed its own
+	// verification on every CRD that converts, right after applying it.
+	definition := Definition{Object: &apiextensionsv1.CustomResourceDefinition{
+		Spec: apiextensionsv1.CustomResourceDefinitionSpec{
+			Versions: []apiextensionsv1.CustomResourceDefinitionVersion{{Name: "v1alpha2", Served: true, Storage: true}},
+			Conversion: &apiextensionsv1.CustomResourceConversion{
+				Strategy: apiextensionsv1.WebhookConverter,
+				Webhook: &apiextensionsv1.WebhookConversion{
+					ConversionReviewVersions: []string{"v1"},
+					ClientConfig: &apiextensionsv1.WebhookClientConfig{
+						Service: &apiextensionsv1.ServiceReference{Namespace: "simplyblock", Name: "webhook"},
+					},
+				},
+			},
+		},
+	}}
+
+	stored := definition.Object.DeepCopy()
+	stored.Spec.Conversion.Webhook.ClientConfig.Service.Port = ptr.To(int32(443))
+	if !definition.Matches(stored) {
+		t.Error("a CRD whose webhook port the API server defaulted does not match its file")
+	}
+
+	stored.Spec.Conversion.Webhook.ClientConfig.CABundle = []byte("issued at run time")
+	if !definition.Matches(stored) {
+		t.Error("a CRD whose webhook CA bundle was set at run time does not match its file")
+	}
+
+	moved := definition.Object.DeepCopy()
+	moved.Spec.Conversion.Webhook.ClientConfig.Service.Port = ptr.To(int32(8443))
+	if definition.Matches(moved) {
+		t.Error("a CRD whose webhook listens on another port matches")
+	}
+
+	renamed := definition.Object.DeepCopy()
+	renamed.Spec.Conversion.Webhook.ClientConfig.Service.Name = "another"
+	if definition.Matches(renamed) {
+		t.Error("a CRD whose webhook is another service matches")
 	}
 }
 
