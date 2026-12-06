@@ -122,7 +122,7 @@ func (r *StorageNodeOpsReconciler) maintenanceHold(
 		return false, err
 	}
 
-	limit := affordableUnits(&cluster)
+	limit := r.affordableUnits(&cluster)
 
 	layout, err := r.maintenanceLayout(ctx, &cluster)
 	if err != nil {

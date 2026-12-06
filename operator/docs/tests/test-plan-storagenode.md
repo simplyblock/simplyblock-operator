@@ -795,6 +795,13 @@ Files: `operator/internal/controllers/node/hostmaintenance_test.go`,
 | U-577 | A window that was waiting holds the management API pod once it shuts down           | Positive   | `TestAWindowThatWasWaitingHoldsTheAPIPodWhenItShutsDown`    |
 | U-580 | A waiting window takes its label off a management API pod that was held before      | Regression | `TestAWaitingWindowLetsGoOfAnAPIPodItHeldBefore`            |
 | U-581 | A waiting window keeps the API pod held only while a sibling window shuts down      | Boundary   | `TestAWaitingWindowKeepsTheAPIPodHeldOnlyForAShutdown`      |
+| U-628 | A window of a node that is down is admitted to the cluster its own node degraded                     | Regression | `TestAWindowOfANodeThatIsDownIsAdmitted`                    |
+| U-629 | A node still being added does not account for a degraded cluster                                     | Regression | `TestANodeBeingAddedDoesNotAccountForADegradedCluster`      |
+| U-630 | A node whose removal failed holds a window by its devices, not by its status                         | Regression | `TestANodeWhoseRemovalFailedIsJudgedByItsDevices`           |
+| U-631 | A window leaves `Holding` beside a node whose removal failed and that holds no data                  | Regression | `TestAWindowLeavesHoldingBesideANodeWhoseRemovalFailed`     |
+| U-632 | The stripe and the fault tolerance are the control plane's reading where it states them              | Regression | `TestTheLayoutIsTheControlPlanesWhereItStatesOne`           |
+| U-633 | The failure-domain rule shared with the rolling restart (`internal/utils`)                           | Boundary   | `TestFailureDomainIsTheUnit`                                |
+| U-635 | A `read_only` or `cannot_allocate` device still serves its chunks and holds no window                | Regression | `TestADeviceThatStillServesItsChunksHoldsNoWindow`          |
 
 ### Ops Shape: The Step Machine (design §6.3)
 
