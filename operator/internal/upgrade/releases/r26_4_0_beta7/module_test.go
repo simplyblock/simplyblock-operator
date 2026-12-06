@@ -16,6 +16,7 @@ import (
 	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	discoveryv1 "k8s.io/api/discovery/v1"
 	storagev1 "k8s.io/api/storage/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -149,6 +150,77 @@ func TestTheBeta6MetadataServerStateIsRemoved(t *testing.T) {
 	if err := s.Client.Get(ctx, client.ObjectKey{Name: "simplyblock-csi" + legacyStateSuffix},
 		&admissionregistrationv1.ValidatingAdmissionPolicyBinding{}); !apierrors.IsNotFound(err) {
 		t.Errorf("the binding is still there: %v", err)
+	}
+}
+
+// ownedBy is an owner reference to the StatefulSet as the controller sets it.
+func ownedBy(set *appsv1.StatefulSet) []metav1.OwnerReference {
+	return []metav1.OwnerReference{{APIVersion: "apps/v1", Kind: "StatefulSet", Name: set.Name, UID: set.UID,
+		Controller: ptr.To(true)}}
+}
+
+// Regression: 2026-12-06-pnfs-mds-not-recreated (beta6 to main upgrade test).
+// The metadata server's Service and EndpointSlice were owned by the beta6
+// StatefulSet, so deleting it had the garbage collector delete them as well.
+// The Service's ClusterIP is the address every pNFS volume was mounted at and
+// recorded in its PersistentVolume, so a Service created again under another
+// address left every mount failing. The step releases both from the
+// StatefulSet before deleting it.
+func TestTheMetadataServersMountAddressOutlivesItsStatefulSet(t *testing.T) {
+	set := legacyStatefulSet(true)
+	set.UID = "beta6-sts"
+	other := metav1.OwnerReference{APIVersion: "v1", Kind: "ConfigMap", Name: "keep", UID: "keep"}
+	svc := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: set.Name + "-nfs", Namespace: ns,
+		OwnerReferences: append(ownedBy(set), other)}, Spec: corev1.ServiceSpec{ClusterIP: "10.96.14.7"}}
+	eps := &discoveryv1.EndpointSlice{ObjectMeta: metav1.ObjectMeta{Name: set.Name + "-nfs-endpoints", Namespace: ns,
+		OwnerReferences: ownedBy(set)}, AddressType: discoveryv1.AddressTypeIPv4}
+	s := scopeWith(t, set, svc, eps)
+	ctx, subject := context.Background(), upgrade.TheUpgrade(ns)
+
+	if err := (pnfsMDSLegacyState{}).Apply(ctx, s, subject); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, obj := range []client.Object{&corev1.Service{}, &discoveryv1.EndpointSlice{}} {
+		name := svc.Name
+		if _, ok := obj.(*discoveryv1.EndpointSlice); ok {
+			name = eps.Name
+		}
+		if err := s.Client.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, obj); err != nil {
+			t.Fatalf("reading %s: %v", name, err)
+		}
+		for _, ref := range obj.GetOwnerReferences() {
+			if ref.UID == set.UID {
+				t.Errorf("%T %s is still owned by the deleted StatefulSet, so the garbage collector deletes it", obj, name)
+			}
+		}
+	}
+	var kept corev1.Service
+	if err := s.Client.Get(ctx, client.ObjectKeyFromObject(svc), &kept); err != nil {
+		t.Fatal(err)
+	}
+	if len(kept.OwnerReferences) != 1 || kept.OwnerReferences[0].UID != other.UID {
+		t.Errorf("owners = %v, want only the one that is not the StatefulSet", kept.OwnerReferences)
+	}
+	if kept.Spec.ClusterIP != svc.Spec.ClusterIP {
+		t.Errorf("ClusterIP = %q, want %q", kept.Spec.ClusterIP, svc.Spec.ClusterIP)
+	}
+}
+
+// The beta6 state disk's claim stays until its pod is gone, which the garbage
+// collector removes after the StatefulSet. A claim being deleted is removed as
+// far as the step goes, so the step's own check does not fail on it.
+func TestAClaimBeingDeletedCountsAsRemoved(t *testing.T) {
+	class := "simplyblock-csi-4f2c8a11" + legacyStateSuffix
+	now := metav1.Now()
+	s := scopeWith(t,
+		&corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: "state-simplyblock-csi-pnfs-mds-4f2c8a11-0",
+			Namespace: ns, DeletionTimestamp: &now, Finalizers: []string{"kubernetes.io/pvc-protection"}},
+			Spec: corev1.PersistentVolumeClaimSpec{StorageClassName: ptr.To(class)}})
+	ctx, subject := context.Background(), upgrade.TheUpgrade(ns)
+
+	if err := (pnfsMDSLegacyState{}).Verify(ctx, s, subject); err != nil {
+		t.Errorf("Verify = %v, want a claim on its way out to pass", err)
 	}
 }
 
