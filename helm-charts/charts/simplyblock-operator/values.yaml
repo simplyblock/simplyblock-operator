@@ -2,6 +2,10 @@
 # Copyright (c) Arm Limited and Contributors
 # Copyright (c) Intel Corporation
 ---
+# -- The chart version whose defaults these are. Leave it out of a values file: the chart
+# fills it in, and refuses values laid over another chart's defaults, which is what
+# `helm upgrade --reuse-values` produces. `make helm-sync` and the release stamp set it.
+chartDefaultsVersion: "26.4-dev"
 image:
   csiSnapshotterController:
     # -- CSI snapshot controller image, used when `snapshotcontroller.create` is `true`.
@@ -1645,3 +1649,7 @@ upgrade:
     # -- Runs the rollout Job. Off runs only the pre-upgrade hook, for a deployment that rolls
     # the control plane and the storage plane in its own maintenance window.
     enabled: true
+  # -- Lets an upgrade reset values the release set before to the chart's defaults. The chart
+  # refuses such an upgrade otherwise, because a `helm upgrade` that passes no values resets
+  # every one of them. Pass the values again instead, with `--reset-then-reuse-values` or `-f`.
+  allowDroppedValues: false

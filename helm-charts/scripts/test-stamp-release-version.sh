@@ -71,6 +71,15 @@ EOF_REPOS
   if grep -q 'registry\.simplyblock\.ai' "$copy/values.yaml"; then
     fail "$tag: the stamped values.yaml still names registry.simplyblock.ai"
   fi
+  # The defaults name the chart version the release packages them as, which is
+  # the tag without its "v", so the chart refuses them under any other chart.
+  local stamp
+  stamp="$("$YQ" -r '.chartDefaultsVersion' "$copy/values.yaml")"
+  [[ "$stamp" == "${tag#v}" ]] ||
+    fail "$tag: chartDefaultsVersion is '$stamp', want '${tag#v}'"
+  # The chart reads its defaults from a copy, which has to be the stamped one.
+  "$REPO/helm-charts/scripts/sync-chart-defaults.sh" --check "$copy" "${tag#v}" >/dev/null 2>&1 ||
+    fail "$tag: files/values-defaults.yaml is not the stamped values.yaml"
 }
 
 check v26.4.0 v26.4.0 26.4.0
