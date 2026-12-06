@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	policyv1 "k8s.io/api/policy/v1"
@@ -248,5 +249,32 @@ func TestAStoppingManagementAPIPodIsToldItsConnectionDrain(t *testing.T) {
 	if left := int(*spec.TerminationGracePeriodSeconds) - used; left < 5 {
 		t.Errorf("the sleep, the connection drain, and the wait take %d s of a grace period of %d s, "+
 			"which leaves the process %d s to exit", used, *spec.TerminationGracePeriodSeconds, left)
+	}
+}
+
+// A roll of the management API takes a replica's whole grace period per
+// replica where its pods cannot share a host and there is no host to spare:
+// the replacement waits for the pod it replaces, and that pod is finishing the
+// operations it started. The grace period went from thirty seconds to five
+// minutes, and the steps that wait for a roll have to have been sized for it.
+// Restarting is not one of them: it writes the restart stamps and ends.
+func TestTheStepsThatWaitForARollOfTheAPICoverItsGracePeriod(t *testing.T) {
+	spec := webAPIDeployment(aLocalControlPlane(simplyblockv1alpha2.ControlPlaneTLS{})).Spec.Template.Spec
+	if spec.TerminationGracePeriodSeconds == nil {
+		t.Fatal("the pod states no grace period")
+	}
+	grace := time.Duration(*spec.TerminationGracePeriodSeconds) * time.Second
+	if perReplica := webAPIRollBudget(1); perReplica < grace+time.Minute {
+		t.Errorf("a roll is budgeted %s per replica; the pod's grace period alone is %s", perReplica, grace)
+	}
+
+	// What a control plane runs when it states no number of replicas.
+	worst := webAPIRollBudget(apiReplicas(nil))
+	for step, budget := range map[string]time.Duration{
+		"Awaiting": awaitingOpsDeadline, "Verifying": verifyingDeadline,
+	} {
+		if budget < worst {
+			t.Errorf("%s gives a roll %s; the default replicas can take %s to be replaced", step, budget, worst)
+		}
 	}
 }
