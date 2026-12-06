@@ -59,8 +59,9 @@ func TestDefaultChangesIsSortedByPath(t *testing.T) {
 	from := map[string]any{"b": 1, "a": map[string]any{"z": 1, "y": 1}}
 	to := map[string]any{"b": 2, "a": map[string]any{"z": 2, "y": 2}}
 
-	var paths []string
-	for _, c := range DefaultChanges(from, to, nil) {
+	changes := DefaultChanges(from, to, nil)
+	paths := make([]string, 0, len(changes))
+	for _, c := range changes {
 		paths = append(paths, c.Path)
 	}
 	if want := []string{"a.y", "a.z", "b"}; !reflect.DeepEqual(paths, want) {
