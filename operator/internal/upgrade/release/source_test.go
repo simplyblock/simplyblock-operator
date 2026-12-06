@@ -48,9 +48,16 @@ func revision(t *testing.T, number int, chart, status string) *corev1.Secret {
 	}
 }
 
-func sourceOf(t *testing.T, target string, objects ...client.Object) (string, bool) {
+// The release the tests upgrade from, and the one they upgrade to.
+const (
+	beta6 = "26.4.0-beta6.2"
+	beta7 = "26.4.0-beta7"
+)
+
+// sourceOf is the source of an upgrade to beta7 over the given revisions.
+func sourceOf(t *testing.T, objects ...client.Object) (string, bool) {
 	t.Helper()
-	source, found, err := Source(t.Context(), clusterWith(t, objects...), "simplyblock", target)
+	source, found, err := Source(t.Context(), clusterWith(t, objects...), "simplyblock", beta7)
 	if err != nil {
 		t.Fatalf("Source: %v", err)
 	}
@@ -61,20 +68,20 @@ func sourceOf(t *testing.T, target string, objects ...client.Object) (string, bo
 // read the deployed revision, which was the target already, reported that
 // there was nothing to do, and completed with nothing upgraded.
 func TestSourceIsTheReleaseBeforeTheTargetOnceHelmHasUpgraded(t *testing.T) {
-	source, found := sourceOf(t, "26.4.0-beta7",
-		revision(t, 1, "26.4.0-beta6.2", "superseded"),
-		revision(t, 2, "26.4.0-beta7", "deployed"))
-	if !found || source != "26.4.0-beta6.2" {
+	source, found := sourceOf(t,
+		revision(t, 1, beta6, "superseded"),
+		revision(t, 2, beta7, "deployed"))
+	if !found || source != beta6 {
 		t.Errorf("source = %q (found %v), want 26.4.0-beta6.2, the release Helm upgraded from", source, found)
 	}
 }
 
 // The pre-upgrade hook runs while the target's revision is still pending.
 func TestSourceIsTheDeployedReleaseWhileTheUpgradeIsPending(t *testing.T) {
-	source, found := sourceOf(t, "26.4.0-beta7",
-		revision(t, 1, "26.4.0-beta6.2", "deployed"),
-		revision(t, 2, "26.4.0-beta7", "pending-upgrade"))
-	if !found || source != "26.4.0-beta6.2" {
+	source, found := sourceOf(t,
+		revision(t, 1, beta6, "deployed"),
+		revision(t, 2, beta7, "pending-upgrade"))
+	if !found || source != beta6 {
 		t.Errorf("source = %q (found %v), want 26.4.0-beta6.2", source, found)
 	}
 }
@@ -82,12 +89,12 @@ func TestSourceIsTheDeployedReleaseWhileTheUpgradeIsPending(t *testing.T) {
 // Further upgrades within the target, such as one that only changes values,
 // do not move the source.
 func TestSourceSkipsEveryRevisionOfTheTarget(t *testing.T) {
-	source, _ := sourceOf(t, "26.4.0-beta7",
-		revision(t, 3, "26.4.0-beta6.2", "superseded"),
-		revision(t, 4, "26.4.0-beta7", "superseded"),
-		revision(t, 5, "26.4.0-beta7", "superseded"),
-		revision(t, 6, "26.4.0-beta7", "deployed"))
-	if source != "26.4.0-beta6.2" {
+	source, _ := sourceOf(t,
+		revision(t, 3, beta6, "superseded"),
+		revision(t, 4, beta7, "superseded"),
+		revision(t, 5, beta7, "superseded"),
+		revision(t, 6, beta7, "deployed"))
+	if source != beta6 {
 		t.Errorf("source = %q, want 26.4.0-beta6.2", source)
 	}
 }
@@ -95,27 +102,27 @@ func TestSourceSkipsEveryRevisionOfTheTarget(t *testing.T) {
 // A revision that never ran, a failed upgrade to another release, is not
 // where the deployment comes from.
 func TestSourceIgnoresAFailedRevision(t *testing.T) {
-	source, _ := sourceOf(t, "26.4.0-beta7",
-		revision(t, 1, "26.4.0-beta6.2", "superseded"),
+	source, _ := sourceOf(t,
+		revision(t, 1, beta6, "superseded"),
 		revision(t, 2, "26.4.0-beta8", "failed"),
-		revision(t, 3, "26.4.0-beta7", "deployed"))
-	if source != "26.4.0-beta6.2" {
+		revision(t, 3, beta7, "deployed"))
+	if source != beta6 {
 		t.Errorf("source = %q, want 26.4.0-beta6.2", source)
 	}
 }
 
 // A release whose kept history is all at the target runs the target.
 func TestSourceIsTheTargetWhenEveryRevisionIsAtTheTarget(t *testing.T) {
-	source, found := sourceOf(t, "26.4.0-beta7",
-		revision(t, 7, "26.4.0-beta7", "superseded"),
-		revision(t, 8, "26.4.0-beta7", "deployed"))
-	if !found || source != "26.4.0-beta7" {
+	source, found := sourceOf(t,
+		revision(t, 7, beta7, "superseded"),
+		revision(t, 8, beta7, "deployed"))
+	if !found || source != beta7 {
 		t.Errorf("source = %q (found %v), want the target, so that there is nothing to do", source, found)
 	}
 }
 
 func TestSourceWithoutAReleaseIsNotFound(t *testing.T) {
-	if _, found := sourceOf(t, "26.4.0-beta7"); found {
+	if _, found := sourceOf(t); found {
 		t.Error("found a source without a Helm release")
 	}
 }
