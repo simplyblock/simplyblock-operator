@@ -616,8 +616,8 @@ func monitoringServices() []service {
 		// module crash-loops on the older image, and the ControlPlane, Degraded,
 		// never passes the upgrade's Preflight.
 		{
-			name:    "two-node-event-collector",
-			module:  twoNodeEventCollectorModule,
+			name:   "two-node-event-collector",
+			module: twoNodeEventCollectorModule,
 			command: []string{"/bin/sh", "-c", "if [ -e " + twoNodeEventCollectorModule + " ]; then exec python3 " +
 				twoNodeEventCollectorModule + "; else exec " + twoNodeEventCollectorBinary + "; fi"},
 		},
