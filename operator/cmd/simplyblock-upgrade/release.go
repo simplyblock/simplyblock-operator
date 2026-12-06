@@ -135,15 +135,18 @@ func selectReleases(ctx context.Context, s *session, opts releaseOptions) (relea
 
 	sourceText := opts.From
 	if sourceText == "" {
-		deployed, found, err := release.Deployed(ctx, s.Client, s.Runner.Scope.Namespace)
+		// The Helm release's history rather than its deployed revision: by the
+		// time the rollout runs, Helm has moved the deployed revision to the
+		// target, and a retried rollout would find nothing to do.
+		from, found, err := release.Source(ctx, s.Client, s.Runner.Scope.Namespace, strings.TrimPrefix(targetText, "v"))
 		if err != nil {
-			return releases.Selection{}, fmt.Errorf("read the deployed Helm release: %w", err)
+			return releases.Selection{}, fmt.Errorf("read the Helm release: %w", err)
 		}
-		if !found || deployed.ChartVersion == "" {
+		if !found || from == "" {
 			return releases.Selection{}, fmt.Errorf("no Helm release of the operator in namespace %s: "+
 				"pass --from with the release the deployment runs", s.Runner.Scope.Namespace)
 		}
-		sourceText = deployed.ChartVersion
+		sourceText = from
 	}
 	source, err := releases.ParseVersion(sourceText)
 	if err != nil {
