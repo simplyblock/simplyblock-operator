@@ -70,6 +70,10 @@ type Release struct {
 	// ChartVersion is the version of the chart the release installed, which is
 	// the release the deployment runs (design-release-upgrade.md §6.1).
 	ChartVersion string
+
+	// Defaults are the values.yaml of the chart the release installed, which
+	// Helm keeps with the chart. Values are laid over them.
+	Defaults map[string]any
 }
 
 // ObjectRef names one object a release manifest declares.
@@ -124,8 +128,9 @@ func Deployed(ctx context.Context, c client.Client, namespace string) (*Release,
 	return newest, newest != nil, nil
 }
 
-// stored is the part of Helm's release JSON this reads. The rest of it is the
-// chart, the values, and the hooks, none of which the handover enumerates.
+// stored is the part of Helm's release JSON this reads: the manifest, the
+// values, and the chart's version and defaults. The rest of the chart and the
+// hooks are left.
 type stored struct {
 	Name      string         `json:"name"`
 	Namespace string         `json:"namespace"`
@@ -136,6 +141,7 @@ type stored struct {
 		Metadata struct {
 			Version string `json:"version"`
 		} `json:"metadata"`
+		Values map[string]any `json:"values"`
 	} `json:"chart"`
 }
 
@@ -173,6 +179,7 @@ func decode(secret *corev1.Secret) (*Release, error) {
 		Values:    held2.Config,
 
 		ChartVersion: held2.Chart.Metadata.Version,
+		Defaults:     held2.Chart.Values,
 	}, nil
 }
 
