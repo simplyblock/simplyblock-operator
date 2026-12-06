@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/simplyblock/atlas/ptr"
+	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -433,5 +434,57 @@ func TestTheBundleInstallsTheConversionWebhookItsCRDsDial(t *testing.T) {
 	if service.Metadata.Name != utils.ConversionWebhookServiceName {
 		t.Errorf("the conversion webhook's Service is named %q, and the CRDs are pointed at %q",
 			service.Metadata.Name, utils.ConversionWebhookServiceName)
+	}
+}
+
+// The CA bundle is lost the same way the namespace is, and at the same moment:
+// whatever re-applies a converted CRD writes the shipped stanza back, which
+// carries no bundle at all. The Operator Lifecycle Manager does that on every
+// install and upgrade, and the upgrade tool does it after the webhook is already
+// serving.
+//
+// Nothing else in the conversion webhook's process restores it. The bootstrap
+// injects once, before the manager starts, and no rotator runs there. So the
+// standing correction has to carry the CA as well, or the API server is pointed
+// at the right service and refuses its certificate until the pod restarts.
+func TestConversionServiceReferenceRestoresTheCABundleOfAReappliedCRD(t *testing.T) {
+	crdName := ConvertedKindCRDNames()[0]
+
+	// The CRD as a re-apply leaves it: the shipped namespace, and no bundle.
+	crd := convertedCRD(crdName)
+	crd.Spec.Conversion.Webhook.ClientConfig.CABundle = nil
+	crd.Spec.Conversion.Webhook.ClientConfig.Service = &apiextensionsv1.ServiceReference{
+		Namespace: "some-other-namespace",
+		Name:      utils.ConversionWebhookServiceName,
+		Path:      ptr.To("/convert"),
+	}
+
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: utils.ConversionWebhookServerCertSecret, Namespace: "tenant-a"},
+		Data: map[string][]byte{
+			caCrtKey:        []byte(testCAData),
+			tlsCertFileName: []byte(testCertData),
+			tlsKeyFileName:  []byte(testKeyData),
+		},
+	}
+
+	c := fake.NewClientBuilder().WithScheme(newScheme(t)).WithObjects(crd, secret).Build()
+	r := &conversionServiceReconciler{client: c, apiReader: c, namespace: "tenant-a"}
+
+	if err := r.reconcileOnce(context.Background()); err != nil {
+		t.Fatalf("reconcileOnce: %v", err)
+	}
+
+	var got apiextensionsv1.CustomResourceDefinition
+	if err := c.Get(context.Background(), types.NamespacedName{Name: crdName}, &got); err != nil {
+		t.Fatalf("get crd: %v", err)
+	}
+	cc := got.Spec.Conversion.Webhook.ClientConfig
+	if string(cc.CABundle) != testCAData {
+		t.Errorf("conversion caBundle = %q, want %q: the API server cannot verify the webhook it was pointed at",
+			cc.CABundle, testCAData)
+	}
+	if cc.Service == nil || cc.Service.Namespace != "tenant-a" {
+		t.Errorf("conversion service = %+v, want namespace tenant-a", cc.Service)
 	}
 }

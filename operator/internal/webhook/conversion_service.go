@@ -9,20 +9,28 @@
 // cannot resolve, so every read of the kind fails until the reference is right,
 // and the operator is the only party that knows which namespace it is in.
 //
-// The CA bundle is injected separately and differently by each TLS provider —
-// cert-controller's rotator writes it for the self-signed provider, and
-// certManagerProvisioner writes it for cert-manager — but the namespace is the
-// same correction under both, so it lives here and runs once under either.
+// The CA bundle goes with it, because it is lost the same way. Whatever
+// re-applies a converted CRD writes the shipped stanza back, and the shipped
+// stanza carries no bundle. The bootstrap injects one before the manager starts
+// and nothing in the conversion webhook's process injects one afterward, so a
+// correction of the namespace alone leaves the API server pointed at the right
+// service and refusing its certificate until the pod restarts.
 
 package webhook
 
 import (
 	"context"
+	"fmt"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
+
+	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
 // conversionServiceInterval is how often the correction is re-applied.
@@ -82,11 +90,39 @@ func (r *conversionServiceReconciler) Start(ctx context.Context) error {
 }
 
 // reconcileOnce points every converted CRD's conversion webhook at this
-// operator's namespace. The CA is left alone: under the self-signed provider it
-// is cert-controller's rotator that owns the bundle, and under cert-manager the
-// provisioner rewrites it on every sync.
+// operator's namespace and at the CA its serving certificate was issued by.
 func (r *conversionServiceReconciler) reconcileOnce(ctx context.Context) error {
-	return injectConversionTrust(ctx, r.client, r.apiReader, nil, r.namespace)
+	ca, err := r.servingCA(ctx)
+	if err != nil {
+		return err
+	}
+	return injectConversionTrust(ctx, r.client, r.apiReader, ca, r.namespace)
+}
+
+// servingCA reads the CA to trust from the conversion webhook's serving Secret,
+// the same way the bootstrap reads it: cert-manager publishes the issuing CA in
+// ca.crt, and a self-signed issuer may omit it, in which case the leaf is its
+// own trust root.
+//
+// A Secret that is absent or empty yields no CA and no error. The bundle is then
+// left as it is and the namespace is still corrected, which is the most this
+// pass can do, and the next one reads the Secret again.
+func (r *conversionServiceReconciler) servingCA(ctx context.Context) ([]byte, error) {
+	var secret corev1.Secret
+	key := types.NamespacedName{Namespace: r.namespace, Name: utils.ConversionWebhookServerCertSecret}
+	if err := r.apiReader.Get(ctx, key, &secret); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("get the conversion webhook's serving secret: %w", err)
+	}
+	if ca := secret.Data[caCrtKey]; len(ca) > 0 {
+		return ca, nil
+	}
+	if crt := secret.Data[tlsCertFileName]; len(crt) > 0 {
+		return crt, nil
+	}
+	return nil, nil
 }
 
 // SetupConversionServiceReference adds the correction to the manager. It runs
