@@ -13324,14 +13324,7 @@
             "title": "Region"
           },
           "endpoint": {
-            "anyOf": [
-              {
-                "type": "null"
-              },
-              {
-                "type": "string"
-              }
-            ],
+            "type": "string",
             "title": "Endpoint"
           },
           "secondary_target": {
@@ -13625,14 +13618,7 @@
             "title": "Region"
           },
           "endpoint": {
-            "anyOf": [
-              {
-                "type": "null"
-              },
-              {
-                "type": "string"
-              }
-            ],
+            "type": "string",
             "title": "Endpoint"
           },
           "secondary_target": {
