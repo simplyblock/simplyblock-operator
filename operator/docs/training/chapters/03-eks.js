@@ -58,7 +58,7 @@ TRAINING.register({
           'It restarts the `kubelet` service if the kubelet does not yet report the new `hugepages-2Mi` amount. Running pods keep running.',
         ] },
         'The instance is not rebooted, and the kubelet configuration is not changed. The reservation does not survive a reboot, so the Job runs again each time the storage node starts.',
-        { code: '$ kubectl get node ip-10-0-1-11.ec2.internal -o jsonpath=\'{.status.allocatable.hugepages-2Mi}{"\\n"}\'\n0          # before the storage node starts\n8192Mi     # after the Job ran (example value)', title: 'Huge pages before and after' },
+        { code: '$ kubectl get node ip-10-0-1-11.ec2.internal -o jsonpath=\'{.status.allocatable.hugepages-2Mi}{"\\n"}\'\n0          # before the storage node starts\n7168Mi     # after the Job ran: 3584 pages, which cover the SPDK pod\'s 6658Mi', title: 'Huge pages before and after' },
         'What discovery reads on one worker, and what the draft does with it:',
         { table: { head: ['Read on the worker', 'Value', 'In the draft'], rows: [
           ['NVMe devices', 'Two instance-store disks, one root EBS volume', 'Two devices per worker'],

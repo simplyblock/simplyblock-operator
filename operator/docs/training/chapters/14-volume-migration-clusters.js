@@ -2,15 +2,17 @@
 // running. Two paths: a ReplicationOps migration over a pair and a
 // migration-mode policy, between any two clusters of one control plane, and a
 // PersistentVolumeOps Relocate between the placement groups of a supercluster.
-// The chapter teaches the replication path first, then the relocation, then
-// what both need and how a migration differs from a DR failover. Moving every
+// The chapter teaches the replication path first, then a pair toward a cluster
+// on its own control plane (spec.peer) and why a migration over it fails, then
+// the relocation, what both need, and how a migration differs from a DR
+// failover. Moving every
 // volume of a cluster with scope cluster is the next chapter,
 // cluster-live-migration.
 TRAINING.register({
   id: 'volume-migration-clusters',
   title: 'Live migration of volumes between storage clusters',
-  summary: 'Moving mounted volumes to another storage cluster of the same control plane while pods keep running: a ReplicationOps migration with its dry run, forecast, and per-volume cutover, and a PersistentVolumeOps Relocate between the placement groups of a supercluster.',
-  goal: 'After this chapter you can enroll volumes in a migration policy, forecast and run their move to a second cluster, follow each cutover, relocate a volume inside a supercluster, and name what a move between clusters needs.',
+  summary: 'Moving mounted volumes to another storage cluster of the same control plane while pods keep running: a ReplicationOps migration with its dry run, forecast, and per-volume cutover, and a PersistentVolumeOps Relocate inside a supercluster. Also how to pair with a cluster on its own control plane through `spec.peer`, and why a migration over that pair fails.',
+  goal: 'After this chapter you can enroll volumes in a migration policy, forecast and run their move to a second cluster, follow each cutover, relocate a volume inside a supercluster, pair with a cluster on another control plane, and name what a move between clusters needs.',
 
   sections: [
     {
@@ -22,7 +24,11 @@ TRAINING.register({
           'It **cuts the volume over**: I/O waits a few seconds while the last changes are copied.',
           'The volume\'s paths switch to the target cluster. The pod is not restarted, and nothing is remounted.',
         ] },
-        'Both clusters must be served by the **same control plane**. A second site is a second storage cluster of that control plane.',
+        'A **control plane** is the management service that runs storage clusters. A second site can be a second cluster of the same control plane, or it can run its own control plane.',
+        { table: { head: ['Setup', 'Pair', 'Migration'], rows: [
+          ['Both clusters on one control plane', '`targetCluster` only', 'works'],
+          ['Target on its own control plane, the **peer**', '`targetCluster` and `spec.peer`', 'fails. Replication works, but the move does not'],
+        ] } },
         { table: { head: ['Path', 'What you write', 'Between'], rows: [
           ['Replication migration', '`ReplicationPair`, `ReplicationPolicy` with `mode: migration`, an annotation on each claim, and `ReplicationOps` with `action: migration`', 'any two clusters of one control plane'],
           ['Supercluster relocation', 'one `PersistentVolumeOps` with `action: Relocate`', 'two placement groups of one supercluster'],
@@ -49,7 +55,7 @@ TRAINING.register({
           ['`cutover_pending`', 'the cutover waits for the target paths on the host'],
           ['`cutover_done`', 'the target cluster serves the volume'],
           ['`failed_over`', 'failed over for DR. Fail it back first'],
-          ['`error`', 'a control-plane call failed, for example for an encrypted volume'],
+          ['`error`', 'a control-plane call failed, for example, for an encrypted volume'],
         ] } },
         'Each source storage node copies **one migrating volume at a time**. This starts as soon as claims are enrolled. With 6 claims on one node, one copies and 5 wait.',
         { callout: 'Scopes `policy`, `volume`, and `target` only see claims in the namespace of the policy. For claims in other namespaces, use scope `cluster`. See the [chapter on migrating a whole cluster](chapter.html?c=cluster-live-migration).', kind: 'note' },
@@ -69,6 +75,54 @@ TRAINING.register({
           { at: 'namespace: simplyblock', text: 'The policy\'s namespace, so a policy-scoped migration sees it.' },
           { at: 'replication-policy: move-to-site-b', text: 'The policy name. From another namespace, write `simplyblock/move-to-site-b`.' },
           { at: 'storageClassName: simplyblock-site-a', text: 'A class of the source cluster.' },
+        ] },
+      ],
+    },
+    {
+      heading: 'A target cluster on its own control plane',
+      body: [
+        'When site b runs its own control plane, the pair names that control plane in `spec.peer`. Site b\'s control plane is then the **peer**.',
+        { callout: 'A migration does not work across control planes. The pair becomes ready and volumes replicate to the peer. But the control plane plans a move only to a cluster it manages itself, so the dry run and the real run both fail. A Relocate cannot cross control planes either, because every member of a supercluster belongs to one control plane.', kind: 'warn' },
+        'You still need this pair for DR toward the peer, as in the [asynchronous DR chapter](chapter.html?c=async-dr). To move a workload to the peer, fail it over there. The pod restarts on the copy.',
+        'Collect three values on site b:',
+        { list: [
+          '**The target\'s UUID**, from `status.uuid` of its StorageCluster. Write it in `targetCluster`. A name is looked up among this site\'s StorageClusters and never resolves.',
+          '**The cluster secret** of the target cluster: the credential the peer accepts for that one cluster. The operator on site b keeps it in the Secret `simplyblock-cluster-<cluster name>` under the key `secret`. On the peer\'s control plane, `sbctl cluster get-secret <uuid>` prints the same value.',
+          '**Optionally, the CA** that signs the certificate of the peer\'s API, as PEM. Without it, the system trust store is used.',
+        ] },
+        { code: '# On site b\n$ kubectl get storagecluster site-b -n simplyblock -o jsonpath=\'{.status.uuid}\'\n7c1e2f3a-4b5d-4e6f-8a9b-0c1d2e3f4a5b\n$ kubectl get secret simplyblock-cluster-site-b -n simplyblock -o jsonpath=\'{.data.secret}\' | base64 -d > site-b.secret\n\n# On site a\n$ kubectl create secret generic site-b-peer -n simplyblock --from-file=secret=site-b.secret --from-file=ca.crt=site-b-ca.pem\n$ kubectl apply -f 08-replicationpair-peer.yaml', title: 'Creating the peer credentials' },
+        'The cluster secret opens only that one cluster on the peer. Keep the Secret as private as any other credential.',
+        'What the operator does with `spec.peer`:',
+        { steps: [
+          'It reads the Secret. The key `secret` is required, and `ca.crt` is optional.',
+          'It asks this site\'s control plane to create the replication target. That control plane calls the peer and checks that the peer answers for the target UUID.',
+          'It writes an entry for the target into `simplyblock-csi-secret-v2`, marked `peer`, with the peer\'s endpoint and the secret. The CSI driver on this site can then reach volumes whose handle names the target cluster, for example, after a failover. The entry is refreshed every minute and removed with the pair.',
+        ] },
+        { code: '$ kubectl get relpair site-a-to-site-b -n simplyblock\nNAME               SOURCE   TARGET                                 READY   AGE\nsite-a-to-site-b   site-a   7c1e2f3a-4b5d-4e6f-8a9b-0c1d2e3f4a5b   true    1m\n$ kubectl get secret simplyblock-csi-secret-v2 -n simplyblock -o jsonpath=\'{.data.secret\\.json}\' | base64 -d\n{"clusters": [\n  {"cluster_id": "3a9c7e15-...", "cluster_endpoint": "http://simplyblock-webappapi...", "cluster_secret": "...", "local": true},\n  {"cluster_id": "7c1e2f3a-...", "cluster_endpoint": "https://sb-mgmt.site-b.example.com", "cluster_secret": "...", "peer": true}]}', title: 'A ready peer pair and its CSI entry (shortened)' },
+        'The CSI driver does not use `ca.crt`. It checks the peer\'s certificate with its own TLS settings.',
+        'The control plane keeps the secret it got when the target was created. A new value in the Secret reaches the CSI entry, but not the control plane.',
+        'Admission refuses an endpoint without a scheme:',
+        { code: 'The ReplicationPair "site-a-to-site-b" is invalid: spec.peer.endpoint: Invalid value: "sb-mgmt.site-b.example.com": spec.peer.endpoint in body should match \'^https?://\'', title: 'A refused endpoint' },
+        'Until the pair is ready, the operator retries every 30 seconds and writes the reason to `status.message`:',
+        { table: { head: ['Message (shortened)', 'Cause'], rows: [
+          ['`peer control plane: read peer credentials simplyblock/site-b-peer: secrets "site-b-peer" not found`', 'the Secret is missing or in another namespace'],
+          ['`peer control plane: peer credentials simplyblock/site-b-peer have no key "secret"`', 'the Secret has no key `secret`, or it is empty'],
+          ['`... status 502: Peer control plane: GET https://sb-mgmt.site-b.example.com/api/v2/_peer/clusters/7c1e.../info: refused with 401`', 'the secret is wrong, or belongs to another cluster'],
+          ['`... status 502: Peer control plane: GET https://.../info: HTTPSConnectionPool(...): Max retries exceeded ...`', 'the peer cannot be reached, or its certificate does not match `ca.crt`'],
+        ] } },
+        { code: '$ kubectl get relpair site-a-to-site-b -n simplyblock -o jsonpath=\'{.status.message}\'\nfailed to create backend ReplicationTarget: create replication target: status 502: Peer control plane: GET https://sb-mgmt.site-b.example.com/api/v2/_peer/clusters/7c1e2f3a-4b5d-4e6f-8a9b-0c1d2e3f4a5b/info: refused with 401', title: 'A wrong secret' },
+        'A migration over a peer pair ends `Failed`. A dry run fails at once. A real run first waits in `AwaitingReplication`, then fails the same way:',
+        { code: '$ kubectl get replops forecast-move-to-site-b -n simplyblock -o jsonpath=\'{.status.message}\'\ncreate migration plan: status 400: cluster not found: 7c1e2f3a-4b5d-4e6f-8a9b-0c1d2e3f4a5b', title: 'A migration toward a peer' },
+        'After that, the enrolled claims keep replicating to the peer. Remove their annotation to stop.',
+      ],
+      examples: [
+        { title: 'A pair toward a peer control plane', file: 'examples/volume-migration-clusters/08-replicationpair-peer.yaml', notes: [
+          { at: 'name: site-b-peer', text: 'The credentials Secret, in the pair\'s namespace.' },
+          { at: 'secret: replace-with', text: 'The cluster secret of site-b, read on site b. Required.' },
+          { at: 'ca.crt: |', text: 'Optional. The CA that signs the peer API\'s certificate.' },
+          { at: 'targetCluster: 7c1e2f3a', text: 'The target\'s UUID. It has no StorageCluster on this site.' },
+          { at: 'endpoint: https://', text: 'The root URL of the peer\'s API. Must start with `http://` or `https://`.' },
+          { at: 'credentialsSecretRef: site-b-peer', text: 'The Secret, by name.' },
         ] },
       ],
     },
@@ -195,7 +249,7 @@ TRAINING.register({
           ['`Verifying`', 'checks the move, writes `relocated-to`', '10 min'],
         ] } },
         { code: '$ kubectl apply -f 06-persistentvolumeops-relocate.yaml\n$ kubectl get pvops relocate-orders-db -w\nNAME                 VOLUME                                     ACTION     TARGET   TARGET CLUSTER   GROUP   PHASE     STEP             AGE\nrelocate-orders-db   pvc-4b1d2e7a-9c3f-4a85-b6d0-2e1f7c9a3b58   Relocate   <none>   prod-fast-mzt    <none>  Running   Replicating      2m\nrelocate-orders-db   pvc-4b1d2e7a-9c3f-4a85-b6d0-2e1f7c9a3b58   Relocate   <none>   prod-fast-mzt    <none>  Running   AttachingPaths   17m', title: 'Following a Relocate' },
-        '**`Committing` is the point of no return.** Before it, `spec.abort: true` ends the operation `Aborted`. After it, an abort is ignored (`RelocationAbortIgnored`) and deletion is refused.',
+        '**`Committing` is the point of no return.** Before it, `spec.abort: true` ends the operation `Aborted`. After it, an abort is ignored (`RelocationAbortIgnored`) and deletion is refused. Once set, `spec.abort` cannot be set back to `false`.',
         'If the control plane proceeds before a node has the target paths, the node appears in `status.relocate.nodesMissingPaths` (`CutoverWithoutPaths`). The operation ends `Failed`. Restart the pods on those nodes. Read events with `kubectl describe pvops`.',
       ],
       examples: [
@@ -213,10 +267,10 @@ TRAINING.register({
       body: [
         'Check these before you start. The operator does not check most of them.',
         { list: [
-          '**One control plane** for both clusters.',
+          '**One control plane** for both clusters. A pair with `spec.peer` replicates, but a migration over it fails.',
           '**Storage networks that reach each other.** The copy travels over NVMe-oF.',
           '**Hosts that reach the target\'s storage nodes.** Otherwise the preconnect Job fails.',
-          '**The target in `simplyblock-csi-secret-v2`.** The operator adds every StorageCluster it manages. Add an outside cluster under `spec.remoteClusters` of the SimplyblockDriver.',
+          '**The target in `simplyblock-csi-secret-v2`.** The operator adds every cluster its control plane lists, and a pair with `spec.peer` adds its target. Add any other outside cluster under `spec.remoteClusters` of the SimplyblockDriver.',
           '**NVMe multipathing** on every host.',
           '**No encrypted volumes.**',
         ] },
@@ -234,7 +288,7 @@ TRAINING.register({
       ],
       examples: [
         { title: 'A target outside this Kubernetes cluster', file: 'examples/volume-migration-clusters/07-simplyblockdriver-remote-cluster.yaml', notes: [
-          { at: 'remoteClusters:', text: 'Clusters whose control plane runs elsewhere. The operator writes each one into the CSI Secret.' },
+          { at: 'remoteClusters:', text: 'Clusters that this control plane does not list and no peer pair registers. The operator writes each one into the CSI Secret.' },
           { at: 'clusterID:', text: 'The target cluster\'s UUID, the same value the pair uses.' },
           { at: 'endpoint:', text: 'The management API that serves the cluster.' },
           { at: 'name: site-b-credentials', text: 'A Secret in this namespace with the key `cluster_secret`.' },
@@ -252,6 +306,8 @@ TRAINING.register({
           { symptom: '`PreconnectFailed` repeats.', cause: 'The host cannot reach the target\'s storage nodes.', fix: 'Fix the route. After 120 seconds the cutover proceeds, and that pod needs a restart.' },
           { symptom: 'The plan ends `partial`, with a consistency-group reason in `detail`.', cause: 'Only part of a group was in the scope.', fix: 'Enroll the whole group and run a new migration.' },
           { symptom: 'A restarted pod cannot stage its volume.', cause: 'The target is missing from `simplyblock-csi-secret-v2`.', fix: 'Add the target as a StorageCluster or under `spec.remoteClusters`.' },
+          { symptom: 'A pair with `spec.peer` never becomes ready, and `status.message` is empty.', cause: '`targetCluster` is a name. The target has no StorageCluster on this site.', fix: 'Write the target\'s UUID. `targetCluster` cannot change, so delete the pair and create it again.' },
+          { symptom: 'A migration fails with "create migration plan: status 400: cluster not found".', cause: 'The pair\'s target is on a peer control plane.', fix: 'Move with a DR failover instead, or migrate to a cluster of this control plane.' },
           { symptom: 'A Relocate waits in `Validating` with `TargetMemberNotReady`.', cause: 'The target placement group does not accept volumes yet.', fix: 'Bring it online within 15 minutes, or write the operation again.' },
           { symptom: '`spec.abort` on a Relocate does nothing.', cause: 'It is past `Committing`.', fix: 'Let it finish.' },
         ] },
@@ -263,7 +319,7 @@ TRAINING.register({
     { topic: 'Live migration basics', cat: 'concept', text: 'What happens to a pod\'s I/O while its volume is cut over to another cluster?', options: ['It is held for a few seconds while the last changes are copied, then resumes on the target cluster', 'The pod is restarted on a node of the target cluster', 'The volume is unmounted and mounted again', 'It continues without any pause', 'The PersistentVolume is replaced by a new one'], correct: [0], explain: 'The cutover freezes the volume briefly, copies the last changes, and switches the paths. The pod and its mount stay as they are.' },
     { topic: 'Live migration basics', cat: 'concept', text: 'Which operations move a mounted volume to another storage cluster?', options: ['A ReplicationOps with `action: migration`', 'A PersistentVolumeOps with `action: Relocate`', 'A PersistentVolumeOps with `action: Migrate`', 'A ReplicationOps with `action: failover`', 'A ReplicationOps with `action: trigger`'], correct: [0, 1], explain: 'The replication migration works between any two clusters of one control plane, and Relocate between placement groups of a supercluster. `Migrate` stays inside one cluster, a failover is the unplanned DR operation, and `trigger` only takes a snapshot.' },
     { topic: 'Live migration basics', cat: 'concept', text: 'Which statements about the I/O freeze at a cutover are true?', options: ['The control plane starts the freeze only when the last convergence round took at most about 6 seconds', 'If the final copy fails, the source paths are restored and I/O resumes on the source', 'The target keeps the source volume\'s NQN and namespace ID, so the host sees new paths to the same namespace', 'The freeze lasts as long as the whole copy', 'During the freeze, writes go to both clusters'], correct: [0, 1, 2], explain: 'The convergence keeps the final delta small, and a failed final copy returns I/O to the source. The bulk of the data is copied before the freeze, and writes are held, not duplicated.' },
-    { topic: 'Live migration basics', cat: 'concept', text: 'Between which clusters can a ReplicationOps migration move a volume?', options: ['Two storage clusters served by the same control plane', 'Two clusters served by different control planes', 'The two sites of one stretched cluster', 'Two storage nodes of one cluster', 'Any two Kubernetes clusters, whatever serves their storage'], correct: [0], explain: 'Replication works between clusters of one control plane. A stretched cluster is one storage cluster, and moving between nodes is `Migrate`.' },
+    { topic: 'Live migration basics', cat: 'concept', text: 'Between which clusters can a ReplicationOps migration move a volume?', options: ['Two storage clusters served by the same control plane', 'Two clusters served by different control planes', 'The two sites of one stretched cluster', 'Two storage nodes of one cluster', 'Any two Kubernetes clusters, whatever serves their storage'], correct: [0], explain: 'A pair with `spec.peer` replicates to a cluster on another control plane, but the control plane plans a migration only to a cluster it manages itself. A stretched cluster is one storage cluster, and moving between nodes is `Migrate`.' },
     { topic: 'Live migration basics', cat: 'field', text: 'Which kind and version pairs does this chapter use?', options: ['`ReplicationPair` in `storage.simplyblock.io/v1alpha1`', '`ReplicationPolicy` in `storage.simplyblock.io/v1alpha1`', '`ReplicationOps` in `storage.simplyblock.io/v1alpha1`', '`ReplicationOps` in `storage.simplyblock.io/v1alpha2`', '`PersistentVolumeOps` in `storage.simplyblock.io/v1alpha1`'], correct: [0, 1, 2], explain: 'The replication kinds stay on `v1alpha1`. PersistentVolumeOps is a `v1alpha2` kind.' },
 
     { topic: 'Pair, policy, and enrollment', cat: 'field', text: 'Which statements about `spec.targetCluster` of a ReplicationPair are true?', options: ['It can be a StorageCluster name in the pair\'s namespace', 'It can be the cluster\'s UUID', 'It cannot be changed after creation', 'It may name a supercluster', 'It names a ControlPlane object'], correct: [0, 1, 2], explain: 'A name is resolved to the cluster\'s UUID, and a UUID is used as it is. A supercluster is refused as either side.' },
@@ -296,11 +352,16 @@ TRAINING.register({
     { topic: 'Relocate', cat: 'concept', text: 'Which volumes does one Relocate move?', options: ['The named volume', 'Every volume sharing its NVMe-oF subsystem', 'Every volume in the claim\'s namespace', 'Every volume of the source placement group', 'Only the named volume, while volumes in its subsystem stay'], correct: [0, 1], explain: 'Volumes of one subsystem replicate to the same target, so they move together and are listed in `status.relocate.volumes`.' },
     { topic: 'Relocate', cat: 'action', text: 'The control plane cut a volume over on its timeout before a consuming node had the target paths. What does the Relocate do?', options: ['Lists the node in `status.relocate.nodesMissingPaths` with `CutoverWithoutPaths`', 'Still marks the PersistentVolume with `relocated-to`', 'Ends `Failed`, naming the nodes whose pods must be restarted', 'Moves the volume back to the source', 'Ends `Succeeded`'], correct: [0, 1, 2], explain: 'The volume did move, so the mark is written, and the operation fails so that you see which pods lost the volume.' },
 
-    { topic: 'Requirements and comparisons', cat: 'concept', text: 'Which must hold for a volume to move to another cluster by replication?', options: ['One control plane serves both clusters', 'The two clusters\' storage networks reach each other', 'The consuming hosts reach the target\'s storage nodes', '`simplyblock-csi-secret-v2` lists the target cluster', 'Both clusters have the same number of storage nodes'], correct: [0, 1, 2, 3], explain: 'The copy crosses the storage networks, the preconnect runs on each host, and the driver reaches the target through the Secret. Node counts need not match.' },
+    { topic: 'Requirements and comparisons', cat: 'concept', text: 'Which must hold for a volume to move to another cluster by replication?', options: ['One control plane serves both clusters', 'The two clusters\' storage networks reach each other', 'The consuming hosts reach the target\'s storage nodes', '`simplyblock-csi-secret-v2` lists the target cluster', 'Both clusters have the same number of storage nodes'], correct: [0, 1, 2, 3], explain: 'A migration plan needs both clusters on one control plane. The copy crosses the storage networks, the preconnect runs on each host, and the driver reaches the target through the Secret. Node counts need not match.' },
     { topic: 'Requirements and comparisons', cat: 'concept', text: 'Which set a migration apart from a DR failover?', options: ['A migration is planned and runs with both clusters up', 'A migration ends with slots in `cutover_done`, a failover with slots in `failed_over`', 'A migration copies the last changes before each cutover', 'A failover can run while the source cluster is down', 'A migration needs a policy in `failover` mode'], correct: [0, 1, 2, 3], explain: 'A failover is the unplanned DR operation against the copy the target holds. A migration uses a policy in `migration` mode.' },
     { topic: 'Requirements and comparisons', cat: 'concept', text: 'A volume lives in a cluster that belongs to no supercluster. What moves it to another cluster?', options: ['A ReplicationOps migration', 'A PersistentVolumeOps Relocate', 'A PersistentVolumeOps Migrate', 'Editing the PersistentVolume\'s handle', 'Changing the claim\'s StorageClass'], correct: [0], explain: 'Relocate needs a supercluster, `Migrate` stays in one cluster, and a handle or a bound claim\'s class cannot change.' },
     { topic: 'Requirements and comparisons', cat: 'action', text: 'A migration at scope `policy` names a policy in `failover` mode. What happens?', options: ['The control plane moves the volumes anyway, and their DR protection ends', 'Admission refuses it', 'The volumes are skipped as replicating in `failover` mode', 'It runs as a failover', 'The operator switches the policy to `migration` mode'], correct: [0], explain: 'Only scope `cluster` checks the mode. The control plane moves every volume the operator lists, so write a separate policy in `migration` mode.' },
-    { topic: 'Requirements and comparisons', cat: 'field', text: 'The target cluster is run outside this Kubernetes cluster. How does the CSI driver here get its endpoint and credentials?', options: ['From `spec.remoteClusters` of the SimplyblockDriver, which the operator writes into `simplyblock-csi-secret-v2`', 'From the ReplicationPair', 'From the ReplicationPolicy', 'It needs none, because the source cluster forwards the calls', 'From a ControlPlane object for the target'], correct: [0], explain: 'The driver reads every cluster from the Secret. Local StorageClusters get entries from the operator, and outside clusters are declared in `spec.remoteClusters`.' },
+    { topic: 'Requirements and comparisons', cat: 'field', text: 'The target cluster runs on its own control plane, and the pair sets `spec.peer`. How does the CSI driver here get the target\'s endpoint and credentials?', options: ['The pair writes an entry marked `peer` into `simplyblock-csi-secret-v2`, with the peer\'s endpoint and the secret', 'You must also list the target under `spec.remoteClusters`', 'From the ReplicationPolicy', 'It needs none, because the source cluster forwards the calls', 'From a ControlPlane object for the target'], correct: [0], explain: 'The driver reads every cluster from the Secret. The pair refreshes its entry every minute and removes it when the pair is deleted. `spec.remoteClusters` is for other outside clusters.' },
+    { topic: 'Target on a peer control plane', cat: 'field', text: 'Which keys does the Secret named in `spec.peer.credentialsSecretRef` hold?', options: ['`secret`, the cluster secret of the target cluster, required', '`ca.crt`, the CA that signs the peer API\'s certificate, optional', '`cluster_secret`, required', '`token`, a Kubernetes service account token', '`endpoint`, the peer\'s URL'], correct: [0, 1], explain: 'The endpoint is in the pair itself. `cluster_secret` is the key of a `spec.remoteClusters` Secret, not a peer Secret.' },
+    { topic: 'Target on a peer control plane', cat: 'action', text: 'Where do you get the value for the key `secret` of the peer Secret?', options: ['On site b, from the Secret `simplyblock-cluster-<cluster name>`, key `secret`', 'On the peer\'s control plane, from `sbctl cluster get-secret <uuid>`', 'From this site\'s Secret `simplyblock-cluster-site-a`', 'From `simplyblock-csi-secret-v2` on this site, before the pair exists', 'It is generated by the operator when the pair is created'], correct: [0, 1], explain: 'It is the target cluster\'s own cluster secret, which only the peer knows. The source cluster\'s secret is refused with 401.' },
+    { topic: 'Target on a peer control plane', cat: 'field', text: 'How do you write `targetCluster` in a pair with `spec.peer`?', options: ['As the target cluster\'s UUID', 'As the target\'s StorageCluster name on site b', 'As the peer\'s endpoint', 'As `site-b/<name>`', 'As the name of the credentials Secret'], correct: [0], explain: 'A name is looked up among this site\'s StorageClusters, and the target has none here. The pair then never becomes ready.' },
+    { topic: 'Target on a peer control plane', cat: 'concept', text: 'You run a migration over a pair whose target is on a peer control plane. What happens?', options: ['A dry run fails with "create migration plan: status 400: cluster not found"', 'A real run waits for replication, then fails the same way', 'The volumes move, but without a forecast', 'Admission refuses the ReplicationOps', 'The operator commits each volume alone'], correct: [0, 1], explain: 'The pair and replication work, but the control plane plans a move only to a cluster it manages itself. Admission does not check the peer.' },
+    { topic: 'Target on a peer control plane', cat: 'action', text: 'A peer pair shows "refused with 401" in `status.message`. What is the likely cause?', options: ['The `secret` is wrong or belongs to another cluster', 'The peer cannot be reached', 'The Secret is missing', '`ca.crt` is missing', 'The target UUID is a name'], correct: [0], explain: 'The peer answered and refused the credential. An unreachable peer gives "Max retries exceeded", a missing Secret gives "not found", and a missing `ca.crt` is allowed.' },
   ],
 
   tasks: [
@@ -371,6 +432,30 @@ TRAINING.register({
         target: { accept: ['prod-fast-mzt'], hint: 'the placement group, by its StorageCluster name' },
       },
       explain: 'PersistentVolumeOps is `v1alpha2`. `action: Relocate` requires the `relocate` block, whose `targetClusterRef` names another placement group of the same supercluster.',
+    },
+    {
+      title: 'A pair toward a peer control plane',
+      scenario: 'site-b runs its own control plane at `https://sb-mgmt.site-b.example.com`. Its cluster UUID is `7c1e2f3a-4b5d-4e6f-8a9b-0c1d2e3f4a5b`, and you stored its cluster secret in the Secret `site-b-peer`. Write the pair from site-a.',
+      yaml: [
+        'apiVersion: storage.simplyblock.io/v1alpha1',
+        'kind: ReplicationPair',
+        'metadata:',
+        '  name: site-a-to-site-b',
+        '  namespace: simplyblock',
+        'spec:',
+        '  sourceCluster: site-a',
+        '  targetCluster: {{target}}',
+        '  {{block}}:',
+        '    endpoint: {{endpoint}}',
+        '    {{ref}}: site-b-peer',
+      ].join('\n') + '\n',
+      blanks: {
+        target: { accept: ['7c1e2f3a-4b5d-4e6f-8a9b-0c1d2e3f4a5b'], hint: 'not a name: the target has no StorageCluster here' },
+        block: { accept: ['peer'], hint: 'the block that names the other control plane' },
+        endpoint: { accept: ['https://sb-mgmt.site-b.example.com'], hint: 'the root URL of the peer\'s API, with its scheme' },
+        ref: { accept: ['credentialsSecretRef'], hint: 'the field that names the Secret' },
+      },
+      explain: 'A peer target is named by its UUID. `spec.peer` holds the peer\'s endpoint and the name of the Secret with the key `secret`. Replication works over this pair, but a migration does not.',
     },
   ],
 });

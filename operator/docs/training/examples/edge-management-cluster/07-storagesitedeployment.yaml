@@ -9,16 +9,18 @@ metadata:
 spec:
   # The ManagedCluster. Cannot change.
   cluster: edge-north
-  # The operator's namespace on the edge.
+  # The operator's namespace on the edge. Cannot change.
   siteNamespace: simplyblock
   # The draft the edge's discovery writes. Cannot change.
   draftName: site-draft
+  # Cannot change. A different discovery is a new request.
   discover:
     # Three nodes, because 1+1 outside Dual mode needs three.
     workers:
       - edge-north-0
       - edge-north-1
       - edge-north-2
+  # Editable until approval, fixed after it.
   sizing:
     # The StorageCluster's name on the edge. Unique across all edges.
     name: edge-north

@@ -193,7 +193,7 @@ TRAINING.register({
           'Status shows the step, not how far the move has got.',
           'Nothing deletes a finished operation you wrote by hand. Delete it yourself.',
           'Events appear on the PersistentVolumeOps only, not on the claim.',
-          '`storageNodeCandidateCount` and `metricsBackend` are accepted but have no effect.',
+          '`storageNodeCandidateCount` is accepted but has no effect.',
         ] },
         { code: '$ kubectl get pvops\nNAME                  VOLUME                                     ACTION    TARGET            PHASE       STEP        AGE\npg-data-to-worker-4   pvc-5b8e2f31-7c4d-4a9e-8f12-3d6b0a1c9e47   Migrate   prod-worker-4-0   Succeeded   Completed   2d\n\n$ kubectl delete pvops pg-data-to-worker-4\npersistentvolumeops.storage.simplyblock.io "pg-data-to-worker-4" deleted', title: 'Cleaning up a finished move' },
       ],

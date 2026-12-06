@@ -8,9 +8,8 @@ metadata:
 spec:
   approved: true
   environment: OpenShift
-  # A record that this is an edge deployment. It changes no behavior.
-  edgeCluster: true
   cluster:
+    # Unique among the edges of one central control plane.
     name: edge
     maxSubsystemCount: 50
     vcpuCount: 8
@@ -22,6 +21,7 @@ spec:
     arbitration:
       # Kubernetes restarts the losing node's workloads on the winner.
       hostFencing: true
+      # No setting for the hold (2.5 s) or the lease (1.5 s). They are fixed.
     # One copy of every chunk on each node.
     stripe:
       dataChunks: 1

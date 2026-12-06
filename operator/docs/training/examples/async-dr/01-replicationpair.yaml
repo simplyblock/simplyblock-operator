@@ -2,7 +2,7 @@
 # site-b as the target. Both are named by UUID, because the pair lives in the
 # claims' namespace, where no StorageCluster object exists. One control plane
 # manages both clusters. Every policy between these two clusters can share the
-# pair.
+# pair. For a control plane per site, see 11-replicationpair-peer.yaml.
 apiVersion: storage.simplyblock.io/v1alpha1
 kind: ReplicationPair
 metadata:

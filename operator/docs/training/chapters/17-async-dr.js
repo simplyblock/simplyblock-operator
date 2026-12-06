@@ -1,12 +1,14 @@
 // Chapter 17: disaster recovery between two sites with asynchronous
 // replication and no arbiter. A person decides on every failover and writes
-// it as a ReplicationOps. Chapter 18, async-dr-arbiter, adds a third site that
-// orchestrates whole applications through Ramen.
+// it as a ReplicationOps. The two clusters share one control plane or each
+// site runs its own (the split layout, with a peer on the pair). Chapter 18,
+// async-dr-arbiter, adds a third site that orchestrates whole applications
+// through Ramen.
 TRAINING.register({
   id: 'async-dr',
   title: 'DR without an arbiter across two sites with asynchronous replication',
-  summary: 'Replicate volumes from one storage cluster to a second one under the same control plane. Then fail over, fail back, forecast, and migrate them with a ReplicationOps.',
-  goal: 'You can enroll claims in a replication policy, read a slot\'s state, run a failover and a failback, and say how much data an unplanned failover loses.',
+  summary: 'Replicate volumes from one storage cluster to a second one, under one shared control plane or one control plane per site. Then fail over, fail back, forecast, and migrate them with a ReplicationOps.',
+  goal: 'You can choose between one control plane and one per site, enroll claims in a replication policy, read a slot\'s state, run a failover and a failback, and say how much data an unplanned failover loses.',
 
   sections: [
     {
@@ -14,7 +16,8 @@ TRAINING.register({
       body: [
         'You copy the volumes of one storage cluster to a second storage cluster at another site. If the first site is lost, you bring the data up on the second one.',
         'simplyblock replicates by shipping snapshots. At every interval, it snapshots each enrolled volume on the source cluster and sends the snapshot to the target cluster. A write is acknowledged on the source alone, so distance adds no latency.',
-        'Both storage clusters must be managed by **one control plane**, the simplyblock management service. The target cluster keeps only the snapshots. A volume exists there only after a failover.',
+        'The **control plane** is the simplyblock management service. It runs every replication step. One control plane can manage both clusters, or each site can run its own. The next section compares the two layouts.',
+        'The target cluster keeps only the snapshots. A volume exists there only after a failover.',
         { table: { head: ['Kind', 'Who writes it', 'What it is'], rows: [
           ['`ReplicationPair`', 'you', 'the source cluster and the target cluster'],
           ['`ReplicationPolicy`', 'you', 'a pair plus an interval, a retention, and a mode'],
@@ -29,11 +32,63 @@ TRAINING.register({
       ],
     },
     {
+      heading: 'Two layouts: one control plane, or one per site',
+      body: [
+        'Where the control plane runs decides what is left after a site loss. A failover needs a control plane that is still up.',
+        { table: { head: ['', 'Shared control plane', 'Control plane per site (split)'], rows: [
+          ['Control planes', 'one, for both clusters', 'one on each site'],
+          ['The pair', '`sourceCluster` and `targetCluster`', 'the same, plus `spec.peer`'],
+          ['Site-a is lost', 'You can fail over only if the control plane ran outside site-a', 'Site-b\'s control plane is still up'],
+          ['Failover after a site loss', '`ReplicationOps`, or `sbctl` on the control plane', 'Consistency groups, on site-b\'s control plane'],
+          ['`ReplicationOps` failover, failback, and migration', 'yes', 'no'],
+        ] } },
+        'For DR against the loss of a whole site, use **one control plane per site**. Use the shared layout when you need `ReplicationOps` failover, failback, or migration. Then run its control plane on a third site, or spread it over the sites so it keeps quorum when one is lost.',
+        '**The peer.** In the split layout, the pair on site-a names site-b\'s control plane in `spec.peer`:',
+        { list: [
+          '`endpoint`: the root URL of site-b\'s management API, starting with `http://` or `https://`.',
+          '`credentialsSecretRef`: a Secret in the pair\'s namespace. Its key `secret` holds site-b\'s cluster secret. Its optional key `ca.crt` holds the CA bundle that signs site-b\'s API certificate. Without it, the system trust store is used.',
+        ] },
+        'Name `targetCluster` by UUID. Site-a has no StorageCluster for site-b. Read the UUID and the secret on site-b:',
+        { code: '# on site-b\n$ kubectl get storagecluster site-b -n simplyblock -o jsonpath=\'{.status.uuid}\'\n2b7f3a9e-5c1d-4e8a-9f20-6d4c1b0a7e55\n$ kubectl get secret simplyblock-cluster-site-b -n simplyblock -o jsonpath=\'{.data.secret}\' | base64 -d', title: 'What site-a needs from site-b' },
+        'The operator checks the target through site-b\'s control plane, then sets `ready: true`. It also adds site-b\'s cluster to the CSI driver secret `simplyblock-csi-secret-v2` in the operator\'s namespace, marked `peer`. A failed-over volume keeps its volume handle, and this entry lets the driver resolve it. The operator refreshes the entry every minute and removes it when you delete the pair.',
+        { code: '$ kubectl get secret simplyblock-csi-secret-v2 -n simplyblock \\\n    -o jsonpath=\'{.data.secret\\.json}\' | base64 -d\n{"clusters": [\n  {"cluster_id": "7c2e9d41-...", "cluster_endpoint": "http://simplyblock-webappapi...", "cluster_secret": "...", "local": true},\n  {"cluster_id": "2b7f3a9e-...", "cluster_endpoint": "https://control.site-b.example.com", "cluster_secret": "...", "peer": true}\n]}', title: 'The peer entry on site-a (shortened)' },
+        'Write the reverse pair and policy on site-b too, toward site-a, with site-a\'s control plane as the peer. Site-b\'s driver then knows site-a\'s cluster, and failed-over volumes can replicate back to site-a. Create them while site-a is up, because creating a target asks the peer.',
+        'Slots, the annotation, and the namespace rules work the same in both layouts.',
+        '**Failover in the split layout.** Site-b\'s control plane has no record of site-a\'s policies or volumes. It holds only the replicated copies. From them it fails over a whole **consistency group**, from the newest generation that has a copy of every member. A volume replicated on its own cannot fail over while site-a\'s control plane is down.',
+        'Two things can start the group failover on site-b:',
+        { list: [
+          'the CSI Addons group promote, which Ramen drives (the [next chapter](chapter.html?c=async-dr-arbiter)),',
+          'a call to site-b\'s management API with site-b\'s cluster secret. `sbctl` has no command for it.',
+        ] },
+        { code: '$ curl -X POST -H "Authorization: Bearer $SITE_B_SECRET" \\\n  https://control.site-b.example.com/api/v2/clusters/2b7f3a9e-5c1d-4e8a-9f20-6d4c1b0a7e55/replication/replicated-groups/7c2e9d41-3b6f-4a0e-8d5c-1f9a2b3c4d5e/<group id>/failover\n{"members":[{"lvol_id":"...","status":"failed_over","target_lvol_id":"...","connection_strings":[],"warnings":[]}]}', title: 'A group failover on site-b\'s control plane' },
+        'The path names site-b\'s cluster, then site-a\'s cluster and group. The group id is the last part of the group handle `cg:<cluster>:<group>`. Write it down while site-a is up. A `409` means no complete generation is there yet, or a member failed. Retry it: members already done are skipped. The new copies replicate back toward site-a once site-a answers again.',
+        { pitfalls: [
+          { symptom: 'The pair stays not ready with `peer control plane: read peer credentials shop/site-b-control-plane: ...`.', cause: 'The Secret is missing from the pair\'s namespace.', fix: 'Create it beside the pair.' },
+          { symptom: 'The message says the credentials `have no key "secret"`.', cause: 'The cluster secret is under another key.', fix: 'Put it under `secret`.' },
+          { symptom: 'The pair reports `failed to create backend ReplicationTarget`.', cause: 'Site-b\'s control plane cannot be reached, refuses the secret, or answers for another cluster.', fix: 'Check the endpoint, the secret, and the UUID in `targetCluster`.' },
+          { symptom: 'The policy is not ready, and its message says the peer `does not serve` some calls.', cause: 'Site-b\'s control plane is too old for replication through a peer.', fix: 'Upgrade site-b\'s control plane.' },
+          { symptom: 'A `ReplicationOps` failover ends `Failed` for every volume.', cause: 'Failover through a `ReplicationOps` needs one control plane for both clusters.', fix: 'Fail over consistency groups on site-b\'s control plane.' },
+        ] },
+      ],
+      examples: [
+        { title: 'The peer credentials', file: 'examples/async-dr/10-peer-credentials-secret.yaml', notes: [
+          { at: 'namespace: shop', text: 'The pair\'s namespace.' },
+          { at: 'secret: <site-b cluster secret>', text: 'Required. Site-b\'s cluster secret.' },
+          { at: 'ca.crt: |', text: 'Optional. The CA of site-b\'s API certificate.' },
+        ] },
+        { title: 'The pair with a peer', file: 'examples/async-dr/11-replicationpair-peer.yaml', notes: [
+          { at: 'targetCluster:', text: 'Site-b\'s UUID. A name does not resolve here.' },
+          { at: 'endpoint: https://control.site-b.example.com', text: 'Site-b\'s management API.' },
+          { at: 'credentialsSecretRef: site-b-control-plane', text: 'The Secret in the pair\'s namespace.' },
+        ] },
+      ],
+    },
+    {
       heading: 'The pair and the policy',
       body: [
         'Put the pair and the policy in the namespace of the claims they protect. A failback only reaches slots in its own namespace. No StorageCluster object exists there, so name both clusters by UUID.',
         { code: '$ kubectl get storagecluster -n simplyblock -o custom-columns=NAME:.metadata.name,UUID:.status.uuid\nNAME     UUID\nsite-a   7c2e9d41-3b6f-4a0e-8d5c-1f9a2b3c4d5e', title: 'Read each cluster\'s UUID on its own site' },
-        'The **pair** names the source and the target. Each field takes a StorageCluster name from the pair\'s namespace or a cluster UUID. You cannot change `targetCluster` later. A supercluster cannot be either side.',
+        'The **pair** names the source and the target. Each field takes a StorageCluster name from the pair\'s namespace or a cluster UUID. You cannot change `targetCluster` later. A supercluster cannot be either side. In the split layout, add `spec.peer` as in the previous section.',
         'The operator creates the replication target in the control plane. It then sets `status.backendTargetID` and `status.ready: true`.',
         'The **policy** adds the schedule:',
         { list: [
@@ -126,7 +181,7 @@ TRAINING.register({
         { code: '$ kubectl apply -f 05-replicationops-failover.yaml\n$ kubectl get replops -n shop\nNAME                 ACTION     SCOPE    REF         PHASE       SUBPHASE   AGE\nfailover-dr-policy   failover   policy   dr-policy   Succeeded              20s\n$ kubectl get relslot -n shop\nNAME                  POLICY      PVC         STATE         DIRECTION   AGE\ndr-policy-orders-db   dr-policy   orders-db   failed_over   target      3d', title: 'A successful failover' },
         'If one volume fails, the operation ends `Failed` and names the volume in `status.message`. The other volumes did fail over. Their slots show `failed_over` within 15 seconds. Fix the cause and write a new failover.',
         'Then restart the pods that use the claims. A restarted pod connects to the copy on the target cluster. The volume handle does not change.',
-        { callout: 'You write the failover in the Kubernetes cluster that holds the pair and the policy. If that cluster is lost too, run the failover on the control plane: `sbctl cluster replication-policy-failover <policy-id>`. The id is the policy\'s `status.backendPolicyID`. Write it down now.', kind: 'warn' },
+        { callout: 'You write the failover in the Kubernetes cluster that holds the pair and the policy. If that cluster is lost too, and one control plane manages both clusters, run the failover on that control plane: `sbctl cluster replication-policy-failover <policy-id>`. The id is the policy\'s `status.backendPolicyID`. Write it down now. In the split layout, fail over consistency groups on site-b\'s control plane instead.', kind: 'warn' },
         '**Failback.** Use it once the source is back. It works slot by slot, in two steps:',
         { steps: [
           'Failback: the control plane ships the changes made since the failover back to the original source node. That node must be online.',
@@ -227,14 +282,20 @@ TRAINING.register({
       heading: 'TestFailover is a drill, not a failover',
       body: [
         'A `TestFailover` rehearses a recovery. It clones a claim, or a consistency group, onto another managed cluster in an isolated namespace. The source keeps running, and no slot changes. It needs an Open Cluster Management hub.',
-        { code: 'apiVersion: storage.simplyblock.io/v1alpha2\nkind: TestFailover\nmetadata:\n  name: drill-orders-db\n  namespace: simplyblock\nspec:\n  scope: Volume\n  sourceCluster: site-a\n  sourceNamespace: shop\n  sourceRef: orders-db\n  bubbleCluster: site-b\n  ttlSeconds: 3600', title: 'A one-hour drill, written on the hub' },
-        'The phases are `Pending`, `Provisioning`, `Ready`, `TearingDown`, and `Failed`. The clone is removed when you delete the drill or after `ttlSeconds`.',
+        { code: 'apiVersion: storage.simplyblock.io/v1alpha2\nkind: TestFailover\nmetadata:\n  name: drill-orders-db\n  namespace: simplyblock\nspec:\n  scope: Volume\n  sourceCluster: site-a\n  sourceNamespace: shop\n  sourceRef: orders-db\n  bubbleCluster: site-b', title: 'A drill, written on the hub' },
+        'The phases are `Pending`, `Provisioning`, `Ready`, `TearingDown`, and `Failed`. The clone stays until you delete the drill. Delete it when the drill is done: `kubectl delete testfailover drill-orders-db -n simplyblock`.',
       ],
     },
   ],
 
   questions: [
-    { topic: 'The model', cat: 'concept', text: 'Which of these are true of asynchronous replication in simplyblock?', options: ['Both storage clusters are managed by one control plane', 'A ReplicationPair can reference a second control plane', 'A cluster can be named by its UUID', 'Snapshots are shipped to the target at an interval', 'Every write is acknowledged on both clusters'], correct: [0, 2, 3], explain: 'One control plane manages both clusters. Snapshots ship at an interval, and writes are acknowledged on the source only.' },
+    { topic: 'The model', cat: 'concept', text: 'Which of these are true of asynchronous replication in simplyblock?', options: ['One control plane can manage both storage clusters', 'A ReplicationPair can name a second control plane in `spec.peer`', 'A cluster can be named by its UUID', 'Snapshots are shipped to the target at an interval', 'Every write is acknowledged on both clusters'], correct: [0, 1, 2, 3], explain: 'Both layouts work: one shared control plane, or one per site with a peer. Snapshots ship at an interval, and writes are acknowledged on the source only.' },
+    { topic: 'Layouts', cat: 'field', text: 'Which fields go in `ReplicationPair.spec.peer`?', options: ['`endpoint`', '`credentialsSecretRef`', '`targetNamespace`', '`caBundle`', '`clusterSecret`'], correct: [0, 1], explain: 'The URL of the other site\'s management API and the Secret with its credential.' },
+    { topic: 'Layouts', cat: 'field', text: 'Which keys does the peer credentials Secret use?', options: ['`secret`, required', '`ca.crt`, optional', '`token`, required', '`endpoint`, required', '`tls.key`, optional'], correct: [0, 1], explain: '`secret` holds the other site\'s cluster secret. `ca.crt` holds the CA of its API certificate.' },
+    { topic: 'Layouts', cat: 'concept', text: 'In the split layout, site-a and its control plane are lost. What can site-b\'s control plane fail over?', options: ['A consistency group, from the copies it holds', 'A volume replicated on its own', 'Every volume of a policy with `sbctl cluster replication-policy-failover`', 'A `ReplicationOps` failover written on site-b', 'Nothing'], correct: [0], explain: 'Site-b has no record of site-a\'s policies or volumes, only the copies. It fails over whole groups from them.' },
+    { topic: 'Layouts', cat: 'concept', text: 'Why do you also write a reverse pair and policy with a peer on site-b?', options: ['Site-b\'s CSI driver then knows site-a\'s cluster', 'Failed-over volumes keep handles that name site-a\'s cluster', 'Failed-over volumes can replicate back to site-a', 'It makes replication synchronous', 'It moves the control plane to site-b'], correct: [0, 1, 2], explain: 'The reverse pair registers site-a\'s cluster with site-b\'s driver, and the reverse policy carries replication back.' },
+    { topic: 'Layouts', cat: 'action', text: 'You need a `ReplicationOps` failback and planned migration between the sites. Which layout do you use?', options: ['One control plane for both clusters', 'One control plane per site', 'Either layout', 'A StretchedCluster', 'No layout supports them'], correct: [0], explain: 'Failover, failback, and migration through a `ReplicationOps` need one control plane for both clusters.' },
+    { topic: 'Layouts', cat: 'concept', text: 'What does the operator do for a pair with `spec.peer`?', options: ['Checks the target through the peer\'s control plane', 'Adds the target cluster to `simplyblock-csi-secret-v2`, marked `peer`', 'Refreshes that entry every minute', 'Removes that entry when the pair is deleted', 'Copies site-a\'s volumes to the peer at once'], correct: [0, 1, 2, 3], explain: 'Replication still runs on the policy\'s interval, as in the shared layout.' },
     { topic: 'The model', cat: 'concept', text: 'Which field sets a recovery-point objective?', options: ['`ReplicationPolicy.spec.rpo`', '`ReplicationPair.spec.rpoSeconds`', '`ReplicationSlot.spec.recoveryPoint`', '`ReplicationOps.spec.rpo`', '`ReplicationPolicy.spec.interval`'], correct: [], explain: 'None. The interval is a cadence, not an objective.' },
     { topic: 'The model', cat: 'concept', text: 'What starts an unplanned failover on this path?', options: ['The operator, when the source stops answering', 'You, by creating a ReplicationOps with `action: failover`', 'The slot, when `lastReplicatedAt` is old', 'The control plane, when the source is down', 'Deleting the ReplicationPair'], correct: [1], explain: 'Nothing fails over on its own. You write the failover.' },
     { topic: 'The model', cat: 'concept', text: 'The interval is 10 minutes and replication is 3 minutes behind. How much data can a failover lose?', options: ['None', 'Up to 3 minutes of writes', 'Up to 10 minutes of writes', 'Up to 13 minutes of writes', 'Exactly 10 minutes of writes'], correct: [3], explain: 'Up to one interval plus the lag: 10 + 3 = 13 minutes.' },
@@ -256,7 +317,7 @@ TRAINING.register({
     { topic: 'Failover', cat: 'concept', text: 'What does the control plane do for each volume in a failover?', options: ['Clones the newest replicated snapshot on the target', 'Stops replication from the source', 'Fences the source volume if its node answers', 'Ships one last snapshot from the source first', 'Deletes the source cluster'], correct: [0, 1, 2], explain: 'An unplanned failover uses what is already replicated. There is no final snapshot.' },
     { topic: 'Failover', cat: 'action', text: 'A failover ends `Failed` because one target node was offline. What is true?', options: ['The other volumes failed over anyway', 'Their slots show `failed_over` soon', 'A new failover after the fix skips the volumes already done', 'Every volume is back on the source', 'The operation retries on its own'], correct: [0, 1, 2], explain: 'An ended operation never runs again. A new one is safe.' },
     { topic: 'Failover', cat: 'action', text: 'A failover succeeded. How do the workloads reach the new copies?', options: ['Restart the pods', 'Edit each PersistentVolume\'s volume handle', 'Create new claims', 'Running pods switch without a restart', 'Re-annotate the claims'], correct: [0], explain: 'A restarted pod connects to the copy on the target. The handle does not change.' },
-    { topic: 'Failover', cat: 'action', text: 'Site-a is lost along with the Kubernetes cluster that holds the pair and policy. How do you fail over?', options: ['Run `sbctl cluster replication-policy-failover` with the policy\'s backend id', 'Write the ReplicationOps on site-b', 'Wait for the control plane', 'Delete the pair', 'You cannot'], correct: [0], explain: 'The control plane runs the same failover. The id is `status.backendPolicyID`.' },
+    { topic: 'Failover', cat: 'action', text: 'One control plane on a third site manages both clusters. Site-a is lost along with the Kubernetes cluster that holds the pair and policy. How do you fail over?', options: ['Run `sbctl cluster replication-policy-failover` with the policy\'s backend id', 'Write the ReplicationOps on site-b', 'Wait for the control plane', 'Delete the pair', 'You cannot'], correct: [0], explain: 'The control plane runs the same failover. The id is `status.backendPolicyID`.' },
     { topic: 'Failback and lock', cat: 'action', text: 'Which steps does a failback run for each slot?', options: ['Ships the changes back to the original source', 'A commit with a short I/O freeze', 'A wait until the slot is `replicating` with `direction: source`', 'Deletes and recreates the claim', 'Reboots the source nodes'], correct: [0, 1, 2], explain: 'Two steps and a wait.' },
     { topic: 'Failback and lock', cat: 'concept', text: 'The policy is in `simplyblock`, the claims in `shop`, and a policy-scope failback runs in `simplyblock`. What happens?', options: ['It finds no slot and reports `Succeeded`', 'It fails back every claim', 'Admission refuses it', 'It waits forever', 'It fails with an error'], correct: [0], explain: 'A failback only reaches slots in its own namespace.' },
     { topic: 'Failback and lock', cat: 'field', text: 'Which fields apply to a failback?', options: ['`spec.sourceClusterID`', '`spec.deleteSource`', '`spec.dryRun`', '`spec.policyRef`', '`spec.interval`'], correct: [0, 1], explain: '`sourceClusterID` picks another cluster. `deleteSource` removes the failed-over volume on the target.' },
@@ -269,7 +330,7 @@ TRAINING.register({
     { topic: 'Migration', cat: 'action', text: 'A `trigger` runs on a policy whose slots are all `failed_over`. What happens?', options: ['Every volume is skipped, with a hint to fail back', 'Every volume is snapshotted on the target', 'The volumes fail over again', 'The slots return to `replicating`', 'Admission refuses it'], correct: [0], explain: 'A trigger only snapshots `replicating` slots.' },
     { topic: 'Migration', cat: 'field', text: 'Which scopes does `snapshot` accept?', options: ['`policy`', '`target`', '`volume`', '`cluster`', 'All four'], correct: [0, 1], explain: 'A consistency group belongs to a policy, so scope `volume` is refused.' },
     { topic: 'Related features', cat: 'concept', text: 'How does a StretchedCluster differ from this chapter?', options: ['Each write reaches both sites before it is acknowledged', 'It is one storage cluster across two Kubernetes clusters', 'A failover loses no data', 'It uses a shorter ReplicationPolicy interval', 'It fails over with a ReplicationOps'], correct: [0, 1, 2], explain: 'It is synchronous and uses none of this chapter\'s objects.' },
-    { topic: 'Related features', cat: 'concept', text: 'Which statements about a TestFailover are true?', options: ['It clones onto another managed cluster', 'The source keeps running', 'It sets the source\'s slot to `failed_over`', 'It is removed after `ttlSeconds` or on deletion', 'It starts a real failover'], correct: [0, 1, 3], explain: 'A drill changes nothing on the source.' },
+    { topic: 'Related features', cat: 'concept', text: 'Which statements about a TestFailover are true?', options: ['It clones onto another managed cluster', 'The source keeps running', 'It sets the source\'s slot to `failed_over`', 'Its clone is removed when you delete the drill', 'It starts a real failover'], correct: [0, 1, 3], explain: 'A drill changes nothing on the source. The clone stays until you delete the drill.' },
     { topic: 'Related features', cat: 'field', text: 'A VolumeReplicationClass for simplyblock names the policy how?', options: ['`replicationPolicyID` set to the policy\'s `status.backendPolicyID`', '`replicationPolicy` set to the policy\'s name', 'The replication-policy annotation', '`pairRef`', 'The StorageClass name'], correct: [0], explain: 'The driver reads only `replicationPolicyID`, the backend id.' },
   ],
 
@@ -286,6 +347,18 @@ TRAINING.register({
         retention: { accept: ['4'], hint: 'at least two' },
       },
       explain: 'The policy names its pair. `failover` is the standby mode. The interval is a duration, and the retention counts snapshots on the target.',
+    },
+    {
+      title: 'The pair toward a second control plane',
+      scenario: 'Each site runs its own control plane. On site-a, write the pair toward site-b, whose management API is `https://control.site-b.example.com` and whose credential is in the Secret `site-b-control-plane`.',
+      yaml: 'apiVersion: storage.simplyblock.io/v1alpha1\nkind: {{kind}}\nmetadata:\n  name: site-a-to-site-b\n  namespace: shop\nspec:\n  sourceCluster: 7c2e9d41-3b6f-4a0e-8d5c-1f9a2b3c4d5e\n  targetCluster: 2b7f3a9e-5c1d-4e8a-9f20-6d4c1b0a7e55\n  {{peer}}:\n    {{endpoint}}: https://control.site-b.example.com\n    {{secret}}: site-b-control-plane\n',
+      blanks: {
+        kind: { accept: ['ReplicationPair'], hint: 'short name `relpair`' },
+        peer: { accept: ['peer'], hint: 'the block for the other control plane' },
+        endpoint: { accept: ['endpoint'], hint: 'the root URL of its API' },
+        secret: { accept: ['credentialsSecretRef'], hint: 'a Secret in the pair\'s namespace' },
+      },
+      explain: '`spec.peer` names the control plane that manages `targetCluster`. The Secret holds site-b\'s cluster secret under `secret`.',
     },
     {
       title: 'The failover',

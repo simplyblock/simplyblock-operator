@@ -1,42 +1,51 @@
 // Chapter 18: disaster recovery between two sites with asynchronous
 // replication and a third site as the arbiter. The third site runs the Open
-// Cluster Management hub, Ramen's hub operator, and the shared simplyblock
-// control plane. It holds the DR intent for each application and drives the
-// CSI Addons VolumeReplication path on the two sites when a person sets an
-// action. Built by hand with the operator chart. simplyblock Disaster Recovery,
-// the packaged product for the same job, is pointed to rather than taught.
+// Cluster Management hub and Ramen's hub operator. Each DR site runs its own
+// simplyblock control plane (the split layout), or the third site hosts one
+// shared control plane. The hub holds the DR intent for each application and
+// drives the CSI Addons replication path on the two sites when a person sets
+// an action. Built by hand with the operator chart. simplyblock Disaster
+// Recovery, the packaged product for the same job, is pointed to rather than
+// taught.
 TRAINING.register({
   id: 'async-dr-arbiter',
   title: 'DR with an arbiter across two sites with asynchronous replication',
-  summary: 'Two sites replicate asynchronously. A third site runs the OCM hub, Ramen\'s hub operator, and the shared control plane. You write the classes on each site and the DR objects on the hub, then relocate or fail over from there.',
-  goal: 'You can set up the three sites with the operator chart, write the classes on each site and the DR objects on the hub, start a relocate or a failover, and say what the third site decides.',
+  summary: 'Two sites replicate asynchronously. A third site runs the OCM hub and Ramen\'s hub operator. Each site runs its own control plane, or the third site hosts a shared one. You write the classes on each site and the DR objects on the hub, then relocate or fail over from there.',
+  goal: 'You can set up the three sites with the operator chart in either layout, write the classes on each site and the DR objects on the hub, start a relocate or a failover, and say what the third site decides.',
 
   sections: [
     {
       heading: 'What the arbiter is here, and what it is not',
       body: [
         'Two sites, site-a and site-b, each run Kubernetes and a simplyblock storage cluster. Site-a\'s volumes replicate to site-b as in the [previous chapter](chapter.html?c=async-dr).',
-        'A third site runs three things:',
+        'A third site runs two things:',
         { list: [
           'the Open Cluster Management (OCM) hub, which registers the two sites as managed clusters,',
-          'Ramen\'s hub operator, which holds the DR settings of each application,',
-          'the simplyblock control plane that manages both storage clusters.',
+          'Ramen\'s hub operator, which holds the DR settings of each application.',
         ] },
+        'Every promote calls a simplyblock control plane, so one must survive the loss of either site. Two layouts do that:',
+        { table: { head: ['', 'Split layout (recommended)', 'Shared layout'], rows: [
+          ['Control planes', 'one on each DR site', 'one, on the third site'],
+          ['The pairs', 'carry `spec.peer`, the other site\'s control plane', 'no peer'],
+          ['What Ramen protects', 'consistency groups (VolumeGroupReplication)', 'single volumes (VolumeReplication) or groups'],
+          ['A failover runs on', 'the surviving site\'s control plane', 'the third site\'s control plane'],
+        ] } },
+        'Use the split layout. Losing a site, control plane included, then leaves the other site with everything it needs. In the split layout, protect each application as a consistency group: the surviving control plane fails over groups from the copies it holds, and a single volume needs the lost site\'s control plane.',
         '**Ramen** is an open-source DR orchestrator for Kubernetes. It protects an application\'s claims and objects and moves the application between sites when asked.',
         { table: { head: ['Site', 'What runs there', 'What you write there'], rows: [
-          ['site-a', 'the operator (`managed` profile), the CSI driver with its CSI Addons sidecar, the CSI Addons controller, Ramen\'s DR cluster operator', 'the pair and policy toward site-b, the StorageClass, the VolumeReplicationClass, and the application'],
+          ['site-a', 'the operator (`standalone` profile with its own control plane in the split layout, `managed` in the shared one), the CSI driver with its CSI Addons sidecar, the CSI Addons controller, Ramen\'s DR cluster operator', 'the pair and policy toward site-b, the StorageClass, the VolumeReplicationClass, and the application'],
           ['site-b', 'the same', 'the reverse pair and policy, and classes with the same names'],
-          ['third site', 'the OCM hub, Ramen\'s hub operator, the control plane', 'two DRClusters, the DRPolicy, the Placement, and the DRPlacementControl'],
+          ['third site', 'the OCM hub, Ramen\'s hub operator, and in the shared layout the control plane', 'two DRClusters, the DRPolicy, the Placement, and the DRPlacementControl'],
         ] } },
         'The third site carries out each move on both sites. It does not judge:',
         { list: [
           '**You decide every move.** Ramen moves an application only when you set `spec.action` on its DRPlacementControl.',
           '**No witness, no quorum.** Nothing decides which site is alive.',
-          '**Volumes are fenced, sites are not.** On failover, the control plane fences each source volume whose node still answers.',
-          '**The control plane must survive either site.** Every promote calls it, so it runs on the third site.',
+          '**Volumes are fenced, sites are not.** On failover, the control plane fences each source volume whose node still answers. In the split layout, the lost site is cut off, so you fence its group when it returns.',
+          '**A control plane must survive either site.** Every promote calls one. In the split layout each site has its own. In the shared layout it runs on the third site.',
         ] },
         { callout: 'This chapter builds Ramen by hand with the operator chart. **simplyblock Disaster Recovery** is the packaged product for the same job. It installs OCM and Ramen, creates the pairs, policies, and classes for you, and adds readiness checks, hooks, and reports. See the [Disaster Recovery documentation](https://docs.simplyblock.io/latest/disaster-recovery/). The hand-built setup has not been tested end to end yet. Try it in a lab before you rely on it.', kind: 'info' },
-        'The ReplicationPair and ReplicationPolicy still create the replication policy. Ramen\'s `VolumeReplication` objects replace slots. Do not use the annotation, slots, or `ReplicationOps` for these claims.',
+        'The ReplicationPair and ReplicationPolicy still create the replication policy. Ramen\'s `VolumeReplication` and `VolumeGroupReplication` objects replace slots. Do not use the annotation, slots, or `ReplicationOps` for these claims.',
       ],
     },
     {
@@ -58,21 +67,27 @@ TRAINING.register({
         'Install in this order:',
         { steps: [
           'Install the OCM hub on the third site and register both sites. The operator chart does not install OCM.',
-          'Install the operator on the third site. It brings up the control plane.',
+          'Install the operator on the third site. In the shared layout, it brings up the control plane.',
           'Install the operator on each site. Each site then gets its StorageCluster through a discovery run and an approved draft, as in [chapter two-node-edge](chapter.html?c=two-node-edge).',
         ] },
         { table: { head: ['Value', 'Where', 'What it does'], rows: [
-          ['`deployment.profile: managed`', 'each site', 'Uses the third site\'s control plane.'],
+          ['`deployment.profile: standalone`', 'each site, split layout', 'Runs the site\'s own control plane.'],
+          ['`deployment.profile: managed`', 'each site, shared layout', 'Uses the third site\'s control plane.'],
           ['`csiaddons.create: true`', 'each site', 'Installs the VolumeReplication CRDs, the CSI Addons controller, and the driver\'s sidecar. Off by default.'],
           ['`ramen.drCluster.enabled: true`', 'each site', 'Runs Ramen\'s DR cluster operator in `ramen-system`.'],
-          ['`deployment.profile: standalone`', 'third site', 'Hosts the control plane.'],
-          ['`discovery.enabled: false`', 'third site', 'No storage nodes there.'],
+          ['`deployment.profile: standalone`', 'third site, shared layout', 'Hosts the control plane.'],
+          ['`deployment.profile: empty`', 'third site, split layout', 'Installs only the operator and its CRDs. No control plane is needed there.'],
+          ['`discovery.enabled: false`', 'third site, shared layout', 'No storage nodes there.'],
           ['`ramen.hub.enabled: true`', 'third site', 'Runs Ramen\'s hub operator. It needs OCM.'],
           ['`ramen.installCRDs: false`', 'where Ramen exists', 'For clusters with Red Hat Advanced Cluster Management or OpenShift Data Foundation.'],
         ] } },
         'Ramen stores each claim\'s PersistentVolume metadata in S3, so the other site can restore it. List the stores in `ramen.s3StoreProfiles`. Put them where neither site\'s loss takes them down. Create the credentials Secret yourself on all three sites:',
         { code: 'kubectl -n ramen-system create secret generic ramen-s3 \\\n  --from-literal=AWS_ACCESS_KEY_ID=<access key id> \\\n  --from-literal=AWS_SECRET_ACCESS_KEY=<secret access key>', title: 'The S3 credentials' },
-        'A PersistentVolume keeps its volume handle after a failover. The handle names site-a\'s cluster. Site-b\'s driver still reaches it, because each operator lists every cluster of the control plane in the driver secret `simplyblock-csi-secret-v2`. You do not edit that secret.',
+        'A PersistentVolume keeps its volume handle after a failover. The handle names site-a\'s cluster, and site-b\'s driver looks that cluster up. You do not edit the driver secret `simplyblock-csi-secret-v2` yourself:',
+        { list: [
+          'In the shared layout, each operator lists every cluster of the control plane there.',
+          'In the split layout, a pair with `spec.peer` adds the other site\'s cluster, marked `peer`. Site-b\'s pair toward site-a adds site-a\'s cluster.',
+        ] },
         { code: '$ kubectl get deploy -n ramen-system\nNAME                        READY   UP-TO-DATE   AVAILABLE   AGE\nramen-dr-cluster-operator   1/1     1            1           5m\n$ kubectl get csiaddonsnodes -A\n# one entry per CSI driver pod that runs the sidecar', title: 'Ramen and the CSI Addons sidecar on a site' },
       ],
       examples: [
@@ -89,12 +104,17 @@ TRAINING.register({
           { at: 'enabled: false', text: 'No storage nodes on the third site.' },
           { at: 'hub:', text: 'Ramen\'s hub operator. Needs OCM.' },
         ] },
+        { title: 'Helm values on a DR site, split layout', file: 'examples/async-dr-arbiter/10-helm-values-split-site.yaml', notes: [
+          { at: 'profile: standalone', text: 'The site runs its own control plane.' },
+          { at: 'csiaddons:', text: 'Also installs the VolumeGroupReplication CRDs.' },
+          { at: 'drCluster:', text: 'Ramen\'s DR cluster operator, as in the shared layout.' },
+        ] },
       ],
     },
     {
       heading: 'The backend relationship and the classes on each site',
       body: [
-        'Ramen does not create the replication relationship. Write a pair and a policy on each site, as in [chapter async-dr](chapter.html?c=async-dr). Name the peer cluster by UUID.',
+        'Ramen does not create the replication relationship. Write a pair and a policy on each site, as in [chapter async-dr](chapter.html?c=async-dr). Name the other site\'s cluster by UUID. In the split layout, add `spec.peer` with the other site\'s control plane, and create both pairs while both sites are up.',
         { code: '# on site-b: the reverse direction\napiVersion: storage.simplyblock.io/v1alpha1\nkind: ReplicationPair\nmetadata:\n  name: site-b-to-site-a\n  namespace: simplyblock\nspec:\n  sourceCluster: site-b\n  targetCluster: 7c2e9d41-3b6f-4a0e-8d5c-1f9a2b3c4d5e\n---\napiVersion: storage.simplyblock.io/v1alpha1\nkind: ReplicationPolicy\nmetadata:\n  name: dr-policy\n  namespace: simplyblock\nspec:\n  pairRef: site-b-to-site-a\n  interval: 5m', title: 'The pair and policy on site-b' },
         'The class needs the policy\'s backend id:',
         { code: '$ kubectl get repl dr-policy -n simplyblock -o jsonpath=\'{.status.backendPolicyID}\'\n4f1c8a2e-9b3d-4e7f-a1c5-6d2e8f0b3a71', title: 'The backend policy id, on site-a' },
@@ -115,6 +135,15 @@ TRAINING.register({
         ] } },
         'Use minutes or hours. `1d` works in a DRPolicy, but a ReplicationPolicy turns it into 5 minutes. `24h` works everywhere.',
         'Striped volumes cannot be replicated. Give each claim one owner: a slot or a `VolumeReplication`, never both.',
+        '**Groups, for the split layout.** A consistency group is a set of volumes that replicate and fail over together, at one point in time. Ramen protects an application\'s claims as one `VolumeGroupReplication` when their StorageClass carries `ramendr.openshift.io/groupreplicationid`. Add to each site:',
+        { list: [
+          'the label `ramendr.openshift.io/groupreplicationid` on the StorageClass, the same value on both sites,',
+          'a **VolumeGroupReplicationClass** with the same `groupreplicationid`, the site\'s `storageid`, and `schedulingInterval`,',
+          'on each claim, before it is created, `storage.simplyblock.io/consistency-group` and `ramendr.openshift.io/consistency-group` with the same value.',
+        ] },
+        'The group still replicates under the VolumeReplicationClass and its `replicationPolicyID`. Keep one group per application and namespace.',
+        { code: '# on site-a, after Ramen protects the application\n$ kubectl get volumegroupreplication -n shop\nNAME         AGE\norders-vgr   5m\n$ kubectl get volumegroupreplicationcontent -o custom-columns=NAME:.metadata.name,HANDLE:.spec.volumeGroupReplicationHandle\nNAME                 HANDLE\nvgrcontent-1a2b3c   cg:7c2e9d41-3b6f-4a0e-8d5c-1f9a2b3c4d5e:9d8e7f60-1a2b-4c3d-8e9f-0a1b2c3d4e5f', title: 'The group and its handle' },
+        'The handle `cg:<cluster>:<group>` names the group. Write it down. You need it to fence the group later, or to fail it over by hand.',
       ],
       examples: [
         { title: 'The StorageClass on site-a', file: 'examples/async-dr-arbiter/03-storageclass.yaml', notes: [
@@ -129,6 +158,19 @@ TRAINING.register({
           { at: 'replicationPolicyID: 4f1c', text: 'From `status.backendPolicyID`.' },
           { at: 'schedulingInterval: 5m', text: 'Equal to the DRPolicy\'s.' },
           { at: 'replication-secret-name: simplyblock-replication', text: 'Without it, every replication call is refused.' },
+        ] },
+        { title: 'The reverse pair on site-b, split layout', file: 'examples/async-dr-arbiter/11-replicationpair-peer-site-b.yaml', notes: [
+          { at: 'secret: <site-a cluster secret>', text: 'Site-a\'s cluster secret, from `simplyblock-cluster-site-a` on site-a.' },
+          { at: 'targetCluster: 7c2e', text: 'Site-a\'s UUID. Site-b has no StorageCluster for it.' },
+          { at: 'endpoint: https://control.site-a.example.com', text: 'Site-a\'s management API.' },
+          { at: 'credentialsSecretRef: site-a-control-plane', text: 'The Secret above, in the pair\'s namespace.' },
+          { at: 'pairRef: site-b-to-site-a', text: 'The policy that carries failed-over volumes back to site-a.' },
+        ] },
+        { title: 'The group classes and a grouped claim', file: 'examples/async-dr-arbiter/12-group-classes.yaml', notes: [
+          { at: 'groupreplicationid: simplyblock-site-a-site-b-group', text: 'The same on both sites and on the group class.' },
+          { at: 'kind: VolumeGroupReplicationClass', text: 'The class Ramen uses for the group.' },
+          { at: 'storage.simplyblock.io/consistency-group: orders', text: 'Set before the claim is created.' },
+          { at: 'ramendr.openshift.io/consistency-group: orders', text: 'The same value, for Ramen.' },
         ] },
       ],
     },
@@ -199,6 +241,18 @@ TRAINING.register({
         ] } },
         'After a failover, site-b\'s volumes replicate nowhere until site-a returns. Ramen then resyncs: only changes since the failover ship back to site-a. A resync never moves the application. Relocate once `PeerReady` is true.',
         { code: '$ kubectl patch drpc orders-drpc -n shop --type merge \\\n  -p \'{"spec":{"action":"Failover","failoverCluster":"site-b"}}\'\n$ kubectl get drpc -n shop\nNAME          AGE   PREFERREDCLUSTER   FAILOVERCLUSTER   DESIREDSTATE   CURRENTSTATE\norders-drpc   2d    site-a             site-b            Failover       FailedOver', title: 'The failover, on the hub' },
+        '**Failover in the split layout.** You set the same two fields on the hub. On site-b, the driver sees that the group\'s cluster belongs to site-a\'s control plane. It asks site-b\'s own control plane to fail the group over from the copies it holds:',
+        { steps: [
+          'Site-b\'s control plane picks the newest generation that has a copy of every member.',
+          'It clones each member from its copy. Each clone keeps its source volume\'s name and NVMe name (NQN).',
+          'The clones join a group of the same name and attach to site-b\'s policy toward site-a. They replicate back once site-a answers.',
+        ] },
+        'Site-a\'s nodes are not fenced, because site-a is cut off. A single-volume `VolumeReplication` cannot fail over this way: its promote goes to site-a\'s control plane and fails with `UNAVAILABLE`.',
+        'Without the hub, call site-b\'s management API with site-b\'s cluster secret. Use the group handle you wrote down: site-a\'s cluster, then the group.',
+        { code: 'curl -X POST -H "Authorization: Bearer $SITE_B_SECRET" \\\n  https://control.site-b.example.com/api/v2/clusters/<site-b uuid>/replication/replicated-groups/7c2e9d41-3b6f-4a0e-8d5c-1f9a2b3c4d5e/9d8e7f60-1a2b-4c3d-8e9f-0a1b2c3d4e5f/failover', title: 'The group failover by hand, on site-b\'s control plane' },
+        '**When site-a returns.** Its old copy of the application may still run, and its group still names site-a as the source. Fence it before you resync or relocate. Write a `VolumeGroupReplicationOps` with `action: Fence` on site-a. It stops replication from the group and marks the members demoted, with no final snapshot. The paths stay up, so the old copy can shut down cleanly.',
+        { code: '$ kubectl apply -f 13-volumegroupreplicationops-fence.yaml\n$ kubectl get vgrops -n shop\nNAME           GROUPREPLICATION   ACTION   PHASE       STEP        MESSAGE   AGE\nfence-orders   orders-vgr         Fence    Succeeded   Completed             40s', title: 'Fencing the old group on site-a' },
+        'Connection errors, server errors, and `409` answers are retried every 15 seconds for 30 minutes. Any other refusal ends the operation `Failed`.',
         'To rehearse without moving anything, use a TestFailover. It clones onto another cluster and promotes nothing.',
       ],
       examples: [
@@ -210,6 +264,11 @@ TRAINING.register({
         { title: 'The DRPlacementControl, set to relocate back', file: 'examples/async-dr-arbiter/09-drplacementcontrol-relocate.yaml', notes: [
           { at: 'action: Relocate', text: 'Planned. Wait for `PeerReady` first.' },
           { at: 'preferredCluster: site-a', text: 'The relocate goes here.' },
+        ] },
+        { title: 'The fence of the old group, split layout', file: 'examples/async-dr-arbiter/13-volumegroupreplicationops-fence.yaml', notes: [
+          { at: 'namespace: shop', text: 'On site-a, beside the VolumeGroupReplication.' },
+          { at: 'volumeGroupReplicationRef: orders-vgr', text: 'The application\'s group on site-a.' },
+          { at: 'action: Fence', text: 'The only action. The spec cannot change.' },
         ] },
       ],
     },
@@ -227,27 +286,35 @@ TRAINING.register({
           { symptom: '`clusterFence: Fenced` on a DRCluster does nothing.', cause: 'The driver fences only a site of a synchronous stretched cluster.', fix: 'Leave it unset. Keep the lost site isolated by other means until it is resynced.' },
           { symptom: 'A replication call fails with `FAILED_PRECONDITION` for a striped volume.', cause: 'Striped volumes cannot be replicated.', fix: 'Use a class without `stripe_width`.' },
           { symptom: 'A volume copies in full again and again.', cause: 'A slot and a VolumeReplication both own it.', fix: 'Remove the annotation, wait for the slot to go, then use Ramen only.' },
-          { symptom: 'Every promote on site-b fails with `UNAVAILABLE`.', cause: 'Site-b cannot reach the control plane, often because it ran on site-a.', fix: 'Run the control plane on the third site.' },
+          { symptom: 'Every promote on site-b fails with `UNAVAILABLE`.', cause: 'Shared layout: site-b cannot reach the control plane, often because it ran on site-a. Split layout: the claims are single volumes, whose promote needs site-a\'s control plane.', fix: 'Use the split layout with consistency groups, or run the shared control plane on the third site.' },
+          { symptom: 'A group promote on site-b fails with `409`, no complete replicated generation.', cause: 'No generation has a copy of every member on site-b yet.', fix: 'Wait for a full replication cycle. The controller retries.' },
+          { symptom: 'The pair on a site stays not ready with a `peer control plane` message.', cause: 'The peer Secret is missing, or has no key `secret`.', fix: 'Create the Secret in the pair\'s namespace with the other site\'s cluster secret.' },
+          { symptom: 'After a split failover, the clones never replicate back to site-a.', cause: 'Site-b has no policy toward site-a.', fix: 'Write the reverse pair with `spec.peer` and its policy while both sites are up.' },
         ] },
       ],
     },
   ],
 
   questions: [
-    { topic: 'The arbiter', cat: 'concept', text: 'In this chapter, what does the third site do?', options: ['Runs the OCM hub', 'Runs Ramen\'s hub operator, which holds the DR objects', 'Decides that a site is lost and fails over', 'Hosts the shared control plane', 'Acts as a quorum member'], correct: [0, 1, 3], explain: 'It holds the DR settings and hosts the control plane. It decides nothing.' },
+    { topic: 'The arbiter', cat: 'concept', text: 'In this chapter, what does the third site do?', options: ['Runs the OCM hub', 'Runs Ramen\'s hub operator, which holds the DR objects', 'Decides that a site is lost and fails over', 'Hosts the control plane, in the shared layout', 'Acts as a quorum member'], correct: [0, 1, 3], explain: 'It holds the DR settings and, in the shared layout, hosts the control plane. It decides nothing.' },
+    { topic: 'Split layout', cat: 'concept', text: 'Why is the split layout recommended?', options: ['Losing a site, control plane included, leaves the other site a control plane', 'The third site needs no control plane', 'It makes replication synchronous', 'It removes the need for Ramen', 'It fences the lost site on its own'], correct: [0, 1], explain: 'Each site runs its own control plane. The hub keeps only OCM and Ramen.' },
+    { topic: 'Split layout', cat: 'concept', text: 'In the split layout, site-a and its control plane are lost. Which claims can fail over to site-b?', options: ['Claims in a consistency group, through a VolumeGroupReplication', 'Single claims with their own VolumeReplication', 'Claims enrolled with the replication-policy annotation', 'Any claim, with `sbctl cluster replication-policy-failover`', 'None'], correct: [0], explain: 'Site-b\'s control plane fails over groups from the copies it holds. A single volume\'s promote needs site-a\'s control plane.' },
+    { topic: 'Split layout', cat: 'field', text: 'Which labels make an application\'s claims one replicated group?', options: ['`ramendr.openshift.io/groupreplicationid` on the StorageClass', '`storage.simplyblock.io/consistency-group` on each claim', '`ramendr.openshift.io/consistency-group` on each claim', '`ramendr.openshift.io/offloaded` on the StorageClass', '`storage.simplyblock.io/replication-policy` on each claim'], correct: [0, 1, 2], explain: 'The group id on the class and both group labels on the claims. `offloaded` would hand the group to another controller, and the annotation belongs to slots.' },
+    { topic: 'Split layout', cat: 'action', text: 'Site-a returns after a split failover. What do you write on site-a before you resync or relocate?', options: ['A VolumeGroupReplicationOps with `action: Fence`', 'A ReplicationOps with `action: failback`', 'A new DRPolicy', 'A TestFailover', 'Nothing, the hub fences site-a'], correct: [0], explain: 'The fence stops replication from the old group and marks its members demoted. Nothing fences on its own.' },
+    { topic: 'Split layout', cat: 'concept', text: 'Which statements about the fence are true?', options: ['It takes no final snapshot', 'The members\' paths stay up', 'Connection errors are retried every 15 seconds for 30 minutes', 'It deletes the old volumes', 'You can change its action later'], correct: [0, 1, 2], explain: 'The old copy of the application can still shut down cleanly. The spec cannot change.' },
     { topic: 'The arbiter', cat: 'concept', text: 'Who decides that an application fails over?', options: ['Ramen\'s hub, when a DRCluster is unreachable', 'You, by setting `spec.action: Failover`', 'The CSI Addons controller', 'The operator', 'The control plane'], correct: [1], explain: 'Ramen never moves an application on its own.' },
     { topic: 'The arbiter', cat: 'concept', text: 'Which of these are true of a failover here?', options: ['Nothing decides which site is alive', 'The control plane fences each source volume whose node answers', 'The hub fences the whole lost site', '`clusterFence` isolates the lost asynchronous site', 'The hub fails over after a timeout'], correct: [0, 1], explain: 'Volumes are fenced one by one. Nothing fences a whole asynchronous site.' },
-    { topic: 'The arbiter', cat: 'concept', text: 'Why does the control plane run on the third site?', options: ['Every promote calls it, so it must survive either site', 'Ramen requires it', 'OCM requires it', 'The driver runs only next to it', 'It makes replication synchronous'], correct: [0], explain: 'On site-a, losing site-a would block every promote on site-b.' },
+    { topic: 'The arbiter', cat: 'concept', text: 'In the shared layout, why does the control plane run on the third site?', options: ['Every promote calls it, so it must survive either site', 'Ramen requires it', 'OCM requires it', 'The driver runs only next to it', 'It makes replication synchronous'], correct: [0], explain: 'On site-a, losing site-a would block every promote on site-b.' },
     { topic: 'The arbiter', cat: 'concept', text: 'Which objects from the async-dr chapter are used for a claim Ramen protects?', options: ['The ReplicationPair', 'The ReplicationPolicy', 'A ReplicationSlot', 'A ReplicationOps', 'The replication-policy annotation'], correct: [0, 1], explain: 'The pair and policy create the replication policy. The rest belong to the other path.' },
     { topic: 'The arbiter', cat: 'concept', text: 'How does simplyblock Disaster Recovery differ from this setup?', options: ['It installs OCM and Ramen for you', 'It creates the pairs, policies, and classes itself', 'It adds readiness checks, hooks, and reports', 'It fails over on its own', 'It replicates synchronously between two clusters'], correct: [0, 1, 2], explain: 'It packages the same machinery. It never fails over on its own.' },
     { topic: 'The arbiter', cat: 'action', text: 'Which of these does Ramen\'s hub write on its own?', options: ['`action: Failover`', '`failoverCluster`', 'A DRCluster for a new managed cluster', 'A DRPolicy', 'A ReplicationOps'], correct: [], explain: 'None. You write the DR objects.' },
     { topic: 'Other arbiters', cat: 'concept', text: 'Which statements about the `Dual` witness are true?', options: ['It picks which of two nodes on one site continues', 'It is the central control plane', 'It decides between two asynchronous sites', 'It is turned on with `enableArbitration`', 'It needs Ramen'], correct: [0, 1, 3], explain: 'It decides between two nodes of one cluster.' },
     { topic: 'Other arbiters', cat: 'concept', text: 'Which statements about a StretchedCluster\'s hub are true?', options: ['It works with synchronous replication only', 'It decides that a site is lost and allows a forced promote', 'It decides for an asynchronous pair', 'Its DRPolicy has an empty `schedulingInterval`', 'It uses a ReplicationPolicy cadence'], correct: [0, 1, 3], explain: 'An empty interval marks a synchronous policy.' },
-    { topic: 'Installation', cat: 'field', text: 'Which values go on a DR site?', options: ['`csiaddons.create: true`', '`ramen.drCluster.enabled: true`', '`ramen.hub.enabled: true`', '`deployment.profile: managed`', '`discovery.enabled: false`'], correct: [0, 1, 3], explain: 'The hub operator and disabled discovery belong to the third site.' },
+    { topic: 'Installation', cat: 'field', text: 'Which values go on a DR site in the shared layout?', options: ['`csiaddons.create: true`', '`ramen.drCluster.enabled: true`', '`ramen.hub.enabled: true`', '`deployment.profile: managed`', '`discovery.enabled: false`'], correct: [0, 1, 3], explain: 'The hub operator and disabled discovery belong to the third site.' },
     { topic: 'Installation', cat: 'field', text: 'What does `csiaddons.create: true` install?', options: ['The VolumeReplication CRDs', 'The CSI Addons controller', 'The driver\'s CSI Addons sidecar', 'Ramen\'s DR cluster operator', 'A fence service for asynchronous sites'], correct: [0, 1, 2], explain: 'Ramen has its own values.' },
     { topic: 'Installation', cat: 'concept', text: 'What must exist before Ramen\'s hub operator starts?', options: ['Open Cluster Management', 'The CSI Addons controller', 'Storage nodes', 'A VolumeReplicationClass', 'Velero'], correct: [0], explain: 'The hub operator places applications through OCM.' },
     { topic: 'Installation', cat: 'field', text: 'Ramen is already installed by Red Hat Advanced Cluster Management. What do you set?', options: ['`ramen.installCRDs: false`', '`ramen.createNamespace: false` only', '`csiaddons.create: false`', '`ramen.hub.enabled: false`', 'Nothing'], correct: [0], explain: 'Do not redefine existing Ramen CRDs.' },
-    { topic: 'Installation', cat: 'concept', text: 'After a failover, how does site-b\'s driver act on a handle that names site-a\'s cluster?', options: ['Each operator lists every control plane cluster in the driver secret', 'You copy the entry by hand', 'Ramen rewrites the handle', 'The driver ignores the cluster in the handle', 'It cannot'], correct: [0], explain: 'The operator registers every cluster. The handle does not change.' },
+    { topic: 'Installation', cat: 'concept', text: 'In the shared layout, after a failover, how does site-b\'s driver act on a handle that names site-a\'s cluster?', options: ['Each operator lists every control plane cluster in the driver secret', 'You copy the entry by hand', 'Ramen rewrites the handle', 'The driver ignores the cluster in the handle', 'It cannot'], correct: [0], explain: 'The operator registers every cluster. The handle does not change.' },
     { topic: 'Installation', cat: 'action', text: 'Which statements about the S3 stores are true?', options: ['Ramen keeps PersistentVolume metadata there', 'Each DRCluster names one profile', 'The chart creates the credentials Secret', 'The store should survive the loss of either site', 'There is one profile per StorageClass'], correct: [0, 1, 3], explain: 'You create the Secret in `ramen-system` yourself.' },
     { topic: 'Classes', cat: 'field', text: 'What does `replicationPolicyID` carry?', options: ['`ReplicationPolicy.status.backendPolicyID`', 'The policy\'s name', 'The pair\'s `backendTargetID`', 'The StorageCluster UUID', 'The DRPolicy name'], correct: [0], explain: 'It is the backend id of the policy.' },
     { topic: 'Classes', cat: 'field', text: 'A class has `replicationPolicy: dr-policy` and no `replicationPolicyID`. What happens?', options: ['Enabling succeeds but attaches nothing', 'Admission refuses the VolumeReplication', 'The driver resolves the name', 'It fails with `FAILED_PRECONDITION`', 'The CRD refuses the class'], correct: [0], explain: 'The driver reads only `replicationPolicyID`. Empty means nothing to attach.' },
@@ -264,7 +331,7 @@ TRAINING.register({
     { topic: 'Failover and relocate', cat: 'action', text: 'Which statements about a failover are true?', options: ['You set `action: Failover`', 'Without `failoverCluster`, Ramen picks the other cluster', 'A refused planned promote is retried as forced', 'The forced promote clones the newest replicated snapshot', 'Writes after that snapshot are lost'], correct: [0, 1, 2, 3, 4], explain: 'All five.' },
     { topic: 'Failover and relocate', cat: 'concept', text: 'The interval is 15 minutes and replication is 5 minutes behind. How much can a failover lose?', options: ['Up to 20 minutes of writes', 'Up to 15 minutes', 'Up to 5 minutes', 'Nothing', 'Exactly 10 minutes'], correct: [0], explain: 'One interval plus the lag: 15 + 5 = 20 minutes.' },
     { topic: 'Failover and relocate', cat: 'concept', text: 'A failover promoted site-b. Which are true?', options: ['Site-b replicates nowhere until site-a returns', 'A resync ships only changes since the failover', 'The resync moves the application back', 'Moving back is a relocate', 'Site-a\'s volumes keep taking writes'], correct: [0, 1, 3], explain: 'A resync never moves the application.' },
-    { topic: 'Failover and relocate', cat: 'concept', text: 'The control plane ran on site-a, and site-a is lost. What is true?', options: ['Site-b cannot be promoted', 'Ramen moves the control plane', 'The driver promotes without it', 'The hub fences site-a', 'This is why it belongs on the third site'], correct: [0, 4], explain: 'Every promote calls the control plane.' },
+    { topic: 'Failover and relocate', cat: 'concept', text: 'In the shared layout, the control plane ran on site-a, and site-a is lost. What is true?', options: ['Site-b cannot be promoted', 'Ramen moves the control plane', 'The driver promotes without it', 'The hub fences site-a', 'This is why it belongs on the third site'], correct: [0, 4], explain: 'Every promote calls the control plane.' },
     { topic: 'Failover and relocate', cat: 'action', text: 'You set `action: Failover`. Which of these happen?', options: ['The operator writes a ReplicationOps', 'Slots go to `failed_over`', 'The DRPolicy interval shortens', 'The ReplicationPolicy is deleted', '`preferredCluster` changes to site-b'], correct: [], explain: 'None. Ramen drives the VolumeReplications, and you change only two fields.' },
     { topic: 'Failover and relocate', cat: 'field', text: 'Which DRPlacementControl fields change for a failover?', options: ['`action`', '`failoverCluster`', '`preferredCluster`', '`pvcSelector`', '`drPolicyRef`'], correct: [0, 1], explain: '`preferredCluster` stays as the relocate target.' },
   ],

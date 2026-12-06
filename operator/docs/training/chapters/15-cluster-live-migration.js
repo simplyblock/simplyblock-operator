@@ -3,13 +3,15 @@
 // chapter follows the objects in the order you write them (the target cluster,
 // the pair, the migration policy, the dry run, and the real run), then what
 // happens until the plan ends, and what you do before the source cluster is
-// retired. volume-migration-nodes moves a volume inside one cluster, and
+// retired. A pair toward a cluster on its own control plane (spec.peer) is
+// shown with the preparation, because a migration over it fails.
+// volume-migration-nodes moves a volume inside one cluster, and
 // volume-migration-clusters uses the same mechanism for one volume, one
 // policy, or one pair.
 TRAINING.register({
   id: 'cluster-live-migration',
   title: 'Live migration of every volume of a storage cluster',
-  summary: 'Every bound claim of one storage cluster moved onto a second cluster of the same control plane while its workloads run: preparing the target, the dry run and its forecast, one migration plan, the cutovers, and retiring the source afterward.',
+  summary: 'Every bound claim of one storage cluster moved onto a second cluster of the same control plane while its workloads run: preparing the target, the dry run and its forecast, one migration plan, the cutovers, and retiring the source afterward. A target on its own control plane can be paired through `spec.peer`, but cannot be migrated to.',
   goal: 'After this chapter you can prepare a target cluster, forecast a whole-cluster move, run it with `deleteSource`, read its progress and outcome, and retire the source cluster safely.',
 
   sections: [
@@ -28,7 +30,8 @@ TRAINING.register({
           ['`ReplicationOps`, `scope: cluster`', 'you', 'the move'],
           ['`ReplicationSlot`', 'the operator', 'one per claim. Each cutover runs through it'],
         ] } },
-        'Both clusters must use **one control plane**. The replication kinds are taught in the [asynchronous DR chapter](chapter.html?c=async-dr).',
+        'The move needs both clusters on **one control plane**, the management service that runs them. A target on its own control plane can be paired with `spec.peer`, but a migration over that pair fails. The end of the next section shows that setup.',
+        'The replication kinds are taught in the [asynchronous DR chapter](chapter.html?c=async-dr).',
         { callout: 'There is no one-step way to empty a placement group of a supercluster. Relocate its volumes one at a time, as shown in the [chapter on moving volumes between clusters](chapter.html?c=volume-migration-clusters).', kind: 'note' },
       ],
     },
@@ -51,6 +54,12 @@ TRAINING.register({
           '**Encrypted claims stay behind.** Their slot goes to `error`, and they are reported `failed`.',
           '**Claims under a DR policy stay behind.** A claim follows one policy at a time.',
         ] },
+        '**When gen2 runs on its own control plane.** The pair then names gen2 by its UUID and adds `spec.peer`: the peer\'s API endpoint and a Secret. The Secret\'s key `secret` holds gen2\'s cluster secret, and the optional key `ca.crt` holds the CA of the peer\'s API certificate.',
+        { code: '# On gen2\'s site: the UUID, and the cluster secret the operator keeps there\n$ kubectl get storagecluster gen2 -n simplyblock -o jsonpath=\'{.status.uuid}\'\n6a1f0c2e-7d3b-4e8a-9c5f-1b2d3e4f5a6b\n$ kubectl get secret simplyblock-cluster-gen2 -n simplyblock -o jsonpath=\'{.data.secret}\' | base64 -d > gen2.secret\n\n# On gen1\'s site\n$ kubectl create secret generic gen2-peer -n simplyblock --from-file=secret=gen2.secret\n$ kubectl apply -f 07-replicationpair-peer.yaml\n$ kubectl get relpair gen1-to-gen2-peer -n simplyblock\nNAME                SOURCE   TARGET                                 READY   AGE\ngen1-to-gen2-peer   gen1     6a1f0c2e-7d3b-4e8a-9c5f-1b2d3e4f5a6b   true    1m', title: 'A pair toward a peer control plane' },
+        'The operator also writes an entry for gen2 into `simplyblock-csi-secret-v2`, marked `peer`. Until the pair is ready, `status.message` names the problem, for example, `refused with 401` for a wrong secret. The [chapter on moving volumes between clusters](chapter.html?c=volume-migration-clusters) lists every message.',
+        'The pair becomes ready and replication runs, but the move does not work. The control plane plans a move only to a cluster it manages itself, so the dry run and the real run end `Failed`:',
+        { code: '$ kubectl get replops forecast-gen1-move -n simplyblock -o jsonpath=\'{.status.message}\'\ncreate migration plan: status 400: cluster not found: 6a1f0c2e-7d3b-4e8a-9c5f-1b2d3e4f5a6b', title: 'A cluster migration toward a peer' },
+        'A real run enrolls the claims first, so they keep replicating to gen2 after it fails. Remove their annotation to stop. To move workloads to another control plane, fail them over as in the [asynchronous DR chapter](chapter.html?c=async-dr). The pods restart on the copy.',
       ],
       examples: [
         { title: 'The target cluster', file: 'examples/cluster-live-migration/01-target-clusterdeploymentconfig.yaml', notes: [
@@ -68,6 +77,12 @@ TRAINING.register({
           { at: 'mode: migration', text: 'Required. A `failover` policy is refused.' },
           { at: 'interval: 1m', text: 'Keeps the copy close to the source.' },
           { at: 'snapshotRetention: 2', text: 'The lowest accepted value.' },
+        ] },
+        { title: 'A pair toward a peer control plane', file: 'examples/cluster-live-migration/07-replicationpair-peer.yaml', notes: [
+          { at: 'secret: replace-with', text: 'gen2\'s cluster secret, read on gen2\'s site. Required.' },
+          { at: 'targetCluster: 6a1f0c2e', text: 'gen2\'s UUID. gen2 has no StorageCluster on this site.' },
+          { at: 'endpoint: https://', text: 'The root URL of the peer\'s API.' },
+          { at: 'credentialsSecretRef: gen2-peer', text: 'The Secret above, in the pair\'s namespace.' },
         ] },
       ],
     },
@@ -223,6 +238,7 @@ TRAINING.register({
           { symptom: 'Claims `failed` with slots in `error`.', cause: 'The volumes are encrypted.', fix: 'Keep them on the source, or copy their data at the file level.' },
           { symptom: '`converging: false` and no ETA.', cause: 'Writes outrun replication.', fix: 'Lower the writes to the stores in `notConvergingLVS`.' },
           { symptom: '`PreconnectFailed` repeats.', cause: 'The host cannot reach the target, or Pod Security refuses the privileged Job in the claim\'s namespace.', fix: 'Fix the route or the namespace policy. After 120 seconds the cutover proceeds, and that pod needs a restart.' },
+          { symptom: 'The dry run fails with "create migration plan: status 400: cluster not found".', cause: 'The pair\'s target is on a peer control plane.', fix: 'Migrate to a cluster of this control plane, or move the workloads with a DR failover.' },
           { symptom: 'Pods cannot stage after the source was deleted.', cause: 'Their PersistentVolumes had no mark.', fix: 'This cannot be repaired. Check the marks before you delete the source.' },
         ] },
       ],
@@ -231,7 +247,9 @@ TRAINING.register({
 
   questions: [
     { topic: 'Preparation', cat: 'concept', text: 'What does a cluster-scoped migration move?', options: ['The volumes behind the bound claims whose data lives on the source cluster', 'The StorageCluster object and its StorageNodes', 'The source cluster\'s StoragePools and StorageClasses', 'The control plane', 'The storage nodes\' pods onto new workers'], correct: [0], explain: 'The cluster stays. Its volumes are copied to a second cluster of the same control plane and cut over, and you retire the source afterward.' },
-    { topic: 'Preparation', cat: 'concept', text: 'Which must exist before you write the migration\'s ReplicationOps?', options: ['A target StorageCluster of the same control plane', 'A ReplicationPair from the source to the target', 'A ReplicationPolicy in mode `migration` naming that pair', 'A ReplicationSlot per claim, written by hand', 'A second control plane for the target'], correct: [0, 1, 2], explain: 'The operator creates the slots when it enrolls claims, and both clusters are served by one control plane.' },
+    { topic: 'Preparation', cat: 'concept', text: 'Which must exist before you write the migration\'s ReplicationOps?', options: ['A target StorageCluster of the same control plane', 'A ReplicationPair from the source to the target', 'A ReplicationPolicy in mode `migration` naming that pair', 'A ReplicationSlot per claim, written by hand', 'A second control plane for the target'], correct: [0, 1, 2], explain: 'The operator creates the slots when it enrolls claims. A target on a second control plane can be paired, but a migration to it fails.' },
+    { topic: 'Preparation', cat: 'concept', text: 'gen2 runs on its own control plane, and the pair to it sets `spec.peer`. Which are true?', options: ['The pair can become ready, and volumes replicate to gen2', 'A cluster migration over the pair ends `Failed` with "cluster not found"', 'The pair names gen2 by its UUID', 'The cluster migration works, without a forecast', 'Admission refuses the cluster-scoped ReplicationOps'], correct: [0, 1, 2], explain: 'The control plane plans a move only to a cluster it manages itself. Admission does not check where the target lives, so the operation fails when it asks for the plan.' },
+    { topic: 'Preparation', cat: 'field', text: 'What goes in the key `secret` of the Secret a peer pair names?', options: ['gen2\'s cluster secret, from `simplyblock-cluster-gen2` on gen2\'s site', 'gen1\'s cluster secret', 'A Kubernetes service account token of gen1\'s site', 'The PEM of the peer\'s CA', 'The peer\'s endpoint'], correct: [0], explain: 'The peer accepts the target cluster\'s own secret for that cluster. The CA goes under `ca.crt`, and the endpoint is in the pair.' },
     { topic: 'Preparation', cat: 'field', text: 'Which values of `ReplicationPair.spec.targetCluster` work for the target gen2?', options: ['`gen2`, the StorageCluster\'s name in the pair\'s namespace', 'The UUID of gen2', 'The ClusterDeploymentConfig\'s name, when it differs from the cluster\'s', '`simplyblock/gen2`, a namespaced reference', 'The name of a supercluster gen2 belongs to'], correct: [0, 1], explain: 'A name is looked up among the StorageClusters of the namespace, and a UUID is used as it is. There is no namespaced form, and a supercluster is refused.' },
     { topic: 'Preparation', cat: 'concept', text: 'The target is a StorageCluster in the same Kubernetes cluster. How does the CSI driver learn about it?', options: ['The operator adds it to `simplyblock-csi-secret-v2` once it is registered', 'You edit the Secret by hand before the move', 'The ReplicationPair adds it', 'The migration plan adds it', 'The preconnect Job adds it'], correct: [0], explain: 'The operator writes an entry for every StorageCluster it manages and the other clusters its control plane lists, so no hand edit is needed.' },
     { topic: 'Preparation', cat: 'concept', text: 'The source cluster is above its capacity warning threshold. What happens when the plan is created?', options: ['The plan is accepted, with a warning in `status.warnings`', 'The plan is refused', 'The operator refuses the ReplicationOps at admission', 'The control plane deletes old snapshots first', 'The plan moves only the smallest volumes'], correct: [0], explain: 'Capacity never refuses a plan, because the migration is often how a full cluster is relieved. The snapshots of the copy need room on the source, so read the warning.' },
