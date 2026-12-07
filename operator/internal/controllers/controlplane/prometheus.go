@@ -11,11 +11,15 @@ import (
 	"encoding/json"
 
 	corev1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/simplyblock/atlas/ptr"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
@@ -81,10 +85,8 @@ func prometheusObjects(cp *simplyblockv1alpha2.ControlPlane) []client.Object {
 		// and fails against a Secret that does not exist yet.
 		prometheusScrapeConfigSecret(cp),
 		prometheusResource(cp),
-		thanosQueryDeployment(cp),
 		prometheusService(ns),
-		oneAtATime(ns, ComponentPrometheus),
-		oneAtATime(ns, ComponentThanosQuery),
+		prometheusDisruptionBudget(ns),
 	}
 	if cp.Spec.Source.Local.MonitoringEnabled() {
 		objects = append(objects, fdbExporterMonitor(ns))
@@ -201,9 +203,9 @@ func rebalancerProbeMonitor(namespace string) *unstructured.Unstructured {
 }
 
 // prometheusResource is one replica per management API replica, each on its
-// own host with its own volume and a Thanos sidecar. It runs
-// the image and user the StatefulSet it replaces ran, so a copied volume is
-// readable.
+// own host with its own volume, each scraping every target. It runs the image
+// and user the StatefulSet it replaces ran, so a copied volume is readable,
+// and carries the label the Service selects.
 //
 // The volume is mounted whole, not by the subdirectory the prometheus-operator
 // would use: a local-path volume is not mounted by subPath. A subPath is a
@@ -228,7 +230,6 @@ func prometheusResource(cp *simplyblockv1alpha2.ControlPlane) *unstructured.Unst
 	spec := map[string]any{
 		"replicas":           int64(apiReplicas(local)),
 		"affinity":           toUnstructured(spreadAcrossHosts(ComponentPrometheus)),
-		"thanos":             thanosSidecar(),
 		"image":              image(prometheusImage),
 		"version":            "v2.51.0",
 		"imagePullPolicy":    string(pullPolicyOf(local)),
@@ -270,6 +271,17 @@ func prometheusResource(cp *simplyblockv1alpha2.ControlPlane) *unstructured.Unst
 	return u
 }
 
+// prometheusDisruptionBudget lets a drain take one replica at a time.
+func prometheusDisruptionBudget(namespace string) *policyv1.PodDisruptionBudget {
+	return &policyv1.PodDisruptionBudget{
+		ObjectMeta: metav1.ObjectMeta{Name: ComponentPrometheus, Namespace: namespace},
+		Spec: policyv1.PodDisruptionBudgetSpec{
+			MaxUnavailable: ptr.To(intstr.FromInt32(1)),
+			Selector:       &metav1.LabelSelector{MatchLabels: map[string]string{appLabel: ComponentPrometheus}},
+		},
+	}
+}
+
 func resources(cpu, memory, cpuLimit, memoryLimit string) map[string]any {
 	return map[string]any{
 		"requests": map[string]any{"cpu": cpu, "memory": memory},
@@ -291,16 +303,14 @@ func toUnstructured(v any) any {
 	return out
 }
 
-// prometheusService publishes Thanos Query, which Grafana, sbcli, and the
-// operator query as Prometheus.
+// prometheusService publishes every ready replica, which Grafana, sbcli, and
+// the operator query. A query is answered by one replica.
 func prometheusService(namespace string) *corev1.Service {
+	labels := map[string]string{appLabel: ComponentPrometheus}
 	return &corev1.Service{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: ComponentPrometheus, Namespace: namespace,
-			Labels: map[string]string{appLabel: ComponentPrometheus},
-		},
+		ObjectMeta: metav1.ObjectMeta{Name: ComponentPrometheus, Namespace: namespace, Labels: labels},
 		Spec: corev1.ServiceSpec{
-			Selector: map[string]string{appLabel: ComponentThanosQuery},
+			Selector: labels,
 			Ports: []corev1.ServicePort{
 				{Name: "http", Port: 9090, TargetPort: intstrFromInt(9090)},
 			},

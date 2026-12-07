@@ -157,12 +157,12 @@ func TestReApplyingAStepCorrectsWhatWasChangedUnderIt(t *testing.T) {
 	if err := c.List(ctx, &deployments, client.InNamespace(testNamespace)); err != nil {
 		t.Fatalf("list the deployments: %v", err)
 	}
-	if len(deployments.Items) != 6 {
+	if len(deployments.Items) != 5 {
 		names := make([]string, 0, len(deployments.Items))
 		for _, d := range deployments.Items {
 			names = append(names, d.Name)
 		}
-		t.Errorf("two passes produced %d deployments (%v), want the same 6 both times",
+		t.Errorf("two passes produced %d deployments (%v), want the same 5 both times",
 			len(deployments.Items), names)
 	}
 }

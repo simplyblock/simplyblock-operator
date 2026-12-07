@@ -126,10 +126,6 @@ var componentTable = []component{
 		why:    "it keeps the record of what happened; the fleet serves without it",
 	},
 	{
-		name: ComponentThanosQuery, kind: kindDeployment, essential: false,
-		why: "it answers queries for Prometheus, and the fleet serves without it",
-	},
-	{
 		name: ComponentFDBExporter, kind: kindDeployment, essential: false,
 		why: "it publishes metrics about a database that is serving either way",
 	},
