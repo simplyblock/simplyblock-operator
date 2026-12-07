@@ -137,7 +137,7 @@ func main() {
 	}
 	setupLog.Info("registered /convert", "kinds", internalwebhook.ConvertedKindCRDNames())
 
-	// The service reference the shipped CRDs carry names the default install's
+	// The service reference the upgrade tool's CRDs carry names the default install's
 	// namespace, and this process is the only party that knows where it actually
 	// runs. It also has to be re-applied, because re-applying the CRDs during an
 	// upgrade puts the shipped value back.

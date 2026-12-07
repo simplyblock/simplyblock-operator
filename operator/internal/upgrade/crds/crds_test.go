@@ -11,6 +11,9 @@
 package crds
 
 import (
+	"os"
+	"path"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -163,7 +166,7 @@ func TestLoad_MatchesTheGeneratedCRDs(t *testing.T) {
 
 	for _, definition := range loaded {
 		want := definition.Group() + "_"
-		if !strings.HasPrefix(strings.TrimPrefix(definition.Source, manifestDir+"/"), want) {
+		if !strings.HasPrefix(path.Base(definition.Source), want) {
 			t.Errorf("%s is not a generated CRD file name (want prefix %q)", definition.Source, want)
 		}
 	}
@@ -231,5 +234,69 @@ func TestParse_RefusesSomethingThatIsNotACRD(t *testing.T) {
 				t.Errorf("error is %q, want it to mention %q", err, tc.want)
 			}
 		})
+	}
+}
+
+// convertedKinds reads config/crd/converted-kinds.txt, the list the split in
+// hack/split-converted-crds.sh works from.
+func convertedKinds(t *testing.T) map[string]bool {
+	t.Helper()
+
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "config", "crd", "converted-kinds.txt"))
+	if err != nil {
+		t.Fatalf("reading converted-kinds.txt: %v", err)
+	}
+	out := map[string]bool{}
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		out[line] = true
+	}
+	if len(out) == 0 {
+		t.Fatal("converted-kinds.txt lists no CRD, so the assertions below would hold vacuously")
+	}
+	return out
+}
+
+// The upgrade still serves v1alpha1 for the converted kinds while it migrates
+// their objects, although the installed CRDs no longer do. So the set this
+// binary applies takes those kinds from the two-version copies, with the
+// conversion webhook, and every other kind from the installed CRDs.
+func TestLoad_ServesBothVersionsOfTheConvertedKindsOnly(t *testing.T) {
+	loaded, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	converted := convertedKinds(t)
+
+	seen := 0
+	for _, definition := range loaded {
+		served := strings.Join(definition.Served(), ",")
+		if !converted[definition.Name()] {
+			if definition.Shape() != ShapeSingle || definition.ConversionStrategy() != apiextensionsv1.NoneConverter {
+				t.Errorf("%s serves %s with strategy %s; a kind that is not converted serves one version and converts nothing",
+					definition.Source, served, definition.ConversionStrategy())
+			}
+			continue
+		}
+
+		seen++
+		if served != "v1alpha1,v1alpha2" {
+			t.Errorf("%s serves %s, want v1alpha1,v1alpha2", definition.Source, served)
+		}
+		if storage, _ := definition.Storage(); storage != "v1alpha2" {
+			t.Errorf("%s stores %s, want v1alpha2", definition.Source, storage)
+		}
+		if definition.ConversionStrategy() != apiextensionsv1.WebhookConverter {
+			t.Errorf("%s converts by %s, want Webhook", definition.Source, definition.ConversionStrategy())
+		}
+		if !strings.HasPrefix(definition.Source, "config/crd/conversion/") {
+			t.Errorf("%s is not taken from config/crd/conversion", definition.Source)
+		}
+	}
+	if seen != len(converted) {
+		t.Errorf("Load returned %d of the %d converted kinds", seen, len(converted))
 	}
 }

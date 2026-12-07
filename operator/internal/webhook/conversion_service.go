@@ -3,10 +3,12 @@
 
 // Correction of the conversion webhook's service reference on the converted CRDs.
 //
-// The CRD manifests ship a service reference naming the namespace of the default
-// install, because a CRD is cluster-scoped and lands in the chart's `crds/`
-// directory, which Helm does not template. An install into any other namespace
-// therefore ships a reference to a service that is not there.
+// The two-version CRDs the upgrade tool applies (config/crd/conversion) carry a
+// service reference naming the namespace of the default install, because they
+// are generated once and not templated per install. An install in any other
+// namespace therefore starts with a reference to a service that is not there.
+// The CRDs Helm and OLM install name no conversion webhook, and a CRD without a
+// webhook strategy is skipped here.
 //
 // That is not a degradation. The API server cannot reach a conversion webhook it
 // cannot resolve, so every read of the kind fails until the reference is right,
