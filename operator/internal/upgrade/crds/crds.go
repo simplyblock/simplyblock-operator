@@ -124,24 +124,30 @@ func (d Definition) ConversionStrategy() apiextensionsv1.ConversionStrategyType 
 	return d.Object.Spec.Conversion.Strategy
 }
 
-// Load parses every embedded CRD, in name order.
-//
-// A converted kind is taken from the two-version copy in config/crd/conversion
-// instead of its installed form in config/crd/bases, because the upgrade serves
-// v1alpha1 next to v1alpha2 until it has migrated the objects.
+// Load parses the installed CRDs, the ones in config/crd/bases that the chart,
+// the OLM bundle, and the Kustomize installer apply, in name order. A release
+// upgrade applies these: it deploys no conversion webhook, so it must not write
+// a CRD that dials one.
 //
 // The order is fixed so that a plan lists them the same way twice, and by name
 // rather than by file so that renaming a generated file does not reorder the
 // plan.
 func Load() ([]Definition, error) {
-	byName := map[string]Definition{}
-	if err := read(installed, "config/crd/bases", byName); err != nil {
+	byName, err := loadInstalled()
+	if err != nil {
 		return nil, err
 	}
-	if len(byName) == 0 {
-		// An empty set would make every step below it a silent no-operation,
-		// and the upgrade would report that it had installed the CRDs.
-		return nil, fmt.Errorf("no CRDs are embedded in this binary, so `make -C operator manifests` has not run")
+	return sorted(byName), nil
+}
+
+// LoadConverting is Load with each converted kind taken from its two-version
+// copy in config/crd/conversion instead. The API upgrade applies these: it
+// serves v1alpha1 next to v1alpha2, through the conversion webhook it deploys,
+// until it has migrated the objects.
+func LoadConverting() ([]Definition, error) {
+	byName, err := loadInstalled()
+	if err != nil {
+		return nil, err
 	}
 
 	installedCount := len(byName)
@@ -153,13 +159,31 @@ func Load() ([]Definition, error) {
 		// split left behind, and applying it would add a kind on its own.
 		return nil, fmt.Errorf("config/crd/conversion holds a CRD that config/crd/bases does not, so `make -C operator manifests` has not run")
 	}
+	return sorted(byName), nil
+}
 
+// loadInstalled reads config/crd/bases, keyed by CRD name.
+func loadInstalled() (map[string]Definition, error) {
+	byName := map[string]Definition{}
+	if err := read(installed, "config/crd/bases", byName); err != nil {
+		return nil, err
+	}
+	if len(byName) == 0 {
+		// An empty set would make every step below it a silent no-operation,
+		// and the upgrade would report that it had installed the CRDs.
+		return nil, fmt.Errorf("no CRDs are embedded in this binary, so `make -C operator manifests` has not run")
+	}
+	return byName, nil
+}
+
+// sorted lists the definitions by name.
+func sorted(byName map[string]Definition) []Definition {
 	out := make([]Definition, 0, len(byName))
 	for _, definition := range byName {
 		out = append(out, definition)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name() < out[j].Name() })
-	return out, nil
+	return out
 }
 
 // read parses every CRD in one embedded directory into byName, replacing a

@@ -260,14 +260,14 @@ func convertedKinds(t *testing.T) map[string]bool {
 	return out
 }
 
-// The upgrade still serves v1alpha1 for the converted kinds while it migrates
-// their objects, although the installed CRDs no longer do. So the set this
-// binary applies takes those kinds from the two-version copies, with the
+// The API upgrade still serves v1alpha1 for the converted kinds while it
+// migrates their objects, although the installed CRDs no longer do. So the set
+// it applies takes those kinds from the two-version copies, with the
 // conversion webhook, and every other kind from the installed CRDs.
-func TestLoad_ServesBothVersionsOfTheConvertedKindsOnly(t *testing.T) {
-	loaded, err := Load()
+func TestLoadConverting_ServesBothVersionsOfTheConvertedKindsOnly(t *testing.T) {
+	loaded, err := LoadConverting()
 	if err != nil {
-		t.Fatalf("Load: %v", err)
+		t.Fatalf("LoadConverting: %v", err)
 	}
 	converted := convertedKinds(t)
 
@@ -294,6 +294,30 @@ func TestLoad_ServesBothVersionsOfTheConvertedKindsOnly(t *testing.T) {
 		}
 		if !strings.HasPrefix(definition.Source, "config/crd/conversion/") {
 			t.Errorf("%s is not taken from config/crd/conversion", definition.Source)
+		}
+	}
+	if seen != len(converted) {
+		t.Errorf("LoadConverting returned %d of the %d converted kinds", seen, len(converted))
+	}
+}
+
+// The installed set is what a release upgrade applies, and a release upgrade
+// deploys no conversion webhook.
+func TestLoad_IsTheInstalledSet(t *testing.T) {
+	loaded, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	converted := convertedKinds(t)
+
+	seen := 0
+	for _, definition := range loaded {
+		if converted[definition.Name()] {
+			seen++
+		}
+		if definition.Shape() != ShapeSingle || definition.ConversionStrategy() != apiextensionsv1.NoneConverter {
+			t.Errorf("%s serves %v with strategy %s; the installed set serves one version and converts nothing",
+				definition.Source, definition.Served(), definition.ConversionStrategy())
 		}
 	}
 	if seen != len(converted) {

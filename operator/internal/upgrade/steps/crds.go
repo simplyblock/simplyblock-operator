@@ -38,7 +38,21 @@ func crdGVK() schema.GroupVersionKind {
 }
 
 // applyCRDs writes the embedded CRDs, one subject per CRD.
-type applyCRDs struct{}
+//
+// The zero value is the API upgrade's step, which applies the converted kinds
+// in their two-version form. A release upgrade sets installedOnly: it deploys no
+// conversion webhook, so it applies the CRDs the chart installs.
+type applyCRDs struct {
+	installedOnly bool
+}
+
+// definitions is the CRD set this step applies.
+func (a applyCRDs) definitions() ([]crds.Definition, error) {
+	if a.installedOnly {
+		return crds.Load()
+	}
+	return crds.LoadConverting()
+}
 
 func (applyCRDs) ID() upgrade.ID         { return IDApplyCRDs }
 func (applyCRDs) Stage() upgrade.Stage   { return upgrade.StageUpgrade }
@@ -53,8 +67,8 @@ func (applyCRDs) Description() string {
 // The object carried is the CRD as it is to be written rather than one read
 // from the cluster, because half of them may not be installed. What is in the
 // cluster is read by the step, against the subject it was handed.
-func (applyCRDs) Subjects(_ context.Context, _ *upgrade.Scope) ([]upgrade.Subject, error) {
-	loaded, err := crds.Load()
+func (a applyCRDs) Subjects(_ context.Context, _ *upgrade.Scope) ([]upgrade.Subject, error) {
+	loaded, err := a.definitions()
 	if err != nil {
 		return nil, err
 	}
@@ -209,14 +223,14 @@ func (a applyCRDs) Verify(ctx context.Context, s *upgrade.Scope, subject upgrade
 // A subject that is not one of this step's is not an error: the runner may hand
 // a step the run's subjects, and a step that panicked on one would be a step
 // that depended on the runner never doing so.
-func (applyCRDs) read(
+func (a applyCRDs) read(
 	ctx context.Context, s *upgrade.Scope, subject upgrade.Subject,
 ) (*crds.Definition, *apiextensionsv1.CustomResourceDefinition, error) {
 	if subject.IsUpgrade() || subject.Ref.GVK != crdGVK() {
 		return nil, nil, nil
 	}
 
-	loaded, err := crds.Load()
+	loaded, err := a.definitions()
 	if err != nil {
 		return nil, nil, err
 	}
