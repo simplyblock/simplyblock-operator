@@ -53,6 +53,12 @@ func TestWhichEntriesAreForwardedAndAsWhat(t *testing.T) {
 			Message: "error_read"}, corev1.EventTypeWarning},
 		{"a distrib's open error", entry{Level: "Error", Domain: "distr", Event: "device_status", Code: "device_status",
 			Message: "error_open"}, corev1.EventTypeWarning},
+		// The API appends the repeat count to a distrib's device report, as
+		// cluster_111's and cluster_61's live runs read it.
+		{"a distrib's device removal, with its count", entry{Level: "Error", Domain: "distr", Event: "device_status",
+			Code: "device_status", Message: "SPDK_BDEV_EVENT_REMOVE (1)"}, ""},
+		{"a distrib's read error, with its count", entry{Level: "Error", Domain: "distr", Event: "device_status",
+			Code: "device_status", Message: "error_read (3)"}, corev1.EventTypeWarning},
 		// Problems that last are conditions: BelowFloor and PortFenceLoop (§6.3).
 		{"a floor violation", entry{Level: "Warning", Event: "FLOOR", Code: "cluster_floor_violation"}, ""},
 		{"a floor restored, by code", entry{Level: "Info", Event: "FLOOR", Code: "cluster_floor_restored"}, ""},

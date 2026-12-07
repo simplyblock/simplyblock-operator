@@ -80,6 +80,14 @@ const (
 	distribDeviceRemove = "SPDK_BDEV_EVENT_REMOVE"
 )
 
+// distribStatus is the status a distrib's device report names. The API
+// appends the report's repeat count to the message ("SPDK_BDEV_EVENT_REMOVE
+// (1)"), so the status is its first word.
+func distribStatus(message string) string {
+	status, _, _ := strings.Cut(message, " ")
+	return status
+}
+
 // forwardAs is the type of the event an entry becomes, or false when it is
 // not forwarded (design-control-plane-event-bridge.md §6.2).
 //
@@ -94,7 +102,7 @@ func forwardAs(e subscriptions.LogEntry) (string, bool) {
 	if _, ok := reportedByCondition[e.Code]; ok {
 		return "", false
 	}
-	if e.Code == distribDeviceStatus && e.Message == distribDeviceRemove {
+	if e.Code == distribDeviceStatus && distribStatus(e.Message) == distribDeviceRemove {
 		return "", false
 	}
 	switch e.Level {
