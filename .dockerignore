@@ -23,6 +23,9 @@
 # cluster's CRDs against them, and the StorageCluster webhook reads the
 # schema defaults out of them (embedded by config/crd/bases/bases.go).
 !operator/config/crd/bases/*.yaml
+# The upgrade tool's two-version copies of the converted kinds (embedded by
+# config/crd/conversion/conversion.go).
+!operator/config/crd/conversion/*.yaml
 # Re-include the manifest the manager embeds (go:embed in controlplane/numaplugin.go)
 !operator/internal/controllers/controlplane/manifests/numa-resource-plugin.yaml
 

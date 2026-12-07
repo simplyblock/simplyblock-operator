@@ -104,7 +104,7 @@ then the copies go. A move that adopts before the primitive is tested leaves two
 implementations and no test for either.
 
 1. **Write it in `atlas-lib`,** with its doc comment saying why the seam is
-   there and what invariant it holds. No license header (see `new-files`).
+   there and what invariant it holds. The SPDX header comes first (see `new-files`).
 2. **Write its tests there,** against the seam, with no kernel, cluster, or
    control plane. Existing fixture patterns: a sysfs tree under `testdata/sys`,
    a fake clientset, a hand-written `nvmeof.Connector`.

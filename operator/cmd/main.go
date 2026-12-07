@@ -144,8 +144,9 @@ func init() {
 	utilruntime.Must(apiextensionsv1.AddToScheme(scheme))
 	utilruntime.Must(simplyblockv1alpha1.AddToScheme(scheme))
 	// v1alpha2 is the shape every controller reads for the kinds that have one.
-	// v1alpha1 stays registered because it is still the storage version and still
-	// served (design-property-renames.md §3.8).
+	// v1alpha1 stays registered for the kinds that exist only at v1alpha1; the
+	// installed CRDs of the kinds that moved do not serve it
+	// (design-property-renames.md §3.2).
 	utilruntime.Must(simplyblockv1alpha2.AddToScheme(scheme))
 	// external-snapshotter VolumeGroupSnapshot is deliberately not registered:
 	// a cluster serves it at v1beta1, v1beta2, or v1, and a typed read pins one.

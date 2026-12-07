@@ -63,7 +63,7 @@ func installed(definition crds.Definition) *apiextensionsv1.CustomResourceDefini
 }
 
 func TestApplyCRDs_SubjectsAreTheEmbeddedSet(t *testing.T) {
-	loaded, err := crds.Load()
+	loaded, err := crds.LoadConverting()
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -351,4 +351,46 @@ func TestCarryOverCABundle_KeepsWhatTheClusterInjected(t *testing.T) {
 		&apiextensionsv1.CustomResourceDefinition{},
 		&apiextensionsv1.CustomResourceDefinition{},
 	)
+}
+
+// Regression: a release upgrade (the chart's pre-upgrade hook) applied the
+// two-version CRDs with the conversion stanza, although a release upgrade
+// deploys no conversion webhook. On a cluster the chart installed with v1alpha2
+// alone, that brought back a v1alpha1 every read of which fails.
+func TestReleaseCRDs_CreatesTheInstalledFormOfAConvertedKind(t *testing.T) {
+	release, ok := ReleaseCRDs("release-apply-crds", upgrade.StageReleasePrepare).(releaseCRDs)
+	if !ok {
+		t.Fatal("ReleaseCRDs is not the release CRD step")
+	}
+	scope := migration(t)
+
+	subjects, err := release.Subjects(t.Context(), scope)
+	if err != nil {
+		t.Fatalf("Subjects: %v", err)
+	}
+	const converted = "storageclusters.storage.simplyblock.io"
+	var subject *upgrade.Subject
+	for i := range subjects {
+		if subjects[i].Ref.Name == converted {
+			subject = &subjects[i]
+		}
+	}
+	if subject == nil {
+		t.Fatalf("the release step has no subject for %s", converted)
+	}
+
+	if err := release.Apply(t.Context(), scope, *subject); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+
+	var written apiextensionsv1.CustomResourceDefinition
+	if err := scope.Client.Get(t.Context(), types.NamespacedName{Name: converted}, &written); err != nil {
+		t.Fatalf("reading back %s: %v", converted, err)
+	}
+	if len(written.Spec.Versions) != 1 || written.Spec.Versions[0].Name != "v1alpha2" {
+		t.Errorf("the release step wrote %s serving %s; want the installed form, v1alpha2 alone", converted, served(&written))
+	}
+	if written.Spec.Conversion != nil && written.Spec.Conversion.Strategy == apiextensionsv1.WebhookConverter {
+		t.Errorf("the release step wrote %s with a conversion webhook, and a release upgrade deploys none", converted)
+	}
 }

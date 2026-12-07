@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The CRDs controller-gen writes into this directory, embedded for the Go code
-// that reads them.
+// that reads them. These are the CRDs every install channel applies; the
+// converted kinds serve v1alpha2 alone here, and the upgrade tool takes their
+// two-version form from config/crd/conversion.
 //
 // An embed directive cannot reach outside the directory of the file that
 // declares it, so the declaration sits next to the generated files instead of
-// in the package that uses them. That keeps a single committed copy of every CRD in the
-// operator module: the upgrade tool imports this package rather than carrying a
-// copy of its own.
+// in the package that uses them. The upgrade tool imports this package rather than
+// carrying a copy of its own.
 
 package bases
 

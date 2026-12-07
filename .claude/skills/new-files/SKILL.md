@@ -1,6 +1,6 @@
 ---
 name: new-files
-description: What every new file in this repository opens with: no license header of any kind, and a comment stating what is in the file and why it lives there. Covers Go, Python, YAML, shell, Makefile, and Markdown, plus where a new file belongs and what to regenerate after adding one. Use whenever a file is created, and when reviewing a file that was just added.
+description: What every new file in this repository opens with: the SPDX license header, then a comment stating what is in the file and why it lives there. Covers Go, Python, YAML, shell, Makefile, and Markdown, plus where a new file belongs and what to regenerate after adding one. Use whenever a file is created, and when reviewing a file that was just added.
 ---
 <!--
   SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
@@ -9,8 +9,8 @@ description: What every new file in this repository opens with: no license heade
 
 # New files
 
-Two rules decide the top of every new file. The first is absolute, the second is
-where the value is. Before either applies, one question decides whether the file
+Two rules decide the top of every new file. The first is mechanical, the second
+is where the value is. Before either applies, one question decides whether the file
 should exist at all.
 
 ## 0. Does the file need to exist?
@@ -42,26 +42,40 @@ The duplicate case is checked mechanically. `dupl` (Go) and MegaLinter's
 repository already has, so search for the behavior before writing it. A second
 copy is the strongest evidence that the concern already has a home.
 
-## 1. No license header. None.
+## 1. The SPDX license header
 
-**A new file carries no license header, no copyright line, and no SPDX
-identifier.** Not Apache, not a shortened variant, not a single
-`// Copyright 2025 simplyblock` line. The file starts with what it is about.
+**A new file opens with the SPDX header, and nothing else comes above it except
+a shebang.** The copyright line is always `2023-2026 simplyblock GmbH`:
 
-That is what the repository already does: of 318 hand-written Go files, 244 have
-no header. The 74 that do are history, and knowing which is which matters,
-because two of them will try to add one to *your* file:
+```go
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
 
-| Where headers exist                                                                                                 | Why                                                                                            | What to do                                                                                            |
-|---------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------|
-| `operator/api/v1alpha1/*_types.go` (17), `operator/internal/controller/*` (29), `operator/test/e2e`, `operator/cmd` | scaffolded by `kubebuilder create api` / `create webhook`, which injects the Apache header     | **delete the header** from a newly scaffolded file before committing it                               |
-| `operator/api/**/zz_generated.deepcopy.go`                                                                          | `controller-gen object:headerFile="hack/boilerplate.go.txt"` writes it                         | leave it: generated output, and never copy that boilerplate into a hand-written file                  |
-| `csi-driver/Makefile`, `cmd/main.go`, `internal/driver/driver.go` (3)                                               | the entry points, which name the upstream the driver was forked from                           | leave both copyright lines where they are: Arm's, and the `Copyright (c) Simplyblock GmbH` beneath it |
-| every other `csi-driver` file (0)                                                                                   | the inherited headers have been cleared; what the driver carries now is simplyblock's own work | the pattern to copy                                                                                   |
-| `atlas-lib` (0 of 97)                                                                                               | written here, from scratch                                                                     | the pattern to copy                                                                                   |
+// <the opening comment of rule 2>
+package foo
+```
 
-Editing a file that already has a header is not an invitation to remove it. Only
-new files are in question.
+The two lines take the file's comment syntax: `//` in Go and JavaScript, `#` in
+shell, Python, YAML, and Makefiles, and an HTML comment above the H1 in Markdown
+(`references/openings.md` has each). A blank line separates them from the
+opening comment. `reuse lint` checks that every file carries license
+information, and `REUSE.toml` is not the place to add a new hand-written file.
+
+Not every header is simplyblock's alone, and three cases are different:
+
+- **Files derived from upstream spdk-csi:** `csi-driver/Makefile`,
+  `cmd/main.go`, and `internal/driver/driver.go`, and the chart's `Chart.yaml`,
+  `values.yaml`, and `templates/secret.yaml`. They carry the upstream copyright
+  lines next to simplyblock's. Leave their headers as they are.
+- **A file scaffolded by `kubebuilder create api` or `create webhook`:**
+  kubebuilder injects an Apache license block. Replace the block with the SPDX
+  header.
+- **A file a generator writes:** CRDs, roles, `zz_generated*.go`, `*.gen.go`,
+  `*.pb.go`, test goldens, and `dist/`. The generator writes the header, from
+  `hack/boilerplate.*.txt`, a header constant, or a template. A header added by
+  hand is stripped on the next run and fails the drift checks.
+
+Editing a file that already has a header leaves the header as it is.
 
 ## 2. Open with what is in the file
 
@@ -185,7 +199,7 @@ written rather than after:
   `operator/internal/controller` (see Naming). The test plans under
   `operator/docs/tests` cite these names, so a renamed test file breaks a
   document. What to test is the `test-scenarios` skill's question, not this one.
-- **A new shell script** opens with `#!/usr/bin/env bash`, then the header block
+- **A new shell script** opens with `#!/usr/bin/env bash`, then the SPDX header and the comment block
   from `references/openings.md`, then `set -euo pipefail`
   (`scripts/tools.sh` and `helm-charts/scripts/sync-from-operator.sh` are the
   models). Set the executable bit. `make -C csi-driver shellcheck` runs `bash -n`
@@ -215,12 +229,12 @@ written rather than after:
 
 ## Before handing a new file back
 
-1. No license header, no copyright line, no SPDX identifier.
+1. The SPDX header with `2023-2026 simplyblock GmbH`, above everything but a shebang.
 2. An opening comment that says what is in the file and why it is here.
 3. One trailing newline, no trailing whitespace.
 4. `.claude/skills/house-style/scripts/quality-gate.sh --changed` is clean for it.
 5. `make -C <component> lint` passes on it.
 6. Whatever the file makes stale is regenerated and committed with it. For a new
    CRD kind, the hand-wired list above as well.
-7. Nothing scaffolded came along for the ride: no Apache header, no `TODO(user)`
-   comment, no `example` sample left as generated.
+7. Nothing scaffolded came along for the ride: no Apache license block, no
+   `TODO(user)` comment, no `example` sample left as generated.
