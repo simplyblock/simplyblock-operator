@@ -69,9 +69,14 @@ reproduces on a cluster), say so explicitly rather than skipping the step silent
 
 ## House rules that hold in every edit
 
-- **No license headers in new files:** no Apache block, no copyright line, no
-  SPDX identifier. Every file opens with a comment saying what is in it and why
-  it lives there.
+<!-- REUSE-IgnoreStart -->
+- **Every new file opens with the SPDX license header:**
+  `SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH` and
+  `SPDX-License-Identifier: Apache-2.0` lines, in the file's comment syntax.
+  Below it comes a comment saying what is in the file and why it lives there. A
+  file that a generator writes gets the header from the generator, never by
+  hand.
+<!-- REUSE-IgnoreEnd -->
 - **American English, the Oxford comma, and `simplyblock` lowercase:** in prose,
   in comments, and in identifiers. `.claude/skills/house-style/scripts/quality-gate.sh --changed`
   checks a change before it is handed back.
