@@ -15,6 +15,7 @@ import (
 	"sync"
 
 	"github.com/simplyblock/atlas/controlplane"
+	"github.com/simplyblock/atlas/errs"
 	"github.com/simplyblock/atlas/lvol"
 )
 
@@ -39,7 +40,9 @@ type API struct {
 
 	Creates, Deletes int
 	CreateErr        error
-	DeleteErr        error
+	// VolumeErr fails every read of a single volume.
+	VolumeErr error
+	DeleteErr error
 	// HostErr fails a host call for the volume, keyed by handle.
 	HostErr map[lvol.VolumeHandle]error
 	// AfterCreate runs once the volume exists, before the call returns, so a
@@ -76,6 +79,21 @@ func (f *API) CreateVolume(_ context.Context, clusterID, poolID string, p contro
 		after()
 	}
 	return h, nil
+}
+
+// Volume answers as the control plane does: errs.ErrNotFound for a volume it
+// does not have.
+func (f *API) Volume(_ context.Context, h lvol.VolumeHandle) (lvol.Volume, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.VolumeErr != nil {
+		return lvol.Volume{}, f.VolumeErr
+	}
+	v, ok := f.Volumes[h]
+	if !ok {
+		return lvol.Volume{}, fmt.Errorf("volume %s: %w", h, errs.ErrNotFound)
+	}
+	return v.Vol, nil
 }
 
 func (f *API) ListVolumes(_ context.Context, clusterID, poolID string) ([]lvol.Volume, error) {

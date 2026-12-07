@@ -85,3 +85,18 @@ type Volume struct {
 	// empty when it is in none.
 	GroupID string
 }
+
+// The control plane's lifecycle strings for a volume that is on its way out.
+// It deletes a volume in the background: the volume reports in_deletion and
+// stays in every listing until the storage node has released it.
+const (
+	StatusInDeletion = "in_deletion"
+	StatusDeleted    = "deleted"
+)
+
+// Deleting reports whether the control plane is deleting the volume or has
+// deleted it. Such a volume still has its name and its handle, and neither can
+// be connected again.
+func (v Volume) Deleting() bool {
+	return v.Status == StatusInDeletion || v.Status == StatusDeleted
+}
