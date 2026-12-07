@@ -22,6 +22,7 @@ import (
 
 	atlaskube "github.com/simplyblock/atlas/kube"
 
+	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
@@ -183,15 +184,38 @@ func TestAControlPlaneRoleChangeEnqueuesEveryCluster(t *testing.T) {
 	after := localControlPlaneSingleton()
 	after.Spec.Source.Local.EKSRoleARN = testEKSRoleARN
 
-	if !eksRoleChanged().Update(event.UpdateEvent{ObjectOld: before, ObjectNew: after}) {
+	if !controlPlaneInputsChanged().Update(event.UpdateEvent{ObjectOld: before, ObjectNew: after}) {
 		t.Error("a changed role is filtered out")
 	}
 	same := before.DeepCopy()
-	same.Spec.Source.Local.Image = "docker.io/simplyblock/simplyblock:2.0"
-	if eksRoleChanged().Update(event.UpdateEvent{ObjectOld: before, ObjectNew: same}) {
-		t.Error("an edit that leaves the role alone is let through")
+	same.Labels = map[string]string{"edited": "elsewhere"}
+	if controlPlaneInputsChanged().Update(event.UpdateEvent{ObjectOld: before, ObjectNew: same}) {
+		t.Error("an edit that leaves the role and the image alone is let through")
 	}
 	if got := r.everyCluster(context.Background(), after); len(got) != 2 {
 		t.Errorf("enqueued %v, want both clusters, in either namespace", got)
+	}
+}
+
+// Regression: the storage-node DaemonSet takes its image from the singleton
+// ControlPlane when the cluster names none, and an image changed there woke
+// nothing. The DaemonSet kept the old image until some other event reached the
+// cluster, 25 minutes later on a quiet one, with the control plane and the
+// agents on different versions meanwhile.
+func TestAControlPlaneImageChangeEnqueuesEveryCluster(t *testing.T) {
+	before := localControlPlaneSingleton()
+	after := localControlPlaneSingleton()
+	after.Spec.Source.Local.Image = "docker.io/simplyblock/simplyblock:2.0"
+	if !controlPlaneInputsChanged().Update(event.UpdateEvent{ObjectOld: before, ObjectNew: after}) {
+		t.Error("a changed local image is filtered out")
+	}
+
+	managedBefore := localControlPlaneSingleton()
+	managedBefore.Spec.Source = simplyblockv1alpha2.ControlPlaneSource{
+		Managed: &simplyblockv1alpha2.ManagedControlPlane{StorageNodeImage: "docker.io/simplyblock/simplyblock:1.0"}}
+	managedAfter := managedBefore.DeepCopy()
+	managedAfter.Spec.Source.Managed.StorageNodeImage = "docker.io/simplyblock/simplyblock:2.0"
+	if !controlPlaneInputsChanged().Update(event.UpdateEvent{ObjectOld: managedBefore, ObjectNew: managedAfter}) {
+		t.Error("a changed managed storage-node image is filtered out")
 	}
 }
