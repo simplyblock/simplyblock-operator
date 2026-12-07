@@ -19,6 +19,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -74,16 +75,6 @@ func TestTheInstallRunsPrometheusThroughThePrometheusOperator(t *testing.T) {
 	}
 	if r, _, _ := unstructured.NestedString(prom.Object, "spec", "retention"); r != "90d" {
 		t.Errorf("retention = %q, want 90d, the history the Thanos compactor kept", r)
-	}
-	if _, found, _ := unstructured.NestedMap(prom.Object, "spec", "thanos"); found {
-		t.Error("Prometheus still runs a Thanos sidecar, which has no object store to upload to")
-	}
-	svc := findTyped[*corev1.Service](t, objects, prometheusHost)
-	podLabels, _, _ := unstructured.NestedStringMap(prom.Object, "spec", "podMetadata", "labels")
-	for k, v := range svc.Spec.Selector {
-		if podLabels[k] != v {
-			t.Errorf("Service %s selects %s=%s, which the Prometheus pods do not carry", prometheusHost, k, v)
-		}
 	}
 
 	for _, obj := range objects {
@@ -427,4 +418,124 @@ func TestARefusedMonitoringObjectDoesNotHoldBackTheServingCertificate(t *testing
 	if !servingCertificateApplied(t, c) {
 		t.Error("a refused ServiceMonitor kept the serving Certificate from being applied")
 	}
+}
+
+// Prometheus runs one replica per management API replica, each on its own
+// host, so losing a node leaves a replica with its own volume serving.
+func TestPrometheusRunsAReplicaPerHost(t *testing.T) {
+	for _, want := range []int32{2, 1, 3} {
+		cp := localControlPlane()
+		if want != 2 {
+			cp.Spec.Source.Local.Replicas = ptr.To(want)
+		}
+		prom := findUnstructured(t, managementAPIObjects(cp), "Prometheus", prometheusName)
+		if got, _, _ := unstructured.NestedInt64(prom.Object, "spec", "replicas"); got != int64(want) {
+			t.Errorf("replicas = %d, want %d", got, want)
+		}
+		requireSpreadAcrossHosts(t, prom.Object, "simplyblock-prometheus", "spec", "affinity")
+	}
+}
+
+// Queries go through Thanos Query, which merges both replicas and fills one
+// replica's gap from the other. The sidecar only answers queries: there is no
+// object store to upload to.
+func TestQueriesGoThroughADeduplicatingThanosQuery(t *testing.T) {
+	cp := localControlPlane()
+	objects := managementAPIObjects(cp)
+
+	prom := findUnstructured(t, objects, "Prometheus", prometheusName)
+	sidecar, found, _ := unstructured.NestedMap(prom.Object, "spec", "thanos")
+	if !found {
+		t.Fatal("Prometheus runs no Thanos sidecar")
+	}
+	if img, _ := sidecar["image"].(string); !strings.HasPrefix(img, "quay.io/simplyblock-io/thanos:") || !strings.Contains(img, "@sha256:") {
+		t.Errorf("sidecar image = %q, want the mirrored Thanos image pinned by digest", img)
+	}
+	if _, found := sidecar["objectStorageConfig"]; found {
+		t.Error("the sidecar uploads to an object store")
+	}
+
+	query := findTyped[*appsv1.Deployment](t, objects, "simplyblock-thanos-query")
+	if query.Spec.Replicas == nil || *query.Spec.Replicas != 2 {
+		t.Errorf("Thanos Query replicas = %v, want 2", query.Spec.Replicas)
+	}
+	raw, _ := runtime.DefaultUnstructuredConverter.ToUnstructured(&query.Spec.Template.Spec)
+	requireSpreadAcrossHosts(t, raw, "simplyblock-thanos-query", "affinity")
+	args := strings.Join(query.Spec.Template.Spec.Containers[0].Args, " ")
+	for _, want := range []string{
+		"--query.replica-label=prometheus_replica",
+		"--endpoint=dnssrv+_grpc._tcp.prometheus-operated." + cp.Namespace + ".svc",
+		"--http-address=0.0.0.0:9090",
+	} {
+		if !strings.Contains(args, want) {
+			t.Errorf("Thanos Query args lack %s: %s", want, args)
+		}
+	}
+
+	svc := findTyped[*corev1.Service](t, objects, prometheusHost)
+	for k, v := range svc.Spec.Selector {
+		if query.Spec.Template.Labels[k] != v {
+			t.Errorf("Service %s selects %s=%s, which the Thanos Query pods do not carry", prometheusHost, k, v)
+		}
+	}
+	if len(svc.Spec.Selector) == 0 || svc.Spec.Ports[0].Port != 9090 || svc.Spec.Ports[0].TargetPort.IntValue() != 9090 {
+		t.Errorf("Service %s = %+v, want port 9090 to Thanos Query's 9090", prometheusHost, svc.Spec)
+	}
+}
+
+// A drain takes one Prometheus and one Thanos Query at a time.
+func TestADrainTakesOnePrometheusAndOneQueryAtATime(t *testing.T) {
+	objects := managementAPIObjects(localControlPlane())
+	for _, app := range []string{"simplyblock-prometheus", "simplyblock-thanos-query"} {
+		pdb := findTyped[*policyv1.PodDisruptionBudget](t, objects, app)
+		if pdb.Spec.MaxUnavailable == nil || pdb.Spec.MaxUnavailable.IntValue() != 1 {
+			t.Errorf("%s budget maxUnavailable = %v, want 1", app, pdb.Spec.MaxUnavailable)
+		}
+		if pdb.Spec.Selector == nil || pdb.Spec.Selector.MatchLabels[appLabel] != app {
+			t.Errorf("%s budget selects %v", app, pdb.Spec.Selector)
+		}
+	}
+}
+
+// Thanos Query is watched, and non-essential like Prometheus: without it
+// nothing is queried, and the fleet still serves.
+func TestThanosQueryIsANonEssentialComponent(t *testing.T) {
+	for _, comp := range componentTable {
+		if comp.name == "simplyblock-thanos-query" {
+			if comp.essential || comp.kind != kindDeployment {
+				t.Errorf("Thanos Query is %+v, want a non-essential Deployment", comp)
+			}
+			return
+		}
+	}
+	t.Error("Thanos Query is not in the component table")
+}
+
+// The Thanos image is listed for mirroring.
+func TestThanosImageIsListedForMirroring(t *testing.T) {
+	raw, err := os.ReadFile("../../prerequisites/related-images.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prom := findUnstructured(t, managementAPIObjects(localControlPlane()), "Prometheus", prometheusName)
+	img, _, _ := unstructured.NestedString(prom.Object, "spec", "thanos", "image")
+	if img == "" || !strings.Contains(string(raw), img) {
+		t.Errorf("Thanos image %q is missing from related-images.yaml", img)
+	}
+}
+
+// requireSpreadAcrossHosts fails unless the affinity at path requires the pods
+// labeled app to run on different hosts.
+func requireSpreadAcrossHosts(t *testing.T, obj map[string]any, app string, path ...string) {
+	t.Helper()
+	terms, _, _ := unstructured.NestedSlice(obj, append(path, "podAntiAffinity", "requiredDuringSchedulingIgnoredDuringExecution")...)
+	for _, term := range terms {
+		m, _ := term.(map[string]any)
+		key, _, _ := unstructured.NestedString(m, "topologyKey")
+		label, _, _ := unstructured.NestedString(m, "labelSelector", "matchLabels", appLabel)
+		if key == "kubernetes.io/hostname" && label == app {
+			return
+		}
+	}
+	t.Errorf("%s pods are not required on different hosts: %v", app, terms)
 }

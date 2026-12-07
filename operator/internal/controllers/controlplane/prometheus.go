@@ -81,7 +81,10 @@ func prometheusObjects(cp *simplyblockv1alpha2.ControlPlane) []client.Object {
 		// and fails against a Secret that does not exist yet.
 		prometheusScrapeConfigSecret(cp),
 		prometheusResource(cp),
+		thanosQueryDeployment(cp),
 		prometheusService(ns),
+		oneAtATime(ns, ComponentPrometheus),
+		oneAtATime(ns, ComponentThanosQuery),
 	}
 	if cp.Spec.Source.Local.MonitoringEnabled() {
 		objects = append(objects, fdbExporterMonitor(ns))
@@ -197,9 +200,10 @@ func rebalancerProbeMonitor(namespace string) *unstructured.Unstructured {
 	})
 }
 
-// prometheusResource is one server with a volume. It runs
+// prometheusResource is one replica per management API replica, each on its
+// own host with its own volume and a Thanos sidecar. It runs
 // the image and user the StatefulSet it replaces ran, so a copied volume is
-// readable, and carries the label the Service selects.
+// readable.
 //
 // The volume is mounted whole, not by the subdirectory the prometheus-operator
 // would use: a local-path volume is not mounted by subPath. A subPath is a
@@ -222,7 +226,9 @@ func prometheusResource(cp *simplyblockv1alpha2.ControlPlane) *unstructured.Unst
 		claim["storageClassName"] = class
 	}
 	spec := map[string]any{
-		"replicas":           int64(1),
+		"replicas":           int64(apiReplicas(local)),
+		"affinity":           toUnstructured(spreadAcrossHosts(ComponentPrometheus)),
+		"thanos":             thanosSidecar(),
 		"image":              image(prometheusImage),
 		"version":            "v2.51.0",
 		"imagePullPolicy":    string(pullPolicyOf(local)),
@@ -285,13 +291,16 @@ func toUnstructured(v any) any {
 	return out
 }
 
-// prometheusService publishes the server, which Grafana and the operator query.
+// prometheusService publishes Thanos Query, which Grafana, sbcli, and the
+// operator query as Prometheus.
 func prometheusService(namespace string) *corev1.Service {
-	labels := map[string]string{appLabel: ComponentPrometheus}
 	return &corev1.Service{
-		ObjectMeta: metav1.ObjectMeta{Name: ComponentPrometheus, Namespace: namespace, Labels: labels},
+		ObjectMeta: metav1.ObjectMeta{
+			Name: ComponentPrometheus, Namespace: namespace,
+			Labels: map[string]string{appLabel: ComponentPrometheus},
+		},
 		Spec: corev1.ServiceSpec{
-			Selector: labels,
+			Selector: map[string]string{appLabel: ComponentThanosQuery},
 			Ports: []corev1.ServicePort{
 				{Name: "http", Port: 9090, TargetPort: intstrFromInt(9090)},
 			},
