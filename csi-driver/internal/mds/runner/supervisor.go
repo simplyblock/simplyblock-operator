@@ -163,7 +163,7 @@ func (s *Supervisor) shutdown(proc Process, exited <-chan error) error {
 		return fmt.Errorf("pressing the power button: %w, killed QEMU", err)
 	}
 	select {
-	case <-exited:
+	case <-exited: //nolint:errcheck // the guest powered down, and QEMU's exit status after that is not a shutdown failure
 		return nil
 	case <-ctx.Done():
 		kill(proc, exited)
@@ -197,7 +197,7 @@ const drainInstallTimeout = 5 * time.Second
 // kill kills QEMU and waits until it has exited, so nothing outlives Run.
 func kill(proc Process, exited <-chan error) {
 	deferrers.Run(proc.Kill)
-	<-exited
+	<-exited //nolint:errcheck // QEMU was killed, so its exit status is known to be a failure
 }
 
 func describeExit(err error) string {

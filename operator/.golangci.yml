@@ -25,6 +25,14 @@ linters:
     - unparam
     - unused
   settings:
+    goconst:
+      # Strings passed as call arguments or set in composite literals are not
+      # counted: column headers, iptables arguments, object kinds, and test
+      # fixtures read better inline than as constants. Setting exclude-types
+      # overrides ignore-calls, so Call is listed alongside CompositeLit.
+      exclude-types:
+        - Call
+        - CompositeLit
     misspell:
       # exportfs(8) is the name of the command that publishes an NFS export.
       # misspell reads it as a typo for the plural of export, which it is not.
@@ -40,6 +48,21 @@ linters:
       - linters:
           - lll
         path: api/*
+      # Conversion code and the tests of a field's migration have to use the
+      # API's own deprecated fields until the fields are removed.
+      - linters:
+          - staticcheck
+        text: "SA1019: .*simplyblock-operator/api/"
+      # controller-runtime deprecates Result.Requeue in favor of RequeueAfter,
+      # but the two are not interchangeable. Requeue backs off per object
+      # through the workqueue rate limiter, and RequeueAfter waits a fixed
+      # delay. Each call site needs its own replacement: Result{} when a watch
+      # event triggers the next reconcile, RequeueAfter with a poll interval
+      # when waiting on an external condition, or a returned error on failure.
+      # Remove this rule once the call sites are migrated.
+      - linters:
+          - staticcheck
+        text: "SA1019: .*controller-runtime.Result\\).Requeue is deprecated"
       - linters:
           - dupl
           - lll
