@@ -3,7 +3,7 @@ name: new-files
 description: What every new file in this repository opens with: no license header of any kind, and a comment stating what is in the file and why it lives there. Covers Go, Python, YAML, shell, Makefile, and Markdown, plus where a new file belongs and what to regenerate after adding one. Use whenever a file is created, and when reviewing a file that was just added.
 ---
 <!--
-  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
   SPDX-License-Identifier: Apache-2.0
 -->
 

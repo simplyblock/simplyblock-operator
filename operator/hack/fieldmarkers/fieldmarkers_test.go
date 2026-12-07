@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // Tests of the field-marker generator against the fixture API packages under
@@ -78,7 +78,7 @@ func TestRenderWebhookRegistersEachKindAndSkipsStatus(t *testing.T) {
 	src := string(out)
 	// The file is regenerated on every `make manifests`, so a license header
 	// the renderer does not write is stripped from the committed copy.
-	const license = "// SPDX-FileCopyrightText: 2026 simplyblock GmbH\n// SPDX-License-Identifier: Apache-2.0\n\n"
+	const license = "// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH\n// SPDX-License-Identifier: Apache-2.0\n\n"
 	if !strings.HasPrefix(src, license) {
 		t.Errorf("rendered file does not open with the license header\n%s", src)
 	}

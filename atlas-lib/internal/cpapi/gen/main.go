@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // Command gen writes validation.gen.go: the UnmarshalJSON methods that make
@@ -562,7 +562,7 @@ func cutPresent(tag string) (rest string, present bool) {
 //
 // REUSE-IgnoreStart
 var validationTemplate = template.Must(template.New("validation").Parse(
-	`// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+	`// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // Code generated from {{.Client}} and {{.Rules}} by internal/cpapi/gen. DO NOT EDIT.

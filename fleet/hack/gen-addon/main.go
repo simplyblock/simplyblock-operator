@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // Renders the add-on template from the Go that defines its contents.
@@ -38,7 +38,7 @@ const version = "0.1.0"
 
 // header is what the generated file opens with, since a reader arrives at the
 // YAML rather than at this program.
-const header = `# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+const header = `# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 # SPDX-License-Identifier: Apache-2.0
 
 # The simplyblock fleet add-on, as an Open Cluster Management AddOnTemplate.

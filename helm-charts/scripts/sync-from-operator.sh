@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 # SPDX-License-Identifier: Apache-2.0
 
 set -euo pipefail
@@ -32,7 +32,7 @@ with_license() {
     # pipe buffer, head exits early, printf gets SIGPIPE, and pipefail would
     # read that as no header and add a second one.
     if [[ "${content:0:200}" != *"# SPDX-License-Identifier:"* ]]; then
-      printf '# SPDX-FileCopyrightText: 2026 simplyblock GmbH\n# SPDX-License-Identifier: Apache-2.0\n\n'
+      printf '# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH\n# SPDX-License-Identifier: Apache-2.0\n\n'
     fi
     # REUSE-IgnoreEnd
     printf '%s\n' "$content"

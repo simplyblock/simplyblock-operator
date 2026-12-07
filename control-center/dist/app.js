@@ -1,10 +1,10 @@
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // generated — do not edit; see build.md
 // ---- k8s-client.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // ---------------------------------------------------------------------------
@@ -676,7 +676,7 @@ Object.assign(window, {
 })();
 // ---- cpapi.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // ---------------------------------------------------------------------------
@@ -1559,7 +1559,7 @@ Object.assign(window, {
 })();
 // ---- api.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // ---------------------------------------------------------------------------
@@ -4334,7 +4334,7 @@ Object.assign(window, {
 })();
 // ---- drhub-api.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // ---------------------------------------------------------------------------
@@ -5780,7 +5780,7 @@ Object.assign(window, {
 })();
 // ---- discovery.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // ---------------------------------------------------------------------------
@@ -6838,7 +6838,7 @@ Object.assign(window, {
 })();
 // ---- labels.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // ---------------------------------------------------------------------------
@@ -7268,7 +7268,7 @@ Object.assign(window, {
 })();
 // ---- agent.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // ---------------------------------------------------------------------------
@@ -7503,7 +7503,7 @@ Object.assign(window, {
 })();
 // ---- ui.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 const {
@@ -7825,7 +7825,7 @@ Object.assign(window, {
 })();
 // ---- rbac.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // ---------------------------------------------------------------------------
@@ -8469,7 +8469,7 @@ Object.assign(window, {
 })();
 // ---- actions.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // ---------------------------------------------------------------------------
@@ -13356,7 +13356,7 @@ Object.assign(window, {
 })();
 // ---- panels.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // Detail-page panels: tasks, event log, control-plane containers, FDB backups,
@@ -14989,7 +14989,7 @@ Object.assign(window, {
 })();
 // ---- logs.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // ---------------------------------------------------------------------------
@@ -15831,7 +15831,7 @@ Object.assign(window, {
 })();
 // ---- rbac-admin.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // ---------------------------------------------------------------------------
@@ -16807,7 +16807,7 @@ Object.assign(window, {
 })();
 // ---- tiles.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 const Dot = ({
@@ -17391,7 +17391,7 @@ Object.assign(window, {
 })();
 // ---- tiles-data.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 function PoolTile({
@@ -17877,7 +17877,7 @@ Object.assign(window, {
 })();
 // ---- details.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // A value no source reported: said so, rather than a dash that reads as "none".
@@ -19334,7 +19334,7 @@ Object.assign(window, {
 })();
 // ---- dr.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // ---------------------------------------------------------------------------
@@ -19733,7 +19733,7 @@ Object.assign(window, {
 })();
 // ---- dr-plan.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // ---------------------------------------------------------------------------
@@ -20625,7 +20625,7 @@ Object.assign(window, {
 })();
 // ---- repl.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // ---------------------------------------------------------------------------
@@ -21639,7 +21639,7 @@ Object.assign(window, {
 })();
 // ---- cgroups.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // ---------------------------------------------------------------------------
@@ -22261,7 +22261,7 @@ Object.assign(window, {
 })();
 // ---- migrations.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // ---------------------------------------------------------------------------
@@ -22538,7 +22538,7 @@ Object.assign(window, {
 })();
 // ---- k8s.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // ---------------------------------------------------------------------------
@@ -23282,7 +23282,7 @@ Object.assign(window, {
 // ---- deploy.jsx ----
 (function(){
 function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // ---------------------------------------------------------------------------
@@ -24602,7 +24602,7 @@ Object.assign(window, {
 })();
 // ---- deploy-doc.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // ---------------------------------------------------------------------------
@@ -25152,7 +25152,7 @@ Object.assign(window, {
 })();
 // ---- storage-types.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // ---------------------------------------------------------------------------
@@ -25578,7 +25578,7 @@ Object.assign(window, {
 })();
 // ---- recipe.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // ---------------------------------------------------------------------------
@@ -26223,7 +26223,7 @@ Object.assign(window, {
 })();
 // ---- migrate.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // ---------------------------------------------------------------------------
@@ -27100,7 +27100,7 @@ Object.assign(window, {
 })();
 // ---- appdr.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // ---------------------------------------------------------------------------
@@ -27866,7 +27866,7 @@ Object.assign(window, {
 // ---- drhub.jsx ----
 (function(){
 function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // ---------------------------------------------------------------------------
@@ -35562,7 +35562,7 @@ Object.assign(window, {
 })();
 // ---- discover.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // ---------------------------------------------------------------------------
@@ -37451,7 +37451,7 @@ Object.assign(window, {
 })();
 // ---- details-data.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 function PoolDetail({
@@ -38280,7 +38280,7 @@ Object.assign(window, {
 })();
 // ---- app.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // Console mode. "full" is the storage control plane console with a DR section;

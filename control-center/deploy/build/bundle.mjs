@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // Precompiles the JSX sources into dist/app.js and dist/mock.js.
@@ -30,7 +30,7 @@ const compile = files => files.map(f => {
 // The bundles are regenerated on every build, so the license header is written
 // here rather than added to dist/ by hand.
 // REUSE-IgnoreStart
-const header = "// SPDX-FileCopyrightText: 2026 simplyblock GmbH\n// SPDX-License-Identifier: Apache-2.0\n\n" +
+const header = "// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH\n// SPDX-License-Identifier: Apache-2.0\n\n" +
   "// generated — do not edit; see build.md\n";
 // REUSE-IgnoreEnd
 

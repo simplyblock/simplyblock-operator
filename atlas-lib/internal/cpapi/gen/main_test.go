@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 package main
@@ -283,7 +283,7 @@ func TestRenderOpensWithTheLicenseHeader(t *testing.T) {
 		t.Fatalf("render: %v", err)
 	}
 	// REUSE-IgnoreStart
-	const license = "// SPDX-FileCopyrightText: 2026 simplyblock GmbH\n// SPDX-License-Identifier: Apache-2.0\n\n"
+	const license = "// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH\n// SPDX-License-Identifier: Apache-2.0\n\n"
 	// REUSE-IgnoreEnd
 	if !strings.HasPrefix(string(src), license) {
 		t.Errorf("rendered file does not open with the license header:\n%.200s", src)

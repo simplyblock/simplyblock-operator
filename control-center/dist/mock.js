@@ -1,10 +1,10 @@
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // generated — do not edit; see build.md
 // ---- mock-backend.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // ---------------------------------------------------------------------------
@@ -2779,7 +2779,7 @@ window.SB_UTIL = {
 })();
 // ---- mock-api.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // ---------------------------------------------------------------------------
@@ -5356,7 +5356,7 @@ window.SB_ADD_NODE = addStorageNode;
 })();
 // ---- k8s-client.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // ---------------------------------------------------------------------------
@@ -6028,7 +6028,7 @@ Object.assign(window, {
 })();
 // ---- mock-k8s.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // ---------------------------------------------------------------------------
@@ -6920,7 +6920,7 @@ Object.assign(window, {
 })();
 // ---- mock-k8s-server.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // ---------------------------------------------------------------------------
@@ -7766,7 +7766,7 @@ Object.assign(window, {
 })();
 // ---- mock-extras.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // ---------------------------------------------------------------------------
@@ -9037,7 +9037,7 @@ window.fetch = async function (input, init) {
 })();
 // ---- mock-repl.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // ---------------------------------------------------------------------------
@@ -9668,7 +9668,7 @@ window.SB_REPL = {
 })();
 // ---- mock-dr.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // ---------------------------------------------------------------------------
@@ -10613,7 +10613,7 @@ window.SB_DR = {
 })();
 // ---- mock-drhub.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // ---------------------------------------------------------------------------
@@ -13904,7 +13904,7 @@ window.SB_DR = {
 })();
 // ---- mock-deploy.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // ---------------------------------------------------------------------------
@@ -14740,7 +14740,7 @@ window.fetch = async function (input, init) {
 })();
 // ---- mock-migrate.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // ---------------------------------------------------------------------------
@@ -15309,7 +15309,7 @@ if (window.SB_CP_ROUTES) window.SB_CP_ROUTES.MUT_ROUTES.push(...ROUTES);
 })();
 // ---- mock-rbac.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // ---------------------------------------------------------------------------
@@ -16292,7 +16292,7 @@ Object.assign(window, {
 })();
 // ---- mock-logs.jsx ----
 (function(){
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // Fixture backend for the log explorer: Graylog 5.0's universal search

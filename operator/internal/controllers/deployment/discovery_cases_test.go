@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // The case tree under testdata/discovery, driven through the discovery run.
@@ -71,7 +71,7 @@ const (
 // -update run.
 //
 // REUSE-IgnoreStart
-const licenseHeader = "# SPDX-FileCopyrightText: 2026 simplyblock GmbH\n" +
+const licenseHeader = "# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH\n" +
 	"# SPDX-License-Identifier: Apache-2.0\n\n"
 
 // REUSE-IgnoreEnd
