@@ -18,6 +18,7 @@ import (
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/wait"
@@ -40,10 +41,13 @@ const (
 
 // The objects a deployment's rollout reads by name.
 const (
-	operatorDeployment = "simplyblock-operator"
-	operatorContainer  = "manager"
-	controlPlaneName   = "simplyblock"
+	operatorContainer = "manager"
+	controlPlaneName  = "simplyblock"
 )
+
+// operatorDeployments are the names the operator Deployment has: the chart's,
+// then the one OLM takes from the bundle's install strategy.
+var operatorDeployments = []string{"simplyblock-operator", "simplyblock-operator-controller-manager"}
 
 // Options are what a rollout is told rather than what it reads.
 type Options struct {
@@ -168,21 +172,53 @@ func await(ctx context.Context, o Options, what string, done func(ctx context.Co
 	return nil
 }
 
+// readOperator reads the operator Deployment, under whichever name the chart
+// or OLM gave it.
+func readOperator(ctx context.Context, s *upgrade.Scope) (*appsv1.Deployment, error) {
+	for _, name := range operatorDeployments {
+		var d appsv1.Deployment
+		err := s.Client.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: name}, &d)
+		if err == nil {
+			return &d, nil
+		}
+		if !apierrors.IsNotFound(err) {
+			return nil, fmt.Errorf("read the operator Deployment %s: %w", name, err)
+		}
+	}
+	return nil, fmt.Errorf("no operator Deployment in %s: looked for %s",
+		s.Namespace, strings.Join(operatorDeployments, ", "))
+}
+
+// operatorRelease is the tag of the image the operator container runs. When OLM
+// pins the image by digest alone, the tag is in SB_OPERATOR_IMAGE, which
+// the chart and the bundle both set to the operator's own image.
+func operatorRelease(c corev1.Container) string {
+	if tag := imageTag(c.Image); tag != "" {
+		return tag
+	}
+	for _, e := range c.Env {
+		if e.Name == "SB_OPERATOR_IMAGE" {
+			return imageTag(e.Value)
+		}
+	}
+	return ""
+}
+
 // awaitOperator waits until the operator Deployment runs the target release and
-// is available. An image tag that is not a version (a digest, latest) cannot be
+// is available. A tag that is not a version (latest, or none at all) cannot be
 // compared, and availability alone decides then.
 func awaitOperator(target Version, o Options) upgrade.Step {
-	ready := func(ctx context.Context, s *upgrade.Scope) (bool, string, error) {
-		var d appsv1.Deployment
-		if err := s.Client.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: operatorDeployment}, &d); err != nil {
-			return false, "", fmt.Errorf("read the operator Deployment: %w", err)
+	ready := func(ctx context.Context, s *upgrade.Scope) (string, bool, string, error) {
+		d, err := readOperator(ctx, s)
+		if err != nil {
+			return "", false, "", err
 		}
 		for _, c := range d.Spec.Template.Spec.Containers {
 			if c.Name != operatorContainer {
 				continue
 			}
-			if v, err := ParseVersion(imageTag(c.Image)); err == nil && !v.Equal(target) {
-				return false, fmt.Sprintf("the operator runs %s", c.Image), nil
+			if v, err := ParseVersion(operatorRelease(c)); err == nil && !v.Equal(target) {
+				return d.Name, false, fmt.Sprintf("%s runs %s", d.Name, c.Image), nil
 			}
 		}
 		// The available count includes the old pods, and right after
@@ -190,27 +226,30 @@ func awaitOperator(target Version, o Options) upgrade.Step {
 		// lease while the new one is the updated one. So no pod may remain beside
 		// the updated ones, and they have to be the available ones, which is what
 		// `kubectl rollout status` waits for.
-		if d.Status.ObservedGeneration < d.Generation || d.Status.UpdatedReplicas < replicas(d) ||
+		if d.Status.ObservedGeneration < d.Generation || d.Status.UpdatedReplicas < replicas(*d) ||
 			d.Status.Replicas > d.Status.UpdatedReplicas || d.Status.AvailableReplicas < d.Status.UpdatedReplicas {
-			return false, "the operator Deployment has not finished rolling out", nil
+			return d.Name, false, d.Name + " has not finished rolling out", nil
 		}
-		return true, "", nil
+		return d.Name, true, "", nil
 	}
 	return step{
 		id:          IDAwaitOperator,
 		description: "waits until the operator runs the target release and is available",
 		stage:       upgrade.StageReleaseRollout,
 		pending: func(ctx context.Context, s *upgrade.Scope) (*upgrade.Action, error) {
-			ok, why, err := ready(ctx, s)
+			name, ok, why, err := ready(ctx, s)
 			if err != nil || ok {
 				return nil, err
 			}
 			return &upgrade.Action{Rule: IDAwaitOperator, Verb: upgrade.VerbAwait,
-				Object: upgrade.ObjectRef{Namespace: s.Namespace, Name: operatorDeployment},
+				Object: upgrade.ObjectRef{Namespace: s.Namespace, Name: name},
 				Detail: fmt.Sprintf("%s -> the operator at %s", why, target)}, nil
 		},
 		apply: func(ctx context.Context, s *upgrade.Scope) error {
-			return await(ctx, o, "the operator", func(ctx context.Context) (bool, string, error) { return ready(ctx, s) })
+			return await(ctx, o, "the operator", func(ctx context.Context) (bool, string, error) {
+				_, ok, why, err := ready(ctx, s)
+				return ok, why, err
+			})
 		},
 	}
 }

@@ -278,7 +278,7 @@ func TestASucceededRollingRestartIsSkipped(t *testing.T) {
 func TestTheOperatorIsReadyAtTheTargetOnly(t *testing.T) {
 	target := MustVersion("26.4.0-beta7")
 	deployment := func(tag string, available int32) *appsv1.Deployment {
-		d := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: operatorDeployment, Namespace: ns}}
+		d := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: operatorDeployments[0], Namespace: ns}}
 		d.Spec.Template.Spec.Containers = []corev1.Container{{Name: operatorContainer,
 			Image: "quay.io/simplyblock-io/simplyblock-operator:" + tag}}
 		d.Status.UpdatedReplicas, d.Status.AvailableReplicas = available, available
@@ -317,7 +317,7 @@ func TestOperationNamesCarryTheRelease(t *testing.T) {
 // the leader lease. Right after `helm upgrade` the new pod is the updated one
 // and the old one is still available, so the available count alone is met.
 func TestTheOperatorIsNotReadyWhileAnOldPodRemains(t *testing.T) {
-	d := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: operatorDeployment, Namespace: ns}}
+	d := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: operatorDeployments[0], Namespace: ns}}
 	d.Spec.Template.Spec.Containers = []corev1.Container{{Name: operatorContainer,
 		Image: "quay.io/simplyblock-io/simplyblock-operator:v26.4.0-beta7"}}
 	d.Status.Replicas, d.Status.UpdatedReplicas, d.Status.AvailableReplicas = 2, 1, 1
@@ -326,6 +326,38 @@ func TestTheOperatorIsNotReadyWhileAnOldPodRemains(t *testing.T) {
 		Describe(context.Background(), scopeWith(t, d), upgrade.TheUpgrade(ns))
 	if err != nil || action == nil {
 		t.Errorf("action = %+v, %v; the old pod is still running, so the operator is not the target yet", action, err)
+	}
+}
+
+// Regression: on an OLM install the rollout stopped at its first step,
+// `deployments.apps "simplyblock-operator" not found`. OLM names the
+// Deployment after the CSV's install strategy and pins its image by digest
+// alone, so the step has to find the operator under that name and read the
+// release from the tag SB_OPERATOR_IMAGE still carries.
+func TestTheOperatorInstalledByOLMIsAwaitedAtTheTarget(t *testing.T) {
+	target := MustVersion("26.4.0-beta7")
+	olmDeployment := func(tag string) *appsv1.Deployment {
+		d := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{
+			Name: "simplyblock-operator-controller-manager", Namespace: ns}}
+		d.Spec.Template.Spec.Containers = []corev1.Container{{Name: operatorContainer,
+			Image: "quay.io/simplyblock-io/simplyblock-operator@sha256:55fa7e3f",
+			Env: []corev1.EnvVar{{Name: "SB_OPERATOR_IMAGE",
+				Value: "quay.io/simplyblock-io/simplyblock-operator:" + tag + "@sha256:55fa7e3f"}}}}
+		d.Status.Replicas, d.Status.UpdatedReplicas, d.Status.AvailableReplicas = 1, 1, 1
+		return d
+	}
+	for _, tc := range []struct {
+		tag   string
+		ready bool
+	}{
+		{"v26.4.0-beta6.2", false},
+		{"v26.4.0-beta7", true},
+	} {
+		action, err := awaitOperator(target, fastOptions()).
+			Describe(context.Background(), scopeWith(t, olmDeployment(tc.tag)), upgrade.TheUpgrade(ns))
+		if err != nil || (action == nil) != tc.ready {
+			t.Errorf("OLM operator at %s: action = %+v, %v; want ready=%v", tc.tag, action, err, tc.ready)
+		}
 	}
 }
 
