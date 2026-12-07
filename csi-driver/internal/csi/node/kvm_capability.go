@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Whether this node can host the pNFS metadata server's guest: the probe that
 // opens /dev/kvm, and the node label that publishes the answer
 // (design-pnfs-mds-vm.md §5.4).

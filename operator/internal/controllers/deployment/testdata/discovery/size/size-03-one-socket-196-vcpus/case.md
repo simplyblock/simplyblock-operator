@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # SIZE-03
 
 **Mutation.** 196 logical CPUs, 98 physical cores, 1 memory node, 1 TiB RAM

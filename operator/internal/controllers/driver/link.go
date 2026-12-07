@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // csi-link on the two plugin pods: the arguments that dial the operator, the
 // downward-API identity it verifies, and the token volume behind them.
 //

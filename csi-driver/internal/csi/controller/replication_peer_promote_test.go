@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the group promote on a split control plane: a group handle that
 // names a cluster on another control plane (a Peer entry in the secret, or no
 // entry at all) is failed over through this site's own control plane, from the

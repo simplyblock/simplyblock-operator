@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the PCI bus has on it, and who owns each device.
 //
 // Everything here is read from sysfs, and the one non-obvious reading is the

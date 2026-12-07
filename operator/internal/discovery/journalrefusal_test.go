@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a logical block-device run does when the fleet does not say which disk
 // the journal goes on.
 //
@@ -11,6 +14,7 @@
 package discovery
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -58,7 +62,7 @@ func TestABlockFleetWithNoJournalDiskGetsTheJournalSplit(t *testing.T) {
 			*template.Template.EnableJournalDevice)
 	}
 	notes := strings.Join(template.Notes, " ")
-	for _, want := range []string{"partition carved from its smallest disk", "forceJournalDevice"} {
+	for _, want := range []string{"partition carved from its smallest disk", "enableJournalDevice"} {
 		if !strings.Contains(notes, want) {
 			t.Errorf("the notes read %q, and they have to name %q", notes, want)
 		}
@@ -88,7 +92,7 @@ func TestAForcedRunDraftsTheFleetItWouldHaveRefused(t *testing.T) {
 		[]uint64{twoTerabytes, twoTerabytes},
 	)
 
-	template, err := ClusterTemplateFor("a-cluster", plan, TemplateOptions{ForceJournalDevice: true})
+	template, err := ClusterTemplateFor("a-cluster", plan, TemplateOptions{EnableJournalDevice: true})
 	if err != nil {
 		t.Fatalf("a forced run refused anyway: %v", err)
 	}
@@ -98,7 +102,7 @@ func TestAForcedRunDraftsTheFleetItWouldHaveRefused(t *testing.T) {
 
 	// The note has to say the disk was taken rather than offered, because the
 	// capacity it spends is capacity the fleet did not set aside.
-	if !strings.Contains(strings.Join(template.Notes, " "), "forceJournalDevice") {
+	if !strings.Contains(strings.Join(template.Notes, " "), "enableJournalDevice") {
 		t.Errorf("the notes do not say the journal device was forced: %v", template.Notes)
 	}
 }
@@ -121,7 +125,7 @@ func TestABlockFleetWithASmallerDiskStillGetsTheJournalSplit(t *testing.T) {
 			*template.Template.EnableJournalDevice)
 	}
 
-	forced, err := ClusterTemplateFor("a-cluster", plan, TemplateOptions{ForceJournalDevice: true})
+	forced, err := ClusterTemplateFor("a-cluster", plan, TemplateOptions{EnableJournalDevice: true})
 	if err != nil {
 		t.Fatalf("a forced run refused: %v", err)
 	}
@@ -140,7 +144,7 @@ func TestForcingDoesNotTakeAWorkersOnlyDisk(t *testing.T) {
 		[]uint64{twoTerabytes},
 	)
 
-	template, err := ClusterTemplateFor("a-cluster", plan, TemplateOptions{ForceJournalDevice: true})
+	template, err := ClusterTemplateFor("a-cluster", plan, TemplateOptions{EnableJournalDevice: true})
 	if err != nil {
 		t.Fatalf("a forced run over a worker with one disk was refused: %v", err)
 	}
@@ -177,12 +181,12 @@ func TestAnNVMeFleetWithNoJournalDiskIsNotRefused(t *testing.T) {
 func TestAForcedRunTakesTheSameDiskEveryTime(t *testing.T) {
 	plan := blockFleetWithDisks([]uint64{twoTerabytes, twoTerabytes, twoTerabytes})
 
-	first, err := ClusterTemplateFor("a-cluster", plan, TemplateOptions{ForceJournalDevice: true})
+	first, err := ClusterTemplateFor("a-cluster", plan, TemplateOptions{EnableJournalDevice: true})
 	if err != nil {
 		t.Fatalf("a forced run refused: %v", err)
 	}
 	for range 8 {
-		again, err := ClusterTemplateFor("a-cluster", plan, TemplateOptions{ForceJournalDevice: true})
+		again, err := ClusterTemplateFor("a-cluster", plan, TemplateOptions{EnableJournalDevice: true})
 		if err != nil {
 			t.Fatalf("a forced run refused: %v", err)
 		}
@@ -190,5 +194,32 @@ func TestAForcedRunTakesTheSameDiskEveryTime(t *testing.T) {
 			t.Fatalf("two runs over one fleet named different journal disks:\n %v\n %v",
 				first.Notes, again.Notes)
 		}
+	}
+}
+
+// A run that states enableJournalDevice: false gets no dedicated journal
+// device, also on an NVMe fleet whose every worker has one disk smaller than
+// its others, which gets one unasked.
+func TestARunThatSaysNoGetsNoJournalDevice(t *testing.T) {
+	fleet := []nodeprobe.Report{report("worker-1",
+		disk("nvme0n1", "0000:5e:00.0", 0, tb/2), disk("nvme1n1", "0000:5f:00.0", 0, 4*tb), disk("nvme2n1", "0000:60:00.0", 0, 4*tb))}
+	plan := Planner{}.Plan(fleet, nil)
+
+	unasked, err := ClusterTemplateFor("a-cluster", plan, TemplateOptions{})
+	if err != nil || unasked.Template.EnableJournalDevice == nil || !*unasked.Template.EnableJournalDevice {
+		t.Fatalf("the fleet gets no journal device unasked: %+v, %v", unasked.Template.EnableJournalDevice, err)
+	}
+
+	declined, err := ClusterTemplateFor("a-cluster", plan, TemplateOptions{NoJournalDevice: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if declined.Template.EnableJournalDevice != nil {
+		t.Errorf("a run that says no drafts enableJournalDevice %v", *declined.Template.EnableJournalDevice)
+	}
+	if !slices.ContainsFunc(declined.Notes, func(n string) bool {
+		return strings.Contains(n, "spec.discover.enableJournalDevice says false")
+	}) {
+		t.Errorf("the notes do not say why no journal device is drafted: %v", declined.Notes)
 	}
 }

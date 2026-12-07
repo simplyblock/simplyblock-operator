@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Which devices a candidacy pass hands over, and the reason it gives for each
 // one it does not.
 //
@@ -76,6 +79,7 @@ func inspectorOver(t *testing.T, contents map[string]sparse, exclusive Exclusive
 		Config:    ScanConfig{SysfsRoot: root, ProcRoot: root},
 		Prober:    NewProberWithOpener(contentOpener(contents), WithRegionSize(MinRegionSize)),
 		Exclusive: exclusive,
+		Openers:   heldByNobody,
 	}
 }
 

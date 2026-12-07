@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The RBAC has to be the chart's, because adoption reconciles toward the state
 // that is running: a rule this package widens is a permission the deployment did
 // not have before the handover, and one it narrows is a sidecar that stops
@@ -270,6 +273,35 @@ func TestCSIAddonsRoleRulesAreScopedToItsOwnJob(t *testing.T) {
 				t.Errorf("verbs = %v, want %v", found.Verbs, tc.verbs)
 			}
 		})
+	}
+}
+
+// The sidecar creates its CSIAddonsNode owned by the controller StatefulSet,
+// with blockOwnerDeletion set. On OpenShift the create is refused ("cannot set
+// blockOwnerDeletion if an ownerReference refers to a resource you can't set
+// finalizers on") unless the sidecar may update that StatefulSet's finalizers,
+// and the sidecar then never publishes its endpoint.
+func TestCSIAddonsRoleLetsTheSidecarOwnItsNodeByTheControllerStatefulSet(t *testing.T) {
+	d := testDriver("simplyblock")
+	n := names(d)
+
+	var found *rbacv1.PolicyRule
+	role := csiAddonsRole(d)
+	for i, r := range role.Rules {
+		if slices.Equal(r.APIGroups, []string{"apps"}) &&
+			slices.Equal(r.Resources, []string{"statefulsets/finalizers"}) {
+			found = &role.Rules[i]
+		}
+	}
+	if found == nil {
+		t.Fatal("no rule for apps statefulsets/finalizers in the csi-addons role")
+	}
+	if !slices.Equal(found.Verbs, []string{"update"}) {
+		t.Errorf("verbs = %v, want [update]", found.Verbs)
+	}
+	if !slices.Equal(found.ResourceNames, []string{n.controllerStatefulSet}) {
+		t.Errorf("resourceNames = %v, want only the controller StatefulSet %q",
+			found.ResourceNames, n.controllerStatefulSet)
 	}
 }
 

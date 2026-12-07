@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // volumegroupsnapshotops_controller.go reconciles a VolumeGroupSnapshotOps
 // (design-consistency-groups.md §7.4): the Restore action creates one
 // PersistentVolumeClaim per member snapshot of the target VolumeGroupSnapshot's

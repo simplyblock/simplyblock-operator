@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The mirror registry the control-plane install's own images are pulled from on
 // an air-gapped cluster. It is set once at setup, from the operator's
 // environment, so the workload builders stay functions of the ControlPlane.

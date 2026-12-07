@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Optional fields an update may not set when they were left unset at
 // creation. The generated rule for an immutable optional field refuses a change
 // and a removal, but runs only where an old value exists, so a first

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The fleet agent's entry point: the process the simplyblock fleet add-on runs
 // on every member cluster. Its one job is the site end of the site link
 // (design-stretched-sync-replication-ramen.md §7.3): it links to the relay on the

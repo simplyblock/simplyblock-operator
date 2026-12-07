@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The Layer contract, asserted against every layer in this package at once.
 //
 // Each rule below is a sentence the interface promises, quoted where it is

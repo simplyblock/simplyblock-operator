@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Control-plane event log collection.
 
 Small, cheap, and disproportionately useful: it is the only source that says what the

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // S3BucketReconciler's phase machine, driven against a real apiserver with
 // W-08's fakes standing in for the CSI controller, NFSExportReconciler, and
 // a real csi-link session (design-bucket-provisioning.md §11). Each test

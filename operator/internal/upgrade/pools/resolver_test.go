@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the resolver has to get right is which credentials it uses, since an
 // installation holds several clusters and each has its own. A resolver that
 // asked the wrong cluster would answer with a pool UUID from somewhere else,

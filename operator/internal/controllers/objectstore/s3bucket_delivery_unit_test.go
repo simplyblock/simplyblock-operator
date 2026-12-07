@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Bucket-delivery node-set diffing (design §5.3): what changes between a
 // gateway's current pod placement and what status already records, and how
 // that placement is read off real Pod objects. No cluster and no RPC

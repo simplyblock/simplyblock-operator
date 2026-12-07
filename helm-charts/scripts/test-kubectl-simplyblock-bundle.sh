@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Behavioral tests for kubectl-simplyblock-bundle against a stub kubectl, so no
 # cluster is needed. Lives beside the script it covers; run it directly.
 #

@@ -1,7 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH (modifications)
 # Copyright (c) Arm Limited and Contributors
 # Copyright (c) Intel Corporation
 ---
+# -- The chart version whose defaults these are. Leave it out of a values file: the chart
+# fills it in, and refuses values laid over another chart's defaults, which is what
+# `helm upgrade --reuse-values` produces. `make helm-sync` and the release stamp set it.
+chartDefaultsVersion: "26.4-dev"
 image:
   csiSnapshotterController:
     # -- CSI snapshot controller image, used when `snapshotcontroller.create` is `true`.
@@ -11,12 +16,12 @@ image:
     # -- CSI snapshot controller image pull policy.
     pullPolicy: Always
   csiAddonsController:
-    # Upstream registry until the image is mirrored to quay.io/simplyblock-io,
-    # which is the convention every other component follows. Keep the tag in
+    # The upstream image (quay.io/csiaddons/k8s-controller) copied unchanged to
+    # quay.io/simplyblock-io, the registry of every other component. Keep the tag in
     # lockstep with the vendored CRDs and RBAC (templates/*csi-addons*,
     # templates/csiaddons.openshift.io_*, templates/replication.storage.*).
     # -- CSI-Addons controller image, used when `csiaddons.create` is `true`.
-    repository: quay.io/csiaddons/k8s-controller
+    repository: quay.io/simplyblock-io/csi-addons-k8s-controller
     # -- CSI-Addons controller image tag.
     tag: v0.15.0
     # -- CSI-Addons controller image pull policy.
@@ -261,22 +266,42 @@ discovery:
   # Scan each worker's logical block devices instead of its NVMe devices. It
   # selects the class rather than adding one: a cluster is built out of one
   # class of backend storage, and a draft describes one cluster. It decides which
-  # of the filters under deviceFilter apply, and what forceJournalDevice
+  # of the filters under deviceFilter apply, and what enableJournalDevice
   # resolves, which is why it sits here rather than among the filters.
   # -- Scans logical block devices instead of NVMe devices. A cluster uses one class of device, so this
   # selects the class rather than adding one.
   enableLogicalBlockDevices: false
 
-  # Report devices carrying a partition table alongside the available ones. On,
-  # because a machine that has held data before carries one on every disk and
-  # refusing them makes the run meant to show a fleet what it has report that it
-  # has nothing. It waives the table and nothing else: a device that is also
-  # mounted, held by the kernel, or carrying swap stays out. It widens what the
-  # run reports for either class, which is why it sits here rather than among
-  # the filters.
-  # -- Reports devices that carry a partition table. Devices that are mounted, in use, or carry swap
-  # stay excluded.
-  enablePartitionedDevices: true
+  # What a logical block device run (enableLogicalBlockDevices) proposes: whole
+  # disks or partitions. A cluster is built from one of the two, so the run
+  # proposes one. It is refused on an NVMe run, which takes every device whole,
+  # and that is why the key is left unset here.
+  #
+  # Disks, which is also what unset means, proposes whole disks and no
+  # partition. Partitions proposes partitions and no whole disk, one partition
+  # of each disk, the largest, and with enableJournalDevice one whole disk per
+  # worker beside them for the journal.
+  # -- Logical block devices only: `Disks` proposes whole disks and `Partitions` proposes one partition of
+  # each disk. Unset means `Disks`.
+  # blockDeviceUnit: Disks
+
+  # Report a disk that carries a partition table alongside the available ones.
+  # The disk is taken whole. It waives the table and nothing else: a device
+  # that is also mounted, held by the kernel, or carrying swap stays out.
+  #
+  # The default depends on the class, which is why the key is left unset here.
+  # An NVMe run has it on, because a machine that has held data before carries
+  # a table on every disk and refusing them makes the run meant to show a fleet
+  # what it has report that it has nothing. A logical block device run has it
+  # off, because a table on such a disk more often describes partitions
+  # somebody uses. That run takes a disk whose partitions are all what a
+  # previous simplyblock deployment left with the setting on or off.
+  #
+  # It has no effect on a run whose blockDeviceUnit is Partitions, which takes
+  # no disk whole for its table.
+  # -- Reports disks that carry a partition table, and takes them whole (default true on an NVMe run, false
+  # on a logical block device run).
+  # enablePartitionedDevices: true
 
   # Dedicate a journal device on a fleet whose disks do not say which one.
   #
@@ -300,7 +325,7 @@ discovery:
   # -- Dedicates one of several equal-sized disks as the journal device. Without it, an NVMe cluster
   # carves journal partitions out of every device, and a discovery run over logical block devices
   # fails. The draft notes which disk was taken.
-  forceJournalDevice: false
+  enableJournalDevice: false
 
   # Override whether the draft proposes failure-domain mode, which the run
   # otherwise decides from the workers' topology: on when every worker carries a
@@ -571,6 +596,15 @@ driver:
   # distributions are left unchanged.
   enableNVMeTCPModuleInstall: false
 
+  # How many simplyblock volumes one worker may have attached at a time. The
+  # node plugin reports it to the scheduler, which then sends no pod to a worker
+  # whose attached volumes would go past it. It counts volumes a worker uses,
+  # whichever storage nodes serve them; how many volumes one storage node serves
+  # is the cluster's maxSubsystemCount. 0 is no limit.
+  # -- Maximum number of simplyblock volumes attached to one worker at a time, enforced by the
+  # scheduler. `0` is no limit.
+  maxAttachedVolumesPerWorker: 0
+
   # Where the controller plugin runs. This is ordinary pod placement for one
   # workload, unlike the pair above.
   # -- Node selector for the CSI controller plugin.
@@ -598,10 +632,8 @@ driver:
 
   # Overrides for the seven CSI sidecars, as full `repository:tag` references.
   # Empty takes the version this operator release ships, which is the
-  # combination it was tested against. csiAddons's own default is already the
-  # real upstream image (quay.io/csiaddons/k8s-sidecar) rather than a
-  # quay.io/simplyblock-io mirror, which does not exist yet -- see
-  # SimplyblockDriverSpec.SidecarImages.CSIAddons.
+  # combination it was tested against. Every default, csiAddons included,
+  # is pulled from quay.io/simplyblock-io.
   sidecarImages:
     # -- Override for the CSI provisioner sidecar, as a full `repository:tag` reference from a
     # simplyblock registry.
@@ -1588,3 +1620,37 @@ tls:
   mutual_enabled: true
 
 
+
+# The release upgrade (operator/docs/designs/design-release-upgrade.md §7). On an
+# upgrade, a pre-upgrade hook Job runs `simplyblock-upgrade release prepare`
+# (checks and CRDs) before Helm changes anything, and a Job named for the target
+# release runs `simplyblock-upgrade release rollout` (control plane, then every
+# storage cluster). Neither is rendered on install.
+upgrade:
+  # -- Runs the release upgrade from the chart. Off until the `simplyblock-upgrade` image is
+  # published for every release; with it off, `helm upgrade` behaves as before and the upgrade
+  # is run by hand (`simplyblock-upgrade release prepare`, `helm upgrade`, `release rollout`).
+  # With it on, the chart no longer moves the control-plane image on an upgrade: the rollout
+  # Job does, through a `ControlPlaneOps` of the action `Upgrade`.
+  enabled: false
+  image:
+    # -- The `simplyblock-upgrade` image.
+    repository: quay.io/simplyblock-io/simplyblock-upgrade
+    # -- Its tag. Empty is the chart's `appVersion`, which is the release the tool upgrades to.
+    tag: ""
+    # -- Its pull policy.
+    pullPolicy: IfNotPresent
+  # -- Rule identities passed to `--skip`, for a check the operator has accepted.
+  skip: []
+  # -- The SPDK image the target control plane reports as its default. Set, the storage plane
+  # waits for every cluster to report exactly it before the rolling restart; empty, it waits a
+  # settle period after the control-plane upgrade instead.
+  spdkImage: ""
+  rollout:
+    # -- Runs the rollout Job. Off runs only the pre-upgrade hook, for a deployment that rolls
+    # the control plane and the storage plane in its own maintenance window.
+    enabled: true
+  # -- Lets an upgrade reset values the release set before to the chart's defaults. The chart
+  # refuses such an upgrade otherwise, because a `helm upgrade` that passes no values resets
+  # every one of them. Pass the values again instead, with `--reset-then-reuse-values` or `-f`.
+  allowDroppedValues: false

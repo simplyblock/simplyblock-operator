@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A contingency, not a steady-state mechanism: the wedge webAPIProbe's split
 // between /_meta/health and /_meta/ready was built to expose, where the
 // management API's process is up but its calls into FoundationDB never

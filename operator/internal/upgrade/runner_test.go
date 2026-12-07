@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the runner's control flow, which is where every decision the design
 // makes about failure lives. A rule is a description of one thing, and what
 // happens when it refuses is asserted here, once, so that adding a rule cannot

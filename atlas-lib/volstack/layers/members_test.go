@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the members layer has to guarantee.
 //
 // Order, mostly. A stripe over the same members in a different order is a

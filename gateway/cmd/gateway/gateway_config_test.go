@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Checks that gatewayConfig (main.go) hands embedgw the Vault IAM backend, IAM
 // cache, and TLS settings config.FromEnv read, without starting a server: the
 // round-trip tests in main_test.go run single-account and would not notice a

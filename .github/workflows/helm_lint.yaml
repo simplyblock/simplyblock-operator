@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 name: "Helm: Lint"
 
 on:
@@ -42,6 +45,14 @@ jobs:
 
       - name: Required objects
         run: helm-charts/scripts/check-rendered-objects.sh
+
+      # The chart's upgrade guards read its defaults from a copy of values.yaml
+      # stamped with the chart version, which `make helm-sync` writes.
+      - name: Defaults copy
+        run: helm-charts/scripts/sync-chart-defaults.sh --check helm-charts/charts/simplyblock-operator
+
+      - name: Values guards
+        run: helm-charts/scripts/test-values-guard.sh
 
       - name: Observability values
         run: |

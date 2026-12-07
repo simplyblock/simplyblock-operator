@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The fleet manager's entry point: the manager process that runs on the hub
 // beside a shared simplyblock control plane and reconciles the
 // fleet.simplyblock.io kinds into Open Cluster Management objects.

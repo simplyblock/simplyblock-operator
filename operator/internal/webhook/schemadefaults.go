@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The schema defaults of StorageCluster's spec, read from the CRD this binary
 // carries, for the supercluster rule that admits a field at its default.
 //

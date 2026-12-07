@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the stack record has to guarantee.
 //
 // The record is what makes a partially built stack removable, so the properties

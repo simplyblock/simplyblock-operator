@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 #
 # Checks the reconcilers against the invariants this skill states, and follows
 # the call graph out of Reconcile to do it.

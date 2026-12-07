@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The topology rules approval holds every document to (design-superclusters.md
 // §5.7), read off the Kubernetes topology labels of the workers each node set
 // lists. A member stays within one region, because it stripes every write

@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Design Document: The StorageCluster and Its Operations
 
 **Status:** Implemented, with the exceptions §12.1 records  
@@ -293,11 +298,26 @@ absolute `capacity` and a `provisionedCapacity` value, passed to the backend at
 creation as four separate parameters.
 
 **Operational policy, freely mutable.** `maxConcurrentWorkerRestarts` caps how
-many Kubernetes worker nodes the operator may drain and restart at once, with a
-minimum of 1 and a default of 1 when unset. The effective value is
-`min(spec.maxConcurrentWorkerRestarts, status.maxFaultTolerance)`, computed by
-`effectiveConcurrentRestarts` and published to `status` so tooling reads one
-authoritative number rather than recomputing it.
+many Kubernetes worker nodes may be in maintenance at once, with a minimum of 1
+and no default. It is the owner's cap, for the sake of whatever else runs on the
+workers, and it is counted in workers on every cluster. A cluster that states
+none has none.
+
+It is one of two limits, and the maintenance gate applies them apart
+([`design-storagenode.md`](design-storagenode.md) §10). The other is what the
+storage can afford, `status.maxFaultTolerance`, which is not configurable and is
+counted in failure domains on a cluster whose remaining failure domains keep the
+control plane's floor (`domains - tolerance >= ndcs + npcs`), and in workers
+everywhere else. The cap is applied on top of that
+limit and cannot widen it. `status.maxConcurrentWorkerRestarts` publishes the cap
+as stated, and is absent when none is.
+
+The field had a default of 1 and its effective value was the smaller of it and
+the fault tolerance. On a cluster in failure-domain mode that made one worker at
+a time the behavior nobody had asked for, and the smaller of a count of workers
+and a count of failure domains is a number of neither. A cluster created while
+the default existed has 1 stored, and keeps one worker at a time until the field
+is cleared.
 
 **Two separate migration policies, deliberately not one.**
 `volumeMigrationSettings` controls manual migration and the post-migration data
@@ -465,9 +485,9 @@ layout rendered as `"<ndcs>x<npcs>"`. `status.status` is the backend-reported
 lifecycle status, and `status.configured` records that initial setup completed.
 
 `status.maxFaultTolerance` is the backend-reported number of nodes that may be
-simultaneously offline without violating redundancy, and it is the ceiling in the
-`effectiveConcurrentRestarts` computation published as
-`status.maxConcurrentWorkerRestarts`.
+simultaneously offline without violating redundancy, and it is the limit the
+maintenance gate applies beside the cap `status.maxConcurrentWorkerRestarts`
+publishes.
 
 `status.activeOpsRef` is the operation lock (§8). `status.rebalancingMetrics` is
 written by the auto-rebalancer each evaluation cycle and is specified in
@@ -656,7 +676,7 @@ status:
   erasureCodingScheme: 2x1
   configured: true
   maxFaultTolerance: 1
-  maxConcurrentWorkerRestarts: 1
+  maxConcurrentWorkerRestarts: 2
   rebalancing: false
   volumeMoveGeneration: 412
   realignedGeneration: 412
@@ -666,8 +686,8 @@ status:
 
 `status.step` is absent because the creation machine is terminal, and
 `status.activeOpsRef` is absent because no operation holds the lock.
-`maxConcurrentWorkerRestarts` reads 1 rather than the 2 the spec asks for, because
-the effective value is clamped to `maxFaultTolerance` (§3.1).
+`maxConcurrentWorkerRestarts` reads the 2 the spec states. It is the cap in
+workers, beside `maxFaultTolerance` and not clamped to it (§3.1).
 
 ---
 
@@ -1333,13 +1353,15 @@ fleet it was started against, and neither is a failure.
 or `removed_failed`) belongs to its removal: a shutdown writes over the removal's
 status, and a restart brings the node back into service mid-removal. Such a node is
 left out of `nodes`, and a planned node whose removal starts mid-walk is skipped,
-the same as one the control plane stops listing.
+the same as one the control plane stops listing. Where that node is one of a batch
+already sized, it stops being a node of the batch and is a peer again: its removal
+holds the rest of the batch, as a removal holds any walk.
 
-**A skip is recorded as a skip.** The walk advances past a skipped node at once,
-records it in `status.rollingRestart.skipped` in the same write that moves
-`nodeIndex`, and emits `NodeSkipped` rather than `NodeRestarted`. The success
-message counts only the nodes restarted and names the ones skipped, so a walk that
-passed over a node does not report it as restarted.
+**A skip is recorded as a skip.** The walk records a skipped node in
+`status.rollingRestart.skipped` when the skip is first seen, emits `NodeSkipped`
+rather than `NodeRestarted`, and advances at once past a batch (§7.4) with no node
+left to act on. The success message counts only the nodes restarted and names the
+ones skipped, so a walk that passed over a node does not report it as restarted.
 
 ### 7.2 The steps
 
@@ -1383,7 +1405,118 @@ because the cluster is degraded from one holding because of a bug.
 
 `status.message` carries `Node 2/5 (uuid): restarting`, read off `nodeIndex` and
 `len(nodes)`, so `kubectl describe scops` shows the position in the walk without
-reading the cluster CR.
+reading the cluster CR. A batch of several nodes (§7.4) reads `Nodes 5-8/12:
+restarting`, by its range: a failure domain can hold more nodes than a message has
+room for, and `status.rollingRestart.nodes` lists them.
+
+### 7.4 Batches: a failure domain is restarted together
+
+The walk moves a batch at a time, and everything above reads "node" for a batch of
+one, which is every batch of a cluster outside failure-domain mode. The graph is
+unchanged. Each step acts on every node of the batch and completes when it has for
+all of them.
+
+**A batch is the nodes of one failure domain when a whole failure domain may be
+down.** That is a cluster with `spec.enableFailureDomains` set, every node in a
+failure domain, and whose remaining failure domains keep the control plane's
+floor. The control plane refuses a planned shutdown that leaves fewer
+failure domains with an online node than a stripe has chunks. A failure domain
+is therefore the unit only when the failure domains that remain keep that floor:
+`domains - tolerance >= ndcs + npcs`, where `tolerance` is the number of units
+the storage can afford down at once (`status.maxFaultTolerance`, read as 1 when
+unknown). Otherwise, the unit stays the node. 1+1 on three failure domains at a
+tolerance of 1 is walked by domain, 2+1 on three by node, and 2+2 at a
+tolerance of 2 takes six. The chunks of a stripe are spread as evenly as possible
+over the failure domains, so each then holds one chunk, and every node of one
+failure domain down costs a stripe no more than one node down does. With exactly
+`ndcs + npcs` failure domains the control plane refuses the shutdown of the last
+node of a failure domain while the others of the domain are down, and with fewer
+one of them holds several chunks of a stripe and the control plane refuses the
+second shutdown in it: on both the walk stays at one node per batch. This is the
+control plane's own rule read ahead of time, and the control plane still decides
+every shutdown when it is asked for.
+
+```go
+// BatchSize is how many nodes, starting at NodeIndex, are being restarted
+// together. Zero is an object written before the field existed and reads as one.
+BatchSize int32 `json:"batchSize,omitempty"`
+
+// Calls are the control-plane calls made for the batch's nodes in the current
+// step, each trusted to be in flight until its lease runs out.
+Calls []RollingRestartCall `json:"calls,omitempty"`
+```
+
+`nodes` lists the nodes of one failure domain next to each other, so a batch is a
+position and a length. The size is written with `nodeIndex`, in the write that
+plans the walk and in each write that advances it, from the fleet as it stands
+then. The two are one position, and a walk resumed with the index and not the size
+would take the rest of its own batch for offline peers.
+
+| Step               | Over a batch                                                                                                                   |
+|--------------------|--------------------------------------------------------------------------------------------------------------------------------|
+| `CheckingPeers`    | The peers are every node outside the batch. A node of the batch already down holds nothing                                     |
+| `ShuttingDownNode` | One node after another, because the control plane refuses a shutdown while another node of the cluster is shutting down        |
+| `RefreshingPod`    | Every pod of the batch                                                                                                         |
+| `AwaitingPod`      | Every replacement pod is `Ready`                                                                                               |
+| `RestartingNode`   | Every node is asked on the same pass. The control plane restarts the nodes of a failure domain that is wholly down in parallel |
+| `Rebalancing`      | Once for the batch, which is what makes a large fleet take a walk per failure domain instead of a walk per node                |
+
+**One call per node needs one record per node.** `status.step.claim` holds one
+claim for the step, and a batch makes one call per node in it. The passes that
+follow a restart still read every node of the batch as offline until the control
+plane has moved them, so each of those passes would ask again. `calls` holds a
+record per node, written before the call at the version the pass read the
+operation at, with the same lease a step's claim has. The records are a step's
+data, as its claim is: the write that records a step transition clears them, so a
+record of another step is never there for a step to read, and the write that
+advances the walk to the next batch clears them too.
+
+A batch of one node keeps no record and makes its call under the step's own
+claim, as every walk did before batches. A cluster without failure domains walks
+one node at a time, and it has to go on doing so against an API server whose CRD
+predates `calls` and drops the field, where a record per node is never stored
+and the call would not be made.
+
+**A batch stops at the owner's cap.** `spec.maxConcurrentWorkerRestarts` caps the
+workers that are down at once, and a rolling restart takes workers down as surely
+as a drain does. A batch is therefore the nodes of one failure domain up to that
+many workers, and the rest of the domain is the next batch. The cap counts
+workers and a batch counts nodes, so the nodes of one worker, the two sockets of
+a host, count once: the control plane reports a node's worker as its management
+address. A cluster that states no cap takes the whole failure domain. The walk
+did not read the field at all, which went unnoticed while a walk took one node at
+a time.
+
+**The peers are asked about before every shutdown.** `CheckingPeers` passes once
+for the batch, and the shutdowns of a batch follow one another, minutes apart. A
+node of another failure domain that fails in between is a chunk gone from stripes
+the next node of the batch holds a chunk of. `ShuttingDownNode` therefore asks
+the same question before each call: with nodes of the batch already down the
+batch ends there, as it does on a refusal, and with none down the walk holds
+with `PeerNodeNotOnline`. That hold is on the budget of `ShuttingDownNode`, and
+a peer that stays down past it fails the operation with nothing of the batch
+down, which is where a refused first shutdown ends too. A node the walk has
+already asked to shut down is not asked about again: it is on its way down, and
+it stays in its batch.
+
+**A refused shutdown ends the batch at the nodes already down.** The control plane
+can refuse a later node of a batch for a reason that was not there when the batch
+was sized: a rebalance that started, a journal still replicating, a migration
+running on some node. Holding there would keep part of a failure domain down for
+as long as the refusal lasted. The walk writes the smaller `batchSize` instead,
+emits `BatchShortened`, restarts the nodes already down, and walks the refused node
+next as the first node of a new batch. That batch is sized as any other, so the
+refused node takes the rest of its failure domain with it, and a refusal there
+holds the walk with nothing down, as it does for any first node. A call that failed for a passing reason is treated the
+same way, because the two cannot be told apart and a shorter batch costs only time.
+
+The budget of `ShuttingDownNode` is that of one shutdown, and the first call
+for each node of a batch starts it again: the deadline is written with the
+record of the call. A batch whose shutdowns shared one budget failed on a late
+node with part of a failure domain down and nothing set to bring it back. A
+call made again for the same node, after its lease ran out, starts no budget,
+so a shutdown that never takes still fails the step. The other step deadlines
+are per batch, and the restarts of a batch are asked for together.
 
 ---
 
@@ -2137,13 +2270,11 @@ type StorageClusterSpec struct {
 	// +optional
 	CriticalThreshold *CapacityThresholdSpec `json:"criticalThreshold,omitempty"`
 
-	// MaxConcurrentWorkerRestarts caps how many Kubernetes workers the operator
-	// may drain and restart at once. The effective value is the smaller of this
-	// and status.maxFaultTolerance, published as
-	// status.maxConcurrentWorkerRestarts so tooling reads one authoritative
-	// number rather than recomputing it.
+	// MaxConcurrentWorkerRestarts caps how many Kubernetes workers may be in
+	// maintenance at once, counted in workers on every cluster. It is applied
+	// on top of what the storage can afford, status.maxFaultTolerance, and
+	// cannot widen it. A cluster that states none has none.
 	// +kubebuilder:validation:Minimum=1
-	// +kubebuilder:default=1
 	// +optional
 	MaxConcurrentWorkerRestarts *int32 `json:"maxConcurrentWorkerRestarts,omitempty"`
 
@@ -2291,8 +2422,8 @@ type StorageClusterStatus struct {
 	// +optional
 	MaxFaultTolerance *int32 `json:"maxFaultTolerance,omitempty"`
 
-	// MaxConcurrentWorkerRestarts is the effective limit, the smaller of
-	// spec.maxConcurrentWorkerRestarts and maxFaultTolerance.
+	// MaxConcurrentWorkerRestarts is the worker cap in force: the one
+	// spec.maxConcurrentWorkerRestarts states, and absent when it states none.
 	// +optional
 	MaxConcurrentWorkerRestarts *int32 `json:"maxConcurrentWorkerRestarts,omitempty"`
 

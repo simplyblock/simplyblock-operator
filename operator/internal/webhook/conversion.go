@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Registration of the CRD conversion webhook, and the list of kinds it serves.
 //
 // The conversion itself lives beside the API types, in api/v1alpha1/*_conversion.go,

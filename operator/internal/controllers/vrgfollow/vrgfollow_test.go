@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package vrgfollow
 
 // The operator, not a pod's stage, moves a stretched cluster's volumes, and it

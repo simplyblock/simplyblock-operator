@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package controller
 
 import (
@@ -221,38 +224,75 @@ func TestReadyExportUpdatesAnOutdatedMDSStatefulSet(t *testing.T) {
 	}
 }
 
-// A Ready reconcile of a current StatefulSet writes nothing, and a Ready export
-// whose StatefulSet is gone does not create one: creating is the Pending
-// path's, which also picks the state disk class.
+// A Ready reconcile of a current StatefulSet writes nothing.
 func TestReadyExportLeavesTheMDSStatefulSetAsItIs(t *testing.T) {
-	t.Run("up to date", func(t *testing.T) {
-		_, current, err := driver.MDSObjects(mdsDriver(), testExportClusterID, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		r, cl, events := newPodHostedReconciler(t, readyMDSExport(), mdsDriver(), mdsPod(), current)
-		before := loadMDSStatefulSet(t, cl).ResourceVersion
+	_, current, err := driver.MDSObjects(mdsDriver(), testExportClusterID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, cl, events := newPodHostedReconciler(t, readyMDSExport(), mdsDriver(), mdsPod(), current)
+	before := loadMDSStatefulSet(t, cl).ResourceVersion
 
-		reconcileExport(t, r)
+	reconcileExport(t, r)
 
-		if after := loadMDSStatefulSet(t, cl).ResourceVersion; after != before {
-			t.Errorf("resourceVersion %s -> %s: an unchanged StatefulSet was written", before, after)
-		}
-		if slices.Contains(events.reasons, "MDSUpdated") {
-			t.Errorf("events = %v, want no MDSUpdated", events.reasons)
-		}
-	})
-	t.Run("absent", func(t *testing.T) {
-		r, cl, _ := newPodHostedReconciler(t, readyMDSExport(), mdsDriver(), mdsPod())
+	if after := loadMDSStatefulSet(t, cl).ResourceVersion; after != before {
+		t.Errorf("resourceVersion %s -> %s: an unchanged StatefulSet was written", before, after)
+	}
+	if slices.Contains(events.reasons, "MDSUpdated") {
+		t.Errorf("events = %v, want no MDSUpdated", events.reasons)
+	}
+}
 
-		reconcileExport(t, r)
+// Regression: 2026-12-06-pnfs-mds-not-recreated (beta6 to main upgrade test).
+// The upgrade's pnfs-mds-legacy-state step deleted the beta6 metadata server
+// StatefulSet for the operator to recreate without its state disk, and only a
+// Pending export ever created one. Every export was Ready, so none came back,
+// and every pNFS mount returned I/O errors. A Ready export recreates it,
+// whether its pod went with it or is still there.
+func TestAReadyExportRecreatesAMissingMDSStatefulSet(t *testing.T) {
+	for name, extra := range map[string][]client.Object{
+		"pod gone":    nil,
+		"pod running": {mdsPod()},
+	} {
+		t.Run(name, func(t *testing.T) {
+			objects := append([]client.Object{readyMDSExport(), mdsDriver()}, extra...)
+			r, cl, events := newPodHostedReconciler(t, objects...)
 
-		var sts appsv1.StatefulSet
-		key := client.ObjectKey{Namespace: testOperatorNS, Name: driver.MDSStatefulSetName(mdsDriver(), testExportClusterID)}
-		if err := cl.Get(context.Background(), key, &sts); !apierrors.IsNotFound(err) {
-			t.Errorf("Get = %v, want NotFound: a Ready export created the StatefulSet", err)
-		}
-	})
+			reconcileExport(t, r)
+
+			var sts appsv1.StatefulSet
+			key := client.ObjectKey{Namespace: testOperatorNS, Name: driver.MDSStatefulSetName(mdsDriver(), testExportClusterID)}
+			if err := cl.Get(context.Background(), key, &sts); err != nil {
+				t.Fatalf("reading the metadata server StatefulSet: %v, want a Ready export to recreate it", err)
+			}
+			if got, want := sts.Annotations[mdsTemplateHashKey], currentMDSHash(t); got != want {
+				t.Errorf("template hash = %q, want the current %q", got, want)
+			}
+			if !slices.Contains(events.reasons, "MDSRecreated") {
+				t.Errorf("events = %v, want MDSRecreated", events.reasons)
+			}
+			if got := loadExport(t, cl).Status.Phase; got != simplyblockv1alpha2.NFSExportPhaseReady {
+				t.Errorf("phase = %q, want it left Ready", got)
+			}
+		})
+	}
+}
+
+// A Ready export does not create a metadata server where no driver runs one.
+func TestAReadyExportWithoutAnMDSDriverCreatesNoStatefulSet(t *testing.T) {
+	d := mdsDriver()
+	d.Spec.PNFS.MDS = nil
+	r, cl, _ := newPodHostedReconciler(t, readyMDSExport(), d)
+
+	reconcileExport(t, r)
+
+	var list appsv1.StatefulSetList
+	if err := cl.List(context.Background(), &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Items) != 0 {
+		t.Errorf("StatefulSets = %d, want none without a metadata server in the driver", len(list.Items))
+	}
 }
 
 // conflictingUpdates fails the first StatefulSet update with a conflict after

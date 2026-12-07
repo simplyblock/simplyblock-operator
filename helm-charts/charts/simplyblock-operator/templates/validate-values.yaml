@@ -1,0 +1,65 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
+{{/*
+Two guards against an upgrade that loses the release's values, and the record
+the second one reads on the next upgrade.
+
+A Helm client flag decides which values an upgrade gets, and a chart cannot set
+one, so the chart refuses the two mistakes instead, at render time, before Helm
+changes anything:
+
+- Stale defaults. `helm upgrade --reuse-values` lays the release's values over
+  the defaults of the chart it was installed with, not this one: a value this
+  chart adds is missing, and a default it changes, its image tags among them,
+  stays at the old release. values.yaml carries the version of the chart whose
+  defaults it holds, so a render under another chart's defaults shows it. A
+  values file copied whole from an older chart's values.yaml carries the stamp
+  too, and pins that chart's defaults the same way.
+- Dropped values. A `helm upgrade` that passes no values resets every value the
+  release set to the chart's default. The ConfigMap below records which values
+  each release set, and an upgrade that no longer sets one of them is refused.
+  A release whose chart kept no record yet is refused only when the upgrade
+  sets no values at all.
+
+lookup answers nothing without a cluster, so `helm template` and the renders of
+Argo CD and Flux, which pass the full values every time, skip the second guard.
+*/}}
+{{- $stamp := .Values.chartDefaultsVersion | default "" | toString -}}
+{{- if ne $stamp .Chart.Version -}}
+{{-   $from := ternary (printf "the defaults of the simplyblock-operator chart %s" $stamp) "the defaults of an earlier simplyblock-operator chart" (ne $stamp "") -}}
+{{-   fail (printf "these values are laid over %s, not of this chart, %s. `helm upgrade --reuse-values` does that: it keeps the old chart's defaults, so values this chart adds are missing, and defaults it changes, its image tags among them, stay at the old release.\n\nUpgrade with --reset-then-reuse-values (Helm 3.14 or later), which takes this chart's defaults and the release's own values over them, or pass your values file with -f. A values file that sets chartDefaultsVersion was copied from a chart's values.yaml: remove that key, and every value you did not mean to change." $from .Chart.Version) -}}
+{{- end -}}
+
+{{- $current := include "simplyblock.valuesGuard.overrides" . | fromJsonArray -}}
+{{- if and .Release.IsUpgrade (not (.Values.upgrade | default dict).allowDroppedValues) -}}
+{{-   $previous := include "simplyblock.valuesGuard.previous" . | trim -}}
+{{-   $how := "Helm upgrades a release with the values the command passes, over the chart's defaults, and a value not passed again goes back to its default.\n\nUpgrade with --reset-then-reuse-values (Helm 3.14 or later), which keeps the release's values, or pass your values file with -f." -}}
+{{-   if $previous -}}
+{{-     $dropped := include "simplyblock.valuesGuard.dropped" (dict "Files" .Files "previous" (fromJsonArray $previous) "current" $current) | fromJsonArray -}}
+{{-     if $dropped -}}
+{{-       fail (printf "this upgrade would reset values the release set to the chart's defaults: %s. %s To reset them on purpose, add --set upgrade.allowDroppedValues=true." (join ", " $dropped) $how) -}}
+{{-     end -}}
+{{-   else -}}
+{{-     $set := false -}}
+{{-     range $current -}}
+{{-       if ne (first .) "upgrade" -}}{{- $set = true -}}{{- end -}}
+{{-     end -}}
+{{-     if not $set -}}
+{{-       fail (printf "this upgrade passes no values, and the release was installed by a chart that kept no record of the values it set, so whether it set any cannot be told. %s If the release was installed without values, add --set upgrade.allowDroppedValues=true." $how) -}}
+{{-     end -}}
+{{-   end -}}
+{{- end -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: simplyblock-chart-values
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: simplyblock-operator
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+data:
+  # The paths of the values this release set, which differ from the chart's
+  # defaults. Paths only: no value is recorded, so none can leak from here.
+  overrides.json: |
+    {{ $current | toJson }}

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The guest's path keeper: it keeps every export's namespace on all the paths
 // the control plane published, by reconciling each one periodically against
 // the connection its last Create carried, or Promote tracked

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the registry and the dependency ordering behind it. What is being
 // asserted is that a catalog runs as it was written, that a rule cannot be
 // silently replaced by one somebody added later, and that an ordering mistake

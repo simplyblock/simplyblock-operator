@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // That a discovery run naming a size range nothing can read is refused at the
 // request rather than accepted and quietly widened.
 

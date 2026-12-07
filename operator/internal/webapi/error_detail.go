@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What of a control-plane error response an error message carries.
 //
 // The rule lives in atlas-lib, beside the atlas client's StatusError, which

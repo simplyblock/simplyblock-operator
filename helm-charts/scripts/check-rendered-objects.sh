@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Asserts that a rendered chart contains the objects the operator needs to work.
 #
 # `helm template` exits zero for a template that renders to nothing, so a guard
@@ -536,6 +539,38 @@ checkDiscovery() {
     ok=0
   fi
 
+  # A logical-block-device run does not waive a partition table unless asked to,
+  # and names no unit unless one is stated, which leaves the run's own default
+  # of whole disks.
+  got="$(operatorOps standalone --set discovery.enableLogicalBlockDevices=true |
+    "$yq" '(.spec.discover.enablePartitionedDevices | tostring) + " " + (.spec.discover | has("blockDeviceUnit") | tostring)')"
+  if [ "$got" != "false false" ]; then
+    echo "  discovery: a block run rendered the waiver and whether it names a unit as [${got}], want [false false]"
+    ok=0
+  fi
+  got="$(operatorOps standalone --set discovery.enableLogicalBlockDevices=true \
+    --set discovery.enablePartitionedDevices=true |
+    "$yq" '(.spec.discover.enablePartitionedDevices | tostring)')"
+  if [ "$got" != "true" ]; then
+    echo "  discovery: a block run asking for the waiver rendered [${got}], want [true]"
+    ok=0
+  fi
+  got="$(operatorOps standalone --set discovery.enableLogicalBlockDevices=true \
+    --set discovery.blockDeviceUnit=Partitions |
+    "$yq" '.spec.discover.blockDeviceUnit + " " + (.spec.discover.enablePartitionedDevices | tostring)')"
+  if [ "$got" != "Partitions false" ]; then
+    echo "  discovery: a block run of partitions rendered [${got}], want [Partitions false]"
+    ok=0
+  fi
+
+  # The unit belongs to a logical-block-device run. An NVMe run naming one fails
+  # the render, so it does not reach the cluster to be refused there.
+  doc="$(operatorOps standalone --set discovery.blockDeviceUnit=Partitions)"
+  if [ -n "$doc" ]; then
+    echo "  discovery: an NVMe run naming a blockDeviceUnit rendered a run"
+    ok=0
+  fi
+
   doc="$(operatorOps standalone \
     --set discovery.nodeSelector.node-role\\.kubernetes\\.io/simplyblock-storage="" \
     --set discovery.enableControlPlaneNodes=true \
@@ -654,6 +689,50 @@ checkNUMAPlugin() {
   fi
 }
 
+# checkCSILinkCertificate asserts that the chart issues no certificate of its
+# own for the CSI link. The operator issues it with its issuer chain and applies
+# it with forced ownership, so a chart copy turns every Helm upgrade into a
+# field-ownership conflict.
+checkCSILinkCertificate() {
+  local out
+  if ! out="$(helm template sb "$CHART" --namespace simplyblock "${CAPABILITIES[@]}" 2>/dev/null)"; then
+    echo "  csi link: RENDER FAILED"
+    fail=1
+    return
+  fi
+  if printf '%s\n' "$out" | objects | grep -qxF "Certificate/simplyblock-csi-link"; then
+    echo "  csi link: the chart issues the link's certificate beside the operator"
+    fail=1
+    return
+  fi
+  echo "  csi link: the operator alone issues the link's certificate"
+}
+
+# checkOperatorRollout asserts that an upgrade replaces the operator pod rather
+# than starting the new one beside it.
+#
+# Only the leader writes the webhook certificate, and a pod is ready only once
+# it has one, so a new pod started beside the old leader never becomes ready,
+# and the default rolling update never stops the old one. Not Recreate: an
+# upgrade keeps the rollingUpdate the earlier default left, and Recreate refuses
+# it.
+# Regression: 2026-12-06-operator-rollout-leader-deadlock (beta6 to main upgrade test)
+checkOperatorRollout() {
+  local yq="${YQ:-yq}"
+  local got
+
+  got="$(chart_template --namespace simplyblock "${CAPABILITIES[@]}" 2>/dev/null |
+    "$yq" -N 'select(.kind == "Deployment" and .metadata.name == "simplyblock-operator") |
+      (.spec.strategy.type | tostring) + " " + (.spec.strategy.rollingUpdate.maxSurge | tostring) + " " +
+      (.spec.strategy.rollingUpdate.maxUnavailable | tostring)')"
+  if [ "$got" != "RollingUpdate 0 1" ]; then
+    echo "  operator rollout: the operator Deployment's strategy is [${got}], want [RollingUpdate 0 1]"
+    fail=1
+  else
+    echo "  operator rollout: an upgrade stops the old operator pod before it starts the new one"
+  fi
+}
+
 checkBootstrapNotRendered
 check standalone "${COMMON[@]}"
 check managed "${COMMON[@]}"
@@ -666,5 +745,7 @@ checkClusterStorageClasses
 checkDiscovery
 checkOperatorOpsWebhook
 checkNUMAPlugin
+checkCSILinkCertificate
+checkOperatorRollout
 
 exit "$fail"

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the StorageCluster admission guard's backup rule: a content
 // change to spec.backup is admitted or refused depending on whether the
 // control plane already holds a configuration for the cluster -- a fact only

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a refused migration create does to the operation.
 //
 // The control plane answers a create it will never accept with a 400 naming

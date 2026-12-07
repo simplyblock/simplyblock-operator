@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the event says about a task that has left the window.
 //
 // The window is what is running now, so a task's whole history is the one event

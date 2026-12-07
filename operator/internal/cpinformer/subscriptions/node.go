@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The storage-node subscription: it streams a cluster's storage nodes, decodes
 // and caches them, and enqueues a reconcile trigger naming the StorageNode
 // object each one backs. It lives here rather than in the controller package
@@ -51,6 +54,10 @@ type NodeDTO struct {
 	// lvstore replicas, empty when it has none.
 	SecondaryNodeID string `json:"secondary_node_id"`
 	TertiaryNodeID  string `json:"tertiary_node_id"`
+	// SpdkImage and SpdkProxyImage are the images the control plane starts the
+	// node with, empty from a control plane that does not report them.
+	SpdkImage      string `json:"spdk_image"`
+	SpdkProxyImage string `json:"spdk_proxy_image"`
 }
 
 // NodeSubscription streams a cluster's storage nodes, decodes them into an

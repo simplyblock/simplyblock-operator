@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the status verbs of a group on a split control plane after a
 // fail-over with its source cut off: the VolumeGroupReplication on this site
 // keeps the source's group handle, and this site's own control plane, not the

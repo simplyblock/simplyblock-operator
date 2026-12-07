@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The Prometheus a managed control plane runs through the prometheus-operator,
 // applied with the management API: a Prometheus resource that keeps its own
 // history, and one monitor per scrape job.
@@ -73,7 +76,6 @@ func prometheusObjects(cp *simplyblockv1alpha2.ControlPlane) []client.Object {
 		prometheusToken(ns),
 		prometheusRole(ns),
 		prometheusRoleBinding(ns),
-		fdbExporterMonitor(ns),
 		rebalancerProbeMonitor(ns),
 		// The job's Secret goes first: the operator syncs the resource at once,
 		// and fails against a Secret that does not exist yet.
@@ -81,6 +83,9 @@ func prometheusObjects(cp *simplyblockv1alpha2.ControlPlane) []client.Object {
 		prometheusResource(cp),
 		prometheusService(ns),
 		problemRules(ns),
+	}
+	if cp.Spec.Source.Local.MonitoringEnabled() {
+		objects = append(objects, fdbExporterMonitor(ns))
 	}
 	if prometheusHasOwnCertificate(cp.Spec.Source.Local) {
 		objects = append(objects, prometheusClientCertificateObject(ns))
@@ -196,6 +201,17 @@ func rebalancerProbeMonitor(namespace string) *unstructured.Unstructured {
 // prometheusResource is one server with a volume. It runs
 // the image and user the StatefulSet it replaces ran, so a copied volume is
 // readable, and carries the label the Service selects.
+//
+// The volume is mounted whole, not by the subdirectory the prometheus-operator
+// would use: a local-path volume is not mounted by subPath. A subPath is a
+// directory the kubelet makes where the kubelet sees the volume, and on Talos
+// the kubelet runs in a container that does not have
+// /var/local-path-provisioner mounted. The directory it made was not on the
+// volume and was root's; Prometheus crash-looped on "open
+// /prometheus/queries.active: permission denied" and the ControlPlane stayed
+// Degraded (Talos lab, 2026-12-02). Where the kubelet sees the volume the
+// subPath works: it is made with the volume's own mode, which
+// local-path-provisioner sets to 0777.
 func prometheusResource(cp *simplyblockv1alpha2.ControlPlane) *unstructured.Unstructured {
 	local := cp.Spec.Source.Local
 	selector := map[string]any{"matchLabels": map[string]any{scrapedByLabel: prometheusName}}
@@ -227,7 +243,14 @@ func prometheusResource(cp *simplyblockv1alpha2.ControlPlane) *unstructured.Unst
 		"podMonitorSelector":     selector,
 		"ruleSelector":           selector,
 		"resources":              resources("100m", "512Mi", "500m", "1Gi"),
-		"storage":                map[string]any{"volumeClaimTemplate": map[string]any{"spec": claim}},
+		"storage": map[string]any{
+			// Marked deprecated in the prometheus-operator's CRD (v0.95.2:
+			// "subPath usage will be removed in a future release"). A CRD
+			// that drops the field prunes it without a word and the subPath
+			// is back: check for it when the bundled operator is updated.
+			"disableMountSubPath": true,
+			"volumeClaimTemplate": map[string]any{"spec": claim},
+		},
 	}
 	if len(local.NodeSelector) > 0 {
 		spec["nodeSelector"] = toUnstructured(local.NodeSelector)

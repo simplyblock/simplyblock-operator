@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The deprecated spec.config.pcieAllowList is folded into spec.config.deviceNames
 // by the StorageNode controller, so a node carries its device selection in the
 // field that outlives the deprecation. A node migrated on a v26.4.0 beta has its

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The indirect LVM rows: the VDO shapes with the dmLinear indirection under
 // their physical volume, so a namespace that changes subsystem is re-pointed
 // below LVM and nothing above it notices (design-cg-live-subsystem-flip.md

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // That an iSCSI LUN reaches a draft only where somebody named it.
 //
 // A LUN is a disk on the other side of a network, and a fleet that wants one in
@@ -76,7 +79,7 @@ func TestAnISCSILUNIsRefusedByAWholeRunUnlessNamed(t *testing.T) {
 		t.Fatalf("built %+v", plan.NodeSets)
 	}
 	group := plan.NodeSets[0].Groups[0]
-	if len(group.Devices.Block) != 1 || group.Devices.Block[0] != "/dev/vdb" {
+	if len(group.Devices.Block) != 1 || group.Devices.Block[0] != byID("vdb") {
 		t.Errorf("the group names %v, want the virtio disk alone", group.Devices.Block)
 	}
 

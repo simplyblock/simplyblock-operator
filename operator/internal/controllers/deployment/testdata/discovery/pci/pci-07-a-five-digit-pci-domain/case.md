@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # PCI-07
 
 **Mutation.** A five-digit PCI domain, `10000:01:00.0`

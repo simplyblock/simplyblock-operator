@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Test Plan: Non-Disruptive Test Failover
 
 Related design: [`designs/design-test-failover.md`](../designs/design-test-failover.md)

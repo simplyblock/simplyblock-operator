@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 //go:build linux
 
 // The Linux device against what the kernel's uapi header fixes: the ioctl

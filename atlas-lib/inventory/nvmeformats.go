@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The LBA formats of every NVMe controller the kernel drives.
 //
 // Which block sizes a disk can be formatted with is a property of the

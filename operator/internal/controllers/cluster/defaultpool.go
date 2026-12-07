@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The one StoragePool a StorageCluster is created with.
 //
 // A cluster with no pool can hold no volumes, so the first pool is not a

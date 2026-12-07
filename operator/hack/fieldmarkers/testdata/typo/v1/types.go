@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A fixture API package with a misspelled simplyblock marker, which the
 // generator must refuse rather than skip: a typo would otherwise leave the
 // field unmarked without anyone noticing.

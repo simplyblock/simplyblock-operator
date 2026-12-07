@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a striped volume's stack has to be on the node: the members under the
 // LVM layers, in the order the volume was created with, whether the plan is
 // built for a stage from the volume context or for a teardown from the record.

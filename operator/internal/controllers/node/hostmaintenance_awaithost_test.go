@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a maintenance window's AwaitingHost step waits for: the worker uncordoned
 // and its storage-node API answering (design-storagenode.md §10).
 

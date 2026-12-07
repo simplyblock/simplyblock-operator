@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The per-pod DNS names the control plane reaches an SPDK process by.
 //
 // A node's SPDK process is created by the control plane and then driven over RPC

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The HostMaintenance window's steps that talk to FoundationDB, each through
 // one command Job of fdbcommand.go: entering and leaving maintenance mode for
 // the worker's zone, moving the coordinators off the worker and verifying the

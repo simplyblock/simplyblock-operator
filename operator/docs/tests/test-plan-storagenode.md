@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Test Plan: StorageNode and StorageNodeOps
 
 Related design: [`designs/crd-redesign/design-storagenode.md`](../designs/crd-redesign/design-storagenode.md)
@@ -665,48 +670,103 @@ Files: `operator/internal/controllers/node/migrate_test.go`,
 ### Operation: The Host Maintenance Graph (design §10)
 
 Files: `operator/internal/controllers/node/hostmaintenance_test.go`,
-`selfbudget_test.go`, `syncstatus_test.go`
+`hostmaintenance_domains_test.go`, `selfbudget_test.go`, `syncstatus_test.go`
 
-| #     | Scenario                                                                            | Type       | Test                                                        |
-|-------|-------------------------------------------------------------------------------------|------------|-------------------------------------------------------------|
-| U-201 | A worker becomes unschedulable: a `HostMaintenance` operation is raised             | Positive   | `TestACordonedWorkerRaisesItsMaintenanceWindow`             |
-| U-202 | The worker is uncordoned while the window is still at `Holding`: it is called off   | Regression | `TestAnUncordonCallsOffAWindowStillHolding`                 |
-| U-203 | A second reconcile while one is running: no second operation is created             | Negative   | `TestACordonedWorkerRaisesItsMaintenanceWindow`             |
-| U-204 | The concurrency limit is reached: the operation holds at `Holding`                  | Negative   | `TestOneWorkerAtATimeIsWhatAnUnstatedConcurrencyMeans`      |
-| U-205 | Two nodes on one worker: the pair counts as one worker against the limit            | Boundary   | `TestASiblingSocketOfTheSameWorkerIsNotASecondWorker`       |
-| U-206 | The limit is the cluster's effective value rather than what it asked for            | Boundary   | `TestTheClusterSaysHowManyWorkersMayBeDownAtOnce`           |
-| U-207 | A blocking budget is created before the shutdown call                               | Positive   | `TestTheEvictionIsBlockedBeforeTheNodeIsTakenDown`          |
-| U-208 | The node reports offline: the budget is taken away rather than relaxed to one       | Regression | `TestReleasingTakesTheBudgetAwayRatherThanRelaxingIt`       |
-| U-209 | The budget is released only after the node is offline, never before                 | Negative   | —                                                           |
-| U-210 | The SPDK pod is gone: the step advances to `AwaitingHost`                           | Regression | `TestReleasingWaitsForTheSpdkPodRatherThanTheNodeAgent`     |
-| U-211 | The worker's API answers again: the restart is issued                               | Positive   | `TestTheNodeIsRestartedOnceTheHostIsBack`                   |
-| U-212 | The node is already online when `Restarting` is entered: no restart call is issued  | Negative   | `TestTheNodeIsRestartedOnceTheHostIsBack`                   |
-| U-213 | The node comes back online: the budget and the pod label are removed                | Positive   | `TestCleanupLeavesTheWorkerDrainableAgain`                  |
-| U-214 | The operation fails: both budgets and the label go, so the worker stays drainable   | Regression | `TestAFailedWindowLeavesTheWorkerDrainable`                 |
-| U-215 | A stale operator self-budget from a previous crash is cleaned up                    | Negative   | `TestAStaleSelfBudgetIsCleanedUp`                           |
-| U-216 | The `AwaitingHost` deadline expires: the operation fails and the node stays offline | Boundary   | —                                                           |
-| U-352 | A window still at `Holding` occupies no slot, so a deployment cannot deadlock       | Boundary   | `TestAWindowStillWaitingHoldsNoSlot`                        |
-| U-353 | A finished window occupies no slot either                                           | Boundary   | `TestAFinishedWindowHoldsNoSlot`                            |
-| U-354 | A window in another cluster does not hold this one back                             | Negative   | `TestAWindowInAnotherClusterDoesNotHoldThisOneBack`         |
-| U-355 | An offline node needs no shutdown, and none is issued                               | Boundary   | `TestAnOfflineNodeNeedsNoShutdown`                          |
-| U-356 | A node mid-restart is waited for rather than shut down into an in-flight restart    | Boundary   | `TestANodeMidRestartIsWaitedForRatherThanShutDown`          |
-| U-357 | The manager holds its own eviction on the worker it is draining                     | Positive   | `TestTheManagerHoldsItselfOnTheWorkerItIsDraining`          |
-| U-358 | The manager holds nothing on somebody else's worker                                 | Negative   | `TestTheManagerDoesNotHoldItselfOnSomebodyElsesWorker`      |
-| U-359 | A manager that does not know where it runs holds nothing                            | Boundary   | `TestAManagerThatDoesNotKnowWhereItRunsHoldsNothing`        |
-| U-441 | The budget guards the SPDK pod and the control plane's, never the node agent's      | Regression | `TestTheBudgetGuardsThePodsADrainCanEvict`                  |
-| U-442 | A node already `in_shutdown` is waited for rather than shut down a second time      | Regression | `TestAShutdownIsNotReissuedAgainstANodeAlreadyShuttingDown` |
-| U-443 | A finished window is cleared on the uncordon, so the next cordon raises one         | Regression | `TestAFinishedWindowIsClearedWhenTheWorkerComesBack`        |
-| U-444 | The worker's budget outlives the first socket to reach `Releasing`                  | Regression | `TestTheWorkersBudgetOutlivesTheFirstSocketToRelease`       |
-| U-445 | A window that fails leaves a sibling socket's budget and labels standing            | Regression | `TestAFailedWindowLeavesASiblingsGuardStanding`             |
-| U-446 | A manager budget that cannot be deleted does not strand the worker's                | Regression | `TestTheTerminalTeardownTakesDownWhatItCan`                 |
-| U-447 | A teardown that cannot read its node announces the markers it left                  | Regression | `TestTheTerminalTeardownAnnouncesANodeItCannotRead`         |
-| U-448 | An uncordon calls off a window raised but not yet admitted                          | Regression | `TestAnUncordonCallsOffAWindowThatHasNotStarted`            |
-| U-360 | Releasing the manager's own budget is what lets the drain finish                    | Positive   | `TestReleasingTheManagerIsWhatLetsTheDrainFinish`           |
-| U-361 | The self-budget carries the labels its group is selected by                         | Positive   | `TestTheSelfBudgetCarriesTheGroupsLabels`                   |
-| U-362 | The window holds the manager before anything that can fail                          | Regression | `TestTheWindowHoldsTheManagerBeforeAnythingThatCanFail`     |
-| U-363 | The window lets the manager go when it lets the storage pod go                      | Regression | `TestTheWindowLetsTheManagerGoWhenItLetsTheStoragePodGo`    |
-| U-364 | A step of another action reached under this one: terminal rather than stalled       | Negative   | `TestAStepOfAnotherActionEndsTheWindow`                     |
-| U-532 | The step ends only when the worker is uncordoned and its API answers                | Regression | `TestAWindowWaitsForTheWorkerToBeUncordoned`                |
+| #     | Scenario                                                                                             | Type       | Test                                                        |
+|-------|------------------------------------------------------------------------------------------------------|------------|-------------------------------------------------------------|
+| U-201 | A worker becomes unschedulable: a `HostMaintenance` operation is raised                              | Positive   | `TestACordonedWorkerRaisesItsMaintenanceWindow`             |
+| U-202 | The worker is uncordoned while the window is still at `Holding`: it is called off                    | Regression | `TestAnUncordonCallsOffAWindowStillHolding`                 |
+| U-203 | A second reconcile while one is running: no second operation is created                              | Negative   | `TestACordonedWorkerRaisesItsMaintenanceWindow`             |
+| U-204 | The concurrency limit is reached: the operation holds at `Holding`                                   | Negative   | `TestOneWorkerAtATimeIsWhatAnUnstatedConcurrencyMeans`      |
+| U-205 | Two nodes on one worker: the pair counts as one worker against the limit                             | Boundary   | `TestASiblingSocketOfTheSameWorkerIsNotASecondWorker`       |
+| U-206 | The limit is the cluster's effective value rather than what it asked for                             | Boundary   | `TestTheClusterSaysHowManyWorkersMayBeDownAtOnce`           |
+| U-207 | A blocking budget is created before the shutdown call                                                | Positive   | `TestTheEvictionIsBlockedBeforeTheNodeIsTakenDown`          |
+| U-208 | The node reports offline: the budget is taken away rather than relaxed to one                        | Regression | `TestReleasingTakesTheBudgetAwayRatherThanRelaxingIt`       |
+| U-209 | The budget is released only after the node is offline, never before                                  | Negative   | —                                                           |
+| U-210 | The SPDK pod is gone: the step advances to `AwaitingHost`                                            | Regression | `TestReleasingWaitsForTheSpdkPodRatherThanTheNodeAgent`     |
+| U-211 | The worker's API answers again: the restart is issued                                                | Positive   | `TestTheNodeIsRestartedOnceTheHostIsBack`                   |
+| U-212 | The node is already online when `Restarting` is entered: no restart call is issued                   | Negative   | `TestTheNodeIsRestartedOnceTheHostIsBack`                   |
+| U-213 | The node comes back online: the budget and the pod label are removed                                 | Positive   | `TestCleanupLeavesTheWorkerDrainableAgain`                  |
+| U-214 | The operation fails: both budgets and the label go, so the worker stays drainable                    | Regression | `TestAFailedWindowLeavesTheWorkerDrainable`                 |
+| U-215 | A stale operator self-budget from a previous crash is cleaned up                                     | Negative   | `TestAStaleSelfBudgetIsCleanedUp`                           |
+| U-216 | The `AwaitingHost` deadline expires: the operation fails and the node stays offline                  | Boundary   | —                                                           |
+| U-352 | A window still at `Holding` occupies no slot, so a deployment cannot deadlock                        | Boundary   | `TestAWindowStillWaitingHoldsNoSlot`                        |
+| U-353 | A finished window occupies no slot either                                                            | Boundary   | `TestAFinishedWindowHoldsNoSlot`                            |
+| U-354 | A window in another cluster does not hold this one back                                              | Negative   | `TestAWindowInAnotherClusterDoesNotHoldThisOneBack`         |
+| U-355 | An offline node needs no shutdown, and none is issued                                                | Boundary   | `TestAnOfflineNodeNeedsNoShutdown`                          |
+| U-356 | A node mid-restart is waited for rather than shut down into an in-flight restart                     | Boundary   | `TestANodeMidRestartIsWaitedForRatherThanShutDown`          |
+| U-357 | The manager holds its own eviction on the worker it is draining                                      | Positive   | `TestTheManagerHoldsItselfOnTheWorkerItIsDraining`          |
+| U-358 | The manager holds nothing on somebody else's worker                                                  | Negative   | `TestTheManagerDoesNotHoldItselfOnSomebodyElsesWorker`      |
+| U-359 | A manager that does not know where it runs holds nothing                                             | Boundary   | `TestAManagerThatDoesNotKnowWhereItRunsHoldsNothing`        |
+| U-441 | The budget guards the SPDK pod and the control plane's, never the node agent's                       | Regression | `TestTheBudgetGuardsThePodsADrainCanEvict`                  |
+| U-442 | A node already `in_shutdown` is waited for rather than shut down a second time                       | Regression | `TestAShutdownIsNotReissuedAgainstANodeAlreadyShuttingDown` |
+| U-443 | A finished window is cleared on the uncordon, so the next cordon raises one                          | Regression | `TestAFinishedWindowIsClearedWhenTheWorkerComesBack`        |
+| U-444 | The worker's budget outlives the first socket to reach `Releasing`                                   | Regression | `TestTheWorkersBudgetOutlivesTheFirstSocketToRelease`       |
+| U-445 | A window that fails leaves a sibling socket's budget and labels standing                             | Regression | `TestAFailedWindowLeavesASiblingsGuardStanding`             |
+| U-446 | A manager budget that cannot be deleted does not strand the worker's                                 | Regression | `TestTheTerminalTeardownTakesDownWhatItCan`                 |
+| U-447 | A teardown that cannot read its node announces the markers it left                                   | Regression | `TestTheTerminalTeardownAnnouncesANodeItCannotRead`         |
+| U-448 | An uncordon calls off a window raised but not yet admitted                                           | Regression | `TestAnUncordonCallsOffAWindowThatHasNotStarted`            |
+| U-360 | Releasing the manager's own budget is what lets the drain finish                                     | Positive   | `TestReleasingTheManagerIsWhatLetsTheDrainFinish`           |
+| U-361 | The self-budget carries the labels its group is selected by                                          | Positive   | `TestTheSelfBudgetCarriesTheGroupsLabels`                   |
+| U-362 | The window holds the manager before anything that can fail                                           | Regression | `TestTheWindowHoldsTheManagerBeforeAnythingThatCanFail`     |
+| U-363 | The window lets the manager go when it lets the storage pod go                                       | Regression | `TestTheWindowLetsTheManagerGoWhenItLetsTheStoragePodGo`    |
+| U-364 | A step of another action reached under this one: terminal rather than stalled                        | Negative   | `TestAStepOfAnotherActionEndsTheWindow`                     |
+| U-532 | The step ends only when the worker is uncordoned and its API answers                                 | Regression | `TestAWindowWaitsForTheWorkerToBeUncordoned`                |
+| U-576 | A waiting window holds the SPDK and FoundationDB pods, not the management API pod                    | Regression | `TestAWaitingWindowLeavesTheManagementAPIPodAlone`          |
+| U-577 | A window that was waiting holds the management API pod once it shuts down                            | Positive   | `TestAWindowThatWasWaitingHoldsTheAPIPodWhenItShutsDown`    |
+| U-580 | A waiting window takes its label off a management API pod that was held before                       | Regression | `TestAWaitingWindowLetsGoOfAnAPIPodItHeldBefore`            |
+| U-581 | A waiting window keeps the API pod held only while a sibling window shuts down                       | Boundary   | `TestAWaitingWindowKeepsTheAPIPodHeldOnlyForAShutdown`      |
+| U-535 | Two workers of one failure domain, with a spare domain: the second is admitted beside the first      | Positive   | `TestWorkersOfOneFailureDomainEnterMaintenanceTogether`     |
+| U-536 | A worker of another failure domain holds at `Holding`                                                | Negative   | `TestAWorkerOfAnotherFailureDomainWaitsItsTurn`             |
+| U-537 | The limit counts failure domains: two admit a second domain and not a third                          | Boundary   | `TestTheLimitCountsFailureDomains`                          |
+| U-538 | Fewer failure domains than a stripe has chunks: the count is by worker                               | Boundary   | `TestTooFewFailureDomainsAreCountedByWorker`                |
+| U-539 | A cluster outside failure-domain mode: the count is by worker                                        | Negative   | `TestAClusterOutsideFailureDomainModeIsCountedByWorker`     |
+| U-540 | A node that declares no failure domain: the count is by worker                                       | Boundary   | `TestANodeWithNoFailureDomainMakesTheCountByWorker`         |
+| U-541 | A window holds while another window of its domain is at `ShuttingDown`                               | Boundary   | `TestAWindowWaitsWhileAWorkerOfItsDomainIsStillGoingDown`   |
+| U-542 | No shutdown is sent while another node is `in_shutdown` or `in_restart`                              | Negative   | `TestAShutdownIsNotSentWhileAnotherNodeIsInTransition`      |
+| U-543 | A cluster degraded only by the window's own failure domain admits the window                         | Positive   | `TestAWindowIsAdmittedToAClusterItsOwnDomainDegraded`       |
+| U-544 | A cluster degraded by another failure domain holds the window                                        | Negative   | `TestAWindowWaitsOnAClusterAnotherDomainDegraded`           |
+| U-545 | A degraded cluster with too few failure domains holds the window                                     | Boundary   | `TestAWindowWaitsOnADegradedClusterWithTooFewDomains`       |
+| U-546 | A relocation is still held on a cluster its own failure domain degraded                              | Negative   | `TestOnlyAMaintenanceWindowIsAdmittedToADegradedCluster`    |
+| U-547 | A degraded cluster with every node online holds the window                                           | Negative   | `TestAWindowWaitsOnADegradedClusterWithEveryNodeOnline`     |
+| U-548 | A device of another failure domain that is out holds the window                                      | Negative   | `TestAWindowWaitsWhileADeviceOfAnotherDomainIsOut`          |
+| U-549 | Devices of the own domain, migrated away, or not taken in do not hold the window                     | Boundary   | `TestAWindowIsNotHeldByDevicesThatCostNothingMore`          |
+| U-550 | A node the control plane has not registered is no failure domain                                     | Boundary   | `TestANodeThatNeverJoinedIsNoFailureDomain`                 |
+| U-551 | A node that has not joined and declares no domain does not hide the domains                          | Boundary   | `TestANodeThatNeverJoinedDoesNotHideTheDomains`             |
+| U-552 | A window holds at `Holding` while another node is `in_shutdown` or `in_restart`                      | Negative   | `TestAWindowWaitsInHoldingForAPeerOnItsWayBack`             |
+| U-553 | A window does not wait at `Holding` for a node that is offline                                       | Positive   | `TestAWindowDoesNotWaitForAPeerThatIsDown`                  |
+| U-560 | A node that has not joined neither accounts for a degraded cluster nor holds a window                | Boundary   | `TestANodeThatNeverJoinedIsNotANodeThatIsDown`              |
+| U-561 | A node being removed does not account for a degraded cluster, and holds a window from another domain | Boundary   | `TestANodeBeingRemovedDoesNotAccountForADegradedCluster`    |
+| U-562 | A worker cap of 1 holds a second worker of the same failure domain                                   | Negative   | `TestTheWorkerCapHoldsASecondWorkerOfTheSameFailureDomain`  |
+| U-563 | The worker cap counts workers inside a failure domain                                                | Boundary   | `TestTheWorkerCapCountsWorkersInsideAFailureDomain`         |
+| U-564 | A worker cap above what the storage can afford does not widen it                                     | Negative   | `TestTheWorkerCapDoesNotWidenWhatTheStorageCanAfford`       |
+| U-565 | No cap stated: the fault tolerance is the only limit                                                 | Positive   | `TestAnUnstatedCapLeavesTheFaultToleranceAsTheOnlyLimit`    |
+| U-590 | A window holds at `Holding` beside a node of another failure domain that is not online               | Negative   | `TestAWindowWaitsInHoldingBesideANodeDownInAnotherDomain`   |
+| U-591 | A window holds at `Holding` beside a device of another failure domain that is out                    | Negative   | `TestAWindowWaitsInHoldingBesideADeviceOutInAnotherDomain`  |
+| U-592 | A domain down and in maintenance is one slot, and a second domain down takes the other               | Boundary   | `TestADomainThatIsDownTakesASlotHoweverItCameDown`          |
+| U-593 | Counted by worker: a window holds beside a node of another worker that is not online                 | Negative   | `TestAWindowWaitsInHoldingBesideAnotherWorkerThatIsDown`    |
+| U-594 | The window of a node that is already offline does not wait for another domain                        | Positive   | `TestAWindowOfANodeThatIsDownDoesNotWaitForAnotherDomain`   |
+| U-595 | A window holds while the window of another unit is still shutting its node down                      | Negative   | `TestAWindowWaitsWhileAWorkerOfAnotherUnitIsStillGoingDown` |
+| U-601 | As many failure domains as a stripe has chunks: the count is by worker                               | Boundary   | `TestExactlyEnoughFailureDomainsAreCountedByWorker`         |
+| U-602 | 2+2 at a fault tolerance of 2: by worker on five failure domains, by domain on six                   | Boundary   | `TestAHigherFaultToleranceTakesMoreSpareDomains`            |
+| U-603 | A degraded cluster with no spare failure domain holds the window                                     | Boundary   | `TestAWindowWaitsOnADegradedClusterWithNoSpareDomain`       |
+| U-616 | A window just admitted holds the next one before its step is seen in the cache                       | Regression | `TestAWindowJustAdmittedHoldsTheNextBeforeItsStepIsSeen`    |
+| U-617 | A window is not held by its own admission                                                            | Negative   | `TestAWindowIsNotHeldByItsOwnAdmission`                     |
+| U-618 | An admission that never showed in the window's step is forgotten                                     | Boundary   | `TestAnAdmissionThatNeverShowedIsForgotten`                 |
+| U-619 | An admission is dropped once the window is read past Holding                                         | Boundary   | `TestAnAdmissionIsDroppedOnceTheStepIsSeen`                 |
+| U-620 | A shutdown in flight is waited for before it shows on the node                                       | Boundary   | `TestAWindowWaitsForAShutdownThatHasNotShownOnTheNodeYet`   |
+| U-621 | A failure domain whose only nodes are leaving is not counted                                         | Boundary   | `TestAFailureDomainThatIsLeavingIsNotCounted`               |
+| U-624 | A device out in the window's own unit alone admits the window to the degraded cluster                | Regression | `TestAWindowIsAdmittedWhenADeviceOfItsOwnUnitIsOut`         |
+| U-625 | A device out on another host of the domain: the same unit by domain, another by worker               | Boundary   | `TestADeviceOutOnAnotherHostOfTheDomainCountsByTheUnit`     |
+| U-626 | A device out on the own host does not account for a node or a device out in another unit             | Negative   | `TestADeviceOutOnTheOwnHostDoesNotAccountForAnotherUnit`    |
+| U-627 | A window holds at `Holding` beside a `removed` device of another failure domain                      | Regression | `TestAWindowHoldsBesideARemovedDeviceInAnotherDomain`       |
+| U-628 | A window of a node that is down is admitted to the cluster its own node degraded                     | Regression | `TestAWindowOfANodeThatIsDownIsAdmitted`                    |
+| U-629 | A node still being added does not account for a degraded cluster                                     | Regression | `TestANodeBeingAddedDoesNotAccountForADegradedCluster`      |
+| U-630 | A node whose removal failed holds a window by its devices, not by its status                         | Regression | `TestANodeWhoseRemovalFailedIsJudgedByItsDevices`           |
+| U-631 | A window leaves `Holding` beside a node whose removal failed and that holds no data                  | Regression | `TestAWindowLeavesHoldingBesideANodeWhoseRemovalFailed`     |
+| U-632 | The stripe and the fault tolerance are the control plane's reading where it states them              | Regression | `TestTheLayoutIsTheControlPlanesWhereItStatesOne`           |
+| U-633 | The failure-domain rule shared with the rolling restart (`internal/utils`)                           | Boundary   | `TestFailureDomainIsTheUnit`                                |
+| U-635 | A `read_only` or `cannot_allocate` device still serves its chunks and holds no window                | Regression | `TestADeviceThatStillServesItsChunksHoldsNoWindow`          |
 
 ### Ops Shape: The Step Machine (design §6.3)
 

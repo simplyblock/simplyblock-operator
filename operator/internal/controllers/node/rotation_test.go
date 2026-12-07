@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What makes the storage-node pods restart when their certificate changes.
 //
 // The serving certificate is mounted from a Secret, and a mounted Secret is

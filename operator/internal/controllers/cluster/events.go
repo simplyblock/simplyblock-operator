@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The reasons this package emits events under.
 //
 // They are collected here rather than declared beside the code that raises them
@@ -135,6 +138,19 @@ const (
 	// because the control plane stopped listing it or its removal started
 	// after the walk was planned.
 	NodeSkipped = "NodeSkipped"
+
+	// BatchShortened says the control plane refused to shut down a later node
+	// of a failure domain the walk was taking down together, so the nodes
+	// already down are restarted without it and it is walked afterward.
+	BatchShortened = "BatchShortened"
+
+	// NodeCurrent says an OutOfDate walk passed over a node because it already
+	// ran its desired images when the walk reached it.
+	NodeCurrent = "NodeCurrent"
+
+	// ImageMismatch says a node came back from the walk's restart on images
+	// other than its desired ones, so the walk stopped.
+	ImageMismatch = "ImageMismatch"
 
 	// FailureDomainNotReady says an activation is waiting because the cluster's
 	// failure domains do not yet hold an equal number of hosts.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Whether a class assigned to a pool agrees with the pool (design-storagepool.md
 // §5): what the operator reports about an authored class, and what the
 // StorageClass admission webhook refuses.

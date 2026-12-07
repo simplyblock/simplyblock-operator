@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The fields removed from the v1alpha2 API for having no reader, checked
 // against the generated CRDs: a field that comes back in a schema is a setting
 // the API accepts again and nothing acts on.

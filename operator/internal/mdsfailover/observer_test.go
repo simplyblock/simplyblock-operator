@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests of the Kubernetes observer, against a fake client whose reads fail on
 // demand: O-38 to O-40 as the observer sees them, and the pod and node facts
 // the decisions rest on.

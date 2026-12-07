@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The metrics the operator publishes about storage clusters and the operations
 // performed against them.
 //
@@ -106,6 +109,22 @@ var (
 		[]string{"cluster"},
 	)
 
+	rollingRestartNodesCurrentTotal = prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "simplyblock_storagecluster_rolling_restart_nodes_current_total",
+			Help: "Nodes an OutOfDate rolling restart passed over because they already ran their desired images.",
+		},
+		[]string{"cluster"},
+	)
+
+	rollingRestartImageMismatchTotal = prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "simplyblock_storagecluster_rolling_restart_image_mismatch_total",
+			Help: "Restarts after which a node came back on images other than its desired ones.",
+		},
+		[]string{"cluster"},
+	)
+
 	rollingRestartNodeCount = prometheus.NewGaugeVec(
 		prometheus.GaugeOpts{
 			Name: "simplyblock_storagecluster_rolling_restart_node_count",
@@ -165,6 +184,8 @@ func init() {
 		rollingRestartPeerHoldSeconds,
 		rollingRestartNodeIndex,
 		rollingRestartNodeCount,
+		rollingRestartNodesCurrentTotal,
+		rollingRestartImageMismatchTotal,
 		clusterPhaseState,
 		problemOpen,
 		superclusterMembers,

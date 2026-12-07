@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The HostMaintenance window's steps against a fake client: the hold, the
 // release, the teardown on every terminal path, and the lock taken on the way
 // out of Holding. The database steps are tested in the same file further down,

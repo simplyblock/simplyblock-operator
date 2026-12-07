@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The work extension point. A step answers five questions about one subject,
 // and the runner asks them of every subject a run has.
 //

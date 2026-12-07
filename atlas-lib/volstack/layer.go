@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package volstack is a volume's node-side stack expressed as ordered layers.
 //
 // A node service assembles the same few things in different orders: a fabric

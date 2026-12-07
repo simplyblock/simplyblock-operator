@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StorageNode reconciler: it owns one backend node's own lifecycle, and
 // nothing else. Every imperative operation belongs to StorageNodeOps, and the
 // Kubernetes workload the node runs in belongs to the cluster.
@@ -1090,11 +1093,13 @@ func (r *StorageNodeReconciler) syncStatus(
 	previous, previousStatus := node.Status.Phase, node.Status.Status
 	sample, sampled := r.capacitySample(ctx, cluster.Status.UUID, node.Status.UUID)
 
+	outOfDate := false
 	now := metav1.Now()
 	loops := r.fenceLoops(cluster.Status.UUID)
 	var fenceChange problems.Change
 	err = r.writeStatus(ctx, node, func(status *simplyblockv1alpha2.StorageNodeStatus) {
 		applyReading(status, reading)
+		outOfDate = applyImages(status, node, cluster, reading)
 		status.Phase = phaseOf(reading)
 		// The write may be retried on a conflict; the last attempt's change is
 		// the one written.
@@ -1122,6 +1127,13 @@ func (r *StorageNodeReconciler) syncStatus(
 		return ctrl.Result{RequeueAfter: nodeRetry}, err
 	}
 
+	observeImages(node)
+	if outOfDate {
+		r.emit(node, corev1.EventTypeNormal, ImageOutOfDate,
+			fmt.Sprintf("Node %s runs %s and %s, and its desired images are %s and %s; its next restart moves it",
+				node.Status.UUID, node.Status.SpdkImage, node.Status.SpdkProxyImage,
+				node.Status.DesiredSpdkImage, node.Status.DesiredSpdkProxyImage))
+	}
 	r.announcePhase(node, previous, previousStatus, reading)
 	r.observePhase(node)
 
@@ -2034,6 +2046,11 @@ func equalNodeStatus(a, b simplyblockv1alpha2.StorageNodeStatus) bool {
 		a.FailureDomain != b.FailureDomain || a.ActiveOpsRef != b.ActiveOpsRef ||
 		a.Message != b.Message || a.ObservedGeneration != b.ObservedGeneration ||
 		a.Step.State != b.Step.State || !equalTime(a.Step.Deadline, b.Step.Deadline) {
+		return false
+	}
+	if a.SpdkImage != b.SpdkImage || a.SpdkProxyImage != b.SpdkProxyImage ||
+		a.DesiredSpdkImage != b.DesiredSpdkImage || a.DesiredSpdkProxyImage != b.DesiredSpdkProxyImage ||
+		!equalBool(a.ImagesCurrent, b.ImagesCurrent) {
 		return false
 	}
 	return equalResources(a.Resources, b.Resources) && equalPorts(a.Ports, b.Ports) &&

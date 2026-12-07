@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // whitebox tests for TLS mode parsing and transport construction in nvmf.go
 package controlplane
 

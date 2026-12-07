@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Work Plan: FoundationDB Host Maintenance
 
 Related design: [`designs/design-fdb-host-maintenance.md`](../designs/design-fdb-host-maintenance.md)

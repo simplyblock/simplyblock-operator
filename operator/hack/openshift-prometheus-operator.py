@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Writes the OpenShift prometheus-operator prerequisite from an upstream
 # bundle.yaml. Called by update-prometheus-operator.sh, which owns the version
 # and the image digests, so both manifests always come from one bundle.

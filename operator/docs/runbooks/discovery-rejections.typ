@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Support runbook: every reason a discovery run leaves a worker or a disk out of
 // the drafted ClusterDeploymentConfig, fails, or has its document refused, with
 // when it happens and how to get past it. It lives with the runbooks because the
@@ -258,12 +261,14 @@ below destroys what is on the disk.
   [`NotBlank`], [The disk carries a filesystem, swap signature, encryption header, RAID or ZFS label, or other data that is not recognized as empty.], [What was found, for example `XFS superblock at 0`],
   [`wipefs -a /dev/<disk>`. For an old software RAID member, `mdadm --zero-superblock /dev/<disk>`. For ZFS, `zpool labelclear -f /dev/<disk>`.],
   [`Partitioned`], [The disk has a partition table.], [`the device carries the partitions [<names>]` or `GPT header at <offset>`],
-  [If the partitions are not needed: `wipefs -a /dev/<disk>` (and `sgdisk --zap-all /dev/<disk>` to remove the backup GPT). If the table is left over and partitioning is the only reason on the disk, the customer can set `spec.discover.enablePartitionedDevices: true` instead of wiping.],
+  [If the partitions are not needed: `wipefs -a /dev/<disk>` (and `sgdisk --zap-all /dev/<disk>` to remove the backup GPT). If the table is left over and partitioning is the only reason on the disk, the customer can set `spec.discover.enablePartitionedDevices: true` instead of wiping. To have a logical block device run propose the partitions themselves, set `spec.discover.blockDeviceUnit: Partitions`.],
   [`NotAWholeDisk`], [The device is a partition, an LVM volume, a RAID array, a loop device, a RAM disk, or a network block device (`nbd`). Every worker has many of these; they are expected.], [`the device is a <kind>`],
   [Usually nothing: these are never proposed. If the customer expected a *partition* to be used: partitions can only be used in logical block device mode. Ask whether logical block devices are meant to be used (see section 5, "Not NVMe"). Otherwise use the whole disk. In logical block device mode a partition is taken when this is its only reason and it is empty; any other reason on it is resolved like the same reason on a disk.],
   [`Busy`], [The kernel would not hand the disk over. When a mount, a swap area, or a holding device explains it, the detail says which; otherwise nothing visible explains the refusal, and the disk is one to look at by hand.], [`the kernel refused an exclusive open: md0 holds it`, or `…, and gives no reason`],
   [Usually seen together with `Mounted` on the boot disk, which explains it. Alone: find out what holds the disk with `fuser -vm /dev/<disk>` or `lsof /dev/<disk>`. Typical holders: multipathd, a virtual machine, an iSCSI target, a backup agent.],
-  [`Unreadable`], [The probe could not establish whether the disk is in use or what is on it.], [`the kernel could not be asked: ...` or `the device could not be read: ...`],
+  [`HeldOpen`], [A running process holds the disk, or one of its partitions, open without excluding anyone, so the kernel hands it over and only the open files show it. The detail names the processes.], [`held open by reactor_0 (pid 4182)`],
+  [`reactor_0` is SPDK: a storage node runs on the disk, possibly of a cluster in another namespace, of a StorageNode deleted while its pod kept running, or of a deployment the operator does not manage. Find which with `kubectl get pods -A -o wide` on that worker. Do not wipe the disk while the node runs. Any other process: find out what it is with `ps -p <pid> -o pid,comm,args`. A short-lived holder (`systemd-udevd`, `blkid`, `dd`) is gone on the next run.],
+  [`Unreadable`], [The probe could not establish whether the disk is in use or what is on it.], [`the kernel could not be asked: ...`, `which processes hold it open could not be read: ...` or `the device could not be read: ...`],
   [Check `dmesg` on the worker for I/O errors (failing disk) and the probe logs for permission errors. Run discovery again.],
   [`ReadOnly`], [The disk is read-only.], [`the kernel presents the device read-only`],
   [Change the setting in the hypervisor or the storage controller, or `blockdev --setrw /dev/<disk>` if it was set on the host.],
@@ -355,7 +360,7 @@ carves a journal partition out of the node's smallest disk (the journal split), 
 disk, such as one RAID-protected storage-array LUN, is drafted too, and every disk carries data. The draft
 leaves `enableJournalDevice` unset and says so in its notes.
 
-`spec.discover.forceJournalDevice: true` dedicates the smallest disk of every node to the journal instead. It is
+`spec.discover.enableJournalDevice: true` dedicates the smallest disk of every node to the journal instead. It is
 honoured only when every worker hands over at least two disks of known size; otherwise the draft keeps the
 journal split and names the worker that could not give up a disk.
 
@@ -468,8 +473,9 @@ All under `spec.discover` of the OperatorOps.
 
 #grid((1.5fr, 4fr), ([Setting], [Effect]),
   [`enableLogicalBlockDevices`], [Logical block device mode: virtio, SCSI, SAS, SATA, and NVMe disks through the kernel, named by `/dev/disk/by-id` path. Required for virtual machines and most cloud instances. The default is NVMe mode, which takes only NVMe disks, named by PCI address.],
-  [`enablePartitionedDevices`], [Takes a disk whose only problem is a leftover partition table.],
-  [`forceJournalDevice`], [Logical block device mode: dedicates the smallest disk of every node to the journal instead of the default journal split.],
+  [`enablePartitionedDevices`], [Takes a disk whose only problem is a leftover partition table, whole. No effect with `blockDeviceUnit: Partitions`.],
+  [`blockDeviceUnit`], [Logical block device mode only; refused in NVMe mode. `Disks`, also the meaning of unset: whole disks and no partitions. `Partitions`: partitions (one per disk, the largest) and no whole disks.],
+  [`enableJournalDevice`], [Logical block device mode: dedicates the smallest disk of every node to the journal instead of the default journal split. With `blockDeviceUnit: Partitions` it is the one whole disk kept beside the partitions of a worker.],
   [`enableControlPlaneNodes`], [Includes control-plane nodes. Unset, it is implied on a compact cluster. Infrastructure nodes are always included.],
   [`workers` or `nodeSelector`], [Which workers to inspect; use one or the other.],
   [`tolerations`], [Includes workers whose `NoSchedule` and `NoExecute` taints these tolerate, lets the probe run there, and carries over to the deployment.],

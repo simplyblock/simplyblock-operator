@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The control plane's tasks: the asynchronous work a call queues, such as a
 // replication cutover, read by the caller that waits for it.
 

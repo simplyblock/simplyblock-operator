@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The access check a webhook runs for the user behind an admission request. The
 // operator acts with wider rights than the requester once an object is admitted,
 // so a reference that leaves the object's namespace is checked here.

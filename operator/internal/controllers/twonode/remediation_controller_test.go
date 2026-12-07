@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StorageFenceRemediation reconciler: the out-of-service taint goes on only
 // while the control plane holds the node's host fence and no foreign volume is
 // attached, and comes off only where this remediation put it.

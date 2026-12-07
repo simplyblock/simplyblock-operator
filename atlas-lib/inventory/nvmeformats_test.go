@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Which controllers a collection asks for their LBA formats, which namespaces
 // it asks about, and what it reports when one cannot answer.
 //

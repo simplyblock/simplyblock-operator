@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Design Document: One Storage Cluster across Two Kubernetes Clusters, driven by RamenDR
 
 **Status:** Draft  

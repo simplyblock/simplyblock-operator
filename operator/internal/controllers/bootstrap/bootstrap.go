@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package bootstrap applies the objects the Helm chart hands the operator in a
 // ConfigMap: the ControlPlane, the SimplyblockDriver, and the initial discovery
 // run.

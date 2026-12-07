@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Naming a volume this driver did not stage.
 //
 // The cases here are all the same situation from different angles: an upgrade

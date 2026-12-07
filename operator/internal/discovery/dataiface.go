@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Choosing the interfaces a storage node carries its data traffic on, and
 // settling them against the management interface.
 //

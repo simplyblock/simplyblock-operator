@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The persistent names a device answers to, read off the host's /dev/disk tree.
 //
 // A kernel name is a position in an enumeration order rather than an identity.
@@ -10,8 +13,8 @@
 // udev publishes exactly that under /dev/disk, as symlinks built from what the
 // device reports: its WWN, the model and serial its enclosure exports, the UUID
 // in its own partition table. This file reads those directories and answers two
-// questions about one device — every persistent name it has, and which of them
-// to write down.
+// questions about one device: every name it answers to, and which of them to
+// write down.
 //
 // It lives beside the scan rather than in it because the two read different
 // sources. A scan reads sysfs and is exercisable against a captured tree; these
@@ -37,6 +40,10 @@ const (
 	// linkDirByPartUUID holds a link per partition, named by the identifier the
 	// partition table carries for it.
 	linkDirByPartUUID = "by-partuuid"
+
+	// linkDirByPath holds a link per device, named by the bus address of the
+	// slot it sits in.
+	linkDirByPath = "by-path"
 )
 
 // selfReportedPrefixes open a by-id link built from an identifier the device
@@ -61,20 +68,24 @@ var selfReportedPrefixes = []string{
 	"nvme-uuid.",
 }
 
-// stableLinkDirs are the /dev/disk directories a persistent name is taken from.
+// stableLinkDirs are the /dev/disk directories a device's names are read from.
 //
-// The two left out are left out for the same reason. by-uuid and by-label name
-// the filesystem on the device, which mkfs writes and which moves to whatever
-// disk an image is restored onto; by-path names the slot the device is plugged
-// into, which is the enclosure's enumeration order rather than the device's own
-// name and hands its link to the replacement when a disk is swapped. Both are
-// stable across a reboot and neither identifies the device, so recording one
-// would answer the wrong question stably.
-var stableLinkDirs = []string{linkDirByPartUUID, linkDirByID}
+// by-uuid and by-label are left out. They name the filesystem on the device,
+// which mkfs writes and which moves to whatever disk an image is restored onto,
+// so they are not names of the device at all.
+//
+// by-path names the slot the device is plugged into rather than the device, and
+// hands its link to the replacement when a disk is swapped, so it ranks below
+// every link that names the device (see stableLinkRank). It is still the better
+// of the two names a device without such a link has left. A virtio disk without
+// a serial has no by-id link, and its kernel name moves whenever a disk ahead
+// of it is added or removed, while its PCI address moves only with its own
+// slot.
+var stableLinkDirs = []string{linkDirByPartUUID, linkDirByID, linkDirByPath}
 
-// StableLinkSet is every persistent /dev/disk link the host publishes, indexed
-// by the device path each one resolves to and ordered within a device so that
-// the one to record comes first.
+// StableLinkSet is every /dev/disk link the host publishes that names a device
+// rather than its filesystem, indexed by the device path each one resolves to
+// and ordered within a device so that the one to record comes first.
 //
 // The whole set is carried rather than only the preferred link because the two
 // ends of a deployment choose independently. The side that records a device and
@@ -134,12 +145,20 @@ func ReadStableLinks(cfg ScanConfig) (StableLinkSet, error) {
 // string when udev published none.
 //
 // The order is the ordering of the set, which is documented on stableLinkRank.
+// A by-path link is returned only for a device that has no other link.
 func (s StableLinkSet) Preferred(device string) string {
 	links := s[device]
 	if len(links) == 0 {
 		return ""
 	}
 	return links[0]
+}
+
+// Links is every link the device at path answers to, in the order of the set.
+// A filter entry is matched against all of them, because the person writing
+// the filter picks whichever name they read off the host.
+func (s StableLinkSet) Links(device string) []string {
+	return slices.Clone(s[device])
 }
 
 // linkTarget resolves one link to the device path it names, in the /dev the
@@ -175,8 +194,18 @@ func linkTarget(base, link string) (string, bool) {
 // about itself come first — see selfReportedPrefixes. The rest are assembled
 // from the model and serial the enclosure or the controller exports, which name
 // the thing the device is plugged into rather than the device.
+//
+// The by-path links come last, after every link that names the device. Among
+// them the pci- link comes first: udev's current rules name a virtio device
+// that way, and the virtio-pci- link beside it is kept only for compatibility
+// with older rules, so it is the one a later udev may stop publishing.
 func stableLinkRank(link string) int {
 	switch filepath.Base(filepath.Dir(link)) {
+	case linkDirByPath:
+		if strings.HasPrefix(filepath.Base(link), "pci-") {
+			return 3
+		}
+		return 4
 	case linkDirByPartUUID:
 		return 0
 	case linkDirByID:

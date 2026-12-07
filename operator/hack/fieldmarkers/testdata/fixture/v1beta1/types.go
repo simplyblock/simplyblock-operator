@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A fixture API package for the field-marker generator's tests: one root kind
 // whose fields carry the three markers at every depth the walk has to resolve
 // (direct, nested, through a pointer, a slice, a map, and an inline embed),

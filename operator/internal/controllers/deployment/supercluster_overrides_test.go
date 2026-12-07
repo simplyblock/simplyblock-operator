@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A node set's overrides of the cluster template (design-superclusters.md §5.8):
 // the member is created with the merged values, its nodes carry them, and the
 // checks that span a cluster read the member's own scheme and slots.

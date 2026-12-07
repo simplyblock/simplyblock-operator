@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the ordering between the operator's admission webhooks and its
 // controllers: a controller holds its first reconcile until the webhook Service
 // can be reached, and the pod reports ready only once the webhook serves.

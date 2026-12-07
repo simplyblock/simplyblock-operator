@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The discovery extension point. §17 requires the migration to build an
 // explicit graph before it validates or changes anything, and a discoverer is
 // one kind's contribution to that graph. Adding a kind to the migration is

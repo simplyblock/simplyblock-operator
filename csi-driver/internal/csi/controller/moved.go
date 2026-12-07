@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Controller calls on a volume that has moved (design-superclusters.md §8.3).
 //
 // A PersistentVolume's handle is immutable, and after a move between members

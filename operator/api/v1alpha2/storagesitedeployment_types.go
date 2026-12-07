@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The storage deployment of a managed site, requested from the hub.
 //
 // A site's storage cluster is built from objects that live on the site's API

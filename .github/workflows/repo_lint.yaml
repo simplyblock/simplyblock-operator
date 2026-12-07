@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 name: "Repo: Lint"
 
 # golangci-lint across the Go modules in the monorepo, one matrix job each.

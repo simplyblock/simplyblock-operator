@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // NFSExportReconciler drives one pNFS export from creation to Ready and back.
 //
 // Every export is served by the metadata server of its storage cluster, a
@@ -356,11 +359,13 @@ func (r *NFSExportReconciler) reconcileReady(
 	ctx context.Context,
 	export *simplyblockv1alpha2.NFSExport,
 ) (ctrl.Result, error) {
-	if result, handled, err := r.resyncAfterRestart(ctx, export); handled || err != nil {
-		return result, err
-	}
+	// The StatefulSet before the pod: a pod that is gone because its
+	// StatefulSet is gone comes back only once the StatefulSet does.
 	if err := r.refreshMDS(ctx, export); err != nil {
 		return ctrl.Result{}, err
+	}
+	if result, handled, err := r.resyncAfterRestart(ctx, export); handled || err != nil {
+		return result, err
 	}
 
 	host := mdsHost(export)

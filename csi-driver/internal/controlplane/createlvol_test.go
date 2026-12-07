@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a volume-create request puts on the wire, for the fields where the
 // difference between "absent" and "empty" is the difference between a volume
 // and a 422.

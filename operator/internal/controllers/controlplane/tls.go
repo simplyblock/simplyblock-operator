@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What an installed control plane needs in order to serve TLS.
 //
 // The control-plane image already speaks it, and has for as long as the chart

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Whether the cluster name a discovery run proposes carries something that
 // distinguishes this Kubernetes cluster from another one pointed at the same
 // control plane.

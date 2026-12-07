@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // KUBERNETES — cluster, storage classes, PVCs.
 // A Kubernetes cluster spans one or more zones and provides the worker nodes

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The scaffolding the band's tests share: a scheme, a fake client, and fake
 // control planes.
 //

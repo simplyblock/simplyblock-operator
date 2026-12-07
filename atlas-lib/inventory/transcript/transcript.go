@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A captured machine's sysfs, decoded and replayed onto a temporary tree.
 //
 // The capture is written by hack/inventory/capture-host.py: one JSON document

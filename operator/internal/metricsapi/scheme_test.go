@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the scheme and the API group installation.
 //
 // These cover the failure mode this package is otherwise blind to. A missing

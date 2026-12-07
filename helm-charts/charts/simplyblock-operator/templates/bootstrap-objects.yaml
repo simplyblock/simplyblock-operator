@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 {{/*
 The ControlPlane, the SimplyblockDriver, and the initial discovery run, handed
 to the operator rather than rendered as release resources.

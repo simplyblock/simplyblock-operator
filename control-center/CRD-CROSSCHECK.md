@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # UI ↔ CRD cross-check · `storage.simplyblock.io/v1alpha1`
 
 Checked against **simplyblock-operator PR #475** (`design/crd-rework`, commit `dbf487f`) —

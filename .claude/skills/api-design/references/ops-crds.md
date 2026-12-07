@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # The `<Entity>Ops` shape
 
 `design-crd-model.md` §3 argues why the pattern exists and §3.1 fixes the shape.

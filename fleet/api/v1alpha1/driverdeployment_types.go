@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // DriverDeployment: the CSI driver one member should run.
 //
 // It is one object per member, so a fleet-wide rollout is a set of them rather

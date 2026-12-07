@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the on-disk format probe: every reading blkid can produce, driven
 // through a scripted Runner so no blkid, device, or kernel is needed. The
 // classification cases were the CSI driver's before the probe moved here; the

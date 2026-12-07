@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the prerequisite gate a local install passes before its first step:
 // install what is missing when allowed, and hold naming it when not.
 

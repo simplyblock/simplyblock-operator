@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Packaging the Control Center as a pod
 
 The console is a static document transpiled in the browser, served by nginx,

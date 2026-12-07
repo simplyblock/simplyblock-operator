@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the class-to-pool join, which is three labels and no reference.
 //
 // These are the U-01 to U-06 rows of docs/tests/test-plan-storagepool.md. The

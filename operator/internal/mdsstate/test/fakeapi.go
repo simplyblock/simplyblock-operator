@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // An in-memory control plane for the tests of the state volume, the allowed
 // hosts, the coordinator, and the driver controller that runs it: volumes with
 // allowed-host lists, call counts, and failures injected per call.

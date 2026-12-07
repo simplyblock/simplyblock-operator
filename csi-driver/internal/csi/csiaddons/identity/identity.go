@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package identity serves the csi-addons Identity service: GetIdentity,
 // GetCapabilities (VOLUME_REPLICATION, VOLUME_GROUP, NETWORK_FENCE), and Probe. It is a
 // distinct service from the CSI spec's own Identity (served by

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // One cluster for the package, and its nodes leased to the specs that need them.
 //
 // Booting Talos costs about a minute and a half, and this suite used to pay it

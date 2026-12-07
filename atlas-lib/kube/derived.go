@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Derived Kubernetes identifiers: the object names, label values, and label keys
 // this product builds out of names a user, or a cloud, chose. It lives here
 // rather than in either consumer because the operator derives the names and the

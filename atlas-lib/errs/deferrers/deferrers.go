@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package deferrers provides defer-friendly helpers that run a cleanup action
 // (an io.Closer's Close, or a func() error teardown/cancel) and log any error
 // instead of silently dropping it.

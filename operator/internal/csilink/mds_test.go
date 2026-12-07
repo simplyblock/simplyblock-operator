@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests of the per-pod MDS client accessor: that it addresses the pod it is
 // asked about, reports a missing session as one, and carries a promotion and
 // a role query through to the guest.

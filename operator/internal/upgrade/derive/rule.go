@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The one implementation of upgrade.Derivation, plus the typed reads of the
 // graph the rows are built from. A row is data: a formula, a sentence saying
 // where the value lands, and a function that enumerates what this cluster would

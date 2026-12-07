@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Test Plan: One Storage Cluster across Two Kubernetes Clusters, driven by RamenDR
 
 Related design: [`designs/design-stretched-sync-replication-ramen.md`](../designs/design-stretched-sync-replication-ramen.md)

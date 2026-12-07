@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Remote storage clusters declared on the SimplyblockDriver, and the entries the
 // operator writes for them into simplyblock-csi-secret-v2.
 

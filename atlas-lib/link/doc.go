@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package link carries gRPC between the operator and the CSI driver over
 // connections the CSI driver opens.
 //

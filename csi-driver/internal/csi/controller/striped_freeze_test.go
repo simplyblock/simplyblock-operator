@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a striped volume's freeze has to guarantee on the controller side: the
 // members are taken only while the volume's node holds it suspended, and
 // anything short of a freeze that held for all of them is undone and retried.

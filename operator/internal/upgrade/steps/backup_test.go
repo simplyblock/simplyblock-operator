@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for §16.2's two backup conversions.
 //
 // The one that matters is the policy copy's membership. A registered

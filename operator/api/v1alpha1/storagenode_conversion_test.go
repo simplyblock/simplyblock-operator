@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the StorageNode conversion has to get right, beyond the mechanical
 // assignment the round trip in hub_roundtrip_test.go covers.
 //

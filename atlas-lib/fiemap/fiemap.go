@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package fiemap tells what a byte range of a file is made of: data on the
 // device, an unwritten extent, a delayed allocation, or a hole.
 //

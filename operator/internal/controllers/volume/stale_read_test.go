@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for a pass that reads the operation from a cache one write behind. The
 // manager's client serves reads from an informer, and a pass that runs straight
 // after another one can read the operation as it stood before that pass wrote

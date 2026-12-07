@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 apiVersion: operators.coreos.com/v1alpha1
 kind: ClusterServiceVersion
 metadata:
@@ -88,46 +91,12 @@ spec:
       name: storagepools.storage.simplyblock.io
       specDescriptors:
       - description: |-
-          Action triggers an imperative pool operation.
-          FIXME: Unused for now
-        displayName: Action
-        path: action
-      - description: |-
           AllowedNodes is the list of Kubernetes worker node names allowed to access volumes
           in this pool. The operator resolves each node name to a deterministic NQN derived
           from the node's UID: nqn.2014-08.io.simplyblock:uuid:<node-uid>.
           The CSI node uses the same formula so no manual NQN management is required.
         displayName: Allowed Nodes
         path: allowedNodes
-      - description: CapacityLimit is the maximum pool capacity.
-        displayName: Capacity Limit
-        path: capacityLimit
-      - description: ClusterName is the target storage cluster name.
-        displayName: Cluster Name
-        path: clusterName
-      - description: |-
-          DHCHAP enables DH-HMAC-CHAP key generation for the pool. Authentication is only
-          enforced when allowedNodes is non-empty
-        displayName: DHCHAP
-        path: dhchap
-      - description: QosSpec defines QosSpec limits for the pool.
-        displayName: QoS
-        path: qos
-      - description: |-
-          Status is an optional desired-status hint for backend workflows.
-          FIXME: Unused for now
-        displayName: Status
-        path: status
-      - description: StorageClassParameters sets default StorageClass parameter values
-          for volumes in this pool.
-        displayName: Storage Class Parameters
-        path: storageClassParameters
-      - description: Fabric is the transport fabric (e.g. tcp).
-        displayName: Fabric
-        path: storageClassParameters.fabric
-      - description: QosRwIops sets the read/write IOPS limit (0 = unlimited).
-        displayName: Read/Write IOPS
-        path: storageClassParameters.qosRwIops
       statusDescriptors:
       - description: Status is the backend lifecycle status.
         displayName: Status
@@ -135,7 +104,7 @@ spec:
       - description: UUID is the backend pool UUID.
         displayName: Storage Pool UUID
         path: uuid
-      version: v1alpha1
+      version: v1alpha2
     - description: BackupImport is the Schema for the backupimports API.
       displayName: Backup Import
       kind: BackupImport
@@ -209,12 +178,12 @@ spec:
       displayName: Storage Node
       kind: StorageNode
       name: storagenodes.storage.simplyblock.io
-      version: v1alpha1
+      version: v1alpha2
     - description: StorageNodeOps is the Schema for the storagenodeops API.
       displayName: Storage Node Ops
       kind: StorageNodeOps
       name: storagenodeops.storage.simplyblock.io
-      version: v1alpha1
+      version: v1alpha2
     - description: VolumeGroupSnapshotOps is a one-shot operation on a VolumeGroupSnapshot,
         analogous to a Kubernetes Job. The Restore action creates one PersistentVolumeClaim
         per member snapshot of the target's generation and waits for every claim to
@@ -292,11 +261,19 @@ spec:
         path: discover.enableControlPlaneNodes
         x-descriptors:
         - 'urn:alm:descriptor:com.tectonic.ui:booleanSwitch'
-      - description: Also report devices that carry a stale partition table.
+      - description: Also report disks that carry a stale partition table. The disk is
+          taken whole.
         displayName: Report Partitioned Devices
         path: discover.enablePartitionedDevices
         x-descriptors:
         - 'urn:alm:descriptor:com.tectonic.ui:booleanSwitch'
+      - description: Logical block devices only. Propose whole disks, or one partition of
+          each disk. Unset proposes whole disks.
+        displayName: Block Device Unit
+        path: discover.blockDeviceUnit
+        x-descriptors:
+        - 'urn:alm:descriptor:com.tectonic.ui:select:Disks'
+        - 'urn:alm:descriptor:com.tectonic.ui:select:Partitions'
       statusDescriptors:
       - description: Lifecycle phase of the operation.
         displayName: Phase
@@ -400,7 +377,7 @@ spec:
       displayName: Storage Cluster Ops
       kind: StorageClusterOps
       name: storageclusterops.storage.simplyblock.io
-      version: v1alpha1
+      version: v1alpha2
     - description: StorageFenceRemediation applies the out-of-service taint to a node
         whose host the two-node arbiter fenced; NodeHealthCheck creates and deletes it.
       displayName: Storage Fence Remediation
@@ -442,46 +419,14 @@ spec:
       - kind: PersistentVolume
         name: source-volume
         version: v1
-      specDescriptors:
-      - description: ClusterName is the target storage cluster name.
-        displayName: Cluster Name
-        path: clusterName
-      - description: |-
-          PVCRef identifies the PVC whose backing Simplyblock volume should be snapshotted and backed up.
-          Not required when SourceClusterUUID is set (imported backup).
-        displayName: PVC Ref
-        path: pvcRef
-      - description: Name is the PVC name.
-        displayName: PVC Name
-        path: pvcRef.name
-      - description: Namespace overrides the backup resource namespace for the PVC
-          lookup.
-        displayName: PVC Namespace
-        path: pvcRef.namespace
-      - description: SnapshotName optionally overrides the internally-created snapshot
-          name.
-        displayName: Snapshot Name
-        path: snapshotName
-      - description: |-
-          SourceClusterUUID, when non-empty, marks this StorageBackup as imported from another cluster.
-          The StorageBackup controller will not create snapshots or backups for imported resources.
-          Set by the BackupImport controller; do not set manually.
-        displayName: Source Cluster UUID
-        path: sourceClusterUUID
       statusDescriptors:
-      - description: BackupID is the backend backup UUID.
-        displayName: Backup ID
-        path: backupID
       - description: Message contains the latest reconciliation detail or error.
         displayName: Message
         path: message
       - description: Phase is the high-level backup lifecycle shown in kubectl output.
         displayName: Phase
         path: phase
-      - description: SnapshotName is the snapshot name used for the backup request.
-        displayName: Snapshot Name
-        path: snapshotName
-      version: v1alpha1
+      version: v1alpha2
     - description: StorageCluster is the Schema for the storageclusters API
       displayName: Storage Cluster
       kind: StorageCluster
@@ -491,9 +436,6 @@ spec:
         name: simplyblock-cluster-credentials
         version: v1
       specDescriptors:
-      - description: Action triggers a cluster-level action.
-        displayName: Action
-        path: action
       - description: Backup specifies the specification for backup to S3 configuration
         displayName: Backup
         path: backup
@@ -501,15 +443,9 @@ spec:
           CR.
         displayName: Backup Credentials Secret
         path: backup.credentialsSecretRef.name
-      - description: BlockSize defines the logical block size in bytes.
-        displayName: Block Size
-        path: blockSize
       - description: ClientDataIfname defines the client data network interface.
         displayName: Client Data Interface
         path: clientDataIfname
-      - description: ClientQpairCount defines client-side queue-pair count.
-        displayName: Client Queue Pair Count
-        path: clientQpairCount
       - description: CriticalThresholdSpec defines critical-level capacity thresholds.
         displayName: Critical Threshold
         path: criticalThreshold
@@ -520,57 +456,21 @@ spec:
       - description: FabricType defines the storage fabric type.
         displayName: Fabric Type
         path: fabricType
-      - description: HAType defines the backend high-availability mode.
-        displayName: HA Type
-        path: haType
-      - description: InflightIOThreshold defines the inflight I/O threshold.
-        displayName: Inflight IO Threshold
-        path: inflightIOThreshold
-      - description: IsSingleNode enables single-node cluster mode.
-        displayName: Single Node
-        path: isSingleNode
-      - description: MaxFaultTolerance defines the maximum tolerated concurrent faults.
-        displayName: Max Fault Tolerance
-        path: maxFaultTolerance
-      - description: >-
-          MaxHugePagesSize is the maximum allocatable size of huge pages on each
-          storage node (e.g. "100G", "1T"; a bare number is interpreted as GB). It
-          is a floor, not a cap: the effective huge-page allocation is the larger of
-          this value and the minimum the node's device and subsystem count requires.
-          When omitted the computed minimum is used.
-        displayName: Max Huge Pages Size
-        path: maxHugePagesSize
-      - description: MaxQueueSize defines the maximum backend queue size.
-        displayName: Max Queue Size
-        path: maxQueueSize
       - description: 'MaxSubsystemCount is the maximum number of NVMe-oF subsystems
           per storage node. Applies to every storage node in the cluster. Required:
           it sizes huge pages, and a node that receives no value fails config generation
           outright rather than falling back to a default.'
         displayName: Max Subsystem Count
         path: maxSubsystemCount
-      - description: NodeRollingRestart configures the node-rolling-restart action.
-        displayName: Node Recycle
-        path: nodeRollingRestart
       - description: NvmfBasePort defines the base NVMf service port.
         displayName: NVMf Base Port
         path: nvmfBasePort
-      - description: PageSizeInBlocks defines page size expressed in blocks.
-        displayName: Page Size In Blocks
-        path: pageSizeInBlocks
-      - description: QpairCount defines the NVMe queue-pair count used by the cluster.
-        displayName: Queue Pair Count
-        path: qpairCount
       - description: RpcBasePort defines the base RPC service port.
         displayName: RPC Base Port
         path: rpcBasePort
       - description: SnodeApiPort defines the storage-node API port.
         displayName: Storage Node API Port
         path: snodeApiPort
-      - description: StrictNodeAntiAffinity enforces strict anti-affinity between
-          storage nodes.
-        displayName: Strict Node Anti-Affinity
-        path: strictNodeAntiAffinity
       - description: StripeSpec configures erasure-coding data/parity chunk counts.
         displayName: Stripe
         path: stripe
@@ -588,24 +488,16 @@ spec:
         displayName: Warning Threshold
         path: warningThreshold
       statusDescriptors:
-      - description: Message is a human-readable action result or error.
-        displayName: Action Message
-        path: actionStatus.message
-      - displayName: Action State
-        path: actionStatus.state
       - description: Configured indicates whether initial cluster setup completed.
         displayName: Configured
         path: configured
-      - description: SecretName is the Kubernetes Secret containing cluster credentials.
-        displayName: Cluster Secret
-        path: secretName
       - description: Status is the backend-reported lifecycle status.
         displayName: Status
         path: status
       - description: UUID is the backend cluster UUID.
         displayName: Cluster UUID
         path: uuid
-      version: v1alpha1
+      version: v1alpha2
     - description: StorageNodeSet is the Schema for the storagenodesets API
       displayName: Storage Node
       kind: StorageNodeSet

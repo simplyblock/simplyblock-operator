@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the metadata server's reservation key: its layout, its separation
 // from nfsd's client keys, and its bounds (test-plan-pnfs-mds-standby.md U-01
 // to U-04).

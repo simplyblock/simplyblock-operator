@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StorageCluster guard: a validating webhook that enforces what a
 // supercluster and its members may be (design-superclusters.md §4.2, §4.4),
 // and, on update, refuses a content change to an already-configured

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # What this client depends on every control-plane response carrying, by
 # response type and JSON key. internal/cpapi/gen turns this into the rule
 # tables in validation.gen.go, and each response type checks itself against

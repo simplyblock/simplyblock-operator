@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Every image-publishing workflow in this repository logs in to the same set
 # of registries (Docker Hub, ECR Public, Quay.io, registry.simplyblock.ai)
 # before it builds or pushes. This action carries that login sequence once so

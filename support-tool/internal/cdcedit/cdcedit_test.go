@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Building documents from the editor's choices against the fixture bundle: the
 // prefill from the bundle's own CDC and from its reports, the grouping, and what
 // an edit keeps.
@@ -15,6 +18,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/nodeprobe"
 	"github.com/simplyblock/simplyblock-operator/support-tool/internal/bundletest"
 	"github.com/simplyblock/simplyblock-operator/support-tool/internal/supportbundle"
 )
@@ -299,25 +303,6 @@ func TestTheNodeFlagsAreDroppedOutsideVanilla(t *testing.T) {
 	}
 }
 
-func TestAForcedJournalIsAnEnabledOne(t *testing.T) {
-	b := fixture(t, withoutCDC)
-	req := Prefill(b)
-	req.Mode = ModeBlock
-	req.Cluster.ForceJournalDevice = true
-	req.Cluster.EnableJournalDevice = nil
-	for i := range req.Workers {
-		req.Workers[i].Devices = []string{"/dev/nvme0n1", "/dev/nvme1n1"}
-	}
-
-	built, err := Build(b, req)
-	if err != nil {
-		t.Fatalf("build: %v", err)
-	}
-	if j := built.Spec.Cluster.EnableJournalDevice; j == nil || !*j {
-		t.Errorf("a forced journal wrote enableJournalDevice %v", j)
-	}
-}
-
 func TestTheEnvironmentsAreTheAPIs(t *testing.T) {
 	want := []string{"Vanilla", "OpenShift", "Rancher", "K3s", "Talos", "EKS", "GKE", "AKS", "OKE"}
 	if len(Environments) != len(want) {
@@ -527,5 +512,19 @@ func TestWorkersWithDifferentAttachmentsDoNotShareAGroup(t *testing.T) {
 	}
 	if groups := len(built.Spec.NodeSets[0].Groups); groups != 2 {
 		t.Errorf("%d groups, want the changed worker in a group of its own", groups)
+	}
+}
+
+// A block device without a persistent /dev/disk name is not offered. Its kernel
+// path is all it has, and sbcli refuses a kernel path, so a document naming it
+// would fail at the node's configure.
+func TestABlockDeviceWithoutAPersistentNameIsNotOffered(t *testing.T) {
+	const stable = "/dev/disk/by-path/pci-0000:00:09.0"
+	r := nodeprobe.Report{Devices: []nodeprobe.Device{
+		{Name: "vdb", Path: "/dev/vdb", Kind: "Disk", Transport: "Virtio", Available: true},
+		{Name: "vdc", Path: "/dev/vdc", StablePath: stable, Kind: "Disk", Transport: "Virtio", Available: true},
+	}}
+	if got := available(r, ModeBlock); len(got) != 1 || got[0] != stable {
+		t.Errorf("offered %v, want only %s", got, stable)
 	}
 }

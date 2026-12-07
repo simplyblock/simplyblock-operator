@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package conntrack forgets a host's connection-tracking entries for one dead
 // backend: the flows of one protocol and destination port that the kernel
 // translated to one address.

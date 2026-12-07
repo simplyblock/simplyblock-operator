@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Validation of a document that describes a supercluster: two or more node
 // sets, each becoming a member cluster (design-superclusters.md §5.1 to §5.3).
 // What spans one cluster spans one node set, and each node set is held to the

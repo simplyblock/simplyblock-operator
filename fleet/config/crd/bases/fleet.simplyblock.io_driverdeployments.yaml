@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 ---
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
@@ -265,6 +268,20 @@ spec:
                     - Never
                     - IfNotPresent
                     type: string
+                  maxAttachedVolumesPerWorker:
+                    description: |-
+                      MaxAttachedVolumesPerWorker is how many simplyblock volumes one Kubernetes
+                      worker may have attached at a time. The node plugin reports it to the
+                      scheduler, which places no pod on a worker whose attached volumes would go
+                      past it, so such a pod goes to a worker with room or stays Pending rather
+                      than waiting on an attach the worker cannot take. It counts what a worker
+                      consumes, from any storage node, and is unrelated to how many volumes one
+                      storage node serves, which is StorageCluster spec.maxSubsystemCount. 0 is
+                      no limit. Changing it restarts every node plugin, and a worker already
+                      past a lowered limit keeps its volumes and takes no new ones.
+                    format: int32
+                    minimum: 0
+                    type: integer
                   nodeResources:
                     description: ResourceRequirements describes the compute resource
                       requirements.
@@ -554,6 +571,24 @@ spec:
                         RemoteStorageCluster is a storage cluster whose control plane runs outside
                         this Kubernetes cluster, and which the CSI driver provisions volumes on.
                       properties:
+                        caBundleSecretRef:
+                          description: |-
+                            CABundleSecretRef names a Secret in this namespace that holds the PEM CA
+                            bundle signing the endpoint's certificate, under the key ca.crt. When set,
+                            the operator and the CSI driver trust only this bundle for the cluster,
+                            and the endpoint must be an HTTPS URL.
+                          properties:
+                            name:
+                              default: ""
+                              description: |-
+                                Name of the referent.
+                                This field is effectively required, but due to backwards compatibility is
+                                allowed to be empty. Instances of this type with an empty value here are
+                                almost certainly wrong.
+                                More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                              type: string
+                          type: object
+                          x-kubernetes-map-type: atomic
                         clusterID:
                           description: ClusterID is the storage cluster's UUID.
                           pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
@@ -577,7 +612,8 @@ spec:
                         endpoint:
                           description: |-
                             Endpoint is the base URL of the management API serving the cluster. An
-                            HTTPS endpoint must present a certificate from a publicly trusted CA.
+                            HTTPS endpoint must present a certificate from a publicly trusted CA,
+                            unless caBundleSecretRef names the CA that signs it.
                           maxLength: 2048
                           type: string
                           x-kubernetes-validations:
@@ -589,6 +625,10 @@ spec:
                       - credentialsSecretRef
                       - endpoint
                       type: object
+                      x-kubernetes-validations:
+                      - message: caBundleSecretRef requires an https endpoint
+                        rule: '!has(self.caBundleSecretRef) || url(self.endpoint).getScheme()
+                          == ''https'''
                     maxItems: 64
                     type: array
                     x-kubernetes-list-map-keys:

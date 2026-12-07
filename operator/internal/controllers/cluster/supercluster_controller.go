@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The supercluster reconciler: it reconciles a StorageCluster carrying
 // spec.supercluster, which has no backend cluster of its own, by finding the
 // member clusters whose spec.superclusterRef names it and rolling their status

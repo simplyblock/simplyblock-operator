@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
+apiVersion: storage.simplyblock.io/v1alpha2
+kind: OperatorOps
+metadata:
+  name: discover-host-04
+  namespace: simplyblock
+spec:
+  action: Discover
+  discover:
+    deviceFilter:
+      blockAllowList:
+      - /dev/disk/by-path/pci-0000:02:00.0-nvme-1
+    enableJournalDevice: true
+    enableLogicalBlockDevices: true
+status:
+  environment: K3s
+  step: {}
+  workers:
+  - worker-1

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Authorizing every pod's host NQN on the volumes the guests connect
 // themselves: the state volume and each export volume of the storage cluster
 // (design-pnfs-mds-standby.md P0-2).

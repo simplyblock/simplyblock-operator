@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Test Plan: StorageDevice and StorageDeviceOps
 
 Related design: [`designs/crd-redesign/design-storagedevice.md`](../designs/crd-redesign/design-storagedevice.md)

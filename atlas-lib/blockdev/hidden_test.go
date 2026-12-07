@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the scan does with a gendisk the kernel presents to nobody.
 //
 // A namespace reached over NVMe multipath is published twice: once as the

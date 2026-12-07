@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for re-installing local-path-provisioner when the ControlPlane is
 // re-created in another namespace: the earlier install's namespaced objects
 // are removed, so one provisioner serves the class.

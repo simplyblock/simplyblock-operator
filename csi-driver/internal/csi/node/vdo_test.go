@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a volume asking for client-side compression or deduplication stages as.
 //
 // Everything here is about selection rather than about VDO itself: which row of

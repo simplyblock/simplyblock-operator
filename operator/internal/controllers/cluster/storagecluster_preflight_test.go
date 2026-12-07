@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The follower's preflight (design-stretched-sync-replication-ramen.md §5.4):
 // before it adopts the backend cluster the hub handed it, the follower checks
 // what would otherwise fail later and less legibly, and holds in

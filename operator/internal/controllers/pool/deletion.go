@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Deleting a pool, and what stops a cluster deletion from taking tenant data
 // with it.
 //

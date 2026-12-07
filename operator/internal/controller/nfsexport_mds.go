@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Binding an export to the metadata server pod of its storage cluster
 // (design-pnfs-mds-vm.md §7.3).
 //
@@ -235,10 +238,14 @@ func (r *NFSExportReconciler) mdsDataAttachment(
 }
 
 // refreshMDS brings a Ready export's metadata server StatefulSet up to this
-// release's pod template. Without it an upgrade reaches the StatefulSet only
-// through a Pending export, and on a stable cluster none is. It never creates
-// the StatefulSet, which is the Pending path's, and it never moves the export:
-// the guest restart that follows is handled by resyncAfterRestart.
+// release's pod template, and creates it when it is gone. Without it an upgrade
+// reaches the StatefulSet only through a Pending export, and on a stable
+// cluster none is. It never moves the export: the guest restart that follows is
+// handled by resyncAfterRestart.
+//
+// A StatefulSet is gone when an upgrade deleted it to have it recreated, as the
+// 26.4.0-beta6 one with its state disk is, or when somebody deleted it. Either
+// way the exports bound to it are served by nothing until it is back.
 //
 // Its cost on every Ready reconcile is the cached driver list, one Get, and a
 // hash compare.
@@ -255,7 +262,7 @@ func (r *NFSExportReconciler) refreshMDS(ctx context.Context, export *simplybloc
 	key := client.ObjectKey{Namespace: r.OperatorNamespace, Name: driver.MDSStatefulSetName(d, handle.ClusterID)}
 	switch err := r.Get(ctx, key, &existing); {
 	case apierrors.IsNotFound(err):
-		return nil
+		return r.recreateMDS(ctx, export, d, handle.ClusterID, key.Name)
 	case err != nil:
 		return fmt.Errorf("reading the metadata server StatefulSet %s: %w", key.Name, err)
 	}
@@ -277,6 +284,28 @@ func (r *NFSExportReconciler) refreshMDS(ctx context.Context, export *simplybloc
 			fmt.Sprintf("updated the metadata server StatefulSet %s to this release's pod template, "+
 				"which restarts its guest", key.Name))
 	}
+	return nil
+}
+
+// recreateMDS creates the metadata server StatefulSet of a Ready export, which
+// is gone. A reason it cannot be built is reported and looked at again on the
+// export's next pass, which its pod being gone brings soon.
+func (r *NFSExportReconciler) recreateMDS(
+	ctx context.Context, export *simplyblockv1alpha2.NFSExport, d *simplyblockv1alpha2.SimplyblockDriver,
+	clusterID, name string,
+) error {
+	_, err := r.ensureMDS(ctx, export, d, clusterID)
+	var wait *mdsWaitError
+	switch {
+	case errors.As(err, &wait):
+		r.event(export, corev1.EventTypeWarning, wait.reason,
+			fmt.Sprintf("cannot recreate the metadata server StatefulSet %s: %v", name, err))
+		return nil
+	case err != nil:
+		return err
+	}
+	r.event(export, corev1.EventTypeNormal, "MDSRecreated",
+		fmt.Sprintf("recreated the metadata server StatefulSet %s, which was gone", name))
 	return nil
 }
 

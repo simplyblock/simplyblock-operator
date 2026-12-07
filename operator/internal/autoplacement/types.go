@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package autoplacement
 
 // NodeConfig is one element of the JSON array the operator writes per k8s hostname to the

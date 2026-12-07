@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Conversion of StoragePool between this version and the v1alpha2 hub.
 //
 // This is the widest conversion in the migration, because the pool is the kind

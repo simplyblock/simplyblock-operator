@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the claim's write against an API server whose CRD predates the
 // claim. The chart upgrades the operator before its CRDs are applied, and an old
 // schema prunes status.step.claim while accepting the patch. A writer that took

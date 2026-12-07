@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The helpers every controller suite in this repository uses, as a real package
 // rather than a _test.go file.
 //

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package groupsnapshot reads the upstream VolumeGroupSnapshot kinds
 // (groupsnapshot.storage.k8s.io) at whichever version the cluster serves.
 //

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The on-disk signatures a reading recognizes, and where each one lives.
 //
 // For a format that writes into the head, the catalog decides how well a refusal

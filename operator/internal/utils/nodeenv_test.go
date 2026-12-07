@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The two init containers that turn a per-node ConfigMap into a configure run.
 //
 // They are shell, so what they do wrong they do quietly. The assertions here are

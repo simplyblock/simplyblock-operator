@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StorageNode admission guard, which answers two different kinds of question.
 //
 // On create it resolves spec.clusterRef and checks the node's configuration

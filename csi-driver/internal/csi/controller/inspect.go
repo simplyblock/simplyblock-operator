@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The read-only RPCs: what a volume is, and whether the driver can serve it the
 // way a caller intends to use it.
 package controller
@@ -61,6 +64,12 @@ func (cs *Server) ValidateVolumeCapabilities(
 		if !supported {
 			return &csi.ValidateVolumeCapabilitiesResponse{Message: ""}, nil
 		}
+	}
+	// The advertised modes are the driver's, not every volume's: a ReadOnlyMany
+	// filesystem is refused here as CreateVolume refuses it, because a static
+	// or pre-existing volume reaches a node without passing CreateVolume.
+	if err := refuseReadOnlyMany(req.GetVolumeCapabilities()); err != nil {
+		return &csi.ValidateVolumeCapabilitiesResponse{Message: status.Convert(err).Message()}, nil
 	}
 	return &csi.ValidateVolumeCapabilitiesResponse{
 		Confirmed: &csi.ValidateVolumeCapabilitiesResponse_Confirmed{

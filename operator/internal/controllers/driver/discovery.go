@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Asking the API server whether this cluster has snapshot support.
 //
 // §4.1 reads the presence of a snapshot-controller from the API serving

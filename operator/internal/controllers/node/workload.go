@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The storage-node workload, as the two reconcilers in this package touch it.
 //
 // A backend storage node is an SPDK process on a worker, and something has to put
@@ -417,12 +420,30 @@ func (w *Workload) agentPodOn(
 //
 // The node agent's DaemonSet pod is deliberately absent. A budget over it holds
 // no drain, and the agent is what the window needs answering in AwaitingHost.
-var evictionTargets = []labels.Selector{
+var evictionTargets = append([]labels.Selector{managementAPIPods}, waitingTargets...)
+
+// waitingTargets are the pods a window holds from the moment its worker is
+// cordoned, before it has been admitted: everything in evictionTargets but the
+// management API pod.
+//
+// A pod a window holds is left out of the management API's own budget, which
+// counts it toward the replicas all the same and so allows no eviction of the
+// other replica while it is held. A shutdown is worth that, and a window that is
+// waiting its turn has no shutdown. Held there too, one replica sat on a
+// cordoned worker of a failure domain that was not admitted and the other on a
+// worker of the domain that was: the admitted worker's drain waited for a
+// replica that stayed held until that very drain had finished, and neither
+// moved (OpenShift, 2026-12-01, a MachineConfigPool cordoning workers of two
+// failure domains at once). While it waits, the pod is under the management
+// API's budget like its sibling, and a drain moves one of them at a time.
+var waitingTargets = []labels.Selector{
 	labels.SelectorFromSet(labels.Set{utils.LabelRole: utils.LabelSpdkProxyRole}),
-	labels.SelectorFromSet(labels.Set{atlaskube.LabelApp: controlplane.ComponentWebAPI}),
 	labels.SelectorFromSet(labels.Set{utils.LabelFDBClusterName: controlplane.ComponentFDBCluster}),
 	mdsPods,
 }
+
+// managementAPIPods selects the management API's pods.
+var managementAPIPods = labels.SelectorFromSet(labels.Set{atlaskube.LabelApp: controlplane.ComponentWebAPI})
 
 // mdsPods selects every pNFS metadata server pod, by the cluster label only they
 // carry.
@@ -549,10 +570,25 @@ func (w *Workload) HostAnswers(ctx context.Context, namespace, cluster, worker s
 func (w *Workload) BlockEviction(
 	ctx context.Context, namespace, cluster, worker string,
 ) error {
+	return w.blockEvictionOf(ctx, namespace, cluster, worker, evictionTargets)
+}
+
+// BlockEvictionWhileWaiting is BlockEviction for a window that has not been
+// admitted: the same budget over waitingTargets, which leaves the management
+// API pod to its own budget until the window shuts its node down.
+func (w *Workload) BlockEvictionWhileWaiting(
+	ctx context.Context, namespace, cluster, worker string,
+) error {
+	return w.blockEvictionOf(ctx, namespace, cluster, worker, waitingTargets)
+}
+
+func (w *Workload) blockEvictionOf(
+	ctx context.Context, namespace, cluster, worker string, targets []labels.Selector,
+) error {
 	if err := w.blockBudget(ctx, namespace, cluster, worker); err != nil {
 		return err
 	}
-	for _, selector := range evictionTargets {
+	for _, selector := range targets {
 		pods, err := w.podsSelected(ctx, namespace, worker, selector)
 		if err != nil {
 			return err
@@ -625,9 +661,25 @@ func (w *Workload) ClearEvictionBudget(
 // select by accident, and what the control plane's budgets would go on
 // excluding.
 func (w *Workload) unlabelHeld(ctx context.Context, namespace, worker string) error {
+	return w.unlabelHeldAmong(ctx, namespace, worker, labels.Everything())
+}
+
+// LeaveManagementAPI removes the window's label from the management API pod on
+// the worker and leaves every other pod held, which puts that one pod back
+// under the management API's own budget. It is what a window does while it
+// waits its turn (waitingTargets), for a pod something labeled before it.
+func (w *Workload) LeaveManagementAPI(ctx context.Context, namespace, worker string) error {
+	return w.unlabelHeldAmong(ctx, namespace, worker, managementAPIPods)
+}
+
+// unlabelHeldAmong is unlabelHeld for the pods the selector matches.
+func (w *Workload) unlabelHeldAmong(
+	ctx context.Context, namespace, worker string, among labels.Selector,
+) error {
+	held, _ := labels.SelectorFromSet(labels.Set{maintenanceLabel: worker}).Requirements()
 	var pods corev1.PodList
 	err := w.List(ctx, &pods, client.InNamespace(namespace),
-		client.MatchingLabels{maintenanceLabel: worker})
+		client.MatchingLabelsSelector{Selector: among.Add(held...)})
 	if err != nil {
 		return fmt.Errorf("list the pods held by worker %s's window: %w", worker, err)
 	}

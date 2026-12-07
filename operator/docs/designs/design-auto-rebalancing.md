@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Design Document: Automatic Volume Rebalancing (Issue #130)
 
 **Status:** Phase 1 Implemented (including VolumeMigration CRD and autobalancing refactor)  

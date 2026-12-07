@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The operator-managed-fields validator: one handler for every kind whose spec
 // carries a field marked +simplyblock:operatorManaged. It lives with the other
 // admission handlers, and reads the table hack/fieldmarkers generates into

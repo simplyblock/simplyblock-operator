@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # NET-41
 
 **Mutation.** A worker whose only fast NIC is a 2x25G bond, ranked for placement

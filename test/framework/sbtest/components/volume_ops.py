@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Expanding and snapshotting live pNFS volumes during the run, to judge that each completes
 and reaches the clients while fio keeps running.
 

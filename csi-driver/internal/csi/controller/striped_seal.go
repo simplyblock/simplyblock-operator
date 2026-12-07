@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Sealing a striped snapshot on its VolumeSnapshotContent, so that a retried
 // CreateSnapshot can tell the snapshot an earlier attempt finished from one an
 // attempt left behind.

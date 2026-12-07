@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Control-plane detectors, from the cluster's own event log.
 
 The other half of every host-side symptom. "Every path went away" and "the control plane

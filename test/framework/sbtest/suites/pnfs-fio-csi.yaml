@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # pnfs-fio with the client side under churn instead of the metadata server: the same
 # shared and private ReadWriteMany volumes and verified fio, while the CSI node plugin and
 # controller are restarted and the shared claims expanded twice. The metadata server is

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the volume stack's filesystem layer is handed when it formats, grows, or
 // asks whether something is mounted. The commands are scripted, so what is
 // asserted is the argv the layer's requests turn into rather than the state of

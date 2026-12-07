@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The reasons this package emits events under.
 //
 // They are collected here rather than declared beside the code that raises them
@@ -56,6 +59,10 @@ const (
 	// NodeOnline says the node came up and is carrying its share, or came back
 	// from Degraded, Offline or Failed, which the message names.
 	NodeOnline = "NodeOnline"
+
+	// ImageOutOfDate says the node runs images other than its desired ones,
+	// so its next restart moves it.
+	ImageOutOfDate = "ImageOutOfDate"
 
 	// PodSchedulingFailed says the node's storage pod cannot be placed, which is
 	// the one Kubernetes-side failure a node's own status cannot show.

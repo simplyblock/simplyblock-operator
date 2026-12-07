@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package main
 
 import (
@@ -269,5 +272,20 @@ func TestOnlyRuledTypesGetADecoder(t *testing.T) {
 	// name: what a variant needs is emitted from the rule that declared it.
 	if slices.Contains(kept, "NvmeConnectEntry") {
 		t.Errorf("kept a base with no rule of its own: %v", kept)
+	}
+}
+
+// The file is regenerated whenever the spec moves, so a license header the
+// template does not write is stripped from the committed copy.
+func TestRenderOpensWithTheLicenseHeader(t *testing.T) {
+	src, err := render("cpapi", "cpapi.gen.go", "validation.yaml", nil, nil)
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	// REUSE-IgnoreStart
+	const license = "// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH\n// SPDX-License-Identifier: Apache-2.0\n\n"
+	// REUSE-IgnoreEnd
+	if !strings.HasPrefix(string(src), license) {
+		t.Errorf("rendered file does not open with the license header:\n%.200s", src)
 	}
 }

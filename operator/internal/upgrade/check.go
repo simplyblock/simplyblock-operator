@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The validation extension point. A check reads the discovered graph and
 // reports findings, and it never writes and never decides what happens next.
 // What a finding does to the run is the runner's decision, taken from its

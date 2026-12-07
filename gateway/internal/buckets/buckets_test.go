@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // CreateBucket and DeleteBucket against versitygw's real posix backend over a
 // temporary directory and a fake Kubernetes client. The tests play the
 // operator's part: once an S3Bucket exists they create its directory, as

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Whether the cluster serves NetworkAttachmentDefinitions, which ones a
 // namespace holds, and what each one's CNI configuration says about the host.
 //

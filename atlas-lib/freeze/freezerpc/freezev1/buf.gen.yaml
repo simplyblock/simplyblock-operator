@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Code generation for the freeze protocol.
 #
 # buf compiles the .proto in pure Go -- no protoc -- and shells out to the two

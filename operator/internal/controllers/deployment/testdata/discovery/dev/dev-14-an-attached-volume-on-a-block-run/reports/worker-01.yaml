@@ -1,8 +1,11 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 apiVersion: v1
 data:
   report.json: |-
     {
-      "version": 11,
+      "version": 13,
       "node": "worker-01",
       "probedAt": "2026-09-18T09:00:00Z",
       "cpu": {
@@ -118,6 +121,10 @@ data:
         {
           "name": "nvme3n1",
           "path": "/dev/nvme3n1",
+          "stablePath": "/dev/disk/by-id/virtio-nvme3n1",
+          "links": [
+            "/dev/disk/by-id/virtio-nvme3n1"
+          ],
           "sizeBytes": 1099511627776,
           "kind": "Disk",
           "transport": "NVMeFabric",
@@ -134,6 +141,10 @@ data:
         {
           "name": "vdb",
           "path": "/dev/vdb",
+          "stablePath": "/dev/disk/by-id/virtio-vdb",
+          "links": [
+            "/dev/disk/by-id/virtio-vdb"
+          ],
           "sizeBytes": 2199023255552,
           "kind": "Disk",
           "transport": "Virtio",
@@ -144,6 +155,10 @@ data:
         {
           "name": "vdc",
           "path": "/dev/vdc",
+          "stablePath": "/dev/disk/by-id/virtio-vdc",
+          "links": [
+            "/dev/disk/by-id/virtio-vdc"
+          ],
           "sizeBytes": 4398046511104,
           "kind": "Disk",
           "transport": "Virtio",

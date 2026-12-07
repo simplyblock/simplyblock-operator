@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StorageBackup mirror: it turns what a cluster's store holds into one
 // Kubernetes object per backup. Nothing declares a backup, so this reconciler
 // owns the whole creation path as well as the update and delete ones, which is

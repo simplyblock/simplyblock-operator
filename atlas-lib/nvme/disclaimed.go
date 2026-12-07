@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The controllers whose power-fail atomicity statement is known not to hold.
 //
 // A controller cannot report less than one block of power-fail atomicity:

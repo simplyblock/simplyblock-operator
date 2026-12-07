@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package link
 
 // The site link (design-stretched-sync-replication-ramen.md §7): a relay on the

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 const Dot = ({c}) => <i style={{width: 8, height: 8, borderRadius: "50%", background: c, boxShadow: `0 0 0 3px color-mix(in srgb,${c} 20%,transparent)`, flex: "none", display: "block"}}></i>;
 
 const TileHead = ({obj, left, right}) => (

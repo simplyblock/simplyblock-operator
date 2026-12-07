@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Validation of the CEL rules that make a stretched cluster's site and role
 // facts safe to rely on: the StorageCluster's stretched block, the remote marker
 // on a StorageNode, and the hub-side StretchedCluster. Run against a real

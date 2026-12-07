@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Test Plan: pNFS (RWX) Support
 
 Related designs: [`designs/design-pnfs-rwx.md`](../designs/design-pnfs-rwx.md) and

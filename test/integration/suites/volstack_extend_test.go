@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A volume given more members.
 //
 // The other way capacity arrives, and the one a striped export depends on: its

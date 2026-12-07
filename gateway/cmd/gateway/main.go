@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The gateway binary's entry point: loads Config from the environment, builds
 // versitygw's own posix backend from it, wraps it so CreateBucket and
 // DeleteBucket drive S3Buckets (internal/buckets), and runs the embedded
