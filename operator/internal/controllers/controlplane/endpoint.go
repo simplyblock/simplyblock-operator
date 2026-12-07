@@ -230,7 +230,7 @@ func caBundleTransport(
 	return &http.Client{
 		Timeout: probeTimeout,
 		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12},
+			TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS13},
 		},
 	}, nil
 }

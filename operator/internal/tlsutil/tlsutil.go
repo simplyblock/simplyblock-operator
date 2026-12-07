@@ -85,7 +85,7 @@ func BuildEndpointClient(caPath, certPath, keyPath string) (*http.Client, error)
 		pool.AppendCertsFromPEM(caPEM)
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool}
+	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: pool}
 	c := &http.Client{Transport: transport, Timeout: 30 * time.Second}
 	if err := applyClientCertificate(c, certPath, keyPath); err != nil {
 		return nil, err
@@ -121,7 +121,7 @@ func buildServiceAPIClient(serviceName, namespace, caPath string) (*http.Client,
 	return &http.Client{
 		Transport: &http.Transport{
 			TLSClientConfig: &tls.Config{
-				MinVersion: tls.VersionTLS12,
+				MinVersion: tls.VersionTLS13,
 				RootCAs:    pool,
 				ServerName: fmt.Sprintf("%s.%s.svc", serviceName, namespace),
 			},

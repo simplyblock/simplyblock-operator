@@ -481,11 +481,12 @@ spec:
                             that the field defaults inside it are applied to an object that does not
                             mention TLS at all.
 
-                            It cannot change once the object exists. The database and every storage
-                            node are built with it, so turning TLS off on a live control plane leaves
-                            peers that still demand it and callers that no longer present anything.
-                            Changing it means recreating the control plane, which deletes the
-                            FoundationDB behind it.
+                            Its serving, mutual and provider decisions cannot change once the object
+                            exists. The database and every storage node are built with them, so
+                            turning TLS off on a live control plane leaves peers that still demand it
+                            and callers that no longer present anything. Changing them means
+                            recreating the control plane, which deletes the FoundationDB behind it.
+                            MinVersion is exempt: it only restarts the management API.
                           properties:
                             enableMutualTLS:
                               default: true
@@ -495,10 +496,27 @@ spec:
                                 encrypted connection EnableTLS alone provides. Ignored when EnableTLS is
                                 false, the same as on DriverTLS. Unset is on.
                               type: boolean
+                              x-kubernetes-validations:
+                                - message: tls is immutable once the control plane exists
+                                  rule: self == oldSelf
                             enableTLS:
                               default: true
                               description: EnableTLS serves the management API over TLS. Unset is on.
                               type: boolean
+                              x-kubernetes-validations:
+                                - message: tls is immutable once the control plane exists
+                                  rule: self == oldSelf
+                            minVersion:
+                              default: "1.3"
+                              description: |-
+                                MinVersion is the lowest TLS version the management API accepts. "1.2"
+                                admits clients whose TLS library lacks TLS 1.3, at the cost of classical
+                                key exchange for them. Every other control-plane server requires TLS 1.3
+                                regardless. Ignored when EnableTLS is false. Unset is "1.3".
+                              enum:
+                                - "1.2"
+                                - "1.3"
+                              type: string
                             provider:
                               default: cert-manager
                               description: Provider issues the serving certificate.
@@ -506,10 +524,10 @@ spec:
                                 - cert-manager
                                 - OpenShift
                               type: string
+                              x-kubernetes-validations:
+                                - message: tls is immutable once the control plane exists
+                                  rule: self == oldSelf
                           type: object
-                          x-kubernetes-validations:
-                            - message: tls is immutable once the control plane exists
-                              rule: self == oldSelf
                         tolerations:
                           description: |-
                             Tolerations are applied to every pod the operator installs for the control

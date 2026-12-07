@@ -360,6 +360,12 @@ func main() {
 		tlsOpts = append(tlsOpts, disableHTTP2)
 	}
 
+	// TLS 1.3 only: post-quantum key exchange (X25519MLKEM768) does not exist in
+	// earlier versions, and every caller of these servers is a Go client.
+	tlsOpts = append(tlsOpts, func(c *tls.Config) {
+		c.MinVersion = tls.VersionTLS13
+	})
+
 	// Initial webhook TLS options
 	webhookTLSOpts := tlsOpts
 	webhookServerOptions := webhook.Options{

@@ -83,7 +83,7 @@ func Run(ctx context.Context, cfg Config) error {
 		return fmt.Errorf("forwarder: listening on %s: %w", cfg.ListenAddr, err)
 	}
 	local, err := link.NewHub(link.HubConfig{
-		Listener: tls.NewListener(lis, &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}),
+		Listener: tls.NewListener(lis, &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13}),
 		Auth: &link.KubeAuthenticator{
 			Client:          cfg.Local,
 			Audiences:       []string{sitelink.Audience},
@@ -114,7 +114,7 @@ func Run(ctx context.Context, cfg Config) error {
 		return fmt.Errorf("forwarder: relay address %q: %w", ep.Address, err)
 	}
 	upstream, err := link.NewAgent(link.AgentConfig{
-		Dial:        link.TLSDialer(ep.Address, &tls.Config{RootCAs: roots, ServerName: host, MinVersion: tls.VersionTLS12}),
+		Dial:        link.TLSDialer(ep.Address, &tls.Config{RootCAs: roots, ServerName: host, MinVersion: tls.VersionTLS13}),
 		ID:          link.SitePeer(cfg.Site),
 		InstanceUID: cfg.InstanceUID,
 		Token:       sitelink.HubToken(cfg.Hub, cfg.Site),

@@ -47,6 +47,12 @@
         "mutual_enabled": {
           "type": "boolean"
         },
+        "min_version": {
+          "enum": [
+            "1.2",
+            "1.3"
+          ]
+        },
         "cert-manager": {
           "type": "object",
           "additionalProperties": false,

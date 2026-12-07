@@ -376,6 +376,18 @@ func TestControlPlaneCELAdmitsTheSameTLSAgain(t *testing.T) {
 	}
 }
 
+// The management API's minimum TLS version is the one TLS decision a live
+// control plane may change: a client that lacks TLS 1.3 can appear after the
+// install.
+func TestControlPlaneCELAdmitsChangingTheMinimumTLSVersion(t *testing.T) {
+	apiClient, cp := newLiveControlPlane(t, simplyblockv1alpha2.ControlPlaneTLS{})
+
+	cp.Spec.Source.Local.TLS.MinVersion = simplyblockv1alpha2.ControlPlaneTLS12
+	if err := apiClient.Update(context.Background(), cp); err != nil {
+		t.Fatalf("lowering the management API's minimum TLS version was denied: %v", err)
+	}
+}
+
 // A HostMaintenance window names the worker it is for, and it names it at
 // admission: Holding labels that worker's pods and Releasing unlabels them, so
 // an operation admitted without a worker, or re-pointed at another one, would

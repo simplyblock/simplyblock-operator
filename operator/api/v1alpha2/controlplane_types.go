@@ -146,6 +146,20 @@ const (
 	ControlPlaneTLSOpenShift ControlPlaneTLSProvider = "OpenShift"
 )
 
+// ControlPlaneTLSVersion is the lowest TLS protocol version a server accepts.
+// +kubebuilder:validation:Enum="1.2";"1.3"
+type ControlPlaneTLSVersion string
+
+const (
+	// ControlPlaneTLS12 admits TLS 1.2 clients, which get classical key
+	// exchange only.
+	ControlPlaneTLS12 ControlPlaneTLSVersion = "1.2"
+
+	// ControlPlaneTLS13 admits TLS 1.3 clients only, the version post-quantum
+	// key exchange requires.
+	ControlPlaneTLS13 ControlPlaneTLSVersion = "1.3"
+)
+
 // ControlPlaneTLS is how a control plane this operator installs serves, and what
 // it requires of the clients that reach it.
 //
@@ -161,6 +175,7 @@ const (
 type ControlPlaneTLS struct {
 	// EnableTLS serves the management API over TLS. Unset is on.
 	// +kubebuilder:default=true
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="tls is immutable once the control plane exists"
 	// +optional
 	EnableTLS *bool `json:"enableTLS,omitempty"`
 
@@ -169,13 +184,23 @@ type ControlPlaneTLS struct {
 	// encrypted connection EnableTLS alone provides. Ignored when EnableTLS is
 	// false, the same as on DriverTLS. Unset is on.
 	// +kubebuilder:default=true
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="tls is immutable once the control plane exists"
 	// +optional
 	EnableMutualTLS *bool `json:"enableMutualTLS,omitempty"`
 
 	// Provider issues the serving certificate.
 	// +kubebuilder:default=cert-manager
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="tls is immutable once the control plane exists"
 	// +optional
 	Provider ControlPlaneTLSProvider `json:"provider,omitempty"`
+
+	// MinVersion is the lowest TLS version the management API accepts. "1.2"
+	// admits clients whose TLS library lacks TLS 1.3, at the cost of classical
+	// key exchange for them. Every other control-plane server requires TLS 1.3
+	// regardless. Ignored when EnableTLS is false. Unset is "1.3".
+	// +kubebuilder:default="1.3"
+	// +optional
+	MinVersion ControlPlaneTLSVersion `json:"minVersion,omitempty"`
 }
 
 // ServesTLS reports whether the installed control plane serves over TLS.
@@ -204,6 +229,15 @@ func (l *LocalControlPlane) TLSProvider() ControlPlaneTLSProvider {
 		return ControlPlaneTLSCertManager
 	}
 	return l.TLS.Provider
+}
+
+// TLSMinVersion is the management API's lowest accepted TLS version, with the
+// default applied.
+func (l *LocalControlPlane) TLSMinVersion() ControlPlaneTLSVersion {
+	if l == nil || l.TLS.MinVersion == "" {
+		return ControlPlaneTLS13
+	}
+	return l.TLS.MinVersion
 }
 
 // LocalControlPlane is a control plane this cluster hosts, installed and owned
@@ -265,13 +299,13 @@ type LocalControlPlane struct {
 	// that the field defaults inside it are applied to an object that does not
 	// mention TLS at all.
 	//
-	// It cannot change once the object exists. The database and every storage
-	// node are built with it, so turning TLS off on a live control plane leaves
-	// peers that still demand it and callers that no longer present anything.
-	// Changing it means recreating the control plane, which deletes the
-	// FoundationDB behind it.
+	// Its serving, mutual and provider decisions cannot change once the object
+	// exists. The database and every storage node are built with them, so
+	// turning TLS off on a live control plane leaves peers that still demand it
+	// and callers that no longer present anything. Changing them means
+	// recreating the control plane, which deletes the FoundationDB behind it.
+	// MinVersion is exempt: it only restarts the management API.
 	// +kubebuilder:default={}
-	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="tls is immutable once the control plane exists"
 	// +optional
 	TLS ControlPlaneTLS `json:"tls,omitempty"`
 

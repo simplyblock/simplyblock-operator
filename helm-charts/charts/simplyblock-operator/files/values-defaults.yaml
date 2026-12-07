@@ -1623,6 +1623,15 @@ tls:
   # Prometheus, and the FoundationDB peers. Only allowed with `tls.provider=cert-manager`.
   mutual_enabled: true
 
+  # Every simplyblock server requires TLS 1.3, the only version with
+  # post-quantum key exchange. The management API is the one server reached by
+  # clients outside the deployment (sbctl hosts, the Proxmox plugin, automation),
+  # so its minimum alone can be lowered for a client whose TLS library lacks
+  # TLS 1.3. Such a client gets classical key exchange. Changeable after install.
+  # -- Lowest TLS version the management API accepts, `"1.3"` or `"1.2"`. All other servers require
+  # TLS 1.3.
+  min_version: "1.3"
+
 
 
 # The release upgrade (operator/docs/designs/design-release-upgrade.md §7). On an
