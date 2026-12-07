@@ -301,7 +301,7 @@ spec:
         x-descriptors:
         - 'urn:alm:descriptor:com.tectonic.ui:booleanSwitch'
       statusDescriptors:
-      - description: Lifecycle phase of the driver. Unavailable until a storage cluster exists.
+      - description: Lifecycle phase of the driver. Ready once its plugins run; volumes are provisioned only after a storage cluster exists.
         displayName: Phase
         path: phase
         x-descriptors:
@@ -727,7 +727,7 @@ spec:
     After the operator reports *Succeeded*, open it under **Operators → Installed Operators** and create these resources from their tabs:
 
     1. **Control Plane**, named `simplyblock`. Wait until its phase is *Ready*.
-    2. **Simplyblock Driver**, named `simplyblock`. It stays *Unavailable* until a storage cluster exists.
+    2. **Simplyblock Driver**, named `simplyblock`. It turns *Ready* once its plugins run, and provisions volumes only after a storage cluster exists.
     3. **Operator Ops** with action *Discover*. It writes a draft **Cluster Deployment Config** named `discovered-<name>`.
     4. Open the draft on the **Cluster Deployment Config** tab, named `discovered-<name>`. Review its workers and devices in the YAML tab (listed devices are formatted), then turn on **Approved** to deploy.
     5. The storage cluster, nodes, and pool are managed by the operator and come up within several minutes. **Home → Search** shows their state.
