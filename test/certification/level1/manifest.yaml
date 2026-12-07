@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # The upstream TestDriver manifest for the main Level 1 run: every test pattern
 # (default filesystem, ext4, XFS, and raw block) against one simplyblock
 # StorageClass, with the capabilities the driver serves in every volume mode.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Capacity and health reporting for a staged volume, including the redirect a
 // failed-over volume needs before either can be read.
 package node

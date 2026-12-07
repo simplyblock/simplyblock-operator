@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // API CLIENT — the only place that knows about control plane API v2 wire
 // format. Everything below `normalize*` is the view model the UI renders,

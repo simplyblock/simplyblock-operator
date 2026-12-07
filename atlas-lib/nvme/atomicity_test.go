@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Decoding the power-fail atomicity fields from Identify buffers laid out the
 // way the kernel's struct nvme_id_ns and struct nvme_id_ctrl give them, and
 // what a decoded reading promises about one write.

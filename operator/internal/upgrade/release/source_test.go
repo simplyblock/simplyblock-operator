@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the release an upgrade starts from, read from the Helm release's
 // history rather than from its deployed revision, which the upgrade itself
 // moves to the target before the rollout runs.

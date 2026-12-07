@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Stamping each StorageNode with the sizing its cluster was built with.
 //
 // spec.config.sizing is required on the v1alpha2 StorageNode and has no v1alpha1

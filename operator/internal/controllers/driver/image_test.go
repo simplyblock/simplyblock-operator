@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The image both plugins run, and where it comes from when the spec is silent.
 //
 // The default is the pairing every release is tested as: the operator's own

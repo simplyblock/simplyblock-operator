@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StoragePoolOps reconciler: the lock, the phases, and the finalizer that
 // every Ops kind in this group has.
 //

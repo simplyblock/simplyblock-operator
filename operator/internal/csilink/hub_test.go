@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the two parts of the hub with behavior worth pinning: the
 // certificate reloader, which decides when a keypair on disk has been rotated
 // (getting that wrong means a long-lived listener serves an expired certificate

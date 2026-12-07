@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The reconciler that turns a SimplyblockDriver into a running CSI driver.
 //
 // It applies the deployment's eighteen objects, keeps the two ownership

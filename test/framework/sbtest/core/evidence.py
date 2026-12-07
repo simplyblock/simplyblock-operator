@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Evidence — the only thing a detector is allowed to read.
 
 Detectors do not touch the cluster and do not know how anything was collected. They are

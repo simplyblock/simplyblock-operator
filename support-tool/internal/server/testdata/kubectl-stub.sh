@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 #
 # A stub kubectl for the manual collection test: it answers each command the
 # manual steps run from the fixture bundle directory in $FIXTURE, so the steps

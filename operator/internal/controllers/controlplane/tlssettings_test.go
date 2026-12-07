@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The TLS an installation uses, resolved from the ControlPlane.
 //
 // No ControlPlane is plaintext: an operator installed before its ControlPlane

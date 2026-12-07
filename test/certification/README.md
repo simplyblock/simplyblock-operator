@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Red Hat certification runs
 
 The test runs behind simplyblock's Red Hat certifications, kept here so they can

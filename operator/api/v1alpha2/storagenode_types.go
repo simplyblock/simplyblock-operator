@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // StorageNode in the shape design-storagenode.md Appendix A specifies: one
 // backend storage node, meaning one SPDK process bound to one NUMA socket of one
 // Kubernetes worker.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ObjectStoreReconciler drives one S3 gateway's workload from creation to
 // Ready: the Deployment, the ClusterIP Service, that Service's serving
 // certificate (design-objectstore.md), and the gateway's ServiceAccount,

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The seven CSI sidecar images, and which of them a deployment gets.
 //
 // The versions below are this operator release's, meaning the combination it was

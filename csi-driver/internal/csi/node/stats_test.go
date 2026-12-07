@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The redirect-to-active-volume walk: how a NodeStage/NodeGetVolumeStats call
 // carrying a volume handle whose own lvol record is gone finds the volume that
 // actually serves the data, across one fail-over or a whole relocate round

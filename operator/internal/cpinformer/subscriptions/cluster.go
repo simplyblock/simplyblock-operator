@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The cluster subscription: it streams every cluster the control plane holds,
 // decodes and caches them, and enqueues a reconcile trigger naming the
 // StorageCluster object each one backs. It lives here rather than in the

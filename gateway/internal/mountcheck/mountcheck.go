@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package mountcheck finds bucket directories under the gateway's root that
 // look present but are no longer actually mounted: the readiness-visible
 // symptom of design-bucket-provisioning.md's Open Question 6 (a bucket's

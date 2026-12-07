@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the prepare check that names the chart defaults an upgrade changes
 // under a release that does not set them, against Helm release Secrets in a
 // fake client.

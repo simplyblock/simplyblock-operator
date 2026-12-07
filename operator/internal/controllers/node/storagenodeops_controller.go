@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StorageNodeOps reconciler: it drives one operation against one StorageNode
 // to a terminal phase and leaves the object behind as the record of what was
 // done, to which node, with which parameters, and how it ended.

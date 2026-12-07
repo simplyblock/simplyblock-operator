@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The state graphs of the installation and of every ControlPlaneOps action,
 // both declared as data.
 //

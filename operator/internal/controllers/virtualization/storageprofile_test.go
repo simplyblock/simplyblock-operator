@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for filling CDI's StorageProfiles of simplyblock StorageClasses.
 
 package virtualization

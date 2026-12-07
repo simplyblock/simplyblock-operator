@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The counter an admission rejection leaves behind.
 //
 // A rejected approval fails the request, so there is no object to raise an event

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // U-06 to U-09, U-33, U-34, U-42, and U-43: what reaches which plugin, and what
 // must not reach the other.
 //

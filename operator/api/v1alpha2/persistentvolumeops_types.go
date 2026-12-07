@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // PersistentVolumeOps: one imperative operation performed against one
 // PersistentVolume, which today means moving its backing logical volume to
 // another storage node.

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # One operation performed against one StorageCluster. It runs to a terminal
 # phase and stays afterward as the record of what was done, to which cluster,
 # with which parameters, and how it ended.

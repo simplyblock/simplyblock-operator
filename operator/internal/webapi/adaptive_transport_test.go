@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The default address follows the ControlPlane, and no other address does.
 //
 // A client built with no address is built before any ControlPlane exists, so the

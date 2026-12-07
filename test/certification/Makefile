@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # The certification runs, one target per run (README.md). Every target runs
 # against the cluster KUBECONFIG points at and writes under level1/results/.
 #

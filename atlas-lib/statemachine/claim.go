@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Claiming the side effect of a stored state before firing it. A controller
 // that persists its step reads the resource from an informer cache, and a cache
 // lags the API server by the time a watch event takes to arrive. A pass that

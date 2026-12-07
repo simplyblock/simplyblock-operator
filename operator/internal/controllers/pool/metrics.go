@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The gauges the operator publishes about storage pools.
 //
 // They are declared apart from the collector that fills them because a gauge is

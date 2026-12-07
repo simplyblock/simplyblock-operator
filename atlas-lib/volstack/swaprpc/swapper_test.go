@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the node does for each call of the swap protocol
 // (design-cg-live-subsystem-flip.md §6.2 to §6.4). The scenario IDs are those
 // of test-plan-cg-live-subsystem-flip.md.

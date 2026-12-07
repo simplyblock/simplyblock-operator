@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The HostMaintenance action: surviving a Kubernetes node drain.
 //
 // A Kubernetes worker being drained for an OS upgrade takes its storage-node pod
@@ -594,7 +597,7 @@ func (r *StorageNodeOpsReconciler) maintenanceShutDown(
 		return false, err
 	}
 	_, err = r.once(ctx, ops, func() error {
-		if err := r.API.ShutdownNode(ctx, clusterID, nodeID); err != nil {
+		if err := r.API.ShutdownNode(ctx, clusterID, nodeID, false); err != nil {
 			return fmt.Errorf("shut down node %s for maintenance: %w", ops.Spec.NodeRef, err)
 		}
 		return nil

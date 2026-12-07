@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a document states about the storage network, and what validation asks of
 // it. The network is the cluster template's, with the address pool of each
 // network attached through a definition. The document names no node address:

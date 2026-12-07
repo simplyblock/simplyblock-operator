@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Where the control plane is: derived for one this cluster hosts, echoed and
 // validated for one it is managed by.
 //

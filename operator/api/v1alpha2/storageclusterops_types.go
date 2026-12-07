@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // StorageClusterOps in the shape design-storagecluster.md Appendix B
 // specifies: one operation performed against one StorageCluster, which runs to
 // a terminal phase and stays afterward as the record of what was done.

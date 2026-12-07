@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Stamps the operator chart's values.yaml with the chart version and writes
 # files/values-defaults.yaml, the copy of values.yaml the chart's upgrade guards
 # read the defaults from. For the repository's own chart it also writes the copy
@@ -64,20 +67,26 @@ awk -v version="$VERSION" '
   exit 1
 }
 
+# The copy opens with values.yaml's license block, the comment lines above its
+# first document, so the license leads the generated file as it leads the
+# source. The generated-file notice follows it.
+license_lines="$(awk '/^#/ { n++; next } { exit } END { print n + 0 }' "$WORK/values.yaml")"
 {
+  head -n "$license_lines" "$WORK/values.yaml"
   echo "# This file is generated from values.yaml by helm-charts/scripts/sync-chart-defaults.sh;"
   echo "# do not edit it by hand: edit values.yaml and run \`make helm-sync\`. The upgrade guards"
   echo "# in templates/validate-values.yaml read the chart's defaults here, because Helm keeps"
   echo "# values.yaml out of what a template can read."
-  cat "$WORK/values.yaml"
+  tail -n "+$((license_lines + 1))" "$WORK/values.yaml"
 } >"$WORK/values-defaults.yaml"
 
 {
+  head -n "$license_lines" "$WORK/values.yaml"
   echo "# This file is generated from the operator chart's values.yaml by"
   echo "# helm-charts/scripts/sync-chart-defaults.sh; do not edit it by hand: edit values.yaml"
   echo "# and run \`make helm-sync\`. simplyblock-upgrade embeds it as the target chart's"
   echo "# defaults, for a prepare stage that runs before Helm has recorded the upgrade."
-  cat "$WORK/values.yaml"
+  tail -n "+$((license_lines + 1))" "$WORK/values.yaml"
 } >"$WORK/chart-defaults.yaml"
 
 if $check; then

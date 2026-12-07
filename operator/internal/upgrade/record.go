@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The durable record of a migration. §22.1 decides its shape: almost every
 // position determination is a read of the cluster, because an owner reference
 // points at the cluster or at the set and a renamed kind's object exists or

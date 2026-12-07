@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 #
 # Writes the +simplyblock:operatorManaged, +simplyblock:advanced, and
 # +simplyblock:invisible field markers onto the CRD manifests as annotations. It runs after controller-gen,
@@ -8,8 +11,8 @@
 # The paths come from hack/fieldmarkers, which resolves each marker through the
 # Go types. This script only edits the manifests, through yq, so controller-gen's
 # formatting is left as it is. The annotations go into the base for the same
-# reason as the conversion stanza (`apply-conversion-webhook.sh`): the Helm chart
-# copies config/crd/bases verbatim.
+# reason the converted kinds are split there (`split-converted-crds.sh`): the
+# Helm chart copies config/crd/bases verbatim.
 
 set -euo pipefail
 

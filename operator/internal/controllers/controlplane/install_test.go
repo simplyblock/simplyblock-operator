@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The installation machine: what each step applies, what it holds on, and the
 // two properties the whole thing rests on.
 //
@@ -112,7 +115,7 @@ func TestTheStepEnumAndTheGraphAgree(t *testing.T) {
 // step a no-op, and therefore why the machine carries no triggered flag.
 func TestReApplyingAStepCorrectsWhatWasChangedUnderIt(t *testing.T) {
 	ctx := context.Background()
-	cp := localControlPlane()
+	cp := monitoredControlPlane()
 	c := newClient(t, cp)
 	scheme := testScheme(t)
 

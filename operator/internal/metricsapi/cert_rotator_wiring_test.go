@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests that the aggregated metrics API's certificate rotator can coexist with
 // the webhook's, which is a property of the two packages together rather than of
 // either one, and so has no home inside either implementation's own tests.

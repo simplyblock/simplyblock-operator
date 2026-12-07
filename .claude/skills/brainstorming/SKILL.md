@@ -2,6 +2,10 @@
 name: brainstorming
 description: Explore an idea for this product before any of it is built: deciding which component owns the behavior, whether it is desired state or a one-shot operation, what it would do to a live cluster with data on it, and which of two or three genuinely different approaches to take. Ends by handing a settled decision to the design-doc skill, or by concluding not to build the thing. Use when asked to brainstorm, discuss or explore an idea, weigh approaches, or answer "what if," "how should we," "is it worth," or "can we," and before writing a design document, a CRD, or a controller.
 ---
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
 
 # Brainstorming
 

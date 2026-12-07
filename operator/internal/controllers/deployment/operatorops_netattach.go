@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The check a run naming NetworkAttachmentDefinitions gets before anything is
 // probed: every definition it names has to exist in its namespace.
 //

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A rolling restart moves every node it restarts onto the node's desired
 // images, can restart only the nodes not on them yet, and stops when a node
 // comes back on something else (design-release-upgrade.md §4.3, §5).

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Staging a ReadOnlyMany raw-block volume read-only: what marks the volume,
 // and what refuses a stage that could not enforce it.
 //

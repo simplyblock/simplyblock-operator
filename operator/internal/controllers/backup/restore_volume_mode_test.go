@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests that a restore reproduces the source volume's mode. A Block source
 // restored as Filesystem reaches the CSI driver as a device with no filesystem
 // signature and no on-disk-filesystem record, which the driver formats, so the

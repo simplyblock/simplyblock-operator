@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A stage reads the device once, all the way through the runner.
 //
 // The filesystem layer observes the device to decide what may be done to it, and

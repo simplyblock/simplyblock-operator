@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The object-mapping extension point. §16 lists the resource-model changes no
 // CRD conversion can carry: a kind that was renamed, a kind that was absorbed
 // into an action of another, and an annotation key that moved to a new prefix.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // One volume's move, raised as whichever kind the deployment uses.
 //
 // Two kinds express the same operation. The registered VolumeMigration is

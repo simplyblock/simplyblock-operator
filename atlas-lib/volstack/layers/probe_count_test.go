@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A stage reads the device once.
 //
 // On a degraded device a probe is the expensive operation in the whole staging

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Which block devices a host has, and what each one is.
 //
 // The rest of this package resolves a path it was handed. This file enumerates,

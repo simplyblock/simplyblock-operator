@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The one operation a pNFS volume cannot serve yet.
 //
 // The list is short because the volume handle is the backing volume's: a

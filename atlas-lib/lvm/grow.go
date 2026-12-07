@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package lvm
 
 import (
@@ -71,19 +74,23 @@ func (m *Manager) ExpandLogicalVolume(ctx context.Context, logicalVolume Logical
 }
 
 // isAlreadyAtSize reports whether err is lvextend saying there was nothing to
-// grow. It phrases that as a new size not larger than the existing one, with a
-// leading New size for a relative target and New size given for an absolute one.
+// grow. It phrases that two ways: a new size not larger than the existing one,
+// with a leading New size for a relative target and New size given for an
+// absolute one, and a new size that matches the existing one, which is what a
+// relative grow prints when the volume group has nothing free.
 //
 // It is a success, not a failure. kubelet reissues NodeExpandVolume after one
 // that already succeeded, so a caller taking lvextend at its word fails an
 // expansion that had happened, which is the alarming error a redundant expand
 // logs today.
 //
-// Matched on the phrase both variants share, and on that phrase alone: a volume
-// group with no room left is a real failure, phrased differently, and a caller
-// that swallowed it would report an expansion it never performed.
+// Matched on those two phrases alone: a volume group with no room left for a
+// grow that needs some is a real failure, phrased differently, and a caller that
+// swallowed it would report an expansion it never performed.
 func isAlreadyAtSize(err error) bool {
-	return strings.Contains(strings.ToLower(err.Error()), "not larger than existing size")
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "not larger than existing size") ||
+		strings.Contains(msg, "matches existing size")
 }
 
 // ExtendLogicalVolumeToSize grows logicalVolume to an absolute size in bytes

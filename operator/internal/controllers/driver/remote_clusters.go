@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The storage clusters a SimplyblockDriver declares in spec.remoteClusters:
 // clusters whose control plane runs outside this Kubernetes cluster. The pass
 // here checks each one, writes its entry into simplyblock-csi-secret-v2, removes

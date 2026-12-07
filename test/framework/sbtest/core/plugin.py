@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Detectors, components, and the registry that makes both selectable by name.
 
 Two extension points, deliberately different shapes:

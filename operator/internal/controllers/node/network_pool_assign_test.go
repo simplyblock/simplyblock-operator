@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A node on a network whose definition is paired with an address pool draws its
 // address from the pool and reads no interface. A network without a pool adopts
 // the address of its NIC. Two nodes of one pool settle on two addresses.

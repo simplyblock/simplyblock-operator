@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The state graph of every StorageNodeOps action, and of the StorageNode's own
 // provisioning path, both declared as data.
 //

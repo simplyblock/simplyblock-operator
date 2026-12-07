@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the StoragePoolMetrics REST storage: which pools are served, where
 // the numbers come from, and what a namespaced client is confined to.
 //

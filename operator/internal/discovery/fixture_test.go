@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The probe reports the pipeline tests are run over.
 //
 // They are built rather than captured because what varies between the cases is

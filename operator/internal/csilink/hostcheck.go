@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Asking a worker's CSI node plugin what its host network shows: the addresses
 // of a NIC before a storage pod takes it, and whether a connection from the host
 // to a storage listener succeeds (design-storage-network.md §8.1).

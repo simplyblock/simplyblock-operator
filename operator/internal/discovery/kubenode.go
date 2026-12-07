@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What Kubernetes thinks a worker has, which is not what the machine has.
 //
 // The probe reads the kernel and gets the truth about the hardware. The kubelet

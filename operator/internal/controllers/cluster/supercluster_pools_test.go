@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The supercluster's view of its pools (design-superclusters.md §7.1, §10.1):
 // a member is given new volumes only once it holds every pool of the
 // supercluster, and the supercluster is created with a default pool of its

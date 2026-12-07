@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the supercluster's status rollup (design-superclusters.md §4.3):
 // the phase table, the lowest fault tolerance, the capacity sums, and which
 // members placement may choose. The rollup is a pure function of the members

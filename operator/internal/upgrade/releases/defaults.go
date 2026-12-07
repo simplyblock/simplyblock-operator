@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The prepare check that names the chart defaults an upgrade changes under a
 // release that does not set them (design-release-upgrade.md §7.4). It lives
 // beside the other generic checks because every release upgrade can change a

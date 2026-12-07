@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the chart defaults an upgrade changes under a release that does
 // not set them: the defaults read from each revision, the revision
 // `helm upgrade` is applying, the target chart's embedded defaults, and the

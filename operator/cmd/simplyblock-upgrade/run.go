@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What every command does before it does its own work: connect, choose a
 // reporter, and build the scope the framework's rules run against. It is one
 // function so the three commands cannot differ in how they read the cluster,

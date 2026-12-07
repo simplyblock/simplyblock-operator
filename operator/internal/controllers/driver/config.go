@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The two ConfigMaps both plugins mount.
 //
 // Neither carries the control plane's address or credentials, and that is not an

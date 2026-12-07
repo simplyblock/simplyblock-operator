@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // U-02, U-35, U-36, U-37, and the sidecar rows U-85 to U-87.
 //
 // The registration and the snapshot class both carry spec.driverName, and the

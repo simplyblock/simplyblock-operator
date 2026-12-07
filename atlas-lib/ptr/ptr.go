@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package ptr provides helpers for pointers to values, which generated API
 // request bodies and Kubernetes types use pervasively for optional fields.
 package ptr

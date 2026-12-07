@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for controller calls on a volume of another site's control plane (a
 // split control plane) after it failed over onto this site: the PV keeps the
 // handle of the source volume on the other site, which may be cut off, and

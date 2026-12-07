@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // One managed site's deployment flow, as the hub drives it: a ManifestWork that
 // carries a discovery to the site and, once the site's draft names nodes, what
 // the hub applies onto that draft; and ManagedClusterViews that project the

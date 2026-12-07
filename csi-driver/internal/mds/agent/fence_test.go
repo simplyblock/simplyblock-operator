@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the guest's fence (U-05 to U-14 and U-26 to U-30 of
 // test-plan-pnfs-mds-standby.md). Two or more hosts share one in-memory
 // namespace, so a test plays an old active, a newer one, and the clients

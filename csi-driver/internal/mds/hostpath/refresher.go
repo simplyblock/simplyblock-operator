@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Keeping the pod's redirects in step with the node's addresses: the runner
 // asks the proxy periodically and rebuilds the redirects only when the answer
 // changed.

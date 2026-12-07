@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The placement service's questions to a member's control plane: whether a
 // pool holds a volume of a name, and how many volumes a consistency group has,
 // each asked as that member.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The endpoint resolver: what the rest of the operator reads the control
 // plane's address from.
 //

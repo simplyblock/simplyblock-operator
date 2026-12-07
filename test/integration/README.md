@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 <!-- What running this suite needs from the host, and what to do when a run
 leaves the host unable to run it again. The Makefile carries the same facts as
 one-line comments beside the targets; this is the long form, because two of

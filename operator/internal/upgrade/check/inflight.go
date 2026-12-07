@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // §18's in-flight checks, which the design calls the ones that matter most.
 //
 // An operation the operator is partway through is state that lives in an object

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Building a ClusterDeploymentConfig from choices made per worker: which node
 // set it goes into, which devices and interfaces it hands over, and its failure
 // domain, plus the cluster settings once for the document.

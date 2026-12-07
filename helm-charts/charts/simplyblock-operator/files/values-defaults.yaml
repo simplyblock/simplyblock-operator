@@ -1,10 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH (modifications)
+# Copyright (c) Arm Limited and Contributors
+# Copyright (c) Intel Corporation
 # This file is generated from values.yaml by helm-charts/scripts/sync-chart-defaults.sh;
 # do not edit it by hand: edit values.yaml and run `make helm-sync`. The upgrade guards
 # in templates/validate-values.yaml read the chart's defaults here, because Helm keeps
 # values.yaml out of what a template can read.
-# SPDX-License-Identifier: Apache-2.0
-# Copyright (c) Arm Limited and Contributors
-# Copyright (c) Intel Corporation
 ---
 # -- The chart version whose defaults these are. Leave it out of a values file: the chart
 # fills it in, and refuses values laid over another chart's defaults, which is what

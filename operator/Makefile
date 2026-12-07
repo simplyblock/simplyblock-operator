@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Image URL to use all building/pushing image targets
 VERSION ?= 0.1.0
 IMG_BASE ?= quay.io/simplyblock-io/simplyblock-operator
@@ -85,13 +88,16 @@ help: ## Display this help.
 
 ##@ Development
 
+# The license header controller-gen writes into every manifest it generates.
+YAML_HEADER := hack/boilerplate.yaml.txt
+
 .PHONY: manifests
 manifests: controller-gen yq ## Generate WebhookConfiguration, ClusterRole and CustomResourceDefinition objects.
-	"$(CONTROLLER_GEN)" rbac:roleName=manager-role crd:allowDangerousTypes=true webhook paths="./..." output:crd:artifacts:config=config/crd/bases
-	@# controller-gen has no marker for spec.conversion, so the stanza is written
-	@# back after every regeneration. The upgrade tool embeds these files through
-	@# config/crd/bases/bases.go, so the stanza reaches its binary too.
-	@bash hack/apply-conversion-webhook.sh config/crd/bases "$(YQ)"
+	@# headerFile puts the license header into each generated manifest; the
+	@# yq edits below keep it.
+	"$(CONTROLLER_GEN)" rbac:roleName=manager-role,headerFile="$(YAML_HEADER)" \
+		crd:allowDangerousTypes=true,headerFile="$(YAML_HEADER)" webhook:headerFile="$(YAML_HEADER)" \
+		paths="./..." output:crd:artifacts:config=config/crd/bases
 	@# The +simplyblock: field markers become CRD annotations the Control Center
 	@# reads; controller-gen cannot carry a custom marker into a CRD itself.
 	@bash hack/apply-field-markers.sh config/crd/bases "$(YQ)"
@@ -100,12 +106,16 @@ manifests: controller-gen yq ## Generate WebhookConfiguration, ClusterRole and C
 	@# the CRDs just generated, so controller-gen's webhook pass runs once more to
 	@# register what it declares.
 	@go run ./hack/fieldmarkers -webhook internal/webhook/zz_generated.operatormanaged.go config/crd/bases
-	"$(CONTROLLER_GEN)" webhook paths="./..."
+	"$(CONTROLLER_GEN)" webhook:headerFile="$(YAML_HEADER)" paths="./..."
 	@# Those webhooks fail closed and read only spec, so a matchCondition keeps
 	@# every metadata-only update off them: removing a finalizer while the
 	@# operator is down must not wait for the operator. A webhook marker cannot
 	@# express matchConditions, so they are set on the generated file.
-	@"$(YQ)" -i '(select(.kind == "ValidatingWebhookConfiguration") | .webhooks[] | select(.name | test("^voperatormanaged-")) | .matchConditions) = [{"name": "spec-changed", "expression": "!has(object.spec) || !has(oldObject.spec) || object.spec != oldObject.spec"}]' config/webhook/manifests.yaml
+	@"$(YQ)" -i '(select(.kind == "ValidatingWebhookConfiguration") | .webhooks[] | select(.name | test("^vmanaged-")) | .matchConditions) = [{"name": "spec-changed", "expression": "!has(object.spec) || !has(oldObject.spec) || object.spec != oldObject.spec"}]' config/webhook/manifests.yaml
+	@# The converted kinds come out of controller-gen serving v1alpha1 and
+	@# v1alpha2. The installed CRDs keep v1alpha2 alone; the upgrade tool gets the
+	@# two-version copies with the conversion stanza in config/crd/conversion.
+	@bash hack/split-converted-crds.sh config/crd "$(YQ)"
 
 .PHONY: generate
 generate: controller-gen openapi ## Generate code containing DeepCopy, DeepCopyInto, and DeepCopyObject method implementations.

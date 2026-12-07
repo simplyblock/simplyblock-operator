@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Which image the two plugins run when the spec does not say.
 //
 // The driver ships from the same build as the operator that reconciles it, so

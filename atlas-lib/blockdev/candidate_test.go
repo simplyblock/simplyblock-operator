@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Which devices a candidacy pass hands over, and the reason it gives for each
 // one it does not.
 //

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The event reasons this package emits.
 //
 // Events land on the object an administrator has open. For the entity that is

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests that a managed control plane runs its Prometheus through the
 // prometheus-operator, scraping what the install runs, and that an upgrade
 // copies the old Prometheus's data before replacing it.
@@ -58,7 +61,7 @@ func findUnstructured(t *testing.T, objects []client.Object, kind, name string) 
 // Prometheus runs through the prometheus-operator: a Prometheus resource under
 // the account the management API trusts, and one monitor per scrape job.
 func TestTheInstallRunsPrometheusThroughThePrometheusOperator(t *testing.T) {
-	objects := managementAPIObjects(localControlPlane())
+	objects := managementAPIObjects(monitoredControlPlane())
 	for _, obj := range objects {
 		if _, ok := obj.(*appsv1.StatefulSet); ok && obj.GetName() == ComponentPrometheus {
 			t.Error("the install still carries its own Prometheus StatefulSet")
@@ -392,7 +395,7 @@ func servingCertificateApplied(t *testing.T, c client.Client) bool {
 // pass, the ApplyingAPI step never finished, and the management API's serving
 // Certificate behind it was never created, so no control-plane pod started.
 func TestAKindTheClusterDoesNotServeIsLeftOutOfTheInstall(t *testing.T) {
-	cp := localControlPlane()
+	cp := monitoredControlPlane()
 	c := openShiftMonitoringClient(t, "", cp)
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
 
@@ -414,7 +417,7 @@ func TestAKindTheClusterDoesNotServeIsLeftOutOfTheInstall(t *testing.T) {
 // last object of the step, so any monitoring object the API server refused kept
 // the management API from starting. Monitoring is optional and the API is not.
 func TestARefusedMonitoringObjectDoesNotHoldBackTheServingCertificate(t *testing.T) {
-	cp := localControlPlane()
+	cp := monitoredControlPlane()
 	c := openShiftMonitoringClient(t, "ServiceMonitor", cp)
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
 

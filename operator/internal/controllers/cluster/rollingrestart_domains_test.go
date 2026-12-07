@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the rolling restart of a cluster in failure-domain mode, where the
 // walk takes the nodes of one failure domain down together.
 //

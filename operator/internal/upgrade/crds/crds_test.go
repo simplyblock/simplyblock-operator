@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the CRDs the binary carries.
 //
 // They are about the embedded set itself and not about a fixture, because the
@@ -8,10 +11,14 @@
 package crds
 
 import (
+	"os"
+	"path"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	"k8s.io/utils/ptr"
 )
 
 func TestLoad_ReadsEveryEmbeddedCRD(t *testing.T) {
@@ -105,6 +112,50 @@ func TestMatches_SeesARealConversionStrategy(t *testing.T) {
 	}
 }
 
+func TestMatches_HoldsAgainstAConversionWebhookTheAPIServerCompleted(t *testing.T) {
+	// The generated file names the webhook's service without a port and
+	// without a CA bundle. The API server stores port 443, and the bundle is
+	// set at run time. Without both allowances, the CRD step failed its own
+	// verification on every CRD that converts, right after applying it.
+	definition := Definition{Object: &apiextensionsv1.CustomResourceDefinition{
+		Spec: apiextensionsv1.CustomResourceDefinitionSpec{
+			Versions: []apiextensionsv1.CustomResourceDefinitionVersion{{Name: "v1alpha2", Served: true, Storage: true}},
+			Conversion: &apiextensionsv1.CustomResourceConversion{
+				Strategy: apiextensionsv1.WebhookConverter,
+				Webhook: &apiextensionsv1.WebhookConversion{
+					ConversionReviewVersions: []string{"v1"},
+					ClientConfig: &apiextensionsv1.WebhookClientConfig{
+						Service: &apiextensionsv1.ServiceReference{Namespace: "simplyblock", Name: "webhook"},
+					},
+				},
+			},
+		},
+	}}
+
+	stored := definition.Object.DeepCopy()
+	stored.Spec.Conversion.Webhook.ClientConfig.Service.Port = ptr.To(int32(443))
+	if !definition.Matches(stored) {
+		t.Error("a CRD whose webhook port the API server defaulted does not match its file")
+	}
+
+	stored.Spec.Conversion.Webhook.ClientConfig.CABundle = []byte("issued at run time")
+	if !definition.Matches(stored) {
+		t.Error("a CRD whose webhook CA bundle was set at run time does not match its file")
+	}
+
+	moved := definition.Object.DeepCopy()
+	moved.Spec.Conversion.Webhook.ClientConfig.Service.Port = ptr.To(int32(8443))
+	if definition.Matches(moved) {
+		t.Error("a CRD whose webhook listens on another port matches")
+	}
+
+	renamed := definition.Object.DeepCopy()
+	renamed.Spec.Conversion.Webhook.ClientConfig.Service.Name = "another"
+	if definition.Matches(renamed) {
+		t.Error("a CRD whose webhook is another service matches")
+	}
+}
+
 func TestLoad_MatchesTheGeneratedCRDs(t *testing.T) {
 	// The copy is generated, so the thing worth holding still is that it was
 	// generated from the CRDs next door rather than edited here.
@@ -115,7 +166,7 @@ func TestLoad_MatchesTheGeneratedCRDs(t *testing.T) {
 
 	for _, definition := range loaded {
 		want := definition.Group() + "_"
-		if !strings.HasPrefix(strings.TrimPrefix(definition.Source, manifestDir+"/"), want) {
+		if !strings.HasPrefix(path.Base(definition.Source), want) {
 			t.Errorf("%s is not a generated CRD file name (want prefix %q)", definition.Source, want)
 		}
 	}
@@ -183,5 +234,93 @@ func TestParse_RefusesSomethingThatIsNotACRD(t *testing.T) {
 				t.Errorf("error is %q, want it to mention %q", err, tc.want)
 			}
 		})
+	}
+}
+
+// convertedKinds reads config/crd/converted-kinds.txt, the list the split in
+// hack/split-converted-crds.sh works from.
+func convertedKinds(t *testing.T) map[string]bool {
+	t.Helper()
+
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "config", "crd", "converted-kinds.txt"))
+	if err != nil {
+		t.Fatalf("reading converted-kinds.txt: %v", err)
+	}
+	out := map[string]bool{}
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		out[line] = true
+	}
+	if len(out) == 0 {
+		t.Fatal("converted-kinds.txt lists no CRD, so the assertions below would hold vacuously")
+	}
+	return out
+}
+
+// The API upgrade still serves v1alpha1 for the converted kinds while it
+// migrates their objects, although the installed CRDs no longer do. So the set
+// it applies takes those kinds from the two-version copies, with the
+// conversion webhook, and every other kind from the installed CRDs.
+func TestLoadConverting_ServesBothVersionsOfTheConvertedKindsOnly(t *testing.T) {
+	loaded, err := LoadConverting()
+	if err != nil {
+		t.Fatalf("LoadConverting: %v", err)
+	}
+	converted := convertedKinds(t)
+
+	seen := 0
+	for _, definition := range loaded {
+		served := strings.Join(definition.Served(), ",")
+		if !converted[definition.Name()] {
+			if definition.Shape() != ShapeSingle || definition.ConversionStrategy() != apiextensionsv1.NoneConverter {
+				t.Errorf("%s serves %s with strategy %s; a kind that is not converted serves one version and converts nothing",
+					definition.Source, served, definition.ConversionStrategy())
+			}
+			continue
+		}
+
+		seen++
+		if served != "v1alpha1,v1alpha2" {
+			t.Errorf("%s serves %s, want v1alpha1,v1alpha2", definition.Source, served)
+		}
+		if storage, _ := definition.Storage(); storage != "v1alpha2" {
+			t.Errorf("%s stores %s, want v1alpha2", definition.Source, storage)
+		}
+		if definition.ConversionStrategy() != apiextensionsv1.WebhookConverter {
+			t.Errorf("%s converts by %s, want Webhook", definition.Source, definition.ConversionStrategy())
+		}
+		if !strings.HasPrefix(definition.Source, "config/crd/conversion/") {
+			t.Errorf("%s is not taken from config/crd/conversion", definition.Source)
+		}
+	}
+	if seen != len(converted) {
+		t.Errorf("LoadConverting returned %d of the %d converted kinds", seen, len(converted))
+	}
+}
+
+// The installed set is what a release upgrade applies, and a release upgrade
+// deploys no conversion webhook.
+func TestLoad_IsTheInstalledSet(t *testing.T) {
+	loaded, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	converted := convertedKinds(t)
+
+	seen := 0
+	for _, definition := range loaded {
+		if converted[definition.Name()] {
+			seen++
+		}
+		if definition.Shape() != ShapeSingle || definition.ConversionStrategy() != apiextensionsv1.NoneConverter {
+			t.Errorf("%s serves %v with strategy %s; the installed set serves one version and converts nothing",
+				definition.Source, definition.Served(), definition.ConversionStrategy())
+		}
+	}
+	if seen != len(converted) {
+		t.Errorf("Load returned %d of the %d converted kinds", seen, len(converted))
 	}
 }

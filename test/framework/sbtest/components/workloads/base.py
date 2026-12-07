@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """The base of every fio workload: what it does around the part that makes it specific.
 
 A workload decides what to provision and how to lay pods out, and that is all a subclass

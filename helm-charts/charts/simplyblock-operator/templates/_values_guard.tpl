@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 {{/*
 Helpers of the guards in validate-values.yaml against an upgrade that loses the
 release's values: which values differ from the chart's defaults, and which of

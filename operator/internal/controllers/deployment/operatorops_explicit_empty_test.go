@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // An OperatorOps written with explicit empties in spec.discover (workers: [],
 // nodeSelector: {}) must take the controller's finalizer writes, adding and
 // removing. spec.discover's immutability rule compares the block as stored,

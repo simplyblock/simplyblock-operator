@@ -1,4 +1,7 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Regression test: Kubernetes VolumeGroupSnapshot / consistency groups (Phase 2).
 #
 # Exercises the Kubernetes-native group-snapshot path end to end, on top of the

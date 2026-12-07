@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Turning what atlas/inventory read into what the probe reports.
 //
 // It is a translation and nothing more: no filtering, no judgment, and no

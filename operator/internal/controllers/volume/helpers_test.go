@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The scaffolding this package's unit tests share: a scheme, a fake client, a
 // fake control plane, and the objects a migration needs to exist.
 //

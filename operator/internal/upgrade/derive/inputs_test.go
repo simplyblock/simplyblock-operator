@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for what each row reads out of the graph. The boundary tests prove the
 // formulas, and these prove that a row is fed the names the operator would
 // actually feed it, which is the half an arithmetic test cannot reach.

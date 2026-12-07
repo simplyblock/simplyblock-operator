@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for read-only mappings: creating one, reading the mode back, making an
 // existing mapping read-only, and keeping it read-only across every reload.
 

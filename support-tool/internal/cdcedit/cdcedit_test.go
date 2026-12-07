@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Building documents from the editor's choices against the fixture bundle: the
 // prefill from the bundle's own CDC and from its reports, the grouping, and what
 // an edit keeps.

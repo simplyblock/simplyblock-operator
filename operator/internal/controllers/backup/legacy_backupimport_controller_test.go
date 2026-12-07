@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the BackupImport reconciler reads off the control plane's export
 // endpoint, and what it refuses.
 //

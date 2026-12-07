@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for a dm-linear layer built read-only, for a volume every consumer only
 // reads: the mapping it hands up refuses writes, whether the layer creates it
 // or finds it made writable by an earlier driver.

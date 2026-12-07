@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Surviving a Kubernetes worker being drained.
 //
 // The window runs backward from an ordinary disruption budget: one that allows no

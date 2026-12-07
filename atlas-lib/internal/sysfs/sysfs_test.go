@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The attribute readers against an attribute the kernel never answers.
 //
 // A FIFO with no writer stands in for the stuck attribute: opening it blocks in

@@ -1,18 +1,5 @@
-/*
-Copyright 2025.
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-    http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
-*/
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
 
 package main
 
@@ -157,8 +144,9 @@ func init() {
 	utilruntime.Must(apiextensionsv1.AddToScheme(scheme))
 	utilruntime.Must(simplyblockv1alpha1.AddToScheme(scheme))
 	// v1alpha2 is the shape every controller reads for the kinds that have one.
-	// v1alpha1 stays registered because it is still the storage version and still
-	// served (design-property-renames.md §3.8).
+	// v1alpha1 stays registered for the kinds that exist only at v1alpha1; the
+	// installed CRDs of the kinds that moved do not serve it
+	// (design-property-renames.md §3.2).
 	utilruntime.Must(simplyblockv1alpha2.AddToScheme(scheme))
 	// external-snapshotter VolumeGroupSnapshot is deliberately not registered:
 	// a cluster serves it at v1beta1, v1beta2, or v1, and a typed read pins one.

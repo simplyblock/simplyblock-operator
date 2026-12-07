@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Where a staged volume's context is kept, and the capacity rounding the
 // controller service publishes with.
 //

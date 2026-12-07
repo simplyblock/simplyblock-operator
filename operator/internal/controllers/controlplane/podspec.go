@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The pieces every workload built from the control plane's own image shares.
 //
 // Three of the four workloads in the management API step are the same thing with

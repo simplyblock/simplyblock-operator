@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The claim shapes a StorageClass's volumes can take: which access modes, in
 // which volume mode, and whether one can be the target of a clone. The CSI
 // driver enforces these at CreateVolume, and the operator describes them to

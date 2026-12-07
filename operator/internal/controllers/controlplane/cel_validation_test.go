@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Validation of the CEL rules compiled into the ControlPlane CRD schema, run
 // against a real apiserver. It lives here rather than under internal/webhook
 // because there is no webhook involved: the rules are enforced by the apiserver

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The JoinConsistencyGroup steps up to the swap: resolving the group, the plan
 // and its preflight, the child migration, the join, and the selection of the
 // subsystem the group ends up in (design-cg-live-subsystem-flip.md §5.5, §7).

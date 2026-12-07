@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The volume-group layer: which members a volume is made of, and whether they
 // are mapped on this host.
 //

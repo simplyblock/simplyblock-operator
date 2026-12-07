@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The eviction API against the budgets the operator raises on one worker, run
 // on a real apiserver because the refusal under test is the apiserver's own.
 //

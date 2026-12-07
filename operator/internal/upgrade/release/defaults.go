@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The chart defaults an upgrade changes under a release that does not set them.
 //
 // `helm upgrade --reset-then-reuse-values` takes the target chart's defaults and

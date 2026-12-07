@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a fresh install's own objects must survive: admission, on a cluster where
 // the operator serving the webhooks is part of the same install and is not up
 // yet.

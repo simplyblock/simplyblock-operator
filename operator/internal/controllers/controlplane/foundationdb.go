@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The FoundationDB half of the install: the operator that reconciles
 // FoundationDBClusters, the accounts and roles it and the database pods need,
 // and the FoundationDBCluster itself.

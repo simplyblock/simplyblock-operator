@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Conversion of StorageClusterOps between this version and the v1alpha2 hub.
 //
 // Three properties are renames (design-property-renames.md §2.1, §2.2, and

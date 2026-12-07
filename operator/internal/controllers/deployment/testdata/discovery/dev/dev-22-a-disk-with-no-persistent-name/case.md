@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # DEV-22
 
 **Mutation.** A virtio disk with no persistent name beside two named ones, allow list in kernel paths

@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Design Document: API Upgrade and Resource-Model Migration
 
 **Status:** Partially Implemented  
@@ -467,13 +472,19 @@ operator carrying its controller is running.
 
 ### 7.4 What the Manifests Declare
 
-There is one set of CRD manifests rather than a staged pair. Each of the seven
-converting CRDs serves both versions and stores `v1alpha2` from the moment it is
-applied, because `+kubebuilder:storageversion` sits on the `v1alpha2` type and
-controller-gen writes the flag from there:
+Each of the seven converting kinds has two CRD manifests, generated from one
+controller-gen run. Both store `v1alpha2` from the moment they are applied,
+because `+kubebuilder:storageversion` sits on the `v1alpha2` type and
+controller-gen writes the flag from there.
+
+- `operator/config/crd/bases` holds the CRD every install channel applies: the
+  Helm chart, the OLM bundle, and the Kustomize installer. It serves `v1alpha2`
+  alone and has no `conversion` stanza.
+- `operator/config/crd/conversion` holds the CRD the upgrade applies (§11). It
+  serves both versions and converts through the webhook of §6:
 
 ```yaml
-# operator/config/crd/bases/storage.simplyblock.io_storageclusters.yaml
+# operator/config/crd/conversion/storage.simplyblock.io_storageclusters.yaml
 spec:
   group: storage.simplyblock.io
   names:
@@ -499,25 +510,36 @@ spec:
           port: 443
 ```
 
-**One set of manifests is what a fresh install needs.** A cluster installed today
-has no `v1alpha1` object to convert, so it writes `v1alpha2` from the first write,
-converts nothing, and deploys no webhook. Holding storage at `v1alpha1` in the
-shipped manifests would make the ordinary install the exceptional case: every
-object would be stored in a version nothing reads, behind a webhook that exists
-only for upgrades.
+**The installed CRD serves only what the operator reads.** A cluster installed
+today has no `v1alpha1` object to convert, so it writes `v1alpha2` from the first
+write, converts nothing, and deploys no webhook. A `v1alpha1` version on the
+installed CRD would need the conversion webhook to answer every read of it, and
+no install channel deploys that webhook: on an OLM install every `v1alpha1` read
+fails, and so does every `InstallPlan` once an object exists, because OLM lists
+the existing objects at each served version before it replaces a CRD. The
+operator reads every kind at `v1alpha2` (`internal/storedversion` holds it to
+that), so nothing an install channel deploys needs `v1alpha1`.
 
-**The `conversion` stanza is written into the base rather than patched over it.**
-`operator/hack/apply-conversion-webhook.sh` runs after controller-gen, which
-regenerates each base from the Go types and has no marker for `spec.conversion`,
-and writes the stanza into every CRD named by
-`operator/config/crd/converted-kinds.txt`. That file is the single list three
-consumers have to agree on (the script, the webhook registration in
-`internal/webhook/conversion.go`, and the CA injection in
-`internal/webhook/cert.go`), and `TestConvertedKindsMatchTheManifestList` asserts
-two of them against each other. A Kustomize patch would reach `make install` and
-the installer and miss the chart, which copies `config/crd/bases` verbatim into
-its own `crds/` directory and does not template it, and the chart is what
-installs these CRDs on a cluster.
+Removing `v1alpha1` from the installed CRD cannot prune a stored object. A fresh
+install has none. `helm upgrade` never replaces a CRD (§13.1). The API server
+refuses a CRD whose versions omit one that `.status.storedVersions` still lists,
+and OLM refuses the `InstallPlan` for the same reason (§13.2).
+
+**Both manifests come from one generation.** controller-gen writes every
+converting kind serving both versions into `config/crd/bases`.
+`operator/hack/split-converted-crds.sh` then runs, for every CRD named by
+`operator/config/crd/converted-kinds.txt`: it copies the two-version CRD into
+`config/crd/conversion`, writes the `conversion` stanza into the copy
+(controller-gen has no marker for `spec.conversion`), and removes `v1alpha1`
+from the CRD in `config/crd/bases`. The split edits the generated files rather
+than patching them with Kustomize because the Helm chart copies
+`config/crd/bases` verbatim into its own `crds/` directory and does not template
+it. `converted-kinds.txt` is the single list three consumers agree on (the
+script, the webhook registration in `internal/webhook/conversion.go`, and the CA
+injection in `internal/webhook/cert.go`), and
+`TestConvertedKindsMatchTheManifestList` asserts two of them against each other.
+`TestInstalledCRDsServeOneVersion` and `TestInstalledCRDsNameNoConversionWebhook`
+in `config/crd/bases` hold the installed set to one version and no webhook.
 
 **The ten single-version CRDs keep `strategy: None`.** A `conversion` stanza on a
 kind with one version is a dependency on a Deployment that has no reason to exist
@@ -754,9 +776,9 @@ installed is a write that can only introduce risk.
 The whole set is embedded in the installer binary so that the version of the
 CRDs always matches the version of the conversion code that converts them.
 `go:embed` cannot reach outside the directory of the file that declares it, so
-the embedding package is `config/crd/bases` itself, next to the files
-controller-gen writes, and `internal/upgrade/crds` imports it. The operator
-module carries one committed copy of each CRD.
+each of `config/crd/bases` and `config/crd/conversion` embeds its own files,
+and `internal/upgrade/crds` imports both, taking a converting kind from
+`config/crd/conversion` in place of its installed form (§7.4).
 
 **Which of the three groups a CRD is in is read from the CRD rather than from a
 table**, since a list of kinds is a second place to edit when a kind is added
@@ -965,8 +987,8 @@ the values of the deployed release, rewrites the keys the release renames, and
 passes the result to the upgrade.
 
 **The chart's CRDs are not what installed `v1alpha2`.** §11 did that. The chart
-carries the same CRDs so that a fresh install of the new chart is correct, and
-`helm upgrade` ignores them.
+carries the installed CRDs of §7.4, which serve `v1alpha2` alone, so that a
+fresh install of the new chart is correct, and `helm upgrade` ignores them.
 
 The installer waits for the operator deployment to become ready.
 
@@ -977,11 +999,16 @@ owns the CRDs in the bundle. The installer does not run `helm upgrade` there,
 and it must not apply CRDs OLM considers its own, because OLM reconciles them
 back.
 
-The phase therefore inverts: the installer deploys the conversion webhook and
-proves it works, then the user approves the `InstallPlan`, and the installer
-verifies afterward that the CRDs OLM applied carry both versions and the
-conversion stanza. Whether the bundle can declare the conversion webhook at all,
-given that its deployment is not part of the bundle, is unsettled (§32, Q1).
+The bundle carries the installed CRDs of §7.4, which serve `v1alpha2` alone and
+name no conversion webhook, so the bundle neither deploys nor declares one.
+
+The phase therefore inverts. The installer deploys the conversion webhook,
+applies the two-version CRDs of §11, and migrates the objects, and the storage
+rewrite of §24 runs to completion before the user approves the `InstallPlan`.
+The order is forced: the bundle's CRDs omit `v1alpha1`, and the API server
+refuses such a CRD, and OLM the plan, while `.status.storedVersions` still
+lists `v1alpha1`. Once OLM has applied the bundle the seven CRDs serve
+`v1alpha2` alone, and the conversion webhook is removed as §28 describes.
 
 ### 13.3 Operator Smoke Test
 
@@ -2555,7 +2582,7 @@ prose, its check is here and not repeated in both places.
 
 - [ ] It verifies real conversion rather than Pod readiness.
 - [ ] It translates the deployed release's values, and handles an OLM install
-      (§32, Q1).
+      (§13.2).
 - [ ] It modifies no application resource topology, and the user can verify the
       cluster before `migrate` runs.
 
@@ -2610,7 +2637,7 @@ prose, its check is here and not repeated in both places.
 
 | #   | Question                                                                                                                                                                                                                                                                                                                                                                                                         | Owner         |
 |-----|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------|
-| Q1  | How does an OLM bundle declare a conversion webhook whose deployment the bundle does not contain? A `ClusterServiceVersion` can declare a `ConversionWebhook` for a deployment it installs, which the temporary webhook of §6.1 is not                                                                                                                                                                           | Operator team |
+| Q1  | Resolved: the bundle declares none. Its CRDs serve `v1alpha2` alone (§7.4), and the conversion webhook belongs to the upgrade, which finishes before the `InstallPlan` is approved (§13.2)                                                                                                                                                                                                                       | Operator team |
 | Q2  | What becomes of the registered `Task` kind? `design-crd-model.md` §9.1 states explicitly that this is not decided, and the answer decides whether §16.2 gains a fifth row                                                                                                                                                                                                                                        | Operator team |
 | Q3  | Does `MaxLength` join the marker set the `api-design` skill owns, and does `check-crds.py` audit a name-bearing field that carries none? No field in the seventeen kinds carries one today, so every one of them is a finding on the audit's first run                                                                                                                                                           | Operator team |
 | Q4  | May the migration rewrite a derived name into the truncate-and-hash form on a user's behalf? It resolves the violation without a data migration, and it changes a string a runbook or a dashboard may select on. §19.5 says the value has to keep working when it is already inside live `PersistentVolume` objects, which is the case that decides this                                                         | Operator team |

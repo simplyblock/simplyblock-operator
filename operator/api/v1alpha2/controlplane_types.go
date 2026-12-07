@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ControlPlane in the shape design-controlplane.md settles: FoundationDB
 // together with the management API, either installed here by the operator or
 // owned by a remote control plane, expressed as one object.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The read-only RPCs: what a volume is, and whether the driver can serve it the
 // way a caller intends to use it.
 package controller

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What each step of each action does, and how it knows it is finished.
 //
 // Every entry here obeys the same two rules, and both come from §7.2:
@@ -92,7 +95,7 @@ func (r *StorageNodeOpsReconciler) request(
 			return true, nil
 		}
 		call = func() error {
-			if err := r.API.ShutdownNode(ctx, clusterID, nodeID); err != nil {
+			if err := r.API.ShutdownNode(ctx, clusterID, nodeID, boolValue(ops.Spec.Force)); err != nil {
 				return fmt.Errorf("shut down node %s: %w", ops.Spec.NodeRef, err)
 			}
 			return nil

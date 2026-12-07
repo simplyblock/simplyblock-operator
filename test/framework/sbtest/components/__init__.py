@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Bundled components. Importing this module registers them all.
 
 Grouped by what they touch: `logs` collects container logs (live or post-run), `nvme`

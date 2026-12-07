@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 //go:build go1.22
 
 // Package cpsim provides primitives to interact with the openapi HTTP API.

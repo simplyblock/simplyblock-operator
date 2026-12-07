@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What each step builds, and the properties of it that other parts of this
 // design rest on.
 //
@@ -26,9 +29,10 @@ import (
 // Every component the phase table watches is a workload some step applies.
 // A component in the table that nothing installs is one whose counts are always
 // zero, which for an essential one would hold every controller in the operator
-// on a workload nobody asked for.
+// on a workload nobody asked for. The exporter is applied only with monitoring
+// enabled, so the check runs against a monitored control plane.
 func TestEveryWatchedComponentIsOneTheInstallApplies(t *testing.T) {
-	cp := localControlPlane()
+	cp := monitoredControlPlane()
 	applied := map[string]bool{}
 	for _, obj := range append(foundationDBObjects(cp, fdbSpread{}),
 		managementAPIObjects(cp)...) {
@@ -364,7 +368,7 @@ func podReferences(spec corev1.PodSpec) []string {
 // The exporter is deliberately not on that image: it is upstream's, and its
 // version is independent of the control plane's.
 func TestTheExporterDoesNotRunTheControlPlanesImage(t *testing.T) {
-	cp := localControlPlane()
+	cp := monitoredControlPlane()
 
 	exporter := findDeployment(t, managementAPIObjects(cp), ComponentFDBExporter)
 
@@ -380,7 +384,7 @@ func TestTheExporterDoesNotRunTheControlPlanesImage(t *testing.T) {
 // stamp that rolls them when it changes is tested in clusterfile_test.go, and it
 // reaches only the workloads this test finds mounting the file.
 func TestEveryWorkloadThatReachesTheDatabaseMountsTheClusterFile(t *testing.T) {
-	cp := localControlPlane()
+	cp := monitoredControlPlane()
 
 	for _, name := range []string{
 		ComponentWebAPI, ComponentTasks, ComponentMonitoring, ComponentAdminControl,

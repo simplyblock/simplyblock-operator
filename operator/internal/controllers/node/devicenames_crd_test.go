@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StorageNode CRD as the API server enforces it: spec.config.deviceNames
 // and the deprecated spec.config.pcieAllowList carry no immutability rule,
 // because migration and the allow-list fold write them. A CEL rule binds

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // That a run never proposes a disk that is already a simplyblock volume.
 //
 // A volume this product exported and some node attached is an NVMe-oF namespace

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A signature that was deliberately taken out, and the format it was taken from.
 //
 // wipefs is how a disk is released. It is root, it names one device, and its

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The checks every release upgrade runs before it changes anything: the
 // deployment is healthy, nothing is in flight, and it does not still store the
 // v1alpha1 API (design-release-upgrade.md §6.5, step 1). A release module adds

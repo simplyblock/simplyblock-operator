@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The reconcile step that compares the SPDK pod's network-status with the
 // declaration and records the result in status.network, with an event on the
 // first full attach and on a mismatch.
@@ -86,7 +89,7 @@ func (r *StorageNodeReconciler) shutDownMismatched(
 	if !mismatched || node.Status.Status == nodeStatusOffline || node.Status.Status == nodeStatusInShutdown {
 		return nil
 	}
-	if err := r.API.ShutdownNode(ctx, cluster.Status.UUID, node.Status.UUID); err != nil {
+	if err := r.API.ShutdownNode(ctx, cluster.Status.UUID, node.Status.UUID, false); err != nil {
 		return fmt.Errorf("shutting down the node whose SPDK pod holds a different address: %w", err)
 	}
 	return nil

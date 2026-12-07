@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package lvol
 
 import (
@@ -81,4 +84,19 @@ type Volume struct {
 	// GroupID is the consistency group the volume is an open member of, and
 	// empty when it is in none.
 	GroupID string
+}
+
+// The control plane's lifecycle strings for a volume that is on its way out.
+// It deletes a volume in the background: the volume reports in_deletion and
+// stays in every listing until the storage node has released it.
+const (
+	StatusInDeletion = "in_deletion"
+	StatusDeleted    = "deleted"
+)
+
+// Deleting reports whether the control plane is deleting the volume or has
+// deleted it. Such a volume still has its name and its handle, and neither can
+// be connected again.
+func (v Volume) Deleting() bool {
+	return v.Status == StatusInDeletion || v.Status == StatusDeleted
 }

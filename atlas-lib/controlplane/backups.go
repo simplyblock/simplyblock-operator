@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The control plane's backup layer: the copies a cluster's store holds, the
 // policies that schedule them, and the restore that turns one back into a
 // volume.

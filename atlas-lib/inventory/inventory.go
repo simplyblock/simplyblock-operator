@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A deployment's whole inventory, gathered in one call.
 //
 // This is the only place a caller has to know about to ask what there is to

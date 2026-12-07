@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Whether serviceAccountName carries the EKS role annotation a local control
 // plane's spec.source.local.eksRoleARN states, that the FoundationDB
 // accounts, which never reach S3, never do, and that a changed role rolls

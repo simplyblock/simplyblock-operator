@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 These CRDs cover all resource types for Simplyblock operator.
 Apart from the standard operations (create, get, update, delete), some have additional
 actions, specified in the "action" field.

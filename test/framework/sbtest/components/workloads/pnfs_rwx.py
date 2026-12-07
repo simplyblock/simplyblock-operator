@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """The pNFS workload: shared and private pNFS volumes, a fio instance in every container.
 
 pNFS exists for ReadWriteMany: several pods on several nodes reading and writing one

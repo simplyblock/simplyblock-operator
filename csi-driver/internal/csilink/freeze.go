@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The controller's way to a striped volume's freeze: Freeze and Thaw asked of
 // the operator over the controller's link, which relays them to the node that
 // stages the volume (atlas-lib/freeze/freezerpc). A controller without a live

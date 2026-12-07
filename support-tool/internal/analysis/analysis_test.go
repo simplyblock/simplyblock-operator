@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Analyzing the fixture bundles: the workers and their facts for both report
 // versions, and the CDC with what is wrong with it.
 

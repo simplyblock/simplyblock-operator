@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The allowlist's composition and its rendering into the form the policy reads.
 //
 // The rendering is tested separately from the rule because the two fail

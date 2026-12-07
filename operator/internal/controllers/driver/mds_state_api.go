@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The control-plane client the metadata server's state volume is managed
 // through, per storage cluster. A cluster a SimplyblockDriver declares in
 // spec.remoteClusters is reached at its own endpoint with its own secret; any

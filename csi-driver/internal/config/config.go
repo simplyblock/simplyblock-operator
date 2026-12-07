@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package config holds the CSI driver's parsed command-line configuration. It
 // is a leaf: the flags are bound in cmd/, and every other package reads the
 // struct without reaching back for anything else.

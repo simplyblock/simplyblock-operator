@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The activation gate for a cluster whose storage nodes are too few for its
 // erasure-coding scheme.
 //

@@ -1,8 +1,14 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Openings, per language
 
 The mechanics of the opening comment in each language, with examples that exist
-in the repository. Every example starts at line 1 of its file, and there is nothing
-above it.
+in the repository. Every file starts with the SPDX header (`new-files` rule 1),
+followed by a blank line. The examples below show what comes after that blank
+line, except where the language puts something above the header.
 
 ## Go: a file in an existing package
 
@@ -75,9 +81,9 @@ package main
 
 ## Python
 
-A module docstring as the very first statement, `"""` on the opening line with a
-one-line summary, then a blank line and the detail. A shebang comes above it in
-an executable script, and nothing else does.
+A module docstring as the first statement after the header, `"""` on the
+opening line with a one-line summary, then a blank line and the detail. In an
+executable script the shebang comes first, then the header.
 
 ```python
 """The runner — drives component lifecycles, then runs detectors over the evidence.
@@ -95,7 +101,7 @@ Sharing the judging half is what makes a check fixable against the run that moti
 
 ## Shell
 
-Shebang, then a `#` block: what the script does, how it is called, and what it
+Shebang, then the SPDX header, then a `#` block: what the script does, how it is called, and what it
 reads from the environment. A script that other things invoke documents its
 interface here, because there is no other place to look.
 
@@ -115,7 +121,8 @@ interface here, because there is no other place to look.
 #   TOOLS_STRICT=1      fail (don't warn) when a tool has no pinned hash
 ```
 
-(`scripts/tools.sh`, trimmed. `set -euo pipefail` goes below the block.)
+(`scripts/tools.sh`, trimmed and shown without its header lines. `set -euo
+pipefail` goes below the block.)
 
 ## YAML
 
@@ -155,9 +162,18 @@ A `#` block naming what it builds and how it relates to the rest of the build:
 
 ## Markdown
 
-The `# H1` is the opening, and a design document or test plan follows the
-metadata block defined by the `design-doc` skill. No comment above the H1, and
-no license header.
+The SPDX header sits in an HTML comment above the H1, and the `# H1` is the
+opening. A design document or test plan follows the metadata block defined by
+the `design-doc` skill.
+
+```markdown
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
+# New files
+```
 
 ## Go markers are not the opening
 

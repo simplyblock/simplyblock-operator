@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The captured-fleet cases: two real fleets, read by the real readers.
 //
 // Every other family in this package states a machine in Go — these disks, this

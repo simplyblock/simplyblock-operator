@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What survives the translation from a collected inventory into a report.
 //
 // The interesting cases are the ones that lose something if nobody is looking.

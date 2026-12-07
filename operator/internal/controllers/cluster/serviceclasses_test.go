@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for spec.serviceClasses: what the steady-state sync sends to the
 // control plane, when it sends nothing, and what it reports.
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package plans is the catalog of volume-stack shapes: one constructor per row
 // of the volume-stack design's plan table, each returning the layer list that
 // kind of volume is brought up from.

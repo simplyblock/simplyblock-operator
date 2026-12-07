@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The SPDK images a storage node should run and whether it runs them. A node's
 // desired images come from its own spec, then its cluster's, then the control
 // plane's defaults, and every restart the operator asks for carries them, which

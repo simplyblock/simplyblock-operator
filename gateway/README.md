@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # gateway
 
 The S3-compatible gateway (`simplyblock-s3-interface-spec.pdf`, Phase 1): an

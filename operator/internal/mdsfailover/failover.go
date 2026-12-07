@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The takeover of a storage cluster's metadata server (design-pnfs-mds-standby.md §7).
 // Each pass does one bounded step and resumes from the active record and the
 // exports' status, so a restart loses only timing.

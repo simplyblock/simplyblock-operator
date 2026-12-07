@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What each step of each action does, and how it knows it is finished.
 //
 // Every entry here obeys the same two rules, and both come from §6.2:

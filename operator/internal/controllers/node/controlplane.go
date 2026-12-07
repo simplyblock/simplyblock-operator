@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The control-plane surface this package needs, and the HTTP client that
 // satisfies it.
 //
@@ -191,7 +194,10 @@ type ControlPlane interface {
 	// recorded without its call having fired re-issues it (§7.2).
 	Suspend(ctx context.Context, clusterID, nodeID string) error
 	Resume(ctx context.Context, clusterID, nodeID string) error
-	ShutdownNode(ctx context.Context, clusterID, nodeID string) error
+	//
+	// ShutdownNode's force lets the shutdown past the control plane's resource
+	// floors and shutdown preconditions, which it otherwise refuses with 409.
+	ShutdownNode(ctx context.Context, clusterID, nodeID string, force bool) error
 	RestartNode(ctx context.Context, clusterID, nodeID string, params RestartParams) error
 
 	// Promote is the migration's last control-plane call and the one that cannot
@@ -335,8 +341,14 @@ func (c *httpControlPlane) Resume(ctx context.Context, clusterID, nodeID string)
 	return c.post(ctx, c.nodePath(clusterID, nodeID, "resume"), nil)
 }
 
-func (c *httpControlPlane) ShutdownNode(ctx context.Context, clusterID, nodeID string) error {
-	return c.post(ctx, c.nodePath(clusterID, nodeID, "shutdown"), nil)
+// ShutdownNode sends force as a query parameter, which is where the control
+// plane's shutdown endpoint reads it; it takes no body.
+func (c *httpControlPlane) ShutdownNode(ctx context.Context, clusterID, nodeID string, force bool) error {
+	path := c.nodePath(clusterID, nodeID, "shutdown")
+	if force {
+		path += "?force=true"
+	}
+	return c.post(ctx, path, nil)
 }
 
 func (c *httpControlPlane) RestartNode(

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The walk from a volume handle to the volume serving its data. A handle is
 // immutable once a PersistentVolume carries it, and a fail-over or a move
 // leaves it naming a volume that may be gone: the control plane keeps the

@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Test Plan: Client-Side Compression and Deduplication via VDO
 
 **Related design:** [`../designs/design-client-side-vdo-compression.md`](../designs/design-client-side-vdo-compression.md)
@@ -31,16 +36,20 @@ device scoping, and volume-group/logical-volume identity.
 
 ### Growing a Stack (`atlas-lib/lvm/grow_test.go`)
 
-| #    | Scenario                                                                   | Type     | Test                                                     |
-|------|----------------------------------------------------------------------------|----------|----------------------------------------------------------|
-| U-12 | Expand a physical volume to its device's current full size                 | Positive | `TestManager_ExpandPhysicalVolume`                       |
-| U-13 | Extend a volume group with an additional device                            | Positive | `TestManager_ExtendVolumeGroup`                          |
-| U-14 | Volume group extension propagates a runner error                           | Negative | `TestManager_ExtendVolumeGroup_WrapsRunnerError`         |
-| U-15 | Expand a logical volume by the additive `-l+100%FREE` form (design §3, §7) | Positive | `TestManager_ExpandLogicalVolume`                        |
-| U-16 | Read a logical volume's current size in bytes                              | Positive | `TestManager_LogicalVolumeSize`                          |
-| U-17 | Unparsable `lvs` size output is an error, not a silent zero                | Negative | `TestManager_LogicalVolumeSize_UnparsableOutput`         |
-| U-18 | Extend a logical volume to an absolute byte size                           | Positive | `TestManager_ExtendLogicalVolumeToSize`                  |
-| U-19 | Absolute-size extension propagates a runner error                          | Negative | `TestManager_ExtendLogicalVolumeToSize_WrapsRunnerError` |
+| #    | Scenario                                                                                                                                                                                        | Type       | Test                                                           |
+|------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------|----------------------------------------------------------------|
+| U-12 | Expand a physical volume to its device's current full size                                                                                                                                      | Positive   | `TestManager_ExpandPhysicalVolume`                             |
+| U-13 | Extend a volume group with an additional device                                                                                                                                                 | Positive   | `TestManager_ExtendVolumeGroup`                                |
+| U-14 | Volume group extension propagates a runner error                                                                                                                                                | Negative   | `TestManager_ExtendVolumeGroup_WrapsRunnerError`               |
+| U-15 | Expand a logical volume by the additive `-l+100%FREE` form (design §3, §7)                                                                                                                      | Positive   | `TestManager_ExpandLogicalVolume`                              |
+| U-16 | Read a logical volume's current size in bytes                                                                                                                                                   | Positive   | `TestManager_LogicalVolumeSize`                                |
+| U-17 | Unparsable `lvs` size output is an error, not a silent zero                                                                                                                                     | Negative   | `TestManager_LogicalVolumeSize_UnparsableOutput`               |
+| U-18 | Extend a logical volume to an absolute byte size                                                                                                                                                | Positive   | `TestManager_ExtendLogicalVolumeToSize`                        |
+| U-19 | Absolute-size extension propagates a runner error                                                                                                                                               | Negative   | `TestManager_ExtendLogicalVolumeToSize_WrapsRunnerError`       |
+| U-65 | lvextend reporting a new size that `matches existing size` (nothing free to add) is already at size, for a relative and an absolute grow. Regression: 2026-11-26-lvextend-matches-existing-size | Regression | `TestManager_LvextendMatchingTheExistingSizeIsAlreadyAtTarget` |
+| U-68 | Expanding a logical volume already at its target (`not larger than existing size`) has nothing to do, and succeeds                                                                              | Boundary   | `TestManager_ExpandLogicalVolume_AlreadyAtTarget`              |
+| U-69 | Extending a logical volume to the size it already has (`not larger than existing size`) has nothing to do, and succeeds                                                                         | Boundary   | `TestManager_ExtendLogicalVolumeToSize_AlreadyAtTarget`        |
+| U-70 | Any other lvextend failure, such as a volume group without the free space a grow needs, still fails                                                                                             | Negative   | `TestManager_ExpandLogicalVolume_OtherFailuresStillFail`       |
 
 ### Clone and Snapshot-Restore Identity (`atlas-lib/lvm/clone_test.go`)
 
@@ -148,8 +157,8 @@ run 36219557238).
 
 | #    | Scenario                                                                                                                                                                                                                                                                 | Type       | Test                                   |
 |------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------|----------------------------------------|
-| U-62 | Either client-side flag set with a multi-node access mode (many writers, one writer of many, many readers) is refused with `InvalidArgument`, and nothing is created (2026-11-25-vdo-multi-node: an RWX raw-block claim bound, and two hosts activated one volume group) | Regression | `TestAVDOVolumeRefusesMultiNodeAccess` |
-| U-63 | Either client-side flag set with a single-node raw-block claim is created                                                                                                                                                                                                | Positive   | `TestAVDOVolumeOnOneNodeIsCreated`     |
+| U-66 | Either client-side flag set with a multi-node access mode (many writers, one writer of many, many readers) is refused with `InvalidArgument`, and nothing is created (2026-11-25-vdo-multi-node: an RWX raw-block claim bound, and two hosts activated one volume group) | Regression | `TestAVDOVolumeRefusesMultiNodeAccess` |
+| U-67 | Either client-side flag set with a single-node raw-block claim is created                                                                                                                                                                                                | Positive   | `TestAVDOVolumeOnOneNodeIsCreated`     |
 
 ---
 
@@ -247,7 +256,7 @@ plan's scenarios.
 
 ## Coverage Summary
 
-64 unit scenarios across `atlas-lib/lvm`, `atlas-lib/lvm/vdo`, and the CSI
+70 unit scenarios across `atlas-lib/lvm`, `atlas-lib/lvm/vdo`, and the CSI
 driver's topology segment, 2 on-node integration scenarios on a kernel that
 carries VDO, plus 6 manual live-cluster scenarios covering what unit tests
 cannot reach (design §9).

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The attachment list a storage node's SPDK pod is started with: one element per
 // network attached through a definition, named so that no interface name
 // depends on the order Multus assigns.

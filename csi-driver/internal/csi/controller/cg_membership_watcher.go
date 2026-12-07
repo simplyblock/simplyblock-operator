@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The consistency-group membership watcher (design §4.5, Phase 4): a PVC
 // informer in the controller plugin that makes the membership label live for
 // the volume's whole life. A label added to an existing PVC joins its volume

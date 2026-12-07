@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // One pass over a storage cluster's metadata server workload that is neither
 // the pod template nor the takeover: the state volume, the allowed hosts of
 // every pod, the replica count, and the warning for a missing standby

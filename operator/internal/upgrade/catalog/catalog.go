@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The catalog the shipped tool runs: every discoverer, check, derivation, step,
 // and transformation this release knows about, in the order they run in.
 //

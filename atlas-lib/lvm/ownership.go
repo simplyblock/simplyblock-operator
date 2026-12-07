@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Ownership: the tag every group and volume this driver makes carries, and the
 // check every mutation in this package runs before it touches a group.
 //

@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # NET-34
 
 **Mutation.** The node's `InternalIP` on both `bond0` and `bond0.100`

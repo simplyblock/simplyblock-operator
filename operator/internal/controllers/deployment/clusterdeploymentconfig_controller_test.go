@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the expansion does, and the two things it refuses to do.
 //
 // The cases that matter most are §6's: a config creates or adds and never

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The TestFailover controller drives one non-disruptive test-failover drill to a
 // terminal phase and holds it there until the object is deleted.
 //

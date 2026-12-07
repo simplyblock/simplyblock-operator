@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # NET-25
 
 **Mutation.** Two otherwise equal 10G NICs at MTU 9000 and MTU 1500

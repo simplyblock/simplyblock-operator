@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for a cluster's workload names: the constant names a namespace's first
 // cluster keeps, the names every other cluster derives from its own, and the
 // hostname a worker has in either.

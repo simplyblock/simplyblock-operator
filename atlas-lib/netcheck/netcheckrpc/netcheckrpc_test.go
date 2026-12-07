@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the host check service's wire layer: that a selector and a report
 // survive the round trip, that a refusal is an answer and not a failed call,
 // and that a request the node would refuse is refused on both ends. What the

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StoragePool admission guard: a validating webhook that refuses a pool
 // naming a StorageCluster that does not exist, a striped pool its cluster
 // cannot serve, and a size ceiling the operator cannot read.

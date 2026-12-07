@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // MOCK EXTRAS — fixtures + routes for the data that is NOT part of control
 // plane API v2 read models: tasks & cluster event log (v2), and the

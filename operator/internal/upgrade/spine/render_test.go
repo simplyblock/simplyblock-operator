@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the tree. What is asserted is that every object appears, that the
 // second column says what becomes of it, and that the two kinds of loose end
 // are drawn rather than dropped, since an object missing from the tree is one a

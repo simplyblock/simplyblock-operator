@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Consistency-group volume handles: the identity a csi-addons VolumeGroup and
 // its group-level replication verbs address, kept distinct from a per-volume
 // handle so the driver's Replication verbs can route a whole group to the

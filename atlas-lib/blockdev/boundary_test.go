@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The zero rule and the read failures, at their boundaries.
 //
 // These inputs are constructed rather than captured, because what they test is a

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the placement service's wire layer, run over a real link: a
 // request survives the trip intact, only a CSI controller may ask, and the
 // status codes the operator answers with reach the driver unchanged, because

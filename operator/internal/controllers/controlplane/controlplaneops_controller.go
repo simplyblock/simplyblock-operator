@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The ControlPlaneOps reconciler: the lock, the three actions, and the finalizer
 // that releases the lock even when the operation is deleted while holding it.
 //

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // CreateVolume's refusals for a client-side compression or deduplication
 // class, which the node stages as LVM and VDO on the host that attaches it.
 

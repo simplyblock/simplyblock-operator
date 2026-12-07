@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A device's health: the health log it keeps about itself, and the assessment
 // an outside assessor records back so the control plane can alert on it.
 //

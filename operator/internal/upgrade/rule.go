@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The identity every extensible unit carries, and the registry that holds a set
 // of them. Both are here rather than beside each interface because a registry
 // of checks and a registry of steps differ only in their element type, and one

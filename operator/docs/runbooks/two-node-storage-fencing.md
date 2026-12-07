@@ -1,4 +1,9 @@
 <!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
+<!--
 Runbook: Kubernetes follows the arbiter's fencing on a two-node cluster
 (sbcli docs/design/two-node-kubernetes-fencing.md, mode witness). Written for the
 administrator setting it up and for support when a node stays fenced. Keep it in

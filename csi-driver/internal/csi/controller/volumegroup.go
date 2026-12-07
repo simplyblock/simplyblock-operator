@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The csi-addons VolumeGroup (GroupController) service (design
 // design-csi-addons-replication.md §14.3): the stock kubernetes-csi-addons
 // controller-manager dials it to form a backend consistency group before

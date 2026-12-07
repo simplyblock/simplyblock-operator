@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The ControlPlaneOps guard: a validating webhook that resolves
 // spec.controlPlaneRef at creation and refuses an operation naming a control
 // plane none of its actions can act on.

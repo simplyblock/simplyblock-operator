@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the install tells the control plane about the monitoring stack, read off
 // the workloads it builds.
 //
@@ -68,6 +71,12 @@ func TestMonitoringStaysOffWithoutTheObservabilityBlock(t *testing.T) {
 		container := findDeployment(t, objects, name).Spec.Template.Spec.Containers[0]
 		if got := envNamed(container.Env, "MONITORING_SECRET"); got != nil {
 			t.Errorf("%s carries MONITORING_SECRET with monitoring off: %v", name, got)
+		}
+	}
+
+	for _, obj := range objects {
+		if obj.GetName() == ComponentFDBExporter {
+			t.Errorf("the install carries the exporter's %T with monitoring off", obj)
 		}
 	}
 }

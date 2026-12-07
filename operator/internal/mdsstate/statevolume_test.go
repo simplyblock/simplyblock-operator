@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The state volume of a storage cluster's metadata server: created once, in
 // the pool of the first export, recorded before any promotion, and deleted with
 // the StatefulSet (design-pnfs-mds-standby.md §5.4, O-04 to O-06).
@@ -227,5 +230,79 @@ func TestFinalizeKeepsTheFinalizerWhenTheDeleteFails(t *testing.T) {
 	}
 	if !slices.Contains(reload(t, c, sts).Finalizers, kube.FinalizerMDSStateVolume) {
 		t.Error("the finalizer was removed while the volume still exists")
+	}
+}
+
+// Regression: a release upgrade deleted the StatefulSet the operator had
+// recorded a state volume on, and the finalizer deleted the volume. The
+// control plane deletes a volume in the background and lists it until it is
+// gone, so the StatefulSet created next found the dying volume by its name and
+// recorded it. No metadata server could be promoted on it afterward.
+func TestEnsureStateVolumeDoesNotAdoptAVolumeInDeletion(t *testing.T) {
+	api := mdsstatetest.New()
+	dying := api.Add(StateVolumeName("mds"))
+	api.Volumes[dying].Vol.Status = lvol.StatusInDeletion
+	sts := testSTS(nil)
+	c := kubeFor(t, sts)
+
+	h, err := (&StateVolume{Client: c, API: api}).Ensure(context.Background(), sts, testCluster, testPool)
+	if err != nil {
+		t.Fatalf("Ensure: %v", err)
+	}
+	if h == dying || api.Creates != 1 {
+		t.Errorf("Ensure = %q with %d creates, want a new volume beside the dying %q", h, api.Creates, dying)
+	}
+	if got := reload(t, c, sts).Annotations[kube.AnnoMDSStateVolume]; got != string(h) {
+		t.Errorf("recorded %q, want the new %q", got, h)
+	}
+}
+
+// A recorded volume the control plane no longer has, or is deleting, is
+// replaced: nothing else would ever move the record off it, and every
+// promotion fails on a volume that cannot be connected.
+func TestEnsureStateVolumeReplacesARecordedVolumeThatIsGone(t *testing.T) {
+	for name, prepare := range map[string]func(api *mdsstatetest.API) lvol.VolumeHandle{
+		"absent": func(api *mdsstatetest.API) lvol.VolumeHandle {
+			h := api.Add(StateVolumeName("mds"))
+			delete(api.Volumes, h)
+			return h
+		},
+		"in deletion": func(api *mdsstatetest.API) lvol.VolumeHandle {
+			h := api.Add(StateVolumeName("mds"))
+			api.Volumes[h].Vol.Status = lvol.StatusInDeletion
+			return h
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api := mdsstatetest.New()
+			gone := prepare(api)
+			sts := testSTS(map[string]string{kube.AnnoMDSStateVolume: string(gone)})
+			c := kubeFor(t, sts)
+
+			h, err := (&StateVolume{Client: c, API: api}).Ensure(context.Background(), sts, testCluster, testPool)
+			if err != nil {
+				t.Fatalf("Ensure: %v", err)
+			}
+			if h == gone || h == "" || api.Creates != 1 {
+				t.Errorf("Ensure = %q with %d creates, want a new volume in place of %q", h, api.Creates, gone)
+			}
+			if got := reload(t, c, sts).Annotations[kube.AnnoMDSStateVolume]; got != string(h) {
+				t.Errorf("recorded %q, want the new %q", got, h)
+			}
+		})
+	}
+}
+
+// A control plane that does not answer says nothing about the volume, and it
+// does not answer for minutes while it is upgraded. The record stays.
+func TestEnsureStateVolumeKeepsTheRecordWhileTheControlPlaneIsDown(t *testing.T) {
+	api := mdsstatetest.New()
+	recorded := api.Add(StateVolumeName("mds"))
+	api.VolumeErr = errors.New("connection refused")
+	sts := testSTS(map[string]string{kube.AnnoMDSStateVolume: string(recorded)})
+
+	h, err := (&StateVolume{Client: kubeFor(t, sts), API: api}).Ensure(context.Background(), sts, testCluster, testPool)
+	if err != nil || h != recorded || api.Creates != 0 {
+		t.Errorf("Ensure = %q, %v with %d creates, want the recorded %q kept", h, err, api.Creates, recorded)
 	}
 }

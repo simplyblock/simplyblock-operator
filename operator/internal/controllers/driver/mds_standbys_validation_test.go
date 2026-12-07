@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // spec.pnfs.mds.standbys as the apiserver sees it: the default a chart install
 // relies on and the bounds of design-pnfs-mds-standby.md §4.1 (O-34).
 

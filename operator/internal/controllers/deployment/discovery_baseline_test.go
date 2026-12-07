@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The baseline the discovery cases are recorded against.
 //
 // Every case used to record the whole document it produced, so a decision that

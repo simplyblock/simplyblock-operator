@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The per-node configuration the storage-node DaemonSet's init container reads.
 //
 // One ConfigMap holds one entry per worker, keyed by hostname, each a

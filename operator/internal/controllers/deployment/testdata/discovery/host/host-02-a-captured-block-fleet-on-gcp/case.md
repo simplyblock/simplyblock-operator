@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # HOST-02
 
 **Mutation.** The three block workers of e2e run 35975993533, on a block run

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Recorded doubles for the swap tests: a device-mapper that keeps each
 // mapping's table and suspension, an NVMe view that a rescan can change, a
 // connector that remembers what it attached, and a clock whose timers fire

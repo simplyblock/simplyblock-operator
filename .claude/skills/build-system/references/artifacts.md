@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Generated Artifacts
 
 One row per artifact: where it comes from, what regenerates it, and which CI job

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The fake client, the event recorder, and the scripted control plane every
 // test in this package is driven with.
 //

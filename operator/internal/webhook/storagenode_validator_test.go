@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the StorageNode guard admits and refuses.
 //
 // The two halves are tested separately because they answer different questions.

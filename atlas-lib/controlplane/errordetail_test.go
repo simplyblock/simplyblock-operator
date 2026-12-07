@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What of a control-plane error response reaches an error message, and through
 // it a Kubernetes event or an object's status.
 //

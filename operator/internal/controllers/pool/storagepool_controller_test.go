@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the StoragePool reconciler: creation, the class it writes for a
 // default pool, the node list it resolves, and the classes it indexes.
 //

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Check that a document states its design instead of arguing against alternatives.
 
 A design document is reference material. It says what the system does and why,

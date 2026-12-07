@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The `mds-runner extents` report: what the guest agent says a byte range of a
 // file is made of, printed as JSON for a harness that runs it through kubectl
 // exec.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The Remove action: draining a node before it leaves.
 //
 // Removing a storage node destroys it, and every logical volume whose data lives
@@ -342,7 +345,7 @@ func (r *StorageNodeOpsReconciler) drainShutDown(
 	}
 
 	claimed, err := r.once(ctx, ops, func() error {
-		if err := r.API.ShutdownNode(ctx, clusterID, nodeID); err != nil {
+		if err := r.API.ShutdownNode(ctx, clusterID, nodeID, false); err != nil {
 			if deferral := shutdownDeferral(ops, err); deferral != nil {
 				return deferral
 			}

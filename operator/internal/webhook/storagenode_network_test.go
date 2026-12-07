@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the StorageNode guard says about the storage networks of its cluster: a
 // node states no address on a network, because the operator assigns it one from
 // the network's pool, so the guard has nothing to refuse on that account.

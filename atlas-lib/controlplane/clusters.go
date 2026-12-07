@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The cluster calls: creating a cluster, reading one, listing them, and its
 // capacity. They live here, beside the other resources' calls, so that a cluster
 // is created and read through the same generated, spec-validated client as

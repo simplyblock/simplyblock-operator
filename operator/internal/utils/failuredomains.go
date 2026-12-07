@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package utils
 
 // FailureDomainIsTheUnit reports whether a cluster can have a whole failure

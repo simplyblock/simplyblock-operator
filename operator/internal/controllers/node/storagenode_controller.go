@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StorageNode reconciler: it owns one backend node's own lifecycle, and
 // nothing else. Every imperative operation belongs to StorageNodeOps, and the
 // Kubernetes workload the node runs in belongs to the cluster.

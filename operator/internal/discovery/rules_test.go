@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What each rule admits and declines, and the reason it gives.
 //
 // The reason is asserted alongside the verdict throughout, because a refusal

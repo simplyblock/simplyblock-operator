@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 {{/*
 The MongoDBCommunity CRD, vendored from the MongoDB Community operator. The
 observability stack's Graylog stores its configuration in a MongoDBCommunity,

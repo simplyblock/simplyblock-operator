@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for reading a deployed Helm release. What they hold still is the
 // encoding, because it is Helm's and not ours: a release is base64 over gzip
 // over JSON, and a decoder that guessed one layer wrong would report an

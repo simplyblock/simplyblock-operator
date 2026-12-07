@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Creating and deleting a volume, and the idempotency each RPC owes: the CSI
 // spec lets kubelet retry any of them, so every one has to reconcile against a
 // volume that may already exist.

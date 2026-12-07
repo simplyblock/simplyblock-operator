@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The filesystem layer: the one that formats, and therefore the one that owes
 // the most care about when it must not.
 //

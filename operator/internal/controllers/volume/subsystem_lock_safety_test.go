@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The subsystem lock under the conditions a controller actually meets: a cache
 // that lags its own writes, a write that conflicts with an unrelated update,
 // and a write that fails outright halfway through an acquisition.

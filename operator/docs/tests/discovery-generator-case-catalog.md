@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 <!-- Enumerated input mutations for the discovery generator: the probe-report ConfigMaps a
      test feeds in, and the ClusterDeploymentConfig each one should produce. Written before
      the fixtures so that the axes are settled once rather than per file.

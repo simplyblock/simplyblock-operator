@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package agent defines what the fleet add-on installs on a member for the site
 // link's agent (design-stretched-sync-replication-ramen.md §7.3), and the hub
 // access its registration asks for. hack/gen-addon renders both into the

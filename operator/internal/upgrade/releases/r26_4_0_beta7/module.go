@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What an upgrade across 26.4.0-beta7 needs beyond the generic sequence, from
 // the analysis of an upgrade from 26.4.0-beta6.2 (design-release-upgrade.md
 // §6.6): a lblk reweight the target no longer finishes, the beta6 pNFS

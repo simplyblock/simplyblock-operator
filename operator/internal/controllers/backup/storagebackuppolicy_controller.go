@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StorageBackupPolicy reconciler: it puts a schedule and a retention into
 // the control plane, and keeps the set of volumes under that policy equal to the
 // set of claims its selector matches.

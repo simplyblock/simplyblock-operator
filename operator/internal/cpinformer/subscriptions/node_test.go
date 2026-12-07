@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the storage-node subscription: that a snapshot caches and marks a
 // scope synced, that individual events move the cache, and that a trigger names
 // the StorageNode object the backend node was adopted as. The last of those is

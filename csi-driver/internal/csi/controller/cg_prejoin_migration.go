@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The pre-join live migration (docs/consistency-group-colocation.md §5, in
 // sbcli): a volume whose PVC gets the consistency-group label while it lives
 // off the group's pinned node/LVS is moved there first, then joined.

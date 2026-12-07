@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Relocating a node onto another worker.
 //
 // A migration moves the SPDK process and nothing else: the node keeps its backend

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a support agent reads off a bundle: the run, every worker with its
 // facts and components, the cluster objects the bundle captured, and the
 // ClusterDeploymentConfig with everything wrong with it.

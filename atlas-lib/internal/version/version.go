@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package version exposes build metadata for the atlas library.
 //
 // It lives under internal/ so the values can be stamped at build time

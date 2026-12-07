@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The persistent names a device answers to, read off the host's /dev/disk tree.
 //
 // A kernel name is a position in an enumeration order rather than an identity.

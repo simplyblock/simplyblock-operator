@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the PCI scan concludes, and what the rebind refuses.
 //
 // The fixture is a transcript of a worker whose NVMe controllers are bound to

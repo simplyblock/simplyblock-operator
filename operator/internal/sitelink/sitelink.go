@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package sitelink is the operator's end of the site link between the two sites
 // of a stretched cluster (design-stretched-sync-replication-ramen.md §7): the
 // elected operator links to its site's fleet agent, which passes it on to the relay

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Installs Multus and the CNI reference plugins on a dev cluster, so a
 # NetworkAttachmentDefinition can hand a pod a second interface (design:
 # moving the storage node off the host network). Undone by uninstall.sh.

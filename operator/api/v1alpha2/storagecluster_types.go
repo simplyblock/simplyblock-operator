@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // StorageCluster in the shape design-storagecluster.md Appendix A specifies:
 // one simplyblock backend cluster, with its layout split from its policy and
 // both split from what the control plane reports back.

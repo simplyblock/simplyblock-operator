@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the draft proposes for erasure coding, against the fleet the run found.
 //
 // The proposal is the one number in the template that a reviewer cannot correct

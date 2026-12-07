@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # The control-plane simulator, generated from the same spec the operator and
 # atlas-lib's client are generated from.
 #
@@ -12,5 +15,9 @@ generate:
   models: true
   std-http-server: true
 output-options:
+  # The license header goes in front of the file through the shared copy of
+  # the opening template; oapi-codegen has no header option of its own.
+  user-templates:
+    imports.tmpl: ../../../shared/oapi-codegen-imports.tmpl
   overlay:
     path: overlay.yaml

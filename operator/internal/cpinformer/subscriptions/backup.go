@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The backup subscription: it streams one cluster's backups, decodes and caches
 // them, and enqueues a reconcile trigger naming the StorageBackup object each
 // one mirrors. It lives here rather than in the controller package because

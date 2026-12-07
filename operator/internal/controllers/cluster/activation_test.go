@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for an Activate whose attempt the control plane gave up on.
 //
 // The control plane accepts an activation with a 202 and runs it in a thread.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The state volume of a storage cluster's metadata server: the 1 GiB
 // simplyblock volume that holds the NFS client-recovery database, which the
 // active guest connects itself (design-pnfs-mds-standby.md §5.4).
@@ -19,6 +22,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	"github.com/simplyblock/atlas/controlplane"
+	"github.com/simplyblock/atlas/errs"
 	"github.com/simplyblock/atlas/kube"
 	"github.com/simplyblock/atlas/lvol"
 )
@@ -27,6 +31,7 @@ import (
 // volumes need. *controlplane.Client satisfies it.
 type VolumeAPI interface {
 	CreateVolume(ctx context.Context, clusterID, poolID string, p controlplane.CreateVolumeParams) (lvol.VolumeHandle, error)
+	Volume(ctx context.Context, h lvol.VolumeHandle) (lvol.Volume, error)
 	ListVolumes(ctx context.Context, clusterID, poolID string) ([]lvol.Volume, error)
 	DeleteVolume(ctx context.Context, h lvol.VolumeHandle) error
 	StoragePoolByName(ctx context.Context, clusterID, name string) (controlplane.StoragePool, error)
@@ -55,15 +60,23 @@ func StateVolumeName(statefulSetName string) string {
 	return statefulSetName + "-state"
 }
 
-// Ensure returns the recorded handle. With none recorded, it adds the finalizer,
-// looks the volume up by name in poolRef's pool, creates it when absent, and
-// records its handle on the StatefulSet. poolRef is the pool segment of the
-// first export's handle, an ID or a name.
+// Ensure returns the recorded handle while the control plane still has that
+// volume. With none recorded, or with one the control plane has deleted or is
+// deleting, it adds the finalizer, looks the volume up by name in poolRef's
+// pool, creates it when absent, and records its handle on the StatefulSet.
+// poolRef is the pool segment of the first export's handle, an ID or a name.
 func (s *StateVolume) Ensure(
 	ctx context.Context, sts *appsv1.StatefulSet, clusterID, poolRef string,
 ) (lvol.VolumeHandle, error) {
-	if recorded := sts.Annotations[kube.AnnoMDSStateVolume]; recorded != "" {
-		return lvol.VolumeHandle(recorded), nil
+	if recorded := lvol.VolumeHandle(sts.Annotations[kube.AnnoMDSStateVolume]); recorded != "" {
+		if !s.gone(ctx, recorded) {
+			return recorded, nil
+		}
+		// The replacement goes where the lost volume was when no export
+		// names a pool.
+		if h, ok := lvol.ParseHandle(recorded); ok && poolRef == "" {
+			poolRef = h.PoolRef
+		}
 	}
 	unavailable := func(err error) (lvol.VolumeHandle, error) {
 		return "", fmt.Errorf("%w: %w", ErrStateUnavailable, err)
@@ -90,7 +103,9 @@ func (s *StateVolume) Ensure(
 	}
 	var handle lvol.VolumeHandle
 	for _, v := range existing {
-		if v.Name == name {
+		// A volume in deletion keeps its name until the storage node has
+		// released it, and it cannot be connected again.
+		if v.Name == name && !v.Deleting() {
 			handle = v.ID
 			break
 		}
@@ -144,4 +159,21 @@ func (s *StateVolume) Finalize(ctx context.Context, sts *appsv1.StatefulSet) err
 		return fmt.Errorf("removing the finalizer from %s: %w", sts.Name, err)
 	}
 	return nil
+}
+
+// gone reports whether the control plane has deleted the recorded volume or is
+// deleting it. Only its own word counts: a control plane that does not answer,
+// as it does not for minutes while it is upgraded, says nothing about the
+// volume, and the record stays.
+//
+// A record is otherwise never revised, so one that names a deleted volume
+// would fail every promotion from then on. A release upgrade produces exactly
+// that: it deletes the StatefulSet of the release before it, whose finalizer
+// deletes the volume recorded there.
+func (s *StateVolume) gone(ctx context.Context, recorded lvol.VolumeHandle) bool {
+	v, err := s.API.Volume(ctx, recorded)
+	if err != nil {
+		return errors.Is(err, errs.ErrNotFound)
+	}
+	return v.Deleting()
 }

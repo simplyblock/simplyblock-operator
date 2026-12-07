@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The reachability gate: a node on a network is not attached, and not online,
 // until the CSI node plugins of the workers connect to its SPDK listener. These
 // tests drive whole reconcile passes, so the phase the node is reported in is

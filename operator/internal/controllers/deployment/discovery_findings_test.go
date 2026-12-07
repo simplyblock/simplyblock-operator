@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a discovery run reports about the draft it wrote beyond the draft
 // itself: the generator's findings, such as topology only some workers carry,
 // reach the reviewer as Warning events on the run under their own reasons.

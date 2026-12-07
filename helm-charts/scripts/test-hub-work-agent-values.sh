@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Behavioral tests for the hub work agent's username the chart hands the
 # operator: each case renders the chart with `helm template` and checks the
 # operator Deployment's arguments.

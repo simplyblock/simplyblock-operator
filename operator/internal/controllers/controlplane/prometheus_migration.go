@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The upgrade from the Prometheus StatefulSet a 26.3 install ran to the one the
 // prometheus-operator runs: stop the old one, copy its volume into the claim the
 // new one adopts by name, and only then apply the Prometheus resource. Each step
@@ -187,6 +190,23 @@ func (r *ControlPlaneReconciler) removeObjectStore(ctx context.Context, ns strin
 	} {
 		if err := client.IgnoreNotFound(r.Delete(ctx, obj)); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// removeFDBExporter deletes the FoundationDB exporter, its Service, and its
+// ServiceMonitor, which a control plane runs only while monitoring is enabled.
+// A cluster that serves no ServiceMonitor kind has none to delete.
+func (r *ControlPlaneReconciler) removeFDBExporter(ctx context.Context, ns string) error {
+	named := metav1.ObjectMeta{Name: ComponentFDBExporter, Namespace: ns}
+	for _, obj := range []client.Object{
+		&appsv1.Deployment{ObjectMeta: named},
+		&corev1.Service{ObjectMeta: named},
+		fdbExporterMonitor(ns),
+	} {
+		if err := client.IgnoreNotFound(r.Delete(ctx, obj)); err != nil && !meta.IsNoMatchError(err) {
+			return fmt.Errorf("remove %s: %w", obj.GetName(), err)
 		}
 	}
 	return nil

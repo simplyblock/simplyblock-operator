@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The ControlPlane reconciler: the installation machine, the steady state it
 // settles into, and the finalizer that refuses while clusters still exist.
 //
@@ -466,6 +469,11 @@ func (r *ControlPlaneReconciler) applyEverything(
 	}
 	if err := r.removeObjectStore(ctx, cp.Namespace); err != nil {
 		return err
+	}
+	if !cp.Spec.Source.Local.MonitoringEnabled() {
+		if err := r.removeFDBExporter(ctx, cp.Namespace); err != nil {
+			return err
+		}
 	}
 	return r.removeAnyUIDSCCBinding(ctx, cp.Namespace)
 }

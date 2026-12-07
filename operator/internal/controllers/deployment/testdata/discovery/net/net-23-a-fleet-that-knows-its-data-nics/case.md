@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # NET-23
 
 **Mutation.** A run told that `ens5f1` and `ens5f2` are the data NICs

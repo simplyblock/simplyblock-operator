@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The RBAC the two plugins need: a ServiceAccount each, the five ClusterRole and
 // ClusterRoleBinding pairs behind the sidecars that watch cluster-scoped kinds,
 // and one namespaced Role and RoleBinding pair for the csi-addons sidecar, whose

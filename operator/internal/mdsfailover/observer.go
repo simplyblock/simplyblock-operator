@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The Kubernetes observer: reads the StatefulSet, its pods, and their nodes into
 // an Observation (design-pnfs-mds-standby.md §7.2).
 //

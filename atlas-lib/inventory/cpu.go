@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // How many processors a host has, in the four senses that differ.
 //
 // Logical CPUs, physical cores, sockets, and the CPUs this process is allowed

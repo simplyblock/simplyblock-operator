@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StorageClusterOps guard: a validating webhook on DELETE that refuses to
 // withdraw the record of an operation sitting on a step the graph declares no
 // abort edge from.

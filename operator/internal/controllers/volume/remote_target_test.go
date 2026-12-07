@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The controller's own refusal of a migration onto a stretched cluster's remote
 // node, which admission refuses too but checks only once.
 
