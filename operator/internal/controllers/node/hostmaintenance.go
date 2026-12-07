@@ -597,7 +597,7 @@ func (r *StorageNodeOpsReconciler) maintenanceShutDown(
 		return false, err
 	}
 	_, err = r.once(ctx, ops, func() error {
-		if err := r.API.ShutdownNode(ctx, clusterID, nodeID); err != nil {
+		if err := r.API.ShutdownNode(ctx, clusterID, nodeID, false); err != nil {
 			return fmt.Errorf("shut down node %s for maintenance: %w", ops.Spec.NodeRef, err)
 		}
 		return nil

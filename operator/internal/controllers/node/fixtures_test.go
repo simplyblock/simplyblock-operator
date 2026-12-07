@@ -251,7 +251,7 @@ func (c *scriptedControlPlane) Resume(ctx context.Context, _, nodeID string) err
 	return c.record(ctx, "Resume", nodeID)
 }
 
-func (c *scriptedControlPlane) ShutdownNode(ctx context.Context, _, nodeID string) error {
+func (c *scriptedControlPlane) ShutdownNode(ctx context.Context, _, nodeID string, _ bool) error {
 	return c.record(ctx, "ShutdownNode", nodeID)
 }
 

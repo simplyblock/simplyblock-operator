@@ -89,7 +89,7 @@ func (r *StorageNodeReconciler) shutDownMismatched(
 	if !mismatched || node.Status.Status == nodeStatusOffline || node.Status.Status == nodeStatusInShutdown {
 		return nil
 	}
-	if err := r.API.ShutdownNode(ctx, cluster.Status.UUID, node.Status.UUID); err != nil {
+	if err := r.API.ShutdownNode(ctx, cluster.Status.UUID, node.Status.UUID, false); err != nil {
 		return fmt.Errorf("shutting down the node whose SPDK pod holds a different address: %w", err)
 	}
 	return nil
