@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The walk from a volume handle to the volume that serves its data today.
 //
 // It lives beside Relationship because it is nothing but a sequence of

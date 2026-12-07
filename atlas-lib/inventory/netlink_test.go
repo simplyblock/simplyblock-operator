@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // That a VLAN's tag and a VXLAN's network identifier reach the interfaces they
 // belong to, and that nothing else is given one.
 //

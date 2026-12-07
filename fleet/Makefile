@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # The fleet component's build. It produces both of a fleet's binaries: the
 # manager that runs on the hub, and the agent that runs in each member. They
 # share one module because they share a wire contract, so a single definition of
@@ -51,12 +54,16 @@ RBAC_AGENT_HUB_PKGS := internal/sitelink
 
 rbac_paths = $(foreach pkg,$(1),paths=./$(pkg))
 
+# The license header controller-gen writes into every manifest it generates.
+YAML_HEADER := hack/boilerplate.yaml.txt
+
 .PHONY: manifests
 manifests: controller-gen addon-manifests verify-rbac-markers ## Generate the CRDs, the RBAC roles, and the add-on template.
-	"$(CONTROLLER_GEN)" crd:allowDangerousTypes=true paths="./..." output:crd:artifacts:config=config/crd/bases
-	"$(CONTROLLER_GEN)" rbac:roleName=simplyblock-fleet-manager $(call rbac_paths,$(RBAC_MANAGER_PKGS)) \
+	"$(CONTROLLER_GEN)" crd:allowDangerousTypes=true,headerFile="$(YAML_HEADER)" paths="./..." \
+		output:crd:artifacts:config=config/crd/bases
+	"$(CONTROLLER_GEN)" rbac:roleName=simplyblock-fleet-manager,headerFile="$(YAML_HEADER)" $(call rbac_paths,$(RBAC_MANAGER_PKGS)) \
 		output:rbac:artifacts:config=config/manager
-	"$(CONTROLLER_GEN)" rbac:roleName=simplyblock-site-link-agent $(call rbac_paths,$(RBAC_AGENT_HUB_PKGS)) \
+	"$(CONTROLLER_GEN)" rbac:roleName=simplyblock-site-link-agent,headerFile="$(YAML_HEADER)" $(call rbac_paths,$(RBAC_AGENT_HUB_PKGS)) \
 		output:rbac:artifacts:config=config/agent-hub
 
 .PHONY: verify-rbac-markers
@@ -73,7 +80,7 @@ addon-manifests: ## Render config/addon/addontemplate.yaml from internal/guard.
 
 .PHONY: generate
 generate: controller-gen ## Generate the DeepCopy method implementations.
-	"$(CONTROLLER_GEN)" object paths="./..."
+	"$(CONTROLLER_GEN)" object:headerFile="hack/boilerplate.go.txt" paths="./..."
 
 .PHONY: fmt
 fmt: ## Run go fmt against code.

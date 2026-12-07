@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Resolving a pool's name to its UUID, which is what §16.4's handles need and
 // what only the control plane knows.
 //

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -211,6 +214,15 @@ rules:
   - update
   - watch
 - apiGroups:
+  - cdi.kubevirt.io
+  resources:
+  - storageprofiles
+  verbs:
+  - get
+  - list
+  - patch
+  - watch
+- apiGroups:
   - cert-manager.io
   resources:
   - certificates
@@ -310,7 +322,6 @@ rules:
   resources:
   - podmonitors
   - prometheuses
-  - scrapeconfigs
   - servicemonitors
   verbs:
   - create

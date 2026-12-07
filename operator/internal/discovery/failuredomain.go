@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // How a draft reads each worker's failure domain off its Node object
 // (design-superclusters.md §5.7). A zone is a failure domain, and a fleet whose
 // installer labels racks names that label in the run instead. Missing or

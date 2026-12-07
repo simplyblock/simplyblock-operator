@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The swap service of each CSI node plugin, reached over the operator's link.
 //
 // A JoinConsistencyGroup holds a moving volume's I/O on every host consuming

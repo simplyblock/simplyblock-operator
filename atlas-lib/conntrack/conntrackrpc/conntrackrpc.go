@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package conntrackrpc carries the conntrack flush over a link: the CSI node
 // plugin serves it on the host's network, and the operator calls it.
 //

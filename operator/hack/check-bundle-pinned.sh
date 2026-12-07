@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Checks a generated OLM bundle before it is published: every image the CSV
 # names is pinned by digest, and the simplyblock and ultra images are the ones
 # the release tag ships.

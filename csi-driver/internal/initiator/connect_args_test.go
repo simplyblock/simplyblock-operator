@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The NVMe connect command line per path: two-node arbitrated clusters get the
 // control plane's keep-alive, fast_io_fail and ctrl-loss values, every other
 // cluster connects exactly as before.

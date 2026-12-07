@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the Amazon EKS prerequisites: an EBS CSI driver or a gp3 class of
 // it that is already there is used and never touched, ours is installed only
 // when there is none, and the add-ons schedule on a cluster of tainted nodes.

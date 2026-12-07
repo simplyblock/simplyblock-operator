@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 GOVERSION=1.19
 KUBE_VERSION=v1.25.0
 MINIKUBE_VERSION=v1.27.0

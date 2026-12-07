@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What each step of a Restore actually does.
 //
 // Every perform here is idempotent and reports whether its step is finished, so

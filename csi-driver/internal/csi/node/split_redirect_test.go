@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for staging a failed-over volume on a split control plane: the PV's
 // handle names a cluster on the other site's control plane, which may be cut
 // off, and this site's own control plane holds the relationship the fail-over

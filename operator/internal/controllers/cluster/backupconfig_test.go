@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for recordBackupConfig: what it sends, how it tells the control
 // plane's three possible answers apart -- a success, the benign "already
 // configured" (409, errs.ErrAlreadyExists) that every pass after the first

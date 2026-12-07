@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package mount formats and mounts a block device, and owns the lifecycle of
 // the directory or file it gets mounted on.
 //

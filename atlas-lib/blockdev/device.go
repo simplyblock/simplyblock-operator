@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package blockdev answers two questions about a Linux block device: what it is,
 // and what it carries.
 //

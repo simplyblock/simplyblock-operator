@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Which node operations wait for their cluster to be active.
 //
 // The gate exists for an operation that moves data: a relocation or a maintenance

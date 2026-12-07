@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a check reports. A finding is the unit both the preflight's report and
 // the migration's refusal are built out of, so it carries everything a user
 // needs to act without reading the code that produced it: the object, the value

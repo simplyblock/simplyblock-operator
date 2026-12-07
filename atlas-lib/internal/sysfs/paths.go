@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a resolved sysfs device path says about the device at the end of it.
 //
 // Every class directory under sysfs — class/net, class/block, class/nvme — is a

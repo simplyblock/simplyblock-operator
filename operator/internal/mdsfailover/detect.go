@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Deciding that the active is lost (design-pnfs-mds-standby.md §7.2).
 //
 // Every condition has to hold continuously for the detection window, so a
@@ -20,6 +23,9 @@ type Conditions struct {
 	NoSession bool
 	// Unready is the active's pod or its node not being Ready.
 	Unready bool
+	// Silent is the active's node silent for a span already measured (see
+	// Guest.NodeSilent). With NoSession, the short window follows.
+	Silent bool
 	// Unresponsive is an active that holds a session and does not answer Describe.
 	Unresponsive bool
 	// StandbyUp is a standby with a session that reports the standby role.
@@ -42,6 +48,8 @@ const (
 type Detector struct {
 	window time.Duration
 	since  time.Time
+	// silentSince is when the short window's conditions began to hold.
+	silentSince time.Time
 }
 
 // NewDetector returns a detector with the given window.
@@ -51,7 +59,7 @@ func NewDetector(window time.Duration) *Detector {
 
 // Reset forgets the loss observed so far. It is what leadership and a failed
 // read do: neither lets the elapsed time count.
-func (d *Detector) Reset() { d.since = time.Time{} }
+func (d *Detector) Reset() { d.since, d.silentSince = time.Time{}, time.Time{} }
 
 // Judge folds one observation in.
 func (d *Detector) Judge(now time.Time, c Conditions) Verdict {
@@ -70,8 +78,28 @@ func (d *Detector) Judge(now time.Time, c Conditions) Verdict {
 	if d.since.IsZero() {
 		d.since = now
 	}
-	if now.Sub(d.since) > d.window {
+	// The short window counts silence alone, never the loss before it.
+	if !shortWindow(c) {
+		d.silentSince = time.Time{}
+	} else if d.silentSince.IsZero() {
+		d.silentSince = now
+	}
+	if now.Sub(d.since) > d.window ||
+		(!d.silentSince.IsZero() && now.Sub(d.silentSince) > d.Window(c)) {
 		return VerdictLost
 	}
 	return VerdictHeld
+}
+
+// shortWindow is a loss on a silent node whose guest also lost its session.
+func shortWindow(c Conditions) bool { return c.Silent && c.NoSession }
+
+// Window is the span a loss with conditions c has to hold. A silent node whose
+// guest also lost its session waits only the short window; a guest that holds
+// its session shows its node still reaches the operator.
+func (d *Detector) Window(c Conditions) time.Duration {
+	if shortWindow(c) && silentDetectionWindow < d.window {
+		return silentDetectionWindow
+	}
+	return d.window
 }

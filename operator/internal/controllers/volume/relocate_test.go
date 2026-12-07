@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The Relocate action's steps (design-superclusters.md §8.2): replicate into
 // the target member, commit, attach the target's paths on every consuming
 // node while each cutover waits, release it, and verify that the volume's

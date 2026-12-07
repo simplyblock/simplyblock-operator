@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A deployment of one site of a stretched cluster: the delivered document's
 // stretched block reaches the StorageCluster, its node groups must sit on its
 // site, and the activation belongs to the leader, which waits for the other

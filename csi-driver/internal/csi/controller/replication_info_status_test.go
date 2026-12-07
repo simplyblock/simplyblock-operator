@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests that GetVolumeReplicationInfo reports the control plane's replication
 // state as the csi-addons status, which csi-addons turns into the VR and VGR
 // Replicating condition and Ramen copies onto the VRG as ReplicationHealthy.

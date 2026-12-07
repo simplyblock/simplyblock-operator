@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package nqn builds and parses NVMe Qualified Names so the operator and CSI
 // driver derive them the same way: subsystem NQNs from a volume identity, and
 // host NQNs from a node identity.

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Fails when a fleet package carrying +kubebuilder:rbac markers is assigned to
 # no generated role, or to more than one. Each role's controller-gen run scans
 # only the packages listed for it in the Makefile, so without this check a

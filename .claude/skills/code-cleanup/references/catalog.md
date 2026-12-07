@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # The refactoring catalog, filtered for Go and for this repository
 
 Fowler's catalog, as published at <https://refactoring.guru/refactoring/catalog>,

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package bootstrap
 
 import (
@@ -324,7 +327,7 @@ func TestAnExistingDiscoveryRunIsNotRewritten(t *testing.T) {
 	if err := c.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: ConfigMapName}, &cm); err != nil {
 		t.Fatal(err)
 	}
-	changed := discoveryYAML + "    forceJournalDevice: true\n"
+	changed := discoveryYAML + "    enableJournalDevice: true\n"
 	cm.Data["initial-discovery.yaml"] = changed
 	if err := c.Update(context.Background(), &cm); err != nil {
 		t.Fatal(err)
@@ -337,7 +340,7 @@ func TestAnExistingDiscoveryRunIsNotRewritten(t *testing.T) {
 	if !exists(t, c, &run, "initial-discovery") {
 		t.Fatal("the discovery run is gone")
 	}
-	if run.Spec.Discover.ForceJournalDevice != nil && *run.Spec.Discover.ForceJournalDevice {
+	if run.Spec.Discover.EnableJournalDevice != nil && *run.Spec.Discover.EnableJournalDevice {
 		t.Fatal("the changed values were applied onto the existing run")
 	}
 	if rec := appliedRecord(t, c); rec["initial-discovery.yaml"] != digestOf(changed) {

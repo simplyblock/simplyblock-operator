@@ -1,12 +1,14 @@
 # The CRDs whose kinds declare more than one version and are therefore served
-# through the conversion webhook. One CRD name per line; blank lines and lines
+# through the conversion webhook while the upgrade tool migrates them. One CRD name per line; blank lines and lines
 # opening with a hash are ignored.
 #
 # This file is the single source of truth for three consumers that must agree, or
 # a kind is served without being trusted and every read of it fails:
 #
-#   - hack/apply-conversion-webhook.sh writes the conversion stanza into each of
-#     these CRD manifests after controller-gen regenerates them.
+#   - hack/split-converted-crds.sh copies each of these CRDs, serving both
+#     versions and with the conversion stanza, into config/crd/conversion for
+#     the upgrade tool, and removes v1alpha1 from the installed copy in
+#     config/crd/bases.
 #   - internal/webhook/conversion.go registers the conversion webhook for the
 #     matching hub types. TestConvertedKindsMatchTheManifestList asserts the two
 #     lists are the same.

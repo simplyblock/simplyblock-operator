@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Generated client for the simplyblock control-plane v2 API.
 # The non-/api/v2 paths (legacy /{resource}/{full_path} catch-all proxies
 # and the root redirect) are excluded, because they are not part of the typed v2
@@ -8,6 +11,10 @@ generate:
   models: true
   client: true
 output-options:
+  # The license header goes in front of the file through the shared copy of
+  # the opening template; oapi-codegen has no header option of its own.
+  user-templates:
+    imports.tmpl: ../../../shared/oapi-codegen-imports.tmpl
   # overlay.yaml names ClusterParams.kms_settings's inline oneOf as its own
   # KMSSettings schema -- see that file for why. An OpenAPI Overlay 1.0.0
   # document patches the spec by JSONPath rather than by editing the vendored

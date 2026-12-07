@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The mds-proxy: a DaemonSet on the host's network that opens the metadata
 // server guest's connections to the storage node on its own node, which that
 // storage node refuses from a pod (design-pnfs-mds-vm.md §8.5).

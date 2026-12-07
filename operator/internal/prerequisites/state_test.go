@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for telling an add-on the operator installed, and whether it is
 // current, from one installed by somebody else.
 

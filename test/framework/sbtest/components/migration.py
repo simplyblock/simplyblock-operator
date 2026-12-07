@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """The volume-migration driver: the component that makes migrations happen.
 
 This is the first component that *is* the run rather than an observer of it, and that changes

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A drain's fan-out, and what carries it.
 //
 // The drain decides which volumes move where. Which kind carries a move is the

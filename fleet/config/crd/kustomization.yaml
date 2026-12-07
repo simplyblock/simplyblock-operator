@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # The fleet CRDs, as one kustomization. The list is maintained by hand: a kind
 # whose generated file is missing from it is silently absent from every install
 # path, and no gate catches that, because the generator's own output is in sync

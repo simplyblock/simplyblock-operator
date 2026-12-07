@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package cpinformer turns the simplyblock control-plane's Server-Sent-Events
 // push notifications into controller-runtime reconcile triggers, and keeps a
 // local, in-memory cache of control-plane state that reconcilers read instead

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Where a run says what it is doing. Output is an interface rather than a set
 // of print statements for two reasons. §25 requires that a migration which is
 // correctly refusing to proceed and one that has hung are told apart, which

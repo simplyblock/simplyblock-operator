@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 metadata:
   labels:
     storage.simplyblock.io/nodeprobe-run: discover-host-02
@@ -16,8 +19,8 @@ spec:
   - groups:
     - devices:
         block:
-        - /dev/sdb
-        - /dev/sdc
+        - /dev/disk/by-id/google-persistent-disk-1
+        - /dev/disk/by-id/google-persistent-disk-2
       mgmtInterface: eth0
       name: group-1-block-2x100G
       workers:

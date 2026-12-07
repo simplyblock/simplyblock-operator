@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The NUMA device plugin the ControlPlane owns, from the embedded manifest.
 //
 // It is one DaemonSet for the Kubernetes cluster, in the operator's namespace,

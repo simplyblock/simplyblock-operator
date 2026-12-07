@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // U-01, U-03, U-10, U-41, and the controller half of the singleton, U-76 to
 // U-80.
 //

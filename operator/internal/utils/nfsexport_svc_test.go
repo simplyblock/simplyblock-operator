@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The names of a metadata server's Service and EndpointSlice, which belong to
 // the StatefulSet and so stay the same whichever ordinal is active (O-43).
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for installing local-path-provisioner into the control plane's
 // namespace, where the OpenShift SCC and Pod Security grants already apply.
 

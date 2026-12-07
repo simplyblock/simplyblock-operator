@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the runner offers the operator over the link: the export service and the
 // role service, both answered by relaying to the guest.
 //

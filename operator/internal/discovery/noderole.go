@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a node is for, read off the labels a distribution puts on it.
 //
 // A storage node is an SPDK process holding a machine's disks, and which machines

@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 <!-- Enumerated input mutations for the discovery generator: the probe-report ConfigMaps a
      test feeds in, and the ClusterDeploymentConfig each one should produce. Written before
      the fixtures so that the axes are settled once rather than per file.
@@ -98,29 +103,31 @@ constructing one directly.
 
 ## 2. Device class and inventory shape
 
-| ID     | Mutation                                                    | Expected                                                                                    | Harness |
-|--------|-------------------------------------------------------------|---------------------------------------------------------------------------------------------|---------|
-| DEV-01 | 4 NVMe disks, one memory node, NVMe run                     | 1 group, `devices.nvme` holds the 4 addresses ascending, name `group-1-nvme-4x3T`           | `CM`    |
-| DEV-02 | 4 virtio disks, block run                                   | 1 group, `devices.block` holds the 4 paths, class `block`                                   | `CM`    |
-| DEV-03 | 4 virtio disks, NVMe run                                    | No node sets. Every device refused by `device class`, the worker by `has devices`           | `CM`    |
-| DEV-04 | 2 NVMe and 2 virtio disks on one worker, NVMe run           | Only the 2 PCI addresses reach the group                                                    | `CM`    |
-| DEV-05 | The same worker, block run                                  | All four disks: the kernel presents a local NVMe namespace as a block device like any other | `CM`    |
-| DEV-06 | One controller presenting two namespaces at one PCI address | The address is named once. `DeviceCount` is 1 for that controller                           | `CM`    |
-| DEV-07 | A SATA disk beside an NVMe one, block run                   | Both disks. The NVMe run over the same worker takes only the NVMe disk                      | `CM`    |
-| DEV-08 | A rotational HDD beside an SSD, both free                   | Both admitted: no rule reads `Rotational`. See §14, gap G-2                                 | `CM`    |
-| DEV-09 | 10 NVMe disks, one memory node                              | All 10 in one group, name `group-1-nvme-10x3T`                                              | `CM`    |
-| DEV-10 | A partition and a loopback device beside 4 disks            | Both pre-filtered: absent from `Plan.Explain`, present in `RefusalLines`                    | `CM`    |
-| DEV-11 | 128 NVMe disks on one worker                                | One group at the selection's `MaxItems`. The document still applies                         | `CM`    |
-| DEV-12 | A disk whose `Kind` is `disk` and whose `SizeBytes` is 0    | Admitted. The group is named `unsized`                                                      | `CM`    |
-| DEV-13 | A simplyblock volume attached to the worker, NVMe run       | Refused as this fleet's own volume, naming the cluster it belongs to                        | `CM`    |
-| DEV-14 | The same volume on a block run                              | Refused the same way, since the rule is in both pipelines and reads no filter               | `CM`    |
-| DEV-15 | A worker whose every disk is an attached volume             | No draft, and the explanation counts them together rather than listing each                 | `CM`    |
-| DEV-16 | A fabric namespace another product exported                 | Refused for being on a fabric, not as a simplyblock volume: the NQN does not parse as one   | `CM`    |
-| DEV-17 | An iSCSI LUN beside virtio disks, block run, no allow list  | Only the virtio disks. A LUN is storage across a network and is never taken by default      | `CM`    |
-| DEV-18 | The same worker with the allow list naming the LUN          | Both disks. Naming it is the decision a run cannot make for a fleet                         | `CM`    |
-| DEV-19 | An iSCSI LUN on an NVMe run                                 | Refused for being the other class, before the iSCSI rule is reached                         | `CM`    |
-| DEV-20 | 4 equal virtio disks, block run, forceJournalDevice unset   | Drafted with the journal split: enableJournalDevice unset, every disk carries data          | `CM`    |
-| DEV-21 | Blank, formatted, and unread partitions, block run          | Regression: the blank one only. `TestPlanProposesABlankPartitionInABlockRun`                | `GO`    |
+| ID     | Mutation                                                                                | Expected                                                                                                                                  | Harness |
+|--------|-----------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------|---------|
+| DEV-01 | 4 NVMe disks, one memory node, NVMe run                                                 | 1 group, `devices.nvme` holds the 4 addresses ascending, name `group-1-nvme-4x3T`                                                         | `CM`    |
+| DEV-02 | 4 virtio disks, block run                                                               | 1 group, `devices.block` holds the 4 paths, class `block`                                                                                 | `CM`    |
+| DEV-03 | 4 virtio disks, NVMe run                                                                | No node sets. Every device refused by `device class`, the worker by `has devices`                                                         | `CM`    |
+| DEV-04 | 2 NVMe and 2 virtio disks on one worker, NVMe run                                       | Only the 2 PCI addresses reach the group                                                                                                  | `CM`    |
+| DEV-05 | The same worker, block run                                                              | All four disks: the kernel presents a local NVMe namespace as a block device like any other                                               | `CM`    |
+| DEV-06 | One controller presenting two namespaces at one PCI address                             | The address is named once. `DeviceCount` is 1 for that controller                                                                         | `CM`    |
+| DEV-07 | A SATA disk beside an NVMe one, block run                                               | Both disks. The NVMe run over the same worker takes only the NVMe disk                                                                    | `CM`    |
+| DEV-08 | A rotational HDD beside an SSD, both free                                               | Both admitted: no rule reads `Rotational`. See §14, gap G-2                                                                               | `CM`    |
+| DEV-09 | 10 NVMe disks, one memory node                                                          | All 10 in one group, name `group-1-nvme-10x3T`                                                                                            | `CM`    |
+| DEV-10 | A partition and a loopback device beside 4 disks                                        | Both pre-filtered: absent from `Plan.Explain`, present in `RefusalLines`                                                                  | `CM`    |
+| DEV-11 | 128 NVMe disks on one worker                                                            | One group at the selection's `MaxItems`. The document still applies                                                                       | `CM`    |
+| DEV-12 | A disk whose `Kind` is `disk` and whose `SizeBytes` is 0                                | Admitted. The group is named `unsized`                                                                                                    | `CM`    |
+| DEV-13 | A simplyblock volume attached to the worker, NVMe run                                   | Refused as this fleet's own volume, naming the cluster it belongs to                                                                      | `CM`    |
+| DEV-14 | The same volume on a block run                                                          | Refused the same way, since the rule is in both pipelines and reads no filter                                                             | `CM`    |
+| DEV-15 | A worker whose every disk is an attached volume                                         | No draft, and the explanation counts them together rather than listing each                                                               | `CM`    |
+| DEV-16 | A fabric namespace another product exported                                             | Refused for being on a fabric, not as a simplyblock volume: the NQN does not parse as one                                                 | `CM`    |
+| DEV-17 | An iSCSI LUN beside virtio disks, block run, no allow list                              | Only the virtio disks. A LUN is storage across a network and is never taken by default                                                    | `CM`    |
+| DEV-18 | The same worker with the allow list naming the LUN                                      | Both disks. Naming it is the decision a run cannot make for a fleet                                                                       | `CM`    |
+| DEV-19 | An iSCSI LUN on an NVMe run                                                             | Refused for being the other class, before the iSCSI rule is reached                                                                       | `CM`    |
+| DEV-20 | 4 equal virtio disks, block run, enableJournalDevice unset                              | Drafted with the journal split: enableJournalDevice unset, every disk carries data                                                        | `CM`    |
+| DEV-21 | Blank, formatted, and unread partitions, block run                                      | Regression: the blank one only. `TestPlanProposesABlankPartitionInABlockRun`                                                              | `GO`    |
+| DEV-22 | A virtio disk with no persistent name beside two named ones, allow list in kernel paths | vdc and vdd drafted by their by-id links; vdb refused under the persistent name rule, the reason naming the serial that would give it one | `CM`    |
+| DEV-23 | A virtio disk without a serial beside one with a serial, block run                      | Both drafted, vdb by `/dev/disk/by-path/pci-0000:00:08.0`; a `DeviceNamedBySlot` Warning event names vdb                                  | `CM`    |
 
 ## 3. NUMA topology
 
@@ -537,11 +544,12 @@ the case for refusing a removable device: with install media in it the drive
 reports a whole disk of 924 MB on the SATA bus and reads as blank, so every
 other ground admits it.
 
-| ID      | Mutation                                                         | Expected                                                                                                                                                                                                                               | Harness |
-|---------|------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------|
-| HOST-01 | The six NVMe workers of e2e run 35988660084, replayed from sysfs | One group per worker. One PCI address each, the two namespaces counted once. The extra worker refused: its only disk is its boot disk                                                                                                  | `CM`    |
-| HOST-02 | The three block workers of e2e run 35975993533, on a block run   | One group per worker, `devices.block` holding `sdb` and `sdc`. The partitioned boot disk refused, and the extra worker with it                                                                                                         | `CM`    |
-| HOST-03 | A QEMU worker with two NVMe disks and a DVD-ROM, on a block run  | One group, `devices.block` holding each namespace's own `nvme-eui.` link rather than `/dev/nvme0n1` and `/dev/nvme1n1`, which name this boot's enumeration order. The optical drive refused as removable, the boot disk as partitioned | `CM`    |
+| ID      | Mutation                                                                 | Expected                                                                                                                                                                                                                               | Harness |
+|---------|--------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------|
+| HOST-01 | The six NVMe workers of e2e run 35988660084, replayed from sysfs         | One group per worker. One PCI address each, the two namespaces counted once. The extra worker refused: its only disk is its boot disk                                                                                                  | `CM`    |
+| HOST-02 | The three block workers of e2e run 35975993533, on a block run           | One group per worker, `devices.block` holding `sdb` and `sdc`. The partitioned boot disk refused, and the extra worker with it                                                                                                         | `CM`    |
+| HOST-03 | A QEMU worker with two NVMe disks and a DVD-ROM, on a block run          | One group, `devices.block` holding each namespace's own `nvme-eui.` link rather than `/dev/nvme0n1` and `/dev/nvme1n1`, which name this boot's enumeration order. The optical drive refused as removable, the boot disk as partitioned | `CM`    |
+| HOST-04 | The HOST-03 worker, its allow list naming one disk by its `by-path` link | One group, `devices.block` holding only that disk, named by its `nvme-eui.` link, which ranks above the slot. The other NVMe disk refused as not in the allow list                                                                     | `CM`    |
 
 ---
 

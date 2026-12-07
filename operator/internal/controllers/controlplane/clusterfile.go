@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The cluster-file stamp: what rolls the management API's pods when the
 // FoundationDB operator moves the coordinators, in place of a third-party
 // reloader. It lives beside the install because it is applied with the
@@ -38,7 +41,11 @@ const clusterFileHashAnnotation = "storage.simplyblock.io/cluster-file-hash"
 func (r *ControlPlaneReconciler) managementAPIStamped(
 	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane, hold tasksHold,
 ) ([]client.Object, error) {
-	objects, err := r.prometheusGated(ctx, cp, managementAPIObjects(cp))
+	objects := managementAPIObjects(cp)
+	if r.OpenShift {
+		objects = openShiftPrometheus(cp, objects)
+	}
+	objects, err := r.prometheusGated(ctx, cp, objects)
 	if err != nil {
 		return nil, err
 	}

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The rule this package states, held against the operator's own source, and the
 // scan itself held against a file that plainly breaks it.
 //

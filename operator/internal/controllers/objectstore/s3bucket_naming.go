@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Deterministic object names derived from a bucket name (design-bucket-
 // provisioning.md §4.1): the backing PVC is named from spec.bucketName
 // rather than from the S3Bucket's own metadata.name, because the two can

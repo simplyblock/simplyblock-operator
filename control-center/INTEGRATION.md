@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # simplyblock Control Center
 
 The web console for storage clusters, hosts, nodes, devices, pools, volumes,

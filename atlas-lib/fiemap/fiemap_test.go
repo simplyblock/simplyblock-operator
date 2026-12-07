@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a byte range of a file is made of, laid over its extent map: the
 // classification is pure and tested here on any OS, and the ioctl that reads
 // the map is tested against a real file in read_linux_test.go.

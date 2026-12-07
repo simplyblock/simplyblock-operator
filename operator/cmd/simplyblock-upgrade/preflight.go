@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The read-only command. §27 gives it both halves of the answer, the checks and
 // the plan, because it already discovers the graph and validates it, and
 // calculating the transformations is that same walk with the writes left out.

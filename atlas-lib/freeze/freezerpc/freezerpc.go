@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package freezerpc carries a striped volume's freeze over the link, from the
 // CSI controller through the operator to the CSI node plugin that stages the
 // volume (atlas-lib/freeze, csi-driver/docs/striped-volumes.md).

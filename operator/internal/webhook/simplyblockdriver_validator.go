@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The admission half of the SimplyblockDriver singleton: a Kubernetes cluster
 // holds one CSI driver deployment, and this is what stops the second from being
 // written.

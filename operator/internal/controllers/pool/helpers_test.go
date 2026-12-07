@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The fixtures every test in this package builds on: a scheme, a fake client, a
 // control plane that answers from a table, and an event sink that remembers what
 // it was told.

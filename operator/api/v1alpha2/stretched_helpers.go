@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Predicates over the stretched-cluster fields, kept beside the types so every
 // controller and webhook asks the same question the same way rather than each
 // re-deriving it from the pointers.
@@ -34,7 +37,8 @@ func (a StorageClusterOpsAction) IsClusterWide() bool {
 	switch a {
 	case StorageClusterOpsActionActivate, StorageClusterOpsActionExpand,
 		StorageClusterOpsActionShutdown, StorageClusterOpsActionStart,
-		StorageClusterOpsActionRestart, StorageClusterOpsActionRollingRestart:
+		StorageClusterOpsActionRestart, StorageClusterOpsActionRollingRestart,
+		StorageClusterOpsActionSwitchWriteProtection:
 		return true
 	default:
 		return false

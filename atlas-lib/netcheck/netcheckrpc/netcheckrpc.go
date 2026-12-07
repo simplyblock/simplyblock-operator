@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package netcheckrpc carries the host network checks over a link: the CSI node
 // plugin serves them on the host's network, and the operator calls them.
 //

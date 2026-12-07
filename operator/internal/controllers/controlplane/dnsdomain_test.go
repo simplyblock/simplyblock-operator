@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests that the control-plane install builds its in-cluster names from the
 // cluster DNS domain rather than from cluster.local.
 package controlplane
@@ -29,7 +32,7 @@ func useClusterDNSDomain(t *testing.T, domain string) {
 func TestTheDatabaseNamesItsCoordinatorsUnderTheClusterDNSDomain(t *testing.T) {
 	useClusterDNSDomain(t, "acme.local")
 
-	cluster := foundationDBCluster(aLocalControlPlane(simplyblockv1alpha2.ControlPlaneTLS{}))
+	cluster := foundationDBCluster(aLocalControlPlane(simplyblockv1alpha2.ControlPlaneTLS{}), fdbSpread{})
 
 	got, _, _ := unstructured.NestedString(cluster.Object, "spec", "routing", "dnsDomain")
 	if got != "acme.local" {

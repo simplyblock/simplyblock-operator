@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Which SimplyblockDriver holds the deployment when more than one exists.
 //
 // The webhook denies a second object at admission and the reconciler refuses to

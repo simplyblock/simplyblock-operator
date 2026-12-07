@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The discovery-run editor: its prefill with and without a bundle, the run it
 // renders, and the checks admission and the operator's webhook make.
 
@@ -99,6 +102,53 @@ func TestTheChecksAreAdmissionsAndTheWebhooks(t *testing.T) {
 	}
 	if found := Check(ok); len(found) != 0 {
 		t.Errorf("a default run is refused: %+v", found)
+	}
+}
+
+// The unit of a logical block device run is checked by the CRD's own rule: an
+// NVMe run naming one is refused with what to set, and a block run is admitted
+// with either unit.
+func TestTheBlockDeviceUnitIsRefusedOnAnNVMeRun(t *testing.T) {
+	check := func(discover simplyblockv1alpha2.DiscoverSpec) []Finding {
+		t.Helper()
+		ops, err := Build(Request{Name: "discovery-2", Namespace: "simplyblock", Discover: discover})
+		if err != nil {
+			t.Fatalf("build: %v", err)
+		}
+		return Check(ops)
+	}
+
+	for _, discover := range []simplyblockv1alpha2.DiscoverSpec{
+		{BlockDeviceUnit: simplyblockv1alpha2.BlockDeviceUnitPartitions},
+		{BlockDeviceUnit: simplyblockv1alpha2.BlockDeviceUnitDisks, EnableLogicalBlockDevices: ptr.To(false)},
+	} {
+		found := check(discover)
+		var refused bool
+		for _, f := range found {
+			refused = refused || (f.Source == "admission" && strings.Contains(f.Message, "requires enableLogicalBlockDevices"))
+		}
+		if !refused {
+			t.Errorf("an NVMe run with blockDeviceUnit %s gives the findings %+v, want the unit refused", discover.BlockDeviceUnit, found)
+		}
+	}
+
+	for _, discover := range []simplyblockv1alpha2.DiscoverSpec{
+		{EnableLogicalBlockDevices: ptr.To(true)},
+		{EnableLogicalBlockDevices: ptr.To(true), BlockDeviceUnit: simplyblockv1alpha2.BlockDeviceUnitDisks},
+		{EnableLogicalBlockDevices: ptr.To(true), BlockDeviceUnit: simplyblockv1alpha2.BlockDeviceUnitPartitions},
+		{EnableLogicalBlockDevices: ptr.To(true), BlockDeviceUnit: simplyblockv1alpha2.BlockDeviceUnitPartitions,
+			EnablePartitionedDevices: ptr.To(true)},
+		{EnablePartitionedDevices: ptr.To(true)},
+	} {
+		if found := check(discover); len(found) != 0 {
+			t.Errorf("the run %+v is refused: %+v", discover, found)
+		}
+	}
+
+	if found := check(simplyblockv1alpha2.DiscoverSpec{
+		EnableLogicalBlockDevices: ptr.To(true), BlockDeviceUnit: "Volumes",
+	}); len(found) == 0 {
+		t.Error("a unit that is neither Disks nor Partitions is admitted")
 	}
 }
 

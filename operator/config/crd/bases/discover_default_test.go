@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A StorageSiteDeployment or StretchedCluster written in YAML without its
 // discover block must still take the controller's typed updates. The Go type
 // holds discover as a plain struct, so every typed write sends discover: {},

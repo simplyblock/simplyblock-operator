@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The operator's way to a metadata server guest's MDSService: one client per
 // pod, reached over the csi-link session that pod holds.
 //

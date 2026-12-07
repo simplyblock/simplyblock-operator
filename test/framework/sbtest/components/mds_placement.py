@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Where the pNFS metadata server runs during a run, and putting it on a storage node.
 
 The metadata server's guest attaches every volume it exports over NVMe/TCP, and on a node

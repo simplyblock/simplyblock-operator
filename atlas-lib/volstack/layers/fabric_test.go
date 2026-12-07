@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the fabric layer has to guarantee.
 //
 // Two of these are the reason the layer exists rather than the connect being

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The scaffolding the registered kind's tests brought with them when the
 // controller moved into this package.
 //

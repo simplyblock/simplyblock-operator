@@ -1,4 +1,8 @@
-// Validation of the CEL rules on SimplyblockDriver's pNFS data network, run
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
+// Validation of the CEL rules on SimplyblockDriver's pNFS data network and
+// remote clusters, run
 // against a real apiserver. It lives beside the StorageCluster CEL tests
 // because this package's suite is the one that starts an apiserver with the
 // CRDs alone, so a rejection here can only have come from the schema.
@@ -10,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
@@ -59,6 +64,59 @@ func TestSimplyblockDriverDataNetworkRules(t *testing.T) {
 					PNFS: simplyblockv1alpha2.DriverPNFS{
 						MDS: &simplyblockv1alpha2.DriverPNFSMDS{DataNetwork: &network},
 					},
+				},
+			}
+
+			err := apiClient.Create(context.Background(), driver)
+			if tc.wantDenied != "" {
+				if err == nil {
+					t.Fatal("expected the apiserver to reject the driver, but it was accepted")
+				}
+				if !strings.Contains(err.Error(), tc.wantDenied) {
+					t.Fatalf("rejected for the wrong reason, want %q: %v", tc.wantDenied, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("expected the apiserver to accept the driver, got: %v", err)
+			}
+			if err := apiClient.Delete(context.Background(), driver); err != nil {
+				t.Fatalf("deleting the driver: %v", err)
+			}
+		})
+	}
+}
+
+// TestSimplyblockDriverRemoteClusterCARules covers caBundleSecretRef: a CA
+// bundle verifies an HTTPS endpoint only, so it is refused on a plain-http one,
+// where the cluster secret would travel unencrypted.
+func TestSimplyblockDriverRemoteClusterCARules(t *testing.T) {
+	apiClient := apiServer(t)
+	ca := &corev1.LocalObjectReference{Name: "eu-ca"}
+
+	for _, tc := range []struct {
+		name       string
+		endpoint   string
+		ca         *corev1.LocalObjectReference
+		wantDenied string
+	}{
+		{name: "a CA bundle on an https endpoint", endpoint: "https://eu.example.com", ca: ca},
+		{name: "an http endpoint without a CA bundle", endpoint: "http://eu.example.com"},
+		{
+			name: "a CA bundle on an http endpoint", endpoint: "http://eu.example.com", ca: ca,
+			wantDenied: "caBundleSecretRef requires an https endpoint",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			driver := &simplyblockv1alpha2.SimplyblockDriver{
+				ObjectMeta: metav1.ObjectMeta{GenerateName: "cel-", Namespace: "default"},
+				Spec: simplyblockv1alpha2.SimplyblockDriverSpec{
+					RemoteClusters: []simplyblockv1alpha2.RemoteStorageCluster{{
+						ClusterID:            "7c1e5b0a-2f4d-4c8e-9a61-0d3b5e7f1a22",
+						Endpoint:             tc.endpoint,
+						CredentialsSecretRef: corev1.LocalObjectReference{Name: "eu-creds"},
+						CABundleSecretRef:    tc.ca,
+					}},
 				},
 			}
 

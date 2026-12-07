@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The storage-node pin on a claim, read as a constraint on an operation that
 // would move its volume.
 //

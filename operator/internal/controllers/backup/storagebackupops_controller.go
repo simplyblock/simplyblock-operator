@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StorageBackupOps reconciler: it drives one operation against one backup to
 // a terminal phase and leaves the object behind as the audit record.
 //

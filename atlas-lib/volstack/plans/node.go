@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a plan is built with: this node's identity, and an implementation of
 // every seam the layers take.
 //
@@ -120,9 +123,10 @@ func (n *Node) dmLinear(volume Volume) volstack.Layer {
 		mapper = devmapper.New(nil)
 	}
 	return layers.NewDMLinear(layers.DMLinearConfig{
-		Name:    layers.DMLinearName(volume.UUID),
-		Mapper:  mapper,
-		Resolve: n.cfg.Resolve,
+		Name:     layers.DMLinearName(volume.UUID),
+		Mapper:   mapper,
+		Resolve:  n.cfg.Resolve,
+		ReadOnly: volume.ReadOnly,
 	})
 }
 

@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Design Document: Fleet Management on Open Cluster Management
 
 **Status:** Draft, with the admission guard of §10 implemented  

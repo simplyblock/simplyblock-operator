@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package initiator attaches a volume's NVMe-oF subsystem to this node and
 // resolves the block device it exports, and tears both down again.
 //

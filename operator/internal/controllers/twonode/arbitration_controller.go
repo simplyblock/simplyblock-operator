@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package twonode applies the two-node arbiter's verdicts on the edge: the
 // storage-fenced taint on the Kubernetes node of a storage node the arbiter
 // fenced, its removal once the cluster is steady again, and the remediation

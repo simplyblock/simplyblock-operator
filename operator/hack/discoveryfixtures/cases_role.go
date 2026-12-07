@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The node-role cases, §8 of the document, and the filter cases, §9.
 //
 // A role is a label rather than a taint, and the two do not coincide:
@@ -161,14 +164,14 @@ func filterCases() map[string]Case {
 	with := func(reports []nodeprobe.Report, spec *simplyblockv1alpha2.DiscoverSpec) Case {
 		return Case{Family: "filt", Reports: reports, Nodes: kubeFleet(reports), Discover: spec}
 	}
-	// forceJournalDevice for the reason blockClass sets it: every case here is
+	// enableJournalDevice for the reason blockClass sets it: every case here is
 	// about a filter, and the worker's disks come in equal sizes, so a run that
 	// had not decided about the journal would record that refusal instead of
 	// what its filter did.
 	block := func(edit func(*simplyblockv1alpha2.DeviceFilter)) *simplyblockv1alpha2.DiscoverSpec {
 		spec := filtered(edit)
 		spec.EnableLogicalBlockDevices = ptr.To(true)
-		spec.ForceJournalDevice = ptr.To(true)
+		spec.EnableJournalDevice = ptr.To(true)
 		return spec
 	}
 

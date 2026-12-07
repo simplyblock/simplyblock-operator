@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a discovery run needs from its environment, and the defaults for the
 // parts a deployment usually does not state.
 //

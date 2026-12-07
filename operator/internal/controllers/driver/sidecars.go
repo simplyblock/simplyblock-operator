@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The seven CSI sidecar images, and which of them a deployment gets.
 //
 // The versions below are this operator release's, meaning the combination it was
@@ -25,19 +28,24 @@ import (
 // The pinned set. Moving one of these is a driver rollout for every deployment
 // that has not overridden it, so it is a deliberate edit rather than a bump.
 const (
-	defaultProvisionerImage         = "quay.io/simplyblock-io/csi-provisioner:v5.1.0"
-	defaultAttacherImage            = "quay.io/simplyblock-io/csi-attacher:v4.7.0"
-	defaultResizerImage             = "quay.io/simplyblock-io/csi-resizer:v1.12.0"
+	defaultProvisionerImage = "quay.io/simplyblock-io/csi-provisioner:v5.1.0"
+	defaultAttacherImage    = "quay.io/simplyblock-io/csi-attacher:v4.7.0"
+	// defaultResizerImage is upstream's v1.14.0, which sets a claim's
+	// status.allocatedResources (RecoverVolumeExpansionFailure, on by default
+	// in this release). Kubernetes 1.34 made the recovery GA, and from there the
+	// storage e2e suite checks the field after every expansion, which v1.12.0
+	// left at zero. Pulled from quay.io/simplyblock-io like every other
+	// sidecar, so one mirror rule covers an air-gapped installation.
+	defaultResizerImage             = "quay.io/simplyblock-io/csi-resizer:v1.14.0"
 	defaultSnapshotterImage         = "quay.io/simplyblock-io/csi-snapshotter:v8.2.0"
 	defaultHealthMonitorImage       = "quay.io/simplyblock-io/csi-external-health-monitor-controller:v0.14.0"
 	defaultNodeDriverRegistrarImage = "quay.io/simplyblock-io/csi-node-driver-registrar:v2.12.0"
 	// defaultCSIAddonsImage is the kubernetes-csi-addons sidecar, pinned at the
-	// same v0.15.0 the chart's controller-manager runs (design P0-5). The real
-	// upstream image (quay.io/csiaddons/k8s-sidecar) rather than a
-	// quay.io/simplyblock-io mirror: that mirror does not exist yet, and
-	// mirroring it is a release task, not something to assume has already
-	// happened.
-	defaultCSIAddonsImage = "quay.io/csiaddons/k8s-sidecar:v0.15.0"
+	// same v0.15.0 the chart's controller-manager runs (design P0-5). It is the
+	// upstream image (quay.io/csiaddons/k8s-sidecar) copied unchanged to
+	// quay.io/simplyblock-io, so an air-gapped installation mirrors one
+	// registry namespace for every image the driver runs.
+	defaultCSIAddonsImage = "quay.io/simplyblock-io/csi-addons-k8s-sidecar:v0.15.0"
 )
 
 // The csi-snapshotter releases for the newer versions of

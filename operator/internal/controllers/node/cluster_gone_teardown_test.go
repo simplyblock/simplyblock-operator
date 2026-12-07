@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A node deleted after its cluster: the StorageCluster's finalizer is
 // released only once the control plane deleted the backend cluster with
 // force, which shut down and deleted every node of it, so a node whose

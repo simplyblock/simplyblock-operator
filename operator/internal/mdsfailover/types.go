@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The vocabulary of a takeover: what a pass observes about the guests, and the
 // small interfaces it acts through.
 //
@@ -30,7 +33,10 @@ type Guest struct {
 	Revision  string
 	Ready     bool
 	NodeReady bool
-	Deleting  bool
+	// NodeSilent is a node whose silence was already measured: the node
+	// controller marked it Unknown, its Lease went stale, or it is gone.
+	NodeSilent bool
+	Deleting   bool
 	// HasSession is whether a csi-link session of the pod exists now.
 	HasSession bool
 	// Role and Epoch are the guest's answer to Describe, and zero when it has no
@@ -126,12 +132,15 @@ type Events interface {
 // The timings of a pass.
 const (
 	// detectionWindow is how long the loss conditions hold before a takeover
-	// starts: about 45 seconds after the node's last heartbeat, given the node
-	// controller's 40-second grace period.
-	detectionWindow = 20 * time.Second
-	parallelism     = 8
-	fenceBackoff    = 5 * time.Second
-	maxFenceBackoff = 2 * time.Minute
+	// starts, when nothing marked the active's node silent. Short, because the
+	// readiness probe has already debounced Unready by 10 to 15 s.
+	detectionWindow = 5 * time.Second
+	// silentDetectionWindow replaces it when the active's node is silent and
+	// its guest has no session: about 25 s after the node's last renewal.
+	silentDetectionWindow = 3 * time.Second
+	parallelism           = 8
+	fenceBackoff          = 5 * time.Second
+	maxFenceBackoff       = 2 * time.Minute
 )
 
 // Cause is why a takeover started.

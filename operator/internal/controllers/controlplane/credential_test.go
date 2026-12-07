@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The credential resolver: what the rest of the operator authenticates a call
 // to a managed control plane with.
 //

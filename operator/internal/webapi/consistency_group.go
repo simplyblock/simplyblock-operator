@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Consistency-group reads the admission webhooks need: resolve a group by name
 // and list its current members (design §9.4, §10). Both are cluster-scoped.
 package webapi

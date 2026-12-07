@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Rendering the chart that would replace what is deployed, which is one half of
 // §12.4's difference.
 //

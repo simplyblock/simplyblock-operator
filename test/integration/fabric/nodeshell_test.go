@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a pod name derived from a node or an image has to hold up to.
 //
 // The name is built rather than chosen, from strings that carry characters

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ClusterDeployment: the intent to build one storage cluster in one member, the
 // document that will be applied there, and the record of it landing.
 //

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the pNFS client path, weighted toward the alias name.
 //
 // That weighting is from experience rather than taste. During bring-up the

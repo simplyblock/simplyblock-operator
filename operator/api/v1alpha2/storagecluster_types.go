@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // StorageCluster in the shape design-storagecluster.md Appendix A specifies:
 // one simplyblock backend cluster, with its layout split from its policy and
 // both split from what the control plane reports back.
@@ -649,6 +652,21 @@ type StorageNodesSpec struct {
 	// +simplyblock:advanced
 	ImagePullPolicy corev1.PullPolicy `json:"imagePullPolicy,omitempty"`
 
+	// SpdkImage is the SPDK image every storage node of this cluster runs,
+	// unless the node's own spec.config.spdkImage overrides it. Unset follows
+	// the control plane's default SPDK image (status.defaultSpdkImage), so a
+	// cluster that states no image moves with its control plane. A change takes
+	// effect at each node's next restart, and nothing restarts a node because
+	// it changed.
+	// +optional
+	SpdkImage crdtypes.ImageReference `json:"spdkImage,omitempty"`
+
+	// SpdkProxyImage is the SPDK proxy image every storage node of this cluster
+	// runs, unless the node's own spec.config.spdkProxyImage overrides it. It
+	// resolves like SpdkImage, against status.defaultSpdkProxyImage.
+	// +optional
+	SpdkProxyImage crdtypes.ImageReference `json:"spdkProxyImage,omitempty"`
+
 	// MgmtInterface is the management network interface storage nodes bind.
 	// +optional
 	// +k8s:immutable
@@ -1159,13 +1177,17 @@ type StorageClusterSpec struct {
 	// +optional
 	CriticalThreshold *CapacityThresholdSpec `json:"criticalThreshold,omitempty"`
 
-	// MaxConcurrentWorkerRestarts caps how many Kubernetes workers the operator
-	// may drain and restart at once. The effective value is the smaller of this
-	// and status.maxFaultTolerance, published as
-	// status.maxConcurrentWorkerRestarts so tooling reads one authoritative
-	// number rather than recomputing it.
+	// MaxConcurrentWorkerRestarts caps how many Kubernetes workers may be in
+	// maintenance at once, for the sake of whatever else runs on them. It is
+	// counted in workers on every cluster, and a cluster that states none has no
+	// cap of this kind.
+	//
+	// It is applied on top of what the storage can afford and cannot widen it.
+	// That limit is status.maxFaultTolerance, counted in failure domains on a
+	// cluster with enableFailureDomains set whose failure domains, less that
+	// tolerance, are at least as many as a stripe has chunks, and in workers
+	// everywhere else.
 	// +kubebuilder:validation:Minimum=1
-	// +kubebuilder:default=1
 	// +optional
 	MaxConcurrentWorkerRestarts *int32 `json:"maxConcurrentWorkerRestarts,omitempty"`
 
@@ -1377,6 +1399,17 @@ type ProvisioningSlot struct {
 	TakenAt metav1.Time `json:"takenAt,omitempty"`
 }
 
+// WriteProtectionVersion is the distrib write-protection scheme a cluster runs.
+// +kubebuilder:validation:Enum=V1;V2
+type WriteProtectionVersion string
+
+const (
+	// WriteProtectionV1 is the scheme of clusters created before v2 existed.
+	WriteProtectionV1 WriteProtectionVersion = "V1"
+	// WriteProtectionV2 is the scheme every current cluster is created with.
+	WriteProtectionV2 WriteProtectionVersion = "V2"
+)
+
 type StorageClusterStatus struct {
 	// Phase is the operator's own view of this cluster.
 	// +optional
@@ -1428,8 +1461,10 @@ type StorageClusterStatus struct {
 	// +optional
 	MaxFaultTolerance *int32 `json:"maxFaultTolerance,omitempty"`
 
-	// MaxConcurrentWorkerRestarts is the effective limit, the smaller of
-	// spec.maxConcurrentWorkerRestarts and maxFaultTolerance.
+	// MaxConcurrentWorkerRestarts is the worker cap in force: the one
+	// spec.maxConcurrentWorkerRestarts states, and absent when it states none.
+	// What the storage can afford is maxFaultTolerance, and the maintenance
+	// gate applies the two apart.
 	// +optional
 	MaxConcurrentWorkerRestarts *int32 `json:"maxConcurrentWorkerRestarts,omitempty"`
 
@@ -1558,6 +1593,22 @@ type StorageClusterStatus struct {
 	// from, so a stale status can be told from a current one.
 	// +optional
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+
+	// WriteProtection is the distrib write-protection scheme the control plane
+	// reports for the cluster. A StorageClusterOps SwitchWriteProtection moves
+	// it from V1 to V2. Empty until the control plane has reported it.
+	// +optional
+	WriteProtection WriteProtectionVersion `json:"writeProtection,omitempty"`
+
+	// DefaultSpdkImage is the SPDK image the control plane starts a node with
+	// when nothing names one, which a node's desired image falls back to.
+	// +optional
+	DefaultSpdkImage string `json:"defaultSpdkImage,omitempty"`
+
+	// DefaultSpdkProxyImage is the SPDK proxy image the control plane starts a
+	// node with when nothing names one.
+	// +optional
+	DefaultSpdkProxyImage string `json:"defaultSpdkProxyImage,omitempty"`
 }
 
 // PlacementStrategy is how the operator ranks the members of a supercluster

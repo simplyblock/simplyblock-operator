@@ -1,4 +1,6 @@
 #!/bin/bash -e
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
 
 KUBE_VERSION=${KUBE_VERSION:-v1.25.0}
 MINIKUBE_VERSION=${MINIKUBE_VERSION:-v1.27.0}

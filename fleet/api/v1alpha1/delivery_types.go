@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // DeliveryStatus: what the ManifestWork carrying a payload into a member
 // reports, shared by every kind in this group that delivers one.
 //

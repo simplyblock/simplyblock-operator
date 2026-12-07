@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Test Plan: SimplyblockDriver
 
 Related design: [`designs/crd-redesign/design-simplyblockdriver.md`](../designs/crd-redesign/design-simplyblockdriver.md)
@@ -83,6 +88,8 @@ File: `operator/internal/controllers/driver/simplyblockdriver_controller_unit_te
 | U-112 | Unset or false: no init container and no host root volume                            | Negative | `TestNVMeTCPModuleInstallOffAddsNothing`               |
 | U-113 | An Ubuntu host is entered with `chroot` and runs the apt install                     | Positive | `TestNVMeTCPGuardEntersAnUbuntuHost`                   |
 | U-114 | A non-Ubuntu host, or one without `os-release`, is left alone and exits 0            | Negative | `TestNVMeTCPGuardLeavesOtherHostsAlone`                |
+| U-115 | `maxAttachedVolumesPerWorker` reaches the node plugin's flag, not the controller     | Positive | `TestAttachedVolumeLimitReachesOnlyTheNodePlugin`      |
+| U-116 | No limit renders no flag, so the node plugin's template is unchanged                 | Negative | `TestNoAttachedVolumeLimitRendersNothing`              |
 
 `U-44` holds the boundary design §4.1 draws. The `csi-snapshotter` sidecar is part
 of this driver's controller plugin, and the detection applies to the cluster's

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Unit tests for the VolumeGroupReplicationOps Fence action
 // (design-volumegroupreplicationops.md §5, §6; test plan U-05 … U-22): resolving
 // the group from the VolumeGroupReplication, ordering the fence, the retryable and

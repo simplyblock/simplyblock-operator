@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The pNFS client path: what NodeStageVolume does for an export.
 //
 // A client is an NVMe-oF initiator for the same namespace the MDS made the
@@ -427,5 +430,10 @@ func (ns *Server) publishPNFSVolume(
 		return nil
 	}
 	flags := append(req.GetVolumeCapability().GetMount().GetMountFlags(), "bind")
+	if req.GetReadonly() {
+		// As for a block volume's filesystem (publish.go): mount-utils binds
+		// first and then remounts ro, because a bind ignores ro.
+		flags = append(flags, "ro")
+	}
 	return ns.mounter.Mount(stagingPath, target, "", flags)
 }

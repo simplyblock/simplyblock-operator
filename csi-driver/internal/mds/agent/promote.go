@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The guest's role machine: a guest boots as a standby and becomes the active
 // metadata server only through Promote, at most once per boot
 // (design-pnfs-mds-standby.md §5.3, §7.3 step 4).

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The stripe marker a volume or snapshot handle carries when it names a striped
 // volume: several logical volumes on different storage nodes that a host
 // assembles into one block device with LVM striping.

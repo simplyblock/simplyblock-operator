@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What Amazon EKS adds to the prerequisites: the EBS CSI driver and a gp3
 // StorageClass of it for the control plane's volumes, and how an add-on is
 // placed on a cluster whose nodes are all tainted.

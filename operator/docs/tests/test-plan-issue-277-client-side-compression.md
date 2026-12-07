@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Test Plan: Client-Side Compression and Deduplication
 
 Related design: [`designs/design-issue-277-client-side-compression.md`](../designs/design-issue-277-client-side-compression.md)

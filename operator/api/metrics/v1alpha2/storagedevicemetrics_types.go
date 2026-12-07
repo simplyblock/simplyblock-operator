@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // StorageDeviceMetrics: how much of a storage device is in use, as the control
 // plane's exporter last measured it.
 //

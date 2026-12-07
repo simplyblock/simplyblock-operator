@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The cordon raises a HostMaintenance window, the uncordon calls it off or
 // deletes its record, and a Node maps to the control plane whose FoundationDB
 // pods it carries. Rows U-52 through U-60 and U-74 in

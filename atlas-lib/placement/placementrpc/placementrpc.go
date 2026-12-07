@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package placementrpc carries member placement for a supercluster over a
 // link: the operator serves it, and the CSI controller calls it at
 // CreateVolume when a class names a supercluster rather than a cluster

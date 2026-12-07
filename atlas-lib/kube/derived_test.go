@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the derived-identifier formulas: the boundary at which a name stops
 // fitting, the determinism two processes depend on, and the collisions the
 // digest exists to prevent.

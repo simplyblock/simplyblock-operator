@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for every metric family this package reads, driven through a stub
 // Prometheus API rather than an HTTP server: the seam worth testing is which
 // query is issued and how its labels are grouped, and a stub records the query

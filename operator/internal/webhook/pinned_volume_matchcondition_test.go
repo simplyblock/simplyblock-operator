@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The pinned-volume validator's match condition, evaluated against every
 // annotation spelling a pin can carry. The condition lives in a Kustomize patch
 // that webhook markers cannot express, so nothing else ties it to the keys.

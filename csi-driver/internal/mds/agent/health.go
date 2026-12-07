@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the guest agent reports as its health, and how the runner reads it.
 //
 // The pod's readiness follows it, so it answers one question: is this guest

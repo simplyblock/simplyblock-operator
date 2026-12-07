@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The state graph of the PersistentVolumeOps action, declared as data.
 //
 // It is a MultiConfig although the kind carries one action, and not because a

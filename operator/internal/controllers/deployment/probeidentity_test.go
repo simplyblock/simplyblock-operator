@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The identity a run's probes write their reports as. The operator creates it
 // with the run rather than a chart creating it beside the operator, so a run
 // anywhere gets an account that exists where its Jobs do.

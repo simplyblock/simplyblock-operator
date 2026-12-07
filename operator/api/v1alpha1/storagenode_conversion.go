@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Conversion of StorageNode between this version and the v1alpha2 hub.
 //
 // design-storagenode.md §15.1 is the delta, and four of its rows need more than

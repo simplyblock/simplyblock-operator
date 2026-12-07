@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the StorageBackup request reconciler. The cases that re-run a pass
 // count the calls, because a second backup is the failure under test.
 

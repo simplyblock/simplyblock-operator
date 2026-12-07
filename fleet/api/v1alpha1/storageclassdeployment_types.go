@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // StorageClassDeployment: one StorageClass drawing on one pool in one member.
 //
 // A pool may have zero or more, because nothing about a pool implies a single

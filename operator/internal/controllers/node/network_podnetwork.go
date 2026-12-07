@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A node on the pod network: its SPDK pod attaches to nothing beyond the
 // cluster CNI, and a Service the control plane's node agent keeps in front of
 // the pod is the address peers and clients hold. The operator declares the mode

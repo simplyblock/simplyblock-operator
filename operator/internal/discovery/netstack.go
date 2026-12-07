@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Resolving an interface through the stack it sits in.
 //
 // An aggregate reports nothing about the hardware under it. A bond has no slot,

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The hub's StretchedCluster flow: two site-deployment flows, one per managed
 // cluster, sized as one sync cluster with each site's stretched block, the
 // leader approved first and the follower only once the leader's cluster exists,

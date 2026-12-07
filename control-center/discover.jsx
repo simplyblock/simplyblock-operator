@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // AI-ASSISTED DISCOVERY — dr-hub ADR 0023 (design: simplyblock-dr
 // docs/design/ai-assisted-discovery.md, sections 7 and 10).

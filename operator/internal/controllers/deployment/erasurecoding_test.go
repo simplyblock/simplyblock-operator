@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a document's erasure coding is answered against: the scheme the control
 // plane would accept, and the storage nodes the deployment actually produces.
 //

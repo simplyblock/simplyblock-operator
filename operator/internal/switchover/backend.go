@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package switchover is the operator's half of a stretched cluster's switchover
 // (design-stretched-sync-replication-ramen.md §9.3): the backend the atlas-lib
 // switchover server issues its sync verbs through. The server itself, and the

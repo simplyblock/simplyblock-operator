@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The aggregated API server: an HTTPS listener the kube-apiserver proxies
 // /apis/metrics.simplyblock.io/... to, running inside the operator process as one
 // more controller-runtime Runnable.

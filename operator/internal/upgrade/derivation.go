@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The naming extension point. §19 of the design is a list of formulas this
 // product uses to build a Kubernetes identifier out of a name somebody chose,
 // each with a limit that binds it and an input length that overflows it.

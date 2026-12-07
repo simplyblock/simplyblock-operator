@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The sysfs and procfs trees the scan, usage, and candidacy tests read.
 //
 // The tree is built with real directories and real symlinks because that is

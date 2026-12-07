@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The block-device half of the inventory fixtures.
 //
 // It is separate from the sysfs trees the other three readers use because it is

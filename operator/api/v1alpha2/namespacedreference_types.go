@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // References that may name an object in another namespace than the one holding
 // them, so that the rule for an omitted namespace is stated once.
 

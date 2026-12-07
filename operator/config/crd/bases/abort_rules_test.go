@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Whether an Ops kind refuses withdrawing spec.abort. Abort starts an unwind,
 // and an unwind withdrawn midway resumes the forward steps against a partly
 // undone operation, so every Ops kind that has abort makes it one-way.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The guest's lifecycle inside the MDS pod: start QEMU, wait for the guest to
 // turn healthy within the boot deadline, report readiness, and shut the guest
 // down when the pod is told to stop.

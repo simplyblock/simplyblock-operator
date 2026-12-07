@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Regenerates the embedded prometheus-operator prerequisite from the upstream
 # release bundle.yaml of one version, and pins its images in related-images.yaml.
 # The manifest is stored gzipped: it is 77K lines of upstream CRDs.
@@ -7,8 +10,9 @@
 #
 # The bundle is kept as upstream ships it except for line-level edits: the
 # namespace moves from default to prometheus-operator, the --kubelet-* flags are
-# dropped so it maintains no kubelet Service, and both images are pinned by the
-# digest quay.io serves for the tag.
+# dropped so it maintains no kubelet Service, and both images are pinned to the
+# quay.io/simplyblock-io mirror by the upstream digest. The mirror is copied with
+# `skopeo copy --all`, which keeps that digest.
 #
 # Usage: update-prometheus-operator.sh <version>
 set -euo pipefail
@@ -16,6 +20,7 @@ set -euo pipefail
 version="${1:?usage: $0 <version, e.g. v0.94.1>}"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 manifest="$here/../internal/prerequisites/manifests/prometheus-operator.yaml.gz"
+openshift_manifest="$here/../internal/prerequisites/manifests/prometheus-operator-openshift.yaml"
 related="$here/../internal/prerequisites/related-images.yaml"
 
 work="$(mktemp -d)"
@@ -29,11 +34,12 @@ digest() { # repository under quay.io
 }
 operator_ref="quay.io/prometheus-operator/prometheus-operator:$version"
 reloader_ref="quay.io/prometheus-operator/prometheus-config-reloader:$version"
-operator_pinned="$operator_ref@$(digest prometheus-operator/prometheus-operator)"
-reloader_pinned="$reloader_ref@$(digest prometheus-operator/prometheus-config-reloader)"
+mirror="quay.io/simplyblock-io"
+operator_pinned="$mirror/prometheus-operator:$version@$(digest prometheus-operator/prometheus-operator)"
+reloader_pinned="$mirror/prometheus-config-reloader:$version@$(digest prometheus-operator/prometheus-config-reloader)"
 for ref in "$operator_pinned" "$reloader_pinned"; do
   [[ "$ref" == *@sha256:* ]] || {
-    echo "quay.io has no image ${ref%@} although the $version bundle names it." >&2
+    echo "quay.io/prometheus-operator has no digest for ${ref%@*} although the $version bundle names it." >&2
     echo "Some releases never published images (v0.95.0 did not); use a later patch release." >&2
     exit 1
   }
@@ -80,6 +86,13 @@ with open(dst, "wb") as f, gzip.GzipFile(fileobj=f, mode="wb", compresslevel=9, 
     gz.write((header + "\n".join(out) + "\n").encode())
 EOF
 
+# The OpenShift variant, from the same bundle. OpenShift serves the CRDs at its
+# own version and runs its own prometheus-operator under the upstream names, so
+# this one carries no CRD and no Namespace, renames every object, and is scoped
+# to the namespace it is relocated into (relocate.go rewrites the flags).
+python3 "$here/openshift-prometheus-operator.py" "$work/bundle.yaml" "$openshift_manifest" \
+  "$version" "$reloader_ref" "$operator_pinned" "$reloader_pinned"
+
 python3 - "$related" "$operator_pinned" "$reloader_pinned" <<'EOF'
 import sys
 path, *refs = sys.argv[1:]
@@ -97,4 +110,4 @@ for ref in refs:
     text = "".join(lines)
 open(path, "w").write(text)
 EOF
-echo "prometheus-operator $version: $manifest"
+echo "prometheus-operator $version: $manifest $openshift_manifest"

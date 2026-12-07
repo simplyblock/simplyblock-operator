@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # NUMA-12
 
 **Mutation.** A 1-node worker and a 2-node worker whose chosen addresses coincide

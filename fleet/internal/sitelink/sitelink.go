@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package sitelink holds what the relay on the hub and a site's agent share:
 // the names they agree on, the hub token an agent links with, the relay
 // endpoint it reads, and the self-signed certificates both ends serve

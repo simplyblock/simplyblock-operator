@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The migration action of ReplicationOps: a planned online move of volumes to
 // the target cluster of a ReplicationPair. It lives apart from the failover and
 // failback actions because it is the only action that runs for hours. It hands

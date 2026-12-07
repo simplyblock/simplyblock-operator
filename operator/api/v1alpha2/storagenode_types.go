@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // StorageNode in the shape design-storagenode.md Appendix A specifies: one
 // backend storage node, meaning one SPDK process bound to one NUMA socket of one
 // Kubernetes worker.
@@ -269,7 +272,7 @@ type StorageNodeConfig struct {
 	// controller folds the deprecated pcieAllowList into it. The webhook
 	// refuses a change from anyone else; an immutability marker would refuse the
 	// migration too.
-	// +kubebuilder:validation:items:Pattern=`^([0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]|/dev/[a-zA-Z0-9._/-]+|[a-zA-Z0-9._-]+)$`
+	// +kubebuilder:validation:items:Pattern=`^([0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]|/dev/[a-zA-Z0-9._:/-]+|[a-zA-Z0-9._-]+)$`
 	// +optional
 	// +simplyblock:operatorManaged
 	DeviceNames []string `json:"deviceNames,omitempty"`
@@ -649,6 +652,34 @@ type StorageNodeStatus struct {
 	// +optional
 	ActiveOpsRef string `json:"activeOpsRef,omitempty"`
 
+	// SpdkImage is the SPDK image the control plane reports it starts this node
+	// with. Empty when the control plane does not report one.
+	// +optional
+	SpdkImage string `json:"spdkImage,omitempty"`
+
+	// SpdkProxyImage is the SPDK proxy image the control plane reports for this
+	// node.
+	// +optional
+	SpdkProxyImage string `json:"spdkProxyImage,omitempty"`
+
+	// DesiredSpdkImage is the SPDK image this node should run: its own
+	// spec.config.spdkImage, else its cluster's spec.storageNodes.spdkImage,
+	// else the control plane's default. Every restart the operator requests
+	// carries it.
+	// +optional
+	DesiredSpdkImage string `json:"desiredSpdkImage,omitempty"`
+
+	// DesiredSpdkProxyImage is the SPDK proxy image this node should run,
+	// resolved like DesiredSpdkImage.
+	// +optional
+	DesiredSpdkProxyImage string `json:"desiredSpdkProxyImage,omitempty"`
+
+	// ImagesCurrent is true when the node runs its desired images and false
+	// when it does not, so a restart is due. Unset when the control plane
+	// reports no images and the answer is unknown.
+	// +optional
+	ImagesCurrent *bool `json:"imagesCurrent,omitempty"`
+
 	// LatencyMetrics holds the fio-measured NVMe-oF baseline the volume
 	// rebalancer reads.
 	// +optional
@@ -709,6 +740,7 @@ type StorageNodeStatus struct {
 // +kubebuilder:printcolumn:name="Step",type=string,JSONPath=".status.step.state"
 // +kubebuilder:printcolumn:name="Status",type=string,JSONPath=".status.status"
 // +kubebuilder:printcolumn:name="Health",type=boolean,JSONPath=".status.health"
+// +kubebuilder:printcolumn:name="Images",type=boolean,JSONPath=".status.imagesCurrent"
 // +kubebuilder:printcolumn:name="UUID",type=string,JSONPath=".status.uuid",priority=1
 // +kubebuilder:printcolumn:name="FD",type=string,JSONPath=".status.failureDomain",priority=1
 // +kubebuilder:printcolumn:name="Site",type=string,JSONPath=".spec.config.site",priority=1

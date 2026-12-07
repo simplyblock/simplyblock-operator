@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StretchedCluster role-swap guard: a swap reaches both sites' clusters, so
 // it is admitted only while both are Online.
 

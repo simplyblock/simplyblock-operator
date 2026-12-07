@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the install tells the control plane about the monitoring stack, read off
 // the workloads it builds.
 //
@@ -70,6 +73,12 @@ func TestMonitoringStaysOffWithoutTheObservabilityBlock(t *testing.T) {
 			t.Errorf("%s carries MONITORING_SECRET with monitoring off: %v", name, got)
 		}
 	}
+
+	for _, obj := range objects {
+		if obj.GetName() == ComponentFDBExporter {
+			t.Errorf("the install carries the exporter's %T with monitoring off", obj)
+		}
+	}
 }
 
 func assertMonitoringSecretFrom(t *testing.T, workload string, env []corev1.EnvVar, secret string) {
@@ -106,7 +115,7 @@ func envNamed(env []corev1.EnvVar, name string) *corev1.EnvVar {
 // Regression: 2026-10-06-graylog-receives-nothing — no database pod was marked,
 // so the processes holding every cluster definition never reached Graylog.
 func TestEveryDatabaseProcessClassIsShippedToTheLogCollector(t *testing.T) {
-	cluster := foundationDBCluster(localControlPlane())
+	cluster := foundationDBCluster(localControlPlane(), fdbSpread{})
 
 	for _, class := range []string{"general", "storage", "log"} {
 		annotations, _, _ := unstructured.NestedStringMap(cluster.Object,
@@ -127,7 +136,7 @@ func TestEveryDatabaseProcessClassIsShippedToTheLogCollector(t *testing.T) {
 // Graylog while the services beside them did.
 func TestEveryWorkloadTheInstallAppliesIsShippedToTheLogCollector(t *testing.T) {
 	cp := localControlPlane()
-	objects := append(foundationDBObjects(cp),
+	objects := append(foundationDBObjects(cp, fdbSpread{}),
 		managementAPIObjects(cp)...)
 	objects = append(objects, indexJob(cp))
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A node whose backend node appears while it is queuing for a node-add slot.
 //
 // Adoption is what stops the operator adding a node the control plane already

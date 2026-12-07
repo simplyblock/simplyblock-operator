@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package config holds the CSI driver's parsed command-line configuration. It
 // is a leaf: the flags are bound in cmd/, and every other package reads the
 // struct without reaching back for anything else.
@@ -12,6 +15,10 @@ type Config struct {
 
 	IsControllerServer bool
 	IsNodeServer       bool
+
+	// MaxAttachedVolumesPerWorker is how many volumes the node plugin lets the
+	// scheduler place on its worker at a time. Zero is no limit.
+	MaxAttachedVolumesPerWorker int64
 
 	// Link to the operator. The driver dials out and holds the connection, and the
 	// operator issues its RPCs back down it. Disabled by default, since the driver

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Host NVMe fabric detectors — leaked and non-contributing controllers.
 
 These judge the state a run *leaves behind*, which turned out to matter as much as what it

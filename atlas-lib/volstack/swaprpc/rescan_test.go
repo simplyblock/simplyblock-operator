@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Asking a subsystem's controllers to look for a namespace that was just added
 // to it, which is what a resume does when the kernel has not noticed yet.
 

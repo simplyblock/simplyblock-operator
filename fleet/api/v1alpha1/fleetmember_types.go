@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // FleetMember: one enrolled Kubernetes cluster, addressed by the Open Cluster
 // Management ManagedCluster it is.
 //

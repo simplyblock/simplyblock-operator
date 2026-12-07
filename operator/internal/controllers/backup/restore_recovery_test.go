@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for what a restore does when a previous pass did not finish.
 //
 // Every case here is the same shape: the control plane was asked for a volume

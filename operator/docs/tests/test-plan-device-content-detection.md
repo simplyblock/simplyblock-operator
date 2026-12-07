@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Test Plan: Block Device Content Detection
 
 **Related design:** [`../designs/design-device-content-detection.md`](../designs/design-device-content-detection.md)

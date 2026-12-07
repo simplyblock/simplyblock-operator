@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The snapshot calls: list a volume's snapshots. Asking for a backup is not one
 // of them, because the control plane takes and removes the snapshot a backup is
 // made of (CreateVolumeBackup in backups.go).

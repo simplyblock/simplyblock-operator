@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package controlplane is the CSI driver's client for the simplyblock
 // control-plane v2 REST API: the HTTP transport, the request paths, and the
 // response types every caller works in. It is a leaf, and knows nothing about

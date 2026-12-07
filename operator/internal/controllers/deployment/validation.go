@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a draft is checked against, and why the check runs on every pass.
 //
 // This is the only check a device gets before the deployment runs, because

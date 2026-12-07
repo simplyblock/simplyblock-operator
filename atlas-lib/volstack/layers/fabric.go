@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package layers holds the implementations of the volume stack's layer
 // contract. Each one wraps a node-level primitive atlas already provides, and
 // what it adds is the four verbs and the states they dispatch on.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The update rules of the generated CRDs, exercised against a real API server:
 // which spec changes after creation the schema refuses. It lives next to the
 // CRDs because it tests what they declare, whichever controller reads the

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a remote control plane is reached with: the endpoint, the token, and
 // the CA its certificate is verified against.
 //

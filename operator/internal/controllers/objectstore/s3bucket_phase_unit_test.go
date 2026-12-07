@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The S3Bucket phase-transition table (design-bucket-provisioning.md §6),
 // proved against a fake client: no cluster, no csi-link session, one
 // reconcile pass per assertion. What a bound volume or a Ready NFSExport

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // objectstore_types.go defines the ObjectStore CRD: the desired existence of
 // one S3 gateway, its Deployment, its Service, and that Service's serving
 // certificate (design-objectstore.md §4, Appendix A).

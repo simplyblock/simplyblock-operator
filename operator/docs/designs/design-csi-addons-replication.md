@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Design Document: csi-addons Volume Replication
 
 **Status:** Phase 3 Implemented (Phase 4, group replication: Planned)  

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """What was deployed when the run started, so a result can be tied to it.
 
 A verdict is only comparable with another when both say what they ran against. Without it,

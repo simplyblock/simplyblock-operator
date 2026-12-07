@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the pNFS provisioning path: which requests take it, which are
 // refused, and that the identity a volume is given is derived once and agrees
 // with itself.

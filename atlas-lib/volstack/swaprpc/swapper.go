@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The node's half of moving a staged volume's namespace to another NVMe-oF
 // subsystem under a live consumer: hold the volume's I/O on its dm-linear
 // mapping, re-point the mapping once the namespace is under the new subsystem,

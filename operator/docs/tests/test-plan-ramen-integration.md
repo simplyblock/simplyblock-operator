@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Test Plan: Ramen Integration
 
 Related design: [`designs/design-ramen-integration.md`](../designs/design-ramen-integration.md)

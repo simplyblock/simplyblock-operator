@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A run naming NetworkAttachmentDefinitions is checked against the namespace
 // before a single worker is probed: a definition that does not exist fails the
 // run at once and loudly, and a cluster without the kind runs on, to be drafted

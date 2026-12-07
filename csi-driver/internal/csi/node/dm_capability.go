@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Whether this node can run the dmLinear indirection: the probe that asks the
 // kernel for device-mapper's linear target, and the decision it feeds.
 //

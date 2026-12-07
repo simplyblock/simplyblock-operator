@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // RAMEN RECIPE — the common subset of ramendr.openshift.io/v1alpha1 Recipe:
 //   groups            resource groups (kinds + label selector, in the app namespace)

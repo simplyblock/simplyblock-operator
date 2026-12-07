@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The sysfs and procfs trees the inventory tests read.
 //
 // A fixture is a real tree on disk rather than an injected interface, because

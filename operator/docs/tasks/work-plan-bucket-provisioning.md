@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Work Plan: S3 Bucket Provisioning
 
 Related design: [`designs/design-bucket-provisioning.md`](../designs/design-bucket-provisioning.md)

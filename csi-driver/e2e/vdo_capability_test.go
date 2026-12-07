@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the VDO suite checks before it starts, and why a cluster that cannot run
 // VDO is a skip rather than a failure.
 //

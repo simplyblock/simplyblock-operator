@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package main
 
 // tenancy.go models the hub-side namespace layout, hierarchy labels, scope

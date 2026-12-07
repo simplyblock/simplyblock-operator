@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The node's half of a striped volume's crash-consistent snapshot: suspending
 // the stripe's device-mapper device while the controller takes the member
 // snapshots, and resuming it (csi-driver/docs/striped-volumes.md).

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests of the planned cases: the rollout of a template change, a manual
 // switchover, and the switchover a scale-down needs: O-27 to O-29, O-41, and
 // O-42 (design-pnfs-mds-standby.md §7.4, §4.1).

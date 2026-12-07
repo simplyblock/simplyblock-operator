@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The coordinator choice of a HostMaintenance window: given the cluster file
 // FoundationDB is running on and the process groups the FoundationDB operator
 // reports, the set of coordinators that names no process on the host leaving.

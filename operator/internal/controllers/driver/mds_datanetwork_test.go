@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The metadata server's attachment to the storage data network: the pod
 // template it produces, and the NetworkAttachmentDefinition the operator keeps
 // for it, chosen from the subnet labels the node plugin publishes.

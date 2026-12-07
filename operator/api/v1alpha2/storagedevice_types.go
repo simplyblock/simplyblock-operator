@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // StorageDevice is one storage backend device belonging to one storage node,
 // expressed as a Kubernetes resource. Objects are discovered rather than
 // declared: the operator creates them from what the control plane reports on the

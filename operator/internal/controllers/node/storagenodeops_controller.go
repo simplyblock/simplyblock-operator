@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StorageNodeOps reconciler: it drives one operation against one StorageNode
 // to a terminal phase and leaves the object behind as the record of what was
 // done, to which node, with which parameters, and how it ended.
@@ -122,6 +125,10 @@ type StorageNodeOpsReconciler struct {
 	// maintenance window holds. Three of the seven actions touch it, and the
 	// objects behind it belong to the StorageCluster (§5.1).
 	Workload *Workload
+
+	// admitted are the maintenance windows this process let out of Holding and
+	// has not yet read past it (hostmaintenance.go).
+	admitted admissions
 }
 
 // NodeCache is the part of the storage-node subscription this package reads.
@@ -301,7 +308,7 @@ func (r *StorageNodeOpsReconciler) Reconcile(
 		case node.IsRemote():
 			// The lock refuses a remote node's operation; the gate does not hold it.
 		default:
-			ready, reason, err := r.clusterReady(ctx, node)
+			ready, reason, err := r.clusterReady(ctx, &ops, node)
 			if err != nil {
 				return ctrl.Result{RequeueAfter: opsRetry}, r.hold(ctx, &ops, err.Error())
 			}
@@ -863,7 +870,9 @@ func running(ops *simplyblockv1alpha2.StorageNodeOps) bool {
 }
 
 func (r *StorageNodeOpsReconciler) clusterReady(
-	ctx context.Context, node *simplyblockv1alpha2.StorageNode,
+	ctx context.Context,
+	ops *simplyblockv1alpha2.StorageNodeOps,
+	node *simplyblockv1alpha2.StorageNode,
 ) (bool, string, error) {
 	var cluster simplyblockv1alpha2.StorageCluster
 	key := types.NamespacedName{Name: node.Spec.ClusterRef, Namespace: node.Namespace}
@@ -897,14 +906,68 @@ func (r *StorageNodeOpsReconciler) clusterReady(
 			"the control plane no longer reports cluster %s", cluster.Name), nil
 	}
 	if reading.Status != utils.ClusterStatusActive {
-		return false, fmt.Sprintf("cluster %s is %s rather than active",
-			cluster.Name, reading.Status), nil
+		admitted, err := r.degradedByOwnDomain(ctx, ops, node, &cluster, reading.Status)
+		if err != nil {
+			return false, "", err
+		}
+		if !admitted {
+			return false, fmt.Sprintf("cluster %s is %s rather than active",
+				cluster.Name, reading.Status), nil
+		}
 	}
 	if reading.Rebalancing {
 		return false, fmt.Sprintf(
 			"cluster %s is rebalancing; the operation resumes when it settles", cluster.Name), nil
 	}
 	return true, "", nil
+}
+
+// degradedByOwnDomain reports a maintenance window whose cluster is degraded
+// only by nodes of the window's own failure domain, on a cluster where a
+// failure domain is the unit, or only by the window's own unit, on any cluster
+// (maintenancedomains.go).
+//
+// The second is the host with a device out or with the node that failed, which
+// is the host that has to be drained for the repair: held on the degraded
+// cluster it made itself, its window waited for as long as the fault lasted.
+//
+// Such a cluster can take one more node of that domain down: the stripes the
+// node holds a chunk of have lost nothing to the nodes already down. That is
+// read from the nodes, of which one of the window's own domain has to be down
+// and none of another, and from the devices, of which none of another domain
+// may be out (maintenancedomains.go). A journal still replicating degrades a
+// cluster too and shows in neither; the control plane's refusal of the
+// shutdown is what stands behind this for that case. Holding
+// the window on it is what made the maintenance of a failure domain one worker
+// at a time, because the first worker's shutdown is what degrades the cluster
+// the second worker's window is then held on.
+//
+// Only a maintenance window is admitted this way. The other operation the gate
+// holds moves data into the cluster, which a degraded cluster cannot take.
+func (r *StorageNodeOpsReconciler) degradedByOwnDomain(
+	ctx context.Context,
+	ops *simplyblockv1alpha2.StorageNodeOps,
+	node *simplyblockv1alpha2.StorageNode,
+	cluster *simplyblockv1alpha2.StorageCluster,
+	status string,
+) (bool, error) {
+	if ops.Spec.Action != simplyblockv1alpha2.StorageNodeOpsActionHostMaintenance ||
+		status != utils.ClusterStatusDegraded {
+		return false, nil
+	}
+	layout, err := r.maintenanceLayout(ctx, cluster)
+	if err != nil {
+		return false, err
+	}
+	var devices simplyblockv1alpha2.StorageDeviceList
+	if err := r.List(ctx, &devices, client.InNamespace(cluster.Namespace)); err != nil {
+		return false, fmt.Errorf("list the devices of cluster %s: %w", cluster.Name, err)
+	}
+	if layout.downOnlyIn(node) {
+		_, out := layout.deviceOutElsewhere(node, devices.Items)
+		return !out, nil
+	}
+	return layout.impairedOnlyInOwnUnit(node, devices.Items), nil
 }
 
 // clusterLabel is the metric label for the operation's cluster. It is the object
@@ -972,6 +1035,9 @@ func readingFromDTO(dto subscriptions.NodeDTO) NodeReading {
 
 		SecondaryNodeID: dto.SecondaryNodeID,
 		TertiaryNodeID:  dto.TertiaryNodeID,
+
+		SpdkImage:      dto.SpdkImage,
+		SpdkProxyImage: dto.SpdkProxyImage,
 	}
 }
 

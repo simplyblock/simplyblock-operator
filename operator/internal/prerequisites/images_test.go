@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests that keep the add-on images mirrorable: pinned by digest, listed for
 // mirroring, and rewritable to a mirror registry.
 
@@ -34,6 +37,31 @@ func TestEveryImageIsPinnedByDigest(t *testing.T) {
 			if !strings.Contains(ref, "@sha256:") || !strings.Contains(strings.SplitN(ref, "/", 2)[0], ".") {
 				t.Errorf("%s: %s is not a fully qualified, digest-pinned reference", p.Name, ref)
 			}
+		}
+	}
+}
+
+// Every add-on image, including the config reloader that only related-images.yaml
+// lists, comes from quay.io/simplyblock-io. The EKS-only images stay on public.ecr.aws.
+func TestEveryImageComesFromTheSimplyblockOrganization(t *testing.T) {
+	raw, err := os.ReadFile("related-images.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var listed []struct{ Name, Image string }
+	if err := yaml.Unmarshal(raw, &listed); err != nil {
+		t.Fatal(err)
+	}
+	refs := Images()
+	for _, l := range listed {
+		refs = append(refs, l.Image)
+	}
+	for _, ref := range refs {
+		if strings.HasPrefix(ref, "public.ecr.aws/") {
+			continue
+		}
+		if !strings.HasPrefix(ref, "quay.io/simplyblock-io/") {
+			t.Errorf("%s is not under quay.io/simplyblock-io", ref)
 		}
 	}
 }

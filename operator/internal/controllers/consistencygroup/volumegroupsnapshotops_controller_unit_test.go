@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Unit tests for the VolumeGroupSnapshotOps Restore action (design §7.4,
 // test plan U-25 … U-32): claim derivation, group-label stamping, the
 // incomplete-generation gate, collision handling, readiness waiting, and the

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A whole simplyblock deployment written down as one reviewable document.
 //
 // The kind exists because deploying simplyblock meant writing a StorageCluster
@@ -222,11 +225,14 @@ type DeviceSelection struct {
 	// +optional
 	NVMe []string `json:"nvme,omitempty"`
 
-	// Block names logical block devices by path ("/dev/sdb"). It expands into the
+	// Block names logical block devices by path: a persistent /dev/disk name
+	// such as /dev/disk/by-id/wwn-0x5000c500a1b2c3d4, the by-path link
+	// /dev/disk/by-path/pci-0000:00:08.0 for a disk that reports no
+	// identifier, or a kernel path such as /dev/sdb. It expands into the
 	// same config.deviceNames as NVMe, which takes a PCI address and a device
 	// path in one list. It is the alternative to NVMe rather than a companion of
 	// it: the two classes are not mixed within a cluster.
-	// +kubebuilder:validation:items:Pattern=`^/dev/[a-zA-Z0-9._/-]+$`
+	// +kubebuilder:validation:items:Pattern=`^/dev/[a-zA-Z0-9._:/-]+$`
 	// +kubebuilder:validation:items:MaxLength=255
 	// +kubebuilder:validation:MaxItems=128
 	// +listType=set

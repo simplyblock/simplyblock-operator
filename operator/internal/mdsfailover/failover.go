@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The takeover of a storage cluster's metadata server (design-pnfs-mds-standby.md §7).
 // Each pass does one bounded step and resumes from the active record and the
 // exports' status, so a restart loses only timing.
@@ -168,7 +171,7 @@ func (f *Failover) maintain(ctx context.Context, obs Observation) (Result, error
 	case VerdictHeld:
 		f.deps.Events.Driver(corev1.EventTypeNormal, "MDSFailoverHeld", fmt.Sprintf(
 			"the active %s looks lost, and the takeover waits out the %s detection window",
-			obs.Record.Active, detectionWindow))
+			obs.Record.Active, f.detector.Window(cond)))
 		return Result{RequeueAfter: RequeueBusy}, nil
 	case VerdictLost:
 		cause := CauseLost
@@ -193,6 +196,7 @@ func (f *Failover) conditions(obs Observation, active Guest, found bool) Conditi
 		Planned:      found && active.Deleting,
 		NoSession:    !found || !active.HasSession,
 		Unready:      !found || !active.Ready || !active.NodeReady,
+		Silent:       !found || active.NodeSilent, // a pod that is gone, like a node that is gone
 		Unresponsive: found && active.HasSession && active.Role == 0,
 		Rebooted: found && !active.Deleting && active.Instance != rec.Instance &&
 			active.HasSession && active.Role == nfsexportrpc.RoleStandby,

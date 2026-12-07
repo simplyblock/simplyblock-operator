@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The migrate walk, declared as an atlas-lib/statemachine graph. §23 requires
 // it: the package validates that every edge points at a declared state when the
 // graph is built rather than at runtime on the unhappy path, it carries a

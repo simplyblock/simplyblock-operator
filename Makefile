@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Root Makefile orchestrating build & test across the monorepo components:
 #   atlas-lib (shared library), csi-driver, operator, fleet-manager, support-tool, gateway
 #
@@ -207,8 +210,9 @@ gateway-vet: ## Vet the gateway.
 # ─── helm ─────────────────────────────────────────────────────────────────
 # Sync the operator's generated CRDs and RBAC roles into the Helm chart. Depends
 # on operator-manifests so the copied sources are freshly generated (not stale).
-helm-sync: operator-manifests ## Sync operator CRDs and RBAC into the Helm chart, and the chart's values into the support tool.
+helm-sync: operator-manifests ## Sync operator CRDs and RBAC into the Helm chart, the chart's defaults copy, and the chart's values into the support tool.
 	bash $(HELM_DIR)/scripts/sync-from-operator.sh $(OPERATOR_DIR)
+	bash $(HELM_DIR)/scripts/sync-chart-defaults.sh $(HELM_DIR)/charts/simplyblock-operator
 	$(MAKE) -C $(SUPPORT_DIR) chart
 
 # ─── openapi ──────────────────────────────────────────────────────────────

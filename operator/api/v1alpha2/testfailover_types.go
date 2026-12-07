@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // One non-disruptive test-failover drill.
 //
 // A test failover proves an application can be recovered from a point-in-time

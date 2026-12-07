@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Which persistent name a real machine's devices are read under.
 //
 // The preference order is checked in blockdev against trees written by hand,

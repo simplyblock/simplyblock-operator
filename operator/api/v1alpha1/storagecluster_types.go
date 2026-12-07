@@ -1,18 +1,5 @@
-/*
-Copyright 2025.
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-    http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
-*/
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
 
 package v1alpha1
 
@@ -322,10 +309,10 @@ type StorageClusterSpec struct {
 	// SnodeApiPort defines the storage-node API port.
 	SnodeApiPort *int32 `json:"snodeApiPort,omitempty"`
 	// +operator-sdk:csv:customresourcedefinitions:type=spec,displayName="Max Concurrent Worker Restarts"
-	// MaxConcurrentWorkerRestarts is the maximum number of Kubernetes worker nodes the operator
-	// may drain and restart simultaneously. The effective concurrency applied by the drain
-	// coordinator is min(MaxConcurrentWorkerRestarts, MaxFaultTolerance).
-	// Defaults to 1 when unset.
+	// MaxConcurrentWorkerRestarts caps how many Kubernetes workers may be in
+	// maintenance at once, counted in workers. A cluster that states none has no
+	// cap of this kind. It is applied on top of what the storage can afford,
+	// status.maxFaultTolerance, and cannot widen it.
 	// +optional
 	// +kubebuilder:validation:Minimum=1
 	MaxConcurrentWorkerRestarts *int32 `json:"maxConcurrentWorkerRestarts,omitempty"`
@@ -484,10 +471,10 @@ type StorageClusterStatus struct {
 	// be simultaneously offline (failed, drained, or restarted) without violating
 	// the cluster's redundancy guarantees.
 	MaxFaultTolerance *int32 `json:"maxFaultTolerance,omitempty"`
-	// MaxConcurrentWorkerRestarts is the effective concurrent-restart limit applied
-	// by the drain coordinator: min(spec.MaxConcurrentWorkerRestarts, MaxFaultTolerance).
-	// Defaults to 1. Exposed here so controllers and tooling can read a single
-	// authoritative value without re-computing it.
+	// MaxConcurrentWorkerRestarts is the worker cap in force: the one
+	// spec.maxConcurrentWorkerRestarts states, and absent when it states none.
+	// What the storage can afford is maxFaultTolerance, and the maintenance
+	// gate applies the two apart.
 	// +optional
 	MaxConcurrentWorkerRestarts *int32 `json:"maxConcurrentWorkerRestarts,omitempty"`
 	// ActiveOpsRef is the name of the currently active ClusterOps on this cluster.

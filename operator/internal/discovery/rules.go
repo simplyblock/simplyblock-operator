@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The two rule seams: which devices may reach a draft, and which workers take
 // part.
 //
@@ -15,6 +18,7 @@ package discovery
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/simplyblock/atlas/blockdev"
@@ -129,49 +133,64 @@ func ClassOf(run *simplyblockv1alpha2.DiscoverSpec) DeviceClass {
 // each name to another disk. Both names exist and both resolve, so a deployment
 // naming the first would be handed a different disk and nothing would say so.
 //
-// A device udev published nothing for falls back to its kernel path, which is
-// all there is. That is the weaker name and it carries the failure above, but
-// refusing the device would hold up a deployment on a host whose disks are
-// otherwise perfectly usable, over a udev that published no link.
+// A device with no link but its slot's is named by its by-path link (see
+// nodeprobe.Device.StablePath). A device udev published nothing for has no
+// name here, and PersistentNameRule refuses it. Its kernel path is no fallback:
+// sbcli refuses a kernel path in --blk-names for the reason above, so a draft
+// carrying one fails at the node's configure instead of at the review. A filter
+// may still name the device by its kernel path (see Names), because selecting a
+// device is a question about this boot and recording it is not.
 func (c DeviceClass) Address(device nodeprobe.Device) string {
 	if c == ClassBlock {
-		if device.StablePath != "" {
-			return device.StablePath
-		}
-		return device.Path
+		return device.StablePath
 	}
 	return device.PCIAddress
 }
 
 // AvailableRule admits a device the probe found free.
 //
-// There are two waivers, and both are narrow on purpose. With
-// EnablePartitionedDevices, a device whose only refusal is its partition table
-// is admitted, and a device that is also mounted, held, or unreadable is not.
-// That is what blockdev.Candidate.OnlyRejectedFor guarantees on the probe's
-// side and what this rule spends here. A logical block device run also admits a
-// partition whose only refusal is being one, and only when the probe read it
-// and found it empty.
+// There are three waivers, each narrow on purpose, and BasicDeviceRules says
+// which a run gets. EnablePartitionedDevices admits a device whose only refusal
+// is its partition table, and a device that is also mounted, held, or
+// unreadable is not admitted. That is what blockdev.Candidate.OnlyRejectedFor
+// guarantees on the probe's side and what this rule spends here. A logical
+// block device run of partitions (BlockDeviceUnit) admits a partition whose
+// only refusal is being one, and only when the probe read it and found nothing
+// anybody else put there; it takes no disk whole for its table. A logical block
+// device run of whole disks admits a disk whose partitions are all simplyblock's
+// own.
 type AvailableRule struct {
 	// AllowPartitioned waives a partition table, for the administrator who
-	// knows the table is stale.
+	// knows the table is stale. It is for a run that takes whole disks.
 	AllowPartitioned bool
 
-	// AllowPartitions waives NotAWholeDisk for a partition, for the logical
-	// block device class, which the backend reaches through the kernel.
+	// AllowPartitions waives NotAWholeDisk for a partition, for a logical
+	// block device run that proposes partitions; the backend reaches that
+	// class through the kernel.
 	AllowPartitions bool
+
+	// AllowOwnPartitioned takes a disk whole although it is partitioned, when
+	// every partition on it is what a previous simplyblock deployment left
+	// (ownPartitionedDisk). It is for a logical block device run that proposes
+	// whole disks: such a deployment cuts each disk into a journal and a data
+	// partition, and a fleet that was deployed, removed and is discovered
+	// again must not come back as a fleet with no disk.
+	AllowOwnPartitioned bool
 }
 
 func (AvailableRule) Name() string { return "available" }
 
-func (r AvailableRule) Admit(_ nodeprobe.Report, device nodeprobe.Device) (bool, string) {
+func (r AvailableRule) Admit(report nodeprobe.Report, device nodeprobe.Device) (bool, string) {
 	if device.Available {
 		return true, ""
 	}
 	if r.AllowPartitioned && device.OnlyRejectedFor(string(blockdev.ReasonPartitioned)) {
 		return true, ""
 	}
-	if r.AllowPartitions && emptyPartition(device) {
+	if r.AllowPartitions && offeredPartition(device) {
+		return true, ""
+	}
+	if r.AllowOwnPartitioned && ownPartitionedDisk(report, device) {
 		return true, ""
 	}
 
@@ -194,23 +213,83 @@ func (r AvailableRule) Admit(_ nodeprobe.Report, device nodeprobe.Device) (bool,
 // array or which device-mapper node holds the disk, and why the kernel refused
 // it. The others either say it all in their name, or carry a detail that is a
 // list of paths, which a one-line count has no room for and the report keeps.
+// HeldOpen's detail is the processes holding the device, which is the thing to
+// look at: reactor_0 is a running storage node.
 var detailNamesAThing = map[blockdev.Reason]bool{
 	blockdev.ReasonRAIDMember: true,
 	blockdev.ReasonStacked:    true,
 	blockdev.ReasonBusy:       true,
+	blockdev.ReasonHeldOpen:   true,
 }
 
-// emptyPartition reports whether device is a partition refused only for being
-// one, and read as holding nothing. A probe that refused the partition without
-// reading it leaves Content empty, and that is not evidence of an empty
-// partition.
-func emptyPartition(device nodeprobe.Device) bool {
-	if device.Kind != string(blockdev.KindPartition) ||
+// offeredPartition reports whether device is a partition a run may propose:
+// refused only for being a partition, and read as holding nothing, as given up
+// (its signature erased), or as holding what a previous simplyblock deployment
+// left. A probe that refused the partition without reading it leaves Content
+// empty, and that is not evidence of any of these.
+//
+// simplyblock's own content is taken for the reason a whole disk carrying it
+// is (blockdev.ContentSimplyblock): a deployment that was removed leaves its
+// journal and data partitions behind, and the next discovery has to find them.
+//
+// The content alone does not say the deployment was removed. A running node
+// holds its logical block devices open without excluding anyone, so its
+// partitions read the same. What tells them apart is that the node holds them
+// open: the probe refuses such a device as HeldOpen, whichever namespace,
+// control plane or no operator at all runs the node, so a partition a running
+// node uses is never refused for being a partition only. A worker with a
+// StorageNode in this namespace is not part of a run in the first place
+// (workersAlreadyTaken). The same holds for ownPartitionedDisk below, where a
+// held partition is also a held disk.
+//
+// A partition the report names no disk for (nodeprobe.Device.Parent) is not
+// offered, whatever it carries: nothing says which disk is lost with it, and
+// the name is not parsed to find out.
+func offeredPartition(device nodeprobe.Device) bool {
+	if device.Kind != string(blockdev.KindPartition) || device.Parent == "" ||
 		!device.OnlyRejectedFor(string(blockdev.ReasonNotAWholeDisk)) {
 		return false
 	}
 	return device.Content == blockdev.ContentBlank.String() ||
-		device.Content == blockdev.ContentReleased.String()
+		device.Content == blockdev.ContentReleased.String() ||
+		device.Content == blockdev.ContentSimplyblock.String()
+}
+
+// ownPartitionedDisk reports whether device is a disk refused only for its
+// partition table, whose partitions are all what a previous simplyblock
+// deployment left: each refused only for being a partition, at least one of
+// them carrying simplyblock's own content, and none carrying anything else
+// than that, nothing, or a released format. A partition somebody else uses,
+// mounts or filled makes the disk theirs, and it stays refused.
+//
+// The partitions of the disk are the ones the report names it as the parent of
+// (nodeprobe.Device.Parent), which the probe read from sysfs. A report holding
+// a partition with no parent leaves every partitioned disk of its worker
+// refused: that partition may be on this disk and be somebody else's.
+func ownPartitionedDisk(report nodeprobe.Report, device nodeprobe.Device) bool {
+	if device.Kind != string(blockdev.KindDisk) ||
+		!device.OnlyRejectedFor(string(blockdev.ReasonPartitioned)) {
+		return false
+	}
+	own := false
+	for _, other := range report.Devices {
+		if other.Kind != string(blockdev.KindPartition) {
+			continue
+		}
+		if other.Parent == "" {
+			return false
+		}
+		if other.Parent != device.Name {
+			continue
+		}
+		if !offeredPartition(other) {
+			return false
+		}
+		if other.Content == blockdev.ContentSimplyblock.String() {
+			own = true
+		}
+	}
+	return own
 }
 
 // ClassRule admits a device that can be named in the class the run is scanning,
@@ -255,8 +334,11 @@ func (r ClassRule) Admit(_ nodeprobe.Report, device nodeprobe.Device) (bool, str
 			"which is a volume something else exported rather than a disk this machine has",
 			transportOrNone(device.Transport))
 	}
-	if address := r.Class.Address(device); address == "" {
-		return false, fmt.Sprintf("it has no %s to name it by", addressKind(r.Class))
+	// A logical block device with no persistent name is a disk this machine
+	// has, so it is refused by PersistentNameRule, which reaches the
+	// explanation, rather than here.
+	if r.Class == ClassNVMe && device.PCIAddress == "" {
+		return false, "it has no PCI address to name it by"
 	}
 	return true, ""
 }
@@ -269,12 +351,32 @@ func transportOrNone(transport string) string {
 	return transport
 }
 
-// addressKind is what a device of a class is named by, for a refusal.
-func addressKind(class DeviceClass) string {
-	if class == ClassBlock {
-		return "device path"
+// PersistentNameRule refuses a logical block device that has no persistent
+// /dev/disk name: no by-id, by-partuuid, or by-path link.
+//
+// A draft records a device by that name (see DeviceClass.Address), and the
+// kernel path the device does have is refused by sbcli, so admitting the device
+// would put into the document a name that cannot be deployed. The refusal says
+// how to give the disk a name, because the usual cause is a virtual machine
+// whose disk was defined without a serial: on most hypervisors a virtio-blk disk
+// with a serial is published as /dev/disk/by-id/virtio-<serial>.
+//
+// It applies to the block class only. An NVMe device is named by its PCI
+// address, which ClassRule checks.
+type PersistentNameRule struct {
+	Class DeviceClass
+}
+
+func (PersistentNameRule) Name() string { return "persistent name" }
+
+func (r PersistentNameRule) Admit(_ nodeprobe.Report, device nodeprobe.Device) (bool, string) {
+	if r.Class != ClassBlock || device.StablePath != "" {
+		return true, ""
 	}
-	return "PCI address"
+	return false, "it has no persistent /dev/disk name (no by-id, by-partuuid, or by-path " +
+		"link), and a kernel path names another disk after a reboot that enumerates the " +
+		"disks in another order; give the disk a serial in the machine's definition, " +
+		"which udev publishes as a by-id link"
 }
 
 // WholeDiskRule admits a whole disk, and a partition where the class can take
@@ -360,6 +462,11 @@ func (r AllowDenyRule) Admit(_ nodeprobe.Report, device nodeprobe.Device) (bool,
 // stops admitting the disk it names; a deny list stops denying it, which puts a
 // mounted boot disk into a document whose whole purpose is to list free ones.
 //
+// The spellings are the kernel path and every /dev/disk link the probe
+// reported, by-path included. A virtio disk without a serial has no by-id link,
+// so its by-path link is the only persistent name an administrator can write,
+// and it is the name the draft records.
+//
 // The NVMe class has one spelling and keeps it. A controller is named by its
 // slot, a filter names the slot, and a udev link on one of its namespaces is not
 // another name for the controller.
@@ -367,8 +474,13 @@ func (c DeviceClass) Names(device nodeprobe.Device, entry string) bool {
 	if c != ClassBlock {
 		return strings.EqualFold(device.PCIAddress, entry)
 	}
-	return (device.Path != "" && strings.EqualFold(device.Path, entry)) ||
-		(device.StablePath != "" && strings.EqualFold(device.StablePath, entry))
+	if (device.Path != "" && strings.EqualFold(device.Path, entry)) ||
+		(device.StablePath != "" && strings.EqualFold(device.StablePath, entry)) {
+		return true
+	}
+	return slices.ContainsFunc(device.Links, func(link string) bool {
+		return strings.EqualFold(link, entry)
+	})
 }
 
 // ModelRule admits a device whose model string contains the wanted text.

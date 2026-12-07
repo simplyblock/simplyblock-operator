@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Which hosts may mount an export.
 //
 // The set goes verbatim into an exports(5) entry, so it is the only thing

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -11,6 +14,16 @@ spec:
     matchLabels:
       app: simplyblock-operator
   replicas: 1
+  # The old pod stops before the new one starts. Only the leader writes the
+  # webhook certificate, and a pod is ready only once it has one, so a new pod
+  # started beside the old leader never becomes ready, and the default rolling
+  # update never stops the old one. Not Recreate: an upgrade keeps the
+  # rollingUpdate the earlier default left, and Recreate refuses it.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
   template:
     metadata:
       annotations:
@@ -239,8 +252,8 @@ spec:
         {{- end }}
         {{- if include "simplyblock.csiLinkCertSecret" . }}
         # The link's serving certificate. optional:true lets the pod start
-        # before cert-manager or the service-CA operator has issued it; the
-        # operator serves TLS only, and handshakes fail until it lands.
+        # before the operator or the service-CA operator has issued it, and TLS
+        # handshakes fail until it lands.
         - name: csi-link-certs
           secret:
             secretName: {{ include "simplyblock.csiLinkCertSecret" . }}

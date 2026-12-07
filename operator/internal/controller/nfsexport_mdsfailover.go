@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The metadata server takeover reconciler and the adapters that bind
 // internal/mdsfailover to Kubernetes (design-pnfs-mds-standby.md §7). It sits
 // beside the NFSExport reconciler because it moves what that reconciler owns.
@@ -71,6 +74,8 @@ type MDSFailoverReconciler struct {
 	client.Client
 	Recorder events.EventRecorder
 	Guests   MDSGuestLink
+	// LeaseReader reads the kubelet Leases uncached. Nil reads none.
+	LeaseReader client.Reader
 	// Exports supplies the Service, EndpointSlice, and flow helpers.
 	Exports           *NFSExportReconciler
 	OperatorNamespace string
@@ -87,6 +92,8 @@ type MDSFailoverReconciler struct {
 // A demoted or rolled guest's pod is deleted, which restarts it as a standby.
 // +kubebuilder:rbac:groups="",resources=pods,verbs=get;list;watch;delete
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=simplyblockdrivers,verbs=get;list;watch
+// The kubelet Leases are read uncached, one GET of the active's node per pass.
+// +kubebuilder:rbac:groups=coordination.k8s.io,resources=leases,verbs=get
 
 // Reconcile runs one pass of the StatefulSet's takeover.
 func (r *MDSFailoverReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
@@ -172,7 +179,7 @@ func (r *MDSFailoverReconciler) failoverFor(sts *appsv1.StatefulSet) *mdsfailove
 	}
 	f := mdsfailover.New(mdsfailover.Deps{
 		Clock:    clock,
-		Observer: &mdsfailover.KubeObserver{Client: r.Client, Namespace: sts.Namespace, StatefulSet: sts.Name, Sessions: r.Guests, Clock: clock},
+		Observer: &mdsfailover.KubeObserver{Client: r.Client, LeaseReader: r.LeaseReader, Namespace: sts.Namespace, StatefulSet: sts.Name, Sessions: r.Guests, Clock: clock},
 		Store:    &mdsfailover.KubeStore{Client: r.Client, Key: key},
 		Guests:   r.Guests,
 		Gateway:  &mdsGateway{r: r.Exports},

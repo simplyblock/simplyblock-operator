@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Reading an NFS client's own per-operation counters out of /proc/self/mountstats.
 
 The counters are the one witness to whether pNFS did what it is for. A pNFS mount that fell

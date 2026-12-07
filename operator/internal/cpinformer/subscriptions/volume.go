@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The volume subscription: it streams one storage pool's logical volumes and
 // caches them, and that is all it does.
 //

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Whether the two plugins reach the control plane over TLS, and what that
 // puts on their pods: the environment the driver's own TLS-dialing code
 // reads, and the volume carrying the CA bundle and, for mutual TLS, the

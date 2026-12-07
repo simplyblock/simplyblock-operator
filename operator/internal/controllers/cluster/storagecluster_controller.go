@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StorageCluster reconciler: four paths, which are creation, adoption,
 // steady-state synchronization, and deletion.
 //
@@ -230,6 +233,9 @@ type CSIClusterEntry struct {
 	// that control plane's. This site's control plane does not list the
 	// cluster, so the prune of unlisted entries keeps it; the pair removes it.
 	Peer bool `json:"peer,omitempty"`
+	// ClusterCA is the PEM CA bundle a remote cluster's endpoint is verified
+	// against, in place of the driver's TLS settings. Empty is those settings.
+	ClusterCA string `json:"cluster_ca,omitempty"`
 }
 
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=storageclusters,verbs=get;list;watch;create;update;patch;delete
@@ -717,8 +723,7 @@ func (r *StorageClusterReconciler) persist(
 		status.ErasureCodingScheme = fmt.Sprintf("%dx%d", found.NDCS, found.NPCS)
 		status.Configured = true
 		status.MaxFaultTolerance = &ftt
-		status.MaxConcurrentWorkerRestarts = effectiveConcurrentRestarts(
-			cluster.Spec.MaxConcurrentWorkerRestarts, &ftt)
+		status.MaxConcurrentWorkerRestarts = statedWorkerCap(cluster.Spec.MaxConcurrentWorkerRestarts)
 		// The adoption record carries no rebalancing flag: it is the creation
 		// snapshot, and the steady-state pass rewrites the phase from the
 		// stream on the pass that follows.
@@ -839,14 +844,16 @@ func (r *StorageClusterReconciler) sync(
 		status.Rebalancing = ptr.To(reading.Rebalancing)
 		status.ErasureCodingScheme = fmt.Sprintf("%dx%d", reading.NDCS, reading.NPCS)
 		status.MaxFaultTolerance = &ftt
-		status.MaxConcurrentWorkerRestarts = effectiveConcurrentRestarts(
-			cluster.Spec.MaxConcurrentWorkerRestarts, &ftt)
+		status.MaxConcurrentWorkerRestarts = statedWorkerCap(cluster.Spec.MaxConcurrentWorkerRestarts)
 		status.Phase = phaseFor(reading.Status, reading.Rebalancing, reading.Shrinking)
 		status.Tasks = tasks
 		status.Stretched = stretched
 		if serviceClassesRead {
 			status.ServiceClasses = serviceClasses
 		}
+		status.WriteProtection = writeProtectionOf(reading.WriteProtectionV2)
+		status.DefaultSpdkImage = reading.DefaultSpdkImage
+		status.DefaultSpdkProxyImage = reading.DefaultSpdkProxyImage
 	})
 	if err != nil {
 		return ctrl.Result{}, err
@@ -898,7 +905,25 @@ func (r *StorageClusterReconciler) reading(
 		LostSite:          response.LostSite,
 		LostSiteState:     response.LostSiteState,
 		LeaderSite:        response.LeaderSite,
+
+		WriteProtectionV2:     response.WriteProtectionV2,
+		DefaultSpdkImage:      response.DefaultSpdkImage,
+		DefaultSpdkProxyImage: response.DefaultSpdkProxyImage,
 	}, nil
+}
+
+// writeProtectionOf is the generation the control plane reported, or empty when
+// it reported none: a control plane that predates the field has said nothing
+// about it, which is not the same as having said v1.
+func writeProtectionOf(v2 *bool) simplyblockv1alpha2.WriteProtectionVersion {
+	switch {
+	case v2 == nil:
+		return ""
+	case *v2:
+		return simplyblockv1alpha2.WriteProtectionV2
+	default:
+		return simplyblockv1alpha2.WriteProtectionV1
+	}
 }
 
 // readTasks is the window status.tasks publishes: the running and pending

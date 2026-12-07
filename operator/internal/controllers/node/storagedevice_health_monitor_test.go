@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the health monitor, driven pass by pass against a fake cluster, a
 // fake Prometheus, and a fake control plane.
 

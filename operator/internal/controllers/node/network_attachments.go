@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The attachment list of a storage node: what its SPDK pod attaches to beside
 // the pod network, built from the cluster's declaration and the node's assigned
 // addresses. The builder is pure and byte-stable, because a retried node-add

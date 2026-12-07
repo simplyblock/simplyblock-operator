@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StorageClusterOps reconciler: it drives one operation against one
 // StorageCluster to a terminal phase and leaves the object behind as the record
 // of what was done.
@@ -29,6 +32,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -46,7 +50,6 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	"github.com/simplyblock/atlas/ptr"
 	"github.com/simplyblock/atlas/statemachine"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
@@ -348,7 +351,7 @@ func (r *StorageClusterOpsReconciler) advance(
 
 	done, err := r.perform(ctx, ops, current)
 	if errors.Is(err, errNodeSkipped) {
-		return r.advanceWalk(ctx, ops, machine, true)
+		return r.advanceWalk(ctx, ops, machine)
 	}
 	if err != nil {
 		var reverted *activationRevertedError
@@ -373,7 +376,7 @@ func (r *StorageClusterOpsReconciler) advance(
 		// A rolling restart's terminal step ends one node rather than the
 		// operation. Every other action is finished when its graph is.
 		if ops.Spec.Action == simplyblockv1alpha2.StorageClusterOpsActionRollingRestart {
-			return r.advanceWalk(ctx, ops, machine, false)
+			return r.advanceWalk(ctx, ops, machine)
 		}
 		return r.finish(ctx, ops, simplyblockv1alpha2.StorageClusterOpsPhaseSucceeded,
 			r.successMessage(ops))
@@ -561,6 +564,7 @@ var stepBudgets = map[step]time.Duration{
 	stepAwaitingPod:      podRefreshDeadline,
 	stepRestartingNode:   nodeRestartDeadline,
 	stepRebalancing:      rebalancingDeadline,
+	stepSwitching:        awaitingDeadline,
 }
 
 // resultOf is the metric label for a terminal phase, lowercased because a label
@@ -755,6 +759,12 @@ func (r *StorageClusterOpsReconciler) note(
 // recordStep persists the step the operation is about to be in, with the
 // instant it expires. Both travel together, because a step persisted without
 // its deadline restores as a step that can never time out.
+//
+// What the step before held goes in the same write. Its claim goes with
+// status.step, which is replaced whole, and the records of the calls a rolling
+// restart made for the nodes of its batch go with it: they are a step's data
+// as the claim is, and a record left for the next step to tell apart from its
+// own would be state the state machine does not hold.
 func (r *StorageClusterOpsReconciler) recordStep(
 	ctx context.Context,
 	ops *simplyblockv1alpha2.StorageClusterOps,
@@ -764,6 +774,9 @@ func (r *StorageClusterOpsReconciler) recordStep(
 	return r.writeStatus(ctx, ops, func(status *simplyblockv1alpha2.StorageClusterOpsStatus) {
 		status.Phase = simplyblockv1alpha2.StorageClusterOpsPhaseRunning
 		status.Step = statemachine.KubeSnapshot{State: string(next), Deadline: deadline}
+		if status.RollingRestart != nil {
+			status.RollingRestart.Calls = nil
+		}
 	})
 }
 
@@ -904,16 +917,18 @@ func equalOpsStatus(a, b simplyblockv1alpha2.StorageClusterOpsStatus) bool {
 	if a.RollingRestart == nil {
 		return true
 	}
-	if a.RollingRestart.NodeIndex != b.RollingRestart.NodeIndex ||
-		len(a.RollingRestart.Nodes) != len(b.RollingRestart.Nodes) {
-		return false
-	}
-	for i := range a.RollingRestart.Nodes {
-		if a.RollingRestart.Nodes[i] != b.RollingRestart.Nodes[i] {
-			return false
-		}
-	}
-	return true
+	// Every field of the walk is compared. One left out is a write that is
+	// taken for no change and dropped, which is how a skip recorded on its own
+	// would never have reached the object.
+	return a.RollingRestart.NodeIndex == b.RollingRestart.NodeIndex &&
+		a.RollingRestart.BatchSize == b.RollingRestart.BatchSize &&
+		slices.Equal(a.RollingRestart.Nodes, b.RollingRestart.Nodes) &&
+		slices.Equal(a.RollingRestart.Skipped, b.RollingRestart.Skipped) &&
+		slices.Equal(a.RollingRestart.Current, b.RollingRestart.Current) &&
+		slices.EqualFunc(a.RollingRestart.Calls, b.RollingRestart.Calls,
+			func(x, y simplyblockv1alpha2.RollingRestartCall) bool {
+				return x.Node == y.Node && x.Step == y.Step && x.LeaseUntil.Equal(&y.LeaseUntil)
+			})
 }
 
 func equalTime(a, b *metav1.Time) bool {
@@ -931,12 +946,22 @@ func (r *StorageClusterOpsReconciler) successMessage(
 ) string {
 	if ops.Spec.Action == simplyblockv1alpha2.StorageClusterOpsActionRollingRestart {
 		walk := walkOf(ops)
+		if len(walk.Nodes) == 0 && selectionOf(ops) == simplyblockv1alpha2.RollingRestartSelectionOutOfDate {
+			return "every node runs its desired images; none was restarted"
+		}
+		if len(walk.Current) > 0 && len(walk.Skipped) == 0 {
+			return fmt.Sprintf("%d of %d nodes restarted; %s already ran their desired images",
+				len(walk.Nodes)-len(walk.Current), len(walk.Nodes), strings.Join(walk.Current, ", "))
+		}
 		if len(walk.Skipped) == 0 {
 			return fmt.Sprintf("all %d nodes restarted", len(walk.Nodes))
 		}
 		return fmt.Sprintf("%d of %d nodes restarted; skipped %s, which left the cluster after "+
 			"the walk was planned", len(walk.Nodes)-len(walk.Skipped), len(walk.Nodes),
 			strings.Join(walk.Skipped, ", "))
+	}
+	if ops.Spec.Action == simplyblockv1alpha2.StorageClusterOpsActionSwitchWriteProtection {
+		return fmt.Sprintf("cluster %s runs v2 write protection", ops.Spec.ClusterRef)
 	}
 	return fmt.Sprintf("the %s completed on cluster %s",
 		ops.Spec.Action, ops.Spec.ClusterRef)
@@ -1039,18 +1064,19 @@ func (r *StorageClusterOpsReconciler) authenticatedContext(
 	return webapi.WithBearerToken(ctx, secret)
 }
 
-// effectiveConcurrentRestarts is min(specVal, FTT), defaulting to 1 when the
-// spec says nothing. Both inputs may be absent, because the fault tolerance
-// comes from the control plane.
-func effectiveConcurrentRestarts(specVal, ftt *int32) *int32 {
-	effective := int32(1)
-	if specVal != nil && *specVal > 0 {
-		effective = *specVal
+// statedWorkerCap is the worker cap status publishes: the one the spec states,
+// or none.
+//
+// It is not clamped to the fault tolerance. The cap counts workers and the
+// fault tolerance counts failure domains where a domain is the unit, so the
+// smaller of the two is a number of neither, and the maintenance gate applies
+// them apart (node/hostmaintenance.go). A spec that says nothing publishes
+// nothing: one worker at a time is not what such a cluster does.
+func statedWorkerCap(specVal *int32) *int32 {
+	if specVal == nil || *specVal <= 0 {
+		return nil
 	}
-	if ftt != nil && *ftt > 0 && *ftt < effective {
-		effective = *ftt
-	}
-	return ptr.To(effective)
+	return specVal
 }
 
 // onFollowerSite reports whether the operation's cluster is a stretched

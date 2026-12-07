@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The wait between a multipath connect and the paths it made serving I/O.
 //
 // A connect returns once a path's controller is live, and the kernel attaches
