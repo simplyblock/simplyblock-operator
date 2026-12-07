@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 # SPDX-License-Identifier: Apache-2.0
 
 # GitHub Action to automate the identification of common misspellings in text files.
@@ -32,7 +32,9 @@ jobs:
           #    CRD/RBAC design docs are re-exported from Claude Design, so typos
           #    there (asend, acount, ...) are fixed upstream, not here. The
           #    hand-maintained files (mock/, README, INTEGRATION.md) stay checked.
-          skip: ./.git,.git,./.github/workflows/repo_codespell.yaml,*.png,*.jpg,*.svg,*.sum,*.tgz,./vendor,go.sum,*zz_generated.openapi.go,./helm-charts/charts/simplyblock-operator/ramen,./operator/internal/prerequisites/manifests,*.jsx,./control-center/dist,./control-center/index.html,./control-center/config.js,./control-center/CRD-MAIN.md,./control-center/CRD-CROSSCHECK.md,./control-center/RBAC-DESIGN.md
+          # shared/oapi-codegen-imports.tmpl is oapi-codegen's own template
+          # (compress/flate reads as a typo), kept verbatim for the same reason.
+          skip: ./.git,.git,./.github/workflows/repo_codespell.yaml,*.png,*.jpg,*.svg,*.sum,*.tgz,./vendor,go.sum,*zz_generated.openapi.go,./shared/oapi-codegen-imports.tmpl,./helm-charts/charts/simplyblock-operator/ramen,./operator/internal/prerequisites/manifests,*.jsx,./control-center/dist,./control-center/index.html,./control-center/config.js,./control-center/CRD-MAIN.md,./control-center/CRD-CROSSCHECK.md,./control-center/RBAC-DESIGN.md
           # AfterAll: Ginkgo suite node (codespell lowercases it to "afterall")
           # notin: the Kubernetes label-selector set operator (control-center/mock)
           # aks: Azure Kubernetes Service, a KubernetesEnvironment value

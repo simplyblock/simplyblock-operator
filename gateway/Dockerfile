@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 # SPDX-License-Identifier: Apache-2.0
 
 FROM --platform=$BUILDPLATFORM golang:1.26 AS builder

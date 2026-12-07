@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 # SPDX-License-Identifier: Apache-2.0
 
 set -euo pipefail
@@ -18,6 +18,26 @@ RBAC_SRC="$OPERATOR_DIR/config/rbac"
 ROLES_DST="$HELM_CHARTS_DIR/charts/simplyblock-operator/templates/roles"
 WEBHOOK_SRC="$OPERATOR_DIR/config/webhook"
 WEBHOOK_DST="$HELM_CHARTS_DIR/charts/simplyblock-operator/templates/simplyblock-operator-webhook.yaml"
+
+# with_license writes its standard input to the file named by $1, opened by the
+# license header. What controller-gen and kustomize write carries none, and a
+# header added by hand would be stripped by the next sync. Input that already
+# opens with one is written as it is.
+with_license() {
+  local content
+  content="$(cat)"
+  {
+    # REUSE-IgnoreStart
+    # A substring test rather than a pipe into head: on a file larger than the
+    # pipe buffer, head exits early, printf gets SIGPIPE, and pipefail would
+    # read that as no header and add a second one.
+    if [[ "${content:0:200}" != *"# SPDX-License-Identifier:"* ]]; then
+      printf '# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH\n# SPDX-License-Identifier: Apache-2.0\n\n'
+    fi
+    # REUSE-IgnoreEnd
+    printf '%s\n' "$content"
+  } > "$1"
+}
 
 echo "Syncing from: $OPERATOR_DIR"
 echo ""
@@ -43,7 +63,7 @@ for glob in "${CRD_GLOBS[@]}"; do
   for src in "$CRD_SRC"/$glob; do
     [ -f "$src" ] || continue
     name=$(basename "$src")
-    cp "$src" "$CRD_DST/$name"
+    with_license "$CRD_DST/$name" < "$src"
     echo "  copied: $name"
   done
 done
@@ -75,7 +95,7 @@ for src in "$RBAC_SRC"/*_role.yaml "$RBAC_SRC"/*_role_binding.yaml; do
     -e 's|app.kubernetes.io/managed-by: kustomize|app.kubernetes.io/managed-by: Helm|g' \
     -e 's|name: ssimplyblocktoragenode-editor-role|name: storagenode-editor-role|g' \
     -e 's|name: metrics-reader$|name: simplyblock-operator-metrics-reader|' \
-    "$src" > "$ROLES_DST/$name"
+    "$src" | with_license "$ROLES_DST/$name"
   echo "  copied: $name"
 done
 
@@ -89,7 +109,7 @@ echo "==> Syncing manager ClusterRole (from role.yaml)..."
 sed \
   -e 's|app.kubernetes.io/managed-by: kustomize|app.kubernetes.io/managed-by: Helm|g' \
   -e 's|name: manager-role|name: simplyblock-operator-manager-role|g' \
-  "$RBAC_SRC/role.yaml" > "$ROLES_DST/manager_role.yaml"
+  "$RBAC_SRC/role.yaml" | with_license "$ROLES_DST/manager_role.yaml"
 echo "  copied: manager_role.yaml (from role.yaml)"
 
 # ── Webhook ────────────────────────────────────────────────────────────────────
@@ -119,6 +139,6 @@ command -v "$KUSTOMIZE_BIN" >/dev/null 2>&1 || KUSTOMIZE_BIN="kustomize"
     -e 's|namespace: system|namespace: {{ .Release.Namespace }}|' \
     -e 's|control-plane: controller-manager|control-plane: simplyblock-operator|' \
     -e 's|app.kubernetes.io/name: simplyblock-operator|app: simplyblock-operator|'
-} > "$WEBHOOK_DST"
+} | with_license "$WEBHOOK_DST"
 echo "  copied: webhook.yaml (from kustomize build config/webhook)"
 

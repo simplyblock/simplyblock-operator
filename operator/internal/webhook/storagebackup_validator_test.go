@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // Tests for the data-protection band's three admission guards: who may write a

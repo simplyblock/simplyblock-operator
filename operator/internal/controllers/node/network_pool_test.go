@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // The pool a node's address on a network is taken from: the first address of the

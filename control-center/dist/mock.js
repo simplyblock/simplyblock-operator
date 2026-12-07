@@ -1,9 +1,12 @@
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // generated — do not edit; see build.md
 // ---- mock-backend.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // MOCK BACKEND — in-memory fixture store shaped like control plane API v2
 // payloads (snake_case, flat collections, uuid foreign keys).
@@ -2776,6 +2779,9 @@ window.SB_UTIL = {
 })();
 // ---- mock-api.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // MOCK API — intercepts fetch() for the control plane API v2 surface and
 // answers from mock-backend.jsx. Remove this <script> tag (or set
@@ -5350,6 +5356,9 @@ window.SB_ADD_NODE = addStorageNode;
 })();
 // ---- k8s-client.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // KUBERNETES / OPERATOR / HELM TRANSPORT
 //
@@ -6019,6 +6028,9 @@ Object.assign(window, {
 })();
 // ---- mock-k8s.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // MOCK KUBERNETES API SERVER
 // Serves the fixture store as Kubernetes objects on the real paths, so the
@@ -6908,6 +6920,9 @@ Object.assign(window, {
 })();
 // ---- mock-k8s-server.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // MOCK API SERVER — routes the three real surfaces.
 //   SB_CONFIG.k8sBase       Kubernetes API   (CRDs + core objects + pod logs)
@@ -7751,6 +7766,9 @@ Object.assign(window, {
 })();
 // ---- mock-extras.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // MOCK EXTRAS — fixtures + routes for the data that is NOT part of control
 // plane API v2 read models: tasks & cluster event log (v2), and the
@@ -9019,6 +9037,9 @@ window.fetch = async function (input, init) {
 })();
 // ---- mock-repl.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // REPLICATION — the real v1alpha1 kinds
 //
@@ -9647,6 +9668,9 @@ window.SB_REPL = {
 })();
 // ---- mock-dr.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // DR — TARGET ARCHITECTURE FIXTURES
 //
@@ -10589,6 +10613,9 @@ window.SB_DR = {
 })();
 // ---- mock-drhub.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // MOCK — DR hub fixtures (dr.simplyblock.io / sitemap.simplyblock.io).
 //
@@ -13877,6 +13904,9 @@ window.SB_DR = {
 })();
 // ---- mock-deploy.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // MOCK: DISCOVERY + CLUSTER DEPLOYMENT
 //   helm install control plane          (outside this console)
@@ -14710,6 +14740,9 @@ window.fetch = async function (input, init) {
 })();
 // ---- mock-migrate.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // MOCK: MIGRATION PATHS — online migration of workloads and their volumes from
 // site A to site B inside one (stretched) Kubernetes cluster.
@@ -15276,6 +15309,9 @@ if (window.SB_CP_ROUTES) window.SB_CP_ROUTES.MUT_ROUTES.push(...ROUTES);
 })();
 // ---- mock-rbac.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // MOCK ACCESS CONTROL — the hub API server's view of RBAC, per
 // uploads/simplyblock-multicluster-rbac-design.md §2.3, §4, §5.
@@ -16256,6 +16292,9 @@ Object.assign(window, {
 })();
 // ---- mock-logs.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Fixture backend for the log explorer: Graylog 5.0's universal search
 // (GET /api/search/universal/absolute and /relative), over a generated set of
 // log lines from the control plane, the DR stack and two sites' storage nodes.

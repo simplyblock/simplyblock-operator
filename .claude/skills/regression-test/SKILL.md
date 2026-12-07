@@ -3,7 +3,7 @@ name: regression-test
 description: Write and run a regression test for a bug, red-to-green. Covers the mandatory order (failing test first, fix second), the Regression marker every such test carries, what makes a test behavioral rather than an assertion about the fix's shape, which level to test at (Go unit with a fake client and mock HTTP, envtest, CSI e2e, live cluster), how to run each suite, and what to do when a bug cannot be reproduced off a real cluster. Use whenever fixing a bug, before writing the fix.
 ---
 <!--
-  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
   SPDX-License-Identifier: Apache-2.0
 -->
 

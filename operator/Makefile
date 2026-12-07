@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 # SPDX-License-Identifier: Apache-2.0
 
 # Image URL to use all building/pushing image targets
@@ -88,9 +88,16 @@ help: ## Display this help.
 
 ##@ Development
 
+# The license header controller-gen writes into every manifest it generates.
+YAML_HEADER := hack/boilerplate.yaml.txt
+
 .PHONY: manifests
 manifests: controller-gen yq ## Generate WebhookConfiguration, ClusterRole and CustomResourceDefinition objects.
-	"$(CONTROLLER_GEN)" rbac:roleName=manager-role crd:allowDangerousTypes=true webhook paths="./..." output:crd:artifacts:config=config/crd/bases
+	@# headerFile puts the license header into each generated manifest; the
+	@# yq edits below keep it.
+	"$(CONTROLLER_GEN)" rbac:roleName=manager-role,headerFile="$(YAML_HEADER)" \
+		crd:allowDangerousTypes=true,headerFile="$(YAML_HEADER)" webhook:headerFile="$(YAML_HEADER)" \
+		paths="./..." output:crd:artifacts:config=config/crd/bases
 	@# controller-gen has no marker for spec.conversion, so the stanza is written
 	@# back after every regeneration. The upgrade tool embeds these files through
 	@# config/crd/bases/bases.go, so the stanza reaches its binary too.
@@ -103,7 +110,7 @@ manifests: controller-gen yq ## Generate WebhookConfiguration, ClusterRole and C
 	@# the CRDs just generated, so controller-gen's webhook pass runs once more to
 	@# register what it declares.
 	@go run ./hack/fieldmarkers -webhook internal/webhook/zz_generated.operatormanaged.go config/crd/bases
-	"$(CONTROLLER_GEN)" webhook paths="./..."
+	"$(CONTROLLER_GEN)" webhook:headerFile="$(YAML_HEADER)" paths="./..."
 	@# Those webhooks fail closed and read only spec, so a matchCondition keeps
 	@# every metadata-only update off them: removing a finalizer while the
 	@# operator is down must not wait for the operator. A webhook marker cannot

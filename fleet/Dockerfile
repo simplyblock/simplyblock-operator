@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 # SPDX-License-Identifier: Apache-2.0
 
 # The fleet image. It carries the hub manager and the member agent, for the reason the operator's image carries its

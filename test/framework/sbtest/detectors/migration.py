@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 # SPDX-License-Identifier: Apache-2.0
 
 """Migration-outcome detectors — the run's success rate, and how it failed.

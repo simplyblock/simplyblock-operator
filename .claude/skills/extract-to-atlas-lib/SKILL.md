@@ -3,7 +3,7 @@ name: extract-to-atlas-lib
 description: Move a shared primitive into atlas-lib and adopt it in both consumers: deciding whether it belongs there at all, whether it extends an existing package or needs a new one, whether it is public or internal, then performing the move, deleting both copies, and updating the atlas-lib README index and Today pointers the move invalidates. Use when the same helper exists in both the operator and the CSI driver, when a node-level or control-plane primitive is about to be written in a consumer, when an atlas-lib helper was copied because the original is unexported, and as the delegate of the code-cleanup skill's deduplication and modernization passes.
 ---
 <!--
-  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
   SPDX-License-Identifier: Apache-2.0
 -->
 

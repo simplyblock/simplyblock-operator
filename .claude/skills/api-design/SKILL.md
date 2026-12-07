@@ -3,7 +3,7 @@ name: api-design
 description: Designing this operator's CRDs and keeping them consistent with each other: the Entity and Ops split for imperative operations, when a new field beats a new kind, spec against status, the marker set every type carries (validation, enum, immutability, defaults, printcolumns, short names), typed phases, observedGeneration and conditions, and what counts as a breaking change once a field has shipped. Carries a checker that audits every type against those conventions. Use when adding a CRD, changing or reviewing one, adding a field or an action to an existing kind, or auditing the API surface for consistency.
 ---
 <!--
-  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
   SPDX-License-Identifier: Apache-2.0
 -->
 

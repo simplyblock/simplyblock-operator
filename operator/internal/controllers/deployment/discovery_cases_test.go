@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
 // The case tree under testdata/discovery, driven through the discovery run.
@@ -66,8 +66,19 @@ const (
 	baselineFile = "testdata/discovery/baseline.yaml"
 )
 
+// licenseHeader opens every YAML file this test writes. The files are
+// generated, and a header the writer did not emit would be stripped by the next
+// -update run.
+//
+// REUSE-IgnoreStart
+const licenseHeader = "# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH\n" +
+	"# SPDX-License-Identifier: Apache-2.0\n\n"
+
+// REUSE-IgnoreEnd
+
 // baselineHeader opens the baseline file, which is written rather than edited.
-const baselineHeader = "# The values most discovery cases' documents share. Each case's\n" +
+const baselineHeader = licenseHeader +
+	"# The values most discovery cases' documents share. Each case's\n" +
 	"# expected.yaml is a JSON merge patch against this file. Written by\n" +
 	"# `go test ./internal/controllers/deployment/ -run TestDiscoveryCases -update`.\n"
 
@@ -307,7 +318,7 @@ func caseFiles(t *testing.T, got outcome, baseline map[string]any) map[string]st
 		if err != nil {
 			t.Fatalf("render the delta: %v", err)
 		}
-		delta = string(rendered)
+		delta = licenseHeader + string(rendered)
 	}
 
 	return map[string]string{
