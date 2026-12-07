@@ -130,6 +130,10 @@ const (
 	// on the node, and the operation asks again rather than failing.
 	RemovalDeferred = "RemovalDeferred"
 
+	// ShutdownDeferred says the control plane answered a Shutdown action's
+	// graceful shutdown with 409, and the operation asks again until its deadline.
+	ShutdownDeferred = "ShutdownDeferred"
+
 	// RemovalNotAdmitted says the removal's admission refused the node while it
 	// still serves: a failure-domain balance the removal would break, or the
 	// control plane's own refusal. The drain holds in Validating, where nothing

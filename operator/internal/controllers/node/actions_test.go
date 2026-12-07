@@ -22,8 +22,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -401,6 +403,71 @@ func TestAShutdownCarriesForceOnlyWhenTheSpecSetsIt(t *testing.T) {
 			}
 			if queries[0] != c.want {
 				t.Errorf("the shutdown request carried query %q, want %q", queries[0], c.want)
+			}
+		})
+	}
+}
+
+// shutdownAnswered runs the Requesting step of an unforced Shutdown against an
+// online node whose shutdown the control plane answers with err.
+func shutdownAnswered(t *testing.T, err error) (bool, error) {
+	t.Helper()
+	api := aControlPlane().reporting(nodeStatusOnline).refusing("ShutdownNode", err)
+	r, _ := anOpsWorld(t, api)
+	return performing(t, r, anOperation("a-shutdown", simplyblockv1alpha2.StorageNodeOpsActionShutdown),
+		stepRequesting)
+}
+
+// Regression: 2026-12-07-shutdown-409-unexplained — the control plane answers a
+// graceful shutdown it cannot run yet with 409 and the reason (a resource floor,
+// a peer restarting, a migration task). The Shutdown action read it as an
+// unexplained error: no event, no hint at spec.force, and a step that ended as
+// "outlived its deadline" with the reason gone.
+func TestAShutdownTheControlPlaneCannotRunYetIsHeldWithItsReason(t *testing.T) {
+	const reason = "Cannot shut down node: cluster would drop below the 2+2 node floor"
+	done, err := shutdownAnswered(t, &ControlPlaneError{
+		Status: http.StatusConflict, Body: `{"detail":"` + reason + `"}`,
+	})
+
+	var blocked *blockedStepError
+	if !errors.As(err, &blocked) || blocked.reason != ShutdownDeferred {
+		t.Fatalf("err = %v, want the step held with %s", err, ShutdownDeferred)
+	}
+	if done {
+		t.Error("the step finished on a refusal")
+	}
+	for _, want := range []string{reason, "spec.force"} {
+		if !strings.Contains(blocked.message, want) {
+			t.Errorf("the hold says %q, want %q in it", blocked.message, want)
+		}
+	}
+}
+
+// Any other 4xx is the control plane's decision, which asking again does not
+// change, and the operation ends with it. No answer, or a 5xx, says nothing about
+// whether the call took effect, and the step is retried.
+//
+// Regression: 2026-12-07-shutdown-409-unexplained — a refused shutdown was
+// retried until the step deadline.
+func TestAShutdownRefusalEndsTheOperationAndNoAnswerIsRetried(t *testing.T) {
+	cases := map[string]struct {
+		err      error
+		terminal bool
+	}{
+		"a 400":     {&ControlPlaneError{Status: http.StatusBadRequest, Body: `{"detail":"bad node"}`}, true},
+		"a 5xx":     {&ControlPlaneError{Status: http.StatusBadGateway, Body: "bad gateway"}, false},
+		"no answer": {fmt.Errorf("http error: %w", context.DeadlineExceeded), false},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			done, err := shutdownAnswered(t, c.err)
+
+			var fatal *terminalStepError
+			if got := errors.As(err, &fatal); got != c.terminal {
+				t.Errorf("err = %v, terminal = %t, want %t", err, got, c.terminal)
+			}
+			if done || err == nil {
+				t.Errorf("done, err = %t, %v; want the step unfinished with the error", done, err)
 			}
 		})
 	}

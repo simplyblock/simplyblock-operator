@@ -27,7 +27,9 @@ package node
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 
 	"github.com/simplyblock/atlas/statemachine"
 
@@ -94,11 +96,22 @@ func (r *StorageNodeOpsReconciler) request(
 		if reading.Status == nodeStatusOffline || reading.Status == nodeStatusInShutdown {
 			return true, nil
 		}
+		// A 409 is a shutdown the control plane cannot run yet, held with its
+		// reason until the deadline; any other 4xx is final; the rest is retried.
 		call = func() error {
-			if err := r.API.ShutdownNode(ctx, clusterID, nodeID, boolValue(ops.Spec.Force)); err != nil {
-				return fmt.Errorf("shut down node %s: %w", ops.Spec.NodeRef, err)
+			err := r.API.ShutdownNode(ctx, clusterID, nodeID, boolValue(ops.Spec.Force))
+			var answer *ControlPlaneError
+			switch {
+			case err == nil:
+				return nil
+			case errors.As(err, &answer) && answer.Status == http.StatusConflict:
+				return blockedf(ShutdownDeferred,
+					"the control plane deferred the shutdown of node %s: %s; it is asked again, "+
+						"and spec.force shuts the node down past it", ops.Spec.NodeRef, refusalReason(answer.Body))
+			case refused(err):
+				return fatalf("the control plane refused to shut node %s down: %v", ops.Spec.NodeRef, err)
 			}
-			return nil
+			return fmt.Errorf("shut down node %s: %w", ops.Spec.NodeRef, err)
 		}
 
 	case simplyblockv1alpha2.StorageNodeOpsActionRestart:
