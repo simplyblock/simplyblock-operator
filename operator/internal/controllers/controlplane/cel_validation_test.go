@@ -348,8 +348,8 @@ func newLiveControlPlane(t *testing.T, tls simplyblockv1alpha2.ControlPlaneTLS) 
 	return apiClient, cp
 }
 
-// spec.source.local.tls is immutable: the database and every storage node are
-// built with it, so changing it is recreating the control plane.
+// spec.source.local.tls.enableTLS is immutable: the database and every storage
+// node are built with it, so changing it is recreating the control plane.
 func TestControlPlaneCELRefusesToChangeTLS(t *testing.T) {
 	apiClient, cp := newLiveControlPlane(t, simplyblockv1alpha2.ControlPlaneTLS{})
 
@@ -358,8 +358,23 @@ func TestControlPlaneCELRefusesToChangeTLS(t *testing.T) {
 	if err == nil {
 		t.Fatal("TLS was turned off on a live control plane")
 	}
-	if !strings.Contains(err.Error(), "tls is immutable") {
-		t.Errorf("denied with %q, want the tls immutability rule", err)
+	if !strings.Contains(err.Error(), "tls.enableTLS is immutable") {
+		t.Errorf("denied with %q, want the enableTLS immutability rule", err)
+	}
+}
+
+// spec.source.local.tls.enableMutualTLS is immutable for the same reason: the
+// FoundationDB peers and every caller agree on client certificates at install.
+func TestControlPlaneCELRefusesToChangeMutualTLS(t *testing.T) {
+	apiClient, cp := newLiveControlPlane(t, simplyblockv1alpha2.ControlPlaneTLS{})
+
+	cp.Spec.Source.Local.TLS.EnableMutualTLS = ptr.To(false)
+	err := apiClient.Update(context.Background(), cp)
+	if err == nil {
+		t.Fatal("mutual TLS was turned off on a live control plane")
+	}
+	if !strings.Contains(err.Error(), "tls.enableMutualTLS is immutable") {
+		t.Errorf("denied with %q, want the enableMutualTLS immutability rule", err)
 	}
 }
 
@@ -372,6 +387,18 @@ func TestControlPlaneCELAdmitsTheSameTLSAgain(t *testing.T) {
 	cp.Spec.Source.Local.Replicas = ptr.To(int32(2))
 	if err := apiClient.Update(context.Background(), cp); err != nil {
 		t.Fatalf("an edit that leaves tls alone was denied: %v", err)
+	}
+}
+
+// The management API's minimum TLS version is the one TLS decision a live
+// control plane may change: a client that lacks TLS 1.3 can appear after the
+// install.
+func TestControlPlaneCELAdmitsChangingTheMinimumTLSVersion(t *testing.T) {
+	apiClient, cp := newLiveControlPlane(t, simplyblockv1alpha2.ControlPlaneTLS{})
+
+	cp.Spec.Source.Local.TLS.MinVersion = simplyblockv1alpha2.ControlPlaneTLS12
+	if err := apiClient.Update(context.Background(), cp); err != nil {
+		t.Fatalf("lowering the management API's minimum TLS version was denied: %v", err)
 	}
 }
 

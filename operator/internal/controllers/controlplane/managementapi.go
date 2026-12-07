@@ -378,6 +378,7 @@ func webAPIDeployment(cp *simplyblockv1alpha2.ControlPlane) *appsv1.Deployment {
 	env = append(env, controlPlaneEnv()...)
 	env = append(env, monitoringSecretEnv(managed)...)
 	env = append(env, tlsEnv(managed)...)
+	env = append(env, webAPITLSEnv(managed)...)
 
 	spec := corev1.PodSpec{
 		ServiceAccountName: serviceAccountName,

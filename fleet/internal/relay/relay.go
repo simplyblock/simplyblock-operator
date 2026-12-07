@@ -176,7 +176,7 @@ func (s *Server) Start(ctx context.Context) error {
 	registry := link.NewRegistry()
 	relay := link.NewRelay(registry, s.Logger)
 	hub, err := link.NewHub(link.HubConfig{
-		Listener: tls.NewListener(lis, &tls.Config{Certificates: []tls.Certificate{s.Cert}, MinVersion: tls.VersionTLS12}),
+		Listener: tls.NewListener(lis, &tls.Config{Certificates: []tls.Certificate{s.Cert}, MinVersion: tls.VersionTLS13}),
 		Auth: &link.SiteAuthenticator{
 			Client:         s.Hub,
 			ServiceAccount: sitelink.ServiceAccount,

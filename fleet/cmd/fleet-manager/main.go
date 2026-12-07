@@ -116,6 +116,10 @@ func main() {
 			c.NextProtos = []string{"http/1.1"}
 		})
 	}
+	// TLS 1.3 only: post-quantum key exchange does not exist in earlier versions.
+	tlsOpts = append(tlsOpts, func(c *tls.Config) {
+		c.MinVersion = tls.VersionTLS13
+	})
 
 	metricsServerOptions := metricsserver.Options{
 		BindAddress:   metricsAddr,
