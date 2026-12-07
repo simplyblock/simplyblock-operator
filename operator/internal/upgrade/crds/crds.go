@@ -27,6 +27,7 @@ import (
 
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/yaml"
 
 	"github.com/simplyblock/simplyblock-operator/config/crd/bases"
@@ -192,15 +193,24 @@ func (d Definition) Matches(live *apiextensionsv1.CustomResourceDefinition) bool
 	if live == nil {
 		return false
 	}
-	return equality.Semantic.DeepEqual(normalized(d.Object.Spec), normalized(live.Spec))
+	want, have := normalized(d.Object.Spec), normalized(live.Spec)
+	// The CA bundle of a conversion webhook is set at run time, by whatever
+	// issues the webhook's certificate, and the file carries none. A file that
+	// states one is still compared on it.
+	if from, into := webhookClientConfig(want), webhookClientConfig(have); from != nil && into != nil &&
+		len(from.CABundle) == 0 {
+		into.CABundle = nil
+	}
+	return equality.Semantic.DeepEqual(want, have)
 }
 
 // normalized fills in what the API server defaults, so that a CRD read back
 // from the cluster compares equal to the file it was written from.
 //
-// One field needs it. An absent spec.conversion is stored as one saying
-// None, which is the same CRD spelled the way the API server keeps it, and
-// every other field of a controller-gen CRD round-trips unchanged. A later
+// Two fields need it. An absent spec.conversion is stored as one saying None,
+// and a conversion webhook's service without a port is stored with port 443.
+// Both are the same CRD spelled the way the API server keeps it, and every
+// other field of a controller-gen CRD round-trips unchanged. A later
 // Kubernetes that defaults something else would show as every CRD wanting an
 // update on every run, which is visible in the plan rather than silent.
 func normalized(spec apiextensionsv1.CustomResourceDefinitionSpec) apiextensionsv1.CustomResourceDefinitionSpec {
@@ -211,5 +221,21 @@ func normalized(spec apiextensionsv1.CustomResourceDefinitionSpec) apiextensions
 	if out.Conversion.Strategy == "" {
 		out.Conversion.Strategy = apiextensionsv1.NoneConverter
 	}
+	if config := webhookClientConfig(out); config != nil && config.Service != nil && config.Service.Port == nil {
+		config.Service.Port = ptr.To(defaultWebhookPort)
+	}
 	return out
+}
+
+// defaultWebhookPort is the port the API server stores for a webhook service
+// that names none.
+const defaultWebhookPort int32 = 443
+
+// webhookClientConfig reaches the conversion webhook's client configuration, or
+// nil where the CRD converts by any other strategy.
+func webhookClientConfig(spec apiextensionsv1.CustomResourceDefinitionSpec) *apiextensionsv1.WebhookClientConfig {
+	if spec.Conversion == nil || spec.Conversion.Webhook == nil {
+		return nil
+	}
+	return spec.Conversion.Webhook.ClientConfig
 }
