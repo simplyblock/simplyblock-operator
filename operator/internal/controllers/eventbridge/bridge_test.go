@@ -356,6 +356,36 @@ func TestARepeatedEntryNotRecordedYetIsRecordedWithItsCount(t *testing.T) {
 	}
 }
 
+// An update that is not a repetition (the control plane rewrote the entry, its
+// count still one) is no series: the events API refuses a series count under
+// two, which cluster_61's live run hit on every such update.
+func TestAnUpdateThatIsNoRepetitionLeavesTheEventAlone(t *testing.T) {
+	b, c, _, _ := newBridge(t)
+	b.process(context.Background(), batch(subscriptions.LogBatchCreated, at(id(1), 1)))
+	rewritten := at(id(1), 1)
+	rewritten.Count = 1
+
+	b.process(context.Background(), batch(subscriptions.LogBatchUpdated, rewritten))
+
+	events := recorded(t, c)
+	if len(events) != 1 || events[0].Series != nil {
+		t.Fatalf("events %+v, want the one event, without a series", events)
+	}
+}
+
+func TestAnUpdateThatIsNoRepetitionOfAnEntryNotRecordedYetRecordsIt(t *testing.T) {
+	b, c, _, _ := newBridge(t)
+	rewritten := at(id(1), 1)
+	rewritten.Count = 1
+
+	b.process(context.Background(), batch(subscriptions.LogBatchUpdated, rewritten))
+
+	events := recorded(t, c)
+	if len(events) != 1 || events[0].Series != nil {
+		t.Fatalf("events %+v, want one event without a series", events)
+	}
+}
+
 func TestALogOfAClusterWithNoObjectIsSkipped(t *testing.T) {
 	b, c, _, _ := newBridge(t)
 	stray := batch(subscriptions.LogBatchCreated, at(id(1), 1))

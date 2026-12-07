@@ -296,12 +296,27 @@ func (b *Bridge) record(
 // repeat records that an entry repeated: its event's series count follows the
 // entry's, the way the events API counts a repetition. An entry not recorded
 // yet is recorded with its count.
+//
+// An update whose count is under two is no repetition: the control plane
+// rewrote the entry for another reason (its status, after processing). The
+// events API refuses a series count under two, so such an update only makes
+// sure the entry has its event.
 func (b *Bridge) repeat(ctx context.Context, cluster *simplyblockv1alpha2.StorageCluster, e subscriptions.LogEntry) {
 	eventType, ok := forwardAs(e)
 	if !ok {
 		return
 	}
 	tgt := b.mapper.resolve(ctx, cluster, e)
+	if e.Count < 2 {
+		event, err := b.event(tgt, e, eventType)
+		if err == nil {
+			err = b.Client.Create(ctx, event)
+		}
+		if err != nil && !apierrors.IsAlreadyExists(err) {
+			logf.FromContext(ctx).Error(err, "an updated control-plane log entry could not be recorded", "entry", e.ID)
+		}
+		return
+	}
 	patch, _ := json.Marshal(map[string]any{"series": map[string]any{
 		"count": e.Count, "lastObservedTime": metav1.NewMicroTime(b.now()),
 	}})
