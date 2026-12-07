@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Test Plan: Storage Device Health
 
 Related design: [`designs/design-device-health.md`](../designs/design-device-health.md)

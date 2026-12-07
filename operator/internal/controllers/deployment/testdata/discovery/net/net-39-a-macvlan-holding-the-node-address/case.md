@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # NET-39
 
 **Mutation.** A `macvlan` over `eth0` holding the node address

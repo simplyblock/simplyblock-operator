@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Test Plan: Consistency Groups
 
 Related design: [`designs/design-consistency-groups.md`](../designs/design-consistency-groups.md)

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # The identity a discovery probe writes its report as. The Helm chart renders the
 # same three objects (templates/nodeprobe-rbac.yaml); a bundle has no chart.
 apiVersion: v1

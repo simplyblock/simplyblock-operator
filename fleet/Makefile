@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # The fleet component's build. It produces both of a fleet's binaries: the
 # manager that runs on the hub, and the agent that runs in each member. They
 # share one module because they share a wire contract, so a single definition of

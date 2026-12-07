@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The PersistentVolumeOps guard: a validating webhook that refuses at create
 // what no reconcile could ever make work, and refuses at delete what would
 // strand a volume mid-move.

@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # FILT-12
 
 **Mutation.** One address in both the allow and the deny list

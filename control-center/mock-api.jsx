@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // MOCK API — intercepts fetch() for the control plane API v2 surface and
 // answers from mock-backend.jsx. Remove this <script> tag (or set

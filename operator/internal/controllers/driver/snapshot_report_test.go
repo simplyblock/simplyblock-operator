@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What status.snapshotSupport reports about a cluster's snapshot support
 // (design-simplyblockdriver.md §4.1, test plan rows U-39 and U-108 to U-110).
 //

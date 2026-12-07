@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ImageReference: the shape every container image field in the CRDs is held
 // to.
 package crdtypes

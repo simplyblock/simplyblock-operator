@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Recovering a namespace that will not finish deleting
 
 What to do when `kubectl delete namespace simplyblock` sits in `Terminating`,

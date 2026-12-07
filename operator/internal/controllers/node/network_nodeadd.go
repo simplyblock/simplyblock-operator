@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a node-add carries for a node on a network: the attachment list built
 // from the node's declaration. A cluster that states no network sends nothing.
 //

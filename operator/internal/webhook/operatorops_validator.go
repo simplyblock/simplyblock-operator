@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The OperatorOps guard: a validating webhook that refuses a discovery run
 // whose device filter names a size range nothing can read.
 //

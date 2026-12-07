@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The walk from a volume handle to the volume serving its data, across the
 // replication relationships the control plane keeps after a move or a
 // fail-over. Each cluster is its own test server, as each is its own entry

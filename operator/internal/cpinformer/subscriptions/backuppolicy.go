@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The backup-policy subscription: it streams one cluster's backup policies and
 // caches them, so that the policy reconciler reads what the control plane did
 // rather than asking it.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the export service's wire layer: that a spec survives the round
 // trip intact, and that the two error shapes a caller has to tell apart arrive
 // distinguishable on the far side.

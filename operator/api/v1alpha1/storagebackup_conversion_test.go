@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the StorageBackup conversion between v1alpha1 and the v1alpha2 hub.
 //
 // The kind changes shape rather than a field name. spec.clusterName becomes

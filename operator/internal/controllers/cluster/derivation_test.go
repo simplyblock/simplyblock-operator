@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The pure functions that derive what the control plane is asked for from what
 // the spec says, and the two reconcile paths that are one branch each.
 //

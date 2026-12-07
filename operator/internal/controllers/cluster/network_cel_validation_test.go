@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Validation of the CEL rules compiled into the StorageCluster CRD for
 // spec.storageNodes.network, run against a real apiserver like the rest of this
 // package's CEL suite. The rules decide how a cluster may state its storage

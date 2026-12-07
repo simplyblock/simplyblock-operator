@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # PCI-13
 
 **Mutation.** 2 workers on one layout carrying 2 TiB and 4 TiB disks

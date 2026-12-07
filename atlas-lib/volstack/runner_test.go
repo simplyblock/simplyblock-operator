@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What bringing a stack up and down has to guarantee.
 //
 // Most of these are about order and about what is not called. A failed bring-up

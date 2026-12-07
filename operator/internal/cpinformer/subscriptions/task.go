@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The task subscription: it streams one cluster's asynchronous jobs, decodes
 // and caches them, and enqueues a reconcile trigger naming the StorageCluster
 // object whose status.tasks window they appear in. It lives here rather than in

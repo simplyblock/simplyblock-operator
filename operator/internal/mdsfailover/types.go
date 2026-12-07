@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The vocabulary of a takeover: what a pass observes about the guests, and the
 // small interfaces it acts through.
 //

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests that a stage on a node whose kernel has no NVMe-oF initiator says so,
 // naming what to install, instead of handing kubelet what nvme-cli printed.
 package node

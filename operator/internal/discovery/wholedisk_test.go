@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Which class may claim a partition.
 //
 // SPDK binds an NVMe controller through vfio-pci and is handed the whole

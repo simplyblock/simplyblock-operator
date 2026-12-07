@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a block device carries, read from its own bytes.
 //
 // This is the evidence an irreversible write rests on. Asking a tool what it

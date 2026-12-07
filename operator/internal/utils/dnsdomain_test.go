@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the cluster DNS domain, its detection, and the in-cluster names
 // built from it.
 package utils

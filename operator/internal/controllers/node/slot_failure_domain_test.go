@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Which waiting worker takes a node-add slot when the cluster has failure domains.
 //
 // The control plane admits an expansion's node add only when the per-domain host

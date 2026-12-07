@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The aggregated API server's serving certificate, and the CA bundle the
 // kube-apiserver needs in order to trust it.
 //

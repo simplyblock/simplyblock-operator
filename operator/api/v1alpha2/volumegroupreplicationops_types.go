@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // volumegroupreplicationops_types.go declares VolumeGroupReplicationOps, the one-shot
 // operation on an application's VolumeGroupReplication. Its one action, Fence,
 // fences the consistency group on this site after the group was failed over to

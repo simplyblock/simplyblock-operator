@@ -2,6 +2,10 @@
 name: test-scenarios
 description: Enumerate an exhaustive, ID'd test scenario matrix for a feature, CRD, controller, or subsystem: systematically paired positive and negative cases, expanded across the coverage axes that actually break this product (single- vs multi-namespace, single-node / three-node / larger clusters, single- vs multi-cluster and cross-cluster). Use when asked for test scenarios, test cases, a coverage matrix, or "what could go wrong with X," and as the enumeration step of the design-doc skill's test plan.
 ---
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
 
 # Test Scenario Enumeration
 

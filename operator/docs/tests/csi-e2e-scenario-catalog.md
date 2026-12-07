@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # CSI E2E Scenario Catalog
 
 This catalog is the backlog for **additional** end-to-end coverage in

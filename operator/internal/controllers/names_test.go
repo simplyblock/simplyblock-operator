@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The naming rule for every Prometheus metric the operator exports, checked
 // against the source rather than against a list somebody maintains.
 //

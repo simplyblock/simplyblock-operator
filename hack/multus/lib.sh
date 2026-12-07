@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Settings and manifests shared by install.sh and uninstall.sh: the Multus
 # thin plugin, the CNI reference plugins it needs, and the one-shot node
 # cleanup. Sourced, not run. The defaults fit k3s running its own Flannel.

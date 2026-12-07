@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the apiserver stamps on a StorageCluster that names no image pull
 // policy, run against a real apiserver for the same reason the CEL cases are:
 // a schema default is the apiserver's work, and asserting the marker instead of

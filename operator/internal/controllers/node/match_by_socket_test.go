@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Which of a multi-socket worker's backend nodes fills which slot.
 //
 // A slot is a position in the cluster's socketsToUse list, times nodesPerSocket,

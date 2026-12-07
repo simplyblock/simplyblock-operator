@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The join between a control-plane volume and the Kubernetes claim it backs.
 //
 // It is a file of its own because it is the only part of this package with a

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // FILE (pNFS) AND OBJECT (S3) STORAGE
 // File: one kernel NFS server on a control-plane worker serves metadata only;

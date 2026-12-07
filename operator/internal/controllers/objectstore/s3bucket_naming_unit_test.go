@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // pvcNameFor against the two edges design §4.1 names: the DNS object-name
 // limit, and the gap between the S3 bucket grammar and the DNS-1123
 // subdomain grammar a PVC name must satisfy.

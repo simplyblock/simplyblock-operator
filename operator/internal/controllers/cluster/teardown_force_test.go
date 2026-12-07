@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Deleting a StorageCluster brings its backend cluster down completely: the
 // delete is sent with force, so the control plane shuts down and deletes the
 // cluster's storage nodes and pools instead of refusing a cluster that is not

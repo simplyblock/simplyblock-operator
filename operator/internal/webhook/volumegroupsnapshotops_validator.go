@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // volumegroupsnapshotops_validator.go rejects, at kubectl apply, a
 // VolumeGroupSnapshotOps whose volumeGroupSnapshotRef does not resolve
 // (design-consistency-groups.md §7.4): the reference is immutable, so an

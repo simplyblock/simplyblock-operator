@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The failure-domain mapping an expansion writes onto the cluster: how labels
 // are given indices, and that both a created and a joined cluster receive one.
 

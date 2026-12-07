@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StorageGroupBackup reconciler: it takes one group backup of a consistency
 // group on demand (design-consistency-group-backup.md §7.5).
 //

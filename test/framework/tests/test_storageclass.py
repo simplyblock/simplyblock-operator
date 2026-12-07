@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Unit tests for how a workload finds the StorageClass it clones, against a faked kubectl.
 
 The class name embeds the cluster's name, which changes with every install, so a suite

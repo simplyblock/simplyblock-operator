@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The simplyblock support tool: a local web application that reads a support
 // bundle written by kubectl-simplyblock-bundle, shows the discovery run, its
 // workers, and the cluster it captured, and builds ClusterDeploymentConfigs

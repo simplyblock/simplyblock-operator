@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The step that gives a node its address on each network attached through a
 // definition: drawn from the network's pool, or read from its NIC, and recorded
 // in status before anything attaches, then never changed.

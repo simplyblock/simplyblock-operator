@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package v1alpha2 holds the measurements simplyblock serves under
 // metrics.simplyblock.io: the metrics of a logical volume, a storage cluster, a
 // storage node, a storage device, and a storage pool.

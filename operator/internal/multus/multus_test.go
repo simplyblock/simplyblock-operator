@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The Multus surface the operator shares: the networks annotation key, the
 // NetworkAttachmentDefinition kind, and reading a definition by name with the
 // three answers a caller has to tell apart.

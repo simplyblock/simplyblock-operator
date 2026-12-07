@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Runs the Level 2 certification test, OpenShift Virtualization's KubeVirt
 # storage checkup, against the cluster KUBECONFIG points at, and keeps what Red
 # Hat asks to be submitted: the checkup's result ConfigMap.

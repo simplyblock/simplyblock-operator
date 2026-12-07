@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Which part of a worker a storage node should be pinned to.
 //
 // A storage node draws its SPDK cores, its huge-page memory, its data NIC, and

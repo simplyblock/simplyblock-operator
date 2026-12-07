@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // buildDeployment, buildService, and the TLS provider dispatch between them
 // (design-objectstore.md §4, §5), proved as pure functions: no cluster, no
 // client.Client.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the role relay: that a promotion reaches the guest with connections
 // the pod resolved for its own host NQN, that a fenced guest's maintenance never
 // registers a key, and that a refusal reaches the caller as the guest gave it.

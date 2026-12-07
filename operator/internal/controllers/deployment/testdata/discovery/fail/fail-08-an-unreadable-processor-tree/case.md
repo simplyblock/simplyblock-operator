@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # FAIL-08
 
 **Mutation.** A single worker whose CPU tree is unreadable, disks fine

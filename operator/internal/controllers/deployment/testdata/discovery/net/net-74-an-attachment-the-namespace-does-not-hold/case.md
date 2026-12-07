@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # NET-74
 
 **Mutation.** A run naming `storage-nope` in a namespace holding `storage-data` and `storage-mgmt`

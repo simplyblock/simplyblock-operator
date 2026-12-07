@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the host's /dev/disk tree is read as, and which of a device's links is
 // the one to write down.
 //

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The node's swap service built over the node's own staging state: the same
 // stack records the stage writes, and the claim of a swapped volume as the
 // place a user sees what the node did on its own.

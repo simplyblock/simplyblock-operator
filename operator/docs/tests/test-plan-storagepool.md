@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Test Plan: StoragePool and StoragePoolOps
 
 Related design: [`designs/crd-redesign/design-storagepool.md`](../designs/crd-redesign/design-storagepool.md)

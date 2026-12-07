@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a StorageCluster's storage-node DaemonSet defaults its image to when
 // spec.storageNodes.image is unset.
 //

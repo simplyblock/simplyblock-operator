@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A drain's fan-out, counted in NVMe-oF subsystems rather than in volumes.
 //
 // The control plane migrates a subsystem as a whole, so the volumes published

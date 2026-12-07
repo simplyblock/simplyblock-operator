@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for a second cluster in a namespace (design-superclusters.md §6.1): its
 // workload is built under the names its status records, it takes nothing
 // another cluster holds, it publishes only its own SPDK pods, and its nodes are

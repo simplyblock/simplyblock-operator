@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The controller's way to the operator's placement service: Place asked over
 // the controller's link (design-superclusters.md §7.2). A controller without a
 // live session answers Unavailable, so the provisioner retries the claim

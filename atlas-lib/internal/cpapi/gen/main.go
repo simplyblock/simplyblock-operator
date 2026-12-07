@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Command gen writes validation.gen.go: the UnmarshalJSON methods that make
 // every control-plane response type validate itself as it is deserialized, and
 // the rule tables they validate against (see ../validation.go for why, and

@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # NET-78
 
 **Mutation.** Three workers reached on three subnets and a fourth, with no node address, on 172.16.0.0/24

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StorageDevice mirror: it turns what the control plane reports about a
 // storage node's devices into one Kubernetes object per device. Nothing declares
 // a device, so this reconciler owns the whole creation path as well as the

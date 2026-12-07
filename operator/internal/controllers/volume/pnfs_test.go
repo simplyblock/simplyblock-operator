@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A pNFS volume is not moved by an operation.
 //
 // The handle on its PersistentVolume is the backing logical volume's own, so

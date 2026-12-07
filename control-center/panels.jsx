@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Detail-page panels: tasks, event log, control-plane containers, FDB backups,
 // SPDK threads & logs, SMART. Several read from the agent, not from API v2.
 const Tabs = ({items, active, onChange}) => (

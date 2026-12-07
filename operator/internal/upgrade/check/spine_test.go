@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the spine and reparenting checks. Each fault §18 lists gets a case
 // that produces it and a case that does not, since a check that fires on
 // everything blocks every upgrade and one that fires on nothing lets the

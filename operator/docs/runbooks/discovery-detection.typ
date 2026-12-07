@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Support reference: everything a discovery run reads about the cluster, its
 // workers, and their disks, with the exact values each reading recognizes and what
 // the drafted ClusterDeploymentConfig derives from it. It is the companion of

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The runner's per-boot SSH key for the guest: written where the image's ssh
 // wrapper reads it, private to the container, and matching what the guest is
 // told to accept.

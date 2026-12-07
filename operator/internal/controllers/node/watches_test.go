@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What wakes a reconcile, and what a pass that changed nothing writes.
 //
 // The mappings are what make the queue move. An operation waiting for a lock has

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # What a member must be granted before the fleet can guard it.
 #
 # The admission guard is delivered as a ManifestWork, and Open Cluster

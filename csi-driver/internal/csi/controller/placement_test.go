@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Verifies the first placement of a logical volume: which PVC annotation the CSI
 // controller resolves into the host_id it sends on the CreateVolume POST, and in
 // what priority. It lives beside the other controllerserver tests because it

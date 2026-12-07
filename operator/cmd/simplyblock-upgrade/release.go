@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The release commands: an upgrade from the release a deployment runs to the
 // release this binary belongs to, assembled from the generic sequence and the
 // release modules the two releases select (design-release-upgrade.md §6, §7).

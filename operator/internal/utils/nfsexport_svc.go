@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The stable client address for a metadata server's pNFS exports: one
 // ClusterIP Service per metadata server and the single-endpoint EndpointSlice
 // behind it.

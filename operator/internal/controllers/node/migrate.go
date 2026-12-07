@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The Migrate action: relocating a node onto another worker.
 //
 // A migration moves a storage node to a different worker host without draining

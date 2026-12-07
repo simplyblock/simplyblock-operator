@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The volume's lock, which is the one mechanism in this package whose failure
 // is silent and expensive: two migrations of one volume at once would have two
 // backend migrations copying the same logical volume to two places.

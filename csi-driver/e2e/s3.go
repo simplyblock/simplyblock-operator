@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The S3 specs: an ObjectStore gateway created for the run, then a fixed
 // lifecycle (S1), a randomized workload checked against a model (S2), MinIO's
 // mint suites (S3), and a warp load run (S4) against it.

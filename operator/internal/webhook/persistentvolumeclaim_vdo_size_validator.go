@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A validating admission webhook that rejects a PVC asking for client-side
 // compression or deduplication (VDO) below the volume size VDO itself
 // requires, so the failure surfaces at admission time instead of later as an

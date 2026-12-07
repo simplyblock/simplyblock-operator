@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The Jobs a HostMaintenance window creates, and how it reads them back.
 //
 // The window issues every FoundationDB command through a short-lived Job that

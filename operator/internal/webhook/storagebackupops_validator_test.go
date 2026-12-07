@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the StorageBackupOps guard admits and refuses for a group restore
 // (spec.groupBackupID). The members of a group backup are the StorageBackups
 // carrying its label, so admission resolves the group to that set and refuses a

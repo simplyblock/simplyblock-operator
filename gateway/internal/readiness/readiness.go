@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package readiness serves the gateway's own readiness probe: whether every
 // bucket directory under its root is still the mount DeliverBucket (the CSI
 // node plugin) put there, or has silently fallen back to the node's local

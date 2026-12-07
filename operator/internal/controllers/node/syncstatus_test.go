@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a provisioned node's object says about it, and where that comes from.
 //
 // Steady state is the stream's cache: the control plane pushes a node's changes,

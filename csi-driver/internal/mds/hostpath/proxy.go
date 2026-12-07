@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The proxy: on the host's network, it opens the connections the forwarder
 // names and carries them. On the node's own addresses SPDK's interface-bound
 // listeners accept them from the host and refuse them from a pod; on other

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Unit tests for the convergence verdict a migration plan carries: a source
 // lvstore whose volumes are written at least as fast as it replicates never
 // reaches a cutover, so the operation says so instead of promising an ETA,

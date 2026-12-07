@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the guest's path keeper: which exports it keeps, what it
 // reconciles them with, that it never runs beside a call for the same export,
 // and what it says about the paths.

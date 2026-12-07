@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The rebalancer injector's object selector, evaluated against an SPDK pod and
 // an unrelated one. The selector lives in a Kustomize patch that webhook markers
 // cannot express, so nothing else ties it to the label the SPDK pod carries.

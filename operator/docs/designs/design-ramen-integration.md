@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Design Document: Ramen Integration
 
 **Status:** Draft (§3 confirms peerClasses needs no operator code; §4 defers `VolumeGroupReplication` to `design-csi-addons-replication.md` §14, driver-and-backend, Planned; E2E validation pending)  

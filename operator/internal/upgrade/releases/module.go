@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The release module contract and its selection: what one release needs when a
 // deployment upgrades to it, and which modules an upgrade from one release to
 // another runs (design-release-upgrade.md §6.2 to §6.4). It lives beside the

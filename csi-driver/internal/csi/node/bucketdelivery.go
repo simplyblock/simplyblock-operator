@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // DeliverBucket and WithdrawBucket: making an S3 bucket's pNFS volume appear
 // mounted inside an already-running gateway pod, by calling this node
 // plugin's own NodeStageVolume/NodePublishVolume family in-process instead

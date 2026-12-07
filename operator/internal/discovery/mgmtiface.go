@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Choosing the interface a storage node binds its management address to.
 //
 // The control plane refuses a node whose management interface it cannot find an

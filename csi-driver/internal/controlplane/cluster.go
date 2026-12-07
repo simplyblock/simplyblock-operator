@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ClusterClient: the control-plane client scoped to one cluster, and
 // optionally to one storage pool. It is what every caller outside this
 // package holds. The endpoint methods it delegates to are in client.go.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Unit tests for the ReplicationOps migration action: one migration plan per
 // operation, its progress and forecast mirrored into status, the terminal
 // outcomes, the dry run, cluster-scope enrollment, and the per-volume commit

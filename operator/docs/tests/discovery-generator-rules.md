@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 <!-- Every rule the discovery generator applies between a fleet's probe reports and the
      ClusterDeploymentConfig a reviewer approves: the precedence between them, the exact
      condition each turns on, and where each rule came from. Written for validation, because

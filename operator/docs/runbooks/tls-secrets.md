@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # TLS Secrets and ConfigMaps an installation reads
 
 `ControlPlane.spec.source.local.tls` is the only statement of whether the

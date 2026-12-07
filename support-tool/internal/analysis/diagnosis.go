@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What went wrong in a discovery, read off a whole bundle at once: the run's
 // own failure, the workers it could not inspect or use, the readings its probes
 // could not take, and the CDC's errors.

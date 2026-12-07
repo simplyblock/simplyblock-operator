@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The role service's wire layer: that a promotion survives the round trip with
 // every field the agent acts on, and that the outcomes the operator tells
 // apart arrive as the outcomes they were sent as. What the agent does with a

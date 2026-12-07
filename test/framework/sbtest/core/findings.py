@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Findings — what a detector produces, and how a run is judged from them.
 
 A finding is deliberately more than a log line. The thing that made the migration

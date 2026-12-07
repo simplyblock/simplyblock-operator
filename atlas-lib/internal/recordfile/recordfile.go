@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package recordfile names the file a record keyed by a volume handle is kept
 // in, for the packages that persist one per volume on a node: the volume
 // stack's records (volstack) and a striped volume's freeze holds (freeze). It

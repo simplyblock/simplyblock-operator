@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the spine builder. What matters is that it holds a malformed
 // cluster rather than failing on one, since every fault it can record is a
 // state a real cluster reaches and the point of the structure is to let a check

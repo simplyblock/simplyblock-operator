@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Test Plan: S3 Gateway Provisioning (`ObjectStore`)
 
 Related design: [`designs/design-objectstore.md`](../designs/design-objectstore.md)

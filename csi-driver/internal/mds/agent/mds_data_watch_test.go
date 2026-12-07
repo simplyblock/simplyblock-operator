@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the watch over data pNFS clients send through the guest's nfsd.
 // They run against a /proc tree written to a temporary directory, like the
 // nfsd watchdog's.

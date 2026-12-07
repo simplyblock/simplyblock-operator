@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The reconciler for OperatorOps, which today means one action: a discovery run
 // that writes a ClusterDeploymentConfig.
 //

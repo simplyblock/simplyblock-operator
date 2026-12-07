@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The choice of a node's address from the network's pool. The function is pure:
 // what other nodes hold comes in as an argument.
 //

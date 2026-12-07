@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The two-node event collector's command, run in a shell against a stand-in for
 // each control-plane image it meets: the images up to 26.4.0-beta6 ship it as a
 // binary, and later ones as a Python module. The operator is upgraded before

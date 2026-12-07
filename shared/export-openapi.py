@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Export the control plane's OpenAPI spec, and summarize what changed.
 
 openapi.json is the contract three things in this repository are generated or

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The Prometheus a managed control plane runs through the prometheus-operator,
 // applied with the management API: a Prometheus resource that keeps its own
 // history, and one monitor per scrape job.

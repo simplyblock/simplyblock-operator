@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The state volume of a storage cluster's metadata server: the 1 GiB
 // simplyblock volume that holds the NFS client-recovery database, which the
 // active guest connects itself (design-pnfs-mds-standby.md §5.4).

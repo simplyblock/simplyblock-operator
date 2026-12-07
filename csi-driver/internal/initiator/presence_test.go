@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The device record against what sysfs says the kernel has.
 //
 // A fake resolver stands in for sysfs, so each case states exactly which

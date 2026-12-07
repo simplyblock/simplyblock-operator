@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The size split (design-superclusters.md §5.5): every role tier is split into
 // node sets of near-equal size within the storage-node limit, partitioned by
 // what a member must share and dealt by failure domain.

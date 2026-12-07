@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package nvme
 
 // Reachability ranks, worst to best. More than one device can answer a single

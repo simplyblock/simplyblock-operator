@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Emits one record per top-level Go function: how long it is, how deeply it
 # indents, how many branches it carries, where it starts, what it is called, and
 # a normalized copy of its body.

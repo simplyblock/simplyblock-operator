@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Reading the two bundle fixtures under testdata, one per supported report
 // version, and the archives that are not bundles.
 

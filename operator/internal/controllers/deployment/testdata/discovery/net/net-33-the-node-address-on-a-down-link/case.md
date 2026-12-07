@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # NET-33
 
 **Mutation.** The node's `InternalIP` on a link whose state is `down`

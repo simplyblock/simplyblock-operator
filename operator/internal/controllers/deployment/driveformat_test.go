@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Where the document's drive-format decision lands, which differs by class.
 //
 // enableDriveFormat says what is wanted and not how, because the how is not the

@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # NET-29
 
 **Mutation.** A VLAN reporting no speed over that bond, beside the same 10G NIC

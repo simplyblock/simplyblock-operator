@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The fleet-management suite: one Talos cluster, Open Cluster Management on it,
 // and the fleet's add-on delivering the admission guard into it.
 //

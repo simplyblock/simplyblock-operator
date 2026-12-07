@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The state volume of a storage cluster's metadata server: created once, in
 // the pool of the first export, recorded before any promotion, and deleted with
 // the StatefulSet (design-pnfs-mds-standby.md §5.4, O-04 to O-06).

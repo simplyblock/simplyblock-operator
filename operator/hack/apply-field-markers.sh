@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 #
 # Writes the +simplyblock:operatorManaged, +simplyblock:advanced, and
 # +simplyblock:invisible field markers onto the CRD manifests as annotations. It runs after controller-gen,

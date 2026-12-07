@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Consistency-group join and subsystem moves: the calls that bring a volume
 // into its group and its namespace into the group's NVMe-oF subsystem
 // (design-cg-live-subsystem-flip.md §9). They live beside the other group calls

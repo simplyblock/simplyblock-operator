@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # SIZE-13
 
 **Mutation.** Pages pre-allocated on node 1 while the placement chooses node 0

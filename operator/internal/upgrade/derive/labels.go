@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // §19.2's seven label cases. Every row is live today, and the longest input each
 // admits is the design's measured number rather than a reasoned one.
 //

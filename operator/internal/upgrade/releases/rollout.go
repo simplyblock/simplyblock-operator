@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The rollout's generic steps: wait for the operator, upgrade the control plane,
 // roll every cluster's storage plane onto its desired images, and verify
 // (design-release-upgrade.md §6.5, steps 4 to 7). Each step that changes

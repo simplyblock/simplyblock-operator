@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the StoragePool admission guard.
 //
 // The cases are design-storagepool.md §3.4, and the line they draw is which

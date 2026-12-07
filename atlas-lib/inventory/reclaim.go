@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Waiting for the kernel to finish taking a controller back.
 //
 // This is here because a bind returns before the disks exist. Writing a PCI

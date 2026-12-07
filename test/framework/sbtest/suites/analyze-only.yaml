@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Judge an existing artifact directory. No components, so nothing is collected and nothing on
 # the cluster is touched — this is what `sbtest analyze` does by default, written out as a
 # suite for when it needs to be said explicitly.

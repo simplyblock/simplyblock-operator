@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The JoinConsistencyGroup swap: the consuming hosts, the suspend window, the
 // move, the resume, the commit, and every rollback out of the window
 // (design-cg-live-subsystem-flip.md §6, §7, §11).

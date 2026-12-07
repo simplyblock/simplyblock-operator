@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The node's swap metrics, as Prometheus collectors: how many volumes are
 // holding I/O now, how long a namespace took to appear after a rescan, and how
 // often the watchdog had to resume a volume nobody resumed

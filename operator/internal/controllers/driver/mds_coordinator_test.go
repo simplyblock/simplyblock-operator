@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The driver reconcile runs the metadata server's state volume, allowed hosts,
 // and scale for each storage cluster's StatefulSet (design-pnfs-mds-standby.md
 // §4.1, §5.4, P0-2).

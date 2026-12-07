@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests of the operator-managed-fields validator: who may change a guarded
 // field, what counts as a change, and that the generated table guards the
 // fields the API marks.

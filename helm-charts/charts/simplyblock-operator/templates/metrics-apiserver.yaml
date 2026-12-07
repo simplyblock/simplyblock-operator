@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 {{- if .Values.metricsAPI.enabled }}
 # The cluster-facing half of the aggregated metrics API: the Service the
 # kube-apiserver proxies to, the APIService that registers

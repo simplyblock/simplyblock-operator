@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StorageBackupPolicy reference check: a validating webhook that refuses a
 // policy naming a cluster that does not exist.
 //

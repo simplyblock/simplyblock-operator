@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package kube maps a simplyblock logical volume to the Kubernetes
 // storage objects that represent it, and back.
 //

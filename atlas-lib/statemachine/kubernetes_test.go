@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the Kubernetes forms of Snapshot: the round trip a controller
 // performs on every reconcile, and the two asymmetries in it that a naive
 // conversion gets wrong, which are an absent deadline and a state the graph does

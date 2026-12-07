@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // MOCK BACKEND — in-memory fixture store shaped like control plane API v2
 // payloads (snake_case, flat collections, uuid foreign keys).

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The mountstats parser: one Mount per NFS mount in the file.
 
 package nfsclient

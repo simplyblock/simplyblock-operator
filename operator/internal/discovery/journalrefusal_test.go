@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a logical block-device run does when the fleet does not say which disk
 // the journal goes on.
 //

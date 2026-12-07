@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The limit that binds a StorageNode's derived name.
 //
 // §19.1 of design-api-upgrade.md states the rule these cases hold the formula

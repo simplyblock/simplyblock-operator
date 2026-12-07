@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Which NetworkAttachmentDefinitions a namespace holds, and what each one's CNI
 // configuration says about the host it attaches a pod to.
 //

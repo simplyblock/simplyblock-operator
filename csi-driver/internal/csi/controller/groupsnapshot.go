@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The CSI GroupController service: crash-consistent snapshots of a
 // consistency group through VolumeGroupSnapshot (design §9). The backend group
 // is persistent and placement-pinned, so the driver does not snapshot whatever

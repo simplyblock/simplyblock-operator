@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the kernel reading concludes about native NVMe multipath and the three
 // optional kernel capabilities, from each of the places a host states them.
 //

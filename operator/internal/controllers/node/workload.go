@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The storage-node workload, as the two reconcilers in this package touch it.
 //
 // A backend storage node is an SPDK process on a worker, and something has to put

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The Job that runs the probe on one worker.
 //
 // One Job per node, pinned by name. A DaemonSet would reach every worker

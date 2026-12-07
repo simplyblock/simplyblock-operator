@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a pool response without an identity says as an error.
 //
 // The error reaches the StoragePool's status, so it carries what the response

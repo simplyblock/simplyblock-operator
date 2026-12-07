@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The volume stack behind the node RPCs: the host seams a plan is built with,
 // the runner that walks it, and the directory the records live in.
 //

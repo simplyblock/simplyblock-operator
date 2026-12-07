@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A QEMU Machine Protocol client for the two things the MDS runner asks of
 // QEMU: a clean guest shutdown and whether the guest is still running.
 //

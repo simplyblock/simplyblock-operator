@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The Degraded → Provisioning edge (design-objectstore.md §6), proved against
 // a fake client: a Degraded ObjectStore returns to Provisioning once the
 // object it was waiting on appears, and stays Degraded while nothing changed.

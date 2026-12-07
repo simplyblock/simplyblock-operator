@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The report of the deprecated StorageNode fields: a Deprecated condition that
 // names every one the spec still sets, and a Warning event when it turns True.
 // The fields are removed in the next release, and this is how a node that

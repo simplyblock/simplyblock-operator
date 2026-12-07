@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Reading a support bundle: the .tar.gz that kubectl-simplyblock-bundle writes,
 // into the operator's own types.
 //

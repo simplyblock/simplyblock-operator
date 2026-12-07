@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // That both controllers read the control-plane streams rather than asking the
 // control plane the same question on every pass.
 //

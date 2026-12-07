@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a logical-block run makes of the captured QEMU worker, stated by name.
 //
 // HOST-03 is recorded like every other case, and a recording says only that the

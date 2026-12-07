@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Design Document: API Upgrade and Resource-Model Migration
 
 **Status:** Partially Implemented  

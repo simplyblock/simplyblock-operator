@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The storageNodes fields that a running cluster has to take an edit to, run
 // against a real apiserver. Each one is an operational knob, not a statement
 // about on-disk or on-wire layout: an image pin moves the fleet to a release,

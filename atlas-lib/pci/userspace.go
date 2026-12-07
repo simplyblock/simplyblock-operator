@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Whether anything is actually driving a device a userspace driver owns.
 //
 // Bound and in use are different states, and the difference decides whether a

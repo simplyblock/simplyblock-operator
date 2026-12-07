@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The node's swap service: re-points a staged volume's dm-linear mapping when
 // the operator moves its namespace to another NVMe-oF subsystem
 // (design-cg-live-subsystem-flip.md §6). It is built here, over the same seams

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The JoinConsistencyGroup of a volume that is already a member of another
 // group: its claim was relabeled, so it leaves the subsystem it shares with
 // that group's members, then the group, and only then joins the one its claim

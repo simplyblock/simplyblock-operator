@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // StoragePoolOps: one imperative operation performed against one StoragePool.
 //
 // It replaces the unused spec.action field the registered pool carried, which is

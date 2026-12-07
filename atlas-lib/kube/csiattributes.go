@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The volume attributes a PersistentVolume carries for the simplyblock CSI
 // driver, built from what the control plane says about a volume's connection.
 //

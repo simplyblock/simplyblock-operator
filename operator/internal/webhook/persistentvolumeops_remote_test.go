@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The PersistentVolumeOps webhook's refusal of a migration onto a stretched
 // cluster's remote node, kept beside persistentvolumeops_validator_test.go and
 // built from its helpers.

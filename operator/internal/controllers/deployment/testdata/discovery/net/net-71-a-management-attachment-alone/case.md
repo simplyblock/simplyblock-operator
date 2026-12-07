@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # NET-71
 
 **Mutation.** A run naming the definition `storage-mgmt`, a macvlan on `eth0`, which every worker has

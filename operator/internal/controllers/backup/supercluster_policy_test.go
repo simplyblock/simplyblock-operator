@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A backup policy on a supercluster (design-superclusters.md §9.5): one
 // backend policy in each member, recorded per member, and each claim attached
 // to the policy of the member its volume is in.

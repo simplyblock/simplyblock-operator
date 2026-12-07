@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Read-only mappings: a dm-linear device that refuses writes, for a volume
 // every consumer only reads (ReadOnlyMany).
 //

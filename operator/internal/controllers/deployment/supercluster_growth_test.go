@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Growth of a supercluster (design-superclusters.md §5.6): a document naming a
 // supercluster in clusterRef adds one member per node set, one naming a member
 // adds nodes to it, and the storage-node limit counts what the cluster

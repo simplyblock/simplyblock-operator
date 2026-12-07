@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # SIZE-21
 
 **Mutation.** No hugetlbfs at all, `hugePages` absent from the report

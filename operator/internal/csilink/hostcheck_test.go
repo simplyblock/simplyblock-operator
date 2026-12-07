@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for asking the node plugins for host network checks. The peers and the
 // remote calls are fakes: what is checked is which node is asked, over which
 // connection, and what an unlinked or incapable node turns into.

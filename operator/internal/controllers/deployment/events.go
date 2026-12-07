@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The reasons this package emits events under.
 //
 // They are collected here rather than declared beside the code that raises them

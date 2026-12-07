@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Regenerates the embedded prometheus-operator prerequisite from the upstream
 # release bundle.yaml of one version, and pins its images in related-images.yaml.
 # The manifest is stored gzipped: it is 77K lines of upstream CRDs.

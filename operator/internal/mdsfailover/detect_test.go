@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests of the detection window, the target choice, the API read retry, and
 // the record write: O-18 to O-23, O-35 to O-40, and the record half of O-08
 // (design-pnfs-mds-standby.md §7.2, §7.3, §4.3).

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the supercluster rules of the StorageCluster admission guard
 // (design-superclusters.md §4.2, §4.4).
 //

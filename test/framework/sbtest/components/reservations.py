@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Snapshotting every namespace's NVMe reservation, before the run and after it.
 
 A pNFS metadata server holds a reservation on each export's namespace, and every client

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 #
 # Counts the mechanism in a scope of Go code: function lengths, indentation,
 # branches, duplicated bodies, oversized files, suppressions, and the patterns

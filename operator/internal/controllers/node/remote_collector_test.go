@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The device collector on one site of a stretched cluster. The peer site's
 // devices are listed here as remote StorageDevices for visibility, and the peer
 // site's own collector publishes them, so this site must not publish them too.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // U-54 to U-58, U-63 to U-67, and U-75: what happens when the reconcile meets a
 // deployment a Helm release installed.
 //

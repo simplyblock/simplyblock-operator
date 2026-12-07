@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Unit tests for NFSExportReconciler: one per phase transition, plus the two
 // cases a phase machine exists for at all -- a position restored after a
 // restart, and a transition the graph does not allow.

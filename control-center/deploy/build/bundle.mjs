@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Precompiles the JSX sources into dist/app.js and dist/mock.js.
 // Each file is wrapped in its own function scope, exactly as
 // <script type="text/babel"> did — sibling files share only what they publish

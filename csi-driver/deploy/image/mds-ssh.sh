@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 #
 # SSH into the pNFS metadata server's guest, installed as /usr/local/bin/ssh in
 # the runner image so `kubectl exec -it <mds-pod> -- ssh` lands in the guest.

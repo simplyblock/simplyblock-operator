@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a run that names NetworkAttachmentDefinitions drafts: the attachments in
 // place of interfaces, host networking where the cluster has no Multus, and a
 // worker left out with its reason where a definition cannot attach it.

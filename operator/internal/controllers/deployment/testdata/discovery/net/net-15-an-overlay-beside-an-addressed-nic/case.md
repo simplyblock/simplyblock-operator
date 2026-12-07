@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # NET-15
 
 **Mutation.** `vxlan.calico` holding an overlay address beside `eth0` holding the node address

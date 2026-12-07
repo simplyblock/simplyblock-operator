@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Reconcile decisions of the consistency-group membership watcher (design
 // §4.5): which label states join, which detach, which hold with an event, and
 // which must never touch the backend at all.

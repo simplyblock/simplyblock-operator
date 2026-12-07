@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Rewrites the operator chart's simplyblock, operator, and Control Center images
 # to a release version on quay.io, for the packaging step of the release pipeline.
 #

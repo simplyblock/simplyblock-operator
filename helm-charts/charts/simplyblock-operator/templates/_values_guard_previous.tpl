@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 {{/*
 The record of the values the previous release set, which the dropped-values
 guard in validate-values.yaml compares against, read from the ConfigMap that

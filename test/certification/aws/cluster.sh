@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Creates, prepares, and removes an OpenShift cluster on AWS for the
 # certification runs of ../level1, ../level2, and ../level3: an
 # installer-provisioned cluster on metal workers, OpenShift Virtualization on

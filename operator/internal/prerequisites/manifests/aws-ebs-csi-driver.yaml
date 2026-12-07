@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # AWS EBS CSI driver, installed only on Amazon EKS and only when the cluster has
 # no CSIDriver ebs.csi.aws.com (neither the EKS add-on nor a self-managed
 # install). It provisions the gp3 volumes of the control plane's FoundationDB

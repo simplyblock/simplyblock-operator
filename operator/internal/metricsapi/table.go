@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The `kubectl get lvm` columns.
 //
 // This is the one thing an aggregated API can do that a PersistentVolume

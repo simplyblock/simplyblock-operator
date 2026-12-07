@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The failure-domain mapping an expansion writes onto its cluster. The document
 // names a fault group with a label ("rack-b") and the control plane identifies
 // one by an integer, so CreatingNodes records an index for every label before it

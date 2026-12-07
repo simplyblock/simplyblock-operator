@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What of a control-plane error response an error message carries.
 //
 // An error built from a failed call travels further than the log: the

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Validation of the CEL rule compiled into the StoragePool CRD schema, run
 // against a real apiserver. No webhook is involved: the apiserver enforces the
 // rule itself, and envtest is the only place in the tree that starts one.

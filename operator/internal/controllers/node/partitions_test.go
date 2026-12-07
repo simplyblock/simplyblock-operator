@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The partitions-per-device count the control plane is asked for.
 //
 // It is not a free parameter. The backend compares the partitions a device

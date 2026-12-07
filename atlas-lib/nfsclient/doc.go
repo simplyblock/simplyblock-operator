@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package nfsclient reads what the kernel's NFS client says about its own
 // mounts, from /proc/self/mountstats.
 //

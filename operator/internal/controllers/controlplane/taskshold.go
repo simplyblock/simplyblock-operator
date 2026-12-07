@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The tasks hold: what keeps the task runner's pod where it is while it is
 // adding a storage node.
 //

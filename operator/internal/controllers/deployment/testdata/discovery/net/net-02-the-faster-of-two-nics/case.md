@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # NET-02
 
 **Mutation.** A 1G and a 10G interface, both up and addressed, no node address on either

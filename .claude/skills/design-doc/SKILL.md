@@ -2,6 +2,10 @@
 name: design-doc
 description: Author or update a simplyblock-operator design document in operator/docs/designs/ plus its companion test plan in operator/docs/tests/. Use when the user asks for a design document, design doc, RFC, architecture write-up, or test plan for a feature, CRD, controller, or GitHub issue in this repo, or asks to bring an existing design doc or test plan back in sync with the code. Breaking a settled design into issue-ready work items is the separate `work-plan` skill.
 ---
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
 
 # Design Documents and Test Plans
 

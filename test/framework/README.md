@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # sbtest — a component/detector framework for large-scale test runs
 
 `sbtest` splits a test run into two kinds of pluggable pieces:

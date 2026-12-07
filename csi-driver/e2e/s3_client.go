@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // How the S3 specs reach the gateway: a NodePort Service in front of the
 // gateway pods, an S3 client per account through it, and versitygw's admin API
 // signed as the root account.

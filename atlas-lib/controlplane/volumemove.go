@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Moving a volume to another cluster on the same control plane: replication
 // in migration mode into the target, a commit that cuts over and deletes the
 // source, and the release that lets the cutover proceed once every host can

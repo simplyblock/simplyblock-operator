@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package-local test scheme builder: the consistencygroup package's copy of
 // the flat controller package's helper, carried along when the ops controller
 // moved into the domain-package layout, because Go test helpers do not cross

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # A StoragePoolOps against one pool. The kind's only action is provisional: it
 # is declared because the gap it would close is real — narrowing
 # spec.allowedNodes stops new volumes landing on the removed nodes and does

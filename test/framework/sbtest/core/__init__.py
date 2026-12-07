@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Framework core: evidence, findings, plugins, config, context, runner."""
 
 from .config import Config, Selection, apply_cli_toggles, load, suite_path

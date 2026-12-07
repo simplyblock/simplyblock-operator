@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // §16.2's two backup conversions: BackupPolicy becomes StorageBackupPolicy, and
 // BackupRestore is absorbed into StorageBackupOps as action Restore.
 //

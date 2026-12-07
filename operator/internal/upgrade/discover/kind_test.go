@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the discoverer, over the properties that are load bearing. An
 // object is read into the graph with its kind on it, because a reference with
 // no kind cannot be reported. The group's own kinds are read from every

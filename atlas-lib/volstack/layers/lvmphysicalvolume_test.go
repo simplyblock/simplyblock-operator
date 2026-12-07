@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the physical-volume layer has to guarantee.
 //
 // It writes a durable thing onto a device, so like the filesystem layer above it

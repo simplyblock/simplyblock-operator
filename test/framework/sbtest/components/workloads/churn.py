@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """A constant flow of short-lived pods joining and leaving pNFS volumes during the run.
 
 `workload.pnfs` runs the same pods on the same volumes for the whole run, which never

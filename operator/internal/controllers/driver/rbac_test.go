@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The RBAC has to be the chart's, because adoption reconciles toward the state
 // that is running: a rule this package widens is a permission the deployment did
 // not have before the handover, and one it narrows is a sidecar that stops

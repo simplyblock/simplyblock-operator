@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The operation's spine and its three steps, driven end to end against a fake
 // client and a fake control plane.
 //

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The operations: the lock, the drain, the abort line, and the two steps that
 // are more than the call they make.
 //

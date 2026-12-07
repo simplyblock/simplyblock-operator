@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Root Makefile orchestrating build & test across the monorepo components:
 #   atlas-lib (shared library), csi-driver, operator, fleet-manager, support-tool, gateway
 #

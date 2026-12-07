@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 //go:build linux
 
 // The mount-table reading behind shellFilesystem.OtherMounts, tested on a

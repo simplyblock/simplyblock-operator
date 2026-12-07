@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package guardian restarts the pods whose volumes lost every NVMe-oF path.
 //
 // It is the last resort of the node-side data path: when a volume's device is

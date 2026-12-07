@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package fabric repairs the NVMe-oF states a plain connect cannot see.
 //
 // It is a leaf of the node-local data path: it takes an NQN and what the

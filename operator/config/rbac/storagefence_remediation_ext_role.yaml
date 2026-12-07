@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Lets NodeHealthCheck (medik8s) remediate storage-fenced nodes with simplyblock's
 # StorageFenceRemediation. NodeHealthCheck reads the template a NodeHealthCheck
 # names and creates and deletes the remediations from it under its own service

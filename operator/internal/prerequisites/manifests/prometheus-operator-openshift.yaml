@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # prometheus-operator v0.95.2 for OpenShift, generated from the upstream
 # bundle.yaml by hack/openshift-prometheus-operator.py: no CRD, no Namespace, and
 # no object under the platform's prometheus-operator names. The operator

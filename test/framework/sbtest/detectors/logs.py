@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Log-pattern detectors — user-definable checks over any collected log.
 
 This is the extension point for "whatever the user wants". A pattern entry is data, so a

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Lets the aggregated metrics API server ask the kube-apiserver who a caller is
 # and what they may do.
 #

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a collection does with the NVMe controllers a dead deployment left on a
 // userspace driver, and when it does it.
 //

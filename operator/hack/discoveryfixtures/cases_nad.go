@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The network-attachment cases, the end of §7 of the document: a run that names
 // Multus NetworkAttachmentDefinitions for its storage nodes instead of host
 // networking.

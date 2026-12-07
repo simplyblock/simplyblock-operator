@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # NET-04
 
 **Mutation.** Four interfaces, 1G and 10G, all unusable: down, bridged, or link-local only

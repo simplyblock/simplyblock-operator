@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A node's or node operation's control plane may be a
 // ControlPlane.spec.source.managed one, on a different Kubernetes cluster
 // than this operator, where a Kubernetes TokenReview of this operator's own

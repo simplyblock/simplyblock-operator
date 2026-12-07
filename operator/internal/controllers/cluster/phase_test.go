@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the operator calls a cluster it is still building.
 //
 // The phases after the creation path are a reading of the status the control

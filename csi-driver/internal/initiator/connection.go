@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The control plane's answer in the shape a volume stack takes it.
 //
 // It lives here because the controller-loss timeout below is this package's

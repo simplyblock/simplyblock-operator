@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The volume layer: one volume group holding one logical volume.
 //
 // It is the layer that both creates and activates, and the whole of its risk is

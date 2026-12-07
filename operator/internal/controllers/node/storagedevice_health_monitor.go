@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The device health monitor: every device measured against its fleet on a
 // timer, every device's health log read on a slower one, and both verdicts
 // published on the device, as gauges, as events, and to the control plane so

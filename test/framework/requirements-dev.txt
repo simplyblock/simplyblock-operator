@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Optional: only needed to author YAML suites and to lint.
 pyyaml>=6
 ruff>=0.6

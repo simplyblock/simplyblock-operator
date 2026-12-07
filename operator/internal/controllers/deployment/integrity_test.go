@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The integrity settings a document has to be able to state.
 //
 // Both are immutable on the StorageCluster, so a cluster an expansion created

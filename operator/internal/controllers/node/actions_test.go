@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The four actions that are one call and one wait.
 //
 // Shutdown, Restart, Suspend, and Resume each issue a single request and then

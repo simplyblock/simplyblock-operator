@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Removes what install.sh put on a dev cluster: the NetworkAttachmentDefinitions,
 # Multus, the plugin installer, and the node-side files (the generated CNI
 # config, the shim, and the plugin binaries install.sh added). A plugin binary

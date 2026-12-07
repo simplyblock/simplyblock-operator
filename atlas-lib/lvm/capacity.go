@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // How much of a device LVM keeps for itself, for the callers that size the
 // devices a volume group is made of: a volume that has to hold a given number
 // of bytes through LVM needs devices that much larger.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The PCI addressing and fleet-grouping cases, §5 and §6 of the document.
 //
 // A group's device selection is shared by every worker in it, so grouping is a

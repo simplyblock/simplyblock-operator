@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """The program workload.pnfs-metadata runs inside its pods: namespace operations, and a listing.
 
 It is shipped into an alpine container as source and run with the python3 that apk installs

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // How the ControlPlane controller raises a HostMaintenance window, and calls
 // it off.
 //

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Operations on a stretched cluster's remote nodes and their devices.
 //
 // A remote node is the peer site's node, listed here for visibility and managed

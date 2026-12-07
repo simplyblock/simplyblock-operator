@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the pre-start trust bootstrap.
 //
 // The behavior under test is an ordering one, and the cost of getting it wrong is

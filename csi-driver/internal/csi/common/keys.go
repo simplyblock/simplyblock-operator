@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The keys both CSI services speak, and the handle they both parse.
 //
 // A topology key is a contract between the two: the node service advertises it

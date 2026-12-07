@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The MDS pod's network: a bridge and a tap for the guest, the guest's
 // link-local address, and the NAT rules that make the guest reachable at the
 // pod IP.

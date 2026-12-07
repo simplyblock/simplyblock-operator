@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Support runbook: every reason a discovery run leaves a worker or a disk out of
 // the drafted ClusterDeploymentConfig, fails, or has its document refused, with
 // when it happens and how to get past it. It lives with the runbooks because the

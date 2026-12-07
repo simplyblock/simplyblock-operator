@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Test Plan: Node-Side Volume Stack
 
 Related design: [`designs/design-node-volume-stack.md`](../designs/design-node-volume-stack.md)

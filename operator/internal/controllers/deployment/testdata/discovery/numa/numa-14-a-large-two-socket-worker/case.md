@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # NUMA-14
 
 **Mutation.** A large worker: 2 nodes × 49 cores, 5 disks each, huge pages on both

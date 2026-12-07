@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The reconcile step that compares the SPDK pod's network-status with the
 // declaration and records the result in status.network, with an event on the
 // first full attach and on a mismatch.

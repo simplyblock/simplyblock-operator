@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the StorageGroupBackup reconciler: it takes one generation of the
 // group its claims belong to, backs it up as one unit, and follows the member
 // copies. The counts of what the control plane was asked are the assertions,

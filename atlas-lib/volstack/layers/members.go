@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The members layer: several namespaces where every other plan has one.
 //
 // It is the only non-linear shape any plan has, and expressing it as a composite

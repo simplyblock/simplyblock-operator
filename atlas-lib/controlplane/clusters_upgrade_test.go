@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for what a release upgrade reads from and asks of a cluster: the images
 // a node is started with when nothing names one, the write-protection
 // generation, and the switch to v2. They sit beside the other cluster tests,

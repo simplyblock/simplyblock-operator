@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the volume context is read as on the way into a plan.
 //
 // The context is the only thing the node service knows about a volume it did

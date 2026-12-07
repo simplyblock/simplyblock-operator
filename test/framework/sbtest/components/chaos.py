@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Restarting the pods a pNFS run depends on, while it runs, to judge how it recovers.
 
 A run that only ever measures a healthy cluster says nothing about the moments that break

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A removal whose target the control plane no longer has.
 //
 // Removing a node is a sequence of calls against a backend node: suspend it,

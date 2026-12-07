@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The apiserver the CRD validation tests of this package run against. The
 // driver's other tests use a fake client, which neither defaults a field nor
 // evaluates a schema bound, and both are the apiserver's.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // One pass over a storage cluster's metadata server: the state volume, the
 // allowed hosts, the scale, and the warning for a missing standby.
 

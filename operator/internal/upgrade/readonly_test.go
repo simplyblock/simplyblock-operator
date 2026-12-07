@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the client a read-only stage runs against.
 //
 // The property is two-sided and both sides matter. A write that got through

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The network interfaces a cluster is built on, and why the apiserver refuses to
 // change them.
 //

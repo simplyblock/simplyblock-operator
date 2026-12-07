@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The storage-node subscription: it streams a cluster's storage nodes, decodes
 // and caches them, and enqueues a reconcile trigger naming the StorageNode
 // object each one backs. It lives here rather than in the controller package

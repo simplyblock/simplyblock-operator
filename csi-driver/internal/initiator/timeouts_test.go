@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The nvme-cli queries the reconnect monitor runs every tick, against an
 // nvme-cli that does not answer in time.
 //

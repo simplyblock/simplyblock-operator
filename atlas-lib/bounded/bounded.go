@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package bounded runs a blocking operation that no context can interrupt
 // (a sysfs read, an ioctl, a device open, the wait for a child process) under a
 // hard deadline, and gives up on it when the deadline passes.

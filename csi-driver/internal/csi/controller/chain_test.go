@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Controller calls on a volume that moved (design-superclusters.md §8.3): a
 // relocated PV keeps the handle of a source volume the move deleted, and its
 // expand, snapshot, and clone reach the target through the replication

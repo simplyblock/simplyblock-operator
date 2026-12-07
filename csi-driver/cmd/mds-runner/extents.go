@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 //go:build linux
 
 // `mds-runner extents`: a one-shot subcommand, run with kubectl exec in the

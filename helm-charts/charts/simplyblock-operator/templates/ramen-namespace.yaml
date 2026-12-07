@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 {{/*
   Ramen's namespace, shared by whichever halves are enabled (upstream default
   ramen-system). Rendered once here rather than in the hub/dr-cluster

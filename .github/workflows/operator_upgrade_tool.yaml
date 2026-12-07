@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Builds simplyblock-upgrade, the API upgrade tool, for the platforms it runs on.
 #
 # It is not in the operator image: the tool is a prerequisite for running the

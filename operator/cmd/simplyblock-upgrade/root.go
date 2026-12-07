@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The command tree and the flags every command shares. Cobra rather than the
 // standard library's flag package, because the three commands take the same
 // connection and selection flags and a flag set per command would let them

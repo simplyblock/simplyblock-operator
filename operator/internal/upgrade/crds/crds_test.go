@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the CRDs the binary carries.
 //
 // They are about the embedded set itself and not about a fixture, because the

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The migrate walk. It drives the phase graph of §23, running each phase's
 // steps as the phase's entry hook, and it keeps its position in the record so a
 // run killed anywhere resumes into the phase it was in rather than starting

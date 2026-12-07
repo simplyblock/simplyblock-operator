@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // DR HUB DATA LAYER — dr-simplyblock (dr.simplyblock.io/v1alpha1)
 //

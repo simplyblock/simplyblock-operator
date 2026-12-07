@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package hostpath carries the pNFS metadata server guest's connections to
 // the storage node on its own node through the host (design-pnfs-mds-vm.md
 // §8.5).

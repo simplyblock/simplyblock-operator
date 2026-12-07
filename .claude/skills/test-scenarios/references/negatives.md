@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Deriving Negatives
 
 A positive scenario is one row. The negatives around it are mechanical, so work the

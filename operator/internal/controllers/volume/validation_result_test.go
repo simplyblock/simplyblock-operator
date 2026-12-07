@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a finished validation Job counts as.
 //
 // A Job that completed says the process exited zero, and the validate mode

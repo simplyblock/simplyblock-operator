@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The metadata server's attachment to the storage data network: the Multus
 // NetworkAttachmentDefinition the operator keeps for it, and the choice of the
 // host interface its macvlan sits on.

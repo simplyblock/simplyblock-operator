@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // LogicalVolumeMetrics: the capacity a simplyblock logical volume actually
 // occupies, as the control plane last reported it.
 //

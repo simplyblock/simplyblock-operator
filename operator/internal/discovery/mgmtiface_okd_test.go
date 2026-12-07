@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The management interface of a real OVN-Kubernetes worker.
 //
 // Every other case in this package is a shape reduced to the two or three

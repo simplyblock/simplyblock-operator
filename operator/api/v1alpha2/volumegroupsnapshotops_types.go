@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // volumegroupsnapshotops_types.go declares VolumeGroupSnapshotOps, the one-shot
 // operation on a VolumeGroupSnapshot (design-consistency-groups.md §7.4). Its one
 // action, Restore, creates one PersistentVolumeClaim per member snapshot of the

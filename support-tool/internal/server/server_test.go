@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The API end to end over httptest: uploading the fixture bundle, reading its
 // analysis back, building a document, and the requests the server refuses.
 

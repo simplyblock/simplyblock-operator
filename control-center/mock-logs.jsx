@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Fixture backend for the log explorer: Graylog 5.0's universal search
 // (GET /api/search/universal/absolute and /relative), over a generated set of
 // log lines from the control plane, the DR stack and two sites' storage nodes.

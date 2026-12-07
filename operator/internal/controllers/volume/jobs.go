@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The host-side half of a migration: which nodes have to take part, and the
 // Jobs that check, release, and clear their NVMe-oF paths.
 //

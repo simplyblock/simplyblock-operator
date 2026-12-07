@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Where the rest of the operator reads the control plane's address from.
 //
 // design-controlplane.md §3.3 makes status.endpoint the one answer to where the

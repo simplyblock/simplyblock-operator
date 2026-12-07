@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The tests of the cluster-file stamp: that a coordinator move reaches the
 // workloads holding a connection to the old coordinators without a third-party
 // reloader, and that nothing else rolls them.

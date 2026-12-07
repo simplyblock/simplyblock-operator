@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The state graph of each OperatorOps action, declared as data.
 //
 //	Inspecting ──► Probing ──► Writing

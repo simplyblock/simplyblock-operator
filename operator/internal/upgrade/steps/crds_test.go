@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for §11's CRD installation.
 //
 // What they hold still is the decision not to write: a CRD is what every custom

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a device says about writing 4K atomically.
 //
 // The question is whether a write of that size survives a power failure whole,

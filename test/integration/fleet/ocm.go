@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Bringing Open Cluster Management up on one cluster, and registering that
 // cluster as its own member.
 //

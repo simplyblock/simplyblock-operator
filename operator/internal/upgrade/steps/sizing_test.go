@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the sizing stamp.
 //
 // The property that matters is the one the conversion depends on: after the step,

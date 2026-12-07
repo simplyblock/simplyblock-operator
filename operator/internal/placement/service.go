@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package placement answers which member of a supercluster a new volume is
 // created in (design-superclusters.md §7.2, §7.3, §9.3).
 //

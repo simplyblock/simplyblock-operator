@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the filesystem layer does when the device disagrees with the plan.
 //
 // A volume formatted as one filesystem and asked for as another is somebody

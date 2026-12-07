@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The spine every action runs on: one step per pass, and the four ways out.
 //
 // Nothing here blocks. A pass asks whether the current step has finished and

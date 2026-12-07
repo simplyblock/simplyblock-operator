@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Joins per-architecture images pushed by digest into one tagged multi-arch
 # manifest list per repository, for the image builds that run on native runners.
 # Usage: TAGS=<newline-separated refs> merge-arch-manifests.sh <digest-dir>

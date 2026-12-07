@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # HOST-03
 
 **Mutation.** A QEMU worker with two NVMe disks and a DVD-ROM, on a block run

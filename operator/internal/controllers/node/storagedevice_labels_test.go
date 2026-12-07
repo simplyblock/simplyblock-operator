@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The labels the device mirror writes, against the limit that binds them.
 //
 // A label value is 63 bytes and a StorageNode's name is built from a cluster

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the shipped catalog, end to end against a cluster built to break.
 //
 // The other packages test their rules in isolation, and what is left over is

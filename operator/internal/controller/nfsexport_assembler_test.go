@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the host is told about an export, derived from the record.
 //
 // The identifiers are the whole of it: the host resolves its device by volume

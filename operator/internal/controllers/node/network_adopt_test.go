@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The address of a node on a network attached through a definition is the
 // address of the NIC the definition moves, read before the attach. These tests
 // cover the choice among a NIC's addresses, the definitions a storage node can

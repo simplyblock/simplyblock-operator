@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 #
 # Validates a work plan under operator/docs/tasks/, derives its execution order,
 # and emits the GitHub issue script for it.

@@ -2,6 +2,10 @@
 name: code-cleanup
 description: Clean up, refactor, modernize, or restructure existing code in this repository without changing what it does: simplify, deduplicate, unify patterns, adopt an atlas-lib primitive in place of a hand-rolled one, extract functions and constants, split files and regroup packages, cut cyclomatic complexity, flatten nesting, separate concerns, rewrite comments to be explicit, and delete dead code. Use whenever asked to clean up, tidy, refactor, simplify, modernize, deduplicate, restructure, reorganize, split, flatten, or reduce the complexity of code that already works.
 ---
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
 
 # Code cleanup
 

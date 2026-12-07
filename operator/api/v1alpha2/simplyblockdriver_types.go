@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The CSI driver's deployment as a Kubernetes resource: the node plugin, the
 // controller plugin, their RBAC, the configuration both mount, and the core
 // CSIDriver registration they produce.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the StorageClusterOps guard admits and refuses.
 //
 // A rolling restart is the case that motivates it. The walk holds the cluster's

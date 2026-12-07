@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Per-device I/O rates and latency, which a slow-device assessment compares
 // across a cluster's fleet. It is separate from the volume I/O family because a
 // device's latency is part of the reading: the control plane exports it as

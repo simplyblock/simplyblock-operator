@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // StorageFenceRemediation and its template: the NodeHealthCheck external
 // remediation of a storage-fenced node on a two-node cluster.
 //

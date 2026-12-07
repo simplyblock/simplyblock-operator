@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The scaffolding the JoinConsistencyGroup tests share: a fake control plane
 // for the join and move calls, fake CSI nodes serving the swap service, and the
 // objects a join of two volumes on two hosts needs.

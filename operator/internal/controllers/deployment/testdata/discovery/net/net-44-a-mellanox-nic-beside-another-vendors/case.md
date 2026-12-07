@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # NET-44
 
 **Mutation.** A 25G Mellanox and a 25G Intel NIC at MTU 9000 beside a 1G NIC

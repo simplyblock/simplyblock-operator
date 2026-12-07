@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What provisioning does while the worker it is adding is not there.
 //
 // A worker is cordoned, drained, rebooted and uncordoned whenever a

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 {{/*
   Ramen CRDs, vendored verbatim from RamenDR/ramen v0.1.0-rc1
   (config/crd/bases) into ramen/crds/, split the way upstream's kustomize

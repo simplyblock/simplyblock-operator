@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The node's default host NQN, which nvme-cli presents on a connect that names
 // none. It lives beside Host because both are host identities of the same node
 // that the control plane has to know about: an access-controlled volume

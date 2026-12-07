@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Unit tests for the S3 request helpers the S3 specs share, which run without
 // a cluster.
 

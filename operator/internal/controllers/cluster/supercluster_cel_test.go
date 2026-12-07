@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The CEL rules that make a StorageCluster a supercluster or a member, run
 // against a real apiserver (design-superclusters.md §4.1, Appendix A).
 //

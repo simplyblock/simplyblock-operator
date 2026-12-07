@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # This rule is not used by the project simplyblock-operator itself.
 # It is provided to allow the cluster admin to help manage permissions for users.
 #

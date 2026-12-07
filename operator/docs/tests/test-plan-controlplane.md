@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Test Plan: ControlPlane and ControlPlaneOps
 
 Related design: [`designs/crd-redesign/design-controlplane.md`](../designs/crd-redesign/design-controlplane.md)

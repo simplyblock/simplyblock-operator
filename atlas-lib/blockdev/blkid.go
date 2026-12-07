@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The blkid-backed probe, which asks a tool what it recognized.
 //
 // It is retained as the shadow of the content reading in content.go, per the

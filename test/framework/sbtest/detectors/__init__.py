@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Bundled detectors. Importing this module registers them all.
 
 Each module groups checks by the evidence they read, not by the subsystem they blame:

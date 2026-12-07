@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The one format in the catalog whose signature sits behind a zero first block.
 //
 // bcache puts a fast device in front of a slow one, and it is applied to a whole

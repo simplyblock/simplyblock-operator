@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The shares of a supercluster pool's ceiling that each member's backend pool
 // is held to (design-superclusters.md §7.1).
 //

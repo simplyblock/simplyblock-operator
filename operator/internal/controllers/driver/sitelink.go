@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The site link on the CSI controller (design-stretched-sync-replication-ramen.md
 // §7.3): on a member whose operator runs the site link, the controller plugin
 // links to the site's fleet agent as well as to the operator, so the other

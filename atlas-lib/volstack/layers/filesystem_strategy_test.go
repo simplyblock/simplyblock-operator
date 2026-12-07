@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What each filesystem contributes, asked of it directly.
 //
 // The layer's own cases go through Ensure and Heal and prove the contributions

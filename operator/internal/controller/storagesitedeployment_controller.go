@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StorageSiteDeployment controller carries a managed site's storage
 // deployment request from the hub to the site and projects the site's answer
 // back.

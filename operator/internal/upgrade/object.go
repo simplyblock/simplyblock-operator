@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // How the framework names an object it found, reports on, or intends to change.
 // A reference here is a value rather than a pointer to a live object, because a
 // finding outlives the read that produced it and a plan is rendered long after

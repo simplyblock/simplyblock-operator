@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Test Plan: StorageBackupPolicy, StorageBackup, and StorageBackupOps
 
 Related design: [`designs/crd-redesign/design-storagebackup.md`](../designs/crd-redesign/design-storagebackup.md)

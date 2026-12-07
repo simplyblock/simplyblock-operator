@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # NET-57
 
 **Mutation.** Two workers with identical disks, only one with a 25G NIC at MTU 9000

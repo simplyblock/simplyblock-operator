@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A fixture API package that does not type-check, the state an API package is
 // in after a field is removed and before `make generate` rewrites its deepcopy
 // functions (zz_generated.go here). `make manifests` runs first, so the

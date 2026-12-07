@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The NUMA topology cases, §3 of the document.
 //
 // The placement ranks a worker's memory nodes by unclaimed device count, then

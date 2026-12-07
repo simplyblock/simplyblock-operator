@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The watchdog that recreates a pNFS metadata server pod stuck unready. It
 // lives with the MDS StatefulSet it recovers.
 //

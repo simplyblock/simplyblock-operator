@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The removal's admission, asked in Validating while the node still serves.
 //
 // From the shutdown on there is no way back, so whatever would refuse the

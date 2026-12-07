@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A node's address on a network attached through a definition: drawn from the
 // network's address pool, or, for a network with no pool, the address the NIC the
 // definition moves into the pod holds on the host, read before anything attaches

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The checks that hold a node at CheckingNetwork until its networks can be
 // attached: every definition exists, and every network has an address the
 // operator has recorded. Nothing here attaches a network, so no pod holds the

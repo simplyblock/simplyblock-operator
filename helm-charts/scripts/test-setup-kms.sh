@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Behavioral tests for setup-kms.sh against a stub kubectl and helm, so no
 # cluster is needed. Lives beside the script it covers; run it directly.
 set -uo pipefail

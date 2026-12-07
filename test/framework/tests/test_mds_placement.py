@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Unit tests for the metadata server placement record: choosing the storage nodes to pin
 it to, and the record's round trip through the run directory."""
 

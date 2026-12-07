@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the prometheus-operator an OpenShift install runs on the platform's
 // CRDs: what its manifest may carry, and how it is scoped once relocated.
 

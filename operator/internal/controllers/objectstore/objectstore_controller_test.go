@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ObjectStoreReconciler driven against a real apiserver, with cert-manager's
 // CRDs installed (testdata/certificate-crd.yaml) and no kubelet or
 // cert-manager controller running: Deployment.status and the Certificate's

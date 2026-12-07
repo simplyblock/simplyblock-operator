@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The transcript's compatibility with the captures already committed.
 //
 // devlinks was added to the format after okd-worker.json.gz and

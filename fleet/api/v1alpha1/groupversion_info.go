@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package v1alpha1 is the fleet API group: the kinds a hub owns when one
 // simplyblock control plane fronts several Kubernetes clusters, each running the
 // operator.

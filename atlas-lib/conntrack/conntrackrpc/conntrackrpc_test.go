@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the flow service's wire layer: that a selector survives the round
 // trip, that the count comes back, and that a selector the node would refuse is
 // refused on both ends. What the host does with it is tested in the conntrack

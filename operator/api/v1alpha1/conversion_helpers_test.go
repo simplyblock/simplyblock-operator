@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Shared assertions for the conversion tests in this package.
 //
 // Every kind that recases an enum needs the same check — each value converts up

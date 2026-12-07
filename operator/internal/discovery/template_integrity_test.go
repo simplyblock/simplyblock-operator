@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the draft says about the three integrity settings, from what the devices
 // it names will be once a storage node has taken them.
 //

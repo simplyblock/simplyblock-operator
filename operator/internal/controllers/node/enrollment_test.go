@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Whether a cluster's workload puts its workers into the storage plane.
 //
 // The DaemonSet that runs SPDK selects workers by the io.simplyblock.storagenodeset

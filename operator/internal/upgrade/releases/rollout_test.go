@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The generic checks and rollout steps against a fake client: what they find,
 // what they create, and that a rerun skips what an earlier run finished
 // (design-release-upgrade.md §6.5 and §8, test plan U-47 and U-52 to U-57).

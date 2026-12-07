@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Growing a volume from the side that owns it.
 //
 // An expand is two parties: whoever serves the volume makes it bigger, and the

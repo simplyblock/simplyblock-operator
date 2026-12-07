@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Whether a pNFS namespace still carries registrations a metadata server restart left behind.
 
 nfsd hands each client a reservation key whose upper 32 bits are nfsd's boot time, and the

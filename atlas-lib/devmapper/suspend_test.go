@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the split swap the subsystem-flip protocol drives: a suspend that
 // holds I/O while the control plane moves the namespace, and a reload-and-resume
 // that releases it onto the new device (design-cg-live-subsystem-flip.md §6.3).

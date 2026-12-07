@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the draft proposes for vcpuCount, against what the control plane admits.
 //
 // The draft gives SPDK 10% of the logical CPUs of the socket the storage node

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """ArchiveEvidence — read a finished run directory as Evidence.
 
 This is what makes a check testable against the run that motivated it. The layout it reads

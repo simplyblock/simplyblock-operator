@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The Restore action's state graph and the work each of its steps performs.
 //
 // The graph is declared rather than switched on, which is what makes an illegal

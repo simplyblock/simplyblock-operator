@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Growing an already-staged volume onto the capacity it gained. The controller
 // side of the same operation, growing the volume itself, is in the controller
 // service and has already run by the time this does.

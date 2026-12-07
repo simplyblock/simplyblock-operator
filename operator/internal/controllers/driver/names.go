@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Every name the SimplyblockDriver's deployment uses, derived in one place.
 //
 // The derivation is `<object name>-csi-<component>`, and the chart writes the same

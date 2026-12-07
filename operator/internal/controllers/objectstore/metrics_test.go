@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the event-driven metrics: the provisioning duration a bucket's
 // own trip to Ready observes, and the mount-delivery call counter
 // reconcileMountDelivery publishes. The phase gauge is collector_test.go's

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Whole-host transcripts: a real machine's sysfs, captured and replayed.
 //
 // The fixtures beside this one are written by hand, one attribute at a time,

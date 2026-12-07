@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The control plane's Prometheus on OpenShift: the platform serves the
 // monitoring.coreos.com CRDs at its own version and no ScrapeConfig, and runs a
 // prometheus-operator of its own in openshift-monitoring. The Prometheus

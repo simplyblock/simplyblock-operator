@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package controller
 
 // The trigger and snapshot actions of ReplicationOps: replicate each volume now,

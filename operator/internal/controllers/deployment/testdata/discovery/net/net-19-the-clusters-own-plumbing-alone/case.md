@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # NET-19
 
 **Mutation.** `cni0` and `docker0` both addressed, one physical NIC with no address

@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # DEV-23
 
 **Mutation.** A virtio disk without a serial beside one with a serial, block run

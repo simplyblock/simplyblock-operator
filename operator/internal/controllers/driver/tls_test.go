@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What spec.tls turns into: SB_TLS_CONNECT's three values, the env and volume
 // the chart used to render unconditionally, and that only the two plugin
 // containers ever see any of it — never a sidecar, and never the registrar.

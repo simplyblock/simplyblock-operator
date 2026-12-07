@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The volume allowed-hosts calls against a control plane that answers as sbcli
 // does. The case that matters most is the unrestricted volume: the control plane
 // reads an empty allowed-hosts list as `allow every host`, so adding one host to

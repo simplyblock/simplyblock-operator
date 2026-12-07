@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Consistency-group reads: the backend consistency group a set of member
 // volumes already belongs to, which the csi-addons VolumeGroup service needs
 // (design-csi-addons-replication.md §14.3), and the group formed under a label,

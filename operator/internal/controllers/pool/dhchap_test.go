@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for what a DHCHAP pool's class carries, for the class's ownership, and
 // for the one PersistentVolume state that is easy to get wrong.
 //

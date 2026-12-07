@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The CRDs controller-gen writes into this directory, embedded for the Go code
 // that reads them.
 //

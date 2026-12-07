@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The per-boot SSH key the runner gives the guest when debug SSH is on. The
 // private half stays in the runner container, where the image's ssh wrapper
 // uses it, so only someone who can exec into the pod can log in, and no secret

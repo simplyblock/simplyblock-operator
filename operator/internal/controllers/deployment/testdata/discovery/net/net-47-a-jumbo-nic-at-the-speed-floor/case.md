@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # NET-47
 
 **Mutation.** A 10G NIC at MTU 9000 beside a 1G NIC

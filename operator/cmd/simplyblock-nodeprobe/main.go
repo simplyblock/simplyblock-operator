@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // simplyblock-nodeprobe reports what one worker has to offer, and changes
 // nothing.
 //

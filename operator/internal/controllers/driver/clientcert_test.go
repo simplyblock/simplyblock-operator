@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests that the driver issues the client certificates its plugins mount for
 // mutual TLS through cert-manager, which only the chart issued before.
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The support tool's page: uploads a bundle, renders the server's analysis into
 // five views, and drives the ClusterDeploymentConfig editor.
 //

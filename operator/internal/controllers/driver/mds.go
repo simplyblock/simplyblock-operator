@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The pNFS metadata server's pods: one StatefulSet per storage cluster, one
 // pod per guest (the active and each standby), whose container runs mds-runner,
 // which runs the guest serving that cluster's exports (design-pnfs-mds-vm.md §5,

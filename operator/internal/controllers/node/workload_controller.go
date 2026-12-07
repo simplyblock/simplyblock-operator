@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The reconciler that puts a cluster's storage-node workload on the cluster.
 //
 // It watches StorageCluster and owns everything a storage node needs to run: the

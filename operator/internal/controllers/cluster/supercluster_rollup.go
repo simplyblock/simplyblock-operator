@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The supercluster's status rollup: one phase, one capacity, and one fault
 // tolerance computed from its members (design-superclusters.md §4.3).
 //

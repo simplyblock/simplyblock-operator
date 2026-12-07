@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Phase two. §15 states what it is for: perform the actual application-level
 // migration from the old resource model to the new one. Unlike API conversion,
 // these operations change the semantic resource model, and §26 is explicit that

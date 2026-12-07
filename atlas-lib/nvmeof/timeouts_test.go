@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The kernel and nvme-cli calls this package makes, against a kernel or a
 // process that never answers.
 //

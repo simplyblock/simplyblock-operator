@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What one pass has to know about the world before it can act: which volume,
 // which cluster, which pool, and which node the volume is being moved to.
 //

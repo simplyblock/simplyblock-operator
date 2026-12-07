@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the backup subscription: naming an object after a cluster the
 // operator has adopted, and the seeding that stands in for a stream the control
 // plane does not serve yet.

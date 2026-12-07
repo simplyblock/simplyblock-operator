@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Aggregates full CRUD on storage.simplyblock.io CRs into the built-in
 # Kubernetes "edit" and "admin" ClusterRoles. With the namespace-per-cluster
 # tenancy convention enforced by the Pool controller, binding "edit" or "admin"

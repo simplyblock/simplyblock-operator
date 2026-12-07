@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The set of rules a run is assembled from. A catalog is composed explicitly
 // rather than filled by package-level registration in init, so a test can run
 // one check against a fake client without the other forty deciding the outcome,

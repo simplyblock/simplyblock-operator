@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a StorageNode's status says about its add, for the controllers that
 // have to agree on it. The node controller holds a provisioning slot until the
 // add has finished, and the control-plane controller holds the task runner while

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package forwarder
 
 // The agent's start-up steps around the link library: it publishes the CA its

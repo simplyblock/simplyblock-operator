@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What kind of device a network interface is, and what it is stacked on.
 //
 // Every software interface a host has sits under devices/virtual: a bridge, a

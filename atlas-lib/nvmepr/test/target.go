@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package test is an in-memory NVMe namespace with persistent
 // reservations, for tests of whatever drives package nvmepr. It models what a
 // real target did when the fence's commands were tried against SPDK on

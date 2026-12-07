@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The reads the node-side packages perform against the control plane, each as
 // one method on ClusterClient.
 //

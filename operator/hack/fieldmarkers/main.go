@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The field-marker generator: resolves the +simplyblock:operatorManaged,
 // +simplyblock:advanced, and +simplyblock:invisible field markers in the API
 // packages to field paths, and prints the CRD annotations that carry them, for

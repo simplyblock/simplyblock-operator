@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The operator's own identity as the API server sees it: the service-account
 // username in the claims of the token mounted into its pod. It lives with the
 // admission handlers, because they are what compares a request's user to it.

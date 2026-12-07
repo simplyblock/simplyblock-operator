@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Applying a Plan to the pod's network namespace: the bridge, the tap, IPv4
 // forwarding, and the NAT rules.
 //

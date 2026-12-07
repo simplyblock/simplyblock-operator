@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The node-add cap under reconcilers that do not see each other.
 //
 // The cap used to be an election: every waiting node ordered the waiting workers

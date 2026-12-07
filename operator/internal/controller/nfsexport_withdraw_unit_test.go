@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for withdrawing an export's address while its metadata server pod is
 // going away, and for the connection-tracking flush that follows a move
 // (design-pnfs-mds-vm.md §8.1). They run against the fake client, since what is

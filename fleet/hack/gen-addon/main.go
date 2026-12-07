@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Renders the add-on template from the Go that defines its contents.
 //
 // The template is what a member receives, and the objects inside it are built by

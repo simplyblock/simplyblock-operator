@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The capacity a volume under an LVM stack reports against the device the node
 // builds for it. LVM keeps lvm.PhysicalVolumeOverheadBytes of each control-plane
 // volume it stacks over, so a volume sized at what it reports would build a

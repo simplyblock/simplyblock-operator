@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The failure-domain admission rules, mirrored from the control plane so the
 // operator refuses what the backend would refuse and refuses it earlier.
 //

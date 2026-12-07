@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Unit coverage for how the multi-cluster spec resolves a pool name per backend
 // cluster. It lives beside the spec it covers rather than in a package of its
 // own, and it is a plain Go test rather than a ginkgo one because it reads an

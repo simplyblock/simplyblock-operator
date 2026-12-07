@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The runtime scheme the aggregated API server encodes and decodes with.
 //
 // It is separate from the operator's own scheme in cmd/main.go on purpose. That

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests of the takeover as the operator drives it: O-07 to O-09, O-11, O-12,
 // O-14 to O-19, O-22 to O-26, O-30, O-31, O-37, O-39, O-44, and O-45, against
 // the simulated cluster of sim_test.go (design-pnfs-mds-standby.md §7).

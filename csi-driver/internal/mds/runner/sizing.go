@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The guest's vCPUs and memory, derived from the MDS pod's limits.
 //
 // One setting sizes both the pod and the guest (design-pnfs-mds-vm.md §5.5):

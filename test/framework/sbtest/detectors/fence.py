@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Whether a pNFS client that nfsd fenced stopped writing.
 
 `chaos.fence` cuts one node off from the metadata server while its NVMe-oF paths stay up,

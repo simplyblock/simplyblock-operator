@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a striped volume has to guarantee on the controller side: one member per
 // storage node, every operation across every member, and nothing left behind by
 // an operation that could not finish.

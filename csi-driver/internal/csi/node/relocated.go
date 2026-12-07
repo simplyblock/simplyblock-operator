@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Which handle a stage resolves a volume from (design-superclusters.md §8.3).
 //
 // A PersistentVolume a Relocate moved keeps the handle of a source the move

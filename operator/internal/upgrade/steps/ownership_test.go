@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for §20's ownership steps. The one that matters most is §30.4's:
 // reparent as §20 orders it, delete the StorageNodeSet, and assert that every
 // dependent §16.1 lists survives. The fake client does not run garbage

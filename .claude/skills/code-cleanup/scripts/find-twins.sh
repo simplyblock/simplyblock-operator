@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 #
 # Finds the same code written twice: functions whose bodies are identical across
 # the operator and the CSI driver, functions duplicated inside one module, and

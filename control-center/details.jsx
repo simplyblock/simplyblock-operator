@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A value no source reported: said so, rather than a dash that reads as "none".
 const NR = ({what}) => <span className="nr" style={{color: "var(--dim2)"}} title={what ? `${what} is not reported by any source in this deployment` : undefined}>not reported</span>;
 const nr = (v, what) => v === null || v === undefined || v === "" || (typeof v === "number" && !Number.isFinite(v)) ? <NR what={what} /> : v;

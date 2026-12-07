@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The group-snapshot handle: the identity of one consistency-group generation
 // as it crosses the CSI boundary, {clusterID}:{poolRef}:{groupUUID}:{seq}. It
 // embeds the generation identity the consistency-group design names

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Which interface a draft names as the management one.
 //
 // The draft named none, and a storage node added without one is refused by the

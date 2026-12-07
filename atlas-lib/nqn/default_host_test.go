@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The node's default host NQN: the one nvme-cli presents on a connect that
 // names none, read from the file or rebuilt from the persisted hostid.
 

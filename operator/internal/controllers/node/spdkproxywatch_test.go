@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The watch that keeps the per-pod DNS names current.
 //
 // reconcileSpdkProxyEndpoints builds its EndpointSlices from a live list of the

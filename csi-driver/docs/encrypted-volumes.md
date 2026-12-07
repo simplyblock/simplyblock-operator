@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 ## Encrypted LVols
 
 Simplyblock logical volumes support encryption at rest by leveraging the

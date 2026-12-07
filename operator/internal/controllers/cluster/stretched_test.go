@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StorageCluster controller's behavior on one site of a stretched cluster:
 // a leader creates the backend cluster, a follower only ever adopts the one its
 // leader created and never deletes it, and both project the control plane's

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the logical-volume layer has to guarantee.
 //
 // The whole of its risk is telling a volume that exists from one that does not.

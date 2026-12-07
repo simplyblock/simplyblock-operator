@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Recording where a migrated volume lives now, on its PersistentVolume, so the
 // CSI driver deletes that volume with the claim (see markMigratedVolumes).
 

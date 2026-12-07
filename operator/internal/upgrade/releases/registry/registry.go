@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The list of release modules the shipped tool knows, in release order. It is a
 // package of its own because every module imports the releases package for its
 // types, and the list imports every module: kept in releases, the two would

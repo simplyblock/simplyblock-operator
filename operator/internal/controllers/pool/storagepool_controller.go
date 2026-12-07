@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StoragePool reconciler: one tenancy unit within a StorageCluster, carried
 // from a spec somebody applied to a pool the control plane has created.
 //

@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # simplyblock-operator
 
 A monorepo of four components. `atlas-lib` is the shared library, and the two

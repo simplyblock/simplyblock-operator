@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The controller service: the CSI RPCs that run wherever the driver's
 // controller plugin runs, rather than on the node holding the volume.
 package controller

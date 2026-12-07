@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The leave a JoinConsistencyGroup runs first when the volume is a member of
 // another group, as it is when its claim was relabeled from one group to
 // another: the volume is split out of the NVMe-oF subsystem it shares with that

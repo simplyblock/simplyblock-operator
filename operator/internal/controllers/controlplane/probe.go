@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The readiness probe, and the endpoint it is aimed at.
 //
 // The probe is a direct GET rather than a value taken off the event stream,

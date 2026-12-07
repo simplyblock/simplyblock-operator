@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # PCI-11
 
 **Mutation.** 32 workers: 20 on layout A, 6 on layout B, 6 each distinct

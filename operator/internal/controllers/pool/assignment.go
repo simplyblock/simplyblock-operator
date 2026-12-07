@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // How a StorageClass says which StoragePool it draws from, and how a pool finds
 // the classes assigned to it.
 //

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The calls that move a volume to another cluster on the same control plane,
 // against a test server speaking the control plane's responses.
 

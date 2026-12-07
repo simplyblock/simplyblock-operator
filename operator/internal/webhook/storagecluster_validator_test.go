@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the StorageCluster admission guard's namespace rule.
 //
 // Every cluster records workload names of its own (design-superclusters.md

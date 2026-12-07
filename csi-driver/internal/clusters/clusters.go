@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package clusters resolves a cluster ID to a connected control-plane client.
 //
 // It owns the driver's cluster secret (which clusters exist, where their

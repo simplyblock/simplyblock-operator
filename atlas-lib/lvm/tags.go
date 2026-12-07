@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tags on a volume group: the one piece of state LVM keeps on the device that
 // this package can write without creating or destroying anything.
 //

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The checks the editor runs on a document it is building: which stripes the
 // chosen workers and devices carry, and whether a journal device is ambiguous.
 

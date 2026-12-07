@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The case tree under testdata/discovery, driven through the discovery run.
 //
 // Each directory there is a fleet: the probe reports, the node objects, and the

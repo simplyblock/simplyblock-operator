@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The discovery-run editor: its prefill with and without a bundle, the run it
 // renders, and the checks admission and the operator's webhook make.
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What taking a migration back does when the control plane refuses the cancel
 // because the migration has already ended.
 //

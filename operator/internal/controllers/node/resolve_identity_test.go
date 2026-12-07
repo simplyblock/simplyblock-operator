@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Which backend node belongs to which worker.
 //
 // Resolving has to recognize the node the add just produced, and the only thing

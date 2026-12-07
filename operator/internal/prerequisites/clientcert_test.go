@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the operator's own client certificate on an install no chart made:
 // issued with the issuer chain, and mounted where the operator reads it.
 

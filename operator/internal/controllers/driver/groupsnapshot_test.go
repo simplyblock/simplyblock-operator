@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The csi-snapshotter sidecar watches VolumeGroupSnapshotClass at exactly one
 // version of groupsnapshot.storage.k8s.io, fixed by its release: 8.2 watches
 // v1beta1, 8.4 v1beta2, 8.6 and later v1. A sidecar whose version the cluster

@@ -1,4 +1,6 @@
 #!/bin/bash -e
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
 
 # This common.sh contains all the functions needed for all the e2e tests
 # including, configuring proxies, installing packages and tools, building test images, etc.

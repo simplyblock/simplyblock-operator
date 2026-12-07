@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 syntax = "proto3";
 
 // Package atlas.freeze.v1 holds a striped volume's device suspended on the node

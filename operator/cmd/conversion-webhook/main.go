@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The conversion webhook, as its own process.
 //
 // It runs independently of the operator on purpose (design-api-upgrade.md §6.1).

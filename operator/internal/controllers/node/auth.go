@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Cross-cluster authentication for this package's two reconcilers.
 //
 // A node's or node operation's control plane may be a

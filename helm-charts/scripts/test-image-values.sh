@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Behavioral tests for the image values the operator hands to what it deploys:
 # each case renders the chart with `helm template` and checks the operator
 # Deployment's environment.

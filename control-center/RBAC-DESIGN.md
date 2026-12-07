@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Access control — what the console implements
 
 Source of truth: `uploads/simplyblock-multicluster-rbac-design.md`. This note

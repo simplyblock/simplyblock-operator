@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Deciding that the active is lost (design-pnfs-mds-standby.md §7.2).
 //
 // Every condition has to hold continuously for the detection window, so a

@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 ### Storage nodes volume provisioning
 
 Apart from a disaggregated storage cluster deployment, storage-plane pods can now also be deployed onto K8s workers and they may-coexist with any compute workload (storage consumers). 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Capacity rounding. The control plane provisions in whole GiB, and a volume
 // reported smaller than it was asked for fails the external provisioner's own
 // check, so the create and the expand path round the same way.

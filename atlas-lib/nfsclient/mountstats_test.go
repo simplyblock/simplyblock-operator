@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Parsing /proc/self/mountstats, against the file as a pNFS client prints it.
 
 package nfsclient

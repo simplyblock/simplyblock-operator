@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A stretched cluster lists the other site's nodes as remote StorageNodes for
 // visibility. Arbitration acts on this site's nodes, so the node list it works
 // from must leave remote nodes out.

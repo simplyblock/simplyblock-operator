@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Property Renames Across the CRD Redesign
 
 The ten designs under this directory each carry a "Migration from the Registered

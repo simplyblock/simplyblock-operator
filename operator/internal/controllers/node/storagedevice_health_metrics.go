@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The gauges the health monitor publishes about storage devices.
 //
 // They are declared apart from the monitor for the reason storagedevice_metrics.go

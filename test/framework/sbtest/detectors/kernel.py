@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Kernel-side detectors, from dmesg.
 
 dmesg is the only source that says what the *host* did about a fabric event, and it turns

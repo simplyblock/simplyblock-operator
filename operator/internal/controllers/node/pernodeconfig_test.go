@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Cloning one worker's per-node configuration onto another.
 //
 // The entry is a shell-sourceable env file the storage-node pod's init container

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The ControlPlane reconciler: the installation machine, the steady state it
 // settles into, and the finalizer that refuses while clusters still exist.
 //

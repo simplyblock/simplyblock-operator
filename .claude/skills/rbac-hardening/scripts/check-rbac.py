@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 #
 # Audits every place this repository grants a Kubernetes permission, and reports
 # the ones that can be used to escalate.

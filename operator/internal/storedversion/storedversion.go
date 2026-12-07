@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The rule that the operator reads every kind at the version the API server
 // stores, and the scan that holds it.
 //

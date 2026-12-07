@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The reads of ControlPlane.spec that more than one file needs.
 //
 // They exist because spec.source is two optional members of which exactly one is

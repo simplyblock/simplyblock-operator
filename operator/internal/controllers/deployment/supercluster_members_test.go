@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a document asks of its members beyond the expansion itself
 // (design-superclusters.md §5.1 to §5.3): a worker appears once, a member's
 // failure domains are its own node set's, its size is counted in slots, its

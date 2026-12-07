@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Suite configuration — which components run, which detectors judge, and with what.
 
 The shape is deliberately flat and explicit:

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Group test-failover reads: the control-plane calls the TestFailover controller
 // makes to recover a whole consistency group. A group drill needs three things
 // the per-volume path does not: the group's replication policy (the group form

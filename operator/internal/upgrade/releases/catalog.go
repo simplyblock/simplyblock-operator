@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The catalog a release upgrade runs: the generic sequence, with the selected
 // modules' checks beside the generic ones and their steps placed at their hook
 // points (design-release-upgrade.md §6.3 to §6.5). Placement is by ordering:

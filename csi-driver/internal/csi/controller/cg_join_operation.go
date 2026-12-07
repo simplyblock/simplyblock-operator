@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The join operation a late consistency-group label turns into
 // (design-cg-live-subsystem-flip.md §8.1): one PersistentVolumeOps with action
 // JoinConsistencyGroup per volume and group, which the operator runs end to end

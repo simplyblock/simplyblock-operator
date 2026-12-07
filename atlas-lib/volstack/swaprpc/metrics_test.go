@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The node's swap metrics under the names design-cg-live-subsystem-flip.md §12
 // gives them.
 

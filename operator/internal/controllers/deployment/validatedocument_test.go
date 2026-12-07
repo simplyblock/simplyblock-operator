@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ValidateDocument answers with the findings the controller raises as events,
 // for a caller that holds no reconciler.
 

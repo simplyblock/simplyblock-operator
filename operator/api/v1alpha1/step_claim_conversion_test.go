@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests that a claim on an operation's step survives a v1alpha1 round trip. A
 // client that reads, modifies, and writes the object at v1alpha1 sends it back
 // through both conversions, and a step v1alpha1 can spell carries no deadline

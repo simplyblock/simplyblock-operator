@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Whether a pushed control-plane change wakes the node controller.
 //
 // These assert the source is built, not that an event arrives: a channel source

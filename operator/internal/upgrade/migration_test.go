@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the migrate walk and for the record it keeps its position in. The
 // property under test throughout is §22's: a run killed anywhere is safe to
 // rerun, because the position is derived from the cluster and the one thing

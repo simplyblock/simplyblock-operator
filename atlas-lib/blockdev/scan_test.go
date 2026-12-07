@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the scan reports for each shape of entry class/block holds.
 //
 // The classification is the subject. A discovery run has to tell an unclaimed

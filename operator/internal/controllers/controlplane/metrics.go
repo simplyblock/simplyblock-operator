@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The series the operator publishes about the control plane.
 //
 // simplyblock_controlplane_ready_state is the one to alert on first. Everything

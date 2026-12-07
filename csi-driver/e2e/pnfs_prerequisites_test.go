@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the pNFS suite checks before it creates anything, and why a cluster
 // that cannot host the metadata server fails the suite at once.
 //

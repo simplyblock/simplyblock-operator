@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // DISCOVERY AND CLUSTER DEPLOYMENT — discovery panel and the wizard.
 // Control plane (Helm) and operator install happen outside this console.

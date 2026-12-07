@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Behavioral tests for stamp-release-version.sh: each case stamps a copy of the
 # operator chart with a release tag and checks the image tags it wrote.
 #

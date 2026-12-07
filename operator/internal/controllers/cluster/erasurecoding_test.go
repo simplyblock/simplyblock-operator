@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The activation gate for a cluster whose fleet is too small for its stripe.
 //
 // It is the backstop the deployment config's checks cannot be: a cluster and its

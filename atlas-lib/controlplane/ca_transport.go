@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The transport for a control plane whose certificate a private CA signs: a
 // remote cluster declared with its own CA bundle. The operator and the CSI
 // driver both reach such a cluster, so the bundle is parsed in one place.

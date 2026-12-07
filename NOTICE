@@ -1,0 +1,41 @@
+simplyblock-operator
+====================
+
+Copyright 2024-2026 simplyblock GmbH.
+
+Licensed under the Apache License, Version 2.0 (LICENSE, LICENSES/Apache-2.0.txt).
+
+Third-party components contained in this repository:
+
+* csi-driver/deploy, csi-driver/charts, csi-driver/e2e, csi-driver/scripts and
+  the Helm chart scaffolding under helm-charts/ and support-tool/ are derived
+  from spdk-csi (https://github.com/spdk/spdk-csi), Apache-2.0,
+  Copyright (c) Arm Limited and Contributors, Copyright (c) Intel Corporation.
+* operator/internal/prerequisites/manifests/cert-manager.yaml is the upstream
+  cert-manager installation manifest, Apache-2.0, Copyright The cert-manager
+  Authors.
+* The FoundationDB CustomResourceDefinitions (apps.foundationdb.org_*.yaml and
+  operator/internal/prerequisites/manifests/foundationdb-crds.yaml) are from the
+  FoundationDB Kubernetes operator, Apache-2.0, Copyright Apple Inc. and the
+  FoundationDB project authors.
+* The VolumeSnapshot CustomResourceDefinitions and snapshot-controller manifests
+  (snapshot.storage.k8s.io_*.yaml, groupsnapshot.storage.k8s.io_*.yaml,
+  rbac-snapshot-controller.yaml, setup-snapshot-controller.yaml) are from
+  kubernetes-csi/external-snapshotter, Apache-2.0, Copyright The Kubernetes
+  Authors.
+
+Go module dependencies are fetched at build time and are not contained in this
+repository; their licences are listed in the generated SBOM. All are permissive
+except the following, which are MPL-2.0 and are used unmodified, as separate
+modules, which satisfies their terms: github.com/hashicorp/yamux,
+go-multierror, errwrap, go-cleanhttp, go-retryablehttp, go-rootcerts,
+go-secure-stdlib and vault-client-go.
+
+The optional observability stack (Helm value controlplane.observability.enabled,
+off by default) deploys Grafana (AGPL-3.0, unmodified), Graylog (SSPL-1.0,
+unmodified), MongoDB (SSPL-1.0, unmodified, via the mongodb-kubernetes chart)
+and OpenSearch (Apache-2.0) as separate containers from their publishers'
+images. They are not part of this software.
+
+The control-center web UI loads React 18.3.1 (MIT) from unpkg.com and the
+Inter and IBM Plex Mono fonts (SIL OFL 1.1) from Google Fonts at runtime.

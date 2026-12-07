@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for WithClaim: the write that has to land before a state's side effect
 // fires, the conflict that stops a pass holding a stale copy, and the lease that
 // lets a crashed claim be taken again.

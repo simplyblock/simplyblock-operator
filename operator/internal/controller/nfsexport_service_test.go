@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Unit tests for the exports' stable mount address: the metadata server's one
 // Service and EndpointSlice, which binding stands up and every export of that
 // metadata server shares.

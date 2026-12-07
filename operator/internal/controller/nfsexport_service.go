@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The Service and EndpointSlice that give a metadata server's exports one mount
 // address that outlives any one pod of it. Specified by design-pnfs-rwx.md
 // §13.3.

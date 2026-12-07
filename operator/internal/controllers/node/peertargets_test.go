@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Where a drain's movable volumes go.
 //
 // The choice is round-robin over the cluster's online peers, and the two

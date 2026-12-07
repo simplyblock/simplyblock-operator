@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The rule that makes an iSCSI LUN an instruction rather than a default.
 //
 // Every other bus a run scans is a cable inside the chassis. iSCSI is not: a

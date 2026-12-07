@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The pNFS client path: what NodeStageVolume does for an export.
 //
 // A client is an NVMe-oF initiator for the same namespace the MDS made the

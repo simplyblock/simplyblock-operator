@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 ## Samples that become the bundle's alm-examples ##
 # Only the resources a customer creates during installation are listed, so the
 # OpenShift console offers no examples for the kinds the operator manages

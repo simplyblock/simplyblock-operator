@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // §19.10's sixth check: no object carries both the old and the new spelling of
 // a key with two different values.
 //

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The tests of the tasks hold: that the task runner's pod is neither rolled nor
 // evicted while it is adding a storage node, and that the hold ends.
 

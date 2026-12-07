@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the graph. The edge it records is the one §20 moves and the one
 // Kubernetes garbage collection acts on, so what is asserted here is that the
 // graph agrees with the API server about who depends on whom, including for an

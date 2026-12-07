@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests of the field-marker generator against the fixture API packages under
 // testdata/: the paths each marker resolves to, and the annotations written
 // from them.

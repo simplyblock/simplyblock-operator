@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # NET-70
 
 **Mutation.** A data NIC whose first IPv4 address is link-local, a routable one second

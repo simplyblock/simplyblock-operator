@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # NUMA-07
 
 **Mutation.** 4 memory nodes, 2 disks each (NPS4)

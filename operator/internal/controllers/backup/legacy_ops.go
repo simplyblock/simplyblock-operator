@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Detection of StorageBackupOps stored before spec.backupRef and spec.clusterRef
 // became objects, so the operator can start without them. The ops controller
 // lives beside it in this package.

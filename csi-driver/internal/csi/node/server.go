@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The node service: the CSI RPCs that run on the node the volume is attached
 // to, rather than wherever the controller plugin happens to be.
 package node

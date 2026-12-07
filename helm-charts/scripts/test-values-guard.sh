@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Behavioral tests for the chart's two guards against an upgrade that loses the
 # release's values (templates/validate-values.yaml): each case renders the
 # chart with `helm template` and checks whether the render is refused.

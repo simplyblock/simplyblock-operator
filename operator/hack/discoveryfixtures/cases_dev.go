@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The device class and inventory shape cases, §2 of the document.
 //
 // Each is a worker whose disks differ in one way from the four free NVMe disks

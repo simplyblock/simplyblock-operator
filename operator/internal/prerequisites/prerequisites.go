@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package prerequisites detects and installs the cluster add-ons a control plane
 // depends on: the FoundationDB CRDs, cert-manager, local-path-provisioner, the
 // CSI snapshot controller, and the prometheus-operator. It lives apart from the

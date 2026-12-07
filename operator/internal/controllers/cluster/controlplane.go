@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The control-plane surface this package needs, and the HTTP client that
 // satisfies it.
 //

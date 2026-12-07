@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The gauges the operator publishes about the CSI driver it deploys.
 //
 // All four are gauges and none of them counts an event, because a driver has no

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Which spelling of a device an allow or deny list is matched against.
 //
 // Every spelling the device answers to, and not just the one the draft writes.

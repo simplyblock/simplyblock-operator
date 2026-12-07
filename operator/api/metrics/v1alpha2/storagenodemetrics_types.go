@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // StorageNodeMetrics: how much of a storage node is in use, as the control
 // plane's exporter last measured it.
 //

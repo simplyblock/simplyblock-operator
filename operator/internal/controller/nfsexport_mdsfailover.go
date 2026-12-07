@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The metadata server takeover reconciler and the adapters that bind
 // internal/mdsfailover to Kubernetes (design-pnfs-mds-standby.md §7). It sits
 // beside the NFSExport reconciler because it moves what that reconciler owns.

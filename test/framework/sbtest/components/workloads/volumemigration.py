@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """The migration workload: volumes with continuous, verified I/O on them, to migrate.
 
 A migration test needs I/O in flight to be a test at all — a volume nobody is writing to

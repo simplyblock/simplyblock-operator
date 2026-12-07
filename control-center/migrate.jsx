@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // MIGRATION PATHS — online migration of VMs, containers and their volumes from
 // site A to site B inside a stretched Kubernetes cluster.

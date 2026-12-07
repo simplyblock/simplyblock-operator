@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // §16's application-level migration: the changes no CRD conversion can carry.
 //
 // Two of them are done here and the rest describe what they would do. The split

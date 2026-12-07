@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package relay is the hub's half of the site link
 // (design-stretched-sync-replication-ramen.md §7.2): the relay server that every
 // site's agent links to, the certificate it serves, and the objects each member

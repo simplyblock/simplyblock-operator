@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Drawing the spine as a tree, with what becomes of each line beside it.
 //
 // §17 shows the shape and §27 shows the plan it grows into. What makes it worth

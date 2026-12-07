@@ -2,6 +2,10 @@
 name: work-plan
 description: Break a settled design into dependency-ordered work packages in operator/docs/tasks/work-plan-<slug>.md, each ready to become one GitHub issue, then derive which items can run in parallel and which must be serialized. Use when asked for a work plan, work breakdown, task list, implementation plan, work packages, or milestones for a design, when asked what can be worked on in parallel or what blocks what, and when asked to file the work as GitHub issues. Also use to amend or supersede an existing work plan after its design changed.
 ---
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
 
 # Work plans
 

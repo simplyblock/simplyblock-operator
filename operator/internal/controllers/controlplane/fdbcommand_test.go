@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The Jobs a HostMaintenance window creates: one per fdbcli command, and the
 // sentinel that makes a drain of the worker visible. Rows U-17 through U-22,
 // U-75, U-89, U-90, U-114, and U-115 in test-plan-fdb-host-maintenance.md.

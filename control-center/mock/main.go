@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // sb-mock is the Control Center's test backend: one process that impersonates
 // the three upstreams the console proxies — the Kubernetes API (operator CRDs,
 // Ramen CRDs and core objects), the operator HTTP API, and Prometheus.

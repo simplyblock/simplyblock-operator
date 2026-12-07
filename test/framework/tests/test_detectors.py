@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Detector unit tests.
 
 Detectors are pure functions from Evidence to findings, which is what makes this file

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // MOCK ACCESS CONTROL — the hub API server's view of RBAC, per
 // uploads/simplyblock-multicluster-rbac-design.md §2.3, §4, §5.

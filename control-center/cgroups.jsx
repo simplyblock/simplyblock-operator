@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // CONSISTENCY GROUPS — a named set of volumes, independent of replication.
 // Group snapshots are crash-consistent across every member, can be backed up,

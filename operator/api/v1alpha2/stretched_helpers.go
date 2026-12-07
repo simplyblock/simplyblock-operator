@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Predicates over the stretched-cluster fields, kept beside the types so every
 // controller and webhook asks the same question the same way rather than each
 // re-deriving it from the pointers.

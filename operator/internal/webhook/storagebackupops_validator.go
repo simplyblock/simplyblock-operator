@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StorageBackupOps guard: a validating webhook that resolves every
 // reference a restore names before the object is admitted, and refuses a DELETE
 // from a step the action's graph declares no way out of.

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Finds the StorageClass and VolumeSnapshotClass a certification run tests, for
 # the runners of every level, which source this file.
 #

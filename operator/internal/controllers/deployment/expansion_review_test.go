@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The cases a review of the expansion found, each of which was a way for a
 // document to be expanded into something it did not describe.
 //

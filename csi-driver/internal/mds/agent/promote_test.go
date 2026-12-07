@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the guest's role machine (U-15 to U-22, U-31, and U-32 of
 // test-plan-pnfs-mds-standby.md). Everything the sequence touches outside the
 // process is a fake that appends to one event list, so a test asserts the

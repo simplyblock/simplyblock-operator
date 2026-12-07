@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What this node reports about itself, and the topology the controller service
 // uses to decide where a volume can be placed.
 package node

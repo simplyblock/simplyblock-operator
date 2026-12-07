@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A cluster's workload names as the operator reads and writes them: out of
 // status.workloadNames, into the control plane's create body, and back out of
 // its answer. The names themselves are derived in atlas-lib/kube, and this file

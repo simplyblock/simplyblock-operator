@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests that a managed control plane runs its Prometheus through the
 // prometheus-operator, scraping what the install runs, and that an upgrade
 // copies the old Prometheus's data before replacing it.

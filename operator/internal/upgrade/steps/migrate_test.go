@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for §16's steps. The point they turn on is that describing a change and
 // performing it need different things: a step whose target type §29.1 has not
 // written still says, object by object, what it would do.

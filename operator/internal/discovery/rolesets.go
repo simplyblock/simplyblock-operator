@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The node-set builder that splits a draft by what its machines are for.
 //
 // It is the default rather than SingleNodeSet because the split is what makes the

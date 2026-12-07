@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Consistency-group control-plane calls: resolve a volume's group, read a
 // group's live membership, and take, read, or delete a snapshot generation.
 // These back the CSI GroupController service (design §9, §10). Unlike the

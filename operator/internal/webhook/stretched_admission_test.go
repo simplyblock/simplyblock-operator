@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Admission on one site of a stretched cluster: a follower runs no cluster-wide
 // operation, and nobody runs an operation on the other site's remote nodes or
 // their devices from this site.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What one worker reported about itself, as the JSON both sides of the probe
 // agree on.
 //

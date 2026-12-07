@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the approval guard.
 //
 // The asymmetry is the design (design-clusterdeploymentconfig.md §5.1): a draft

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The deadline and the stuck-call guard, driven by operations that block until
 // a test releases them.
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the interface reader reports for a stacked host: a bond over two NICs, a
 // VLAN over the bond, a bridge over a third NIC, an overlay, a veth, and
 // loopback.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The failure-domain layout the control plane activates, written out from
 // sbcli's activation gate (cluster_ops.cluster_activate and
 // planner.fd_activation_domain_count_violation) rather than derived.

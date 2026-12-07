@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The mapping from a backend node id to the StorageNode object it was adopted
 // as, which the StorageNode controller registers and two subscriptions read.
 //

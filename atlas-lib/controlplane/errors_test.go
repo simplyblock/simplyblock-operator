@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a refused control-plane call says as an error.
 //
 // A consumer puts a StatusError's text into Kubernetes events and status

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // MOCK: DISCOVERY + CLUSTER DEPLOYMENT
 //   helm install control plane          (outside this console)

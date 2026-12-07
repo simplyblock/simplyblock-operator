@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package helm drives Helm through its Go SDK, so that neither the Helm binary
 // nor kubectl has to be on the machine running an upgrade.
 //

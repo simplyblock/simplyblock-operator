@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package errs defines sentinel errors shared across atlas so callers can
 // match with errors.Is regardless of which package produced them. CSI
 // consumers can map these to gRPC status codes at their boundary.

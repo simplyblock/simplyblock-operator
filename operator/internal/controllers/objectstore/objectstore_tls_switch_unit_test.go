@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Switching spec.tlsProvider on a running ObjectStore (design-objectstore.md
 // §5): the previous issuer's state is removed, so only one issuer writes the
 // serving Secret, and the store waits in Provisioning for the new issuer's

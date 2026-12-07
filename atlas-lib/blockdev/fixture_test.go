@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Loading the captured device images the content tests read.
 //
 // The images are the head and tail regions of devices that real tools formatted,

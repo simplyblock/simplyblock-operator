@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package netcheck answers two questions about a host's network from its own
 // namespace: what addresses an interface holds, and whether a TCP connection
 // to an address and port succeeds. The operator asks them of the CSI node

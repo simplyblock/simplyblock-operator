@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The two plugins: a node DaemonSet on every schedulable worker, and a
 // controller StatefulSet that provisions.
 //

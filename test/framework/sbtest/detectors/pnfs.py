@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Whether pNFS sent the data where it is supposed to go.
 
 A pNFS client given a layout reads and writes the shared NVMe-oF namespace directly, and the

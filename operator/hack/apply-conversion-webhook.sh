@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 #
 # Writes the conversion-webhook stanza into the CRD manifests of every kind that
 # declares more than one version. It runs after controller-gen, which regenerates

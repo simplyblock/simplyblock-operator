@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The graph the migration walks. §17 of the design requires that the migration
 // list every resource relevant to it and build an explicit graph, rather than
 // processing objects as it encounters them, because the ownership edges it is

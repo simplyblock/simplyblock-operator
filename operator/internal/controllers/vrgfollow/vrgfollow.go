@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package vrgfollow moves a stretched cluster's volumes to the site Ramen makes
 // their VolumeReplicationGroup primary on (design-stretched-sync-replication-
 // ramen.md §9).

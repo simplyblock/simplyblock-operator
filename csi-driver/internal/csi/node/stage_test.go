@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the format decision, run through the stack the node service
 // actually stages with: a real fabric layer over a fake kernel, and a real
 // filesystem layer over a fake mounter and a scripted content reading.

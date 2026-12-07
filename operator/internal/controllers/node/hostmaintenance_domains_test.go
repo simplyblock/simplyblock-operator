@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Maintenance of a whole failure domain at once.
 //
 // A cluster in failure-domain mode keeps one chunk of a stripe in a domain at

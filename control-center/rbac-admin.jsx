@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // ACCESS MANAGEMENT — Control plane → Access. §4.5 of the RBAC design:
 // scope tree, per-scope grant list with a source column, add grant (disabled

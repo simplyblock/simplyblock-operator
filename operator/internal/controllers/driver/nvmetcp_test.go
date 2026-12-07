@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The nvme-tcp-module init container's guard script, run for real: under sh,
 // against a fake host root, with chroot replaced by a stub that records how it
 // was called. What it proves is the branch the guard takes on each host: only

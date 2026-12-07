@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Admission tests for ReplicationOps: the migration-only fields (scope=cluster,
 // spec.policyRef, spec.dryRun) and the references scope=cluster resolves.
 

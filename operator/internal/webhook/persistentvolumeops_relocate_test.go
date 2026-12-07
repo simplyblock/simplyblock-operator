@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Admission of a Relocate (design-superclusters.md §8.1, §9.3, §9.4): the
 // target is another eligible member of the volume's own supercluster, and the
 // volume is one a move can carry.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a storage-node pin on a claim does to an operation moving its volume.
 //
 // A pin is the user's statement of where a volume lives. The pinned-volume

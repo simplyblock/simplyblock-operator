@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a losing status write costs a discovery run.
 //
 // A step does its work and then records that it did it. If the recording fails

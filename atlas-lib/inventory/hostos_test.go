@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the host OS reading concludes from an os-release file, and what it does
 // when that file is missing, is quoted, or names a distribution nothing here
 // knows.

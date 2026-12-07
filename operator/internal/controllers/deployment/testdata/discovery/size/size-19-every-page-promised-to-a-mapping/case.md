@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # SIZE-19
 
 **Mutation.** A pool of 256 pages, all promised to a mapping: `resv` 256, `free` 0

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // That the interface kind and the stack around it survive the trip into the
 // report, and that a reader refuses the schema that predates them.
 //

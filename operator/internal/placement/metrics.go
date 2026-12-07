@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The placement service's metrics (design-superclusters.md §13.2): how many
 // placements each member received, and how long a decision took. The first is
 // how a skewed strategy is seen, and the second the alert for a slow member,

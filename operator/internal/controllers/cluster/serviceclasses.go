@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The cluster's I/O service classes: spec.serviceClasses as the control plane's
 // QoS endpoint holds them, and the steady-state step that keeps the two equal.
 //

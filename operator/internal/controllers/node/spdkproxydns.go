@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The per-pod DNS names the control plane drives an SPDK process by.
 //
 // A storage node's SPDK process answers RPC on its own port, and the control

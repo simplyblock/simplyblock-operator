@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package nvmepr drives the persistent reservations of an NVMe namespace: it
 // registers a key, acquires and preempts the reservation, and reads back who is
 // registered under which host.

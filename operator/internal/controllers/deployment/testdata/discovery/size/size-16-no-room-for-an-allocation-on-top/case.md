@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # SIZE-16
 
 **Mutation.** 256 GiB RAM, 200 GiB already in huge pages, 40 GiB available

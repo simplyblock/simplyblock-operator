@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package csilink runs the CSI driver's end of the link to the operator.
 //
 // The driver dials the operator and holds the connection open, and the operator

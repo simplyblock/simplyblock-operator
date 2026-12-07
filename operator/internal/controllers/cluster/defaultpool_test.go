@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the pool a StorageCluster is created with actually looks like once the
 // apiserver has applied the CRD's defaults to it.
 //

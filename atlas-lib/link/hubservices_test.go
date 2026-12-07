@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The services a hub serves back to its peers: answered only for a session
 // that has completed Hello, and told which peer is calling.
 

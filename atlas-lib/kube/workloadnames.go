@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A cluster's workload names: the two headless Services its storage nodes are
 // reached through, their serving-certificate Secrets, and the suffix a worker's
 // hostname label carries in both. They live here because the control plane

@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Simplyblock for Kubernetes
 
 **Everything you need to run simplyblock — high-performance NVMe/TCP block storage — natively on Kubernetes**

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Detaching a mount that cannot be unmounted: one of an NFS server that is
 // gone, which an ordinary umount waits on for as long as the server stays
 // away. Linux only, as the flags are.

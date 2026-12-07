@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The identities a member's storage group may be written by.
 //
 // The list is data rather than part of the rule, because the identities are not

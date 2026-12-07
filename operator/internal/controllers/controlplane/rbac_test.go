@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the control plane is permitted to do to Kubernetes, asserted as the work
 // that needs the permission rather than as the shape of the rule.
 //

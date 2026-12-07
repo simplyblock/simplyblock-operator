@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // CreateVolume through a class that names a supercluster
 // (design-superclusters.md §7.2, §9.2): the driver asks the operator which
 // member, creates the volume there, and maps the operator's answer to what the

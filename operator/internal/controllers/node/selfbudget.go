@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The operator protecting itself from the drain it is arranging.
 //
 // A maintenance window blocks the eviction of the storage-node pod before it

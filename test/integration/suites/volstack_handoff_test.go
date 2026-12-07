@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A volume moving from one host to another.
 //
 // Two nodes, because that is the only way to ask the question. On one host a

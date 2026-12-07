@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The management API and the workloads beside it: what the ApplyingAPI step
 // applies, and the Service status.endpoint resolves to.
 //

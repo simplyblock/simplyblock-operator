@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The ClusterDeploymentConfig reconciler: it validates a draft on every pass and
 // expands an approved one into a StorageCluster and its StorageNodes.
 //

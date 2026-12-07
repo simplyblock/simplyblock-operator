@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // In-cluster DNS names.
 //
 // Every name the operator hands to a client is <service>.<namespace>.svc, with

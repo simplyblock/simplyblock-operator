@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Workloads: the components that create the load a run judges.
 
 Every workload is a `base.FioWorkload`: it decides what to provision and how to lay pods out,

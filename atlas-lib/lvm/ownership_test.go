@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the ownership check refuses, what it lets through, and what adoption and
 // the informational tags issue.
 

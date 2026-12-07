@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Collects everything needed to debug a failed cluster discovery, from the
 # OperatorOps discover run through ClusterDeploymentConfig to cluster creation,
 # into one zip. Lives in scripts/ because it is a support tool, not a build step.

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Unit tests for the parts of chaos.volume-ops that need no cluster.
 
 Covered here: when the operations run, the expand and snapshot steps against a faked

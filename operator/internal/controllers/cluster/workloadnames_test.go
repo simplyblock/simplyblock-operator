@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for how a cluster comes by its workload names (design-superclusters.md
 // §6.1): the constant names for a cluster created before the record and for one
 // adopted from Helm, its own names for every new cluster, the names in the

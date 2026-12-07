@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 Related design: [`designs/design-bucket-provisioning.md`](../designs/design-bucket-provisioning.md)
 Harness: `operator/internal/controllers/objectstore` (W-02, W-03, W-08). A new nested controller package rather than the legacy flat `internal/controller` this plan's file-path citations originally named: the repo's newer controller groups (backup, cluster, deployment, volume) had already moved to a `TestMain` + shared `envtest.Environment` + plain `testing.T` convention, and this package follows that rather than the legacy Ginkgo-based one.
 

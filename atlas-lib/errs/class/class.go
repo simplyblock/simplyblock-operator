@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package class classifies an error into what a caller should do about it: the
 // gRPC status code to answer with, and whether retrying can help.
 //

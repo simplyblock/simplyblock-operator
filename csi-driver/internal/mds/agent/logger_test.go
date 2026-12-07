@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for KlogLogger: a line names the code that logged it, not the
 // adapter, so the path keeper's lines do not read as the watchdog's.
 

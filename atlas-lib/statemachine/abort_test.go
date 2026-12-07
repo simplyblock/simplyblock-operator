@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the graph says about stopping, and who may ask.
 //
 // The property is declared per state and read three ways: by the machine, for

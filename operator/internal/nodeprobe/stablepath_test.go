@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // That a device's persistent name survives the report.
 //
 // The report is the only thing the operator sees of a worker: the probe runs on

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The guard's protection of itself.
 //
 // The rule that refuses a write to the storage group is worth nothing if the

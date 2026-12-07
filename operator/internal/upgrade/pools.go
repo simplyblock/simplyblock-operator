@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The one question this tool asks of something that is not Kubernetes.
 //
 // §16.4's handles name their pool by name where they were provisioned before

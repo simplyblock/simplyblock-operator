@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Core tests: config resolution, lifecycle ordering, findings/report, archive round-trip.
 
 The lifecycle tests matter more than they look. A component that starts pods must be torn

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # The CSI driver. It reports Unavailable until a storage cluster exists.
 apiVersion: storage.simplyblock.io/v1alpha2
 kind: SimplyblockDriver

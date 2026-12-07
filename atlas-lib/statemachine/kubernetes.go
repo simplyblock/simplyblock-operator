@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Kubernetes forms of [Snapshot]. A custom resource cannot hold the snapshot the
 // machine produces, for two reasons that pull in opposite directions: its
 // deadline has to be a [k8s.io/apimachinery/pkg/apis/meta/v1.Time] to serialize

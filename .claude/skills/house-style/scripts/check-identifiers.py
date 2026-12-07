@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Check that declared names are spelled in American English.
 
 A name outlives the sentence around it. A field called "behaviourMode" reaches

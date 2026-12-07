@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Image URL to use all building/pushing image targets
 VERSION ?= 0.1.0
 IMG_BASE ?= quay.io/simplyblock-io/simplyblock-operator

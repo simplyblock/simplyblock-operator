@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Unit tests for replication across namespaces: a workload's claim lives in
 // its own namespace, while the StorageCluster and the replication objects live
 // in the storage namespace. A claim follows a policy of another namespace by

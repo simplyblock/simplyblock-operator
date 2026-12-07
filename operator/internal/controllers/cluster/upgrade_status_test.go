@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The cluster facts a release upgrade reads off the StorageCluster: the
 // write-protection generation and the images a node falls back to when nothing
 // names one. Both are copied from the control plane's cluster record, from the

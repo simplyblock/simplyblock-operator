@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # HOST-01
 
 **Mutation.** The six NVMe workers of e2e run 35988660084, replayed from sysfs

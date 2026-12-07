@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The namespace-to-block-device mapping, and the unit conversion that is the
 // reason it exists.
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the storage-node API EndpointSlice publishes while a node is being
 // migrated, which is the one case where a worker has to be in the slice before
 // any StorageNode says it runs there. It lives beside the workload controller's

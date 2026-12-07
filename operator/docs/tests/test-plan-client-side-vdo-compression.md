@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Test Plan: Client-Side Compression and Deduplication via VDO
 
 **Related design:** [`../designs/design-client-side-vdo-compression.md`](../designs/design-client-side-vdo-compression.md)

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Where a drain's moves may go, given the nodes that replicate onto each other.
 //
 // Every node of an HA cluster has its lvstore replicated onto a secondary and,

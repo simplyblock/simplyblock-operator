@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The runner's side of the export service: it answers the operator's calls by
 // handing them to the guest's agent, with the namespace's connection resolved
 // on the way (design-pnfs-mds-vm.md §6.4).

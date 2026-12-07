@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The gates a node passes before it is added, and what the add carries.
 //
 // Adding a backend node is not idempotent and the call adds every socket of a

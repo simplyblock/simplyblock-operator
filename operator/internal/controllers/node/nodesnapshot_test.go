@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The workers enrolled and the workers configured come from one reading.
 //
 // The pass writes the per-node ConfigMap and then labels the workers, and a

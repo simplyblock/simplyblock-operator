@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The listing of a stretched cluster's other site on this site.
 //
 // On a stretched cluster every site lists every node: this site's operator holds

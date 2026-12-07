@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the fleet comparison that decides whether a device is slow, and for
 // the hysteresis that keeps a single burst from flipping the verdict.
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // §9.1's sequence, described in full and performed in part.
 //
 // The steps are here before their implementations because the plan is what a

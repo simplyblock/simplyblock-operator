@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The rolling restart: the one action whose progress has to survive an
 // operator restart, because it walks every storage node in the cluster in
 // sequence.

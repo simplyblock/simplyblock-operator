@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Which stack a volume is, and what it is built out of.
 //
 // Everything here is a pure function of what the RPC carries: the volume

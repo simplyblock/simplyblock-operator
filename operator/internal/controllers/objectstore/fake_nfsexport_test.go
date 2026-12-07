@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // fakeNFSExportCreator stands in for the CSI controller's own NFSExport
 // creation and for NFSExportReconciler driving it to Ready
 // (design-pnfs-rwx.md §9.3): envtest runs neither, so nothing ever produces an

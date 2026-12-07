@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Unit tests for the parts of chaos.fence that need no cluster.
 
 Covered here: when the scenario starts, which nodes and claim it uses, the partition rules,

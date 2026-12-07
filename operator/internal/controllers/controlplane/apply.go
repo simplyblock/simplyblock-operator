@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // How the install writes an object, and which of the two ownership mechanisms
 // that object gets.
 //

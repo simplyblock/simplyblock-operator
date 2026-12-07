@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Namespaced object references written as strings: "<name>" means the
 // referring object's own namespace, "<namespace>/<name>" another one. They let
 // a claim in a workload namespace follow a ReplicationPolicy that lives with

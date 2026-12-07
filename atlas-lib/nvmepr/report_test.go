@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The Reservation Report decoder, against buffers built byte by byte from the
 // layout in the NVMe base specification. The offsets are written out here and
 // not shared with the decoder, so a decoder that read the wrong field would

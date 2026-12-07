@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # A backup policy covering the claims labeled for it.
 #
 # The selector is the half worth reading. An absent claimSelector selects

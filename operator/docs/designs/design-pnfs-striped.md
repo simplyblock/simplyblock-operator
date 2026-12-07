@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Design Document: Striped pNFS (RWX) Volumes and Consistency-Group Snapshots
 
 **Status:** Draft  

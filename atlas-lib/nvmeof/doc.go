@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package nvmeof manages NVMe-oF fabric connections: connecting to and
 // disconnecting from remote subsystems (TCP transport for simplyblock).
 //

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The read-only diagnostic of what a file in an export is made of on disk:
 // data, unwritten, delalloc, or hole. It answers the question a client's read
 // of zeros raises, and it is confined to regular files directly inside an

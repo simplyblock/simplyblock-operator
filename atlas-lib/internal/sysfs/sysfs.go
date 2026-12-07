@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package sysfs provides low-level access to the Linux sysfs hierarchy:
 // path-layout constants, (raw and typed) attribute-reading helpers, and the
 // device-tree questions in paths.go. It is internal so these details stay out

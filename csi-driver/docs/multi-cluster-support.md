@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 ### Multi Cluster Support
 
 The Simplyblock CSI driver now offers **multi-cluster support**, allowing it to connect with multiple simplyblock clusters. Previously, the CSI driver could only connect to a single cluster.

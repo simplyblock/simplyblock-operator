@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Runs the Level 3 certification, Red Hat's storage certification harness
 # (github.com/openshift-storage-cert/storage-cert-harness), against the cluster
 # KUBECONFIG points at, one step per invocation:

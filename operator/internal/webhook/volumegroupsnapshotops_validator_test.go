@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Unit tests for the VolumeGroupSnapshotOps admission webhook (design §7.4,
 // test plan U-33): a volumeGroupSnapshotRef that resolves is admitted, and one
 // naming no VolumeGroupSnapshot in the namespace is rejected at create.

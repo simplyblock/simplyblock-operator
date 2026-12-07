@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The removal of the anyuid SCC grant an earlier operator gave the control
 // plane's account on OpenShift. It lives beside the install because it runs
 // with the re-apply.

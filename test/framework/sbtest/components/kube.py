@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Minimal kubectl plumbing shared by the cluster-touching components.
 
 Deliberately subprocess-over-kubectl rather than a client library: it keeps the framework

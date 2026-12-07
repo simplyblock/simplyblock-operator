@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ControlPlaneOps: one imperative operation performed against the control plane.
 //
 // Most of what an administrator does to a control plane is expressible as

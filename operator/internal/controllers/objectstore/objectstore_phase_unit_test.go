@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The ObjectStore phase-transition table (design-objectstore.md §6), proved
 // against a fake client: no cluster, one reconcile pass per assertion.
 // Deployment.status and the cert-manager Certificate's status.conditions are

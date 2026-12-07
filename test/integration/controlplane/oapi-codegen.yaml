@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # The control-plane simulator, generated from the same spec the operator and
 # atlas-lib's client are generated from.
 #

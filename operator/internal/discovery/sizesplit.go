@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The size split (design-superclusters.md §5.5): a role tier larger than one
 // cluster may hold is drafted as several node sets, each the member cluster of
 // a supercluster. Discovery writes the draft a reviewer approves, so it is where

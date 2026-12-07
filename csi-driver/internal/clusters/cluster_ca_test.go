@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A cluster entry carrying cluster_ca: a remote cluster whose management API
 // is signed by a private CA, which the driver trusts for that cluster alone.
 package clusters

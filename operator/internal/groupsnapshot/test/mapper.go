@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package test builds the REST mapping of a cluster that serves
 // the upstream VolumeGroupSnapshot kinds at chosen versions, for fake clients.
 //

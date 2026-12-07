@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The gate a local install passes before its first step: which cluster add-ons
 // this control plane needs, given its spec and the cluster it runs on, and
 // whether each is present, installed now, or missing with its install turned

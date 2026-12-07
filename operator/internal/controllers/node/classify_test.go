@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // How a drain sorts the volumes it finds on a node.
 //
 // The four buckets are what the whole of the Remove action is decided from:

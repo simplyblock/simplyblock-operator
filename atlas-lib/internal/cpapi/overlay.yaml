@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 overlay: 1.0.0
 info:
   title: Fixups for the simplyblock control-plane OpenAPI export

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Resolving the effective client set, and the address a client mounts at.
 //
 // The set is what goes into the exports(5) entry, so it is the only thing

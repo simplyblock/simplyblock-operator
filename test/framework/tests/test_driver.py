@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Driver and workload tests.
 
 These cover the decisions the driver makes on its own — which node to migrate to, which

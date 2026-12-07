@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A LogicalBlock cluster's per-node configuration.
 //
 // Regression: 2026-09-24-block-paths-written-to-the-nvme-variable — a cluster

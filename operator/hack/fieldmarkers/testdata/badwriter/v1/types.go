@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A fixture API package whose operatorManaged marker names a writer the
 // generator does not know, which it must refuse: an unknown writer would
 // resolve to no identity, and the field would be locked against the writer it

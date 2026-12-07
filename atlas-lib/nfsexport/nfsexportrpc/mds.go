@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The guest's role over the wire: Describe and Promote. The agent serves them,
 // the runner relays them, and the operator calls them. The Go types here are
 // what all three share, so a field that crosses the wire is added once.

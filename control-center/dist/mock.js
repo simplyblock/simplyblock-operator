@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // generated — do not edit; see build.md
 // ---- mock-backend.jsx ----
 (function(){

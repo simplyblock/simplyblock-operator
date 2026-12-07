@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the pool reports about a class assigned to it whose parameters depart
 // from the pool's volume defaults (design-storagepool.md §5): a Warning for a
 // class that provisions somewhere else or stripes otherwise than the pool, and a

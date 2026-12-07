@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The reservation key a metadata server instance registers under, and the
 // parse the guest agent applies to a key it reads off a namespace. It lives
 // here, beside the export it fences, because the operator computes the key for

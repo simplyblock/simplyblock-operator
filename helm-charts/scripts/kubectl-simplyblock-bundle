@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 #
 # Collects everything support needs to explain a discovery run into one archive:
 # the OperatorOps and its events, every probe report, the probe pods' logs, the

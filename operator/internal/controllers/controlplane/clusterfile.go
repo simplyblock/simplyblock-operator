@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The cluster-file stamp: what rolls the management API's pods when the
 // FoundationDB operator moves the coordinators, in place of a third-party
 // reloader. It lives beside the install because it is applied with the

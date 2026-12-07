@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the StorageDevice mirror: the projection from a control-plane
 // device status to a typed phase, and the create, update, and delete paths of
 // the reconciler that publishes it.

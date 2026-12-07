@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a node announces when the pod it runs in cannot be placed.
 //
 // A storage node that never comes up looks identical from the control plane's

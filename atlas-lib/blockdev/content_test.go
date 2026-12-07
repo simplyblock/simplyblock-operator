@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the reading must report for each captured device image.
 //
 // Every row here is an assertion about a device a real tool formatted, so a row

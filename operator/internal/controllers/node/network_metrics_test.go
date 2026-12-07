@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The storage network metrics: the attached and host-reachable gauges follow
 // status.network, and the failures counter increments by reason (design §11).
 

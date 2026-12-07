@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The node-role cases, §8 of the document, and the filter cases, §9.
 //
 // A role is a label rather than a taint, and the two do not coincide:

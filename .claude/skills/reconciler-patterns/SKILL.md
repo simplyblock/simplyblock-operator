@@ -2,6 +2,10 @@
 name: reconciler-patterns
 description: How a controller in this repository is written: never blocking in Reconcile, multi-step operations as a persisted phase and step driven by atlas-lib/statemachine, write-ahead before a side effect, generation and resourceVersion discipline, mutual exclusion through a lock field, requeue against error, terminal no-op, finalizers, and the events a blocked decision owes. Use when writing or reviewing a reconciler, adding a phase to one, or debugging one that stalls, loops, or repeats a side effect.
 ---
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
 
 # Reconciler patterns
 

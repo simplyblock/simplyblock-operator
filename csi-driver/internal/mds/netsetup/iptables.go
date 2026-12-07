@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Installing iptables rules so that a second run adds nothing.
 //
 // The runner's container can restart inside a pod that keeps its network

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The node resolving a held volume without the operator: the watchdog that
 // fires once a suspend's deadline and grace have passed, and the startup scan
 // that finds mappings a previous process suspended and never resumed

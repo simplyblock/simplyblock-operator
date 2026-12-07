@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Which processes hold a device open, and what the candidacy pass makes of it.
 //
 // The exclusive open finds every holder that excluded the others. These tests

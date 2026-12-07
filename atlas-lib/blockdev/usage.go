@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Who is already using a block device, from the five sources that know.
 //
 // No single one of them is enough. The mount table knows about filesystems and

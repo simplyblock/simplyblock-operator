@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Snapshots: creating, deleting, and listing them, and the identifier they are
 // addressed by, which is not quite a volume handle.
 package controller

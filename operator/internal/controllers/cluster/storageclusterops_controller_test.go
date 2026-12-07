@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the StorageClusterOps reconciler: the lock, the step machine, the
 // write-ahead discipline, and the terminal paths.
 //

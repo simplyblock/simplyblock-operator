@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Who takes a node-add slot when several nodes want one.
 //
 // The cap exists because a node add reboots its host, and two hosts rebooting at

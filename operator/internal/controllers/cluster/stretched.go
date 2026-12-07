@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StorageCluster controller's part in a stretched cluster: one backend
 // cluster whose two sites are two Kubernetes clusters, each running this
 // operator as a standalone installation. The leader site creates the backend

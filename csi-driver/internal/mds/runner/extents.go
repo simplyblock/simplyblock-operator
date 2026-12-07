@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The `mds-runner extents` report. The guest has no shell, so a harness that
 // needs to know what a byte range of a file in an export is made of asks the
 // guest agent through the runner, which shares the guest's private network.

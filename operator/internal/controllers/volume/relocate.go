@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The Relocate action (design-superclusters.md §8): a volume moved to another
 // member cluster of its supercluster, together with every volume sharing its
 // NVMe-oF subsystem, by the control plane's replication in migration mode.

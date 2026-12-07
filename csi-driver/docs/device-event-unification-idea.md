@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Idea: one device-event source instead of several pollers
 
 Status: idea, not a design. Captured so it isn't lost. Not scheduled.

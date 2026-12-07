@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Release selection and the catalog a selection builds: which modules an
 // upgrade from one release to another runs, and where their steps land
 // (design-release-upgrade.md §6.1 to §6.5, test plan U-35 to U-46).

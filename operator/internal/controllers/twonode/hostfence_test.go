@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The arbitration reconciler's host-fencing duties: settings, host NQNs, the
 // StorageFenced condition, the release once the node is clean, and not taking
 // its own remediation's taint for fencing evidence

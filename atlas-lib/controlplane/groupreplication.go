@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Group replication verbs on a consistency-group handle (design
 // design-csi-addons-replication.md §14.4): the whole group replicates as one
 // unit through the cluster-scoped /consistency-groups/{id}/replication/*

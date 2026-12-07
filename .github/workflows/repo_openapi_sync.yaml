@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 name: "Repo: Sync OpenAPI Spec"
 
 # shared/openapi.json is the contract atlas-lib's client, the integration suite's

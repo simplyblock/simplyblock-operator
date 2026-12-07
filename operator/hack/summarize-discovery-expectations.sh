@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 #
 # Summarizes how a branch changes the recorded discovery expectations, as
 # Markdown for a pull request comment or a CI job summary.

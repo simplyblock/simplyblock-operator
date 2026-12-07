@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // StorageDeviceOps: one operation performed against one StorageDevice.
 //
 // It is the narrowest blast radius in the ownership spine. A wedged device is

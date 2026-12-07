@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the group replication verbs in groupreplication.go, against a
 // test server standing in for the control plane's v2 API.
 package controlplane

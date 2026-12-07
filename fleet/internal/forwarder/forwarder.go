@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package forwarder is a site's end of the site link: the process the fleet
 // add-on runs on every member, which links to the relay on the hub as its site
 // and is a hub to its own site's operator and CSI controller

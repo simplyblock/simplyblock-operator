@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Command gen writes unimplemented.gen.go: a 501 stub for every generated
 // ServerInterface method the simulator does not implement itself.
 //

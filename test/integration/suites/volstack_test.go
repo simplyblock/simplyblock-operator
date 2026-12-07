@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The volume stack on a node, driven from here.
 //
 // The assertions are not in this file. They are in test/integration/onnode,

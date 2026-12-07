@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Pure construction of an ObjectStore's owned objects: the gateway
 // Deployment, its ClusterIP Service, the TLS volume that wires the Service's
 // serving certificate into the gateway container (design-objectstore.md §4,

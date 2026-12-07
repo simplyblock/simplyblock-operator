@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // How much memory the machine has, and how much of it is actually available.
 //
 // Three numbers, because two of them are routinely confused and the third is

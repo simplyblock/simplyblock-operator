@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The time series this package exports for ObjectStore (design-objectstore.md
 // §10), apart from metrics.go's bucket-provisioning ones: a different design
 // and a different CRD. Named with the _state/_count suffix

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The requeue intervals these two reconcilers back off by, asserted as values
 // rather than as the bare fact that some requeue happened.
 //

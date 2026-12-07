@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package lvol models simplyblock logical-volume identity and resolves a
 // logical volume two ways:
 //

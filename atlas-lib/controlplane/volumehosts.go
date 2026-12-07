@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The allowed hosts of one volume: which hosts the target lets connect to its
 // subsystem. The metadata server's guests connect volumes themselves, each with
 // a host NQN of its own, so the operator adds those hosts to every volume that

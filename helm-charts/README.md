@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Simplyblock Helm Charts
 
 The official Helm charts for deploying Simplyblock on Kubernetes.

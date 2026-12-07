@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for what the mirror publishes about a device beyond its identity: the
 // labels that make the kind usable in an incident, the message that says why the
 // phase is what it is, the events it announces a change with, and the Unknown

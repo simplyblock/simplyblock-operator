@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Where a primitive goes
 
 What each `atlas-lib` package owns, so that *extend before adding* is a decision

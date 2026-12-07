@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Accessors of a data network's Multus reference. They live beside the types so
 // that the node controller reads a network's key and pool one way.
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // simplyblock-rebalancer runs the host-side steps of rebalancing and volume migration
 // that need a privileged process on the node itself. It has five modes:
 //

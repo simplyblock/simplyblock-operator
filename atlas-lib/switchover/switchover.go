@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package switchover moves the leadership of a volume of a stretched,
 // sync-replicated cluster to a site (design-stretched-sync-replication-ramen.md
 // §9.3).

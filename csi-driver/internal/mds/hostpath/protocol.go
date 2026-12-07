@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The one-line protocol between the forwarder and the proxy: a request line,
 // an answer line, and for CONNECT the stream afterward (design-pnfs-mds-vm.md
 // §8.5).

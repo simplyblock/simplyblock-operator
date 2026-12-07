@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Static PVC with SPDK-CSI
 
 This document outlines how to create static PV and static PVC from existing SPDK logical volume.

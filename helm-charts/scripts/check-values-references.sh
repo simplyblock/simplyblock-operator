@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Reports every `.Values.x.y` a template reads that values.yaml does not define.
 #
 # Helm renders a missing value as the empty string, so a reference that no longer

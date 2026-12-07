@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Striped volumes on the node: several namespaces, one per member, attached and
 // striped into one block device by LVM (csi-driver/docs/striped-volumes.md).
 //

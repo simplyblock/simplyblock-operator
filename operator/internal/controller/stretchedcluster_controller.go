@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StretchedCluster controller: the hub carries one stretched cluster's
 // request to its two sites, one site-deployment flow each, and joins them.
 

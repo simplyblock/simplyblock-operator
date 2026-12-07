@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The guest's adapters to the system, for the role machine's injected
 // interfaces: connecting a volume, mounting the state volume, writing nfsd's
 // key, and running systemd. They are thin, and the role machine's tests use

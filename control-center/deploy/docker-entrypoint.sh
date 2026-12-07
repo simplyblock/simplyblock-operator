@@ -1,4 +1,7 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Container entrypoint.
 #
 #   1. writes config.js from the environment, so one image serves any cluster

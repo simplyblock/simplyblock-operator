@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 name: "Integration: Tests"
 
 # Reached through the driver build rather than on its own for a change, because

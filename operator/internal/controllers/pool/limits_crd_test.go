@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StoragePool CRD as the console reads it: the pool-wide limits that cannot
 // be set carry an immutability rule, so the Control Center shows them locked
 // rather than offering an edit the API server refuses. The CEL rule on

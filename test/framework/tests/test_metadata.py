@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Unit tests for workload.pnfs-metadata's parts that need no cluster.
 
 The agent is a standalone script the component ships into its pods, so it is run here as it

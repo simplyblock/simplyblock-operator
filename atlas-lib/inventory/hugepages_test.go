@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the huge-page reader reports, and why it reports it per NUMA node as
 // well as per size.
 //

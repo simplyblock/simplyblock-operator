@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Turn an archived run directory into a regression fixture for tests/test_corpus.py.
 
 A run directory holds tens of megabytes, most of it container logs no detector in the pNFS

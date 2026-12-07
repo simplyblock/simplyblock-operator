@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the NFSExport registry: create-or-fetch under a derived name, and
 // the fact that it never touches status.
 //

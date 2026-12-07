@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package swaprpc moves a staged volume's namespace to another NVMe-oF
 // subsystem under a live consumer, across a link: the CSI node plugin serves
 // SwapService over its Swapper, and the operator calls it while the control

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The dmLinear layer: a dm-linear device between the fabric and whatever uses
 // the volume, so the device the consumer holds survives a change of the
 // namespace behind it.

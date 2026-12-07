@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests that the images the control-plane install deploys are mirrorable:
 // pinned by digest where the consumer allows it, listed for mirroring, and
 // moved to the mirror registry when one is configured.

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Copies newly packaged chart archives into a chart repository and adds them to
 # its index.yaml. The release pipeline runs it against a checkout of the charts
 # branch, which holds the published Helm repository.

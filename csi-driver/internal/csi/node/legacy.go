@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Naming a volume this driver did not stage.
 //
 // A volume staged before the volume stack existed has no stack record, and the

@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # ROLE-08
 
 **Mutation.** A cordoned node and a tainted node, both with free disks

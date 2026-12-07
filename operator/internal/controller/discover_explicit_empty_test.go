@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A StorageSiteDeployment or StretchedCluster written with explicit empties in
 // its discover block (workers: [], nodeSelector: {}) must take the
 // controller's finalizer write. The block's immutability rule compares it as

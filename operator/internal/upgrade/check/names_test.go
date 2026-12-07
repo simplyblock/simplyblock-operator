@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the name checks. What is asserted is that a violation is found and
 // reported with enough for a user to act on, that a legal cluster produces
 // nothing, and that the check writes nothing whatever it finds.

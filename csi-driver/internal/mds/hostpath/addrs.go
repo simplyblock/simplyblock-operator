@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The node addresses the proxy connects to and the runner redirects: the
 // node's own IPv4 addresses, without loopback and link-local.
 

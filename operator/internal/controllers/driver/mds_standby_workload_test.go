@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The metadata server's StatefulSet as design-pnfs-mds-standby.md §5.1 and
 // §5.4 describe it: one pod per guest, each on a node of its own, no state
 // disk, and a template update that leaves the active record alone (O-01 to

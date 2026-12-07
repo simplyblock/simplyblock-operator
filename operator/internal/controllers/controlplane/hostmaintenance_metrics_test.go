@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The HostMaintenance window's metrics: the five series are registered under
 // the names design-fdb-host-maintenance.md §11 promises, and the zone gauge
 // reads zero once a window that set the zone has ended.

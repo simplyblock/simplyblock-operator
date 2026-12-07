@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Which SPDK images a node should run, whether it runs them, and that every
 // restart the operator asks for carries them. Without the last part a restart
 // starts a node on the image it was added with, and a rolling restart after an

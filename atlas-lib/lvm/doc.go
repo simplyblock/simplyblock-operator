@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package lvm runs Linux LVM (device-mapper) commands scoped to a fixed set of
 // devices, and answers device-content identity questions about them.
 //

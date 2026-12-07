@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a document's storage network does: it reaches the StorageCluster it
 // creates with its address pool, the nodes it creates state no address because
 // the operator assigns one from the pool, and a document that states no network

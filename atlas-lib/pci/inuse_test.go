@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // That a controller nobody checked is not reported as one nobody is using.
 //
 // The two answers used to be one value. A device nothing holds and a device

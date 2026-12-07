@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # buf module for the bucket delivery service.
 #
 # The .proto lives next to the Go code generated from it rather than under a

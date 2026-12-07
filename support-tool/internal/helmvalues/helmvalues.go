@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The simplyblock-operator chart's values, as the Helm values editor offers
 // them: every value with its default and the comment values.yaml documents it
 // with, and a check of a set of overrides against the chart's own schema.

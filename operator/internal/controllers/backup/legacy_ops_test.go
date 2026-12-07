@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // LegacyBackupOps finds the StorageBackupOps a typed decode cannot read, which
 // is what lets the operator skip the ops controller instead of crash-looping.
 

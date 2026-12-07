@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Giving a device back to the kernel, or taking it away.
 //
 // This is the only file in the package that writes anything, and it is

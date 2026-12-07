@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests that keep the add-on images mirrorable: pinned by digest, listed for
 // mirroring, and rewritable to a mirror registry.
 

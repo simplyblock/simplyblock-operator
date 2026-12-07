@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Live verification that client-side compression and deduplication (VDO)
 // actually reduce physical usage, not just that a volume carrying those
 // StorageClass parameters mounts and is writable (params.go already covers

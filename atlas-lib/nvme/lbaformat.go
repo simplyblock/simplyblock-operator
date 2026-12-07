@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The LBA formats a namespace can be formatted with, decoded from the Identify
 // Namespace data structure, and the namespaces a controller has to ask about.
 //

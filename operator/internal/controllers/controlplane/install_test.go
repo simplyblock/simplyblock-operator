@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The installation machine: what each step applies, what it holds on, and the
 // two properties the whole thing rests on.
 //

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a refused node call says as an error.
 //
 // A ControlPlaneError's text reaches the StorageNodeOps status and its events,

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Which kinds the migration reads, and why each one is in the list.
 //
 // The set is not every CRD the group serves. It is the kinds §7.2 changes, the

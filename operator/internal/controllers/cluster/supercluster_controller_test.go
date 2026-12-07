@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the supercluster reconciler (design-superclusters.md §10.1): it
 // finds the members that name it, reads each member's capacity as that member,
 // and writes the rollup, the aggregate identifier, and the events an

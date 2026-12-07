@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Attaching the drafted storage nodes through Multus NetworkAttachmentDefinitions
 // instead of host networking, when the run asks for it.
 //

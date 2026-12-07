@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Test Plan: StorageNode and StorageNodeOps
 
 Related design: [`designs/crd-redesign/design-storagenode.md`](../designs/crd-redesign/design-storagenode.md)

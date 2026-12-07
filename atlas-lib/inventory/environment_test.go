@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Which distribution the detection concludes from which markers, and which
 // marker wins when a cluster carries two.
 //

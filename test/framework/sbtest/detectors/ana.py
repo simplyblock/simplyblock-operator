@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """ANA / host-path detectors.
 
 These are the checks that came out of the migration corruption work, and the first one is

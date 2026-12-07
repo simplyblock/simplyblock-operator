@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The JoinConsistencyGroup operation a late label turns into
 // (design-cg-live-subsystem-flip.md §8.1, test plan U-47 to U-57): what the
 // requester writes, that it never rewrites, and which label states make the

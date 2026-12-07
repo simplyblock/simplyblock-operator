@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The CRD installation of a release upgrade (design-release-upgrade.md §6.5,
 // step 3). It is the API upgrade's step with the release's identity and stage:
 // the same embedded CRDs, written the same way, and refused the same way when a

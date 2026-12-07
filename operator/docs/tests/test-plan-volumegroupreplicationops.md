@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Test Plan: Fencing a Superseded Replication Source
 
 Related design: [`designs/design-volumegroupreplicationops.md`](../designs/design-volumegroupreplicationops.md)  

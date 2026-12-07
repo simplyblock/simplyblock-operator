@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A Ready ObjectStore keeps reading its Deployment (design-objectstore.md §6):
 // pods no longer Available send it back to Provisioning, a rollout stuck past
 // its progress deadline degrades it, and an ordinary rollout leaves it Ready.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StretchedCluster role-swap guard: a validating webhook on UPDATE that
 // refuses to swap the two sites' roles unless both sites' StorageClusters are
 // Online, or the leader's site is lost and fenced. A swap moves the cluster's

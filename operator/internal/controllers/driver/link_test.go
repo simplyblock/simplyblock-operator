@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What csi-link puts on the two plugins, and what it must not put anywhere
 // else.
 //

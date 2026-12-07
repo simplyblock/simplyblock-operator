@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the step contract, which is where the migration's idempotency
 // lives. §22 states it per object: a StorageNode owned by its set is
 // transferred, and one already owned by the cluster is already migrated and

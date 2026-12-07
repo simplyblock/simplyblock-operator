@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # HELD-05
 
 **Mutation.** 2 idle userspace controllers beside 2 kernel-presented disks

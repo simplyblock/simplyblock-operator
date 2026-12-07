@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the webappapi readiness watchdog, driven pass by pass against a
 // fake client and a fake event recorder, the same shape the device health
 // monitor's tests use.

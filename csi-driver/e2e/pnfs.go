@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The pNFS specs: a ReadWriteMany volume served by an export, and the property
 // the whole feature exists for, which is that its data never touches the
 // metadata server.

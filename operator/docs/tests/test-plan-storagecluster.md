@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Test Plan: StorageCluster and StorageClusterOps
 
 Related design: [`designs/crd-redesign/design-storagecluster.md`](../designs/crd-redesign/design-storagecluster.md)

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package devmapper manages single-segment dm-linear devices: the indirection
 // between an NVMe-oF namespace and what a pod or a filesystem uses.
 //

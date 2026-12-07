@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Config reads the gateway's startup configuration from the environment, the
 // mechanism design-objectstore.md's ObjectStore.spec.envFrom passes through
 // from the operator's gateway Deployment. Kept separate from cmd/gateway so

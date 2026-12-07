@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StorageDeviceOps guard: a validating webhook on CREATE that refuses an
 // operation on a device of a stretched cluster's remote node. Such a device is
 // listed on this site for visibility; its node is the other site's, and that

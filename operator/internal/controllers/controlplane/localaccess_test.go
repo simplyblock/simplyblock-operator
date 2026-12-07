@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the operator reaches its own control plane with.
 //
 // The endpoint is half of it. A control plane serving TLS presents a certificate

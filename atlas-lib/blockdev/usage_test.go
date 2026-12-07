@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the usage reading concludes about who is already using a device.
 //
 // The four sources disagree on purpose, and the tests keep them apart. A mount

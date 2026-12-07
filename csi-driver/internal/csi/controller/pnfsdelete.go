@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tearing an export down before the volume it serves.
 //
 // The order is forced: the record is the only description of a mount, an

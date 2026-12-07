@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the file-backed TLS dialer: that it reads its CA bundle and client
 // keypair on every attempt, presents the keypair to a hub that requires one,
 // and never falls back to plaintext when a file it was told to use is missing.

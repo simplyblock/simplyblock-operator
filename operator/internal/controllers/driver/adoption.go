@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Taking over a deployment a Helm release installed.
 //
 // Every cluster that ran simplyblock before this kind existed already holds the

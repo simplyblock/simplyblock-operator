@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // How a cluster comes by its workload names (design-superclusters.md §6.1),
 // which the cluster reconciler records before anything is built from them: the
 // constant names for a cluster whose nodes were registered before the record

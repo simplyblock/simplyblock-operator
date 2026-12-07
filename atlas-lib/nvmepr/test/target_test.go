@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The fake target against the behavior SPDK showed on 2026-10-21, which is what
 // the fence's tests rely on it to reproduce: a plain Register is refused for a
 // host that is registered, a Replace with ignore-existing-key registers any

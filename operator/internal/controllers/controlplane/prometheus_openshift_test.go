@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the control plane's Prometheus on OpenShift: the prometheus-operator
 // it wants there, and the objects it applies on the platform's CRDs.
 

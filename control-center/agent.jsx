@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // OPERATOR-AGENT / PROMETHEUS CLIENT
 // These are served by the operator, not by the control plane. Container logs

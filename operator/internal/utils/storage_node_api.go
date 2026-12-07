@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Probing a worker's storage-node API.
 //
 // It is the one read the node's own reconcile makes that has no streamed

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Priming a pNFS client's device lookup, so pods get the direct path at all.
 //
 // A client resolves the device a SCSI layout names by opening

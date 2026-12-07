@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The two headless Services a cluster's storage nodes are reached through, and
 // their serving certificates, applied under the names the owning cluster
 // recorded. A standalone cluster's workload reconciler applies them for itself,

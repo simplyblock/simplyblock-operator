@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The JoinConsistencyGroup across restarts, aborts, deletion, and the lock on
 // every volume it moves (design-cg-live-subsystem-flip.md §7, §8.3).
 

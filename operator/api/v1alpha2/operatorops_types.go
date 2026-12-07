@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // One operation performed against the operator itself.
 //
 // Every other Ops kind in this group names the entity it acts on. This one acts

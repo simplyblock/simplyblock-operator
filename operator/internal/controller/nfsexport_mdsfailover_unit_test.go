@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests of the takeover's Kubernetes side: the reconciler of the MDS
 // StatefulSet, the EndpointSlice gateway, the exports adapter, the event sink,
 // the gate that holds a binding until the active serves, and the host NQN of

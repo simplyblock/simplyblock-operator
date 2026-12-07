@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Mutual exclusion between two operations on one device.
 //
 // The lock is status.activeOpsRef on the StorageDevice, which

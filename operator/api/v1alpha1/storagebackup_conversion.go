@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Conversion of StorageBackup between this version and the v1alpha2 hub.
 //
 // The kind changes shape rather than a field name, so this is longer than the

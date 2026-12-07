@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What each node RPC does to a volume's stack.
 //
 // These assert the verb and the plan, not the device: which layers a volume is

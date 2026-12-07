@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the guest's path to its own node: the one-line protocol, the
 // addresses the proxy offers, the proxy and the forwarder against real loopback
 // sockets, and the refresher that keeps the pod's redirects current.

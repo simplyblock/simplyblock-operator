@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // That the scan names an iSCSI LUN for what it is.
 //
 // An iSCSI disk reaches the kernel through the SCSI stack, so every marker the

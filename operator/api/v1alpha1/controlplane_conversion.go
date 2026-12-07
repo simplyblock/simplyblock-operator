@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Conversion of ControlPlane between this version and the v1alpha2 hub.
 //
 // Two properties move (design-property-renames.md §2.4 and §2.5): the top-level

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Which IPv4 subnets this node's interfaces are attached to, published as node
 // labels the operator places the pNFS metadata server by.
 //

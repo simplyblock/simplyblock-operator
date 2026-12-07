@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Example OperatorOps objects for the Discover action, referenced from
 # design-clusterdeploymentconfig.md §7. It lives beside the design rather than in a
 # chart or a test fixture because nothing here is applied by the product: these are

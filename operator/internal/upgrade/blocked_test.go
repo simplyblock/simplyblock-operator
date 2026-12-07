@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for a step that describes its work and cannot yet perform it, which is
 // how the plan stays complete while the migration is being built.
 //

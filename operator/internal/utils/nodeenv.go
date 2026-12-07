@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The two init containers a storage-node pod runs before its API starts: one
 // that selects this node's entry out of the cluster's per-node ConfigMap, and
 // one that runs the configure with it.

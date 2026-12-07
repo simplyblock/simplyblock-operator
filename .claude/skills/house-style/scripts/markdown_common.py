@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Shared helpers for the house style quality gates.
 
 Ported from the simplyblock documentation repository and adapted for this

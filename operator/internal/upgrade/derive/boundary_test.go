@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The boundary tests §30.8 asks for. Every row gets one input at the longest
 // length that works, one a single byte longer, and one whose final character is
 // the dash a label value may not end on.

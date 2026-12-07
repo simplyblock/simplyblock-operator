@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The pipeline: reports in, a draft out, and a record of everything declined.
 //
 // Planner is the composition of the five seams and holds no policy of its own.

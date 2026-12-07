@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The REST storage behind metrics.simplyblock.io/v1alpha2 logicalvolumemetrics:
 // the handful of interfaces k8s.io/apiserver asks a resource to implement, wired
 // to the control-plane volume cache and the join in binding.go.

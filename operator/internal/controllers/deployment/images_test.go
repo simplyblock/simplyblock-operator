@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What spec.images reaches. The document states each image once, and the
 // expansion spends the three slots on two different objects: the node agent is
 // the cluster's workload, and the two SPDK images are every node's own config.

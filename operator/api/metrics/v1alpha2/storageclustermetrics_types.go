@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // StorageClusterMetrics: how much of a storage cluster is in use, as the
 // control plane's exporter last measured it.
 //

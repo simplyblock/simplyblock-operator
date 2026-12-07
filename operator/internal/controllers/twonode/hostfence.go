@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The Kubernetes side of the control plane's host fencing on a two-node cluster
 // (sbcli docs/design/two-node-kubernetes-fencing.md §3.4): the settings pushed
 // to the control plane, the host NQNs each storage node's Kubernetes node

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StorageFenceRemediation reconciler: NodeHealthCheck's external
 // remediation for a node whose host the control plane fenced on a two-node
 // cluster (sbcli docs/design/two-node-kubernetes-fencing.md §1).

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package freeze holds a device-mapper device suspended for a bounded time,
 // under a token, so that a caller elsewhere can take several backend snapshots
 // of what is underneath it at one point in its write stream.

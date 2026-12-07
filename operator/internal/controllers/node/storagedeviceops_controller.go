@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The reconciler for StorageDeviceOps, which today means two actions: restarting
 // one device rather than the storage node it sits in, and failing one device so
 // the cluster stops trusting it.

@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Test Plan: Striped pNFS (RWX) Volumes and Consistency-Group Snapshots
 
 Related design: [`designs/design-pnfs-striped.md`](../designs/design-pnfs-striped.md)

@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 ## Striped volumes
 
 A striped volume is one PersistentVolume made of several simplyblock logical

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the install carries when a deployment asks for TLS.
 //
 // The assertions are on the pod spec rather than on the helpers, because the

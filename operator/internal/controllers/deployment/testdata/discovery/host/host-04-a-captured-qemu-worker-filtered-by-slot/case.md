@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # HOST-04
 
 **Mutation.** The HOST-03 worker, its allow list naming one disk by its `by-path` link

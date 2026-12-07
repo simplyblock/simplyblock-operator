@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Design Document: Client-Side Compression and Deduplication via VDO
 
 **Status:** Implemented (PR [#402](https://github.com/simplyblock/simplyblock-operator/pull/402), pending review)  

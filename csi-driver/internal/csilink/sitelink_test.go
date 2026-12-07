@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package csilink
 
 // The CSI controller's end of the site link trusts the CA the site's fleet

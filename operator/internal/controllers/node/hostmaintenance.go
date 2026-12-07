@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The HostMaintenance action: surviving a Kubernetes node drain.
 //
 // A Kubernetes worker being drained for an OS upgrade takes its storage-node pod

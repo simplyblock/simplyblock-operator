@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the MDSReady condition a Ready NFSExport carries: what the export's
 // status says about its metadata server, separately from the phase.
 

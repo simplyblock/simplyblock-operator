@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Whether NodeAddress gives the control plane something it can actually
 // reach: the per-pod Service DNS name a control plane on this Kubernetes
 // cluster resolves itself, or the worker's own real address when the control

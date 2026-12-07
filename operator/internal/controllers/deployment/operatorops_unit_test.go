@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The discovery run, driven step by step against a fake client.
 //
 // What is worth testing here is not that the three steps run — it is that each

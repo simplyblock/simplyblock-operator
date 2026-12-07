@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for bucket delivery's pure path derivation and validation: the part
 // provable without a live cluster. Deliver and Withdraw themselves call
 // stagePNFSVolume/publishPNFSVolume/unstagePNFSVolume, which reach real

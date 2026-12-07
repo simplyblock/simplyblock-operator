@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Capacity samples for clusters, logical volumes, devices, storage nodes, and
 // storage pools. The five share this file because they share a shape: the
 // control plane's v2 exporter publishes the same size gauges under each prefix,

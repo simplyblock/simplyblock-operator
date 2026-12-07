@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the mkfs options a filesystem is created with, and for which
 // filesystems this driver creates at all. They run without a kernel, a device,
 // or a CSI request, which is the point of this package having its own

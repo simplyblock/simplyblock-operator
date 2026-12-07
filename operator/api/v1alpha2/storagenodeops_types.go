@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // StorageNodeOps in the shape design-storagenode.md Appendix B specifies: a
 // single operation performed against one StorageNode, which runs to a terminal
 // phase and stays afterward as the audit record of what was done.

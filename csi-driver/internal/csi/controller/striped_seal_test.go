@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A retried CreateSnapshot of a striped volume: answered with the snapshot an
 // earlier attempt took when that attempt sealed it on its VolumeSnapshotContent,
 // and taken again otherwise.

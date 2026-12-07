@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The access modes CreateVolume refuses, before anything is created:
 //
 //   - every multi-node mode for a class whose volumes one host owns at a time:

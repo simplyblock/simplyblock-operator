@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What Resolving does when the add it is waiting on has already given up.
 //
 // Resolving matches the backend node the control plane was asked to create. A

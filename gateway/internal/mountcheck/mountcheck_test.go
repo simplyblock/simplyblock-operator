@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Exercises the detectable half of mountcheck: a bucket directory that
 // shares its root's device, the drift this package exists to catch. The
 // healthy case -- a bucket directory that is a distinct mount -- needs an

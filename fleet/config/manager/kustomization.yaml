@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # The fleet manager on the hub, with the site link's relay.
 #
 # The relay is enabled by --site-link-address, the host:port members reach it

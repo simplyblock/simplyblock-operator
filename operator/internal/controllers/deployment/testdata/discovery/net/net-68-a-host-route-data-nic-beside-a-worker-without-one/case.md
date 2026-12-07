@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # NET-68
 
 **Mutation.** Two workers, one with a data NIC holding a /32 and the other with no data NIC

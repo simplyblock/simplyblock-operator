@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Binding an export to the metadata server pod of its storage cluster
 // (design-pnfs-mds-vm.md §7.3).
 //

@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # NET-59
 
 **Mutation.** Two workers managing on 10.10.10.0/24 and 10.10.20.0/24

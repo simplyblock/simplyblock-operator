@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the running kernel can do for a storage node and the workloads beside it:
 // native NVMe multipath, and the three optional capabilities /dev/kvm,
 // /dev/net/tun, and the pNFS block layout.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The trust the conversion webhook needs before the manager starts.
 //
 // This exists because of an ordering the manager cannot be asked to change.

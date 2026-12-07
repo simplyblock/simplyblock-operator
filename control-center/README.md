@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # simplyblock Control Center — web UI prototype
 
 Single-page UI for the simplyblock control plane. Runs as a static container in

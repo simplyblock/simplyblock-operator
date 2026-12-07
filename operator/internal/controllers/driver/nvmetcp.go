@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The nvme-tcp-module init container on the node plugin, which
 // spec.enableNVMeTCPModuleInstall adds: it loads the NVMe/TCP initiator on a
 // worker whose kernel does not load it by itself, and on Ubuntu installs the

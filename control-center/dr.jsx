@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // CROSS-CLUSTER CONFIGURATION — cluster pairs, DR replication policies, zones.
 // Pairing is directional: a→b and b→a are two pairs, so bidirectional and

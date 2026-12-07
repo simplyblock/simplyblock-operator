@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The subsystem as the unit of a migration.
 //
 // The control plane migrates an NVMe-oF subsystem rather than one volume inside

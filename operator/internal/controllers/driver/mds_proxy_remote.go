@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The mds-proxy's listener ports for storage clusters whose nodes are not in
 // this Kubernetes cluster. A managed consumer has no StorageNode objects, so
 // the ports come from the control plane of every cluster the CSI driver is

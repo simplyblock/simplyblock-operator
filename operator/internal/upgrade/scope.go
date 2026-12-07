@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a rule is handed when it runs. Every check, step, and derivation reads
 // the cluster through this one value, so that a test can substitute a fake
 // client for the whole framework and a dry run can substitute a client that

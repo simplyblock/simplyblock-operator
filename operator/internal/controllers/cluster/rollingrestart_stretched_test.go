@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package cluster
 
 // The rolling restart on a stretched cluster: the leader walks both sites'

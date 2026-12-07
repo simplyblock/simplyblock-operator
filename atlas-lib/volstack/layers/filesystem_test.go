@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the filesystem layer has to guarantee.
 //
 // This is the layer that formats, so most of what follows is about when it must

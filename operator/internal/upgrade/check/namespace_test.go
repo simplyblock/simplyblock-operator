@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the namespace-collapse check. The property under test is that the
 // check sees what no other check can, and that it does not block an upgrade on
 // a collision between two installations that are both somebody else's.

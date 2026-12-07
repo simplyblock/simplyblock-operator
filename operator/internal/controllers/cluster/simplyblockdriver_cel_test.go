@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Validation of the CEL rules on SimplyblockDriver's pNFS data network and
 // remote clusters, run
 // against a real apiserver. It lives beside the StorageCluster CEL tests

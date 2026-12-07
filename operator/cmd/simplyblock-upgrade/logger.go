@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The diagnostic log, which is not the report. A rule writes what it is doing
 // here and what it has to say through the reporter, and the two go to different
 // streams so that a progress view on stdout is not broken apart by a line about

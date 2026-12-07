@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Removal of what an earlier install of a relocatable add-on left in another
 // namespace. A Kubernetes cluster runs one ControlPlane, so an install in a
 // namespace other than the ControlPlane's belongs to one that was deleted, and

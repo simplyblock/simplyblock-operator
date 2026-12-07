@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a drain remembers about the moves that failed, and how it names and
 // aims the next one with that memory.
 //

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StorageBackup write guard: a validating webhook that refuses a CREATE and
 // a DELETE from every identity except the operator's own, and admits the
 // namespace controller's teardown so that deleting a namespace cannot deadlock.

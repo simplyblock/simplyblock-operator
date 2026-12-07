@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # The CSI snapshot and volume group snapshot CRDs and snapshot-controller v8.2.0,
 # rendered from the chart's snapshot templates; the controller exits without the group CRDs. The operator applies them where snapshot.storage.k8s.io/v1 is not served.
 ---

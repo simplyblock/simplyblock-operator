@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for a restore pass that reads the operation from a cache one write
 // behind. The restore is guarded by the volume the operation recorded and, when
 // none is recorded, by a lookup of the volume by name. The control plane lists a

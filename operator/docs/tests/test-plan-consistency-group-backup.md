@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Test Plan: Consistency-Group Backup and Restore
 
 **Related design:** [`designs/design-consistency-group-backup.md`](../designs/design-consistency-group-backup.md)  

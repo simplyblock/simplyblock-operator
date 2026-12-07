@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Test Plan: Warm-Standby pNFS Metadata Server
 
 Related design: [`designs/design-pnfs-mds-standby.md`](../designs/design-pnfs-mds-standby.md)

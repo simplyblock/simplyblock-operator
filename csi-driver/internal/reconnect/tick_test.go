@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // One tick of the reconnect monitor when its path repair cannot run.
 //
 // A fake `nvme` first on PATH fails every query, which is what a wedged or

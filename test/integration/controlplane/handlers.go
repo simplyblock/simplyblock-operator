@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The endpoints the simulator answers.
 //
 // Every method here implements one of the generated ServerInterface's, and that

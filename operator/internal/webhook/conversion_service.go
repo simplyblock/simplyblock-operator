@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Correction of the conversion webhook's service reference on the converted CRDs.
 //
 // The CRD manifests ship a service reference naming the namespace of the default

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // S1: the fixed S3 lifecycle. The object half is tests/mc's sequence, the IAM
 // half is the walkthrough in tests/manual. Both run in one order every time, so
 // a failure names one operation.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The management-interface rule over a stacked host, and the stack resolution it
 // rests on.
 //

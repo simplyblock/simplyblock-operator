@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Test helpers the legacy backup controllers' tests use. They are a subset of
 // the helpers in the controller package, which cannot be imported from a test.
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StorageNode fields v26.4 keeps for one release and then removes:
 // spdkSystemMemory and the four device selectors (pcieAllowList, pcieDenyList,
 // pcieModel, driveSizeRange). The check lists every StorageNode and

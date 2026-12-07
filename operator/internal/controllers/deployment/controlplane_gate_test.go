@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Which control-plane phases let a deployment proceed.
 //
 // The phase separates a control plane that answers from one that does not, and

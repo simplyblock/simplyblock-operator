@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Simplyblock CSI Driver
 
 **High-performance NVMe/TCP (NVMe-over-Fabrics) CSI driver for Kubernetes**

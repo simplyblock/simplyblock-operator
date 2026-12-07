@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The inventory, and how a key is matched on an object.
 //
 // The rows are read from the code rather than from the design, which counts the

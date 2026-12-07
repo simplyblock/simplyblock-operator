@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the runner needs from its pod before a guest can start, how it starts
 // QEMU, and how it asks the guest agent whether the guest is healthy: /dev/kvm,
 // the QEMU process, and the probe the pod's readiness follows.

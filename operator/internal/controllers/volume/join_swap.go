@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The JoinConsistencyGroup swap: every host consuming a moving volume is given
 // the target's paths, holds the volume's I/O, the control plane moves the
 // namespaces, and each host is pointed at the subsystem they ended up in and

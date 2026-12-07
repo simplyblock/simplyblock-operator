@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package cpadapter connects the two-node arbitration controller to the
 // control plane's arbitration API through the operator's existing client: the
 // endpoint the ControlPlane resolves (local, or a managed hub) and the cluster's

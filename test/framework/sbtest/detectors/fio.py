@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """fio-side detectors: I/O errors, silent corruption, and sustained outages.
 
 The checksum detector is the one that decides whether a run lost data, so its attribution

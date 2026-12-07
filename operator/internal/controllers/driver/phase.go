@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the deployment's two plugins are doing, read off their workloads.
 //
 // The two fail differently and the phase has to say which: a node plugin down

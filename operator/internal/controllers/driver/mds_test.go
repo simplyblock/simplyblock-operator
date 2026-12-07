@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The metadata server's pod as the guest contract and design-pnfs-mds-vm.md §5
 // need it: what it runs, what it may open on the node, how the guest is sized,
 // and the state disk it keeps.

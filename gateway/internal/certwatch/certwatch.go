@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package certwatch tells the gateway when its serving certificate was
 // rotated on disk. cert-manager and OpenShift's service CA both rewrite the
 // mounted TLS Secret in place, and embedgw loads the certificate once at

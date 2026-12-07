@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # The APIService that makes the kube-apiserver proxy metrics.simplyblock.io to the
 # operator. Without this object the group does not exist: the operator's listener
 # is running, and nothing routes to it.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a storage node's page grid says about a device whose superblock is gone.
 //
 // The superblock at offset 0 is the whole of detectAlceml, and it is one 4096

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Whitebox tests for the by-id device scan behind Connect and Disconnect.
 //
 // The scan runs against a fixture directory of real symlinks pointing at real

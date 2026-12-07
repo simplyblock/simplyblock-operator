@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The reconciler's branches: the singleton, the two sources, the install's
 // progression, and the deletion hold.
 //

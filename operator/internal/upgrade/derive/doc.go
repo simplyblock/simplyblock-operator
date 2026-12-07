@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package derive holds every formula this product uses to build a Kubernetes
 // identifier out of a name somebody chose, and the inputs a cluster hands each
 // one.

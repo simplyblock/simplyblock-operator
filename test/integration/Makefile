@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Integration suite: boots a Talos cluster in QEMU and runs the tests against it.
 #
 # `make test` needs root, because talosctl's QEMU provisioner builds the guest

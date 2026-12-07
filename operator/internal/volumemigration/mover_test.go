@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The two kinds a volume move can be raised as, behind one interface, and the
 // properties that have to hold for either of them.
 //

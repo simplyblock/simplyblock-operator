@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The network-interface cases, §7 of the document.
 //
 // The ladder that picks a management interface is five rungs, and each case

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Bucket delivery: reading the ObjectStore's gateway Deployment's pod
 // placement, diffing it against status.mountDeliveredNodes, and calling
 // DeliverBucket/WithdrawBucket for whatever changed (design-bucket-

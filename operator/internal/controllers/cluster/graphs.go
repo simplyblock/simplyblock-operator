@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The state graph of every StorageClusterOps action, declared as data.
 //
 // One status.step field serves all seven actions, so nothing in the API type

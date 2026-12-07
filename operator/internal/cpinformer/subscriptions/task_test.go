@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the task subscription: that a snapshot caches and marks a scope
 // synced, that a trigger names the StorageCluster whose window the task
 // appears in, and that Finished reads the control plane's own status enum.

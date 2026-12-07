@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The cert-manager issuer chain the control plane's certificates are signed
 // from: a root ClusterIssuer, a CA Certificate, the CA ClusterIssuer, the CA
 // bundle the driver mounts, and the operator's own client certificate. The

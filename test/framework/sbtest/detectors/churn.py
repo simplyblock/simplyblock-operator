@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Whether pods could join and leave pNFS volumes all run long, and leave nothing behind.
 
 `workload.pnfs-churn` keeps short-lived pods arriving during the run: some mount a volume the

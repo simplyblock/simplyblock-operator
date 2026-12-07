@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The placement service (design-superclusters.md §7.2, §7.3, §9.3): what it
 // answers for a volume of a supercluster, what it records on the claim before
 // answering, and how a retry, a burst, and a consistency group are answered.

@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Escalation primitives
 
 The grants that are cluster-admin in effect, whatever the role is called. Each

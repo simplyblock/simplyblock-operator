@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # syntax=docker/dockerfile:1
 #
 # simplyblock Control Center — static UI, served by nginx, with an in-pod

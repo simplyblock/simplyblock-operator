@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the filesystem layer owes an expand.
 //
 // The layer below has already taken the space by the time the runner reaches

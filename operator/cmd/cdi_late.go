@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Starts the StorageProfile controller once KubeVirt's CDI is served, which on
 // most clusters happens when OpenShift Virtualization is installed after
 // simplyblock.

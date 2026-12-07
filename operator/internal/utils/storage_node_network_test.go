@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests that the node agent DaemonSet leaves the host network exactly when the
 // cluster declares spec.storageNodes.network (storage network design §5.2).
 package utils

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A guard on the CEL rules written in this package's doc comments: gofmt
 // reformats doc comments and turns two single quotes, or two backquotes, into
 // one typographic quote, which breaks a rule that wrote an empty string that

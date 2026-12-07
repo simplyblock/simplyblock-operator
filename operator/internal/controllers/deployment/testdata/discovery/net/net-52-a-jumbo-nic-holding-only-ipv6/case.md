@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # NET-52
 
 **Mutation.** A 25G NIC at MTU 9000 holding only a global IPv6 address, beside a 1G NIC

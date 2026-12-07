@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The upgrade from the Prometheus StatefulSet a 26.3 install ran to the one the
 // prometheus-operator runs: stop the old one, copy its volume into the claim the
 // new one adopts by name, and only then apply the Prometheus resource. Each step

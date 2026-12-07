@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the deprecated-fields check: every StorageNode and StorageNodeSet
 // that sets a field deprecated in v1alpha2 is listed, and nothing else is.
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the cluster subscription: that a snapshot caches and marks the one
 // scope synced, that individual events move the cache, and that a trigger
 // names the StorageCluster object the backend cluster was adopted as.

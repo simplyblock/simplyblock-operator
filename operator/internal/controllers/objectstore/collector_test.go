@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the bucket phase collector: the gauge it publishes from the
 // bucket objects that exist right now, asserted through client_golang's
 // testutil rather than by scraping, since what matters is the value under a

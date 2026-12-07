@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Where a replicated volume lives now, as opposed to where its PersistentVolume
 // says it was provisioned.
 //

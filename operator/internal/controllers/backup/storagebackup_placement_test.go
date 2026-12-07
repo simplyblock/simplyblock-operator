@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for where the mirror records a copy: beside the StorageGroupBackup that
 // owns its group backup, or beside the cluster when nothing does
 // (design-consistency-group-backup.md §7.5). A record in the wrong namespace is

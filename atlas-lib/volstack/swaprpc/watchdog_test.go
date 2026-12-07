@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The node resolving a suspended mapping on its own: when the deadline passes
 // with nobody resuming it, and when the plugin restarts with a mapping still
 // suspended in the kernel (design-cg-live-subsystem-flip.md §6.5 and §6.6).

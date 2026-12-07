@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Small helpers the takeover tests share: a background context, a sentinel
 // error, and readers of a gathered Prometheus registry.
 

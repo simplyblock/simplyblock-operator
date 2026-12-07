@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // One call that puts the aggregated metrics API into a running operator:
 // the PersistentVolume index the join needs, the serving certificate, and the
 // server itself, in the order they depend on each other.

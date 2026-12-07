@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The phase collectors: what the operator publishes about S3Buckets and
 // ObjectStores on a timer rather than on an event.
 //

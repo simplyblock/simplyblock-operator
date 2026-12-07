@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The guard's rule, evaluated against the allowlist it ships with.
 //
 // The expressions come out of the policy the builder produces rather than out of

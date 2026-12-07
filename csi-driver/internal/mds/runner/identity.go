@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The runner's two names, which differ since the metadata server has standbys:
 // the guest takes the StatefulSet's name so every guest presents one NFS server
 // identity, and the link peer takes the pod's name so each pod is addressable.

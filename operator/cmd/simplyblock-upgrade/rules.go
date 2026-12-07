@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The command that reports what the tool knows how to do. It exists because the
 // catalog is the extension point: a rule added to the product is a rule this
 // command lists, and a user reading a report that names a rule can find out

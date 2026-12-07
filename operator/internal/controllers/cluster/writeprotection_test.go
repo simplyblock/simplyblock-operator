@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The SwitchWriteProtection action: it moves an upgraded cluster's distribs from
 // v1 to v2 write protection, once every node is online, and finishes when the
 // control plane reports v2 (design-release-upgrade.md §4.4).

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package storage is one node's storage, as one value.
 //
 // [Accessor] bundles the resolvers that answer for a single node — subsystems,

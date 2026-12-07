@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Real CRDs — `storage.simplyblock.io/v1alpha1`
 
 Source: **generated CRD reference for main**,

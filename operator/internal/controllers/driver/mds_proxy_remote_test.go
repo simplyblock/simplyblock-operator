@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The mds-proxy's listener ports on a cluster whose storage nodes are not its
 // own: a managed consumer, whose storage cluster is known only to a remote
 // control plane and is listed in simplyblock-csi-secret-v2.

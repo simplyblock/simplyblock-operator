@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // How a HostMaintenance window sees the drain of its worker, and how its
 // Holding deadline follows the drains of the pool.
 //

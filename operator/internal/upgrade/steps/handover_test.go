@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the release handover's subjects. §12 is the riskiest step of the
 // upgrade, because the chart that carries the new operator carries the operator
 // and nothing else, so the upgrade that installs it is also the upgrade that

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The ordering between the operator's own admission webhooks and its
 // controllers. Lives in cmd because it is wiring: which runnables start when,
 // and what the pod's readiness reports.

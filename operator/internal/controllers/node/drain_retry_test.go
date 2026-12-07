@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a drain remembers about a move that failed, and what it does with it.
 //
 // A failed move is kept rather than deleted, because it is the record of where

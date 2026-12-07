@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // That a VLAN's tag and a VXLAN's network identifier survive the trip into the
 // report and through its JSON.
 //

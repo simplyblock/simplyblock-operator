@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The TLS an installation uses, as the ControlPlane states it.
 //
 // The ControlPlane is the one place TLS is stated. The operator process carries

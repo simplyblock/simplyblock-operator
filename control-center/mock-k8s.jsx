@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // MOCK KUBERNETES API SERVER
 // Serves the fixture store as Kubernetes objects on the real paths, so the

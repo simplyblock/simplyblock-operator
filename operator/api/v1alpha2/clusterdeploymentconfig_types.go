@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A whole simplyblock deployment written down as one reviewable document.
 //
 // The kind exists because deploying simplyblock meant writing a StorageCluster

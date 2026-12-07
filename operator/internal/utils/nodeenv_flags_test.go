@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The flags the generator script passes are the flags node_configure.py has.
 //
 // The script is prose until a node runs it: nothing in this repository imports

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the interface reader reports for the four kinds of entry /sys/class/net
 // holds: a physical NIC, a physical NIC whose link is down, a virtual device,
 // and loopback.

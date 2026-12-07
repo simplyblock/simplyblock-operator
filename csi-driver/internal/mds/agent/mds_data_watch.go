@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A watch over the data pNFS clients send through the guest's nfsd instead of
 // their layouts' devices, read from /proc and written to the agent's log,
 // which reaches the pod log the way the nfsd watchdog's does.

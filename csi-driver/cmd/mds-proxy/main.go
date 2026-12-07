@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The mds-proxy: one pod per node the pNFS metadata server may run on, on the
 // host's network and without privilege. It opens the metadata server guest's
 // connections to its own node's storage node from the host, which the storage

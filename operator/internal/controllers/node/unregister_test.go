@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Closing a node's device stream when the node goes.
 //
 // The scope is opened when the node resolves its backend id and closed when the

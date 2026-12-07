@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package kubernetes provides a Manager that serves Kubernetes object reads
 // from watch-backed, in-memory caches, transparently falling back to direct
 // API reads whenever the cache is not (yet) available. Hot paths get cache

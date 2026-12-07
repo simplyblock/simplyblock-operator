@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # NET-65
 
 **Mutation.** Two workers on 10.20.0.0/24, one calling its data NIC `ens5f0` and the other `ens6f0`

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Security detectors over collected evidence.
 
 One check for now, and it is the one that keeps being true: artifacts get attached to tickets,

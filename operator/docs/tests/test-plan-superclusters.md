@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Test Plan: Superclusters
 
 Related design: [`designs/design-superclusters.md`](../designs/design-superclusters.md)  

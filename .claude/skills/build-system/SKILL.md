@@ -2,6 +2,10 @@
 name: build-system
 description: Drive this repository's make build system: force a regeneration or sync of the kubebuilder manifests (CRDs, RBAC, webhooks), the consolidated installer, the Helm chart, the OpenShift/OLM bundle, the operator and CSI binaries, and the atlas generated client. Use when asked to build, rebuild, regenerate, sync, or force any of those, when a CI drift check fails, or when a generated artifact looks stale.
 ---
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
 
 # The make build system
 

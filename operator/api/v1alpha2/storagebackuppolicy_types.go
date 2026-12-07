@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // StorageBackupPolicy: which claims a cluster backs up, how often, and how many
 // copies it keeps.
 //

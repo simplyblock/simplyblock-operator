@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // That the scan reports the subsystem NQN of an NVMe device.
 //
 // The NQN is what identifies a namespace as a volume this product exported,

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // simplyblock-upgrade migrates a simplyblock installation across a breaking
 // change to the storage.simplyblock.io API. It has three commands, and the
 // separation between them is the design's:

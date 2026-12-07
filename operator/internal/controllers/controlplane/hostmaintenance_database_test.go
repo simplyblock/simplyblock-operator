@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The HostMaintenance window's database steps against a fake client, with the
 // command Jobs' conditions and termination messages set by the test, and the
 // cluster-file ConfigMap rewritten by hand as the FoundationDB operator would.

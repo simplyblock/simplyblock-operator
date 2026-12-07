@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The health of a pNFS volume as its NFSExport reports it. The operator records
 // on the export's MDSReady condition when the metadata server does not serve
 // it, which the client's own mount does not show.

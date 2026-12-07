@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // NFSExport is one pNFS export: the volume it serves, the host serving it, and
 // the address clients mount. Its job is to record the binding between a volume
 // and the single host that may mount its filesystem.

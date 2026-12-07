@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The four per-volume QoS ceilings, the three generations of names they have
 // been written under, and the one resolver that reads all three.
 //

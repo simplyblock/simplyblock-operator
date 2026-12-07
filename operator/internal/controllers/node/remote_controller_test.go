@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A stretched cluster's other site, listed on this site as remote StorageNodes:
 // one per peer-site node the control plane reports, recreated if deleted,
 // removed when the node leaves, never touched before the snapshot, and never a

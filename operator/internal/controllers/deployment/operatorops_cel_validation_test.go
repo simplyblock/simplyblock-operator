@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Validation of where an OperatorOps Discover run states the device class it
 // scans, run against a real apiserver.
 //

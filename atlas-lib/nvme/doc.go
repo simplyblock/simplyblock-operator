@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package nvme discovers and looks up local NVMe controllers and namespaces
 // (for simplyblock, typically NVMe-oF/TCP attachments).
 //

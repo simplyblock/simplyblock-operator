@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The guard against a real API server.
 //
 // policy_cel_test.go proves the rule decides correctly. This proves the rest:

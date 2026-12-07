@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Reclassifies the ExistingObjectIsDirectory error versitygw's posix backend
 // returns for any failed write, so a full bucket volume answers 507
 // InsufficientStorage. It lives beside Backend because the gateway's own

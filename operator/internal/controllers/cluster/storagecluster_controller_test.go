@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the StorageCluster reconciler: the creation machine, the three
 // routes into adoption, the steady-state reading, and deletion.
 //

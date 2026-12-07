@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # This patch adds the args, volumes, and ports to allow the manager to use the metrics-server certs.
 
 # Add the volumeMount for the metrics-server certs

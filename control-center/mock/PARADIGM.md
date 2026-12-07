@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # sb-mock and the multi-cluster / hub-agent paradigm
 
 The console is being designed against a hub/agent, multi-tenant, drift-managed

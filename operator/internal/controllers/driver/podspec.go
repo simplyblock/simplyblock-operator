@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The pod-spec shorthands the two workload builders are written in.
 //
 // They exist so that workloads.go reads as the list of volumes and mounts the

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The CRDs this binary installs, carried inside it.
 //
 // §11 requires that the upgrade apply the CRDs itself rather than fetch them

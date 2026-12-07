@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the node server's PersistentVolumeClaim lookup: resolving the claim
 // that owns a staged CSI volume, and reading the on-disk-filesystem annotation
 // off it. Both routes to the claim are covered, since a volume provisioned

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Whether the storage-node ServiceAccount carries the EKS role annotation the
 // ControlPlane singleton states: added on creation, kept in sync on an
 // existing account, and removed again if the role is unset, without

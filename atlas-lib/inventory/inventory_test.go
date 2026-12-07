@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What Collect gathers, what it does when one of its readers fails, and how the
 // per-machine readings are joined per memory node.
 //

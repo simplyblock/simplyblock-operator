@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // How the kernel's results for a reservation ioctl become errors a caller can
 // tell apart: the fence has to know a refused Preempt and Abort (fall back to
 // a plain Preempt) from a conflict (the host is not registered as it thought)

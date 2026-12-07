@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The identity a discovery run's probes write their reports as.
 //
 // The operator creates it with the run, in the run's namespace, and owns it from

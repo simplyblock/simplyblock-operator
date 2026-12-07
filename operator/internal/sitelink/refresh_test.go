@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package sitelink
 
 // The leader's rolling restart asks the other site's operator to refresh a

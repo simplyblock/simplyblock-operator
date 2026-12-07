@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The mapping from a backend cluster id to the StorageCluster object it was
 // adopted as, which the StorageCluster controller registers and the backup
 // subscriptions read.

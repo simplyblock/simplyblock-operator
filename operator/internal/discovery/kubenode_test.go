@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the Kubernetes reading says, and the gap it exists to expose.
 //
 // The number nobody can get from the host is the reservation: the kubelet holds

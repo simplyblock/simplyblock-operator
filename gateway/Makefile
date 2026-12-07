@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # The gateway component's build: a single static binary embedding versitygw
 # (github.com/versity/versitygw/embedgw) over its own posix backend. No
 # manifests/generate step like operator or fleet: this component carries no

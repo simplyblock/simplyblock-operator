@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """The runner — drives component lifecycles, then runs detectors over the evidence.
 
 Two entry points, and the important thing is that they share the second half:

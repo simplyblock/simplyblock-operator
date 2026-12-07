@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What one filesystem needs that the others do not.
 //
 // The filesystem layer is one layer whatever is on the device: it decides when a

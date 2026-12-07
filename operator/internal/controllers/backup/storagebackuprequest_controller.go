@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StorageBackup request reconciler: it takes the backup a StorageBackup with
 // spec.source asks for. It makes one control-plane call, which takes and removes
 // the snapshot itself, then follows the copy through the backup stream. The

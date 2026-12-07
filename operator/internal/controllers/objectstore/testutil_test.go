@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Small polling and value helpers every test in this package reaches for: none
 // of this package's fakes are watches, so a test proving one of them has to
 // poll for the effect rather than block on a channel, the same shape

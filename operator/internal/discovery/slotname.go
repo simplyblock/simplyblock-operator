@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The finding a draft raises for a device it names by its slot.
 //
 // A logical block device with no link but /dev/disk/by-path is recorded by that

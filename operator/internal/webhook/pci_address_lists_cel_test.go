@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Every list that names devices by PCI address admits only PCI addresses, checked
 // by a real apiserver because the rule is the CRD schema's.
 //

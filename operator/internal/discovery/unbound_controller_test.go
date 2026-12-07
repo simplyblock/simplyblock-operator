@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A controller nothing owns is still a disk.
 //
 // A controller has four states and only two of them present a block device:

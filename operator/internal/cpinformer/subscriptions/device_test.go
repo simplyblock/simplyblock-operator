@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the device subscription: that a snapshot caches and marks a scope
 // synced, that individual events move the cache, and that a trigger is only
 // emitted once the owning node's object name is known — the last being the one

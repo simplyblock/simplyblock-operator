@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The node's lock, and the three paths that let go of it.
 //
 // One operation touches one node at a time, and the lock that guarantees it is a

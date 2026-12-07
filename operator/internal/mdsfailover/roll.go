@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The planned cases of a takeover: a template change rolled one guest at a
 // time, and the switchover a scale-down needs (design-pnfs-mds-standby.md §7.4,
 // §4.1).

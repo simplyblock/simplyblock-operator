@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Asking the graph whether the work can still be called off.
 //
 // [StateDef.Abortable] is where the answer is declared, and this file is the

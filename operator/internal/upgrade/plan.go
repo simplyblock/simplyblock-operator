@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The plan: what a stage would do, computed by asking every step to describe
 // its work without performing it. §27 of the design puts the plan in the
 // read-only command, so the walk that reports it is the same walk that would

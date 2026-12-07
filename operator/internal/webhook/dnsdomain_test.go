@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests that the conversion webhook's self-signed certificate names the
 // service under the cluster DNS domain.
 package webhook

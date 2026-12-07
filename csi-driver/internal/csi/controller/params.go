@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The storage-class parameters the controller service reads, and the parsing
 // each one needs. A parameter's name and its meaning stay together.
 package controller

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // §18's validation of the ownership spine, and §20's precondition that the
 // reparenting has somewhere to put every dependent.
 //

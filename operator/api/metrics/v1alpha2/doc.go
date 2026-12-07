@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The OpenAPI model package of the metrics group. openapi-gen reads package tags
 // from a file named doc.go and nowhere else, so this file exists to carry the tag.
 // The package documentation stays in groupversion_info.go.

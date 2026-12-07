@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Posts a grouped summary of how a pull request changes the recorded discovery
 # expectations, so a default that rewrites hundreds of expected files reads as a
 # few rows instead of a diff GitHub may not render at all.

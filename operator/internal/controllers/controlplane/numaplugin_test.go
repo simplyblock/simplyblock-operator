@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The NUMA device plugin the control plane's owner runs on the storage workers.
 //
 // The plugin advertises numa-align/numa-<socket> on each storage worker, and the

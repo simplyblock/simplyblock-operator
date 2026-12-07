@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Which controllers' power-fail atomicity statements are not to be believed,
 // matched the way sysfs spells PCI identifiers.
 

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Namespace operations against the pNFS metadata server while fio drives data, checked from
 another client.
 

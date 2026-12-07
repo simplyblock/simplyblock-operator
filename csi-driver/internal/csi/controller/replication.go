@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The csi-addons Replication service: EnableVolumeReplication,
 // DisableVolumeReplication, GetVolumeReplicationInfo (design §5.1), and the
 // Phase 2 lifecycle verbs PromoteVolume, DemoteVolume, and ResyncVolume

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StorageClusterOps reconciler: it drives one operation against one
 // StorageCluster to a terminal phase and leaves the object behind as the record
 // of what was done.

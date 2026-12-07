@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The active record of a storage cluster's metadata server: which pod is
 // active, which boot of it, and the epoch of its promotion
 // (design-pnfs-mds-standby.md §4.3).

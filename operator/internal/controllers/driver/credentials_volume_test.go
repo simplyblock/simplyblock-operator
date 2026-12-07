@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests that the plugins start before any storage cluster has written the
 // credentials Secret, which node add needs because it reads host NICs through them.
 
