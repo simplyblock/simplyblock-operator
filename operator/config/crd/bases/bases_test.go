@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests that hold the installed CRDs to the one version the operator reads.
 //
 // These files are what the Helm chart, the OLM bundle, and the Kustomize

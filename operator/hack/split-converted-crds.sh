@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: 2026 simplyblock GmbH
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 # SPDX-License-Identifier: Apache-2.0
 
 #
@@ -14,7 +14,8 @@
 # config/crd/converted-kinds.txt this script
 #
 #   - copies the two-version CRD into config/crd/conversion and writes the
-#     conversion stanza into the copy. The upgrade tool embeds that directory
+#     conversion stanza into the copy. The copy keeps the license header
+#     controller-gen wrote into the base (hack/boilerplate.yaml.txt). The upgrade tool embeds that directory
 #     (internal/upgrade/crds), and controller-gen has no marker for
 #     spec.conversion, so the stanza is written on every regeneration.
 #   - removes v1alpha1 from the CRD in config/crd/bases, which leaves it
@@ -24,7 +25,7 @@
 #     v1alpha2 (internal/storedversion holds it to that).
 #
 # Dropping v1alpha1 from the installed CRD cannot prune a stored object. A
-# fresh install has none. helm upgrade never replaces a CRD. The API server
+# fresh install has none. A Helm upgrade never replaces a CRD. The API server
 # refuses a CRD whose versions omit one that .status.storedVersions still lists,
 # and OLM refuses the install plan for the same reason, so the upgrade tool's
 # storage rewrite (design-api-upgrade.md §24) has to finish first.

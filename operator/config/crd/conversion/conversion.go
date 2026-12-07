@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The converted kinds' CRDs as the upgrade tool applies them: serving v1alpha1
 // and v1alpha2, with the conversion stanza that points at the conversion
 // webhook.
