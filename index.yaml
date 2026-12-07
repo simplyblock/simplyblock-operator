@@ -2,6 +2,36 @@ apiVersion: v1
 entries:
   simplyblock-operator:
   - apiVersion: v2
+    appVersion: 26.4.0-beta7
+    created: "2026-12-07T21:41:51.667777078Z"
+    dependencies:
+    - alias: mongodb-kubernetes
+      condition: controlplane.observability.enabled
+      name: mongodb-kubernetes
+      repository: https://mongodb.github.io/helm-charts
+      version: 1.4.0
+    - condition: controlplane.observability.enabled
+      name: opensearch
+      repository: https://opensearch-project.github.io/helm-charts
+      version: 2.9.0
+    description: Simplyblock Operator for Kubernetes
+    digest: dee14d9009e8886938ca597766cd6f8af2ddb78a6c00f21978654b4b55cbd150
+    home: https://github.com/simplyblock/helm-charts
+    keywords:
+    - spdk
+    - csi
+    - spdk-csi
+    - simplyblock
+    - controller
+    - mgmt
+    - sbcli
+    name: simplyblock-operator
+    sources:
+    - https://github.com/simplyblock/helm-charts/tree/master/charts/simplyblock-operator
+    urls:
+    - https://install.simplyblock.io/helm/26.4.0-beta7/simplyblock-operator-26.4.0-beta7.tgz
+    version: 26.4.0-beta7
+  - apiVersion: v2
     appVersion: 26.4.0-beta6.2
     created: "2026-11-26T11:48:21.46718979Z"
     dependencies:
@@ -1782,4 +1812,4 @@ entries:
     urls:
     - https://install.simplyblock.io/helm/v0.3.0/spdk-csi-v0.3.0.tgz
     version: v0.3.0
-generated: "2026-11-26T11:48:21.439834209Z"
+generated: "2026-12-07T21:41:51.651901915Z"
