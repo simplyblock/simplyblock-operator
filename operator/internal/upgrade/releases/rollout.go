@@ -185,8 +185,8 @@ func awaitOperator(target Version, o Options) upgrade.Step {
 				return false, fmt.Sprintf("the operator runs %s", c.Image), nil
 			}
 		}
-		// The available count includes the old pods, and right after `helm
-		// upgrade` the old pod is still available and still holds the leader
+		// The available count includes the old pods, and right after
+		// `helm upgrade` the old pod is still available and still holds the leader
 		// lease while the new one is the updated one. So no pod may remain beside
 		// the updated ones, and they have to be the available ones, which is what
 		// `kubectl rollout status` waits for.
@@ -269,7 +269,16 @@ func upgradeControlPlane(target Version, o Options) upgrade.Step {
 			if err != nil {
 				return err
 			}
+			if failedInPreflight(ops) {
+				if err := removeControlPlaneOps(ctx, s, o, ops); err != nil {
+					return err
+				}
+				ops = nil
+			}
 			if ops == nil {
+				if err := awaitAvailableControlPlane(ctx, s, o); err != nil {
+					return err
+				}
 				ops = &simplyblockv1alpha2.ControlPlaneOps{
 					ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: s.Namespace},
 					Spec: simplyblockv1alpha2.ControlPlaneOpsSpec{
@@ -285,6 +294,46 @@ func upgradeControlPlane(target Version, o Options) upgrade.Step {
 			return awaitControlPlaneOps(ctx, s, o, name)
 		},
 	}
+}
+
+// failedInPreflight is an Upgrade that gave up before it changed anything: the
+// control plane was not Available within the Preflight deadline. It stays
+// Failed, so a rerun that waited on it would fail the same way every time.
+func failedInPreflight(ops *simplyblockv1alpha2.ControlPlaneOps) bool {
+	return ops != nil && ops.Status.Phase == simplyblockv1alpha2.ControlPlaneOpsPhaseFailed &&
+		ops.Status.Step.State == string(simplyblockv1alpha2.ControlPlaneOpsStepPreflight)
+}
+
+// removeControlPlaneOps deletes an operation and waits until it is gone, so the
+// create that follows makes a new one under the same name.
+func removeControlPlaneOps(
+	ctx context.Context, s *upgrade.Scope, o Options, ops *simplyblockv1alpha2.ControlPlaneOps,
+) error {
+	if err := s.Client.Delete(ctx, ops); err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("delete %s, which failed in Preflight: %w", ops.Name, err)
+	}
+	return await(ctx, o, "the failed "+ops.Name+" to be gone", func(ctx context.Context) (bool, string, error) {
+		left, err := readOps[simplyblockv1alpha2.ControlPlaneOps](ctx, s, ops.Name)
+		return err == nil && left == nil, ops.Name + " is still there", err
+	})
+}
+
+// awaitAvailableControlPlane holds the Upgrade until the control plane is
+// Available. The operator replaces the FoundationDB pods when it moves to the
+// target release, and the control plane is Degraded for as long as that takes:
+// an Upgrade created meanwhile spends its Preflight deadline waiting for the
+// same thing, and fails when the replacement outlasts it.
+func awaitAvailableControlPlane(ctx context.Context, s *upgrade.Scope, o Options) error {
+	return await(ctx, o, "the control plane to be Available", func(ctx context.Context) (bool, string, error) {
+		cp, err := readControlPlane(ctx, s)
+		if err != nil || cp == nil {
+			return cp == nil && err == nil, "", err
+		}
+		if cp.Status.Phase == simplyblockv1alpha2.ControlPlanePhaseAvailable {
+			return true, "", nil
+		}
+		return false, fmt.Sprintf("the control plane is %s", phaseOrPending(string(cp.Status.Phase))), nil
+	})
 }
 
 func awaitControlPlaneOps(ctx context.Context, s *upgrade.Scope, o Options, name string) error {
