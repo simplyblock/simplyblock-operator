@@ -4,6 +4,9 @@
 // generated — do not edit; see build.md
 // ---- k8s-client.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // KUBERNETES / OPERATOR / HELM TRANSPORT
 //
@@ -673,6 +676,9 @@ Object.assign(window, {
 })();
 // ---- cpapi.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // CONTROL PLANE API (simplyblock management API v2) — read-only
 //
@@ -1553,6 +1559,9 @@ Object.assign(window, {
 })();
 // ---- api.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // API CLIENT — the only place that knows about control plane API v2 wire
 // format. Everything below `normalize*` is the view model the UI renders,
@@ -4325,6 +4334,9 @@ Object.assign(window, {
 })();
 // ---- drhub-api.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // DR HUB DATA LAYER — dr-simplyblock (dr.simplyblock.io/v1alpha1)
 //
@@ -5768,6 +5780,9 @@ Object.assign(window, {
 })();
 // ---- discovery.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // What the DR hub knows about its sites, for the forms: values are proposed
 // and offered from it, validated against it, and typed by hand only behind an
@@ -6823,6 +6838,9 @@ Object.assign(window, {
 })();
 // ---- labels.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // Labelling (Kubernetes section): the labels DR selects by, on the hub's and
 // the managed sites' StorageClasses, nodes, PVCs and workloads.
@@ -7250,6 +7268,9 @@ Object.assign(window, {
 })();
 // ---- agent.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // OPERATOR-AGENT / PROMETHEUS CLIENT
 // These are served by the operator, not by the control plane. Container logs
@@ -7482,6 +7503,9 @@ Object.assign(window, {
 })();
 // ---- ui.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 const {
   useState,
   useEffect,
@@ -7801,6 +7825,9 @@ Object.assign(window, {
 })();
 // ---- rbac.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // ACCESS CONTROL — the client side of §5 of the RBAC design.
 //
@@ -8442,6 +8469,9 @@ Object.assign(window, {
 })();
 // ---- actions.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // ACTION LAYER — per-object command registry, kebab menus and the
 // parameterised confirm dialogs they open. Every command maps 1:1 to a
@@ -13326,6 +13356,9 @@ Object.assign(window, {
 })();
 // ---- panels.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Detail-page panels: tasks, event log, control-plane containers, FDB backups,
 // SPDK threads & logs, SMART. Several read from the agent, not from API v2.
 const Tabs = ({
@@ -14956,6 +14989,9 @@ Object.assign(window, {
 })();
 // ---- logs.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // LOG EXPLORER
 //
@@ -15795,6 +15831,9 @@ Object.assign(window, {
 })();
 // ---- rbac-admin.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // ACCESS MANAGEMENT — Control plane → Access. §4.5 of the RBAC design:
 // scope tree, per-scope grant list with a source column, add grant (disabled
@@ -16768,6 +16807,9 @@ Object.assign(window, {
 })();
 // ---- tiles.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 const Dot = ({
   c
 }) => /*#__PURE__*/React.createElement("i", {
@@ -17349,6 +17391,9 @@ Object.assign(window, {
 })();
 // ---- tiles-data.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 function PoolTile({
   p,
   nav
@@ -17832,6 +17877,9 @@ Object.assign(window, {
 })();
 // ---- details.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A value no source reported: said so, rather than a dash that reads as "none".
 const NR = ({
   what
@@ -19286,6 +19334,9 @@ Object.assign(window, {
 })();
 // ---- dr.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // CROSS-CLUSTER CONFIGURATION — cluster pairs, DR replication policies, zones.
 // Pairing is directional: a→b and b→a are two pairs, so bidirectional and
@@ -19682,6 +19733,9 @@ Object.assign(window, {
 })();
 // ---- dr-plan.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // DR TOP LAYER — protection plans and sites
 //
@@ -20571,6 +20625,9 @@ Object.assign(window, {
 })();
 // ---- repl.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // REPLICATION — UI for the real v1alpha1 kinds
 //
@@ -21582,6 +21639,9 @@ Object.assign(window, {
 })();
 // ---- cgroups.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // CONSISTENCY GROUPS — a named set of volumes, independent of replication.
 // Group snapshots are crash-consistent across every member, can be backed up,
@@ -22201,6 +22261,9 @@ Object.assign(window, {
 })();
 // ---- migrations.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // CLUSTER / VOLUME MIGRATION
 // Two mechanisms behind one object:
@@ -22475,6 +22538,9 @@ Object.assign(window, {
 })();
 // ---- k8s.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // KUBERNETES — cluster, storage classes, PVCs.
 // A Kubernetes cluster spans one or more zones and provides the worker nodes
@@ -23216,6 +23282,9 @@ Object.assign(window, {
 // ---- deploy.jsx ----
 (function(){
 function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // DISCOVERY AND CLUSTER DEPLOYMENT — discovery panel and the wizard.
 // Control plane (Helm) and operator install happen outside this console.
@@ -24533,6 +24602,9 @@ Object.assign(window, {
 })();
 // ---- deploy-doc.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // DEPLOYMENT DOCUMENT — tile, detail, per-node progress, general log and
 // drill-in to the step / node logs.
@@ -25080,6 +25152,9 @@ Object.assign(window, {
 })();
 // ---- storage-types.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // FILE (pNFS) AND OBJECT (S3) STORAGE
 // File: one kernel NFS server on a control-plane worker serves metadata only;
@@ -25503,6 +25578,9 @@ Object.assign(window, {
 })();
 // ---- recipe.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // RAMEN RECIPE — the common subset of ramendr.openshift.io/v1alpha1 Recipe:
 //   groups            resource groups (kinds + label selector, in the app namespace)
@@ -26145,6 +26223,9 @@ Object.assign(window, {
 })();
 // ---- migrate.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // MIGRATION PATHS — online migration of VMs, containers and their volumes from
 // site A to site B inside a stretched Kubernetes cluster.
@@ -27019,6 +27100,9 @@ Object.assign(window, {
 })();
 // ---- appdr.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // PROTECTED APPLICATIONS
 //
@@ -27782,6 +27866,9 @@ Object.assign(window, {
 // ---- drhub.jsx ----
 (function(){
 function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // DR HUB VIEWS — the console side of dr-simplyblock.
 //
@@ -35475,6 +35562,9 @@ Object.assign(window, {
 })();
 // ---- discover.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // AI-ASSISTED DISCOVERY — dr-hub ADR 0023 (design: simplyblock-dr
 // docs/design/ai-assisted-discovery.md, sections 7 and 10).
@@ -37361,6 +37451,9 @@ Object.assign(window, {
 })();
 // ---- details-data.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 function PoolDetail({
   o: p,
   nav
@@ -38187,6 +38280,9 @@ Object.assign(window, {
 })();
 // ---- app.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Console mode. "full" is the storage control plane console with a DR section;
 // "dr" is the stripped-down DR console deployed next to dr-hub on a hub that
 // has no simplyblock control plane: only the DR section exists, nothing reads

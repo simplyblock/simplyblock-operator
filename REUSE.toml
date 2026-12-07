@@ -19,9 +19,9 @@ SPDX-FileCopyrightText = "The Kubernetes Authors (kubernetes-csi/external-snapsh
 SPDX-License-Identifier = "Apache-2.0"
 
 [[annotations]]
-path = ["**/zz_generated*.go", "**/config/crd/bases/*.yaml", "**/crds/*.yaml"]
+path = ["shared/oapi-codegen-imports.tmpl"]
 precedence = "override"
-SPDX-FileCopyrightText = "2023-2026 simplyblock GmbH"
+SPDX-FileCopyrightText = ["The oapi-codegen authors", "2026 simplyblock GmbH (modifications)"]
 SPDX-License-Identifier = "Apache-2.0"
 
 [[annotations]]

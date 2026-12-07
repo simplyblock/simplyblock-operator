@@ -55,12 +55,17 @@ awk -v version="$VERSION" '
   exit 1
 }
 
+# The copy opens with values.yaml's license block, the comment lines above its
+# first document, so the license leads the generated file as it leads the
+# source. The generated-file notice follows it.
+license_lines="$(awk '/^#/ { n++; next } { exit } END { print n + 0 }' "$WORK/values.yaml")"
 {
+  head -n "$license_lines" "$WORK/values.yaml"
   echo "# This file is generated from values.yaml by helm-charts/scripts/sync-chart-defaults.sh;"
   echo "# do not edit it by hand: edit values.yaml and run \`make helm-sync\`. The upgrade guards"
   echo "# in templates/validate-values.yaml read the chart's defaults here, because Helm keeps"
   echo "# values.yaml out of what a template can read."
-  cat "$WORK/values.yaml"
+  tail -n "+$((license_lines + 1))" "$WORK/values.yaml"
 } >"$WORK/values-defaults.yaml"
 
 if $check; then

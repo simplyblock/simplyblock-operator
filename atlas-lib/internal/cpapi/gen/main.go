@@ -559,8 +559,13 @@ func cutPresent(tag string) (rest string, present bool) {
 }
 
 // validationTemplate is the file this command writes.
+//
+// REUSE-IgnoreStart
 var validationTemplate = template.Must(template.New("validation").Parse(
-	`// Code generated from {{.Client}} and {{.Rules}} by internal/cpapi/gen. DO NOT EDIT.
+	`// SPDX-FileCopyrightText: 2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
+// Code generated from {{.Client}} and {{.Rules}} by internal/cpapi/gen. DO NOT EDIT.
 
 // Every response type below decodes through Validate, so a body that does not
 // carry what this client was generated to expect fails the decode with
@@ -609,6 +614,8 @@ func (d *{{.}}) UnmarshalJSON(data []byte) error {
 	return Validate(data, d)
 }
 {{end}}`))
+
+// REUSE-IgnoreEnd
 
 // tag is one field's validator tag, in the order the rules file lists it.
 type tag struct {
