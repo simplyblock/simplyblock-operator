@@ -20,12 +20,17 @@ package node
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"sync"
 	"testing"
 
 	"github.com/simplyblock/atlas/ptr"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/webapi"
 )
 
 // requested runs the Requesting step of one action against a node the control
@@ -331,5 +336,72 @@ func TestAnUnprovisionedNodeEndsTheOperation(t *testing.T) {
 	var fatal *terminalStepError
 	if !errors.As(err, &fatal) {
 		t.Errorf("err = %v, want the terminal kind for a node with no backend behind it", err)
+	}
+}
+
+// shutdownRequests runs the Requesting step of a Shutdown against an online node
+// through the HTTP client, and returns the query string of every shutdown request
+// the control plane received. It goes through the wire rather than a scripted
+// fake because the control plane reads force from the query, and a fake that
+// records an argument cannot say whether the argument reached the request.
+func shutdownRequests(t *testing.T, force *bool) []string {
+	t.Helper()
+	var (
+		mu      sync.Mutex
+		queries []string
+	)
+	nodePath := "/api/v2/clusters/" + opsClusterID + "/storage-nodes/" + opsNodeID
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		switch {
+		case req.Method == http.MethodPost && req.URL.Path == nodePath+"/shutdown":
+			mu.Lock()
+			queries = append(queries, req.URL.RawQuery)
+			mu.Unlock()
+			w.WriteHeader(http.StatusAccepted)
+		case req.Method == http.MethodGet && req.URL.Path == nodePath:
+			_ = json.NewEncoder(w).Encode(NodeReading{UUID: opsNodeID, Status: nodeStatusOnline})
+		default:
+			http.NotFound(w, req)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	r, _ := anOpsWorld(t, &httpControlPlane{client: webapi.NewClient(server.URL)})
+	ops := anOperation("a-shutdown", simplyblockv1alpha2.StorageNodeOpsActionShutdown)
+	ops.Spec.Force = force
+	if _, err := performing(t, r, ops, stepRequesting); err != nil {
+		t.Fatalf("the shutdown request: %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	return queries
+}
+
+// A forced Shutdown reaches the control plane forced, which is what lets it past
+// the resource floors, and an unforced one does not.
+//
+// Regression: SFAM-2871 — a StorageNodeOps Shutdown with spec.force was sent
+// unforced, refused with 409 on the 2+2 scheme's node floor, and failed its step
+// deadline, while `sbctl sn shutdown --force` on the same cluster succeeded.
+func TestAShutdownCarriesForceOnlyWhenTheSpecSetsIt(t *testing.T) {
+	cases := []struct {
+		name  string
+		force *bool
+		want  string
+	}{
+		{"forced", ptr.To(true), "force=true"},
+		{"not forced", ptr.To(false), ""},
+		{"force absent", nil, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			queries := shutdownRequests(t, c.force)
+			if len(queries) != 1 {
+				t.Fatalf("the control plane received %d shutdown request(s), want one", len(queries))
+			}
+			if queries[0] != c.want {
+				t.Errorf("the shutdown request carried query %q, want %q", queries[0], c.want)
+			}
+		})
 	}
 }

@@ -345,7 +345,7 @@ func (r *StorageNodeOpsReconciler) drainShutDown(
 	}
 
 	claimed, err := r.once(ctx, ops, func() error {
-		if err := r.API.ShutdownNode(ctx, clusterID, nodeID); err != nil {
+		if err := r.API.ShutdownNode(ctx, clusterID, nodeID, false); err != nil {
 			if deferral := shutdownDeferral(ops, err); deferral != nil {
 				return deferral
 			}

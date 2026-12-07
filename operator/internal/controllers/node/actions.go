@@ -95,7 +95,7 @@ func (r *StorageNodeOpsReconciler) request(
 			return true, nil
 		}
 		call = func() error {
-			if err := r.API.ShutdownNode(ctx, clusterID, nodeID); err != nil {
+			if err := r.API.ShutdownNode(ctx, clusterID, nodeID, boolValue(ops.Spec.Force)); err != nil {
 				return fmt.Errorf("shut down node %s: %w", ops.Spec.NodeRef, err)
 			}
 			return nil
