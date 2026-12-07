@@ -78,8 +78,8 @@ func TestBuildStorageNodeSetAPIClientShape(t *testing.T) {
 	if want := "simplyblock-storage-node-api.kube-storage.svc"; tr.TLSClientConfig.ServerName != want {
 		t.Fatalf("ServerName = %q, want %q", tr.TLSClientConfig.ServerName, want)
 	}
-	if tr.TLSClientConfig.MinVersion != tls.VersionTLS12 {
-		t.Fatalf("MinVersion = %d, want %d", tr.TLSClientConfig.MinVersion, tls.VersionTLS12)
+	if tr.TLSClientConfig.MinVersion != tls.VersionTLS13 {
+		t.Fatalf("MinVersion = %d, want %d", tr.TLSClientConfig.MinVersion, tls.VersionTLS13)
 	}
 	if tr.TLSClientConfig.RootCAs == nil {
 		t.Fatalf("RootCAs not set")

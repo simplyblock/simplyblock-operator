@@ -275,13 +275,22 @@ spec:
                             enableMutualTLS:
                               default: true
                               type: boolean
+                              x-kubernetes-validations:
+                                - message: tls.enableMutualTLS is immutable once the control plane exists
+                                  rule: self == oldSelf
                             enableTLS:
                               default: true
                               type: boolean
+                              x-kubernetes-validations:
+                                - message: tls.enableTLS is immutable once the control plane exists
+                                  rule: self == oldSelf
+                            minVersion:
+                              default: "1.3"
+                              enum:
+                                - "1.2"
+                                - "1.3"
+                              type: string
                           type: object
-                          x-kubernetes-validations:
-                            - message: tls is immutable once the control plane exists
-                              rule: self == oldSelf
                         tolerations:
                           items:
                             properties:

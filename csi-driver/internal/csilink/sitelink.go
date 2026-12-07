@@ -101,7 +101,7 @@ func siteLinkDialer(ctx context.Context, kube kubernetes.Interface, namespace, a
 			if !roots.AppendCertsFromPEM([]byte(cm.Data["ca.crt"])) {
 				return nil, fmt.Errorf("site link: %s/%s holds no PEM certificate", namespace, siteLinkCAConfigMap)
 			}
-			return link.TLSDialer(address, &tls.Config{RootCAs: roots, ServerName: host, MinVersion: tls.VersionTLS12}), nil
+			return link.TLSDialer(address, &tls.Config{RootCAs: roots, ServerName: host, MinVersion: tls.VersionTLS13}), nil
 		}
 		select {
 		case <-ctx.Done():

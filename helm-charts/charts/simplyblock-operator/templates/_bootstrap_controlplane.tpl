@@ -96,6 +96,9 @@ spec:
       tls:
         enableTLS: {{ .Values.tls.enabled }}
         enableMutualTLS: {{ and .Values.tls.enabled .Values.tls.mutual_enabled }}
+        {{- with .Values.tls.min_version }}
+        minVersion: {{ . | quote }}
+        {{- end }}
       {{- if .Values.controlplane.observability.enabled }}
       # The monitoring stack this chart installs beside the control plane. The
       # control plane opens its Graylog input and creates its Grafana user when

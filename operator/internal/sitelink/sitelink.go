@@ -174,7 +174,7 @@ func (l *Link) tlsDialer(ctx context.Context) (link.Dialer, error) {
 			if !roots.AppendCertsFromPEM([]byte(cm.Data[caKey])) {
 				return nil, fmt.Errorf("site link: %s/%s holds no PEM certificate", l.CANamespace, caConfigMap)
 			}
-			return link.TLSDialer(l.Address, &tls.Config{RootCAs: roots, ServerName: host, MinVersion: tls.VersionTLS12}), nil
+			return link.TLSDialer(l.Address, &tls.Config{RootCAs: roots, ServerName: host, MinVersion: tls.VersionTLS13}), nil
 		}
 		select {
 		case <-ctx.Done():

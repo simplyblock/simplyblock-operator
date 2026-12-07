@@ -1613,6 +1613,19 @@ tls:
   # Prometheus, and the FoundationDB peers.
   mutual_enabled: true
 
+  # Every simplyblock API, RPC proxy, webhook and metrics server requires
+  # TLS 1.3, the only version with post-quantum key exchange (X25519MLKEM768,
+  # used when the client's TLS library offers it). FoundationDB's own TLS is not
+  # covered. The management API is the one of these servers reached by clients
+  # outside the deployment (the Proxmox plugin, REST automation), so its minimum
+  # alone can be lowered for a client whose TLS library lacks TLS 1.3. Such a
+  # client gets classical key exchange. Applies to the standalone profile only
+  # and is ignored when tls.enabled is false. Changeable after install. Quote the
+  # value.
+  # -- Lowest TLS version the management API accepts, `"1.3"` or `"1.2"`. All other servers require
+  # TLS 1.3.
+  min_version: "1.3"
+
 
 
 # The release upgrade (operator/docs/designs/design-release-upgrade.md §7). On an

@@ -165,7 +165,9 @@ func TLSConnect(endpoint string) (string, http.RoundTripper, error) {
 	}
 
 	endpoint = strings.Replace(endpoint, "http://", "https://", 1)
-	tlsCfg := &tls.Config{RootCAs: pool, ServerName: tlsServerName(endpoint)}
+	// TLS 1.2 floor: the endpoint is user-supplied and may sit behind a TLS 1.2-only
+	// proxy. TLS 1.3 and post-quantum key exchange are still negotiated when offered.
+	tlsCfg := &tls.Config{RootCAs: pool, ServerName: tlsServerName(endpoint), MinVersion: tls.VersionTLS12}
 
 	if mode == tlsAuthenticated {
 		certFile := envOr(envTLSCert, defaultTLSCert)
