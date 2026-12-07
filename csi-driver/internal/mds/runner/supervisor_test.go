@@ -352,7 +352,7 @@ func TestAGuestThatStaysUnhealthyAfterBootIsKilled(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		q.stop(nil)
-		<-done
+		<-done //nolint:errcheck // the test fails on the line below, so what Run returned does not matter
 		t.Fatal("the guest stayed unhealthy past the deadline and Run kept it running: nothing restarts the pod")
 	}
 	if !q.killed.Load() {

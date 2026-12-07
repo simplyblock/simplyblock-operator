@@ -25,6 +25,14 @@ linters:
     - unparam
     - unused
   settings:
+    goconst:
+      # Strings passed as call arguments or set in composite literals are not
+      # counted: column headers, iptables arguments, object kinds, and test
+      # fixtures read better inline than as constants. Setting exclude-types
+      # overrides ignore-calls, so Call is listed alongside CompositeLit.
+      exclude-types:
+        - Call
+        - CompositeLit
     misspell:
       # exportfs(8) is the name of the command that publishes an NFS export.
       # misspell reads it as a typo for the plural of export, which it is not.
