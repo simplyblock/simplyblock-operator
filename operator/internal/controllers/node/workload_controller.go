@@ -134,12 +134,14 @@ func (r *StorageNodeWorkloadReconciler) SetupWithManager(mgr ctrl.Manager) error
 		Watches(&corev1.Pod{},
 			handler.EnqueueRequestsFromMapFunc(r.clusterOfAgentPod),
 			builder.WithPredicates(isAgentPod())).
-		// Every cluster's storage-node ServiceAccount, in whichever namespace,
-		// carries the singleton ControlPlane's EKS role, so a changed role is
-		// applied right away rather than on the next unrelated event.
+		// Two things every cluster's workload takes from the singleton
+		// ControlPlane, in whichever namespace: the EKS role its storage-node
+		// ServiceAccount carries, and the image of the DaemonSet when the cluster
+		// names none. A change of either is applied right away rather than on
+		// the next unrelated event.
 		Watches(&simplyblockv1alpha2.ControlPlane{},
 			handler.EnqueueRequestsFromMapFunc(r.everyCluster),
-			builder.WithPredicates(eksRoleChanged())).
+			builder.WithPredicates(controlPlaneInputsChanged())).
 		Complete(r)
 }
 
@@ -482,15 +484,10 @@ func (r *StorageNodeWorkloadReconciler) image(
 			"spec.storageNodes.image is unset and ControlPlane %s cannot be read: %w",
 			SingletonControlPlaneName, err)
 	}
-	if local := controlPlane.Spec.Source.Local; local != nil && local.Image != "" {
-		return string(local.Image), nil
-	}
-	// A managed control plane is a different Kubernetes cluster's install and
-	// carries no image of its own here to fall back to -- spec.source.managed
-	// says where the control plane is, not what this cluster's storage nodes
-	// should run. StorageNodeImage is the only source of a default left.
-	if managed := controlPlane.Spec.Source.Managed; managed != nil && managed.StorageNodeImage != "" {
-		return string(managed.StorageNodeImage), nil
+	// One function answers both this and the watch that wakes the pass, so an
+	// image the DaemonSet is built from is always one whose change is noticed.
+	if image := controlPlaneStorageNodeImage(&controlPlane); image != "" {
+		return image, nil
 	}
 	return "", fmt.Errorf(
 		"spec.storageNodes.image is unset and ControlPlane %s states no managed image",
@@ -520,11 +517,18 @@ func (r *StorageNodeWorkloadReconciler) eksRoleARN(ctx context.Context) (string,
 // eksRoleChangedReason is the event a changed EKS role leaves on each cluster.
 const eksRoleChangedReason = "EKSRoleChanged"
 
-// eksRoleChanged admits a ControlPlane singleton event that can change the
-// storage-node ServiceAccount's EKS role: its creation, its deletion, and an
-// edit of spec.source.local.eksRoleARN. Any other edit leaves the account as
-// it is and wakes nothing here.
-func eksRoleChanged() predicate.Predicate {
+// controlPlaneInputsChanged admits a ControlPlane singleton event that can
+// change what a cluster's workload is built from: its creation, its deletion,
+// an edit of spec.source.local.eksRoleARN, which the storage-node
+// ServiceAccount carries, and an edit of the image the storage-node DaemonSet
+// falls back to. Any other edit leaves both as they are and wakes nothing
+// here.
+//
+// The image is in the list because nothing else reports it. A DaemonSet
+// built once from the ControlPlane's image kept that image when the control
+// plane moved to another one, until a node or a pod happened to change: the
+// control plane and the agents ran different versions meanwhile.
+func controlPlaneInputsChanged() predicate.Predicate {
 	return predicate.Funcs{
 		CreateFunc: func(e event.CreateEvent) bool { return e.Object.GetName() == SingletonControlPlaneName },
 		DeleteFunc: func(e event.DeleteEvent) bool { return e.Object.GetName() == SingletonControlPlaneName },
@@ -532,10 +536,34 @@ func eksRoleChanged() predicate.Predicate {
 			if e.ObjectNew.GetName() != SingletonControlPlaneName {
 				return false
 			}
-			return controlPlaneEKSRole(e.ObjectOld) != controlPlaneEKSRole(e.ObjectNew)
+			return controlPlaneEKSRole(e.ObjectOld) != controlPlaneEKSRole(e.ObjectNew) ||
+				controlPlaneStorageNodeImage(e.ObjectOld) != controlPlaneStorageNodeImage(e.ObjectNew)
 		},
 		GenericFunc: func(event.GenericEvent) bool { return false },
 	}
+}
+
+// controlPlaneStorageNodeImage is the image a ControlPlane gives the
+// storage-node DaemonSet of a cluster that names none: a local control
+// plane's own image, or the one a managed control plane states for this
+// purpose. It is empty when the ControlPlane states neither.
+//
+// A managed control plane is a different Kubernetes cluster's install and
+// carries no image of its own here: spec.source.managed says where the
+// control plane is, not what this cluster's storage nodes run, so
+// storageNodeImage is the only default it has.
+func controlPlaneStorageNodeImage(object client.Object) string {
+	cp, ok := object.(*simplyblockv1alpha2.ControlPlane)
+	if !ok {
+		return ""
+	}
+	if local := cp.Spec.Source.Local; local != nil && local.Image != "" {
+		return string(local.Image)
+	}
+	if managed := cp.Spec.Source.Managed; managed != nil {
+		return string(managed.StorageNodeImage)
+	}
+	return ""
 }
 
 // controlPlaneEKSRole is the role a ControlPlane states, empty when it states
