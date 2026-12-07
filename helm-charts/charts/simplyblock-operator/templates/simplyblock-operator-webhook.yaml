@@ -188,7 +188,7 @@ webhooks:
   - expression: '!has(object.spec) || !has(oldObject.spec) || object.spec != oldObject.spec'
     name: spec-changed
   matchPolicy: Equivalent
-  name: voperatormanaged-clusterdeploymentconfigs.storage.simplyblock.io
+  name: vmanaged-clusterdeploymentconfigs.storage.simplyblock.io
   rules:
   - apiGroups:
     - storage.simplyblock.io
@@ -211,7 +211,7 @@ webhooks:
   - expression: '!has(object.spec) || !has(oldObject.spec) || object.spec != oldObject.spec'
     name: spec-changed
   matchPolicy: Equivalent
-  name: voperatormanaged-controlplanes.storage.simplyblock.io
+  name: vmanaged-controlplanes.storage.simplyblock.io
   rules:
   - apiGroups:
     - storage.simplyblock.io
@@ -234,7 +234,7 @@ webhooks:
   - expression: '!has(object.spec) || !has(oldObject.spec) || object.spec != oldObject.spec'
     name: spec-changed
   matchPolicy: Equivalent
-  name: voperatormanaged-nfsexports.storage.simplyblock.io
+  name: vmanaged-nfsexports.storage.simplyblock.io
   rules:
   - apiGroups:
     - storage.simplyblock.io
@@ -257,7 +257,7 @@ webhooks:
   - expression: '!has(object.spec) || !has(oldObject.spec) || object.spec != oldObject.spec'
     name: spec-changed
   matchPolicy: Equivalent
-  name: voperatormanaged-storagebackups.storage.simplyblock.io
+  name: vmanaged-storagebackups.storage.simplyblock.io
   rules:
   - apiGroups:
     - storage.simplyblock.io
@@ -280,7 +280,7 @@ webhooks:
   - expression: '!has(object.spec) || !has(oldObject.spec) || object.spec != oldObject.spec'
     name: spec-changed
   matchPolicy: Equivalent
-  name: voperatormanaged-storageclusters.storage.simplyblock.io
+  name: vmanaged-storageclusters.storage.simplyblock.io
   rules:
   - apiGroups:
     - storage.simplyblock.io
@@ -303,7 +303,7 @@ webhooks:
   - expression: '!has(object.spec) || !has(oldObject.spec) || object.spec != oldObject.spec'
     name: spec-changed
   matchPolicy: Equivalent
-  name: voperatormanaged-storagedevices.storage.simplyblock.io
+  name: vmanaged-storagedevices.storage.simplyblock.io
   rules:
   - apiGroups:
     - storage.simplyblock.io
@@ -326,7 +326,7 @@ webhooks:
   - expression: '!has(object.spec) || !has(oldObject.spec) || object.spec != oldObject.spec'
     name: spec-changed
   matchPolicy: Equivalent
-  name: voperatormanaged-storagenodes.storage.simplyblock.io
+  name: vmanaged-storagenodes.storage.simplyblock.io
   rules:
   - apiGroups:
     - storage.simplyblock.io

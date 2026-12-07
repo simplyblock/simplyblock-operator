@@ -8,9 +8,12 @@
 package main
 
 import (
+	"os"
 	"reflect"
 	"strings"
 	"testing"
+
+	"sigs.k8s.io/yaml"
 )
 
 // The webhook table keeps a segment per JSON level, with "*" where the path
@@ -78,7 +81,7 @@ func TestRenderWebhookRegistersEachKindAndSkipsStatus(t *testing.T) {
 		"package fixture",
 		"// +kubebuilder:webhook:path=/validate-operator-managed-fields,mutating=false,failurePolicy=fail," +
 			"matchPolicy=Equivalent,sideEffects=None,groups=fixture.simplyblock.io,resources=widgets,verbs=update," +
-			"versions=v1beta1,name=voperatormanaged-widgets.fixture.simplyblock.io,admissionReviewVersions=v1",
+			"versions=v1beta1,name=vmanaged-widgets.fixture.simplyblock.io,admissionReviewVersions=v1",
 		`{Group: "fixture.simplyblock.io", Version: "v1beta1", Kind: "Widget"}: {`,
 		`{Path: "spec.owner", Segments: []string{"spec", "owner"}},`,
 		`{Path: "spec.steward", Segments: []string{"spec", "steward"}, Writers: []string{"hub"}},`,
@@ -147,5 +150,56 @@ func TestAnnotationsArePerVersionJSON(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("annotations = %v, want %v", got, want)
+	}
+}
+
+// A webhook name is one the Operator Lifecycle Manager can install. It selects
+// the webhook configurations of a bundle by a label whose value is the webhook's
+// name, and a label value holds 63 characters: with one name longer than that it
+// fails the install at that webhook and creates none of the ones after it.
+func TestRenderWebhookRefusesANameTooLongForALabelValue(t *testing.T) {
+	const kind, plural = "Widgetdeploymentconfigurationtemplate", "widgetdeploymentconfigurationtemplates"
+	managed := Managed{
+		"fixture.simplyblock.io/" + kind: {"v1beta1": {
+			{Path: "spec.owner", Segments: []string{"spec", "owner"}},
+		}},
+	}
+	plurals := map[string]string{"fixture.simplyblock.io/" + kind: plural}
+	_, err := renderWebhook(managed, plurals, "fixture")
+	if err == nil {
+		t.Fatalf("renderWebhook accepted a webhook name of more than %d characters for %s", maxWebhookNameLength, plural)
+	}
+	if !strings.Contains(err.Error(), plural) {
+		t.Errorf("the error does not name the resource %q: %v", plural, err)
+	}
+}
+
+// Every webhook the operator registers, generated or written by hand, has a
+// name the Operator Lifecycle Manager can install.
+func TestEveryRegisteredWebhookNameFitsALabelValue(t *testing.T) {
+	raw, err := os.ReadFile("../../config/webhook/manifests.yaml")
+	if err != nil {
+		t.Fatalf("reading the webhook manifests: %v", err)
+	}
+	var names int
+	for _, doc := range strings.Split(string(raw), "\n---\n") {
+		var config struct {
+			Webhooks []struct {
+				Name string `json:"name"`
+			} `json:"webhooks"`
+		}
+		if err := yaml.Unmarshal([]byte(doc), &config); err != nil {
+			t.Fatalf("parsing the webhook manifests: %v", err)
+		}
+		for _, webhook := range config.Webhooks {
+			names++
+			if len(webhook.Name) > maxWebhookNameLength {
+				t.Errorf("webhook name %q has %d characters, more than the %d a label value holds",
+					webhook.Name, len(webhook.Name), maxWebhookNameLength)
+			}
+		}
+	}
+	if names == 0 {
+		t.Fatal("the webhook manifests register no webhook")
 	}
 }
