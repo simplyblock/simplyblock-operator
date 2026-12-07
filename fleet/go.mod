@@ -1,6 +1,6 @@
 module github.com/simplyblock/fleet
 
-go 1.26.10
+go 1.27.4
 
 require (
 	github.com/google/cel-go v0.29.0

@@ -1,6 +1,6 @@
 module github.com/simplyblock/simplyblock-operator/support-tool
 
-go 1.26.10
+go 1.27.4
 
 replace github.com/simplyblock/atlas => ../atlas-lib
 

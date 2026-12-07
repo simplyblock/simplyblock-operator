@@ -9,7 +9,7 @@
 # The build context is the repository root, because this module resolves
 # atlas-lib and the operator through local replace directives and a Docker build
 # cannot reach outside its context.
-FROM --platform=$BUILDPLATFORM golang:1.26 AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27 AS builder
 ARG TARGETOS
 ARG TARGETARCH
 
