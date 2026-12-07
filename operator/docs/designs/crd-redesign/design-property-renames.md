@@ -274,12 +274,21 @@ effective configuration of an object nobody edited.**
 
 ### 3.2 A second version with a conversion webhook
 
-`v1alpha2` is added as the storage version carrying the new names, `v1alpha1`
-stays served and deprecated carrying the old ones, and a conversion webhook
-translates between them. Every object already stored is readable under both
-versions from the moment the webhook is up, which satisfies §3.1 without a
-fallback path in any reconciler: a controller reads `v1alpha2` and never learns
-that an older spelling exists.
+`v1alpha2` is added as the storage version carrying the new names, and a
+conversion webhook translates from `v1alpha1`, which carries the old ones. Both
+exist only during an upgrade. The upgrade tool applies its own copies of the
+seven CRDs, serving both versions, deploys the webhook, and migrates the stored
+objects ([`design-api-upgrade.md`](design-api-upgrade.md) §6, §11, §24). Every
+object already stored is readable under both versions from the moment the
+webhook is up, which satisfies §3.1 without a fallback path in any reconciler: a
+controller reads `v1alpha2` and never learns that an older spelling exists.
+
+**The installed CRDs serve `v1alpha2` alone.** The Helm chart, the OLM bundle,
+and the Kustomize installer deploy no conversion webhook, and the operator reads
+nothing at `v1alpha1`. A fresh install has no `v1alpha1` object to read, and an
+existing one reaches `v1alpha2` through the upgrade tool, so outside an upgrade
+nothing needs the old version
+([`design-api-upgrade.md`](design-api-upgrade.md) §7.4).
 
 **This is the mechanism that scales to the whole inventory rather than to part of
 it.** A read-time fallback handles a field renamed in place, and degrades as soon
@@ -292,11 +301,11 @@ function signature was designed for. The same holds for the enum recasing of
 §2.5, where the old and new value occupy one field and a fallback has nowhere to
 put the second reading.
 
-**It is also the only mechanism that keeps the old spelling working for a client
-the operator does not control.** A read-time fallback lives in the operator, so it
-covers what the operator reads and nothing else. A conversion webhook lives in the
-API server's path, so `kubectl`, Argo CD, Flux, and anything else applying a
-`v1alpha1` manifest keep working unchanged and unaware.
+**A `v1alpha1` manifest outside the cluster is not kept working.** `kubectl`,
+Argo CD, Flux, and anything else that applies one is refused once the upgrade
+has finished, because the installed CRDs no longer serve the version. The
+manifest describes the old shape, so it is rewritten at `v1alpha2`; the upgrade
+tool migrates what the cluster stores, and it cannot edit a Git repository.
 
 **Three costs come with it, and none of them is avoidable by care.**
 
@@ -644,11 +653,12 @@ spellings or a documented break.
 
 ## 6. Open Questions
 
-**Q1: When `v1alpha1` stops being served.** §3.2 keeps it served and deprecated,
-and nothing here says for how long. Removing it is what ends the conversion's
-maintenance and deletes the annotation stash of §3.3, and keeping it costs a
-conversion function per kind that has to stay correct as `v1alpha2` evolves. The
-answer does not block the work, because every row lands the same way regardless.
+**Q1: When the conversion code is deleted.** The installed CRDs never serve
+`v1alpha1` (§3.2), so the question is how long the upgrade tool has to convert
+from it: as long as an installation of a release before `v1alpha2` can still be
+upgraded. Deleting it ends the conversion's maintenance and the annotation stash
+of §3.3, and keeping it costs a conversion function per kind that has to stay
+correct as `v1alpha2` evolves.
 
 **Q2: Whether the three `enabled` toggles are flattened or renamed in place.**
 `design-crd-model.md` §9.6 defers this and `design-storagecluster.md` §3.1 answers
