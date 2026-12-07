@@ -3,6 +3,7 @@
 # in templates/validate-values.yaml read the chart's defaults here, because Helm keeps
 # values.yaml out of what a template can read.
 # SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH (modifications)
 # Copyright (c) Arm Limited and Contributors
 # Copyright (c) Intel Corporation
 ---

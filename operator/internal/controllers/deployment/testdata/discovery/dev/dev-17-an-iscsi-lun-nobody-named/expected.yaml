@@ -1,6 +1,3 @@
-# SPDX-FileCopyrightText: 2026 simplyblock GmbH
-# SPDX-License-Identifier: Apache-2.0
-
 metadata:
   labels:
     storage.simplyblock.io/nodeprobe-run: discover-dev-17
