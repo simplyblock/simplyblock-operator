@@ -45,16 +45,21 @@ var _ = ginkgo.Describe("SPDKCSI-RECONNECT-GUARDIAN", func() {
 			ginkgo.By("do NOT touch the pod; wait for the guardian to restart it and restage the volume")
 			// The workload is an idle `sleep`, so it never restarts on its own. Only
 			// the guardian will replace it. A new-UID Ready pod therefore proves the
-			// guardian acted, and the test confirms the volume is usable again on it. Allow
+			// guardian acted, and the test confirms the pre-outage marker is on it. Allow
 			// a full guardian poll cycle (default 5m) plus the restart and restage.
-			token := "recovered-" + w.ns
 			gomega.Eventually(func() error {
 				if !guardianReplacedPod(f.ClientSet, w.ns, w.appLabel, origUID) {
 					return fmt.Errorf("guardian has not restarted the pod yet (still UID %s)", origUID)
 				}
-				return verifyVolumeUsableE(f, w.ns, w.appLabel, m, token)
+				return verifyMarkerE(f, w.ns, w.appLabel, m, w.marker)
 			}, 12*time.Minute, 10*time.Second).Should(gomega.Succeed(),
-				"guardian did not restart the pod and restage the volume after total path loss")
+				"guardian did not restart the pod and restage the volume with its data after total path loss")
+
+			token := "recovered-" + w.ns
+			gomega.Eventually(func() error {
+				return verifyVolumeUsableE(f, w.ns, w.appLabel, m, token)
+			}, 2*time.Minute, 10*time.Second).Should(gomega.Succeed(),
+				"volume not usable on the guardian's replacement pod")
 		})
 
 		// Regression test for issue #423: a pod backed by two PVCs (two lvols) must
