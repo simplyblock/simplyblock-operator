@@ -28,6 +28,14 @@ SPDK_IMAGE_TAG     ?= $(RELEASE_IMAGE_TAG)
 NUMA_PLUGIN_IMAGE_BASE ?= quay.io/simplyblock-io/numa-resource-plugin
 NUMA_PLUGIN_IMAGE_TAG  ?= v1.0.0
 
+# OLM offers a bundle as the update of every installed release in its
+# olm.skipRange, and of no other: no published bundle names the one it replaces.
+# The range starts at the oldest release the release upgrade accepts, the
+# MinimumSource of the newest module in internal/upgrade/releases, which
+# TestTheBundleSkipRangeStartsAtTheOldestReleaseTheUpgradeAccepts holds this to.
+OLM_SKIP_RANGE_FROM ?= 26.4.0-beta6
+OLM_SKIP_RANGE      ?= >=$(OLM_SKIP_RANGE_FROM) <$(VERSION)
+
 YQ_CSV_EXPR = .metadata.annotations.containerImage = strenv(OPERATOR_IMG) \
   | .spec.relatedImages = [{"name": "simplyblock-operator", "image": strenv(OPERATOR_IMG)}, \
     {"name": "simplyblock", "image": strenv(CLUSTER_IMG)}, \
@@ -397,6 +405,9 @@ bundle: yq kustomize verify-config-yaml verify-crd-kustomization ## Generate bun
 	REBALANCER_IMG="$(REBALANCER_IMG_BASE)@$$REBALANCER_DIGEST" \
 	NUMA_PLUGIN_IMG="$(NUMA_PLUGIN_IMAGE_BASE):$(NUMA_PLUGIN_IMAGE_TAG)@$$NUMA_PLUGIN_DIGEST" \
 	"$(YQ)" e '$(YQ_CSV_EXPR)' -i bundle/manifests/simplyblock-operator.clusterserviceversion.yaml; \
+	OLM_SKIP_RANGE='$(OLM_SKIP_RANGE)' \
+	"$(YQ)" e '.metadata.annotations."olm.skipRange" = strenv(OLM_SKIP_RANGE)' \
+	  -i bundle/manifests/simplyblock-operator.clusterserviceversion.yaml; \
 	OPENSHIFT_VERSION="$(OPENSHIFT_VERSION)" \
 	"$(YQ)" e '$(YQ_ANNOTATIONS_EXPR)' -i bundle/metadata/annotations.yaml;
 
