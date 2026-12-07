@@ -19,7 +19,7 @@ SPDX-FileCopyrightText = "The Kubernetes Authors (kubernetes-csi/external-snapsh
 SPDX-License-Identifier = "Apache-2.0"
 
 [[annotations]]
-path = ["**/zz_generated*.go", "**/config/crd/bases/*.yaml", "**/crds/*.yaml", "operator/config/rbac/role.yaml", "operator/config/webhook/manifests.yaml", "helm-charts/charts/simplyblock-operator/templates/roles/manager_role.yaml", "helm-charts/charts/simplyblock-operator/templates/simplyblock-operator-webhook.yaml", "operator/internal/controllers/deployment/testdata/discovery/baseline.yaml", "operator/internal/controllers/deployment/testdata/discovery/**/expected.yaml"]
+path = ["**/zz_generated*.go", "**/config/crd/bases/*.yaml", "**/crds/*.yaml", "operator/config/rbac/role.yaml", "operator/config/webhook/manifests.yaml", "helm-charts/charts/simplyblock-operator/templates/roles/manager_role.yaml", "helm-charts/charts/simplyblock-operator/templates/simplyblock-operator-webhook.yaml", "operator/internal/controllers/deployment/testdata/discovery/baseline.yaml", "operator/internal/controllers/deployment/testdata/discovery/**/expected.yaml", "fleet/config/addon/addontemplate.yaml", "fleet/config/agent-hub/role.yaml", "fleet/config/manager/role.yaml", "test/integration/controlplane/*.gen.go"]
 precedence = "override"
 SPDX-FileCopyrightText = "2023-2026 simplyblock GmbH"
 SPDX-License-Identifier = "Apache-2.0"
