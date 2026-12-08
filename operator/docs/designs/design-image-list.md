@@ -16,11 +16,13 @@
 
 | Phase                | Status  | What it delivers                                                                                                                                | Sections |
 |----------------------|---------|-------------------------------------------------------------------------------------------------------------------------------------------------|----------|
+| **Phase 0** (§7)     | Planned | `atlas-lib/kube/served`, and every existing served-API question in the operator and in atlas-lib moved to it                                    | §7       |
 | **Phase 1** (§4, §6) | Planned | The base file, embedded in the binary, and the resolver every controller asks. Built images resolve to their development tag                    | §4, §6   |
-| **Phase 2** (§5)     | Planned | Build fragments, the seal job, the sealed file as the last layer of the operator image, and the CSV, chart, and release asset generated from it | §5, §13  |
-| **Phase 3** (§7)     | Planned | The `simplyblock-images` ConfigMap: resolved defaults written by the operator, overrides read from the installation                             | §7       |
+| **Phase 2** (§5)     | Planned | Build fragments, the seal job, the sealed file as the last layer of the operator image, and the CSV, chart, and release asset generated from it | §5, §14  |
+| **Phase 3** (§8)     | Planned | The `simplyblock-images` ConfigMap: resolved defaults written by the operator, overrides read from the installation                             | §8       |
 
-Each phase ships on its own. Phase 1 replaces the scattered defaults with one
+Each phase ships on its own. Phase 0 changes no behavior and gives Phase 1 the
+question its `apiVersion` matcher asks. Phase 1 replaces the scattered defaults with one
 file and one lookup, and changes no image any cluster runs. Phase 2 makes every
 default of a release a digest without touching the runtime. Phase 3 adds the
 cluster-side view and the override path, and depends on the resolver of Phase 1
@@ -36,14 +38,15 @@ alone.
 4. [The Base File](#4-the-base-file)
 5. [Build, Seal, and Publication](#5-build-seal-and-publication)
 6. [Resolution at Runtime](#6-resolution-at-runtime)
-7. [The `simplyblock-images` ConfigMap](#7-the-simplyblock-images-configmap)
-8. [Controller Design](#8-controller-design)
-9. [Configuration](#9-configuration)
-10. [Failure Modes and Fallback](#10-failure-modes-and-fallback)
-11. [Observability](#11-observability)
-12. [Testing Strategy](#12-testing-strategy)
-13. [Migration Strategy](#13-migration-strategy)
-14. [Open Questions](#14-open-questions)
+7. [Served APIs](#7-served-apis)
+8. [The `simplyblock-images` ConfigMap](#8-the-simplyblock-images-configmap)
+9. [Controller Design](#9-controller-design)
+10. [Configuration](#10-configuration)
+11. [Failure Modes and Fallback](#11-failure-modes-and-fallback)
+12. [Observability](#12-observability)
+13. [Testing Strategy](#13-testing-strategy)
+14. [Migration Strategy](#14-migration-strategy)
+15. [Open Questions](#15-open-questions)
 
 Appendices:
 
@@ -143,6 +146,8 @@ after the build, so no file written before the build can hold them.
   and every combination of the two resolves to exactly one image, checked before
   the release ships.
 - A controller obtains an image by one call with a compile-time checked name.
+- Whether the cluster serves a group, a group version, a resource, or a kind is
+  answered by one atlas-lib package, for the operator and for atlas-lib itself.
 - An installation overrides any image without rebuilding anything, and the
   override survives an operator upgrade.
 - An operator upgrade moves every image the installation did not override.
@@ -157,7 +162,7 @@ after the build, so no file written before the build can hold them.
   design feeds and does not replace.
 - **The images the control plane starts by itself.** The control plane reports
   its own default SPDK images (`StorageCluster.status.defaultSpdkImage`). How the
-  list relates to that default is Q1 of §14.
+  list relates to that default is Q1 of §15.
 - **Choosing an image per CPU architecture.** Every entry is a multi-architecture
   manifest list, and the seal job checks that it is (§5.3).
 - **Overriding one alternative of an entry.** An override replaces the entry on
@@ -228,10 +233,9 @@ installs the operator, and the operator learns it from `SB_OPERATOR_IMAGE` as it
 does today. The seal job could not record it anyway, because the sealed image is
 the one being produced.
 
-**Served API versions come from atlas-lib.** The resolver asks the served-API
-detection planned for `atlas-lib/kube/served`, which replaces the discovery
-helpers the operator carries today (`DiscoveredSnapshotAPI`, `serverHasResource`).
-That extraction lands before Phase 1.
+**Served API versions come from atlas-lib.** The resolver asks
+`atlas-lib/kube/served` (§7), which replaces the discovery and RESTMapper
+helpers the operator and atlas-lib carry today.
 
 ---
 
@@ -289,7 +293,7 @@ installation that overrides it.
 | `image`        | image reference         | required | The default image. A digest for a pinned entry, a repository for a built one                                  |
 | `alternatives` | list                    | empty    | Images that replace `image` where their matchers hold (§4.3)                                                  |
 | `source`       | `pinned`, `build/<job>` | `pinned` | `build/<job>` leaves the digest to that build job's fragment (§5.1)                                           |
-| `rollout`      | `Auto`, `Upgrade`       | `Auto`   | `Upgrade` keeps a change to this entry from restarting anything until the upgrade operation moves it (§7.5)   |
+| `rollout`      | `Auto`, `Upgrade`       | `Auto`   | `Upgrade` keeps a change to this entry from restarting anything until the upgrade operation moves it (§8.5)   |
 | `mirror`       | boolean                 | `true`   | Whether `SB_IMAGE_MIRROR_REGISTRY` rewrites the image. Also settable per alternative                          |
 | `pullByTag`    | boolean                 | `false`  | The deploying component references the image by its tag, so the release asset lists the tag beside the digest |
 | `environment`  | distribution            | unset    | The entry is deployed only on this environment. A deployment condition, not an alternative                    |
@@ -307,7 +311,8 @@ An alternative names one or both matchers:
   `Talos`, `EKS`, and the others), concluded once at operator startup.
 - **`apiVersion`** is one group version, such as
   `groupsnapshot.storage.k8s.io/v1`. It holds when the cluster serves that group
-  version, whether a CRD or the API server provides it. A built-in group version
+  version, whether a CRD or the API server provides it, as
+  `served.GroupVersionServed` answers it (§7). A built-in group version
   qualifies as much as a CRD, since what decides an image is the API the
   component talks to, not who installed it.
 
@@ -450,7 +455,7 @@ The resolver lives in `operator/internal/images` and is created once in
 func (r *Resolver) Resolve(ctx context.Context, name Name) (string, error)
 
 // All resolves every entry deployed on this cluster's environment, for the
-// ConfigMap (§7).
+// ConfigMap (§8).
 func (r *Resolver) All(ctx context.Context) (map[Name]Resolution, error)
 ```
 
@@ -465,9 +470,9 @@ func (r *Resolver) All(ctx context.Context) (map[Name]Resolution, error)
 4. Rewrite it to the mirror registry unless the entry or the chosen alternative
    says `mirror: false`.
 
-The distribution is fixed at startup. Served API versions are cached for two
-minutes, the window `DiscoveredSnapshotAPI` uses today, so a cluster that gains
-`groupsnapshot.storage.k8s.io/v1` is seen within one driver resync.
+The distribution is fixed at startup. Served API versions come from the shared
+`served.Cache` of §7.3, which keeps an answer for two minutes, so a cluster that
+gains `groupsnapshot.storage.k8s.io/v1` is seen within one driver resync.
 
 ### 6.2 Names
 
@@ -503,9 +508,135 @@ snapshotter := orDefault(string(d.Spec.SidecarImages.Snapshotter), image)
 
 ---
 
-## 7. The `simplyblock-images` ConfigMap
+## 7. Served APIs
 
-### 7.1 Shape
+The `apiVersion` matcher of §4.3 asks whether the cluster serves a group
+version. The operator asks that question, and four others like it, in seven
+places today, and atlas-lib asks two of them in its inventory package. Each place
+has its own helper. One atlas-lib package, `atlas-lib/kube/served`, answers all
+five questions, and the resolver and every existing caller use it. It lands
+before Phase 1, as Phase 0.
+
+### 7.1 Questions and Call Sites
+
+| Question                                                  | Call sites today                                                                                                                                                               | Mechanism  |
+|-----------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------|
+| Is a group served?                                        | `serverHasGroup` in `operator/cmd/main.go` (the TLS provider check), `serverGroups` in `atlas-lib/inventory/environment.go` (the distribution)                                 | Discovery  |
+| Is a group version served, and which is newest?           | `DiscoveredSnapshotAPI` in `operator/internal/controllers/driver/discovery.go` (`snapshot.storage.k8s.io/v1`, the `groupsnapshot.storage.k8s.io` versions, a two-minute cache) | Discovery  |
+| Is a resource of a group version served?                  | `serverHasResource` in `operator/cmd/main.go` (ManifestWork, Ramen's VolumeReplicationGroup, CDI's StorageProfile), `kindServed` in `atlas-lib/inventory/netattach.go`         | Discovery  |
+| Is a kind served at a version?                            | `Prerequisite.Present` in `operator/internal/prerequisites`, `servedPrometheusKinds` in `operator/internal/controllers/controlplane/prometheus_migration.go`                   | RESTMapper |
+| At which version, and with which scope, is a kind served? | `get` in `operator/internal/groupsnapshot`, `address` in `operator/internal/upgrade/discover/release.go` (reads the scope)                                                     | RESTMapper |
+
+The CSI driver asks none of these.
+
+A resource question and a group version question differ in substance. Open
+Cluster Management serves `work.open-cluster-management.io/v1` on the hub and on
+every managed cluster, and only the hub lists `manifestworks` in it. A managed
+cluster lists `appliedmanifestworks` alone, so asking for the group version
+registers a controller whose watch never syncs.
+
+The two mechanisms answer different callers. Discovery reads the API server's
+discovery document and needs no manager, which is what `cmd/main.go` has before
+it decides which controllers to register, and what atlas-lib's inventory has
+outside any manager. The RESTMapper answers by kind through the manager's
+mapper, which a reconciler already holds.
+
+Roughly fifteen callers test `meta.IsNoMatchError` on the error of a `Get` or a
+`List`. They classify the outcome of a read of a kind that is not installed, and
+ask nothing before reading, so they stay as they are. `multus.KindNotServed` is
+one of them.
+
+### 7.2 The Package
+
+```go
+// Package served answers whether a cluster serves an API group, a group
+// version, a resource, or a kind, from the discovery document or a RESTMapper.
+//
+// An answer of "not served" comes only from the API server saying so: a
+// NotFound from discovery, a NoMatch from the mapper. Every other error is
+// returned, so a caller never concludes from a server it could not reach.
+package served
+
+// Groups lists the API groups the server registers, by name.
+func Groups(ctx context.Context, d discovery.ServerGroupsInterface) ([]string, error)
+
+// GroupServed reports whether the server registers the group.
+func GroupServed(ctx context.Context, d discovery.ServerGroupsInterface, group string) (bool, error)
+
+// GroupVersionServed reports whether the server serves the group version.
+func GroupVersionServed(ctx context.Context, d discovery.ServerResourcesInterface, gv schema.GroupVersion) (bool, error)
+
+// ResourceServed reports whether the group version lists the resource. A
+// group version that is served without the resource reports false.
+func ResourceServed(ctx context.Context, d discovery.ServerResourcesInterface, gvr schema.GroupVersionResource) (bool, error)
+
+// NewestVersion returns the first of versions, in the caller's order of
+// preference, that the server serves for group, or the empty string when it
+// serves none of them.
+func NewestVersion(ctx context.Context, d discovery.ServerResourcesInterface, group string, versions ...string) (string, error)
+
+// KindServed reports whether the mapper maps the kind at its version.
+func KindServed(m meta.RESTMapper, gvk schema.GroupVersionKind) (bool, error)
+
+// KindMapping returns the mapping of the kind at the first of versions the
+// mapper serves, which carries the version and the scope, or nil when it
+// serves none of them.
+func KindMapping(m meta.RESTMapper, gk schema.GroupKind, versions ...string) (*meta.RESTMapping, error)
+```
+
+The discovery functions take the narrow client-go interfaces, so a test passes
+the fake discovery client and nothing more. Their discovery calls take no
+context, so each function checks the context before it calls. `NewestVersion`
+stops at the first error, because a version it cannot read may be newer than the
+next one the cluster serves.
+
+The functions cache nothing. The RESTMapper functions rely on the manager's
+mapper, which caches by itself.
+
+### 7.3 The Cache
+
+Discovery answers are cached by `served.Cache`, which offers the discovery
+functions of §7.2 as methods:
+
+```go
+// Cache answers the discovery questions of this package from answers at most
+// TTL old. An error is never cached.
+type Cache struct {
+	Discovery discovery.DiscoveryInterface
+	TTL       time.Duration
+	// unexported: one answer and its time per question, a mutex, a clock
+}
+```
+
+Each question is cached under its own key: the function and its arguments. The
+TTL is two minutes, the window `DiscoveredSnapshotAPI` uses today, which is
+shorter than the driver's resync. One `Cache` is created in `cmd/main.go` and
+shared by the resolver and every reconciler that asks, so one question is one
+request per window for the whole operator.
+
+`cmd/main.go`'s startup questions go to the uncached functions, since each is
+asked once.
+
+### 7.4 Callers After the Move
+
+| Today                                                  | After                                                                                                                                                                                                                           |
+|--------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `serverHasGroup`, `serverHasResource` in `cmd/main.go` | `served.GroupServed`, `served.ResourceServed`. Both helpers and their getter interfaces are deleted                                                                                                                             |
+| `serverGroups`, `kindServed` in `atlas-lib/inventory`  | `served.Groups`, `served.ResourceServed`                                                                                                                                                                                        |
+| `DiscoveredSnapshotAPI` in the driver controller       | The `SnapshotAPI` interface stays as the driver's seam. Its implementation is `Cache.GroupVersionServed` for `snapshot.storage.k8s.io/v1` and `Cache.NewestVersion` over `groupsnapshot.Versions`, and its own cache is deleted |
+| `groupsnapshot.get`, `address` in `upgrade/discover`   | `served.KindMapping`                                                                                                                                                                                                            |
+| `Prerequisite.Present`, `servedPrometheusKinds`        | `served.KindServed`. `servedPrometheusKinds` keeps its per-reconcile map                                                                                                                                                        |
+
+The resolver's `apiVersion` matcher is `Cache.GroupVersionServed`. The tie
+check of §4.4 enumerates the served states of a group version as the two
+answers of that one function, so the check and the runtime read the same
+question.
+
+---
+
+## 8. The `simplyblock-images` ConfigMap
+
+### 8.1 Shape
 
 One ConfigMap in the operator's namespace, with two keys and one owner for each:
 
@@ -546,22 +677,22 @@ version an entry depends on changes, and whenever someone edits the key. An
 edit to it is reverted. `overrides.yaml` is never written by the operator after
 the ConfigMap exists.
 
-### 7.2 Creation
+### 8.2 Creation
 
 The operator creates the ConfigMap when it does not exist, with
 `overrides.yaml` holding an empty `images` map. A deleted ConfigMap is recreated
 the same way, which returns the cluster to the release defaults. An installer
-that renders the ConfigMap itself (§7.6) creates it first, and the operator then
+that renders the ConfigMap itself (§8.6) creates it first, and the operator then
 only writes `defaults.yaml`.
 
-### 7.3 Precedence and Upgrades
+### 8.3 Precedence and Upgrades
 
 The keys separate what a release states from what an installation chose. An
 operator upgrade replaces `defaults.yaml` with the new release's resolution, so
 every image the installation did not override moves. `overrides.yaml` holds only
 what someone set on purpose, so it survives the upgrade unchanged.
 
-### 7.4 Validation of Overrides
+### 8.4 Validation of Overrides
 
 `overrides.yaml` is user input and is validated entry by entry:
 
@@ -577,7 +708,7 @@ An invalid override never stops resolution. The operator keeps reconciling with
 the release defaults, and the ConfigMap's events and the operator's condition
 say which override was ignored.
 
-### 7.5 What a Change Rolls
+### 8.5 What a Change Rolls
 
 The ConfigMap is watched. A change to `overrides.yaml`, or a new
 `defaults.yaml` after an upgrade, re-resolves every entry and reconciles the
@@ -600,18 +731,18 @@ image the next upgrade operation moves the storage plane onto
 
 `simplyblock`, `ultra`, and `spdk-proxy` carry `rollout: Upgrade`.
 
-### 7.6 Installation Overrides
+### 8.6 Installation Overrides
 
 Helm renders `overrides.yaml` from chart values, and OLM installs it from the
 CSV's default. The installer then owns the key, and the operator owns
 `defaults.yaml`. Whether the two keys share one ConfigMap or live in two is Q2
-of §14.
+of §15.
 
 ---
 
-## 8. Controller Design
+## 9. Controller Design
 
-### 8.1 Location
+### 9.1 Location
 
 | Component            | Path                                                           |
 |----------------------|----------------------------------------------------------------|
@@ -622,11 +753,12 @@ of §14.
 | Generated names      | `operator/internal/images/names.go`                            |
 | ConfigMap reconciler | `operator/internal/controllers/images/imagelist_controller.go` |
 | Seal tool            | `operator/cmd/simplyblock-seal-images`                         |
+| Served-API questions | `atlas-lib/kube/served` (§7)                                   |
 
 The seal tool is a Go command that imports `operator/internal/images`, so the
 merge, the checks, and the matching are the resolver's own code.
 
-### 8.2 Reconciliation Trigger
+### 9.2 Reconciliation Trigger
 
 `ImageListReconciler` watches the `simplyblock-images` ConfigMap, filtered by
 name and namespace. It also requeues every two minutes, the cache window of the
@@ -637,26 +769,26 @@ The controllers that deploy images learn of a change through the resolver. Each
 watches the ConfigMap with a mapping to the objects it owns, so a change
 enqueues them, and each reconcile resolves its images anew.
 
-### 8.3 Concurrency
+### 9.3 Concurrency
 
 The resolver is safe for concurrent use. It reads `overrides.yaml` from the
 informer cache, never from the API server per call, so a reconcile never waits
 on a request to resolve an image. `ImageListReconciler` runs at a concurrency of
 one, since one object is reconciled.
 
-### 8.4 RBAC
+### 9.4 RBAC
 
 No new rules. The operator's ClusterRole already grants `create`, `get`,
 `list`, `patch`, `update`, and `watch` on `configmaps`.
 
 ---
 
-## 9. Configuration
+## 10. Configuration
 
 | Setting                    | Where                          | Default                        | Description                                                            |
 |----------------------------|--------------------------------|--------------------------------|------------------------------------------------------------------------|
-| `overrides.yaml`           | `simplyblock-images` ConfigMap | empty                          | Image overrides by entry name. Reconfigurable at runtime (§7.5)        |
-| `images.overrides`         | Chart values                   | `{}`                           | Rendered into `overrides.yaml` (§7.6)                                  |
+| `overrides.yaml`           | `simplyblock-images` ConfigMap | empty                          | Image overrides by entry name. Reconfigurable at runtime (§8.5)        |
+| `images.overrides`         | Chart values                   | `{}`                           | Rendered into `overrides.yaml` (§8.6)                                  |
 | `SB_IMAGE_MIRROR_REGISTRY` | Operator environment           | unset                          | Mirror registry the resolver rewrites to (§6.1)                        |
 | `SB_IMAGE_LIST`            | Operator environment           | `/etc/simplyblock/images.yaml` | Path of the sealed file. Unset or missing reads the embedded base file |
 
@@ -667,21 +799,21 @@ stays, because the operator image is not in the list (§3.2).
 
 ---
 
-## 10. Failure Modes and Fallback
+## 11. Failure Modes and Fallback
 
 | Failure                                         | Detection                                 | Behavior                                                                                                |
 |-------------------------------------------------|-------------------------------------------|---------------------------------------------------------------------------------------------------------|
 | The sealed file is missing from a release image | Startup, release version without the file | The operator logs and reports it and resolves from the embedded base file. Built entries resolve by tag |
 | The sealed file does not parse                  | Startup                                   | The operator exits, because a release image with a broken list is a broken release                      |
 | Served API versions cannot be read              | `Resolve` returns the error               | The reconcile fails and requeues. No image is guessed                                                   |
-| `overrides.yaml` is invalid                     | Parsing per entry (§7.4)                  | The invalid entry is ignored, with an event. The release default applies                                |
-| The ConfigMap is deleted                        | Watch                                     | Recreated with empty overrides (§7.2)                                                                   |
+| `overrides.yaml` is invalid                     | Parsing per entry (§8.4)                  | The invalid entry is ignored, with an event. The release default applies                                |
+| The ConfigMap is deleted                        | Watch                                     | Recreated with empty overrides (§8.2)                                                                   |
 | `defaults.yaml` is edited                       | Watch                                     | Reverted                                                                                                |
-| An override names a `rollout: Upgrade` entry    | Resolution                                | Recorded as pending (§7.5). Nothing restarts                                                            |
+| An override names a `rollout: Upgrade` entry    | Resolution                                | Recorded as pending (§8.5). Nothing restarts                                                            |
 
 ---
 
-## 11. Observability
+## 12. Observability
 
 The operator emits no event and exports no metric about images today. Both
 tables are new.
@@ -718,7 +850,7 @@ an upgrade nobody started.
 
 ---
 
-## 12. Testing Strategy
+## 13. Testing Strategy
 
 The full scenario matrix, coverage status, and hand-off test concepts are in
 [`tests/test-plan-image-list.md`](../tests/test-plan-image-list.md).
@@ -726,7 +858,9 @@ The full scenario matrix, coverage status, and hand-off test concepts are in
 - **Unit:** the base file's validation with the exhaustive tie check, matching
   across every distribution and served state, the precedence chain, override
   validation entry by entry, the seal tool's merge and checks against fixture
-  fragments, and the generated names against the file.
+  fragments, and the generated names against the file. The `served` package's
+  answers against a fake discovery client and a static RESTMapper, its cache,
+  and a scan that no discovery call remains outside it.
 - **Integration:** the ConfigMap reconciler against `envtest`: creation,
   recreation, reverted edits, the watch that rolls a sidecar, and the pending
   state of a `rollout: Upgrade` entry.
@@ -735,19 +869,24 @@ The full scenario matrix, coverage status, and hand-off test concepts are in
 - **E2E:** an air-gapped install from `images.txt` alone, on vanilla Kubernetes
   and on OpenShift with an `ImageDigestMirrorSet`.
 
-The risk concentrates in §4.3 and §7.5. A tie the check misses picks an image by
+The risk concentrates in §4.3 and §8.5. A tie the check misses picks an image by
 map order, and a `rollout: Upgrade` entry that rolls restarts the storage plane.
 
 ---
 
-## 13. Migration Strategy
+## 14. Migration Strategy
+
+Phase 0 moves the questions of §7.1 to `atlas-lib/kube/served`, call site by
+call site, and deletes each helper it replaces. The tests of each call site stay
+and pass unchanged, which is the evidence that the move changed no answer. The
+atlas-lib README gains the package in its index.
 
 Phase 1 moves every default into the base file and changes no image a cluster
 runs:
 
 1. The sidecar constants of `sidecars.go`, the entries of
    `prerequisites/related-images.yaml`, and the images behind the four
-   environment variables of §9 become entries. Each entry is the value the
+   environment variables of §10 become entries. Each entry is the value the
    cluster runs today, with its digest added.
 2. Each caller replaces its constant or `os.Getenv` with `Resolve`. The
    environment variables stay readable for one release as overrides below
@@ -762,7 +901,7 @@ with empty overrides, which is the state it ran in before.
 
 ---
 
-## 14. Open Questions
+## 15. Open Questions
 
 | #   | Question                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Owner |
 |-----|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------|

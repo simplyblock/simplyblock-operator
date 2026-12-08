@@ -7,9 +7,9 @@
 
 Related design: [`designs/design-image-list.md`](../designs/design-image-list.md)
 
-Scope: the operator's image list, its resolver, the seal tool, the
-`simplyblock-images` ConfigMap, and the release pipeline steps of this
-repository. Registries are dependencies, faked at the boundary with a local
+Scope: the operator's image list, its resolver, the served-API package of
+atlas-lib it asks, the seal tool, the `simplyblock-images` ConfigMap, and the
+release pipeline steps of this repository. Registries are dependencies, faked at the boundary with a local
 registry or fixture manifests.
 
 Scenario IDs are permanent: `U-` unit (no cluster: pure functions, fake
@@ -120,7 +120,7 @@ File: `operator/internal/images/names_test.go`
 | U-38 | Every entry of the base file has a constant, and every constant an entry | Positive | —    |
 | U-39 | A constant no caller uses fails the check                                | Negative | —    |
 
-### Override Validation (design §7.4)
+### Override Validation (design §8.4)
 
 File: `operator/internal/images/overrides_test.go`
 
@@ -159,6 +159,52 @@ File: `operator/internal/images/publish_test.go`
 | U-56 | The chart's image defaults generated from a sealed file match the sealed file's entries                           | Positive | —    |
 | U-57 | An entry with a top-level `environment` is still listed in `relatedImages` and `images.txt`, so a mirror holds it | Boundary | —    |
 
+### Served-API Questions (design §7.1, §7.2)
+
+File: `atlas-lib/kube/served/served_test.go`, against the fake discovery client
+and a static RESTMapper.
+
+| #    | Scenario                                                                                                                                    | Type     | Test |
+|------|---------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| U-58 | `Groups` lists every group the server registers, and `GroupServed` reports true for one of them and false for an absent one                 | Positive | —    |
+| U-59 | `GroupServed` returns the discovery error of an unreachable server rather than false                                                        | Negative | —    |
+| U-60 | `GroupVersionServed` reports true for a served group version, and false without an error on a NotFound                                      | Positive | —    |
+| U-61 | `GroupVersionServed` returns an error other than NotFound (a 503), wrapped with the group version, rather than false                        | Negative | —    |
+| U-62 | `ResourceServed` reports true when the group version lists the resource                                                                     | Positive | —    |
+| U-63 | `ResourceServed` reports false for `manifestworks` on a server whose `work.open-cluster-management.io/v1` lists only `appliedmanifestworks` | Negative | —    |
+| U-64 | `ResourceServed` reports false without an error when the group version is not served                                                        | Negative | —    |
+| U-65 | `NewestVersion` over `v1`, `v1beta2`, `v1beta1` returns `v1` when the server serves `v1beta2` and `v1`                                      | Positive | —    |
+| U-66 | `NewestVersion` returns the empty string without an error when the server serves none of the versions                                       | Boundary | —    |
+| U-67 | `NewestVersion` returns the error of the first version rather than an older served version (`v1` fails with a 503, `v1beta2` served)        | Negative | —    |
+| U-68 | `NewestVersion` with no versions returns the empty string, and the fake discovery client records no call                                    | Boundary | —    |
+| U-69 | `KindServed` reports true for a kind the mapper maps at its version, and false without an error on a NoMatch                                | Positive | —    |
+| U-70 | `KindServed` returns a mapper error other than NoMatch                                                                                      | Negative | —    |
+| U-71 | `KindMapping` returns the mapping of the first served version, carrying its version and its scope                                           | Positive | —    |
+| U-72 | `KindMapping` returns nil without an error when the mapper maps none of the versions                                                        | Negative | —    |
+| U-73 | Every discovery function returns the error of a canceled context, and the fake discovery client records no call                             | Negative | —    |
+
+### Served-API Cache (design §7.3)
+
+File: `atlas-lib/kube/served/cache_test.go`, with an injected clock.
+
+| #    | Scenario                                                                                                                                                                              | Type     | Test |
+|------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| U-74 | A second question within the TTL is answered without a discovery call                                                                                                                 | Positive | —    |
+| U-75 | A question exactly at the TTL is asked again                                                                                                                                          | Boundary | —    |
+| U-76 | An error is not cached, and the next question asks again                                                                                                                              | Negative | —    |
+| U-77 | Two different questions are cached under separate keys: `GroupVersionServed` for `snapshot.storage.k8s.io/v1` answers nothing about `NewestVersion` of `groupsnapshot.storage.k8s.io` | Negative | —    |
+| U-78 | Concurrent questions under the race detector return one answer per key and make one discovery call per TTL window                                                                     | Positive | —    |
+
+### Callers After the Move (design §7.4)
+
+File: the existing test file of each call site, and `atlas-lib/kube/served/scan_test.go`.
+
+| #    | Scenario                                                                                                                                                            | Type       | Test |
+|------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------|------|
+| U-79 | The existing tests of every call site in design §7.4 pass unchanged after the move                                                                                  | Regression | —    |
+| U-80 | No package in the operator or in atlas-lib outside `kube/served` calls `ServerGroups` or `ServerResourcesForGroupVersion` (a source scan)                           | Negative   | —    |
+| U-81 | The resolver's `apiVersion` matcher and the driver's group snapshot version read one shared `served.Cache`, so a question both ask is one discovery call per window | Positive   | —    |
+
 ---
 
 ## 2. Integration Tests
@@ -166,7 +212,7 @@ File: `operator/internal/images/publish_test.go`
 The ConfigMap reconciler and one deploying controller (`SimplyblockDriver`) run
 against `envtest`, with a resolver built from fixture files.
 
-### ConfigMap Lifecycle (design §7.1, §7.2)
+### ConfigMap Lifecycle (design §8.1, §8.2)
 
 | #    | Scenario                                                                                                              | Type     | Test |
 |------|-----------------------------------------------------------------------------------------------------------------------|----------|------|
@@ -177,7 +223,7 @@ against `envtest`, with a resolver built from fixture files.
 | I-05 | The operator runs in a custom namespace: the ConfigMap is created and read there, and one in `simplyblock` is ignored | Positive | —    |
 | I-06 | A served group version appears: `defaults.yaml` follows within one cache window                                       | Positive | —    |
 
-### Changes and Rollouts (design §7.5)
+### Changes and Rollouts (design §8.5)
 
 | #    | Scenario                                                                                                                  | Type     | Test |
 |------|---------------------------------------------------------------------------------------------------------------------------|----------|------|
@@ -188,7 +234,7 @@ against `envtest`, with a resolver built from fixture files.
 | I-11 | An override equal to the release default changes no workload and emits no event                                           | Boundary | —    |
 | I-12 | A `SimplyblockDriver` with `spec.sidecarImages.provisioner` keeps its image when an override for `csi-provisioner` is set | Negative | —    |
 
-### Startup (design §10)
+### Startup (design §11)
 
 | #    | Scenario                                                                                                     | Type     | Test |
 |------|--------------------------------------------------------------------------------------------------------------|----------|------|
@@ -196,7 +242,7 @@ against `envtest`, with a resolver built from fixture files.
 | I-14 | A sealed file that does not parse stops the operator at startup                                              | Negative | —    |
 | I-15 | A development version without a sealed file starts without the warning                                       | Boundary | —    |
 
-### Metrics (design §11)
+### Metrics (design §12)
 
 | #    | Scenario                                                                                            | Type     | Test |
 |------|-----------------------------------------------------------------------------------------------------|----------|------|
@@ -244,7 +290,7 @@ Live clusters, installed from a release candidate.
 
 ### M-01: Helm Upgrade With an Operator-Written Key
 
-**Design reference:** design §7.6, Q2 of design §14
+**Design reference:** design §8.6, Q2 of design §15
 
 **What to verify:** `helm upgrade` and `helm rollback` leave `defaults.yaml`
 alone when Helm renders only `overrides.yaml` into the same ConfigMap.
@@ -260,15 +306,16 @@ alone when Helm renders only `overrides.yaml` into the same ConfigMap.
 
 ## 6. Axis Coverage
 
-| Axis               | Values covered                                    | IDs                                      | Not covered                                              |
-|--------------------|---------------------------------------------------|------------------------------------------|----------------------------------------------------------|
-| Distribution       | Vanilla, OpenShift, EKS, every value (exhaustive) | U-11, U-15, U-17, U-21, U-23, E-01, E-02 | Talos and EKS end to end                                 |
-| Served API state   | none, one version, other version, changing        | U-14, U-18, U-22, U-31, I-06             | a version removed while the operator runs                |
-| Build kind         | release sealed, release unsealed, development     | U-24, U-25, U-28, I-13, I-15             | —                                                        |
-| Network            | connected, air-gapped                             | I-07, E-01, E-02, E-03                   | air-gapped without `SB_IMAGE_MIRROR_REGISTRY` on vanilla |
-| Operator namespace | default, custom                                   | I-01, I-05                               | —                                                        |
-| Precedence layer   | object field, override, sealed, embedded          | U-24, U-25, U-26, U-32, I-12             | —                                                        |
-| Rollout            | `Auto`, `Upgrade`                                 | I-07, I-09, E-04, E-05                   | —                                                        |
+| Axis               | Values covered                                                                                       | IDs                                                  | Not covered                                              |
+|--------------------|------------------------------------------------------------------------------------------------------|------------------------------------------------------|----------------------------------------------------------|
+| Distribution       | Vanilla, OpenShift, EKS, every value (exhaustive)                                                    | U-11, U-15, U-17, U-21, U-23, E-01, E-02             | Talos and EKS end to end                                 |
+| Served API state   | none, one version, several versions, other version, resource missing from a served version, changing | U-14, U-18, U-22, U-31, U-63, U-65, U-66, U-75, I-06 | a version removed while the operator runs                |
+| Build kind         | release sealed, release unsealed, development                                                        | U-24, U-25, U-28, I-13, I-15                         | —                                                        |
+| Network            | connected, air-gapped                                                                                | I-07, E-01, E-02, E-03                               | air-gapped without `SB_IMAGE_MIRROR_REGISTRY` on vanilla |
+| Operator namespace | default, custom                                                                                      | I-01, I-05                                           | —                                                        |
+| Precedence layer   | object field, override, sealed, embedded                                                             | U-24, U-25, U-26, U-32, I-12                         | —                                                        |
+| Detection          | discovery, RESTMapper                                                                                | U-58 … U-68, U-69 … U-72                             | —                                                        |
+| Rollout            | `Auto`, `Upgrade`                                                                                    | I-07, I-09, E-04, E-05                               | —                                                        |
 
 ---
 
@@ -276,7 +323,7 @@ alone when Helm renders only `overrides.yaml` into the same ConfigMap.
 
 | Class       | Scenarios | Covered | Not covered |
 |-------------|-----------|---------|-------------|
-| Unit        | 57        | 0       | U-01 … U-57 |
+| Unit        | 81        | 0       | U-01 … U-81 |
 | Integration | 19        | 0       | I-01 … I-19 |
 | Pipeline    | 5         | 0       | P-01 … P-05 |
 | E2E         | 5         | 0       | E-01 … E-05 |
@@ -288,11 +335,11 @@ alone when Helm renders only `overrides.yaml` into the same ConfigMap.
 
 | #           | Gap                                                   | Reason                                                                           |
 |-------------|-------------------------------------------------------|----------------------------------------------------------------------------------|
-| U-01 … U-57 | Every unit scenario                                   | The design is a draft. Nothing is implemented                                    |
+| U-01 … U-81 | Every unit scenario                                   | The design is a draft. Nothing is implemented                                    |
 | I-01 … I-19 | Every integration scenario                            | The design is a draft. Nothing is implemented                                    |
 | P-01 … P-05 | Every pipeline scenario                               | The seal job does not exist. Needs a workflow test harness with a local registry |
 | E-01 … E-05 | Every end-to-end scenario                             | Needs a release candidate and air-gapped lab clusters                            |
-| M-01        | Helm and the operator writing one ConfigMap           | Depends on Q2 of the design's §14                                                |
+| M-01        | Helm and the operator writing one ConfigMap           | Depends on Q2 of the design's §15                                                |
 | —           | Talos and EKS end to end                              | Their resolution differs only in which alternatives match, which U-11 enumerates |
 | —           | A served version removed while the operator runs      | Removing a CRD version a workload depends on is outside what the design handles  |
 | —           | Air-gapped vanilla cluster without the mirror rewrite | Needs a cluster-wide registry redirect (containerd mirror) in the lab            |
