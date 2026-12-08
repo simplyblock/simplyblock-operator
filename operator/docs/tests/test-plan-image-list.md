@@ -84,21 +84,21 @@ File: `operator/internal/images/match_test.go`
 | U-22 | An `apiVersion` alternative on a cluster that serves a different version of the same group does not match | Negative | —    |
 | U-23 | An entry with a top-level `environment` is not deployed on another distribution (`All` omits it)          | Negative | —    |
 
-### Resolver Precedence (design §6.1, §6.3)
+### Resolver Precedence (design §6.1, §6.2, §6.4)
 
 File: `operator/internal/images/resolver_test.go`
 
-| #    | Scenario                                                                                                        | Type     | Test |
-|------|-----------------------------------------------------------------------------------------------------------------|----------|------|
-| U-24 | No sealed file, no override: the embedded base file's image applies                                             | Positive | —    |
-| U-25 | A sealed file present: its image applies over the embedded base file's                                          | Positive | —    |
-| U-26 | An override in `overrides.yaml` applies over the sealed file's image                                            | Positive | —    |
-| U-27 | An override applies on every distribution and every served state, bypassing alternatives                        | Positive | —    |
-| U-28 | A built entry without a sealed file resolves to its repository and the binary's development tag                 | Boundary | —    |
-| U-29 | An entry without an `apiVersion` alternative resolves without asking for served versions (fake call count zero) | Negative | —    |
-| U-30 | Served versions that cannot be read fail `Resolve` for an entry that needs them, and only for that entry        | Negative | —    |
-| U-31 | Served versions are asked once within the cache window, and again after it                                      | Boundary | —    |
-| U-32 | A caller's object field wins over the resolver's image (`orDefault` over `Resolve`)                             | Positive | —    |
+| #    | Scenario                                                                                                             | Type     | Test |
+|------|----------------------------------------------------------------------------------------------------------------------|----------|------|
+| U-24 | No sealed file, no override: the embedded base file's image applies                                                  | Positive | —    |
+| U-25 | A sealed file present: its image applies over the embedded base file's                                               | Positive | —    |
+| U-26 | An override in `overrides.yaml` applies over the sealed file's image                                                 | Positive | —    |
+| U-27 | An override applies on every distribution and every served state, bypassing alternatives                             | Positive | —    |
+| U-28 | A built entry without a sealed file resolves to its repository and the binary's development tag                      | Boundary | —    |
+| U-29 | An entry without an `apiVersion` alternative resolves without asking for served versions (fake call count zero)      | Negative | —    |
+| U-30 | Served versions that cannot be read fail `Resolve` for an entry that needs them, and only for that entry             | Negative | —    |
+| U-31 | Served versions are asked once within the cache window, and again after it                                           | Boundary | —    |
+| U-32 | A caller's object field wins over the resolver's image through `WithObjectField`, which sets `From` to `ObjectField` | Positive | —    |
 
 ### Mirror Rewrite (design §6.1)
 
@@ -112,7 +112,7 @@ File: `operator/internal/images/resolver_test.go`
 | U-36 | An override is rewritten too, unless its entry says `mirror: false`                  | Positive | —    |
 | U-37 | `SB_IMAGE_MIRROR_REGISTRY` unset: no image is rewritten                              | Boundary | —    |
 
-### Generated Names (design §6.2)
+### Generated Names (design §6.3)
 
 File: `operator/internal/images/names_test.go`
 
@@ -206,7 +206,7 @@ File: the existing test file of each call site, and `atlas-lib/kube/served/scan_
 | U-80 | No package in the operator or in atlas-lib outside `kube/served` calls `ServerGroups` or `ServerResourcesForGroupVersion` (a source scan)                           | Negative   | —    |
 | U-81 | The resolver's `apiVersion` matcher and the driver's group snapshot version read one shared `served.Cache`, so a question both ask is one discovery call per window | Positive   | —    |
 
-### Per-Cluster Overrides (design §6.1, §6.2, §8.7)
+### Per-Cluster Overrides (design §6.1, §6.3, §6.4, §8.7)
 
 File: `operator/internal/images/resolver_test.go`, except U-92, which renders
 the chart with `helm template`.
@@ -220,12 +220,12 @@ the chart with `helm template`.
 | U-86 | The key `a.b.c-overrides.yaml` parses as namespace `a` and cluster `b.c`, and `x-overrides.yaml`, which has no dot, and `a.-overrides.yaml`, which has an empty name, are ignored with `ImageOverrideIgnored` | Boundary | —    |
 | U-87 | The key `a.x-overrides-overrides.yaml` parses as cluster `x-overrides`                                                                                                                                        | Boundary | —    |
 | U-88 | A cluster key naming `csi-provisioner`, an `Installation` entry, is ignored with `ImageOverrideIgnored`, and the installation's image applies                                                                 | Negative | —    |
-| U-89 | A `StorageCluster`'s own `spec.storageNodes.spdkImage` wins over its cluster key (`orDefault` over `ResolveForCluster`)                                                                                       | Positive | —    |
+| U-89 | A `StorageCluster`'s own `spec.storageNodes.spdkImage` wins over its cluster key (`WithObjectField` over `ResolveForCluster`)                                                                                 | Positive | —    |
 | U-90 | `names.go` declares every entry of `scope: StorageCluster` as `ClusterScoped` and every other entry as `Name`                                                                                                 | Positive | —    |
 | U-91 | `All` lists a cluster under `clusters` only for the entries its key changes, and omits a cluster whose key repeats the installation's images                                                                  | Boundary | —    |
 | U-92 | `images.clusterOverrides` keyed by `storage/production` renders the key `storage.production-overrides.yaml` with the same entries                                                                             | Positive | —    |
 
-### Rejection (design §4.3, §4.4, §6.1, §6.3)
+### Rejection (design §4.3, §4.4, §6.1, §6.2, §6.4)
 
 File: `operator/internal/images/match_test.go` and `resolver_test.go`
 
@@ -240,6 +240,21 @@ File: `operator/internal/images/match_test.go` and `resolver_test.go`
 | U-99  | The base-file check refuses an entry rejected in every combination of distribution and served state                                                                                                     | Boundary | —    |
 | U-100 | The prerequisites reconciler applies no snapshot-controller manifest on OpenShift, even with `VolumeSnapshot` not served (fake RESTMapper with no mapping), and applies it on Vanilla in the same state | Negative | —    |
 | U-101 | A caller that does not check `ErrRejected` fails its reconcile with the error, and creates no object for the component                                                                                  | Negative | —    |
+
+### The Resolution (design §6.2, §6.4)
+
+File: `operator/internal/images/resolution_test.go`
+
+| #     | Scenario                                                                                                                                                                          | Type     | Test |
+|-------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| U-102 | `From` and `Match` name each source: `Default`, `Alternative` with `environment=OpenShift`, `Override`, `ClusterOverride`, and `ObjectField`                                      | Positive | —    |
+| U-103 | With `SB_IMAGE_MIRROR_REGISTRY` set, `Image` names the mirror and `Unmirrored` the source, and without it the two are equal                                                       | Positive | —    |
+| U-104 | An entry with `mirror: false` has `Image` equal to `Unmirrored` with the mirror set                                                                                               | Negative | —    |
+| U-105 | A `pullByTag` entry's `Image` is `tag@digest`, and `Digest` is the digest alone                                                                                                   | Positive | —    |
+| U-106 | A built entry without a sealed file, and an override without a digest, have an empty `Digest`                                                                                     | Boundary | —    |
+| U-107 | `SameImage` is true for `repo:tag@sha256:a` and `repo@sha256:a`, false for two digests of one tag, and compares references where either digest is empty                           | Boundary | —    |
+| U-108 | `WithObjectField` with an empty field returns the resolution unchanged, and with a field sets `Image` and `Unmirrored` to it unmirrored, parses its `Digest`, and keeps `Rollout` | Positive | —    |
+| U-109 | `Resolve` never returns a resolution with `Rejected` or `Pending` set                                                                                                             | Negative | —    |
 
 ---
 
@@ -261,14 +276,16 @@ against `envtest`, with a resolver built from fixture files.
 
 ### Changes and Rollouts (design §8.5)
 
-| #    | Scenario                                                                                                                  | Type     | Test |
-|------|---------------------------------------------------------------------------------------------------------------------------|----------|------|
-| I-07 | An override for `csi-provisioner` updates the controller StatefulSet's container image, with an `ImageChanged` event      | Positive | —    |
-| I-08 | An override for an entry no workload runs on this cluster changes no workload                                             | Negative | —    |
-| I-09 | An override for `ultra` changes no workload, records `pending: true`, and emits `ImageChangePending`                      | Negative | —    |
-| I-10 | Removing an override returns the workload to the release default                                                          | Positive | —    |
-| I-11 | An override equal to the release default changes no workload and emits no event                                           | Boundary | —    |
-| I-12 | A `SimplyblockDriver` with `spec.sidecarImages.provisioner` keeps its image when an override for `csi-provisioner` is set | Negative | —    |
+| #    | Scenario                                                                                                                                           | Type     | Test |
+|------|----------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| I-07 | An override for `csi-provisioner` updates the controller StatefulSet's container image, with an `ImageChanged` event                               | Positive | —    |
+| I-08 | An override for an entry no workload runs on this cluster changes no workload                                                                      | Negative | —    |
+| I-09 | An override for `ultra` changes no workload, records `pending: true`, and emits `ImageChangePending`                                               | Negative | —    |
+| I-10 | Removing an override returns the workload to the release default                                                                                   | Positive | —    |
+| I-11 | An override equal to the release default changes no workload and emits no event                                                                    | Boundary | —    |
+| I-12 | A `SimplyblockDriver` with `spec.sidecarImages.provisioner` keeps its image when an override for `csi-provisioner` is set                          | Negative | —    |
+| I-27 | An override that names the running image in another form (`repo@sha256:a` for `repo:tag@sha256:a`) changes no workload and emits no `ImageChanged` | Boundary | —    |
+| I-28 | `pending` for an override of `ultra` stays true while the storage nodes report the old digest, and clears once they report the new one             | Positive | —    |
 
 ### Startup (design §11)
 
@@ -377,8 +394,8 @@ alone when Helm renders only `overrides.yaml` into the same ConfigMap.
 
 | Class       | Scenarios | Covered | Not covered  |
 |-------------|-----------|---------|--------------|
-| Unit        | 101       | 0       | U-01 … U-101 |
-| Integration | 26        | 0       | I-01 … I-26  |
+| Unit        | 109       | 0       | U-01 … U-109 |
+| Integration | 28        | 0       | I-01 … I-28  |
 | Pipeline    | 5         | 0       | P-01 … P-05  |
 | E2E         | 5         | 0       | E-01 … E-05  |
 | Manual      | 1         | 0       | M-01         |
@@ -389,8 +406,8 @@ alone when Helm renders only `overrides.yaml` into the same ConfigMap.
 
 | #            | Gap                                                   | Reason                                                                           |
 |--------------|-------------------------------------------------------|----------------------------------------------------------------------------------|
-| U-01 … U-101 | Every unit scenario                                   | The design is a draft. Nothing is implemented                                    |
-| I-01 … I-26  | Every integration scenario                            | The design is a draft. Nothing is implemented                                    |
+| U-01 … U-109 | Every unit scenario                                   | The design is a draft. Nothing is implemented                                    |
+| I-01 … I-28  | Every integration scenario                            | The design is a draft. Nothing is implemented                                    |
 | P-01 … P-05  | Every pipeline scenario                               | The seal job does not exist. Needs a workflow test harness with a local registry |
 | E-01 … E-05  | Every end-to-end scenario                             | Needs a release candidate and air-gapped lab clusters                            |
 | M-01         | Helm and the operator writing one ConfigMap           | Depends on Q2 of the design's §15                                                |
