@@ -154,11 +154,11 @@ File: `operator/cmd/simplyblock-seal-images/main_test.go`
 
 File: `operator/internal/images/publish_test.go`
 
-| #    | Scenario                                                                                                          | Type     | Test |
-|------|-------------------------------------------------------------------------------------------------------------------|----------|------|
-| U-55 | The CSV's `relatedImages` generated from a sealed file name every image of every alternative                      | Positive | —    |
-| U-56 | The chart's image defaults generated from a sealed file match the sealed file's entries                           | Positive | —    |
-| U-57 | An entry with a top-level `environment` is still listed in `relatedImages` and `images.txt`, so a mirror holds it | Boundary | —    |
+| #    | Scenario                                                                                                                                                     | Type     | Test |
+|------|--------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| U-55 | The CSV's `relatedImages` generated from a sealed file name every image that can resolve on OpenShift, across every served state                             | Positive | —    |
+| U-56 | The chart's image defaults generated from a sealed file match the sealed file's entries                                                                      | Positive | —    |
+| U-57 | `images.txt` lists every image of every entry, including an EKS-only entry and the snapshot controller's default, and the CSV's `relatedImages` list neither | Boundary | —    |
 
 ### Served-API Questions (design §7.1, §7.2)
 
@@ -225,6 +225,22 @@ the chart with `helm template`.
 | U-91 | `All` lists a cluster under `clusters` only for the entries its key changes, and omits a cluster whose key repeats the installation's images                                                                  | Boundary | —    |
 | U-92 | `images.clusterOverrides` keyed by `storage/production` renders the key `storage.production-overrides.yaml` with the same entries                                                                             | Positive | —    |
 
+### Rejection (design §4.3, §4.4, §6.1, §6.3)
+
+File: `operator/internal/images/match_test.go` and `resolver_test.go`
+
+| #     | Scenario                                                                                                                                                                                                | Type     | Test |
+|-------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| U-93  | `Resolve` of the snapshot controller returns `ErrRejected` on OpenShift and its default image on Vanilla, EKS, and Talos                                                                                | Positive | —    |
+| U-94  | An override in `overrides.yaml` for the snapshot controller does not deploy it on OpenShift: `Resolve` still returns `ErrRejected`, and `ImageOverrideIgnored` is emitted                               | Negative | —    |
+| U-95  | The same override applies on Vanilla, where nothing rejects the entry                                                                                                                                   | Positive | —    |
+| U-96  | An alternative naming both matchers with an image beats a rejecting alternative naming one, where both hold                                                                                             | Boundary | —    |
+| U-97  | A rejecting alternative and an image-carrying alternative of equal specificity that both hold fail the tie check, which names both                                                                      | Negative | —    |
+| U-98  | The base-file check refuses an alternative carrying both `image` and `reject: true`, one carrying neither, and a rejecting one setting `mirror`                                                         | Negative | —    |
+| U-99  | The base-file check refuses an entry rejected in every combination of distribution and served state                                                                                                     | Boundary | —    |
+| U-100 | The prerequisites reconciler applies no snapshot-controller manifest on OpenShift, even with `VolumeSnapshot` not served (fake RESTMapper with no mapping), and applies it on Vanilla in the same state | Negative | —    |
+| U-101 | A caller that does not check `ErrRejected` fails its reconcile with the error, and creates no object for the component                                                                                  | Negative | —    |
+
 ---
 
 ## 2. Integration Tests
@@ -281,6 +297,13 @@ against `envtest`, with a resolver built from fixture files.
 | I-23 | A change to a cluster key enqueues that cluster's objects alone, and a change to `overrides.yaml` enqueues every cluster's (enqueue count)                               | Boundary | —    |
 | I-24 | `simplyblock_images_info` and `simplyblock_images_pending` carry the `cluster` label for a per-cluster resolution, and an empty one for the installation's               | Positive | —    |
 
+### Rejection in the ConfigMap (design §8.1, §8.4)
+
+| #    | Scenario                                                                                                                                                                                  | Type     | Test |
+|------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| I-25 | On OpenShift, `defaults.yaml` records the snapshot controller as `rejected: true` with the rejecting alternative in `from`, and `simplyblock_images_info` carries an empty `image` for it | Positive | —    |
+| I-26 | Adding an override for the snapshot controller on OpenShift leaves `defaults.yaml` unchanged, emits `ImageOverrideIgnored`, and creates no Deployment                                     | Negative | —    |
+
 ---
 
 ## 3. Pipeline Tests
@@ -336,41 +359,41 @@ alone when Helm renders only `overrides.yaml` into the same ConfigMap.
 
 ## 6. Axis Coverage
 
-| Axis                 | Values covered                                                                                       | IDs                                                  | Not covered                                              |
-|----------------------|------------------------------------------------------------------------------------------------------|------------------------------------------------------|----------------------------------------------------------|
-| Distribution         | Vanilla, OpenShift, EKS, every value (exhaustive)                                                    | U-11, U-15, U-17, U-21, U-23, E-01, E-02             | Talos and EKS end to end                                 |
-| Served API state     | none, one version, several versions, other version, resource missing from a served version, changing | U-14, U-18, U-22, U-31, U-63, U-65, U-66, U-75, I-06 | a version removed while the operator runs                |
-| Build kind           | release sealed, release unsealed, development                                                        | U-24, U-25, U-28, I-13, I-15                         | —                                                        |
-| Network              | connected, air-gapped                                                                                | I-07, E-01, E-02, E-03                               | air-gapped without `SB_IMAGE_MIRROR_REGISTRY` on vanilla |
-| Operator namespace   | default, custom                                                                                      | I-01, I-05                                           | —                                                        |
-| StorageCluster count | one, two in one namespace, two of one name in two namespaces                                         | U-82, U-84, U-85, I-20                               | —                                                        |
-| Precedence layer     | object field, override, sealed, embedded                                                             | U-24, U-25, U-26, U-32, I-12                         | —                                                        |
-| Detection            | discovery, RESTMapper                                                                                | U-58 … U-68, U-69 … U-72                             | —                                                        |
-| Rollout              | `Auto`, `Upgrade`                                                                                    | I-07, I-09, E-04, E-05                               | —                                                        |
+| Axis                 | Values covered                                                                                       | IDs                                                   | Not covered                                              |
+|----------------------|------------------------------------------------------------------------------------------------------|-------------------------------------------------------|----------------------------------------------------------|
+| Distribution         | Vanilla, OpenShift, EKS, every value (exhaustive)                                                    | U-11, U-15, U-17, U-21, U-23, U-93, U-100, E-01, E-02 | Talos and EKS end to end                                 |
+| Served API state     | none, one version, several versions, other version, resource missing from a served version, changing | U-14, U-18, U-22, U-31, U-63, U-65, U-66, U-75, I-06  | a version removed while the operator runs                |
+| Build kind           | release sealed, release unsealed, development                                                        | U-24, U-25, U-28, I-13, I-15                          | —                                                        |
+| Network              | connected, air-gapped                                                                                | I-07, E-01, E-02, E-03                                | air-gapped without `SB_IMAGE_MIRROR_REGISTRY` on vanilla |
+| Operator namespace   | default, custom                                                                                      | I-01, I-05                                            | —                                                        |
+| StorageCluster count | one, two in one namespace, two of one name in two namespaces                                         | U-82, U-84, U-85, I-20                                | —                                                        |
+| Precedence layer     | object field, override, sealed, embedded                                                             | U-24, U-25, U-26, U-32, I-12                          | —                                                        |
+| Detection            | discovery, RESTMapper                                                                                | U-58 … U-68, U-69 … U-72                              | —                                                        |
+| Rollout              | `Auto`, `Upgrade`                                                                                    | I-07, I-09, E-04, E-05                                | —                                                        |
 
 ---
 
 ## 7. Coverage Summary
 
-| Class       | Scenarios | Covered | Not covered |
-|-------------|-----------|---------|-------------|
-| Unit        | 92        | 0       | U-01 … U-92 |
-| Integration | 24        | 0       | I-01 … I-24 |
-| Pipeline    | 5         | 0       | P-01 … P-05 |
-| E2E         | 5         | 0       | E-01 … E-05 |
-| Manual      | 1         | 0       | M-01        |
+| Class       | Scenarios | Covered | Not covered  |
+|-------------|-----------|---------|--------------|
+| Unit        | 101       | 0       | U-01 … U-101 |
+| Integration | 26        | 0       | I-01 … I-26  |
+| Pipeline    | 5         | 0       | P-01 … P-05  |
+| E2E         | 5         | 0       | E-01 … E-05  |
+| Manual      | 1         | 0       | M-01         |
 
 ---
 
 ## 8. What Is Not Yet Covered
 
-| #           | Gap                                                   | Reason                                                                           |
-|-------------|-------------------------------------------------------|----------------------------------------------------------------------------------|
-| U-01 … U-92 | Every unit scenario                                   | The design is a draft. Nothing is implemented                                    |
-| I-01 … I-24 | Every integration scenario                            | The design is a draft. Nothing is implemented                                    |
-| P-01 … P-05 | Every pipeline scenario                               | The seal job does not exist. Needs a workflow test harness with a local registry |
-| E-01 … E-05 | Every end-to-end scenario                             | Needs a release candidate and air-gapped lab clusters                            |
-| M-01        | Helm and the operator writing one ConfigMap           | Depends on Q2 of the design's §15                                                |
-| —           | Talos and EKS end to end                              | Their resolution differs only in which alternatives match, which U-11 enumerates |
-| —           | A served version removed while the operator runs      | Removing a CRD version a workload depends on is outside what the design handles  |
-| —           | Air-gapped vanilla cluster without the mirror rewrite | Needs a cluster-wide registry redirect (containerd mirror) in the lab            |
+| #            | Gap                                                   | Reason                                                                           |
+|--------------|-------------------------------------------------------|----------------------------------------------------------------------------------|
+| U-01 … U-101 | Every unit scenario                                   | The design is a draft. Nothing is implemented                                    |
+| I-01 … I-26  | Every integration scenario                            | The design is a draft. Nothing is implemented                                    |
+| P-01 … P-05  | Every pipeline scenario                               | The seal job does not exist. Needs a workflow test harness with a local registry |
+| E-01 … E-05  | Every end-to-end scenario                             | Needs a release candidate and air-gapped lab clusters                            |
+| M-01         | Helm and the operator writing one ConfigMap           | Depends on Q2 of the design's §15                                                |
+| —            | Talos and EKS end to end                              | Their resolution differs only in which alternatives match, which U-11 enumerates |
+| —            | A served version removed while the operator runs      | Removing a CRD version a workload depends on is outside what the design handles  |
+| —            | Air-gapped vanilla cluster without the mirror rewrite | Needs a cluster-wide registry redirect (containerd mirror) in the lab            |

@@ -59,7 +59,8 @@ Appendices:
 Every image the operator deploys is named once, in one file in the repository:
 the base file, `operator/internal/images/images.yaml`. An entry names one
 component, such as `csi-provisioner`, and gives its default image and the
-alternatives that replace the default on some clusters. An alternative is chosen
+alternatives that replace the default on some clusters, or reject the component
+there. An alternative is chosen
 by the environment the cluster runs (the atlas-lib distribution), by an API
 version the cluster serves, or by both. Every entry the base file pins carries a
 digest, so an air-gapped installation mirrors exactly what a release was tested
@@ -146,8 +147,10 @@ after the build, so no file written before the build can hold them.
 - Every default of a release is an exact digest, and the release states its
   complete image set in a form an air-gapped installation mirrors from.
 - An alternative is chosen by environment, by served API version, or by both,
-  and every combination of the two resolves to exactly one image, checked before
-  the release ships.
+  and every combination of the two resolves to exactly one image or to a
+  rejection, checked before the release ships.
+- A component the platform already provides is rejected there, and no override
+  deploys it.
 - A controller obtains an image by one call with a compile-time checked name.
 - Whether the cluster serves a group, a group version, a resource, or a kind is
   answered by one atlas-lib package, for the operator and for atlas-lib itself.
@@ -286,6 +289,12 @@ images:
     image: quay.io/simplyblock-io/fdb-kubernetes-monitor:7.3.63@sha256:3489…
     pullByTag: true
 
+  snapshot-controller:
+    image: quay.io/simplyblock-io/snapshot-controller:v8.2.0@sha256:9dad…
+    alternatives:
+      - environment: OpenShift
+        reject: true
+
   ebs-csi-provisioner:
     image: public.ecr.aws/csi-components/csi-provisioner:v6.4.0-eksbuild.2@sha256:f52a…
     environment: EKS
@@ -342,6 +351,7 @@ match(entry, cluster):
     best = max(len(a.matchers) for a in candidates)
     winners = [a for a in candidates if len(a.matchers) == best]
     # validation (§4.4) guarantees len(winners) == 1
+    if winners[0].reject: return REJECTED
     return winners[0].image
 ```
 
@@ -358,6 +368,28 @@ For the snapshotter of §4.1 that resolves as:
 An alternative names at most one `apiVersion`, because the image of every
 component depends on one API group at most.
 
+#### Rejection
+
+An alternative with `reject: true` carries no image. Where it wins, the
+component is not deployed. The snapshot controller of §4.1 is rejected on
+OpenShift, which runs its own through the cluster storage operator. A rejecting
+alternative takes part in matching like any other, so a more specific
+alternative still beats it, and the tie check of §4.4 counts it.
+
+A rejection is final for the cluster. Neither `overrides.yaml` nor a
+per-cluster key deploys a rejected component (§8.4). An object field does not
+either, since a rejection states that the platform owns the component.
+
+A rejection is a release decision about an environment, and it does not replace
+the runtime checks a deploying component makes. The snapshot controller is a
+prerequisite, and the prerequisites reconciler installs it only where the list
+does not reject it and the cluster does not already serve `VolumeSnapshot`
+(`Prerequisite.Present`).
+
+A top-level `environment` and a rejection express inverse rules. The first
+deploys an entry on one environment only (the EBS CSI driver on EKS), and the
+second deploys it everywhere except where an alternative rejects it.
+
 ### 4.4 Validation
 
 The base file is checked by a unit test on every change, before anything is
@@ -369,10 +401,15 @@ built:
   or digest, and `<job>` is a build job that exists.
 - Every alternative names at least one matcher, and no two alternatives of an
   entry name the same matchers.
+- Every alternative carries either an image or `reject: true`, never both. A
+  rejecting alternative sets no `mirror`.
+- No entry is rejected in every combination of the tie check below. An entry
+  meant for one environment only says so with a top-level `environment`.
 - **No tie, exhaustively.** For every entry, every combination of distribution
   (each `inventory.Distribution` value) and served state of each group version
   the entry's alternatives name (served or not, per version) resolves to one
-  image without two winners of equal specificity.
+  image or one rejection without two winners of equal specificity. A rejecting
+  and an image-carrying winner of equal specificity are a tie.
 - Every entry has a Go name constant, and every constant is used by a caller
   (§6.2).
 
@@ -444,7 +481,10 @@ The sealed file is published in four forms, all generated, none edited by hand:
 | Release asset `images.txt`                           | An administrator mirroring with `skopeo` or `crane`                                        | The seal job                          |
 
 `images.txt` lists every image of every alternative, one per line, with the
-operator image added. An entry with `pullByTag` is listed as `tag@digest`, so a
+operator image added. The CSV's `relatedImages` list only what can resolve on
+OpenShift: no entry whose top-level `environment` names another distribution,
+and no default an OpenShift alternative rejects in every served state. A
+disconnected OpenShift cluster mirrors nothing it never runs. An entry with `pullByTag` is listed as `tag@digest`, so a
 mirror keeps the tag the deploying component asks for.
 
 A development build has no sealed file. The resolver then reads the embedded
@@ -465,7 +505,9 @@ The resolver lives in `operator/internal/images` and is created once in
 // installation's override if there is one, else the release's matching
 // alternative, rewritten to the mirror registry where the entry allows it.
 //
-// It fails only when the served API versions an entry's alternatives depend on
+// It returns ErrRejected when the matching alternative rejects the entry on
+// this cluster, which tells the caller not to deploy the component. Otherwise
+// it fails only when the served API versions an entry's alternatives depend on
 // cannot be read. An entry without an apiVersion matcher never asks.
 func (r *Resolver) Resolve(ctx context.Context, name Name) (string, error)
 
@@ -483,15 +525,20 @@ func (r *Resolver) All(ctx context.Context) (Resolutions, error)
 
 1. Look up the entry in the sealed file, or in the embedded base file when the
    image carries no sealed file.
-2. For `ResolveForCluster`, return the override from the cluster's
+2. Ask for the served API versions, only when an alternative of the entry names
+   an `apiVersion`, and match by §4.3. A rejection returns `ErrRejected`, before
+   any override is read.
+3. For `ResolveForCluster`, return the override from the cluster's
    `<namespace>.<cluster>-overrides.yaml` when one names the entry. Otherwise,
    for either call, return the override from `overrides.yaml` when one names
    the entry. An override is rewritten to the mirror registry where the entry
    allows it.
-3. Otherwise, ask for the served API versions, only when an alternative of the
-   entry names an `apiVersion`, and select the image by §4.3.
-4. Rewrite it to the mirror registry unless the entry or the chosen alternative
-   says `mirror: false`.
+4. Otherwise, take the matched image, and rewrite it to the mirror registry
+   unless the entry or the chosen alternative says `mirror: false`.
+
+Matching runs before the overrides, so that a rejection holds against them. An
+overridden entry with an `apiVersion` alternative therefore asks for the served
+versions too, which the cache answers.
 
 The distribution is fixed at startup. Served API versions come from the shared
 `served.Cache` of §7.3, which keeps an answer for two minutes, so a cluster that
@@ -537,6 +584,19 @@ if err != nil {
 snapshotter := orDefault(string(d.Spec.SidecarImages.Snapshotter), image)
 ```
 
+A caller deploying an entry that can be rejected checks for the rejection first
+and deploys nothing, whatever its object's field says:
+
+```go
+image, err := r.Images.Resolve(ctx, images.SnapshotController)
+if errors.Is(err, images.ErrRejected) {
+	return nil // the platform provides the component
+}
+```
+
+A caller that does not check treats `ErrRejected` as a failure, so its
+reconcile fails and requeues with the error in its condition. A missed check
+fails loudly and never deploys the component.
 ---
 
 ## 7. Served APIs
@@ -692,6 +752,9 @@ data:
       csi-snapshotter:
         image: quay.io/simplyblock-io/csi-snapshotter:v8.2.0@sha256:…
         from: default
+      snapshot-controller:
+        rejected: true
+        from: alternative environment=OpenShift
       ultra:
         image: quay.io/simplyblock-io/ultra:26.4.0-beta7@sha256:…
         from: default
@@ -749,6 +812,7 @@ entry by entry:
 | Names no entry                                                                                                  | Ignored, with a warning event                                                                      |
 | Reference that does not parse                                                                                   | Ignored, with a warning event. The release default applies                                         |
 | The key is not valid YAML                                                                                       | Every override ignored, with a warning event. The release defaults apply                           |
+| Names an entry rejected on this cluster (§4.3)                                                                  | Ignored, with a warning event. The component stays undeployed                                      |
 | A per-cluster key names an entry of `scope: Installation`                                                       | Ignored, with a warning event. The installation's resolution applies                               |
 | A per-cluster key names a `StorageCluster` that does not exist                                                  | Kept and unused, with a warning event. It applies once a cluster of that namespace and name exists |
 | A key that is neither `defaults.yaml`, `overrides.yaml`, nor of the form `<namespace>.<cluster>-overrides.yaml` | Ignored, with a warning event                                                                      |
@@ -896,6 +960,7 @@ stays, because the operator image is not in the list (§3.2).
 | The ConfigMap is deleted                             | Watch                                          | Recreated with empty overrides (§8.2)                                                                   |
 | `defaults.yaml` is edited                            | Watch                                          | Reverted                                                                                                |
 | An override names a `rollout: Upgrade` entry         | Resolution                                     | Recorded as pending (§8.5). Nothing restarts                                                            |
+| A caller does not check `ErrRejected`                | `Resolve` returns it                           | The reconcile fails and requeues with the error in its condition. The component is not deployed (§6.3)  |
 | A per-cluster key names no existing `StorageCluster` | Watch of the ConfigMap and of `StorageCluster` | Kept and unused, with an event. Applies when the cluster exists (§8.7)                                  |
 | A per-cluster key names an `Installation` entry      | Parsing per entry (§8.4)                       | Ignored, with an event. The installation's resolution applies                                           |
 
@@ -912,24 +977,24 @@ Events land on the `simplyblock-images` ConfigMap. It is the object an
 administrator edits to override an image, so it is where the outcome of an edit
 belongs, and it outlives every workload whose image it decides.
 
-| Event                                                                                                                                        | Type    | Reason                |
-|----------------------------------------------------------------------------------------------------------------------------------------------|---------|-----------------------|
-| An override was ignored because it names no entry, does not parse, names an `Installation` entry in a per-cluster key, or the key is invalid | Warning | ImageOverrideIgnored  |
-| A per-cluster key names a `StorageCluster` that does not exist                                                                               | Warning | ImageOverrideUnused   |
-| An override names an image without a digest, which a mirror that maps digests cannot serve                                                   | Warning | ImageOverrideUnpinned |
-| An entry's image changed and the workloads that run it are rolling                                                                           | Normal  | ImageChanged          |
-| An entry's image changed and waits for the upgrade operation, because it is `rollout: Upgrade`                                               | Normal  | ImageChangePending    |
-| The operator runs a release version without a sealed file and resolves built images by tag                                                   | Warning | ImageListUnsealed     |
-| `defaults.yaml` was edited and has been rewritten                                                                                            | Normal  | ImageDefaultsRestored |
+| Event                                                                                                                                                                                 | Type    | Reason                |
+|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------|-----------------------|
+| An override was ignored because it names no entry, does not parse, names an entry rejected on this cluster, names an `Installation` entry in a per-cluster key, or the key is invalid | Warning | ImageOverrideIgnored  |
+| A per-cluster key names a `StorageCluster` that does not exist                                                                                                                        | Warning | ImageOverrideUnused   |
+| An override names an image without a digest, which a mirror that maps digests cannot serve                                                                                            | Warning | ImageOverrideUnpinned |
+| An entry's image changed and the workloads that run it are rolling                                                                                                                    | Normal  | ImageChanged          |
+| An entry's image changed and waits for the upgrade operation, because it is `rollout: Upgrade`                                                                                        | Normal  | ImageChangePending    |
+| The operator runs a release version without a sealed file and resolves built images by tag                                                                                            | Warning | ImageListUnsealed     |
+| `defaults.yaml` was edited and has been rewritten                                                                                                                                     | Normal  | ImageDefaultsRestored |
 
 ### Prometheus Metrics
 
-| Metric                                 | Labels                             | Description                                                                                                                                                                      |
-|----------------------------------------|------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `simplyblock_images_info`              | `name`, `cluster`, `image`, `from` | One series per entry, value 1, naming the resolved image and where it came from. `cluster` is `<namespace>/<name>` for a per-cluster resolution and empty for the installation's |
-| `simplyblock_images_overrides_ignored` | none                               | The number of overrides currently ignored                                                                                                                                        |
-| `simplyblock_images_pending`           | `name`, `cluster`                  | 1 while a `rollout: Upgrade` entry waits for the upgrade operation, per cluster for a per-cluster override                                                                       |
-| `simplyblock_images_sealed`            | none                               | 1 when the resolver reads a sealed file, 0 when it reads the embedded base file                                                                                                  |
+| Metric                                 | Labels                             | Description                                                                                                                                                                                                                                                         |
+|----------------------------------------|------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `simplyblock_images_info`              | `name`, `cluster`, `image`, `from` | One series per entry, value 1, naming the resolved image and where it came from. A rejected entry has an empty `image` and `from` naming the rejecting alternative. `cluster` is `<namespace>/<name>` for a per-cluster resolution and empty for the installation's |
+| `simplyblock_images_overrides_ignored` | none                               | The number of overrides currently ignored                                                                                                                                                                                                                           |
+| `simplyblock_images_pending`           | `name`, `cluster`                  | 1 while a `rollout: Upgrade` entry waits for the upgrade operation, per cluster for a per-cluster override                                                                                                                                                          |
+| `simplyblock_images_sealed`            | none                               | 1 when the resolver reads a sealed file, 0 when it reads the embedded base file                                                                                                                                                                                     |
 
 `simplyblock_images_overrides_ignored` above zero is the alert for an override
 an administrator believes is in force and is not. `simplyblock_images_sealed`
@@ -982,7 +1047,10 @@ runs:
    environment variables stay readable for one release as overrides below
    `overrides.yaml`, so an installation that sets them keeps its images.
 3. `related-images.yaml` and its tests are deleted once the prerequisites read
-   the list.
+   the list. The snapshot controller's entry rejects OpenShift, where
+   `Prerequisite.Present` already finds `VolumeSnapshot` served and the
+   operator installs nothing, so the rejection states a rule the cluster
+   already follows.
 
 Phase 2 replaces the Makefile's hand-written `relatedImages` and the chart's
 `image.*` defaults with output generated from the sealed file. Phase 3 adds the
@@ -1012,7 +1080,11 @@ carries no kubebuilder markers.
 // resolver controllers ask for one.
 package images
 
-import "github.com/simplyblock/atlas/inventory"
+import (
+	"errors"
+
+	"github.com/simplyblock/atlas/inventory"
+)
 
 // Name names one entry of the list. The constants are generated from the base
 // file (names.go).
@@ -1028,6 +1100,10 @@ const (
 	// operation of design-release-upgrade.md §5.
 	RolloutUpgrade Rollout = "Upgrade"
 )
+
+// ErrRejected is returned by Resolve and ResolveForCluster when the matching
+// alternative rejects the entry on this cluster: the component is not deployed.
+var ErrRejected = errors.New("the image list rejects this component on this cluster")
 
 // ClusterScoped names an entry of ScopeStorageCluster. Its constants are
 // generated as Name's are, and only ResolveForCluster takes one.
@@ -1091,8 +1167,12 @@ type Alternative struct {
 	// APIVersion holds where the cluster serves this group version.
 	APIVersion string `json:"apiVersion,omitempty"`
 
-	// Image is pinned by digest.
-	Image string `json:"image"`
+	// Image is pinned by digest. Empty when Reject is set.
+	Image string `json:"image,omitempty"`
+
+	// Reject, when true, keeps the component off the clusters where this
+	// alternative wins (§4.3). It excludes Image and Mirror.
+	Reject bool `json:"reject,omitempty"`
 
 	// Mirror overrides the entry's Mirror for this alternative. Nil inherits.
 	Mirror *bool `json:"mirror,omitempty"`
@@ -1112,9 +1192,11 @@ type Resolutions struct {
 
 // Resolution is one entry's resolved image and where it came from.
 type Resolution struct {
-	Image   string  `json:"image"`
-	From    string  `json:"from"`
-	Rollout Rollout `json:"rollout,omitempty"`
-	Pending bool    `json:"pending,omitempty"`
+	// Image is empty when Rejected is set.
+	Image    string  `json:"image,omitempty"`
+	Rejected bool    `json:"rejected,omitempty"`
+	From     string  `json:"from"`
+	Rollout  Rollout `json:"rollout,omitempty"`
+	Pending  bool    `json:"pending,omitempty"`
 }
 ```
