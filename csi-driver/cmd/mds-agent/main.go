@@ -122,13 +122,19 @@ func command(ctx context.Context, name string, args ...string) ([]byte, error) {
 	return oexec.CommandContext(ctx, name, args...).CombinedOutput()
 }
 
+// guestPathTimeout bounds one path of a promotion's connect, against the
+// connector's 10 s default.
+const guestPathTimeout = 3 * time.Second
+
 // guestConfig wires the role machine to the guest's real connector, reservation
 // device, mounter, nfsd key parameter, and systemd.
 func guestConfig(keeper *agent.PathKeeper, stateDir string) agent.GuestConfig {
 	subs := nvme.NewSysfsSubsystemResolver(nvme.SysfsConfig{})
 	return agent.GuestConfig{
 		Connector: agent.FabricConnector{
-			Connector: nvmeof.NewCLIConnector(subs),
+			// A dead node's path fails in the proxy's dial, not fast: bound
+			// each path short, and the path repair brings a late one back.
+			Connector: nvmeof.NewCLIConnector(subs, nvmeof.WithPathTimeout(guestPathTimeout)),
 			Devices:   storage.Local(nvme.SysfsConfig{}).DeviceResolver,
 		},
 		Open:   nvmepr.Open,

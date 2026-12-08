@@ -425,3 +425,44 @@ func TestTheShortWindowCountsOnlyTheSilence(t *testing.T) {
 		t.Errorf("past 3 s of silence = %v, want lost", got)
 	}
 }
+
+// A link lost under a standby's older link is a loss on its own, Ready or not.
+func TestALostLinkWitnessedByTheStandbyWaitsOnlyTheLinkWindow(t *testing.T) {
+	clk := newFakeClock()
+	d := NewDetector(20 * time.Second)
+	c := Conditions{NoSession: true, LinkLost: true, StandbyUp: true}
+
+	if got := d.Judge(clk.Now(), c); got != VerdictHeld {
+		t.Fatalf("first observation = %v, want held", got)
+	}
+	clk.advance(linkLostWindow)
+	if got := d.Judge(clk.Now(), c); got != VerdictHeld {
+		t.Errorf("exactly at the link window = %v, want held", got)
+	}
+	clk.advance(time.Nanosecond)
+	if got := d.Judge(clk.Now(), c); got != VerdictLost {
+		t.Errorf("past the link window = %v, want lost", got)
+	}
+}
+
+// The link window counts from the lost link, like the silent window from the
+// silence: a hung guest held 4 s whose link then drops is held 2 s more.
+func TestTheLinkWindowCountsOnlyTheLostLink(t *testing.T) {
+	clk := newFakeClock()
+	d := NewDetector(20 * time.Second)
+	d.Judge(clk.Now(), hungConditions)
+	clk.advance(4 * time.Second)
+
+	lost := Conditions{NoSession: true, LinkLost: true, Unready: true, StandbyUp: true}
+	if got := d.Judge(clk.Now(), lost); got != VerdictHeld {
+		t.Fatalf("first pass that sees the link lost = %v, want held", got)
+	}
+	clk.advance(linkLostWindow)
+	if got := d.Judge(clk.Now(), lost); got != VerdictHeld {
+		t.Errorf("exactly 2 s after the link was lost = %v, want held", got)
+	}
+	clk.advance(time.Nanosecond)
+	if got := d.Judge(clk.Now(), lost); got != VerdictLost {
+		t.Errorf("past 2 s after the link was lost = %v, want lost", got)
+	}
+}

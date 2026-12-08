@@ -32,6 +32,7 @@ const (
 // MDSRegistry is the part of the link registry the accessor needs.
 type MDSRegistry interface {
 	Conn(id link.PeerID) (grpc.ClientConnInterface, error)
+	Peer(id link.PeerID) (*link.Peer, error)
 }
 
 // MDSGuests reaches the MDSService of each metadata server pod.
@@ -48,6 +49,16 @@ func NewMDSGuests(registry MDSRegistry) *MDSGuests {
 func (g *MDSGuests) HasSession(pod string) bool {
 	_, err := g.registry.Conn(link.MDSPeer(pod))
 	return err == nil
+}
+
+// SessionSince is when the pod's session completed its handshake, zero
+// without one.
+func (g *MDSGuests) SessionSince(pod string) time.Time {
+	p, err := g.registry.Peer(link.MDSPeer(pod))
+	if err != nil {
+		return time.Time{}
+	}
+	return p.ConnectedAt
 }
 
 // Client is the pod's MDSService client, or the registry's error when the pod

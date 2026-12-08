@@ -51,6 +51,13 @@ type sessionConfig struct {
 	serverOptions []grpc.ServerOption
 }
 
+// Heartbeat is a liveness probe faster than yamux's keepalive: a ping every
+// Interval, each answered within it, and a session closed after Misses in a row.
+type Heartbeat struct {
+	Interval time.Duration
+	Misses   int
+}
+
 // DefaultYamuxConfig is the multiplexer tuning a link uses unless told
 // otherwise. It differs from yamux's own defaults in two places that matter for
 // a long-lived control channel:
@@ -157,6 +164,49 @@ func (s *Session) Close() error {
 		go s.srv.Stop()
 	})
 	return s.closeErr
+}
+
+// heartbeat pings the peer every hb.Interval until the session ends, and closes
+// it after hb.Misses pings in a row go unanswered within the interval. lost
+// runs just before that close.
+func (s *Session) heartbeat(hb Heartbeat, lost func()) {
+	tick := time.NewTicker(hb.Interval)
+	defer tick.Stop()
+	missed := 0
+	for {
+		select {
+		case <-s.Done():
+			return
+		case <-tick.C:
+		}
+		if s.ping(hb.Interval) {
+			missed = 0
+			continue
+		}
+		if missed++; missed >= hb.Misses {
+			lost()
+			_ = s.Close()
+			return
+		}
+	}
+}
+
+// ping reports whether the peer answered a ping within timeout. yamux bounds
+// its own wait by ConnectionWriteTimeout, which is far longer.
+func (s *Session) ping(timeout time.Duration) bool {
+	answered := make(chan error, 1)
+	go func() {
+		_, err := s.mux.Ping()
+		answered <- err
+	}()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case err := <-answered:
+		return err == nil
+	case <-timer.C:
+		return false
+	}
 }
 
 // dial opens a stream for gRPC to run one connection over. gRPC calls it again

@@ -30,6 +30,9 @@ type Conditions struct {
 	Unresponsive bool
 	// StandbyUp is a standby with a session that reports the standby role.
 	StandbyUp bool
+	// LinkLost is an active whose session this leader saw and then lost,
+	// while a standby's session that predates the loss still holds.
+	LinkLost bool
 }
 
 // Verdict is the detector's answer for one observation.
@@ -48,8 +51,9 @@ const (
 type Detector struct {
 	window time.Duration
 	since  time.Time
-	// silentSince is when the short window's conditions began to hold.
-	silentSince time.Time
+	// shortSince is when a shorter window's conditions (a silent node, or a
+	// witnessed lost link) began to hold.
+	shortSince time.Time
 }
 
 // NewDetector returns a detector with the given window.
@@ -59,7 +63,7 @@ func NewDetector(window time.Duration) *Detector {
 
 // Reset forgets the loss observed so far. It is what leadership and a failed
 // read do: neither lets the elapsed time count.
-func (d *Detector) Reset() { d.since, d.silentSince = time.Time{}, time.Time{} }
+func (d *Detector) Reset() { d.since, d.shortSince = time.Time{}, time.Time{} }
 
 // Judge folds one observation in.
 func (d *Detector) Judge(now time.Time, c Conditions) Verdict {
@@ -70,36 +74,39 @@ func (d *Detector) Judge(now time.Time, c Conditions) Verdict {
 	// A lost node shows as no session. A frozen guest keeps its runner's
 	// session and shows as an active that does not answer. Either way the pod
 	// has to be not Ready, and a standby has to be able to take over.
+	// A link lost under a standby's older link is the third: the operator's
+	// own network held, so the active's side is gone.
 	gone := c.NoSession || c.Unresponsive
-	if !gone || !c.Unready || !c.StandbyUp {
+	if (!gone || !c.Unready || !c.StandbyUp) && !c.LinkLost {
 		d.Reset()
 		return VerdictHealthy
 	}
 	if d.since.IsZero() {
 		d.since = now
 	}
-	// The short window counts silence alone, never the loss before it.
-	if !shortWindow(c) {
-		d.silentSince = time.Time{}
-	} else if d.silentSince.IsZero() {
-		d.silentSince = now
+	// A shorter window counts from its own signal, never the loss before it.
+	w := d.Window(c)
+	if w >= d.window {
+		d.shortSince = time.Time{}
+	} else if d.shortSince.IsZero() {
+		d.shortSince = now
 	}
-	if now.Sub(d.since) > d.window ||
-		(!d.silentSince.IsZero() && now.Sub(d.silentSince) > d.Window(c)) {
+	if now.Sub(d.since) > d.window || (!d.shortSince.IsZero() && now.Sub(d.shortSince) > w) {
 		return VerdictLost
 	}
 	return VerdictHeld
 }
 
-// shortWindow is a loss on a silent node whose guest also lost its session.
-func shortWindow(c Conditions) bool { return c.Silent && c.NoSession }
-
 // Window is the span a loss with conditions c has to hold. A silent node whose
-// guest also lost its session waits only the short window; a guest that holds
-// its session shows its node still reaches the operator.
+// guest also lost its session waits the silent window, and a link lost under a
+// standby's older link the link window; any other loss waits the full one.
 func (d *Detector) Window(c Conditions) time.Duration {
-	if shortWindow(c) && silentDetectionWindow < d.window {
-		return silentDetectionWindow
+	w := d.window
+	if c.Silent && c.NoSession {
+		w = min(w, silentDetectionWindow)
 	}
-	return d.window
+	if c.LinkLost {
+		w = min(w, linkLostWindow)
+	}
+	return w
 }

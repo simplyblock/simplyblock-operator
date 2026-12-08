@@ -550,10 +550,10 @@ func TestO45AFenceFailureRetriesAtTheSameEpochWithBackoff(t *testing.T) {
 		t.Errorf("message = %q, want the device and the step", e.message)
 	}
 
-	s.clock.advance(time.Second)
+	s.clock.advance(fenceBackoff / 2)
 	s.tick()
 	if len(s.promotes) != 1 {
-		t.Errorf("promotes = %d one second into the backoff, want no retry yet", len(s.promotes))
+		t.Errorf("promotes = %d halfway into the backoff, want no retry yet", len(s.promotes))
 	}
 
 	failing = false
@@ -850,5 +850,92 @@ func TestAnActiveWhosePodIsGoneIsReplacedAfterTheShortWindow(t *testing.T) {
 	s.tick()
 	if len(s.writes) != 1 || s.writes[0].Active != pod1 {
 		t.Errorf("writes = %+v, want mds-1 recorded once 3 s passed", s.writes)
+	}
+}
+
+// The heartbeat drops a dead node's link in about 3 s; the standby's older
+// link shows the operator's own network is fine, so 2 s more decide it.
+func TestALinkLostWhileTheStandbysLinkHeldIsTakenOverAfterTheLinkWindow(t *testing.T) {
+	s := newSim(t)
+	s.serving(pod0, 1)
+	s.bind(1)
+	s.tick()
+	s.guest(pod0).HasSession = false // pod and node still Ready
+
+	s.tick()
+	e, ok := s.lastEvent("MDSFailoverHeld")
+	if !ok || !strings.Contains(e.message, "the 2s detection window") {
+		t.Fatalf("held event = %+v, want the 2s window named", e)
+	}
+	s.clock.advance(linkLostWindow)
+	s.tick()
+	if len(s.writes) != 0 {
+		t.Fatal("took over at exactly the link window")
+	}
+	s.clock.advance(time.Millisecond)
+	s.tick()
+	if len(s.writes) != 1 || s.writes[0].Active != pod1 {
+		t.Fatalf("writes = %+v, want mds-1 recorded one tick past the link window", s.writes)
+	}
+}
+
+// A standby that linked after the active was last seen proves nothing about
+// the operator's network: both may be reconnecting after a hub restart.
+func TestAStandbyLinkedAfterTheActiveWasLastSeenIsNoWitness(t *testing.T) {
+	s := newSim(t)
+	s.serving(pod0, 1)
+	s.bind(1)
+	s.tick()
+	s.clock.advance(time.Second)
+	s.guest(pod0).HasSession = false
+	s.guest(pod1).SessionSince = s.clock.Now()
+	for range 10 {
+		s.tick()
+		s.clock.advance(time.Second)
+	}
+	if len(s.writes) != 0 {
+		t.Errorf("writes = %+v, want none", s.writes)
+	}
+}
+
+// A new leader never saw the active's session, so it cannot have lost it.
+func TestALeaderThatNeverSawTheActivesLinkWaitsForTheOldConditions(t *testing.T) {
+	s := newSim(t)
+	s.serving(pod0, 1)
+	s.bind(1)
+	s.tick()
+	s.failover.LeadershipAcquired()
+	s.guest(pod0).HasSession = false
+	for range 10 {
+		s.tick()
+		s.clock.advance(time.Second)
+	}
+	if len(s.writes) != 0 {
+		t.Errorf("writes = %+v, want none", s.writes)
+	}
+}
+
+// A node reboot leaves the fence failing until its lvstore has a leader again.
+// The retry comes within a second at first, and once that leader is back, the
+// takeover finishes within 15 s at most instead of up to 2 minutes later.
+func TestAFenceFailureRetriesFastAndNeverWaitsLongerThanFifteenSeconds(t *testing.T) {
+	s := firstExportSim(t)
+	s.promoteFn = func(*sim, string, nfsexportrpc.PromoteRequest) (nfsexportrpc.PromoteResult, error) {
+		return nfsexportrpc.PromoteResult{Outcome: nfsexportrpc.PromoteFenceFailed, Device: "vol-3", Step: "register"}, nil
+	}
+	want := []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 15 * time.Second, 15 * time.Second}
+	var got []time.Duration
+	for len(got) < len(want) {
+		res, err := s.pass()
+		if err != nil {
+			t.Fatalf("pass: %v", err)
+		}
+		if n := len(s.promotes); n > len(got) {
+			got = append(got, res.RequeueAfter)
+		}
+		s.clock.advance(res.RequeueAfter)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("retry delays = %v, want %v", got, want)
 	}
 }
