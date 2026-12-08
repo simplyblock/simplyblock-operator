@@ -64,6 +64,19 @@ jobs:
         with:
           ref: ${{ inputs.version || github.ref }}
 
+      # A tag cut before the tool built for Windows cannot be published: its
+      # atlas-lib/nvme does not compile there, and publish needs every build.
+      # The marker is the file that made the package portable.
+      - name: Check the tag builds for every platform
+        if: inputs.version != ''
+        env:
+          RELEASE_TAG: ${{ inputs.version }}
+        run: |
+          if [ ! -f atlas-lib/nvme/mounted_other.go ]; then
+            echo "::error::$RELEASE_TAG predates the Windows build of simplyblock-upgrade; only releases tagged after it can be published by this workflow."
+            exit 1
+          fi
+
       - name: Set up Go
         uses: actions/setup-go@41dfa10bad2bb2ae585af6ee5bb4d7d973ad74ed # v5
         with:
