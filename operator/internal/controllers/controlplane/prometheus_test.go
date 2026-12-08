@@ -19,6 +19,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -426,5 +427,26 @@ func TestARefusedMonitoringObjectDoesNotHoldBackTheServingCertificate(t *testing
 	}
 	if !servingCertificateApplied(t, c) {
 		t.Error("a refused ServiceMonitor kept the serving Certificate from being applied")
+	}
+}
+
+// Prometheus runs two replicas on different hosts, whatever spec.replicas
+// says, and a drain takes one at a time.
+func TestPrometheusRunsAReplicaPerHost(t *testing.T) {
+	cp := localControlPlane()
+	cp.Spec.Source.Local.Replicas = ptr.To(int32(1))
+	objects := managementAPIObjects(cp)
+	prom := findUnstructured(t, objects, "Prometheus", prometheusName)
+	if got, _, _ := unstructured.NestedInt64(prom.Object, "spec", "replicas"); got != 2 {
+		t.Errorf("replicas = %d, want 2", got)
+	}
+	terms, _, _ := unstructured.NestedSlice(prom.Object,
+		"spec", "affinity", "podAntiAffinity", "requiredDuringSchedulingIgnoredDuringExecution")
+	if len(terms) != 1 || terms[0].(map[string]any)["topologyKey"] != "kubernetes.io/hostname" {
+		t.Errorf("replicas are not required on different hosts: %v", terms)
+	}
+	pdb := findTyped[*policyv1.PodDisruptionBudget](t, objects, ComponentPrometheus)
+	if pdb.Spec.MaxUnavailable.IntValue() != 1 || pdb.Spec.Selector.MatchLabels[appLabel] != ComponentPrometheus {
+		t.Errorf("budget = %+v, want one Prometheus pod at a time", pdb.Spec)
 	}
 }
