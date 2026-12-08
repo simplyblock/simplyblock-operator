@@ -40,7 +40,11 @@ YQ_CSV_EXPR = .metadata.annotations.containerImage = strenv(OPERATOR_IMG) \
   | .spec.relatedImages = [{"name": "simplyblock-operator", "image": strenv(OPERATOR_IMG)}, \
     {"name": "simplyblock", "image": strenv(CLUSTER_IMG)}, \
     {"name": "ultra-spdk", "image": strenv(SPDK_IMG)}, \
-    {"name": "simplyblock-rebalancer", "image": strenv(REBALANCER_IMG)}] \
+    {"name": "simplyblock-rebalancer", "image": strenv(REBALANCER_IMG)}, \
+    {"name": "csi-provisioner", "image": "registry.redhat.io/openshift4/ose-csi-external-provisioner-rhel9@sha256:a98c005d267bad6283399c087e8ef763cb1475f100f0dd95af1bacfc506eacb4"}, \
+    {"name": "csi-attacher", "image": "registry.redhat.io/openshift4/ose-csi-external-attacher-rhel9@sha256:15249e46272479dccdc009bf785213b318da14d279dbb968b0468da0bb2935e8"}, \
+    {"name": "csi-resizer", "image": "registry.redhat.io/openshift4/ose-csi-external-resizer-rhel9@sha256:13d557b88ef9feb803f3b79bf8a4ad37b1038564e4aa2700ffe360de9584d94c"}, \
+    {"name": "csi-node-driver-registrar", "image": "registry.redhat.io/openshift4/ose-csi-node-driver-registrar-rhel9@sha256:f94e2e21bb13248391e902e543e9a6fdb637070128ec9c68a0e06da43b5a3bf6"}] \
   | .spec.install.spec.deployments[0].spec.template.spec.containers[0].image = strenv(OPERATOR_IMG) \
   | (.spec.install.spec.deployments[0].spec.template.spec.containers[0].env[] | select(.name == "SB_NODEPROBE_IMAGE")).value = strenv(OPERATOR_IMG) \
   | (.spec.install.spec.deployments[0].spec.template.spec.containers[0].env[] | select(.name == "SB_OPERATOR_IMAGE")).value = strenv(OPERATOR_TAGGED_IMG) \

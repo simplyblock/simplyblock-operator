@@ -1279,13 +1279,14 @@ func main() {
 		mdsStateCoordinator.Switchover = mdsFailover
 	}
 	if err := (&driver.SimplyblockDriverReconciler{
-		Client:    mgr.GetClient(),
-		Scheme:    mgr.GetScheme(),
-		Recorder:  mgr.GetEventRecorder("simplyblockdriver-controller"),
-		Snapshots: &driver.DiscoveredSnapshotAPI{Discovery: operatorOpsDiscovery},
-		SiteLink:  driverSiteLink,
-		MDSState:  mdsStateCoordinator,
-		OnHosts:   mdsHosts.Update,
+		Client:       mgr.GetClient(),
+		Scheme:       mgr.GetScheme(),
+		Recorder:     mgr.GetEventRecorder("simplyblockdriver-controller"),
+		Snapshots:    &driver.DiscoveredSnapshotAPI{Discovery: operatorOpsDiscovery},
+		Distribution: distribution,
+		SiteLink:     driverSiteLink,
+		MDSState:     mdsStateCoordinator,
+		OnHosts:      mdsHosts.Update,
 	}).SetupWithManager(ctrlMgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "SimplyblockDriver")
 		os.Exit(1)

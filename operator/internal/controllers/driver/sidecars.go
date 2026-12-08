@@ -10,6 +10,12 @@
 // version here instead, so a deployment that never made a choice is not frozen at
 // a tag nobody maintains.
 //
+// On OpenShift the provisioner, attacher, resizer, and node-driver-registrar
+// run as Red Hat's builds instead, which OpenShift CSI certification accepts
+// without a build of our own being certified. They come from
+// registry.redhat.io, which needs the pull secret every OpenShift cluster has
+// and no other cluster does, so every other distribution keeps the set above.
+//
 // Specified by operator/docs/designs/crd-redesign/design-simplyblockdriver.md
 // §3.1 and §4.3.
 
@@ -21,7 +27,9 @@ import (
 	"strings"
 
 	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
 
+	"github.com/simplyblock/atlas/inventory"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 )
 
@@ -57,6 +65,52 @@ const (
 	snapshotterImageV1beta2 = "quay.io/simplyblock-io/csi-snapshotter:v8.4.0"
 	snapshotterImageV1      = "quay.io/simplyblock-io/csi-snapshotter:v8.7.0"
 )
+
+// Red Hat's builds of four sidecars, from the OpenShift 4.22 release (tag
+// v4.22.0-202611210521), pinned by the digest of their multi-architecture
+// manifest list. Each carries its upstream release: csi-provisioner 6.2,
+// csi-attacher 4.11, csi-resizer 2.1, and csi-node-driver-registrar 2.16. One
+// set runs on every OpenShift version the bundle supports. Kubernetes below
+// 1.34 serves no storage.k8s.io/v1 VolumeAttributesClass, so on those versions
+// the provisioner and the resizer leave the feature off.
+//
+// The snapshotter stays upstream because its release is picked by the
+// group snapshot API version the cluster serves (withGroupSnapshotAPI), and
+// the health monitor and the csi-addons sidecar have no Red Hat build.
+//
+// The Makefile lists the same four in the CSV's relatedImages, and
+// TestTheBundleListsTheOpenShiftSidecarImages holds the two together.
+const (
+	openShiftProvisionerImage         = "registry.redhat.io/openshift4/ose-csi-external-provisioner-rhel9@sha256:a98c005d267bad6283399c087e8ef763cb1475f100f0dd95af1bacfc506eacb4"
+	openShiftAttacherImage            = "registry.redhat.io/openshift4/ose-csi-external-attacher-rhel9@sha256:15249e46272479dccdc009bf785213b318da14d279dbb968b0468da0bb2935e8"
+	openShiftResizerImage             = "registry.redhat.io/openshift4/ose-csi-external-resizer-rhel9@sha256:13d557b88ef9feb803f3b79bf8a4ad37b1038564e4aa2700ffe360de9584d94c"
+	openShiftNodeDriverRegistrarImage = "registry.redhat.io/openshift4/ose-csi-node-driver-registrar-rhel9@sha256:f94e2e21bb13248391e902e543e9a6fdb637070128ec9c68a0e06da43b5a3bf6"
+)
+
+// withDistributionSidecars sets the sidecars the cluster's distribution runs
+// its own builds of, where the deployment did not set the image.
+//
+// It applies to a built pod spec, by container name, as withGroupSnapshotAPI
+// does, so the workload builders stay independent of the distribution.
+func withDistributionSidecars(
+	spec *corev1.PodSpec, d *simplyblockv1alpha2.SimplyblockDriver, distribution inventory.Distribution,
+) {
+	if distribution != inventory.DistributionOpenShift {
+		return
+	}
+	o := d.Spec.SidecarImages
+	images := map[string]string{
+		"csi-provisioner": orDefault(string(o.Provisioner), openShiftProvisionerImage),
+		"csi-attacher":    orDefault(string(o.Attacher), openShiftAttacherImage),
+		"csi-resizer":     orDefault(string(o.Resizer), openShiftResizerImage),
+		"csi-registrar":   orDefault(string(o.NodeDriverRegistrar), openShiftNodeDriverRegistrarImage),
+	}
+	for i := range spec.Containers {
+		if image, ok := images[spec.Containers[i].Name]; ok {
+			spec.Containers[i].Image = image
+		}
+	}
+}
 
 // csiVolumeGroupSnapshotGate is the sidecar flag that turns group snapshots on
 // or off, without its value.

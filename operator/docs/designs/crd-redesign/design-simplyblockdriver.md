@@ -181,6 +181,18 @@ this operator release ships, which is the combination it was tested against, and
 the field exists because a deployment that pinned one through the chart keeps it
 across adoption (§4.3).
 
+**On OpenShift, four of the shipped versions are Red Hat's builds.**
+`csi-provisioner`, `csi-attacher`, `csi-resizer`, and `node-driver-registrar`
+default to the `registry.redhat.io/openshift4/ose-csi-*-rhel9` images of one
+OpenShift release, pinned by digest, which OpenShift CSI certification accepts
+without a build of the driver vendor's own being certified. Every other
+distribution keeps the upstream builds, because `registry.redhat.io` needs the
+pull secret only OpenShift carries. The distribution is the one atlas-lib's
+`inventory.CollectEnvironment` concludes at operator startup. The snapshotter
+stays upstream on OpenShift too, since its release follows the group snapshot
+API version the cluster serves, and the health monitor has no Red Hat build. An
+override in `sidecarImages` wins on every distribution.
+
 **An override is bound by the same registry pattern as `spec.image`.** The node
 plugin is privileged and mounts `/dev`, `/sys`, and the kubelet's plugin
 directory from the host, so a sidecar image is a container running beside it with

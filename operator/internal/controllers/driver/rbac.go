@@ -83,8 +83,14 @@ var clusterRoleRules = map[string][]rbacv1.PolicyRule{
 		rule(core, []string{"persistentvolumeclaims"}, "get", "list", "watch", "update", "patch"),
 		rule(storage, []string{"storageclasses"}, "get", "list", "watch"),
 		rule(core, []string{"events"}, "list", "watch", "create", "update", "patch"),
-		rule(snapshot, []string{"volumesnapshots"}, "get", "list"),
+		// watch, update, and patch for csi-provisioner 6.2, which keeps a
+		// protection finalizer on the VolumeSnapshot a volume is restored from
+		// until the volume exists, so the snapshot is not deleted under it.
+		rule(snapshot, []string{"volumesnapshots"}, "get", "list", "watch", "update", "patch"),
 		rule(snapshot, []string{"volumesnapshotcontents"}, "create", "get", "list", "watch", "update", "delete", "patch"),
+		// csi-provisioner 6 reads a claim's VolumeAttributesClass wherever
+		// storage.k8s.io/v1 serves the kind (Kubernetes 1.34 and later).
+		rule(storage, []string{"volumeattributesclasses"}, "get", "list", "watch"),
 		rule(snapshot, []string{"volumesnapshotclasses"}, "get", "list", "watch"),
 		rule(snapshot, []string{"volumesnapshotcontents/status"}, "get", "update", "patch"),
 		// VolumeGroupSnapshot support (design-consistency-groups.md §9, P0-4):
@@ -122,6 +128,9 @@ var clusterRoleRules = map[string][]rbacv1.PolicyRule{
 		rule(storage, []string{"storageclasses"}, "get", "list", "watch"),
 		rule(core, []string{"events"}, "list", "watch", "create", "update", "patch"),
 		rule(core, []string{"pods"}, "get", "list", "watch", "update"),
+		// csi-resizer 2 modifies a volume to the claim's VolumeAttributesClass
+		// wherever storage.k8s.io/v1 serves the kind (Kubernetes 1.34 and later).
+		rule(storage, []string{"volumeattributesclasses"}, "get", "list", "watch"),
 	},
 	"health-monitor": {
 		rule(core, []string{"persistentvolumes"}, "get", "list", "watch"),

@@ -39,6 +39,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
+	"github.com/simplyblock/atlas/inventory"
 	"github.com/simplyblock/atlas/lvol"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/controlplane"
@@ -122,6 +123,11 @@ type SimplyblockDriverReconciler struct {
 	// decides both whether a VolumeSnapshotClass is applied and what
 	// status.snapshotSupport records (§4.1).
 	Snapshots SnapshotAPI
+
+	// Distribution is the Kubernetes distribution the cluster runs, as
+	// atlas-lib concluded it at startup. On OpenShift the four sidecars Red Hat
+	// publishes run as Red Hat's builds (sidecars.go).
+	Distribution inventory.Distribution
 
 	// SiteLink, when set, has the CSI controller join this site's site link,
 	// which the operator runs on a member of a stretched cluster.
@@ -513,7 +519,10 @@ func (r *SimplyblockDriverReconciler) desired(
 		return nil, err
 	}
 	controller := withGroupSnapshotAPI(withSiteLink(controllerStatefulSet(d, image), r.SiteLink), d, groupVersion)
-	objects = append(objects, nodeDaemonSet(d, image), controller, csiDriver(d))
+	node := nodeDaemonSet(d, image)
+	withDistributionSidecars(&controller.Spec.Template.Spec, d, r.Distribution)
+	withDistributionSidecars(&node.Spec.Template.Spec, d, r.Distribution)
+	objects = append(objects, node, controller, csiDriver(d))
 
 	// The class is this deployment's and is applied wherever the kinds exist,
 	// but only where they exist: a cluster serving no snapshot API has no kind
