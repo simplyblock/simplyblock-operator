@@ -23,13 +23,14 @@ also appears in §8.
 **Axes selected:** distribution (Vanilla, OpenShift, EKS, Talos), served API
 state (none, one version, several versions, changing at runtime), build kind
 (release with a sealed file, development without one), network (connected,
-air-gapped), and operator namespace (the default `simplyblock`, a custom one).
+air-gapped), operator namespace (the default `simplyblock`, a custom one), and
+`StorageCluster` count (one, two in one namespace, two of one name in two
+namespaces), which the per-cluster keys of design §8.7 read.
 
-**Axes excluded:** cluster topology (node count) and the number of
-`StorageCluster` objects, because no decision of the design reads either: an
-image resolves the same on one node and on fifty, and the list is per
-Kubernetes cluster, not per storage cluster. Cross-cluster, because every
-Kubernetes cluster resolves its own list and nothing is shared between them.
+**Axes excluded:** cluster topology (node count), because no decision of the
+design reads it: an image resolves the same on one node and on fifty.
+Cross-cluster, because every Kubernetes cluster resolves its own list and
+nothing is shared between them.
 
 ---
 
@@ -205,6 +206,25 @@ File: the existing test file of each call site, and `atlas-lib/kube/served/scan_
 | U-80 | No package in the operator or in atlas-lib outside `kube/served` calls `ServerGroups` or `ServerResourcesForGroupVersion` (a source scan)                           | Negative   | —    |
 | U-81 | The resolver's `apiVersion` matcher and the driver's group snapshot version read one shared `served.Cache`, so a question both ask is one discovery call per window | Positive   | —    |
 
+### Per-Cluster Overrides (design §6.1, §6.2, §8.7)
+
+File: `operator/internal/images/resolver_test.go`, except U-92, which renders
+the chart with `helm template`.
+
+| #    | Scenario                                                                                                                                                                                                      | Type     | Test |
+|------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| U-82 | `ResolveForCluster` returns the image of the cluster's key over the image in `overrides.yaml`                                                                                                                 | Positive | —    |
+| U-83 | `ResolveForCluster` for a cluster without a key returns the image in `overrides.yaml`, and the sealed file's without one                                                                                      | Positive | —    |
+| U-84 | A key for `storage/production` leaves the resolution of `storage/staging` unchanged                                                                                                                           | Negative | —    |
+| U-85 | Two clusters named `production` in the namespaces `a` and `b` resolve independently, each from its own key                                                                                                    | Negative | —    |
+| U-86 | The key `a.b.c-overrides.yaml` parses as namespace `a` and cluster `b.c`, and `x-overrides.yaml`, which has no dot, and `a.-overrides.yaml`, which has an empty name, are ignored with `ImageOverrideIgnored` | Boundary | —    |
+| U-87 | The key `a.x-overrides-overrides.yaml` parses as cluster `x-overrides`                                                                                                                                        | Boundary | —    |
+| U-88 | A cluster key naming `csi-provisioner`, an `Installation` entry, is ignored with `ImageOverrideIgnored`, and the installation's image applies                                                                 | Negative | —    |
+| U-89 | A `StorageCluster`'s own `spec.storageNodes.spdkImage` wins over its cluster key (`orDefault` over `ResolveForCluster`)                                                                                       | Positive | —    |
+| U-90 | `names.go` declares every entry of `scope: StorageCluster` as `ClusterScoped` and every other entry as `Name`                                                                                                 | Positive | —    |
+| U-91 | `All` lists a cluster under `clusters` only for the entries its key changes, and omits a cluster whose key repeats the installation's images                                                                  | Boundary | —    |
+| U-92 | `images.clusterOverrides` keyed by `storage/production` renders the key `storage.production-overrides.yaml` with the same entries                                                                             | Positive | —    |
+
 ---
 
 ## 2. Integration Tests
@@ -250,6 +270,16 @@ against `envtest`, with a resolver built from fixture files.
 | I-17 | `simplyblock_images_overrides_ignored` counts the ignored overrides, and returns to zero when fixed | Positive | —    |
 | I-18 | `simplyblock_images_sealed` reads 1 with a sealed file and 0 without                                | Positive | —    |
 | I-19 | `simplyblock_images_pending` reads 1 for a pending `rollout: Upgrade` entry and 0 otherwise         | Positive | —    |
+
+### Per-Cluster Overrides (design §8.5, §8.7, §9.2)
+
+| #    | Scenario                                                                                                                                                                 | Type     | Test |
+|------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| I-20 | A cluster key that changes `ultra` records it as pending under `clusters` for that cluster alone, and the other cluster's `StorageNode` objects keep their desired image | Positive | —    |
+| I-21 | A key for a cluster that does not exist emits `ImageOverrideUnused`, and applies once that `StorageCluster` is created                                                   | Negative | —    |
+| I-22 | Deleting a `StorageCluster` leaves its key unchanged, removes the cluster from `clusters` in `defaults.yaml`, and emits `ImageOverrideUnused`                            | Negative | —    |
+| I-23 | A change to a cluster key enqueues that cluster's objects alone, and a change to `overrides.yaml` enqueues every cluster's (enqueue count)                               | Boundary | —    |
+| I-24 | `simplyblock_images_info` and `simplyblock_images_pending` carry the `cluster` label for a per-cluster resolution, and an empty one for the installation's               | Positive | —    |
 
 ---
 
@@ -306,16 +336,17 @@ alone when Helm renders only `overrides.yaml` into the same ConfigMap.
 
 ## 6. Axis Coverage
 
-| Axis               | Values covered                                                                                       | IDs                                                  | Not covered                                              |
-|--------------------|------------------------------------------------------------------------------------------------------|------------------------------------------------------|----------------------------------------------------------|
-| Distribution       | Vanilla, OpenShift, EKS, every value (exhaustive)                                                    | U-11, U-15, U-17, U-21, U-23, E-01, E-02             | Talos and EKS end to end                                 |
-| Served API state   | none, one version, several versions, other version, resource missing from a served version, changing | U-14, U-18, U-22, U-31, U-63, U-65, U-66, U-75, I-06 | a version removed while the operator runs                |
-| Build kind         | release sealed, release unsealed, development                                                        | U-24, U-25, U-28, I-13, I-15                         | —                                                        |
-| Network            | connected, air-gapped                                                                                | I-07, E-01, E-02, E-03                               | air-gapped without `SB_IMAGE_MIRROR_REGISTRY` on vanilla |
-| Operator namespace | default, custom                                                                                      | I-01, I-05                                           | —                                                        |
-| Precedence layer   | object field, override, sealed, embedded                                                             | U-24, U-25, U-26, U-32, I-12                         | —                                                        |
-| Detection          | discovery, RESTMapper                                                                                | U-58 … U-68, U-69 … U-72                             | —                                                        |
-| Rollout            | `Auto`, `Upgrade`                                                                                    | I-07, I-09, E-04, E-05                               | —                                                        |
+| Axis                 | Values covered                                                                                       | IDs                                                  | Not covered                                              |
+|----------------------|------------------------------------------------------------------------------------------------------|------------------------------------------------------|----------------------------------------------------------|
+| Distribution         | Vanilla, OpenShift, EKS, every value (exhaustive)                                                    | U-11, U-15, U-17, U-21, U-23, E-01, E-02             | Talos and EKS end to end                                 |
+| Served API state     | none, one version, several versions, other version, resource missing from a served version, changing | U-14, U-18, U-22, U-31, U-63, U-65, U-66, U-75, I-06 | a version removed while the operator runs                |
+| Build kind           | release sealed, release unsealed, development                                                        | U-24, U-25, U-28, I-13, I-15                         | —                                                        |
+| Network              | connected, air-gapped                                                                                | I-07, E-01, E-02, E-03                               | air-gapped without `SB_IMAGE_MIRROR_REGISTRY` on vanilla |
+| Operator namespace   | default, custom                                                                                      | I-01, I-05                                           | —                                                        |
+| StorageCluster count | one, two in one namespace, two of one name in two namespaces                                         | U-82, U-84, U-85, I-20                               | —                                                        |
+| Precedence layer     | object field, override, sealed, embedded                                                             | U-24, U-25, U-26, U-32, I-12                         | —                                                        |
+| Detection            | discovery, RESTMapper                                                                                | U-58 … U-68, U-69 … U-72                             | —                                                        |
+| Rollout              | `Auto`, `Upgrade`                                                                                    | I-07, I-09, E-04, E-05                               | —                                                        |
 
 ---
 
@@ -323,8 +354,8 @@ alone when Helm renders only `overrides.yaml` into the same ConfigMap.
 
 | Class       | Scenarios | Covered | Not covered |
 |-------------|-----------|---------|-------------|
-| Unit        | 81        | 0       | U-01 … U-81 |
-| Integration | 19        | 0       | I-01 … I-19 |
+| Unit        | 92        | 0       | U-01 … U-92 |
+| Integration | 24        | 0       | I-01 … I-24 |
 | Pipeline    | 5         | 0       | P-01 … P-05 |
 | E2E         | 5         | 0       | E-01 … E-05 |
 | Manual      | 1         | 0       | M-01        |
@@ -335,8 +366,8 @@ alone when Helm renders only `overrides.yaml` into the same ConfigMap.
 
 | #           | Gap                                                   | Reason                                                                           |
 |-------------|-------------------------------------------------------|----------------------------------------------------------------------------------|
-| U-01 … U-81 | Every unit scenario                                   | The design is a draft. Nothing is implemented                                    |
-| I-01 … I-19 | Every integration scenario                            | The design is a draft. Nothing is implemented                                    |
+| U-01 … U-92 | Every unit scenario                                   | The design is a draft. Nothing is implemented                                    |
+| I-01 … I-24 | Every integration scenario                            | The design is a draft. Nothing is implemented                                    |
 | P-01 … P-05 | Every pipeline scenario                               | The seal job does not exist. Needs a workflow test harness with a local registry |
 | E-01 … E-05 | Every end-to-end scenario                             | Needs a release candidate and air-gapped lab clusters                            |
 | M-01        | Helm and the operator writing one ConfigMap           | Depends on Q2 of the design's §15                                                |
