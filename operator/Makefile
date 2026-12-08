@@ -239,7 +239,9 @@ run: manifests generate fmt vet ## Run a controller from your host.
 # is run from.
 UPGRADE_GOOS   ?= $(shell go env GOOS)
 UPGRADE_GOARCH ?= $(shell go env GOARCH)
-UPGRADE_BIN    ?= build/simplyblock-upgrade-$(UPGRADE_GOOS)-$(UPGRADE_GOARCH)
+# Windows runs only files that end in .exe.
+UPGRADE_EXT    ?= $(if $(filter windows,$(UPGRADE_GOOS)),.exe,)
+UPGRADE_BIN    ?= build/simplyblock-upgrade-$(UPGRADE_GOOS)-$(UPGRADE_GOARCH)$(UPGRADE_EXT)
 # The release the tool upgrades to (design-release-upgrade.md §6.1), the chart version.
 UPGRADE_VERSION ?= dev
 
