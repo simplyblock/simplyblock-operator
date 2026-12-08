@@ -430,9 +430,12 @@ func TestARefusedMonitoringObjectDoesNotHoldBackTheServingCertificate(t *testing
 	}
 }
 
-// Prometheus runs two replicas on different hosts, and a drain takes one at a time.
+// Prometheus runs two replicas on different hosts, whatever spec.replicas
+// says, and a drain takes one at a time.
 func TestPrometheusRunsAReplicaPerHost(t *testing.T) {
-	objects := managementAPIObjects(localControlPlane())
+	cp := localControlPlane()
+	cp.Spec.Source.Local.Replicas = ptr.To(int32(1))
+	objects := managementAPIObjects(cp)
 	prom := findUnstructured(t, objects, "Prometheus", prometheusName)
 	if got, _, _ := unstructured.NestedInt64(prom.Object, "spec", "replicas"); got != 2 {
 		t.Errorf("replicas = %d, want 2", got)

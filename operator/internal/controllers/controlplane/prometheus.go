@@ -227,7 +227,7 @@ func prometheusResource(cp *simplyblockv1alpha2.ControlPlane) *unstructured.Unst
 		claim["storageClassName"] = class
 	}
 	spec := map[string]any{
-		"replicas":           int64(apiReplicas(local)),
+		"replicas":           int64(2),
 		"affinity":           toUnstructured(spreadAcrossHosts(ComponentPrometheus)),
 		"image":              image(prometheusImage),
 		"version":            "v2.51.0",
