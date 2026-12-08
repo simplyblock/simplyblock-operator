@@ -733,6 +733,52 @@ checkOperatorRollout() {
   fi
 }
 
+# checkSnapshotController asserts that the chart installs its CSI snapshot
+# controller on Kubernetes and leaves it out on OpenShift.
+#
+# OpenShift runs its own csi-snapshot-controller, and a second controller acts on
+# the same VolumeSnapshot objects. The guard is the platform, not the snapshot
+# API: the chart installs that API itself where it is missing, so a guard on the
+# API would drop the chart's own controller on the next upgrade.
+# Regression: 2026-12-08 beta6.2 to beta7 Helm upgrade test on OKD 4.20
+checkSnapshotController() {
+  local present want ok=1
+  local -a controller=(
+    "Deployment/simplyblock-snapshot-controller"
+    "ServiceAccount/simplyblock-snapshot-controller"
+    "ClusterRole/simplyblock-snapshot-controller-runner"
+    "ClusterRoleBinding/simplyblock-snapshot-controller-role"
+    "Role/simplyblock-snapshot-controller-leaderelection"
+    "RoleBinding/simplyblock-snapshot-controller-leaderelection"
+  )
+
+  present="$(render standalone)"
+  for want in "${controller[@]}"; do
+    if ! grep -qxF "$want" <<<"$present"; then
+      echo "  snapshot controller: MISSING ${want} on Kubernetes"
+      ok=0
+      fail=1
+    fi
+  done
+
+  present="$(render standalone --api-versions config.openshift.io/v1/ClusterVersion)"
+  if [ -z "$present" ]; then
+    # Absence is what this asserts, and nothing rendered is absent from.
+    echo "  snapshot controller: OpenShift RENDER FAILED"
+    fail=1
+    return
+  fi
+  for want in "${controller[@]}"; do
+    if grep -qxF "$want" <<<"$present"; then
+      echo "  snapshot controller: ${want} is rendered on OpenShift"
+      ok=0
+      fail=1
+    fi
+  done
+
+  [ "$ok" -eq 1 ] && echo "  snapshot controller: rendered on Kubernetes, left to the platform on OpenShift"
+}
+
 checkBootstrapNotRendered
 check standalone "${COMMON[@]}"
 check managed "${COMMON[@]}"
@@ -747,5 +793,6 @@ checkOperatorOpsWebhook
 checkNUMAPlugin
 checkCSILinkCertificate
 checkOperatorRollout
+checkSnapshotController
 
 exit "$fail"
