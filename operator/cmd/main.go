@@ -19,6 +19,7 @@ import (
 
 	"github.com/simplyblock/atlas/controlplane"
 	"github.com/simplyblock/atlas/freeze/freezerpc"
+	"github.com/simplyblock/atlas/inventory"
 	atlaskube "github.com/simplyblock/atlas/kube"
 	"github.com/simplyblock/atlas/kube/served"
 	"github.com/simplyblock/atlas/link"
@@ -138,6 +139,22 @@ func init() {
 	// recovery cluster through it (design-test-failover.md §7.6).
 	utilruntime.Must(workv1.Install(scheme))
 	// +kubebuilder:scaffold:scheme
+}
+
+// clusterDistribution is the Kubernetes distribution the cluster runs, as
+// atlas-lib concludes it from the API groups the server serves. Nodes are not
+// read: the API groups decide every distribution this operator acts on, and
+// the operator's cache is not up yet when this runs.
+//
+// A server whose groups cannot be read is an error. atlas-lib would conclude
+// upstream Kubernetes from the empty group list, and that guess gives an
+// OpenShift cluster workloads it does not admit.
+func clusterDistribution(ctx context.Context, disco discovery.DiscoveryInterface) (inventory.Distribution, error) {
+	env, err := inventory.CollectEnvironment(ctx, disco, nil)
+	if err != nil {
+		return "", fmt.Errorf("discover API groups: %w", err)
+	}
+	return env.Distribution, nil
 }
 
 func validateTLSConfiguration(
@@ -798,20 +815,22 @@ func main() {
 	controlPlaneCredential := controlplanecontroller.NewCredentialResolver(
 		mgr.GetClient(), operatorNamespace)
 
-	// OpenShift is read from the API groups the cluster serves. A wrong answer
-	// gives the NUMA device plugin an SELinux type it cannot register with, or one
-	// OpenShift does not admit, so a cluster that cannot be asked stops the
-	// operator rather than being guessed at.
+	// The distribution is read from the API groups the cluster serves. A wrong
+	// answer gives the NUMA device plugin an SELinux type it cannot register
+	// with, or one OpenShift does not admit, so a cluster that cannot be asked
+	// stops the operator rather than being guessed at.
 	controlPlaneDiscovery, err := discovery.NewDiscoveryClientForConfig(cfg)
 	if err != nil {
 		setupLog.Error(err, "unable to build a discovery client")
 		os.Exit(1)
 	}
-	isOpenShift, err := served.GroupServed(context.Background(), controlPlaneDiscovery, openShiftConfigAPIGroup)
+	distribution, err := clusterDistribution(context.Background(), controlPlaneDiscovery)
 	if err != nil {
-		setupLog.Error(err, "unable to tell whether this is an OpenShift cluster")
+		setupLog.Error(err, "unable to tell which Kubernetes distribution this cluster runs")
 		os.Exit(1)
 	}
+	setupLog.Info("detected the Kubernetes distribution", "distribution", distribution)
+	isOpenShift := distribution == inventory.DistributionOpenShift
 
 	if err := (&controlplanecontroller.ControlPlaneReconciler{
 		Client:   mgr.GetClient(),

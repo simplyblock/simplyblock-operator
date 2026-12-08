@@ -4,13 +4,18 @@
 package main
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	fakediscovery "k8s.io/client-go/discovery/fake"
+	clienttesting "k8s.io/client-go/testing"
 
+	"github.com/simplyblock/atlas/inventory"
 	"github.com/simplyblock/atlas/kube/served"
 
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
@@ -93,7 +98,7 @@ func TestServerHasManifestWork(t *testing.T) {
 	}
 }
 
-// What tells an OpenShift cluster from any other is the API group it serves.
+// The TLS provider is accepted only where the cluster serves its API group.
 func TestServerHasGroup(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -114,6 +119,73 @@ func TestServerHasGroup(t *testing.T) {
 				t.Fatalf("GroupServed = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+// discoveryServing is a discovery client whose server serves the given group
+// versions.
+func discoveryServing(groupVersions ...string) *fakediscovery.FakeDiscovery {
+	fake := &fakediscovery.FakeDiscovery{Fake: &clienttesting.Fake{}}
+	for _, gv := range groupVersions {
+		fake.Resources = append(fake.Resources, &metav1.APIResourceList{GroupVersion: gv})
+	}
+	return fake
+}
+
+// The distribution is atlas-lib's conclusion from the API groups the server
+// serves, so OpenShift is recognized by any of its own groups, and a
+// distribution other than OpenShift is named rather than counted as just not
+// being OpenShift.
+func TestClusterDistribution(t *testing.T) {
+	tests := []struct {
+		name          string
+		groupVersions []string
+		want          inventory.Distribution
+	}{
+		{
+			name:          "OpenShift by its config group",
+			groupVersions: []string{"apps/v1", "config.openshift.io/v1"},
+			want:          inventory.DistributionOpenShift,
+		},
+		{
+			name:          "OpenShift by its security group alone",
+			groupVersions: []string{"apps/v1", "security.openshift.io/v1"},
+			want:          inventory.DistributionOpenShift,
+		},
+		{
+			name:          "Talos",
+			groupVersions: []string{"apps/v1", "talos.dev/v1alpha1"},
+			want:          inventory.DistributionTalos,
+		},
+		{
+			name:          "upstream Kubernetes",
+			groupVersions: []string{"apps/v1", "cert-manager.io/v1"},
+			want:          inventory.DistributionVanilla,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := clusterDistribution(t.Context(), discoveryServing(tc.groupVersions...))
+			if err != nil {
+				t.Fatalf("clusterDistribution returned error: %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("clusterDistribution = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// A server whose groups cannot be read is an error rather than upstream
+// Kubernetes: guessing wrong gives OpenShift workloads security contexts it does
+// not admit, or images it cannot pull.
+func TestClusterDistributionFailsWhenTheGroupsCannotBeRead(t *testing.T) {
+	fake := discoveryServing("config.openshift.io/v1")
+	fake.PrependReactor("get", "group", func(clienttesting.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("connection refused")
+	})
+	if _, err := clusterDistribution(t.Context(), fake); err == nil {
+		t.Fatal("clusterDistribution returned no error for a server whose groups could not be read")
 	}
 }
 
