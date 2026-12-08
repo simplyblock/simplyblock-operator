@@ -127,9 +127,17 @@ jobs:
           path: dist
           merge-multiple: true
 
+      # One <binary>.sha256 beside each binary, for a user who downloads only
+      # theirs, and one file listing all of them. Both are sha256sum output, so
+      # `sha256sum -c` checks either.
       - name: Write the checksums
         working-directory: dist
-        run: sha256sum simplyblock-upgrade-* > simplyblock-upgrade-checksums.txt && cat simplyblock-upgrade-checksums.txt
+        run: |
+          for binary in simplyblock-upgrade-*; do
+            sha256sum "$binary" > "$binary.sha256"
+          done
+          cat simplyblock-upgrade-*.sha256 > simplyblock-upgrade-checksums.txt
+          cat simplyblock-upgrade-checksums.txt
 
       - name: Upload to the release
         env:
