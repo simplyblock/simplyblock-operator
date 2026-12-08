@@ -1,6 +1,6 @@
 module github.com/simplyblock/gateway
 
-go 1.26.10
+go 1.27.4
 
 require (
 	github.com/aws/aws-sdk-go-v2 v1.47.1

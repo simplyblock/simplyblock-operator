@@ -3,7 +3,7 @@
 // of atlas-lib and out of the driver it exercises.
 module github.com/simplyblock/simplyblock-operator/test/integration
 
-go 1.26.10
+go 1.27.4
 
 require (
 	github.com/google/uuid v1.6.0
