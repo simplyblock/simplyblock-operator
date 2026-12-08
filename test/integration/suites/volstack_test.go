@@ -167,15 +167,26 @@ func stackImage() string {
 func requireTools(ctx context.Context, t *testing.T, sh *fabric.Shell) bool {
 	t.Helper()
 	if missing := absentTools(ctx, t, sh, stackCoreTools); len(missing) > 0 {
+		failIfToolsRequired(t, missing)
 		t.Skipf("the shell image %s is missing %v, and every plan shells out to them; "+
 			"set SB_STACK_IMAGE to an image that carries them", stackImage(), missing)
 	}
 	if missing := absentTools(ctx, t, sh, stackLVMTools); len(missing) > 0 {
+		failIfToolsRequired(t, missing)
 		t.Logf("the shell image %s is missing %v, so the plans carrying LVM layers skip; "+
 			"the rest of the stack still runs", stackImage(), missing)
 		return false
 	}
 	return true
+}
+
+// failIfToolsRequired turns a missing tool into a failure when SB_REQUIRE_TOOLS is
+// set, as CI does, so an image without them cannot report green by skipping.
+func failIfToolsRequired(t *testing.T, missing []string) {
+	t.Helper()
+	if os.Getenv("SB_REQUIRE_TOOLS") != "" {
+		t.Fatalf("the shell image %s is missing %v and SB_REQUIRE_TOOLS is set", stackImage(), missing)
+	}
 }
 
 // absentTools is which of these the image does not carry.

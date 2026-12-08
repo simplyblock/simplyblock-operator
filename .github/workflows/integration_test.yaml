@@ -3,11 +3,10 @@
 
 name: "Integration: Tests"
 
-# Reached through the driver build rather than on its own for a change, because
-# the suite has to be told which image to run the stack in and only the build
-# knows. Triggered here as well, it ran a second time against whatever image the
-# suite names in its own source, reported the LVM tooling missing from it, and
-# skipped the plans that had just been exercised in the run next to it.
+# Reached through the driver build, which passes the image it has just published.
+# A run of its own (a push to test/integration, or a dispatch) uses the newest
+# published driver image, and SB_REQUIRE_TOOLS fails the run if that image lacks
+# a tool the stack needs instead of letting its plans skip.
 on:
   push:
     branches: [main]
@@ -17,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       csi_image:
-        description: "Driver image the on-node suite runs in (defaults to the one the suite names)"
+        description: "Driver image the on-node suite runs in (defaults to registry.simplyblock.ai/simplyblock/spdkcsi:main)"
         required: false
         type: string
   workflow_call:
@@ -206,11 +205,13 @@ jobs:
           # Without this the suite skips itself and the job reports green having
           # booted nothing.
           SB_INTEGRATION: "1"
-          # Empty unless a caller named one, and the volume stack suite falls back
-          # to the image it names itself. The build workflow passes what it has
-          # just published, which is what makes a package added to the driver
-          # image visible to the suite in the same run that adds it.
-          SB_STACK_IMAGE: ${{ inputs.csi_image }}
+          # The build workflow passes what it has just published, which makes a
+          # package added to the driver image visible in the same run. Otherwise
+          # the newest published image, the same fallback as onnode-runner: the
+          # suite's own default carries no LVM.
+          SB_STACK_IMAGE: ${{ inputs.csi_image || 'registry.simplyblock.ai/simplyblock/spdkcsi:main' }}
+          # A missing tool fails the run rather than skipping the plans needing it.
+          SB_REQUIRE_TOOLS: "1"
         # One package on purpose. `go test` buffers a package's output while other
         # packages are still running and prints it when the package finishes, so a
         # suite that wedges produces nothing at all — which is how a boot failure
