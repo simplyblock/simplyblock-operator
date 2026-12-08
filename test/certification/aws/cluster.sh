@@ -43,7 +43,8 @@
 #   OCP_VERSION             a release (4.20.26, 5.0.1) or a channel (stable-4.22); default stable-4.22
 #   BASE_DOMAIN             default api.ocp.cert.simplyblock.ai
 #   REGION, ZONE            default us-east-1, us-east-1a
-#   CONTROL_PLANE_TYPE      default m6i.2xlarge (Level 3 asks for 8 vCPU and 32 GB)
+#   CONTROL_PLANE_TYPE      default m6i.4xlarge; the simplyblock control plane runs there
+#                           too, and Level 3 asks for 8 vCPU and 32 GB
 #   CONTROL_PLANE_REPLICAS  default 3
 #   WORKER_TYPE             default c6id.metal (64 cores, 256 GB, 4 NVMe drives); m6id.metal has 512 GB
 #   WORKER_REPLICAS         default 3
@@ -79,7 +80,7 @@ OCP_VERSION="${OCP_VERSION:-stable-4.22}"
 BASE_DOMAIN="${BASE_DOMAIN:-api.ocp.cert.simplyblock.ai}"
 REGION="${REGION:-us-east-1}"
 ZONE="${ZONE:-us-east-1a}"
-CONTROL_PLANE_TYPE="${CONTROL_PLANE_TYPE:-m6i.2xlarge}"
+CONTROL_PLANE_TYPE="${CONTROL_PLANE_TYPE:-m6i.4xlarge}"
 CONTROL_PLANE_REPLICAS="${CONTROL_PLANE_REPLICAS:-3}"
 WORKER_TYPE="${WORKER_TYPE:-c6id.metal}"
 WORKER_REPLICAS="${WORKER_REPLICAS:-3}"
@@ -602,7 +603,11 @@ EOF
   class="$(control_plane_class)"
   echo "control plane $cp_image, its volumes on $class"
   # The control plane's TLS is the default, mutual TLS issued by cert-manager.
-  # Observability stays off, as on the Helm install.
+  # Observability stays off, as on the Helm install. The control plane runs on
+  # the OpenShift control-plane nodes: building the storage cluster reboots
+  # every worker about a second after draining it, before an EBS volume the
+  # drain released has detached, and a FoundationDB volume caught that way
+  # stays attached to the rebooting worker and never mounts again.
   oc_ apply -f - <<EOF
 apiVersion: storage.simplyblock.io/v1alpha2
 kind: ControlPlane
@@ -613,6 +618,12 @@ spec:
   source:
     local:
       image: $cp_image
+      nodeSelector:
+        node-role.kubernetes.io/master: ""
+      tolerations:
+      - key: node-role.kubernetes.io/master
+        operator: Exists
+        effect: NoSchedule
       foundationDB:
         storageClassName: $class
 EOF
@@ -670,6 +681,8 @@ install_from_chart() {
   simplyblock_image="${SIMPLYBLOCK_IMAGE:-public.ecr.aws/simply-block/simplyblock:main}"
   class="$(control_plane_class)"
   echo "simplyblock: operator $operator_image, control plane $simplyblock_image, its volumes on $class"
+  # The control plane runs on the OpenShift control-plane nodes, as in
+  # install_from_marketplace.
   KUBECONFIG="$KUBECONFIG_PATH" helm upgrade --install simplyblock-operator \
     "$REPO_ROOT/helm-charts/charts/simplyblock-operator" \
     --namespace simplyblock --create-namespace \
@@ -680,6 +693,13 @@ install_from_chart() {
     --set image.simplyblock.tag="${simplyblock_image##*:}" \
     --set snapshotcontroller.create=false \
     --set controlplane.storageclass.name="$class" \
+    --set controlplane.nodeSelector.create=true \
+    --set controlplane.nodeSelector.key=node-role.kubernetes.io/master \
+    --set-string controlplane.nodeSelector.value= \
+    --set controlplane.tolerations.create=true \
+    --set controlplane.tolerations.list[0].operator=Exists \
+    --set controlplane.tolerations.list[0].key=node-role.kubernetes.io/master \
+    --set controlplane.tolerations.list[0].effect=NoSchedule \
     --set controlplane.observability.enabled=false
 }
 

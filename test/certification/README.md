@@ -146,7 +146,10 @@ output is kept beside the new one with a timestamp.
 
 `aws/cluster.sh` creates a cluster the three levels can run on: OpenShift
 installed by `openshift-install` into one availability zone, three
-`m6i.2xlarge` control-plane nodes, and three `c6id.metal` workers. Metal
+`m6i.4xlarge` control-plane nodes, and three `c6id.metal` workers. The
+simplyblock control plane runs on the control-plane nodes, because building
+the storage cluster reboots every worker right after draining it, and an EBS
+volume still detaching at that moment does not attach anywhere else. Metal
 workers are needed because OpenShift Virtualization runs VMs only on bare metal
 on AWS. The instance-store NVMe drives hold simplyblock's storage. The instance
 sizes meet the Level 3 minimum, 64 physical cores and 256 GB per worker. Every
