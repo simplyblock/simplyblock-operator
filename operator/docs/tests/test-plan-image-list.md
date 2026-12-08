@@ -270,6 +270,17 @@ File: `operator/internal/images/spec_test.go`
 | U-115 | The API scan passes on the repository's API types                                                                                                                  | Positive | —    |
 | U-116 | `All` lists under `objects` exactly the objects whose spec sets an image, keyed `<Kind>/<namespace>/<name>`, with the same `Resolution` `Resolve` returns for them | Positive | —    |
 
+### Upgrade Comparison and Deployment Documents (design §8.3, §8.8)
+
+File: `operator/internal/images/compare_test.go` and `spec_test.go`
+
+| #     | Scenario                                                                                                                                                                         | Type     | Test |
+|-------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| U-117 | The comparison reports an entry as moved when its digest differs, and not when only the reference's form differs                                                                 | Boundary | —    |
+| U-118 | The comparison reports an entry present only in the new release as added, and one present only in the old as removed                                                             | Positive | —    |
+| U-119 | The API scan exempts `DeploymentImages` on `ClusterDeploymentConfig`, `OperatorOps`, and `StretchedCluster`, and still fails on another `Spec` image field no `SpecSource` reads | Boundary | —    |
+| U-120 | `writtenBy` in a per-cluster key changes no resolution, and in `overrides.yaml` it is ignored                                                                                    | Negative | —    |
+
 ---
 
 ## 2. Integration Tests
@@ -284,7 +295,7 @@ against `envtest`, with a resolver built from fixture files.
 | I-01 | No ConfigMap: the operator creates it with `resolved.yaml` resolved and an empty `overrides.yaml`                     | Positive | —    |
 | I-02 | An existing ConfigMap with overrides: the operator writes `resolved.yaml` and leaves `overrides.yaml` byte-identical  | Negative | —    |
 | I-03 | The ConfigMap is deleted: it is recreated with empty overrides                                                        | Positive | —    |
-| I-04 | `resolved.yaml` is edited: it is rewritten, with an `ImageResolutionRestored` event                                   | Negative | —    |
+| I-04 | `resolved.yaml` or `defaults.yaml` is edited: it is rewritten, with an `ImageResolutionRestored` event                | Negative | —    |
 | I-05 | The operator runs in a custom namespace: the ConfigMap is created and read there, and one in `simplyblock` is ignored | Positive | —    |
 | I-06 | A served group version appears: `resolved.yaml` follows within one cache window                                       | Positive | —    |
 
@@ -343,6 +354,32 @@ against `envtest`, with a resolver built from fixture files.
 | I-30 | Clearing the field removes the object from `objects`, and deleting the object does too                                                                                               | Negative | —    |
 | I-31 | Restarting the operator writes `resolved.yaml` byte-identical, with no reconcile of the deploying controllers in between                                                             | Boundary | —    |
 | I-32 | Two `SimplyblockDriver` objects of one name in two namespaces are recorded under two keys                                                                                            | Negative | —    |
+
+### Upgrade Comparison (design §8.3)
+
+| #    | Scenario                                                                                                                                                                                              | Type     | Test |
+|------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| I-33 | `defaults.yaml` from release A, operator of release B moving `csi-provisioner`: the controller StatefulSet rolls, `ImageDefaultChanged` names both images, and `defaults.yaml` then carries release B | Positive | —    |
+| I-34 | Release B moving `ultra`: nothing restarts, the entry is pending, and `ImageDefaultChanged` says it waits for the upgrade operation                                                                   | Positive | —    |
+| I-35 | Release B moving `csi-provisioner` while `overrides.yaml` overrides it: no workload changes, and `ImageDefaultChanged` says the default moved under the override                                      | Negative | —    |
+| I-36 | A restart on the same release emits no `ImageDefaultChanged` and leaves `defaults.yaml` byte-identical                                                                                                | Negative | —    |
+| I-37 | A failed write of `defaults.yaml` after the comparison: the next start repeats it, and the moved workload rolls once                                                                                  | Boundary | —    |
+| I-38 | No `defaults.yaml` (a first install, or an upgrade into Phase 3): no comparison, no `ImageDefaultChanged`, and the key is written                                                                     | Boundary | —    |
+
+### Deployment Documents (design §8.8)
+
+File: `operator/internal/controllers/deployment/expansion_images_test.go`, against `envtest`.
+
+| #    | Scenario                                                                                                                                                                                                                                               | Type     | Test |
+|------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| I-39 | A document with the `spdk` and `spdkProxy` slots creates the cluster's key with `ultra`, `spdk-proxy`, and `writtenBy`, leaves every created node's `spec.config.spdkImage` and `spdkProxyImage` empty, and sets the slots' pull policies on the nodes | Positive | —    |
+| I-40 | `resolved.yaml` records the cluster's `ultra` under `clusters` with `from: ClusterOverride`                                                                                                                                                            | Positive | —    |
+| I-41 | The same document expanded again, with a changed `spdk` slot, rewrites its own key, and the change is pending until the upgrade operation                                                                                                              | Positive | —    |
+| I-42 | A key the chart rendered with another `ultra` and no `writtenBy`: the expansion writes nothing, emits `ImageOverrideConflict` on the document, and reports the conflict in its status                                                                  | Negative | —    |
+| I-43 | A key the chart rendered with the document's own images: nothing written and no conflict                                                                                                                                                               | Boundary | —    |
+| I-44 | A growth document whose `spdk` slot differs from the key the first document wrote: conflict, and no node of the growth gets a per-node image                                                                                                           | Negative | —    |
+| I-45 | A document stating neither slot writes no key                                                                                                                                                                                                          | Negative | —    |
+| I-46 | Deleting the document leaves the key and the images the cluster runs unchanged                                                                                                                                                                         | Negative | —    |
 
 ---
 
@@ -417,8 +454,8 @@ alone when Helm renders only `overrides.yaml` into the same ConfigMap.
 
 | Class       | Scenarios | Covered | Not covered  |
 |-------------|-----------|---------|--------------|
-| Unit        | 116       | 0       | U-01 … U-116 |
-| Integration | 32        | 0       | I-01 … I-32  |
+| Unit        | 120       | 0       | U-01 … U-120 |
+| Integration | 46        | 0       | I-01 … I-46  |
 | Pipeline    | 5         | 0       | P-01 … P-05  |
 | E2E         | 5         | 0       | E-01 … E-05  |
 | Manual      | 1         | 0       | M-01         |
@@ -429,8 +466,8 @@ alone when Helm renders only `overrides.yaml` into the same ConfigMap.
 
 | #            | Gap                                                   | Reason                                                                           |
 |--------------|-------------------------------------------------------|----------------------------------------------------------------------------------|
-| U-01 … U-116 | Every unit scenario                                   | The design is a draft. Nothing is implemented                                    |
-| I-01 … I-32  | Every integration scenario                            | The design is a draft. Nothing is implemented                                    |
+| U-01 … U-120 | Every unit scenario                                   | The design is a draft. Nothing is implemented                                    |
+| I-01 … I-46  | Every integration scenario                            | The design is a draft. Nothing is implemented                                    |
 | P-01 … P-05  | Every pipeline scenario                               | The seal job does not exist. Needs a workflow test harness with a local registry |
 | E-01 … E-05  | Every end-to-end scenario                             | Needs a release candidate and air-gapped lab clusters                            |
 | M-01         | Helm and the operator writing one ConfigMap           | Depends on Q2 of the design's §15                                                |
