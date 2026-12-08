@@ -88,17 +88,17 @@ File: `operator/internal/images/match_test.go`
 
 File: `operator/internal/images/resolver_test.go`
 
-| #    | Scenario                                                                                                             | Type     | Test |
-|------|----------------------------------------------------------------------------------------------------------------------|----------|------|
-| U-24 | No sealed file, no override: the embedded base file's image applies                                                  | Positive | —    |
-| U-25 | A sealed file present: its image applies over the embedded base file's                                               | Positive | —    |
-| U-26 | An override in `overrides.yaml` applies over the sealed file's image                                                 | Positive | —    |
-| U-27 | An override applies on every distribution and every served state, bypassing alternatives                             | Positive | —    |
-| U-28 | A built entry without a sealed file resolves to its repository and the binary's development tag                      | Boundary | —    |
-| U-29 | An entry without an `apiVersion` alternative resolves without asking for served versions (fake call count zero)      | Negative | —    |
-| U-30 | Served versions that cannot be read fail `Resolve` for an entry that needs them, and only for that entry             | Negative | —    |
-| U-31 | Served versions are asked once within the cache window, and again after it                                           | Boundary | —    |
-| U-32 | A caller's object field wins over the resolver's image through `WithObjectField`, which sets `From` to `ObjectField` | Positive | —    |
+| #    | Scenario                                                                                                        | Type     | Test |
+|------|-----------------------------------------------------------------------------------------------------------------|----------|------|
+| U-24 | No sealed file, no override: the embedded base file's image applies                                             | Positive | —    |
+| U-25 | A sealed file present: its image applies over the embedded base file's                                          | Positive | —    |
+| U-26 | An override in `overrides.yaml` applies over the sealed file's image                                            | Positive | —    |
+| U-27 | An override applies on every distribution and every served state, bypassing alternatives                        | Positive | —    |
+| U-28 | A built entry without a sealed file resolves to its repository and the binary's development tag                 | Boundary | —    |
+| U-29 | An entry without an `apiVersion` alternative resolves without asking for served versions (fake call count zero) | Negative | —    |
+| U-30 | Served versions that cannot be read fail `Resolve` for an entry that needs them, and only for that entry        | Negative | —    |
+| U-31 | Served versions are asked once within the cache window, and again after it                                      | Boundary | —    |
+| U-32 | A caller's object field wins over the resolver's image through `WithSpecImage`, which sets `From` to `Spec`     | Positive | —    |
 
 ### Mirror Rewrite (design §6.1)
 
@@ -220,7 +220,7 @@ the chart with `helm template`.
 | U-86 | The key `a.b.c-overrides.yaml` parses as namespace `a` and cluster `b.c`, and `x-overrides.yaml`, which has no dot, and `a.-overrides.yaml`, which has an empty name, are ignored with `ImageOverrideIgnored` | Boundary | —    |
 | U-87 | The key `a.x-overrides-overrides.yaml` parses as cluster `x-overrides`                                                                                                                                        | Boundary | —    |
 | U-88 | A cluster key naming `csi-provisioner`, an `Installation` entry, is ignored with `ImageOverrideIgnored`, and the installation's image applies                                                                 | Negative | —    |
-| U-89 | A `StorageCluster`'s own `spec.storageNodes.spdkImage` wins over its cluster key (`WithObjectField` over `ResolveForCluster`)                                                                                 | Positive | —    |
+| U-89 | A `StorageCluster`'s own `spec.storageNodes.spdkImage` wins over its cluster key (`WithSpecImage` over `ResolveForCluster`)                                                                                   | Positive | —    |
 | U-90 | `names.go` declares every entry of `scope: StorageCluster` as `ClusterScoped` and every other entry as `Name`                                                                                                 | Positive | —    |
 | U-91 | `All` lists a cluster under `clusters` only for the entries its key changes, and omits a cluster whose key repeats the installation's images                                                                  | Boundary | —    |
 | U-92 | `images.clusterOverrides` keyed by `storage/production` renders the key `storage.production-overrides.yaml` with the same entries                                                                             | Positive | —    |
@@ -245,16 +245,16 @@ File: `operator/internal/images/match_test.go` and `resolver_test.go`
 
 File: `operator/internal/images/resolution_test.go`
 
-| #     | Scenario                                                                                                                                                                          | Type     | Test |
-|-------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
-| U-102 | `From` and `Match` name each source: `Default`, `Alternative` with `environment=OpenShift`, `Override`, `ClusterOverride`, and `ObjectField`                                      | Positive | —    |
-| U-103 | With `SB_IMAGE_MIRROR_REGISTRY` set, `Image` names the mirror and `Unmirrored` the source, and without it the two are equal                                                       | Positive | —    |
-| U-104 | An entry with `mirror: false` has `Image` equal to `Unmirrored` with the mirror set                                                                                               | Negative | —    |
-| U-105 | A `pullByTag` entry's `Image` is `tag@digest`, and `Digest` is the digest alone                                                                                                   | Positive | —    |
-| U-106 | A built entry without a sealed file, and an override without a digest, have an empty `Digest`                                                                                     | Boundary | —    |
-| U-107 | `SameImage` is true for `repo:tag@sha256:a` and `repo@sha256:a`, false for two digests of one tag, and compares references where either digest is empty                           | Boundary | —    |
-| U-108 | `WithObjectField` with an empty field returns the resolution unchanged, and with a field sets `Image` and `Unmirrored` to it unmirrored, parses its `Digest`, and keeps `Rollout` | Positive | —    |
-| U-109 | `Resolve` never returns a resolution with `Rejected` or `Pending` set                                                                                                             | Negative | —    |
+| #     | Scenario                                                                                                                                                                        | Type     | Test |
+|-------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| U-102 | `From` and `Match` name each source: `Default`, `Alternative` with `environment=OpenShift`, `Override`, `ClusterOverride`, and `Spec`                                           | Positive | —    |
+| U-103 | With `SB_IMAGE_MIRROR_REGISTRY` set, `Image` names the mirror and `Unmirrored` the source, and without it the two are equal                                                     | Positive | —    |
+| U-104 | An entry with `mirror: false` has `Image` equal to `Unmirrored` with the mirror set                                                                                             | Negative | —    |
+| U-105 | A `pullByTag` entry's `Image` is `tag@digest`, and `Digest` is the digest alone                                                                                                 | Positive | —    |
+| U-106 | A built entry without a sealed file, and an override without a digest, have an empty `Digest`                                                                                   | Boundary | —    |
+| U-107 | `SameImage` is true for `repo:tag@sha256:a` and `repo@sha256:a`, false for two digests of one tag, and compares references where either digest is empty                         | Boundary | —    |
+| U-108 | `WithSpecImage` with an empty field returns the resolution unchanged, and with a field sets `Image` and `Unmirrored` to it unmirrored, parses its `Digest`, and keeps `Rollout` | Positive | —    |
+| U-109 | `Resolve` never returns a resolution with `Rejected` or `Pending` set                                                                                                           | Negative | —    |
 
 ---
 

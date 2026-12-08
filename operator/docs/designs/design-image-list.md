@@ -550,7 +550,7 @@ value:
 | `Image`      | The reference to put in a pod spec: rewritten to the mirror, and `tag@digest` for a `pullByTag` entry                        |
 | `Unmirrored` | The reference before the mirror rewrite, equal to `Image` where none applied                                                 |
 | `Digest`     | The manifest list's digest. Empty for a built entry without a sealed file, and for an override without a digest              |
-| `From`       | Where the image came from: `ObjectField`, `ClusterOverride`, `Override`, `Alternative`, or `Default`                         |
+| `From`       | Where the image came from: `Spec`, `ClusterOverride`, `Override`, `Alternative`, or `Default`                                |
 | `Match`      | The matchers of the winning alternative, such as `environment=OpenShift`, when `From` is `Alternative`                       |
 | `Rollout`    | The entry's `rollout`                                                                                                        |
 | `Rejected`   | Set only in `defaults.yaml`. `Resolve` returns `ErrRejected` instead, so a caller never holds a rejected `Resolution` (§6.4) |
@@ -601,21 +601,21 @@ A misspelled name is a compile error, and so is resolving an entry of
 `ResolveForCluster` a `ClusterScoped`. CI fails on a diff between the base file
 and the generated constants, as it does for every other generated file.
 
-### 6.4 Object Fields
+### 6.4 Spec Images
 
 A field on the object being reconciled wins over the resolver, because it
 belongs to that object and not to the installation. `SimplyblockDriver.spec.sidecarImages`
 and `ControlPlane.spec.source.local.image` are such fields. The caller applies
-them through `WithObjectField`, which returns the resolution unchanged for an
+them through `WithSpecImage`, which returns the resolution unchanged for an
 empty field and otherwise replaces `Image`, `Unmirrored`, and `Digest` with the
-field's reference and sets `From` to `ObjectField`:
+field's reference and sets `From` to `Spec`:
 
 ```go
 res, err := r.Images.Resolve(ctx, images.CSISnapshotter)
 if err != nil {
 	return nil, err
 }
-res = res.WithObjectField(string(d.Spec.SidecarImages.Snapshotter))
+res = res.WithSpecImage(string(d.Spec.SidecarImages.Snapshotter))
 container.Image = res.Image
 ```
 
@@ -1246,8 +1246,8 @@ type Resolutions struct {
 type Source string
 
 const (
-	// SourceObjectField is a field on the object being reconciled (§6.4).
-	SourceObjectField Source = "ObjectField"
+	// SourceSpec is an image the spec of the reconciled object sets (§6.4).
+	SourceSpec Source = "Spec"
 	// SourceClusterOverride is the StorageCluster's own overrides key (§8.7).
 	SourceClusterOverride Source = "ClusterOverride"
 	// SourceOverride is overrides.yaml.
@@ -1289,9 +1289,9 @@ type Resolution struct {
 	Pending bool `json:"pending,omitempty"`
 }
 
-// WithObjectField returns r with the object's own reference in place of the
+// WithSpecImage returns r with the image the object's spec sets in place of the
 // resolved one, or r unchanged when ref is empty (§6.4).
-func (r Resolution) WithObjectField(ref string) Resolution
+func (r Resolution) WithSpecImage(ref string) Resolution
 
 // SameImage reports whether two resolutions name one image: by digest where
 // both carry one, by reference otherwise.
