@@ -5,7 +5,8 @@
 # Creates, prepares, and removes an OpenShift cluster on AWS for the
 # certification runs of ../level1, ../level2, and ../level3: an
 # installer-provisioned cluster on metal workers, OpenShift Virtualization on
-# it, and simplyblock installed from this checkout's Helm chart.
+# it, and simplyblock installed through OLM from Red Hat's certified catalog, or
+# from this checkout's Helm chart.
 #
 # Every step is a separate command, so a CI job can run them in order and a
 # person can resume after a failure:
@@ -13,7 +14,7 @@
 #   ./cluster.sh create               download the tools, render the config, install OpenShift
 #   ./cluster.sh wait                 wait for an install that timed out to finish
 #   ./cluster.sh install-virt         OpenShift Virtualization from the Red Hat catalog
-#   ./cluster.sh install-simplyblock  simplyblock from helm-charts/charts/simplyblock-operator
+#   ./cluster.sh install-simplyblock  simplyblock, the certified operator from the marketplace or this checkout's chart
 #   ./cluster.sh uninstall-simplyblock  remove simplyblock and its storage cluster, for a rebuild
 #   ./cluster.sh status               the cluster's version, nodes, and operators
 #   ./cluster.sh kubeconfig           print the path of the cluster's kubeconfig
@@ -46,12 +47,23 @@
 #   CONTROL_PLANE_REPLICAS  default 3
 #   WORKER_TYPE             default c6id.metal (64 cores, 256 GB, 4 NVMe drives); m6id.metal has 512 GB
 #   WORKER_REPLICAS         default 3
+#   WORKER_OS               rhel9 or rhel10, the RHCOS stream of the workers (default rhel9); a full
+#                           certification runs every level on both. The control plane stays on rhel9
+#   DISABLE_THP             true turns transparent huge pages off on the workers (default: true on
+#                           rhel9, false on rhel10)
 #   SSH_KEY_FILE            public key for the nodes (default ~/.ssh/id_ed25519.pub)
 #   OWNER                   the owner tag on every AWS resource (default $USER)
 #   EXPIRES                 the expiry tag, a date (default three days from now); nothing acts on it
 #   VIRT_CHANNEL            OpenShift Virtualization channel (default stable)
-#   OPERATOR_IMAGE          simplyblock operator image (default: the branch build of this checkout)
-#   SIMPLYBLOCK_IMAGE       simplyblock control plane image (default public.ecr.aws/simply-block/simplyblock:main)
+#   INSTALL_METHOD          olm or helm (default olm). olm installs the certified operator from the
+#                           marketplace, which a submission needs; helm installs this checkout's chart
+#   OLM_SOURCE              the CatalogSource in openshift-marketplace (default certified-operators)
+#   OLM_CHANNEL             the package's channel (default: the package's default channel)
+#   SIMPLYBLOCK_VERSION     the release to install through OLM, such as 26.4.0-beta7 (default: the
+#                           channel's newest). OLM installs exactly it and no later one
+#   OPERATOR_IMAGE          helm only: the operator image (default: the branch build of this checkout)
+#   SIMPLYBLOCK_IMAGE       the control plane image (default: the release's own for olm,
+#                           public.ecr.aws/simply-block/simplyblock:main for helm)
 #   APPROVE_DRAFT           true approves the discovery draft and waits for an active
 #                           storage cluster; false stops at the draft for a review (default true)
 #   STORAGE_WAIT            seconds to wait for the storage cluster to go active (default 7200)
@@ -71,12 +83,16 @@ CONTROL_PLANE_TYPE="${CONTROL_PLANE_TYPE:-m6i.2xlarge}"
 CONTROL_PLANE_REPLICAS="${CONTROL_PLANE_REPLICAS:-3}"
 WORKER_TYPE="${WORKER_TYPE:-c6id.metal}"
 WORKER_REPLICAS="${WORKER_REPLICAS:-3}"
+WORKER_OS="${WORKER_OS:-rhel9}"
 SSH_KEY_FILE="${SSH_KEY_FILE:-$HOME/.ssh/id_ed25519.pub}"
 OWNER="${OWNER:-${USER:-unknown}}"
 VIRT_CHANNEL="${VIRT_CHANNEL:-stable}"
 APPROVE_DRAFT="${APPROVE_DRAFT:-true}"
 STORAGE_WAIT="${STORAGE_WAIT:-7200}"
 MAX_SUBSYSTEM_COUNT="${MAX_SUBSYSTEM_COUNT:-128}"
+INSTALL_METHOD="${INSTALL_METHOD:-olm}"
+OLM_SOURCE="${OLM_SOURCE:-certified-operators}"
+OLM_PACKAGE=simplyblock-operator
 
 STATE_DIR="$SCRIPT_DIR/clusters/$CLUSTER_NAME"
 INSTALL_DIR="$STATE_DIR/install"
@@ -244,16 +260,81 @@ spec:
 EOF
 }
 
+# The RHCOS 10 node image of the release being installed. The release payload
+# carries it beside the default RHCOS 9 image as rhel-coreos-10 (OpenShift 4.22
+# and 5.0); a release without it cannot run rhel10 workers.
+rhcos10_image() {
+  local release_image
+  release_image="$(installer version | awk '/^release image/ {print $3}')"
+  [[ -n "$release_image" ]] || die "could not read the release image of openshift-install"
+  "$(tools_dir)/oc" adm release info "$release_image" --image-for=rhel-coreos-10 -a "$PULL_SECRET_FILE" 2>/dev/null ||
+    die "release $(cat "$STATE_DIR/ocp-version") has no rhel-coreos-10 image; WORKER_OS=rhel10 needs OpenShift 4.22 or later"
+}
+
+# The workers' operating system, written into the install manifests so the
+# workers boot into it and need no MachineConfig rollout later. Custom pools
+# such as simplyblock's storage pool inherit every worker MachineConfig.
+#
+# rhel10 sets osImageURL to the release's RHCOS 10 image; each worker rebases
+# onto it on its first boot.
+#
+# Transparent huge pages are off on rhel9. The RHEL 9 nvme_tcp driver sends a
+# multi-page buffer with one kernel_sendpage() call; over loopback, a fragment
+# that spans two adjacent huge pages reaches a user-space receiver, and hardened
+# usercopy panics the kernel (kernel-panic-usercopy-2026-11-27.md in the report).
+# A worker whose CSI initiator connects to its own SPDK target is that case. The
+# kernel fix is submitted to Red Hat; until RHCOS 9 carries it, rhel9 workers
+# run without THP, as the lab's workers do. SPDK takes its memory from hugetlbfs
+# and does not use THP.
+add_worker_os_manifests() {
+  local image="$1"
+  if [[ -n "$image" ]]; then
+    cat >"$INSTALL_DIR/openshift/99-worker-rhcos-10.yaml" <<EOF
+apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfig
+metadata:
+  name: 99-worker-rhcos-10
+  labels:
+    machineconfiguration.openshift.io/role: worker
+spec:
+  osImageURL: $image
+EOF
+  fi
+  if [[ "$DISABLE_THP" == "true" ]]; then
+    cat >"$INSTALL_DIR/openshift/99-worker-disable-thp.yaml" <<'EOF'
+apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfig
+metadata:
+  name: 99-worker-disable-thp
+  labels:
+    machineconfiguration.openshift.io/role: worker
+spec:
+  kernelArguments:
+  - transparent_hugepage=never
+EOF
+  fi
+}
+
 cmd_create() {
   [[ -e "$INSTALL_DIR/metadata.json" ]] &&
     die "$STATE_DIR already holds cluster $CLUSTER_NAME; destroy it first, or set CLUSTER_NAME"
+  case "$WORKER_OS" in
+    rhel9) DISABLE_THP="${DISABLE_THP:-true}" ;;
+    rhel10) DISABLE_THP="${DISABLE_THP:-false}" ;;
+    *) die "WORKER_OS is rhel9 or rhel10, not $WORKER_OS" ;;
+  esac
+  [[ "$DISABLE_THP" == true || "$DISABLE_THP" == false ]] || die "DISABLE_THP is true or false, not $DISABLE_THP"
   check_delegation
   [[ -x "$(tools_dir)/openshift-install" ]] || download_tools
   render_config
+  local os_image=""
+  [[ "$WORKER_OS" == rhel10 ]] && os_image="$(rhcos10_image)"
   echo "creating $CLUSTER_NAME.$BASE_DOMAIN: OpenShift $(cat "$STATE_DIR/ocp-version")," \
-    "$CONTROL_PLANE_REPLICAS x $CONTROL_PLANE_TYPE control plane, $WORKER_REPLICAS x $WORKER_TYPE workers, $ZONE"
+    "$CONTROL_PLANE_REPLICAS x $CONTROL_PLANE_TYPE control plane, $WORKER_REPLICAS x $WORKER_TYPE workers ($WORKER_OS," \
+    "THP $([[ "$DISABLE_THP" == true ]] && echo off || echo default)), $ZONE"
   installer create manifests --dir "$INSTALL_DIR" --log-level=info
   add_kdump_manifest
+  add_worker_os_manifests "$os_image"
   installer create cluster --dir "$INSTALL_DIR" --log-level=info
   echo "kubeconfig: $KUBECONFIG_PATH"
 }
@@ -433,28 +514,162 @@ subjects:
 EOF
 }
 
-# simplyblock from this checkout's chart. The chart's snapshot controller stays
-# off: OpenShift runs its own, and a second one is a finding of the Level 1
-# monitor tests.
+# simplyblock, then its storage cluster. Both install methods run the same
+# operator and leave the same storage cluster; they differ in where the operator
+# comes from. A submission is made from the certified operator installed through
+# OLM, as a customer installs it.
 cmd_install_simplyblock() {
   require_cluster
   open_storage_traffic
   install_cert_manager
   grant_openshift_prerequisites
+  case "$INSTALL_METHOD" in
+    olm) install_from_marketplace ;;
+    helm) install_from_chart ;;
+    *) die "INSTALL_METHOD is olm or helm, not $INSTALL_METHOD" ;;
+  esac
+  build_storage_cluster
+}
+
+# The class the control plane's own volumes go to: the cluster's default
+# (gp3-csi on AWS). Left unnamed, the operator installs local-path for them,
+# which then stands unused beside the default and fails CDI's StorageProfile
+# check, the KubeVirt storage checkup included.
+control_plane_class() {
+  local class
+  class="$(oc_ get storageclass \
+    -o jsonpath='{range .items[?(@.metadata.annotations.storageclass\.kubernetes\.io/is-default-class=="true")]}{.metadata.name}{"\n"}{end}' | head -1)"
+  [[ -n "$class" ]] || die "the cluster has no default StorageClass for the control plane's volumes"
+  echo "$class"
+}
+
+# The certified operator from the marketplace, at one release. The
+# Subscription's install plans are approved by hand, and only the one for that
+# release is: a newer release published during a run would otherwise replace
+# the operator under test. The operator then gets what a customer creates after
+# the install (the CSV description's "Getting started"): the ControlPlane, the
+# SimplyblockDriver, and a discovery run.
+install_from_marketplace() {
+  local channel csv plan cp_image class
+  wait_for "package $OLM_PACKAGE in catalog $OLM_SOURCE" 900 marketplace_package
+  channel="${OLM_CHANNEL:-$(oc_ get packagemanifest -n openshift-marketplace "$(marketplace_package)" \
+    -o jsonpath='{.status.defaultChannel}')}"
+  if [[ -n "${SIMPLYBLOCK_VERSION:-}" ]]; then
+    csv="$OLM_PACKAGE.v${SIMPLYBLOCK_VERSION#v}"
+  else
+    csv="$(oc_ get packagemanifest -n openshift-marketplace "$(marketplace_package)" \
+      -o jsonpath="{.status.channels[?(@.name==\"$channel\")].currentCSV}")"
+  fi
+  [[ -n "$csv" ]] || die "channel $channel of $OLM_PACKAGE has no current release"
+  echo "simplyblock: $csv from $OLM_SOURCE, channel $channel"
+  # AllNamespaces is the only install mode the bundle supports, which an
+  # OperatorGroup without target namespaces selects.
+  oc_ apply -f - <<EOF
+apiVersion: operators.coreos.com/v1
+kind: OperatorGroup
+metadata:
+  name: simplyblock
+  namespace: simplyblock
+spec: {}
+---
+apiVersion: operators.coreos.com/v1alpha1
+kind: Subscription
+metadata:
+  name: $OLM_PACKAGE
+  namespace: simplyblock
+spec:
+  source: $OLM_SOURCE
+  sourceNamespace: openshift-marketplace
+  name: $OLM_PACKAGE
+  channel: $channel
+  startingCSV: $csv
+  installPlanApproval: Manual
+EOF
+  wait_for "the install plan of $csv" 900 install_plan_for "$csv"
+  plan="$(install_plan_for "$csv")"
+  if [[ "$(oc_ get installplan -n simplyblock "$plan" -o jsonpath='{.spec.approved}')" != true ]]; then
+    oc_ patch installplan -n simplyblock "$plan" --type merge -p '{"spec":{"approved":true}}' >/dev/null
+    echo "approved install plan $plan"
+  fi
+  wait_for "$csv to succeed" 1200 csv_succeeded "$csv"
+
+  # The control plane image is the release's own, which the CSV names in the
+  # ControlPlane it asks the console to create.
+  cp_image="${SIMPLYBLOCK_IMAGE:-$(oc_ get csv -n simplyblock "$csv" \
+    -o jsonpath='{.metadata.annotations.operatorframework\.io/initialization-resource}' |
+    python3 -I -c 'import json, sys; print(json.load(sys.stdin)["spec"]["source"]["local"]["image"])')}"
+  [[ -n "$cp_image" ]] || die "$csv names no control plane image; set SIMPLYBLOCK_IMAGE"
+  class="$(control_plane_class)"
+  echo "control plane $cp_image, its volumes on $class"
+  # The control plane's TLS is the default, mutual TLS issued by cert-manager.
+  # Observability stays off, as on the Helm install.
+  oc_ apply -f - <<EOF
+apiVersion: storage.simplyblock.io/v1alpha2
+kind: ControlPlane
+metadata:
+  name: simplyblock
+  namespace: simplyblock
+spec:
+  source:
+    local:
+      image: $cp_image
+      foundationDB:
+        storageClassName: $class
+EOF
+  wait_for "the control plane to be available" 3600 control_plane_available
+  oc_ apply -f - <<EOF
+apiVersion: storage.simplyblock.io/v1alpha2
+kind: SimplyblockDriver
+metadata:
+  name: simplyblock
+  namespace: simplyblock
+spec:
+  driverName: csi.simplyblock.io
+  enableVolumeSnapshots: true
+---
+apiVersion: storage.simplyblock.io/v1alpha2
+kind: OperatorOps
+metadata:
+  name: discover-cert
+  namespace: simplyblock
+spec:
+  action: Discover
+EOF
+}
+
+# Prints the package's name once the catalog serves it. A catalog that has just
+# started, or refreshed, takes minutes to list its packages.
+marketplace_package() {
+  oc_ get packagemanifest -n openshift-marketplace \
+    -o jsonpath="{range .items[?(@.status.catalogSource==\"$OLM_SOURCE\")]}{.metadata.name}{\"\n\"}{end}" |
+    grep -x "$OLM_PACKAGE"
+}
+
+install_plan_for() {
+  oc_ get installplan -n simplyblock \
+    -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.clusterServiceVersionNames[*]}{"\n"}{end}' |
+    awk -v csv="$1" '{for (i = 2; i <= NF; i++) if ($i == csv) {print $1; exit}}'
+}
+
+control_plane_available() {
+  oc_ get controlplane simplyblock -n simplyblock -o jsonpath='{.status.phase}' | grep -x Available
+}
+
+csv_succeeded() {
+  [[ "$(oc_ get csv -n simplyblock "$1" -o jsonpath='{.status.phase}' 2>/dev/null)" == Succeeded ]] && echo "$1"
+}
+
+# simplyblock from this checkout's chart, for a branch build. The chart's
+# snapshot controller stays off: OpenShift runs its own, and a second one is a
+# finding of the Level 1 monitor tests.
+install_from_chart() {
   command -v helm >/dev/null || die "helm is not on PATH"
-  local branch operator_image simplyblock_image
+  local branch operator_image simplyblock_image class
   branch="$(git -C "$REPO_ROOT" rev-parse --abbrev-ref HEAD | tr '/' '-')"
   operator_image="${OPERATOR_IMAGE:-registry.simplyblock.ai/simplyblock/simplyblock-operator:$branch}"
   simplyblock_image="${SIMPLYBLOCK_IMAGE:-public.ecr.aws/simply-block/simplyblock:main}"
-  # The control plane's own volumes go to the cluster's default class (gp3-csi
-  # on AWS). Left unnamed, the operator installs local-path for them, which
-  # then stands unused beside the default and fails CDI's StorageProfile
-  # check, the KubeVirt storage checkup included.
-  local control_plane_class
-  control_plane_class="$(oc_ get storageclass \
-    -o jsonpath='{range .items[?(@.metadata.annotations.storageclass\.kubernetes\.io/is-default-class=="true")]}{.metadata.name}{"\n"}{end}' | head -1)"
-  [[ -n "$control_plane_class" ]] || die "the cluster has no default StorageClass for the control plane's volumes"
-  echo "simplyblock: operator $operator_image, control plane $simplyblock_image, its volumes on $control_plane_class"
+  class="$(control_plane_class)"
+  echo "simplyblock: operator $operator_image, control plane $simplyblock_image, its volumes on $class"
   KUBECONFIG="$KUBECONFIG_PATH" helm upgrade --install simplyblock-operator \
     "$REPO_ROOT/helm-charts/charts/simplyblock-operator" \
     --namespace simplyblock --create-namespace \
@@ -464,9 +679,8 @@ cmd_install_simplyblock() {
     --set image.simplyblock.repository="${simplyblock_image%:*}" \
     --set image.simplyblock.tag="${simplyblock_image##*:}" \
     --set snapshotcontroller.create=false \
-    --set controlplane.storageclass.name="$control_plane_class" \
+    --set controlplane.storageclass.name="$class" \
     --set controlplane.observability.enabled=false
-  build_storage_cluster
 }
 
 # The storage cluster a standalone install builds: the chart's discovery run

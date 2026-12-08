@@ -93,6 +93,8 @@ command -v oc >/dev/null || { echo "oc is not on PATH" >&2; exit 2; }
 
 # shellcheck source=../lib/classes.sh
 source "$SCRIPT_DIR/../lib/classes.sh"
+# shellcheck source=../lib/environment.sh
+source "$SCRIPT_DIR/../lib/environment.sh"
 # shellcheck source=../lib/namespace.sh
 source "$SCRIPT_DIR/../lib/namespace.sh"
 # shellcheck source=../lib/results.sh
@@ -178,6 +180,9 @@ fi
 
 {
   echo "OpenShift:      $VERSION"
+  echo "workers:        $(worker_os | paste -sd';' -)"
+  echo "THP:            $(worker_thp)"
+  echo "simplyblock:    $(simplyblock_install)"
   echo "tests image:    $TESTS_IMAGE"
   echo "profile:        $PROFILE"
   echo "storage class:  $STORAGE_CLASS"

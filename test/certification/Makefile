@@ -14,7 +14,7 @@
 #   make level3-package           Level 3, the archive to submit
 #   make aws-create               an OpenShift cluster on AWS (aws/cluster.sh; PULL_SECRET_FILE=...)
 #   make aws-install-virt         OpenShift Virtualization on it
-#   make aws-install-simplyblock  simplyblock on it, from this checkout's chart
+#   make aws-install-simplyblock  simplyblock on it, the certified operator through OLM (INSTALL_METHOD=helm: this checkout's chart)
 #   make aws-uninstall-simplyblock  remove simplyblock and its storage cluster, for a rebuild
 #   make aws-status               its version, nodes, and degraded operators
 #   make aws-destroy              remove it and everything the installer created

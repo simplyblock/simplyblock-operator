@@ -156,7 +156,7 @@ script's header lists.
 ```sh
 make aws-create PULL_SECRET_FILE=~/.secrets/redhat-pull-secret.json  # OCP_VERSION=stable-4.22 by default
 make aws-install-virt
-make aws-install-simplyblock
+make aws-install-simplyblock SIMPLYBLOCK_VERSION=26.4.0-beta7
 make level1 KUBECONFIG="$(aws/cluster.sh kubeconfig)"
 make aws-destroy
 ```
@@ -187,11 +187,24 @@ and stays only in the installer's `auth/kubeadmin-password`.
 installer's node security group: the group allows only OpenShift's own ports,
 and simplyblock's control plane and NVMe-oF listeners use others. The rule
 admits the group itself and nothing outside it, and needs the AWS CLI. The step
-then installs this checkout's chart with the chart's snapshot controller turned
-off, since OpenShift runs its own, and with the control plane's volumes on the
-cluster's default StorageClass (`gp3-csi`). Left unnamed, the operator would
-install `local-path` for them, which fails CDI's StorageProfile check and with it
-the Level 2 checkup. The operator turns the snapshotter's group
+then installs simplyblock in one of two ways, with the control plane's volumes
+on the cluster's default StorageClass (`gp3-csi`) either way. Left unnamed, the
+operator would install `local-path` for them, which fails CDI's StorageProfile
+check and with it the Level 2 checkup.
+
+- `INSTALL_METHOD=olm`, the default and the one a submission uses: the certified
+  operator from the `certified-operators` catalog, as the OpenShift installation
+  guide describes it (an OperatorGroup and a Subscription in `simplyblock`,
+  then a ControlPlane, a SimplyblockDriver, and a discovery run). The
+  Subscription's install plans are approved by hand and only for
+  `SIMPLYBLOCK_VERSION` (default: the channel's newest when the step runs), so
+  a release published during a run does not replace the operator under test.
+  The control plane image is the one the release's CSV names.
+- `INSTALL_METHOD=helm`: this checkout's chart with the branch's operator image,
+  for testing a change before it is released, with the chart's snapshot
+  controller turned off, since OpenShift runs its own.
+
+The operator turns the snapshotter's group
 snapshot support off where the cluster serves no group snapshot API, which is
 OpenShift 4.x without the Tech Preview. The step then approves the discovery draft, and waits until
 the storage cluster is active. On OpenShift every worker reboots into the
@@ -215,9 +228,22 @@ a node in two custom pools stops the Machine Config Operator.
 every worker, so a kernel panic on a storage node leaves a crash dump in
 `/var/crash` and the worker reboots instead of hanging.
 
+A full certification runs every level on both RHCOS streams. `WORKER_OS=rhel9`
+(the default) or `WORKER_OS=rhel10` picks the workers' stream at `create`.
+`rhel10` sets the workers' `osImageURL` to the release payload's
+`rhel-coreos-10` image, which OpenShift 4.22 and later carry, and the workers
+rebase onto it on their first boot. The control plane stays on RHCOS 9. On
+`rhel9` workers, `create` also turns transparent huge pages off
+(`transparent_hugepage=never`, MachineConfig `99-worker-disable-thp`): the RHEL 9
+`nvme_tcp` driver panics the kernel in hardened usercopy when a send fragment
+spans two huge pages and a local SPDK target receives it over loopback. The
+kernel fix is submitted to Red Hat, and `DISABLE_THP=false` turns the workaround off
+once RHCOS 9 carries it. Each runner records the workers' OS image, kernel, THP
+setting, and the simplyblock install in `run-info.txt`.
+
 Two operator defects are worked around in the step, so that it runs without a
-person: a discovery run that has not appeared within five minutes is applied
-from the chart's bootstrap ConfigMap, and when the draft fails because its
+person: on a Helm install, a discovery run that has not appeared within five
+minutes is applied from the chart's bootstrap ConfigMap, and when the draft fails because its
 activation deadline ran out while the workers rebooted, the step asks for the
 activation itself once every node is online. Where cert-manager is
 missing, it installs Red Hat's cert-manager Operator first: the chart's default,

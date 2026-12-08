@@ -106,6 +106,8 @@ done
 
 # shellcheck source=../lib/classes.sh
 source "$SCRIPT_DIR/../lib/classes.sh"
+# shellcheck source=../lib/environment.sh
+source "$SCRIPT_DIR/../lib/environment.sh"
 # shellcheck source=../lib/namespace.sh
 source "$SCRIPT_DIR/../lib/namespace.sh"
 # shellcheck source=../lib/results.sh
@@ -248,6 +250,9 @@ VERSION="$(oc get clusterversion version -o jsonpath='{.status.desired.version}'
 {
   echo "OpenShift:       $VERSION"
   echo "step:            $STEP"
+  echo "workers:         $(worker_os | paste -sd';' -)"
+  echo "THP:             $(worker_thp)"
+  echo "simplyblock:     $(simplyblock_install)"
   echo "harness:         $HARNESS_REF"
   echo "harness image:   $HARNESS_IMAGE"
   echo "storage class:   $STORAGE_CLASS"

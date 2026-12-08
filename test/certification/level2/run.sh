@@ -60,6 +60,8 @@ command -v oc >/dev/null || { echo "oc is not on PATH" >&2; exit 2; }
 
 # shellcheck source=../lib/classes.sh
 source "$SCRIPT_DIR/../lib/classes.sh"
+# shellcheck source=../lib/environment.sh
+source "$SCRIPT_DIR/../lib/environment.sh"
 # shellcheck source=../lib/namespace.sh
 source "$SCRIPT_DIR/../lib/namespace.sh"
 if [[ -z "${STORAGE_CLASS:-}" ]]; then
@@ -139,6 +141,9 @@ RUN_DIR="${RESULTS_DIR:-$SCRIPT_DIR/results}/level2-$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p "$RUN_DIR"
 {
   echo "OpenShift:         $VERSION"
+  echo "workers:           $(worker_os | paste -sd';' -)"
+  echo "THP:               $(worker_thp)"
+  echo "simplyblock:       $(simplyblock_install)"
   echo "Virtualization:    $CNV_VERSION"
   echo "checkup image:     $CHECKUP_IMAGE"
   echo "storage class:     $STORAGE_CLASS"
