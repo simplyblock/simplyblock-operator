@@ -1,0 +1,298 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
+# Test Plan: The Image List
+
+Related design: [`designs/design-image-list.md`](../designs/design-image-list.md)
+
+Scope: the operator's image list, its resolver, the seal tool, the
+`simplyblock-images` ConfigMap, and the release pipeline steps of this
+repository. Registries are dependencies, faked at the boundary with a local
+registry or fixture manifests.
+
+Scenario IDs are permanent: `U-` unit (no cluster: pure functions, fake
+`client.Client`, fixture files), `I-` integration (reconcile loop against
+`envtest`), `P-` pipeline (the seal job and publication against a local
+registry), `E-` end-to-end (live cluster), `M-` manual. Types are `Positive`,
+`Negative`, `Boundary`, and `Regression`. The `Test` column names the
+implementing function, or `—` when the scenario is not yet covered. Every `—`
+also appears in §8.
+
+**Axes selected:** distribution (Vanilla, OpenShift, EKS, Talos), served API
+state (none, one version, several versions, changing at runtime), build kind
+(release with a sealed file, development without one), network (connected,
+air-gapped), and operator namespace (the default `simplyblock`, a custom one).
+
+**Axes excluded:** cluster topology (node count) and the number of
+`StorageCluster` objects, because no decision of the design reads either: an
+image resolves the same on one node and on fifty, and the list is per
+Kubernetes cluster, not per storage cluster. Cross-cluster, because every
+Kubernetes cluster resolves its own list and nothing is shared between them.
+
+---
+
+## 1. Unit Tests
+
+All rows run without a cluster, against fixture base files, fixture fragments,
+and a resolver built with a fixed distribution and a fake set of served
+versions. Numbering runs continuously across the groups below.
+
+### Base-File Validation (design §4.4)
+
+File: `operator/internal/images/list_test.go`
+
+| #    | Scenario                                                                          | Type     | Test |
+|------|-----------------------------------------------------------------------------------|----------|------|
+| U-01 | The repository's base file passes every validation rule                           | Positive | —    |
+| U-02 | A pinned entry without a digest is rejected, naming the entry                     | Negative | —    |
+| U-03 | An alternative without a digest is rejected, naming the entry and the alternative | Negative | —    |
+| U-04 | A built entry that carries a tag or a digest is rejected                          | Negative | —    |
+| U-05 | A built entry naming a build job that does not exist is rejected                  | Negative | —    |
+| U-06 | An alternative naming no matcher is rejected                                      | Negative | —    |
+| U-07 | Two alternatives of one entry naming the same matchers are rejected               | Negative | —    |
+| U-08 | An entry with no alternatives is valid                                            | Boundary | —    |
+| U-09 | An unknown field in an entry is rejected rather than ignored                      | Negative | —    |
+| U-10 | A file whose `version` is not 1 is rejected                                       | Negative | —    |
+
+### Exhaustive Tie Check (design §4.4)
+
+File: `operator/internal/images/list_test.go`
+
+| #    | Scenario                                                                                                                                         | Type     | Test |
+|------|--------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| U-11 | Every entry of the repository's base file resolves to one image for every distribution and every served state of the versions it names           | Positive | —    |
+| U-12 | An `environment: OpenShift` alternative and an `apiVersion: v1` alternative of one entry tie on OpenShift serving `v1`, and the check names both | Negative | —    |
+| U-13 | The same pair plus an alternative naming both matchers resolves without a tie                                                                    | Positive | —    |
+| U-14 | The check enumerates the state "no version served" for every group the entry names                                                               | Boundary | —    |
+| U-15 | The check enumerates every `inventory.Distribution` value, including one added to atlas-lib after the file was written                           | Boundary | —    |
+
+### Matching (design §4.3)
+
+File: `operator/internal/images/match_test.go`
+
+| #    | Scenario                                                                                                  | Type     | Test |
+|------|-----------------------------------------------------------------------------------------------------------|----------|------|
+| U-16 | No alternative matches: the entry's `image` applies                                                       | Positive | —    |
+| U-17 | Only an `environment` alternative matches: its image applies                                              | Positive | —    |
+| U-18 | Only an `apiVersion` alternative matches: its image applies                                               | Positive | —    |
+| U-19 | An alternative naming both matchers beats an alternative naming one when both match                       | Positive | —    |
+| U-20 | An alternative naming both matchers where only one holds does not match                                   | Negative | —    |
+| U-21 | The snapshotter of design §4.3 resolves to the image its table states, for all five rows                  | Positive | —    |
+| U-22 | An `apiVersion` alternative on a cluster that serves a different version of the same group does not match | Negative | —    |
+| U-23 | An entry with a top-level `environment` is not deployed on another distribution (`All` omits it)          | Negative | —    |
+
+### Resolver Precedence (design §6.1, §6.3)
+
+File: `operator/internal/images/resolver_test.go`
+
+| #    | Scenario                                                                                                        | Type     | Test |
+|------|-----------------------------------------------------------------------------------------------------------------|----------|------|
+| U-24 | No sealed file, no override: the embedded base file's image applies                                             | Positive | —    |
+| U-25 | A sealed file present: its image applies over the embedded base file's                                          | Positive | —    |
+| U-26 | An override in `overrides.yaml` applies over the sealed file's image                                            | Positive | —    |
+| U-27 | An override applies on every distribution and every served state, bypassing alternatives                        | Positive | —    |
+| U-28 | A built entry without a sealed file resolves to its repository and the binary's development tag                 | Boundary | —    |
+| U-29 | An entry without an `apiVersion` alternative resolves without asking for served versions (fake call count zero) | Negative | —    |
+| U-30 | Served versions that cannot be read fail `Resolve` for an entry that needs them, and only for that entry        | Negative | —    |
+| U-31 | Served versions are asked once within the cache window, and again after it                                      | Boundary | —    |
+| U-32 | A caller's object field wins over the resolver's image (`orDefault` over `Resolve`)                             | Positive | —    |
+
+### Mirror Rewrite (design §6.1)
+
+File: `operator/internal/images/resolver_test.go`
+
+| #    | Scenario                                                                             | Type     | Test |
+|------|--------------------------------------------------------------------------------------|----------|------|
+| U-33 | `SB_IMAGE_MIRROR_REGISTRY` set: the image is rewritten and keeps its digest          | Positive | —    |
+| U-34 | An entry with `mirror: false` is not rewritten                                       | Negative | —    |
+| U-35 | An alternative with `mirror: false` under an entry with the default is not rewritten | Negative | —    |
+| U-36 | An override is rewritten too, unless its entry says `mirror: false`                  | Positive | —    |
+| U-37 | `SB_IMAGE_MIRROR_REGISTRY` unset: no image is rewritten                              | Boundary | —    |
+
+### Generated Names (design §6.2)
+
+File: `operator/internal/images/names_test.go`
+
+| #    | Scenario                                                                 | Type     | Test |
+|------|--------------------------------------------------------------------------|----------|------|
+| U-38 | Every entry of the base file has a constant, and every constant an entry | Positive | —    |
+| U-39 | A constant no caller uses fails the check                                | Negative | —    |
+
+### Override Validation (design §7.4)
+
+File: `operator/internal/images/overrides_test.go`
+
+| #    | Scenario                                                                                          | Type     | Test |
+|------|---------------------------------------------------------------------------------------------------|----------|------|
+| U-40 | A valid override with a digest is applied, with no warning                                        | Positive | —    |
+| U-41 | A valid override without a digest is applied, with an `ImageOverrideUnpinned` warning             | Positive | —    |
+| U-42 | An override naming no entry is ignored, with an `ImageOverrideIgnored` warning                    | Negative | —    |
+| U-43 | An override whose reference does not parse is ignored, and the release default applies            | Negative | —    |
+| U-44 | `overrides.yaml` that is not valid YAML ignores every override, and every release default applies | Negative | —    |
+| U-45 | An empty `images` map applies nothing                                                             | Boundary | —    |
+| U-46 | One invalid override among valid ones leaves the valid ones applied                               | Negative | —    |
+
+### Seal Tool (design §5.2, §5.3)
+
+File: `operator/cmd/simplyblock-seal-images/main_test.go`
+
+| #    | Scenario                                                                                                            | Type     | Test |
+|------|---------------------------------------------------------------------------------------------------------------------|----------|------|
+| U-47 | The base file and one fragment per built entry merge into a file whose every image is a digest                      | Positive | —    |
+| U-48 | A built entry with no fragment stops the seal, naming the entry                                                     | Negative | —    |
+| U-49 | A built entry with two fragments stops the seal                                                                     | Negative | —    |
+| U-50 | A fragment naming an unknown entry stops the seal                                                                   | Negative | —    |
+| U-51 | A fragment whose image carries no digest stops the seal                                                             | Negative | —    |
+| U-52 | A digest that is a single-platform manifest, not a manifest list, stops the seal                                    | Negative | —    |
+| U-53 | A manifest list covering only `linux/amd64` stops the seal                                                          | Boundary | —    |
+| U-54 | `images.txt` lists every image of every alternative and the operator image, and `pullByTag` entries as `tag@digest` | Positive | —    |
+
+### Publication (design §5.4)
+
+File: `operator/internal/images/publish_test.go`
+
+| #    | Scenario                                                                                                          | Type     | Test |
+|------|-------------------------------------------------------------------------------------------------------------------|----------|------|
+| U-55 | The CSV's `relatedImages` generated from a sealed file name every image of every alternative                      | Positive | —    |
+| U-56 | The chart's image defaults generated from a sealed file match the sealed file's entries                           | Positive | —    |
+| U-57 | An entry with a top-level `environment` is still listed in `relatedImages` and `images.txt`, so a mirror holds it | Boundary | —    |
+
+---
+
+## 2. Integration Tests
+
+The ConfigMap reconciler and one deploying controller (`SimplyblockDriver`) run
+against `envtest`, with a resolver built from fixture files.
+
+### ConfigMap Lifecycle (design §7.1, §7.2)
+
+| #    | Scenario                                                                                                              | Type     | Test |
+|------|-----------------------------------------------------------------------------------------------------------------------|----------|------|
+| I-01 | No ConfigMap: the operator creates it with `defaults.yaml` resolved and an empty `overrides.yaml`                     | Positive | —    |
+| I-02 | An existing ConfigMap with overrides: the operator writes `defaults.yaml` and leaves `overrides.yaml` byte-identical  | Negative | —    |
+| I-03 | The ConfigMap is deleted: it is recreated with empty overrides                                                        | Positive | —    |
+| I-04 | `defaults.yaml` is edited: it is rewritten, with an `ImageDefaultsRestored` event                                     | Negative | —    |
+| I-05 | The operator runs in a custom namespace: the ConfigMap is created and read there, and one in `simplyblock` is ignored | Positive | —    |
+| I-06 | A served group version appears: `defaults.yaml` follows within one cache window                                       | Positive | —    |
+
+### Changes and Rollouts (design §7.5)
+
+| #    | Scenario                                                                                                                  | Type     | Test |
+|------|---------------------------------------------------------------------------------------------------------------------------|----------|------|
+| I-07 | An override for `csi-provisioner` updates the controller StatefulSet's container image, with an `ImageChanged` event      | Positive | —    |
+| I-08 | An override for an entry no workload runs on this cluster changes no workload                                             | Negative | —    |
+| I-09 | An override for `ultra` changes no workload, records `pending: true`, and emits `ImageChangePending`                      | Negative | —    |
+| I-10 | Removing an override returns the workload to the release default                                                          | Positive | —    |
+| I-11 | An override equal to the release default changes no workload and emits no event                                           | Boundary | —    |
+| I-12 | A `SimplyblockDriver` with `spec.sidecarImages.provisioner` keeps its image when an override for `csi-provisioner` is set | Negative | —    |
+
+### Startup (design §10)
+
+| #    | Scenario                                                                                                     | Type     | Test |
+|------|--------------------------------------------------------------------------------------------------------------|----------|------|
+| I-13 | A release version without a sealed file starts, resolves built entries by tag, and emits `ImageListUnsealed` | Negative | —    |
+| I-14 | A sealed file that does not parse stops the operator at startup                                              | Negative | —    |
+| I-15 | A development version without a sealed file starts without the warning                                       | Boundary | —    |
+
+### Metrics (design §11)
+
+| #    | Scenario                                                                                            | Type     | Test |
+|------|-----------------------------------------------------------------------------------------------------|----------|------|
+| I-16 | `simplyblock_images_info` carries one series per deployed entry, with `from` set correctly          | Positive | —    |
+| I-17 | `simplyblock_images_overrides_ignored` counts the ignored overrides, and returns to zero when fixed | Positive | —    |
+| I-18 | `simplyblock_images_sealed` reads 1 with a sealed file and 0 without                                | Positive | —    |
+| I-19 | `simplyblock_images_pending` reads 1 for a pending `rollout: Upgrade` entry and 0 otherwise         | Positive | —    |
+
+---
+
+## 3. Pipeline Tests
+
+The seal job and the publication steps run against a local registry holding
+fixture images, as the release workflow would.
+
+### Seal and Release (design §5)
+
+| #    | Scenario                                                                                           | Type     | Test |
+|------|----------------------------------------------------------------------------------------------------|----------|------|
+| P-01 | The sealed operator image is the build image plus one layer holding `/etc/simplyblock/images.yaml` | Positive | —    |
+| P-02 | The binary in the sealed image is byte-identical to the one in the build image                     | Positive | —    |
+| P-03 | A build job that fails to upload its fragment stops the release before anything is published       | Negative | —    |
+| P-04 | A tag moved in the registry between push and seal does not change the sealed digest                | Negative | —    |
+| P-05 | `make bundle` writes `relatedImages` from the sealed file and from nothing else                    | Positive | —    |
+
+---
+
+## 4. E2E Tests
+
+Live clusters, installed from a release candidate.
+
+### Air-Gapped Installation (design §2, §5.4)
+
+| #    | Scenario                                                                                                                                      | Type     | Test |
+|------|-----------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| E-01 | Vanilla Kubernetes with no registry access except a mirror filled from `images.txt`: every workload starts                                    | Positive | —    |
+| E-02 | OpenShift with an `ImageDigestMirrorSet` filled from the CSV's `relatedImages`: every workload starts                                         | Positive | —    |
+| E-03 | The same OpenShift cluster with one image missing from the mirror: the workload reports `ImagePullBackOff`, and the ConfigMap names the image | Negative | —    |
+| E-04 | An operator upgrade moves every sidecar without an override, and keeps the overridden one                                                     | Positive | —    |
+| E-05 | An operator upgrade that changes `ultra` restarts no storage node until the upgrade operation runs                                            | Negative | —    |
+
+---
+
+## 5. Manual Scenarios and Test Concepts
+
+### M-01: Helm Upgrade With an Operator-Written Key
+
+**Design reference:** design §7.6, Q2 of design §14
+
+**What to verify:** `helm upgrade` and `helm rollback` leave `defaults.yaml`
+alone when Helm renders only `overrides.yaml` into the same ConfigMap.
+
+**Test concept:**
+1. Install the chart with one override in `images.overrides`.
+2. Wait for the operator to write `defaults.yaml`.
+3. Run `helm upgrade` with a changed override, then `helm rollback`.
+4. After each, assert `overrides.yaml` matches the release's values and
+   `defaults.yaml` is still present and current.
+
+---
+
+## 6. Axis Coverage
+
+| Axis               | Values covered                                    | IDs                                      | Not covered                                              |
+|--------------------|---------------------------------------------------|------------------------------------------|----------------------------------------------------------|
+| Distribution       | Vanilla, OpenShift, EKS, every value (exhaustive) | U-11, U-15, U-17, U-21, U-23, E-01, E-02 | Talos and EKS end to end                                 |
+| Served API state   | none, one version, other version, changing        | U-14, U-18, U-22, U-31, I-06             | a version removed while the operator runs                |
+| Build kind         | release sealed, release unsealed, development     | U-24, U-25, U-28, I-13, I-15             | —                                                        |
+| Network            | connected, air-gapped                             | I-07, E-01, E-02, E-03                   | air-gapped without `SB_IMAGE_MIRROR_REGISTRY` on vanilla |
+| Operator namespace | default, custom                                   | I-01, I-05                               | —                                                        |
+| Precedence layer   | object field, override, sealed, embedded          | U-24, U-25, U-26, U-32, I-12             | —                                                        |
+| Rollout            | `Auto`, `Upgrade`                                 | I-07, I-09, E-04, E-05                   | —                                                        |
+
+---
+
+## 7. Coverage Summary
+
+| Class       | Scenarios | Covered | Not covered |
+|-------------|-----------|---------|-------------|
+| Unit        | 57        | 0       | U-01 … U-57 |
+| Integration | 19        | 0       | I-01 … I-19 |
+| Pipeline    | 5         | 0       | P-01 … P-05 |
+| E2E         | 5         | 0       | E-01 … E-05 |
+| Manual      | 1         | 0       | M-01        |
+
+---
+
+## 8. What Is Not Yet Covered
+
+| #           | Gap                                                   | Reason                                                                           |
+|-------------|-------------------------------------------------------|----------------------------------------------------------------------------------|
+| U-01 … U-57 | Every unit scenario                                   | The design is a draft. Nothing is implemented                                    |
+| I-01 … I-19 | Every integration scenario                            | The design is a draft. Nothing is implemented                                    |
+| P-01 … P-05 | Every pipeline scenario                               | The seal job does not exist. Needs a workflow test harness with a local registry |
+| E-01 … E-05 | Every end-to-end scenario                             | Needs a release candidate and air-gapped lab clusters                            |
+| M-01        | Helm and the operator writing one ConfigMap           | Depends on Q2 of the design's §14                                                |
+| —           | Talos and EKS end to end                              | Their resolution differs only in which alternatives match, which U-11 enumerates |
+| —           | A served version removed while the operator runs      | Removing a CRD version a workload depends on is outside what the design handles  |
+| —           | Air-gapped vanilla cluster without the mirror rewrite | Needs a cluster-wide registry redirect (containerd mirror) in the lab            |
