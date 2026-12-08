@@ -235,8 +235,7 @@ type LocalControlPlane struct {
 	// +optional
 	FoundationDB *FoundationDBSpec `json:"foundationDB,omitempty"`
 
-	// Replicas is the number of management API instances, and of Prometheus
-	// instances, each on its own host. Two is what the chart
+	// Replicas is the number of management API instances. Two is what the chart
 	// ships and what the phases assume: a single instance makes Degraded
 	// unreachable for this component and every restart an outage.
 	// +kubebuilder:validation:Minimum=1

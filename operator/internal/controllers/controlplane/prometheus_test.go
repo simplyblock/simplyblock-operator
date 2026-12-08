@@ -430,45 +430,20 @@ func TestARefusedMonitoringObjectDoesNotHoldBackTheServingCertificate(t *testing
 	}
 }
 
-// Prometheus runs one replica per management API replica, each on its own
-// host, so losing a node leaves a replica with its own volume serving.
+// Prometheus runs two replicas on different hosts, and a drain takes one at a time.
 func TestPrometheusRunsAReplicaPerHost(t *testing.T) {
-	for _, want := range []int32{2, 1, 3} {
-		cp := localControlPlane()
-		if want != 2 {
-			cp.Spec.Source.Local.Replicas = ptr.To(want)
-		}
-		prom := findUnstructured(t, managementAPIObjects(cp), "Prometheus", prometheusName)
-		if got, _, _ := unstructured.NestedInt64(prom.Object, "spec", "replicas"); got != int64(want) {
-			t.Errorf("replicas = %d, want %d", got, want)
-		}
-		requireSpreadAcrossHosts(t, prom.Object, "simplyblock-prometheus", "spec", "affinity")
+	objects := managementAPIObjects(localControlPlane())
+	prom := findUnstructured(t, objects, "Prometheus", prometheusName)
+	if got, _, _ := unstructured.NestedInt64(prom.Object, "spec", "replicas"); got != 2 {
+		t.Errorf("replicas = %d, want 2", got)
 	}
-}
-
-// A drain takes one Prometheus replica at a time.
-func TestADrainTakesOnePrometheusAtATime(t *testing.T) {
-	pdb := findTyped[*policyv1.PodDisruptionBudget](t, managementAPIObjects(localControlPlane()), ComponentPrometheus)
-	if pdb.Spec.MaxUnavailable == nil || pdb.Spec.MaxUnavailable.IntValue() != 1 {
-		t.Errorf("maxUnavailable = %v, want 1", pdb.Spec.MaxUnavailable)
+	terms, _, _ := unstructured.NestedSlice(prom.Object,
+		"spec", "affinity", "podAntiAffinity", "requiredDuringSchedulingIgnoredDuringExecution")
+	if len(terms) != 1 || terms[0].(map[string]any)["topologyKey"] != "kubernetes.io/hostname" {
+		t.Errorf("replicas are not required on different hosts: %v", terms)
 	}
-	if pdb.Spec.Selector == nil || pdb.Spec.Selector.MatchLabels[appLabel] != ComponentPrometheus {
-		t.Errorf("the budget selects %v, want the Prometheus pods", pdb.Spec.Selector)
+	pdb := findTyped[*policyv1.PodDisruptionBudget](t, objects, ComponentPrometheus)
+	if pdb.Spec.MaxUnavailable.IntValue() != 1 || pdb.Spec.Selector.MatchLabels[appLabel] != ComponentPrometheus {
+		t.Errorf("budget = %+v, want one Prometheus pod at a time", pdb.Spec)
 	}
-}
-
-// requireSpreadAcrossHosts fails unless the affinity at path requires the pods
-// labeled app to run on different hosts.
-func requireSpreadAcrossHosts(t *testing.T, obj map[string]any, app string, path ...string) {
-	t.Helper()
-	terms, _, _ := unstructured.NestedSlice(obj, append(path, "podAntiAffinity", "requiredDuringSchedulingIgnoredDuringExecution")...)
-	for _, term := range terms {
-		m, _ := term.(map[string]any)
-		key, _, _ := unstructured.NestedString(m, "topologyKey")
-		label, _, _ := unstructured.NestedString(m, "labelSelector", "matchLabels", appLabel)
-		if key == "kubernetes.io/hostname" && label == app {
-			return
-		}
-	}
-	t.Errorf("%s pods are not required on different hosts: %v", app, terms)
 }

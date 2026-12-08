@@ -202,10 +202,9 @@ func rebalancerProbeMonitor(namespace string) *unstructured.Unstructured {
 	})
 }
 
-// prometheusResource is one replica per management API replica, each on its
-// own host with its own volume, each scraping every target. It runs the image
-// and user the StatefulSet it replaces ran, so a copied volume is readable,
-// and carries the label the Service selects.
+// prometheusResource is one server with a volume. It runs
+// the image and user the StatefulSet it replaces ran, so a copied volume is
+// readable, and carries the label the Service selects.
 //
 // The volume is mounted whole, not by the subdirectory the prometheus-operator
 // would use: a local-path volume is not mounted by subPath. A subPath is a
@@ -303,8 +302,7 @@ func toUnstructured(v any) any {
 	return out
 }
 
-// prometheusService publishes every ready replica, which Grafana, sbcli, and
-// the operator query. A query is answered by one replica.
+// prometheusService publishes the server, which Grafana and the operator query.
 func prometheusService(namespace string) *corev1.Service {
 	labels := map[string]string{appLabel: ComponentPrometheus}
 	return &corev1.Service{
