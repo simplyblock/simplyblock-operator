@@ -7,8 +7,10 @@
 # new operator, so shipping it inside that operator's image would put it behind
 # the pull it precedes (design-api-upgrade.md §29.4).
 #
-# It publishes nothing. The binaries are artifacts, and the check is that the
-# tool compiles.
+# A branch push only checks that the tool compiles; the binaries are artifacts.
+# A run that names a release (from repo_release.yaml, or by hand for a release
+# that already exists) builds that release's tag, stamps its version into the
+# binaries, and uploads them with a SHA-256 checksum file to the GitHub release.
 
 name: "Operator: Upgrade Tool Build"
 
@@ -27,6 +29,17 @@ on:
       - "operator/Makefile"
       - ".github/workflows/operator_upgrade_tool.yaml"
   workflow_call:
+    inputs:
+      version:
+        description: "Release tag (e.g. v1.2.3) to build and upload to; empty builds without publishing"
+        required: false
+        type: string
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release tag (e.g. v1.2.3); the GitHub release must exist"
+        required: true
+        type: string
 
 jobs:
   build:
@@ -37,14 +50,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The tool runs from a workstation or a jump host, so both operating
-        # systems and both architectures are built.
-        goos: [linux, darwin]
+        # The tool runs from a workstation or a jump host, so every desktop
+        # operating system is built, on both architectures.
+        goos: [linux, darwin, windows, freebsd]
         goarch: [amd64, arm64]
 
     steps:
+      # A release builds from its own tag, not from the ref the run started
+      # from, so a manual run from main for an older release uploads that
+      # release's tool.
       - name: Checkout repository
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          ref: ${{ inputs.version || github.ref }}
 
       - name: Set up Go
         uses: actions/setup-go@41dfa10bad2bb2ae585af6ee5bb4d7d973ad74ed # v5
@@ -53,17 +71,58 @@ jobs:
           cache-dependency-path: operator/go.sum
 
       # Through the Makefile, so a hand build and a CI build are the same build.
+      # The stamped version is the chart version, the tag without its v, which
+      # the tool takes as the release it upgrades to.
       - name: Build
+        env:
+          RELEASE_TAG: ${{ inputs.version }}
         run: |
+          VERSION=dev
+          if [ -n "$RELEASE_TAG" ]; then
+            VERSION="${RELEASE_TAG#v}"
+          fi
           make -C operator build-upgrade \
-            UPGRADE_GOOS=${{ matrix.goos }} UPGRADE_GOARCH=${{ matrix.goarch }}
+            UPGRADE_GOOS=${{ matrix.goos }} UPGRADE_GOARCH=${{ matrix.goarch }} \
+            UPGRADE_VERSION="$VERSION"
 
+      # The Makefile adds .exe for Windows, so the glob takes the one binary
+      # the build wrote, whatever its suffix.
       - name: Upload the binary
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: simplyblock-upgrade-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: operator/build/simplyblock-upgrade-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: operator/build/simplyblock-upgrade-${{ matrix.goos }}-${{ matrix.goarch }}*
+          if-no-files-found: error
           retention-days: 7
+
+  # Uploads every platform's binary and one checksum file to the GitHub release.
+  # --clobber replaces the assets of an earlier run, so running it again for the
+  # same release is safe.
+  publish:
+    name: "Upload to the release"
+    if: inputs.version != ''
+    needs: [build, embedded-crds]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # upload release assets
+
+    steps:
+      - name: Download the binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: simplyblock-upgrade-*
+          path: dist
+          merge-multiple: true
+
+      - name: Write the checksums
+        working-directory: dist
+        run: sha256sum simplyblock-upgrade-* > simplyblock-upgrade-checksums.txt && cat simplyblock-upgrade-checksums.txt
+
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.version }}
+        run: gh release upload "$RELEASE_TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
 
   # The embedded CRDs are a copy of what controller-gen writes (§11), so they
   # can go stale. This is operator_manifests.yaml's drift check applied to that
@@ -77,6 +136,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          ref: ${{ inputs.version || github.ref }}
 
       - name: Set up Go
         uses: actions/setup-go@41dfa10bad2bb2ae585af6ee5bb4d7d973ad74ed # v5
