@@ -1,4 +1,7 @@
-{{- if .Values.snapshotcontroller.create -}}
+{{- /* OpenShift runs its own csi-snapshot-controller. A second one would act on the same
+       VolumeSnapshots. The guard is the platform, not the snapshot API, which the chart
+       installs where it is missing. */ -}}
+{{- if and .Values.snapshotcontroller.create (not (.Capabilities.APIVersions.Has "config.openshift.io/v1/ClusterVersion")) -}}
 ---
 apiVersion: v1
 kind: ServiceAccount
