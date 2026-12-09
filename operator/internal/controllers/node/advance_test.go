@@ -468,6 +468,32 @@ func TestAStepThatOutlivedItsDeadlineFailsTheOperation(t *testing.T) {
 	}
 }
 
+// Regression: 2026-12-07-shutdown-409-unexplained — a step held on the control
+// plane's reason failed at its deadline with "outlived its deadline" alone, and
+// the reason it had held on was gone from the final status.
+func TestAStepThatOutlivedItsDeadlineKeepsWhatItWasHeldOn(t *testing.T) {
+	const held = "the control plane deferred the suspension of node a-node: Storage node is in_restart, not online"
+	ops := anAdvancingOperation("a-suspend",
+		simplyblockv1alpha2.StorageNodeOpsActionSuspend, stepRequesting)
+	expired := metav1.NewTime(time.Now().Add(-time.Minute))
+	ops.Status.Step.Deadline = &expired
+	ops.Status.Message = held
+	r, apiClient := anOpsWorld(t, aControlPlane(), ops)
+	lockedBy(t, apiClient, "a-suspend")
+
+	pass(t, r, "a-suspend")
+
+	got := operationRead(t, apiClient, "a-suspend")
+	if got.Status.Phase != simplyblockv1alpha2.StorageNodeOpsPhaseFailed {
+		t.Fatalf("phase = %q, want Failed", got.Status.Phase)
+	}
+	for _, want := range []string{"outlived its deadline", held} {
+		if !strings.Contains(got.Status.Message, want) {
+			t.Errorf("message = %q, want %q in it", got.Status.Message, want)
+		}
+	}
+}
+
 // A step this operator does not recognize is a downgrade, a hand-edited object,
 // or a rename that shipped without a conversion. None of them resolves by
 // reconciling again, so the operation is terminal with the reason in its status.
