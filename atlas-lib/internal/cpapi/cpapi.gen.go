@@ -3229,12 +3229,27 @@ type SourceHostAccess struct {
 	Psk            *string `json:"psk,omitempty"`
 }
 
+// SourceOrigin The volume the source volume's lineage started from, when the source is
+// itself a clone that came over by a fail-over or a relocate: the volume a
+// PersistentVolume's handle still names. Its relationship to the source is in
+// the source's control plane only, so a fail-back home records it again on
+// the copy's side, or the home cluster cannot resolve that handle.
+type SourceOrigin struct {
+	ClusterId string  `json:"cluster_id"`
+	GroupId   *string `json:"group_id,omitempty"`
+	LvolId    string  `json:"lvol_id"`
+	LvolName  *string `json:"lvol_name,omitempty"`
+	NodeId    *string `json:"node_id,omitempty"`
+	PoolId    *string `json:"pool_id,omitempty"`
+}
+
 // SourceSnapshot What the copy's record carries over from the source snapshot.
 type SourceSnapshot struct {
 	DataUuid   *string       `json:"data_uuid,omitempty"`
 	Group      *SourceGroup  `json:"group,omitempty"`
 	GroupId    *string       `json:"group_id,omitempty"`
 	GroupSeq   *int          `json:"group_seq,omitempty"`
+	Origin     *SourceOrigin `json:"origin,omitempty"`
 	Size       int           `json:"size"`
 	SnapName   string        `json:"snap_name"`
 	SnapshotId string        `json:"snapshot_id"`

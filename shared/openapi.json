@@ -19538,6 +19538,45 @@
         "title": "SourceHostAccess",
         "description": "A host allowed on the source volume's subsystem, with its keys."
       },
+      "SourceOrigin": {
+        "properties": {
+          "lvol_id": {
+            "type": "string",
+            "title": "Lvol Id"
+          },
+          "cluster_id": {
+            "type": "string",
+            "title": "Cluster Id"
+          },
+          "pool_id": {
+            "type": "string",
+            "title": "Pool Id",
+            "default": ""
+          },
+          "node_id": {
+            "type": "string",
+            "title": "Node Id",
+            "default": ""
+          },
+          "lvol_name": {
+            "type": "string",
+            "title": "Lvol Name",
+            "default": ""
+          },
+          "group_id": {
+            "type": "string",
+            "title": "Group Id",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "lvol_id",
+          "cluster_id"
+        ],
+        "title": "SourceOrigin",
+        "description": "The volume the source volume's lineage started from, when the source is\nitself a clone that came over by a fail-over or a relocate: the volume a\nPersistentVolume's handle still names. Its relationship to the source is in\nthe source's control plane only, so a fail-back home records it again on\nthe copy's side, or the home cluster cannot resolve that handle."
+      },
       "SourceSnapshot": {
         "properties": {
           "snapshot_id": {
@@ -19589,6 +19628,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/SourceGroup"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceOrigin"
               },
               {
                 "type": "null"
