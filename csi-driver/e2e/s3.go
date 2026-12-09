@@ -246,9 +246,8 @@ func createObjectStore(env *s3Env, rootSecret string) error {
 		"kind":       "ObjectStore",
 		"metadata":   map[string]any{"name": s3StoreName, "namespace": env.ns},
 		"spec": map[string]any{
-			"image":       os.Getenv("GATEWAY_IMAGE"),
-			"port":        int64(s3Port),
-			"tlsProvider": "cert-manager",
+			"image": os.Getenv("GATEWAY_IMAGE"),
+			"port":  int64(s3Port),
 			"envFrom": []any{
 				map[string]any{"secretRef": map[string]any{"name": rootSecret}},
 				map[string]any{"secretRef": map[string]any{"name": s3IAMSecret}},

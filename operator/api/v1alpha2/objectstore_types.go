@@ -91,16 +91,6 @@ type ObjectStoreSpec struct {
 	// +optional
 	EnvFrom []corev1.EnvFromSource `json:"envFrom,omitempty"`
 
-	// TLSProvider selects how the Service's serving certificate is issued.
-	// Always issued: an S3 gateway is assumed to always serve over TLS.
-	// Changing it deletes the previous issuer's Certificate and Secret and
-	// waits in Provisioning for the new issuer's certificate. Running
-	// gateway pods keep serving the old certificate until then.
-	// +kubebuilder:validation:Enum=OpenShift;cert-manager
-	// +kubebuilder:default=OpenShift
-	// +optional
-	TLSProvider string `json:"tlsProvider,omitempty"`
-
 	// Buckets is what every S3Bucket the gateway creates for an S3
 	// CreateBucket request is provisioned with: the request itself carries
 	// no size or storage class.
