@@ -26,8 +26,8 @@ import (
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 )
 
-func testObjectStoreFixture(name string, mutate ...func(*simplyblockv1alpha2.ObjectStore)) *simplyblockv1alpha2.ObjectStore {
-	store := &simplyblockv1alpha2.ObjectStore{
+func testObjectStoreFixture(name string) *simplyblockv1alpha2.ObjectStore {
+	return &simplyblockv1alpha2.ObjectStore{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
 		Spec: simplyblockv1alpha2.ObjectStoreSpec{
 			Image:   "docker.io/simplyblock/gateway:main",
@@ -35,10 +35,6 @@ func testObjectStoreFixture(name string, mutate ...func(*simplyblockv1alpha2.Obj
 			Buckets: testObjectStoreBuckets,
 		},
 	}
-	for _, m := range mutate {
-		m(store)
-	}
-	return store
 }
 
 // reconcileStoreUntil calls Reconcile in a loop against a real apiserver
