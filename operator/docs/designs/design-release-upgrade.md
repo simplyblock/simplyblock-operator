@@ -516,7 +516,7 @@ Every upgrade runs these, and the modules add to them:
 
 | #   | Work                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Hook point after it |
 |-----|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------|
-| 1   | Checks: every `StorageCluster` is `Active`, every node is `online`, no `ControlPlaneOps`, `StorageClusterOps`, or `StorageNodeOps` is `Running`, every target image is pullable, and no kind is stored at `v1alpha1`                                                                                                                                                                                                                                              |                     |
+| 1   | Checks: every `StorageCluster` is `Active`, every node is `online`, no `ControlPlaneOps`, `StorageClusterOps`, or `StorageNodeOps` is `Running`, every target image is pullable, no kind is stored at `v1alpha1`, and no chart default the release does not set changes (§7.4)                                                                                                                                                                                    |                     |
 | 2   | Plus every selected module's checks                                                                                                                                                                                                                                                                                                                                                                                                                               | `BeforeCRDs`        |
 | 3   | Apply the embedded CRDs with a server-side apply (field manager `simplyblock-upgrade`, conflicts forced) and wait until each is `Established`                                                                                                                                                                                                                                                                                                                     | `AfterCRDs`         |
 | 4   | Wait until the operator Deployment runs the target version and is available                                                                                                                                                                                                                                                                                                                                                                                       | `AfterOperator`     |
@@ -638,6 +638,26 @@ later), or with `-f` and the deployment's values file. The defaults are read
 from `files/values-defaults.yaml`, a copy of `values.yaml` that
 `make helm-sync` and the release stamp write, because Helm keeps `values.yaml`
 out of what a template can read.
+
+**A default the release does not set changes only when someone decides it.**
+`--reset-then-reuse-values` takes the target chart's defaults, so a value the
+release left to the chart follows the target's default. The prepare check
+`release-default-changes` compares the deployed chart's defaults, which Helm
+keeps in the release, with the target's, and leaves out the values the
+release sets:
+
+- The target is the pending revision `helm upgrade` writes before the
+  pre-upgrade hook, and its values are the ones the upgrade applies. Run by hand
+  before `helm upgrade`, the target is the copy of `values.yaml` that
+  `simplyblock-upgrade` embeds (`make helm-sync` writes it), and the values are
+  the deployed revision's.
+- A changed image, registry, repository, tag, or digest is a warning: those
+  defaults are meant to move with the release, and the warning is there for a
+  cluster that pulls through a mirror.
+- Any other changed default refuses the upgrade and names the value, the
+  deployed default, and the target's. The upgrade proceeds once it sets each
+  value, to keep the old default or to take the new one, or once it skips the
+  check with `upgrade.skip`.
 
 ### 7.5 Running It by Hand
 

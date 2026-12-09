@@ -67,6 +67,9 @@ func genericChecks() []upgrade.Check {
 		NewCheck(IDNoV1Alpha1Storage,
 			"refuses an upgrade of a deployment that still stores the v1alpha1 API, which the API migration moves first",
 			noV1Alpha1Storage),
+		NewCheck(IDDefaultChanges,
+			"refuses an upgrade that changes a chart default the release does not set, and reports the image defaults it moves",
+			defaultChanges),
 	}
 }
 
