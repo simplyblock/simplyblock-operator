@@ -96,12 +96,13 @@ File: `operator/internal/controllers/cluster/storagecluster_controller_test.go`
 
 File: `operator/internal/controllers/cluster/storagecluster_controller_test.go`
 
-| #    | Scenario                                                                     | Type     | Test                                                  |
-|------|------------------------------------------------------------------------------|----------|-------------------------------------------------------|
-| U-17 | Upgrade Secret present and readable: cluster adopted without a `POST`        | Positive | `TestAnUpgradeSecretAdoptsRatherThanCreating`         |
-| U-18 | Upgrade Secret present but `uuid` or `secret` empty: falls through to create | Negative | `TestAnIncompleteUpgradeSecretFallsThroughToCreation` |
-| U-19 | Creation `POST` fails but the cluster exists by name: adopted instead        | Positive | `TestAFailedPostAdoptsAClusterThatAlreadyExists`      |
-| U-20 | Adoption writes the per-cluster Secret with a controller reference           | Positive | `TestTheClusterSecretIsOwnedByTheCluster`             |
+| #     | Scenario                                                                       | Type     | Test                                                  |
+|-------|--------------------------------------------------------------------------------|----------|-------------------------------------------------------|
+| U-17  | Upgrade Secret present and readable: cluster adopted without a `POST`          | Positive | `TestAnUpgradeSecretAdoptsRatherThanCreating`         |
+| U-18  | Upgrade Secret present but `uuid` or `secret` empty: falls through to create   | Negative | `TestAnIncompleteUpgradeSecretFallsThroughToCreation` |
+| U-19  | Creation `POST` fails but the cluster exists by name: adopted instead          | Positive | `TestAFailedPostAdoptsAClusterThatAlreadyExists`      |
+| U-20  | Adoption writes the per-cluster Secret with a controller reference             | Positive | `TestTheClusterSecretIsOwnedByTheCluster`             |
+| U-640 | A cluster recorded with `flex_geometry` on, adopted under a spec that omits it | Negative | —                                                     |
 
 ### Entity Reconciler: Steady-State Sync (design §4.4)
 
@@ -129,21 +130,27 @@ asked leaves the last reading in place.
 
 File: `operator/internal/controllers/cluster/derivation_test.go`
 
-| #    | Helper               | Scenario                                                              | Type     | Test                                                       |
-|------|----------------------|-----------------------------------------------------------------------|----------|------------------------------------------------------------|
-| U-25 | `backupConfig`       | Credentials resolved from the referenced Secret                       | Positive | `TestTheBackupStoreResolvesItsCredentials`                 |
-| U-26 | `backupConfig`       | Secret missing a required key                                         | Negative | `TestABackupSecretMissingAKeyIsRefused`                    |
-| U-27 | `statedWorkerCap`    | `spec` value below fault tolerance: published as stated               | Positive | `TestThePublishedWorkerCapIsTheStatedOneOrNone`            |
-| U-28 | `statedWorkerCap`    | `spec` value above fault tolerance: published as stated, not clamped  | Boundary | `TestThePublishedWorkerCapIsTheStatedOneOrNone`            |
-| U-29 | `statedWorkerCap`    | `spec` states a cap: `status` publishes it beside `maxFaultTolerance` | Positive | `TestTheStatedWorkerCapIsPublishedBesideTheFaultTolerance` |
-| U-30 | `statedWorkerCap`    | `spec` states none: `status` publishes none                           | Boundary | `TestAClusterThatStatesNoWorkerCapPublishesNone`           |
-| U-31 | `statedWorkerCap`    | `spec` value of zero: read as unstated                                | Boundary | `TestThePublishedWorkerCapIsTheStatedOneOrNone`            |
-| U-32 | `capacityThreshold`  | `nil` threshold block yields zero                                     | Boundary | `TestAnUnstatedThresholdIsZeroOnTheWire`                   |
-| U-33 | `stripeDataChunks`   | `nil` stripe block yields 1, not zero                                 | Boundary | `TestStripeChunksDefaultToOneRatherThanZero`               |
-| U-34 | `StripeParityChunks` | `nil` stripe block yields 1, not zero                                 | Boundary | `TestStripeChunksDefaultToOneRatherThanZero`               |
-| U-35 | `vaultConfig`        | A key store that resolves to a restricted address                     | Negative | `TestAVaultURLThatIsNotExternalIsRefused`                  |
-| U-73 | `vaultConfig`        | An absent or empty block sends nothing                                | Boundary | `TestAnAbsentKeyStoreSendsNothing`                         |
-| U-74 | `backupConfig`       | The four removed how-a-copy-is-taken fields are not sent              | Positive | `TestTheBackupStoreResolvesItsCredentials`                 |
+| #     | Helper               | Scenario                                                                                       | Type     | Test                                                       |
+|-------|----------------------|------------------------------------------------------------------------------------------------|----------|------------------------------------------------------------|
+| U-25  | `backupConfig`       | Credentials resolved from the referenced Secret                                                | Positive | `TestTheBackupStoreResolvesItsCredentials`                 |
+| U-26  | `backupConfig`       | Secret missing a required key                                                                  | Negative | `TestABackupSecretMissingAKeyIsRefused`                    |
+| U-27  | `statedWorkerCap`    | `spec` value below fault tolerance: published as stated                                        | Positive | `TestThePublishedWorkerCapIsTheStatedOneOrNone`            |
+| U-28  | `statedWorkerCap`    | `spec` value above fault tolerance: published as stated, not clamped                           | Boundary | `TestThePublishedWorkerCapIsTheStatedOneOrNone`            |
+| U-29  | `statedWorkerCap`    | `spec` states a cap: `status` publishes it beside `maxFaultTolerance`                          | Positive | `TestTheStatedWorkerCapIsPublishedBesideTheFaultTolerance` |
+| U-30  | `statedWorkerCap`    | `spec` states none: `status` publishes none                                                    | Boundary | `TestAClusterThatStatesNoWorkerCapPublishesNone`           |
+| U-31  | `statedWorkerCap`    | `spec` value of zero: read as unstated                                                         | Boundary | `TestThePublishedWorkerCapIsTheStatedOneOrNone`            |
+| U-32  | `capacityThreshold`  | `nil` threshold block yields zero                                                              | Boundary | `TestAnUnstatedThresholdIsZeroOnTheWire`                   |
+| U-33  | `stripeDataChunks`   | `nil` stripe block yields 1, not zero                                                          | Boundary | `TestStripeChunksDefaultToOneRatherThanZero`               |
+| U-34  | `StripeParityChunks` | `nil` stripe block yields 1, not zero                                                          | Boundary | `TestStripeChunksDefaultToOneRatherThanZero`               |
+| U-35  | `vaultConfig`        | A key store that resolves to a restricted address                                              | Negative | `TestAVaultURLThatIsNotExternalIsRefused`                  |
+| U-73  | `vaultConfig`        | An absent or empty block sends nothing                                                         | Boundary | `TestAnAbsentKeyStoreSendsNothing`                         |
+| U-74  | `backupConfig`       | The four removed how-a-copy-is-taken fields are not sent                                       | Positive | `TestTheBackupStoreResolvesItsCredentials`                 |
+| U-638 | `creationParams`     | `spec.flexGeometry` unset, `false`, and `true` reach the create parameters as off, off, and on | Boundary | `TestCreationParamsCarryFlexGeometry`                      |
+| U-639 | `CreateCluster`      | The create body carries `flex_geometry` when it is on and omits the key when it is off         | Boundary | `TestFlexGeometryIsAskedForAtCreate`                       |
+
+`U-639` is tested in `atlas-lib/controlplane/clusters_test.go`, where the create
+body is built. Omitting the key rather than sending `false` is what keeps the body
+unchanged for a control plane that predates the setting (design §3.1).
 
 ### Operation Reconciler: Lifecycle and Lock (design §6.1, §8)
 
@@ -355,6 +362,7 @@ hub-first direction in `operator/api/v1alpha1/hub_roundtrip_test.go`.
 | U-CV-23 | A removed-field annotation is cleared when the field it notes states nothing                          | Negative | `TestStorageClusterARemovedFieldsNoteGoesWhenItsValueDoes`    |
 | U-CV-24 | A removed-field annotation is cleared when the block it belongs to is absent                          | Negative | `TestStorageClusterARemovedFieldsNoteGoesWhenItsBlockDoes`    |
 | U-CV-25 | The realignment switch reaches the hub unstated and needs no conversion note                          | Negative | `TestStorageClusterRealignmentIsCarriedWithoutANote`          |
+| U-CV-26 | `spec.flexGeometry` unset, `false`, and `true` each survive being stored as `v1alpha1`                | Positive | `TestStorageClusterFlexGeometrySurvivesTheTripDown`           |
 
 `U-CV-10` and `U-CV-11` are the pair `design-property-renames.md` §3.4 asks for,
 and `U-CV-25` is what the pair rests on. `disableDataRealignment` inverts the
@@ -420,6 +428,9 @@ Files: `operator/internal/controllers/cluster/cel_validation_test.go`,
 | I-32 | `spec.storageNodes` present with no `imagePullPolicy`: the stored object reads `Always`                                                       | Boundary   | `TestAStorageClusterThatNamesNoPullPolicyPullsAlways`                 |
 | I-33 | `spec.storageNodes.dataInterfaces` changed, appended to, or cleared after creation: rejected                                                  | Negative   | `TestTheDataInterfacesAreImmutableOnceSet`                            |
 | I-34 | `spec.storageNodes.dataInterfaces` absent at creation, set later: accepted                                                                    | Boundary   | `TestTheDataInterfacesCanBeSetOnceOnAClusterThatOmittedThem`          |
+| I-36 | `spec.flexGeometry` omitted at creation: the stored object reads `false`                                                                      | Boundary   | `TestStorageClusterFlexGeometryDefaultsOffAndIsImmutable`             |
+| I-37 | `spec.flexGeometry` changed after creation, off to on or on to off: rejected as immutable                                                     | Negative   | `TestStorageClusterFlexGeometryDefaultsOffAndIsImmutable`             |
+| I-38 | `spec.flexGeometry` left out of an update: defaulted again, so refused on a cluster created on and a no-op on one created off                 | Boundary   | `TestLeavingFlexGeometryOutOfAnUpdateReadsAsFalse`                    |
 
 `I-01` is answered by a unit test rather than an integration one: a not-found read
 needs no API server to be a not-found read, and the row is kept because the ID is
@@ -432,21 +443,22 @@ permanent.
 A live simplyblock cluster with a real control plane and a real data path. Every
 row here changes cluster state.
 
-| #    | Scenario                                                                          | Type     | Test |
-|------|-----------------------------------------------------------------------------------|----------|------|
-| E-01 | Inactive cluster, `action: Activate`: polls to `active`, operation `Succeeded`    | Positive | —    |
-| E-02 | Unprovisioned capacity present, `action: Expand`: polls to `active`               | Positive | —    |
-| E-03 | `action: Shutdown`: cluster leaves `active`, operation `Succeeded`                | Positive | —    |
-| E-04 | `action: Start` on a shut-down cluster: returns to `active`                       | Positive | —    |
-| E-05 | `action: Restart`: shutdown then start sequenced, operation `Succeeded`           | Positive | —    |
-| E-06 | `action: RollingRestart` on three nodes: each walked in turn                      | Positive | —    |
-| E-07 | `RollingRestart` with `refreshSNodeAPI: true`: the new image is running after     | Positive | —    |
-| E-08 | Cluster deleted while a pool still has bound volumes                              | Negative | —    |
-| E-09 | Transient 5xx from the control plane during polling: retried, operation completes | Negative | —    |
-| E-10 | Credentials Secret deleted out of band: restored by the next periodic sync        | Positive | —    |
-| E-11 | Adoption of a Helm-deployed cluster through the upgrade Secret                    | Positive | —    |
-| E-12 | Single-node cluster: `RollingRestart` completes                                   | Boundary | —    |
-| E-13 | `kubectl get scm` on a live cluster returns a capacity reading                    | Positive | —    |
+| #    | Scenario                                                                                                       | Type     | Test |
+|------|----------------------------------------------------------------------------------------------------------------|----------|------|
+| E-01 | Inactive cluster, `action: Activate`: polls to `active`, operation `Succeeded`                                 | Positive | —    |
+| E-02 | Unprovisioned capacity present, `action: Expand`: polls to `active`                                            | Positive | —    |
+| E-03 | `action: Shutdown`: cluster leaves `active`, operation `Succeeded`                                             | Positive | —    |
+| E-04 | `action: Start` on a shut-down cluster: returns to `active`                                                    | Positive | —    |
+| E-05 | `action: Restart`: shutdown then start sequenced, operation `Succeeded`                                        | Positive | —    |
+| E-06 | `action: RollingRestart` on three nodes: each walked in turn                                                   | Positive | —    |
+| E-07 | `RollingRestart` with `refreshSNodeAPI: true`: the new image is running after                                  | Positive | —    |
+| E-08 | Cluster deleted while a pool still has bound volumes                                                           | Negative | —    |
+| E-09 | Transient 5xx from the control plane during polling: retried, operation completes                              | Negative | —    |
+| E-10 | Credentials Secret deleted out of band: restored by the next periodic sync                                     | Positive | —    |
+| E-11 | Adoption of a Helm-deployed cluster through the upgrade Secret                                                 | Positive | —    |
+| E-12 | Single-node cluster: `RollingRestart` completes                                                                | Boundary | —    |
+| E-13 | `kubectl get scm` on a live cluster returns a capacity reading                                                 | Positive | —    |
+| E-14 | 1+1 cluster with `flexGeometry: true`: its lvstores have an 8 MiB cluster and strip, against 2 MiB with it off | Positive | —    |
 
 ---
 
@@ -520,20 +532,22 @@ against a real API server under real concurrency.
 
 | Class       | Scenarios | Covered | Not covered |
 |-------------|-----------|---------|-------------|
-| Unit        | 187       | 171     | 16          |
-| Integration | 32        | 13      | 19          |
-| E2E         | 13        | 0       | 13          |
+| Unit        | 228       | 211     | 17          |
+| Integration | 38        | 19      | 19          |
+| E2E         | 14        | 0       | 14          |
 | Manual      | 3         | 0       | 3           |
-| **Total**   | **233**   | **182** | **51**      |
+| **Total**   | **283**   | **230** | **53**      |
 
 The unit count excludes the six struck-through rows, which the rework removed
 rather than left uncovered, and includes the `U-CM-`, `U-SM-`, `U-CP-`, and
 `U-CV-` blocks, none of which is future work any more.
 
-One hundred and twenty distinct test functions cover those scenarios, because a
-table-driven test satisfies one ID per subtest and several scenarios are two
-assertions of one test. Every name this plan cites exists: a row pointing at a
-test that does not is worse than a row pointing at nothing.
+One hundred and seventy-nine distinct test functions cover those scenarios,
+because a table-driven test satisfies one ID per subtest and several scenarios are
+two assertions of one test. A row pointing at a test that does not exist is worse
+than a row pointing at nothing, and three rows do: `U-69`, `U-SM-29`, and
+`U-CV-06` name tests that were removed in #554 and #979 without the rows being
+updated.
 
 What the coverage concentrates on is what corrupts state rather than what fails
 safely: the creation claim, the three lock-release paths, the write-ahead skip,
@@ -552,10 +566,11 @@ needs a process kill), or a data path (which needs a cluster).
 | U-46                                 | An unrecognized `spec.action`                                | The `Enum` marker refuses it at admission, so it is reachable only after a downgrade. `U-SM-05` covers the same path through an unrecognized step                                                                                                          |
 | U-49                                 | Two operations passing the free-check together               | Needs two stale copies of one object racing, which is `I-14`'s territory: a fake client honors `resourceVersion` but does not schedule the race                                                                                                            |
 | U-63                                 | The pod refresh                                              | Needs a Kubernetes Node carrying the control plane's management IP and a storage-node pod scheduled on it, which is fixture-heavy enough to belong in `envtest`                                                                                            |
+| U-640                                | A flex cluster adopted under a spec that omits the field     | The behavior is not decided. Adoption does not read `flex_geometry` back, and design §13, Q4 owns whether it should refuse the mismatch or report it                                                                                                       |
 | U-CM-08 … U-CM-10                    | Illegal creation edges, restore-without-hook, and the expiry | The graph's own guarantees, exercised indirectly by every creation test but not asserted on their own                                                                                                                                                      |
 | U-SM-04, U-SM-13, U-SM-15, U-SM-22   | Four machine properties                                      | `U-SM-22` needs a crash and is `M-01`. The other three are `atlas-lib/statemachine`'s own guarantees, tested there                                                                                                                                         |
 | I-02 … I-08, I-10 … I-19, I-22, I-23 | The remaining admission and lock rules                       | Needs `envtest` rows that do not exist yet. The apiserver is already started once per package, so each is a test rather than a harness                                                                                                                     |
-| E-01 … E-13                          | All end-to-end scenarios                                     | Needs a live cluster. The e2e harness under `test/` does not cover this band                                                                                                                                                                               |
+| E-01 … E-14                          | All end-to-end scenarios                                     | Needs a live cluster. The e2e harness under `test/` does not cover this band                                                                                                                                                                               |
 | E-08                                 | Deleting a cluster whose pool has bound volumes              | The behavior is not decided, let alone tested. `design-crd-model.md` §9.3 and its open question own it                                                                                                                                                     |
 | M-01 … M-03                          | Crash-consistency, peer degradation, and the creation race   | Need process kills and out-of-band node failure                                                                                                                                                                                                            |
 | Operation retention                  | Nothing deletes a terminal `StorageClusterOps`               | Feature does not exist. Design §13, Q2                                                                                                                                                                                                                     |
