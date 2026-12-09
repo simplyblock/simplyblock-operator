@@ -7,10 +7,16 @@ package node
 // tells nothing.
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/tools/events"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 )
@@ -178,4 +184,45 @@ func TestANewNodeComingOnlineIsNoRecovery(t *testing.T) {
 	if got := oneEvent(t, r); strings.Contains(got, "again") {
 		t.Errorf("event %q calls a first start a recovery", got)
 	}
+}
+
+// podListingFails makes every SPDK pod lookup fail, which is how the network
+// sync after the status write fails when the node's pod is going away.
+func podListingFails(r *StorageNodeReconciler) {
+	r.Client = interceptor.NewClient(r.Client.(client.WithWatch), interceptor.Funcs{
+		List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+			if _, pods := list.(*corev1.PodList); pods {
+				return errors.New("listing pods: connection refused")
+			}
+			return c.List(ctx, list, opts...)
+		},
+	})
+}
+
+// The phase is written before the network is synced, so a sync that fails
+// leaves the new phase stored: announcing it only after the sync lost the
+// event for good, since the next pass finds nothing changed. Offline is when
+// the SPDK pod is most likely gone and the sync most likely to fail.
+func TestAPhaseChangeIsAnnouncedEvenWhenTheNetworkSyncFails(t *testing.T) {
+	r, apiClient := onANetwork(t, onDefinition("storage-a"),
+		anSPDKPodHolding(corev1.PodRunning, attachedAs("10.10.10.101")))
+	settle(t, r)
+	settle(t, r)
+	if phase := nodeRead(t, apiClient).Status.Phase; phase == simplyblockv1alpha2.StorageNodePhaseOffline {
+		t.Fatalf("phase %q to start from, want anything but Offline", phase)
+	}
+	phaseEvents(r)
+	r.API.(*scriptedControlPlane).reporting(nodeStatusOffline)
+	podListingFails(r)
+
+	if _, err := r.Reconcile(context.Background(), ctrl.Request{
+		NamespacedName: client.ObjectKey{Namespace: opsNamespace, Name: opsNodeName},
+	}); err == nil {
+		t.Fatal("the pass succeeded, want the network sync to fail")
+	}
+
+	if phase := nodeRead(t, apiClient).Status.Phase; phase != simplyblockv1alpha2.StorageNodePhaseOffline {
+		t.Fatalf("phase %q, want Offline written before the sync", phase)
+	}
+	expectEvent(t, oneEvent(t, r), "Warning "+NodeOffline, opsNodeID, `"offline"`)
 }

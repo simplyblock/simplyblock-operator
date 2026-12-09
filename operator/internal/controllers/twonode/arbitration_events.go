@@ -78,13 +78,15 @@ func (r *ArbitrationReconciler) announce(
 	case isUnreadable && !wasUnreadable:
 		r.Recorder.Eventf(cluster, nil, corev1.EventTypeWarning, EventArbitrationRecordUnreadable,
 			actionReadArbitration, "%s; fencing taints are left unchanged until it reads again", next.Message)
-	case wasUnreadable && !isUnreadable && next.State != "":
+	// The needs-two-nodes status keeps the last state it had, but that pass
+	// read nothing.
+	case wasUnreadable && !isUnreadable && next.State != "" && next.Message != msgNeedsTwoNodes:
 		r.Recorder.Eventf(cluster, nil, corev1.EventTypeNormal, EventArbitrationRecordReadable,
 			actionReadArbitration, "the arbitration record reads again (state %s, epoch %d)", next.State, next.Epoch)
 	}
-	// That status carries the message alone, so it is written, and announced,
-	// once.
-	if next.Message == msgNeedsTwoNodes {
+	// The status keeps the last verdict beside the message, so the message
+	// itself is what changes, and what is announced.
+	if next.Message == msgNeedsTwoNodes && prev.Message != msgNeedsTwoNodes {
 		r.Recorder.Eventf(cluster, nil, corev1.EventTypeWarning, EventArbitrationNeedsTwoNodes, actionFence,
 			"%s, and the cluster has %d; nothing is fenced until it has two", msgNeedsTwoNodes, len(nodes))
 	}

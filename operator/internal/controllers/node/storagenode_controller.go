@@ -1121,12 +1121,13 @@ func (r *StorageNodeReconciler) syncStatus(
 		return ctrl.Result{}, err
 	}
 
+	// Everything the write just changed is announced here, before anything else
+	// can fail the pass: the next pass reads the written status as its previous
+	// one, finds nothing changed and announces nothing, so an announcement
+	// skipped now is lost for good. The network sync below is the likely failure,
+	// and it fails when the SPDK pod is gone, the very moment of an Offline or a
+	// Failed.
 	problems.Announce(r.Recorder, node, fenceChange)
-
-	if err := r.syncNetwork(ctx, node, cluster); err != nil {
-		return ctrl.Result{RequeueAfter: nodeRetry}, err
-	}
-
 	observeImages(node)
 	if outOfDate {
 		r.emit(node, corev1.EventTypeNormal, ImageOutOfDate,
@@ -1136,6 +1137,10 @@ func (r *StorageNodeReconciler) syncStatus(
 	}
 	r.announcePhase(node, previous, previousStatus, reading)
 	r.observePhase(node)
+
+	if err := r.syncNetwork(ctx, node, cluster); err != nil {
+		return ctrl.Result{RequeueAfter: nodeRetry}, err
+	}
 
 	// The node-add slot goes back here rather than when the UUID arrived. This
 	// is the first pass on which the control plane has said the creation is

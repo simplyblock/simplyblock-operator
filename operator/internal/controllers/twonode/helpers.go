@@ -134,6 +134,18 @@ func (r *ArbitrationReconciler) reportRemediation(
 	return nil
 }
 
+// withMessage is the cluster's arbitration status as it stands, with message
+// in place of its last one: for a pass that cannot apply a verdict, whose
+// taints, and so whose fenced nodes, are left as they were.
+func withMessage(cluster *simplyblockv1alpha2.StorageCluster, message string) *simplyblockv1alpha2.ArbitrationStatus {
+	st := cluster.Status.Arbitration.DeepCopy()
+	if st == nil {
+		st = &simplyblockv1alpha2.ArbitrationStatus{}
+	}
+	st.Message = message
+	return st
+}
+
 // setStatus records the arbiter's state on the cluster when it changed.
 func (r *ArbitrationReconciler) setStatus(
 	ctx context.Context, cluster *simplyblockv1alpha2.StorageCluster, st *simplyblockv1alpha2.ArbitrationStatus,

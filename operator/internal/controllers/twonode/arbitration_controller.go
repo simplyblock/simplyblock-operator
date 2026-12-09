@@ -150,8 +150,10 @@ func (r *ArbitrationReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		return ctrl.Result{RequeueAfter: requeueSteady}, nil
 	}
 	if len(nodes) != 2 {
-		return ctrl.Result{RequeueAfter: requeueSteady}, r.setStatus(ctx, &cluster, &simplyblockv1alpha2.ArbitrationStatus{
-			Message: msgNeedsTwoNodes}, nodes)
+		// The pass stops before any taint is touched, so what the last status
+		// says is fenced still is: it is kept, with the reason beside it. A
+		// status holding the message alone read as every fence let go.
+		return ctrl.Result{RequeueAfter: requeueSteady}, r.setStatus(ctx, &cluster, withMessage(&cluster, msgNeedsTwoNodes), nodes)
 	}
 
 	rec, err := r.API.Get(ctx, &cluster)
@@ -162,12 +164,7 @@ func (r *ArbitrationReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 			msg = msgRecordUnreadable + err.Error()
 			log.Info("arbitration record unreadable; leaving taints as they are", "error", err.Error())
 		}
-		prev := cluster.Status.Arbitration.DeepCopy()
-		if prev == nil {
-			prev = &simplyblockv1alpha2.ArbitrationStatus{}
-		}
-		prev.Message = msg
-		return ctrl.Result{RequeueAfter: requeueError}, r.setStatus(ctx, &cluster, prev, nodes)
+		return ctrl.Result{RequeueAfter: requeueError}, r.setStatus(ctx, &cluster, withMessage(&cluster, msg), nodes)
 	}
 
 	byUUID := map[string]string{}
