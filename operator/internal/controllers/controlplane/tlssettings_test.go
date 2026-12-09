@@ -29,9 +29,6 @@ func TestTLSSettingsFollowTheControlPlane(t *testing.T) {
 		cp.Status.Endpoint = endpoint
 		return cp
 	}
-	ignored := localControlPlane()
-	ignored.Name = "an-ignored-control-plane"
-
 	for name, tc := range map[string]struct {
 		cp   *simplyblockv1alpha2.ControlPlane
 		want TLSSettings
@@ -49,7 +46,6 @@ func TestTLSSettingsFollowTheControlPlane(t *testing.T) {
 		},
 		"managed https endpoint":       {managed("https://sb.example.com:5000"), TLSSettings{Enabled: true}},
 		"managed http endpoint":        {managed("http://sb.example.com:5000"), TLSSettings{}},
-		"only the singleton answers":   {ignored, TLSSettings{}},
 		"no ControlPlane is plaintext": {nil, TLSSettings{}},
 	} {
 		t.Run(name, func(t *testing.T) {

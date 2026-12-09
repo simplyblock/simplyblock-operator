@@ -36,11 +36,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
-	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
 	"github.com/simplyblock/atlas/statemachine"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
 const (
@@ -114,15 +114,6 @@ type ControlPlaneReconciler struct {
 
 // Reconcile advances the control plane by at most one step.
 func (r *ControlPlaneReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	log := logf.FromContext(ctx)
-
-	// A ControlPlane under another name is ignored and sits inert, which is the
-	// singleton enforced by convention rather than by the API server (§3.1).
-	if req.Name != SingletonName {
-		log.Info("ignoring a ControlPlane that is not the singleton", "name", req.Name)
-		return ctrl.Result{}, nil
-	}
-
 	var cp simplyblockv1alpha2.ControlPlane
 	if err := r.Get(ctx, req.NamespacedName, &cp); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
@@ -132,9 +123,8 @@ func (r *ControlPlaneReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		return r.finalize(ctx, &cp)
 	}
 
-	// The limit is one per Kubernetes cluster and not one per namespace (§3.1),
-	// and the name check above cannot see that: it admits a "simplyblock" object
-	// in every namespace. Each of those would apply the same fixed-name
+	// The limit is one per Kubernetes cluster (§3.1), whatever the objects are
+	// named and wherever they are. Each of a second one would apply the same fixed-name
 	// cluster-scoped roles and bindings under the same managed-by label, so they
 	// would overwrite each other's and either one's finalizer would delete what
 	// the other needs.
@@ -750,10 +740,7 @@ func (r *ControlPlaneReconciler) deploymentHolder(ctx context.Context) (client.O
 	var oldest *simplyblockv1alpha2.ControlPlane
 	for i := range list.Items {
 		item := &list.Items[i]
-		if item.Name != SingletonName {
-			continue
-		}
-		if oldest == nil || olderThan(item, oldest) {
+		if oldest == nil || utils.ControlPlaneOlder(item, oldest) {
 			oldest = item
 		}
 	}
@@ -761,19 +748,6 @@ func (r *ControlPlaneReconciler) deploymentHolder(ctx context.Context) (client.O
 		return client.ObjectKey{}, nil
 	}
 	return client.ObjectKey{Namespace: oldest.Namespace, Name: oldest.Name}, nil
-}
-
-// olderThan orders two control planes by creation time, then by namespace and
-// name. The tie-break matters because a creation timestamp has one-second
-// resolution, so two objects applied together compare equal on it.
-func olderThan(a, b *simplyblockv1alpha2.ControlPlane) bool {
-	if !a.CreationTimestamp.Equal(&b.CreationTimestamp) {
-		return a.CreationTimestamp.Before(&b.CreationTimestamp)
-	}
-	if a.Namespace != b.Namespace {
-		return a.Namespace < b.Namespace
-	}
-	return a.Name < b.Name
 }
 
 // writeStatus applies a mutation to the live status, retrying a conflict. The

@@ -18,6 +18,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
 // TLSSettings is how the installation's control plane is reached and how the
@@ -50,12 +51,11 @@ func (r TLSResolver) Settings(ctx context.Context) TLSSettings {
 // asking per use costs no API call.
 func NewTLSResolver(reader client.Reader, namespace string) TLSResolver {
 	return func(ctx context.Context) TLSSettings {
-		var cp simplyblockv1alpha2.ControlPlane
-		key := client.ObjectKey{Namespace: namespace, Name: SingletonName}
-		if err := reader.Get(ctx, key, &cp); err != nil {
+		cp, err := utils.FindControlPlane(ctx, reader, namespace)
+		if err != nil {
 			return TLSSettings{}
 		}
-		return tlsSettingsOf(&cp)
+		return tlsSettingsOf(cp)
 	}
 }
 

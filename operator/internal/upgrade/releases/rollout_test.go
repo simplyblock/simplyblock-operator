@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/go-logr/logr"
-	"github.com/simplyblock/atlas/crdtypes"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
@@ -25,6 +24,8 @@ import (
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	"github.com/simplyblock/atlas/crdtypes"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/upgrade"
@@ -125,7 +126,7 @@ func fastOptions() Options {
 // sourceControlPlane is a local control plane still on the source release.
 func sourceControlPlane() *simplyblockv1alpha2.ControlPlane {
 	const image crdtypes.ImageReference = "quay.io/simplyblock-io/simplyblock:26.4.0-beta6.1"
-	cp := &simplyblockv1alpha2.ControlPlane{ObjectMeta: metav1.ObjectMeta{Name: controlPlaneName, Namespace: ns}}
+	cp := &simplyblockv1alpha2.ControlPlane{ObjectMeta: metav1.ObjectMeta{Name: "simplyblock", Namespace: ns}}
 	cp.Spec.Source.Local = &simplyblockv1alpha2.LocalControlPlane{Image: image}
 	return cp
 }
@@ -147,6 +148,24 @@ func TestTheControlPlaneUpgradeIsCreatedOnceAndThenSkipped(t *testing.T) {
 	s = scopeWith(t, sourceControlPlane(), done)
 	if action, err := st.Describe(context.Background(), s, upgrade.TheUpgrade(ns)); err != nil || action != nil {
 		t.Errorf("action = %+v, %v; a succeeded upgrade is skipped on a rerun", action, err)
+	}
+}
+
+func TestTheControlPlaneUpgradeTargetsAControlPlaneUnderAnyName(t *testing.T) {
+	target := MustVersion("26.4.0-beta7")
+	cp := sourceControlPlane()
+	cp.Name = "production"
+	cp.Status.Phase = simplyblockv1alpha2.ControlPlanePhaseAvailable
+	s := scopeWith(t, cp)
+
+	_ = upgradeControlPlane(target, fastOptions()).Apply(context.Background(), s, upgrade.TheUpgrade(ns))
+
+	var ops simplyblockv1alpha2.ControlPlaneOps
+	if err := s.Client.Get(context.Background(), client.ObjectKey{Namespace: ns, Name: OperationName(target)}, &ops); err != nil {
+		t.Fatalf("no upgrade operation was created: %v", err)
+	}
+	if ops.Spec.ControlPlaneRef != "production" {
+		t.Errorf("controlPlaneRef = %q, want production", ops.Spec.ControlPlaneRef)
 	}
 }
 
