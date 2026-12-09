@@ -755,11 +755,23 @@ for s, nodeset in enumerate(draft["spec"]["nodeSets"]):
             drives = {d["pciAddress"] for d in report["devices"]
                       if d.get("kind") == "Disk" and d.get("available") and d.get("pciAddress")
                       and d.get("numaNode") in chosen}
+            # A controller the kernel presents no block device for is offered
+            # when discovery would offer it: bound to no driver, which is what
+            # a storage node that unbound it and went away leaves, or bound to
+            # a userspace driver with nothing holding it.
+            presented = {d.get("pciAddress") for d in report["devices"]}
+            numa_of = {d["pciAddress"]: d.get("numaNode") for d in report["devices"] if d.get("pciAddress")}
+            for c in report.get("nvmeControllers", []):
+                numa_of[c["address"]] = c.get("numaNode")
+                if c["address"] in presented or c.get("numaNode") not in chosen:
+                    continue
+                driver = c.get("driver", "")
+                if not driver or (driver in ("uio_pci_generic", "vfio-pci") and c.get("inUse") is False):
+                    drives.add(c["address"])
             # A socket without a drive would run a storage node with none of
             # its own; the refusals say why each drive there was left out.
             for n in chosen:
-                if not any(d.get("numaNode") == n and d.get("pciAddress") in drives
-                           for d in report["devices"]):
+                if not any(numa_of.get(a) == n for a in drives):
                     refused = ["%s %s" % (d["name"], [r["reason"] for r in d.get("rejections", [])])
                                for d in report["devices"]
                                if d.get("kind") == "Disk" and d.get("numaNode") == n]
