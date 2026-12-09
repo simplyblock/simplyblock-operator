@@ -157,6 +157,18 @@ Results land in `results/level3/` in the harness's layout:
 `certification-results-level3.tar.gz` from the package step. A step's earlier
 output is kept beside the new one with a timestamp.
 
+## Single-volume benchmark
+
+`bench/single-volume.sh` (`make bench`) measures what one simplyblock volume
+does outside the Level 3 harness, to take a latency result there apart. It puts
+two raw block volumes of the class under test on every worker, writes each
+once from end to end (a read of a block never written is answered without
+touching a drive), and records whether each volume's primary storage node is
+on the consuming worker or on another. It then runs 4K random read and write
+per volume at queue depths 1, 32, and 128 with 1 and 4 jobs, and finally every
+volume at once. Results land in `bench/results/bench-<UTC time>/`, and the
+namespace `simplyblock-bench` is removed on exit.
+
 ## Submission packages
 
 A submission is made per worker operating system: RHCOS 9 and RHCOS 10, each

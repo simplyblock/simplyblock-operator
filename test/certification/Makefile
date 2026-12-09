@@ -13,6 +13,7 @@
 #   make level3-load-80           Level 3 run 1, latency under external load (EXTERNAL_LOAD=...)
 #   make level3-no-load-80        Level 3 run 2, the VM criteria
 #   make level3-package           Level 3, the archive to submit
+#   make bench                    one volume at a time, local and remote primary, then all at once
 #   make submission               Level 1 and Level 2 packages from the runs under results/<os>/
 #   make aws-create               an OpenShift cluster on AWS (aws/cluster.sh; PULL_SECRET_FILE=...)
 #   make aws-install-virt         OpenShift Virtualization on it
@@ -21,7 +22,7 @@
 #   make aws-status               its version, nodes, and degraded operators
 #   make aws-destroy              remove it and everything the installer created
 
-.PHONY: help level1 level1-block-multinode level1-performance level1-dry-run level2 level3-preflight level3-load-80 level3-no-load-80 level3-package submission \
+.PHONY: help level1 level1-block-multinode level1-performance level1-dry-run level2 level3-preflight level3-load-80 level3-no-load-80 level3-package submission bench \
 	aws-create aws-install-virt aws-install-simplyblock aws-uninstall-simplyblock aws-status aws-destroy
 
 help:
@@ -56,6 +57,9 @@ level3-package:
 
 submission:
 	./package-submission.sh
+
+bench:
+	./bench/single-volume.sh
 
 aws-create:
 	./aws/cluster.sh create
