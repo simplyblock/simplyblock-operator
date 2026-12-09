@@ -50,7 +50,6 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 NAMESPACE="simplyblock-cert-level2"
 BINDING="simplyblock-cert-level2-reader"
 POLL_SECONDS=20
-VIRT_DEFAULT="storageclass.kubevirt.io/is-default-virt-class"
 
 if [[ -z "${KUBECONFIG:-}" || ! -r "$KUBECONFIG" ]]; then
   echo "KUBECONFIG must name a readable kubeconfig" >&2
@@ -64,6 +63,8 @@ source "$SCRIPT_DIR/../lib/classes.sh"
 source "$SCRIPT_DIR/../lib/environment.sh"
 # shellcheck source=../lib/namespace.sh
 source "$SCRIPT_DIR/../lib/namespace.sh"
+# shellcheck source=../lib/virt.sh
+source "$SCRIPT_DIR/../lib/virt.sh"
 if [[ -z "${STORAGE_CLASS:-}" ]]; then
   STORAGE_CLASS="$(find_class storageclass provisioner)" || {
     echo "set STORAGE_CLASS" >&2
@@ -90,48 +91,12 @@ GOLDEN_IMAGE_WAIT="${GOLDEN_IMAGE_WAIT:-2400}"
 claim_run_namespace "$NAMESPACE" || exit 2
 
 # The default virtualization class decides where golden images go and what the
-# checkup tests, so it has to be the class under test.
-virt_defaults="$(oc get storageclass \
-  -o jsonpath="{range .items[?(@.metadata.annotations.storageclass\.kubevirt\.io/is-default-virt-class==\"true\")]}{.metadata.name}{\"\\n\"}{end}")"
-case "$virt_defaults" in
-  "")
-    oc annotate storageclass "$STORAGE_CLASS" "$VIRT_DEFAULT=true" >/dev/null
-    VIRT_DEFAULT_STATE="set on $STORAGE_CLASS by this run"
-    ;;
-  "$STORAGE_CLASS")
-    VIRT_DEFAULT_STATE="$STORAGE_CLASS, already"
-    ;;
-  *)
-    echo "the default virtualization class is $(tr '\n' ' ' <<<"$virt_defaults")rather than $STORAGE_CLASS;" >&2
-    echo "golden images and the checkup would test that class. Move the $VIRT_DEFAULT annotation first." >&2
-    exit 2
-    ;;
-esac
-
-# Golden images, in every namespace, up to date before the checkup looks. No
-# DataImportCron at all is not "all up to date": without a golden image the
-# checkup skips every VM test, so a run that has none, or still has a stale one
-# at the deadline, stops rather than producing a result that tested no VM.
-stale_golden_images() {
-  local crons
-  crons="$(oc get dataimportcron -A \
-    -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name} {.status.conditions[?(@.type=="UpToDate")].status}{"\n"}{end}')"
-  if [[ -z "$crons" ]]; then
-    echo "(no DataImportCron yet)"
-    return 0
-  fi
-  awk '$2 != "True" {print $1}' <<<"$crons"
-}
-deadline=$((SECONDS + GOLDEN_IMAGE_WAIT))
-stale="$(stale_golden_images)"
-while [[ -n "$stale" && $SECONDS -lt $deadline ]]; do
-  echo "waiting for golden images: $(tr '\n' ' ' <<<"$stale")"
-  sleep "$POLL_SECONDS"
-  stale="$(stale_golden_images)"
-done
-if [[ -n "$stale" ]]; then
-  echo "golden images not ready after ${GOLDEN_IMAGE_WAIT}s: $(tr '\n' ' ' <<<"$stale")" >&2
-  echo "the checkup would skip its VM tests; not running it" >&2
+# checkup tests, so it has to be the class under test, and the golden images
+# have to be up to date there before the checkup looks: it fails on one that is
+# not, and skips every VM test when there is none.
+VIRT_DEFAULT_STATE="$(ensure_virt_default "$STORAGE_CLASS")" || exit 2
+if ! wait_golden_images "$STORAGE_CLASS" "$GOLDEN_IMAGE_WAIT" "$POLL_SECONDS"; then
+  echo "the checkup would skip its VM tests or test another class; not running it" >&2
   exit 2
 fi
 

@@ -54,6 +54,8 @@
 #                     the run, recorded in run-info.txt ("none" for a rehearsal)
 #   HARNESS_REF       harness commit (default: pinned below)
 #   HARNESS_IMAGE     harness image (default: pinned below)
+#   GOLDEN_IMAGE_WAIT seconds to wait for the golden images to be up to date on
+#                     the class under test (default 2400)
 #   RESULTS_DIR       where level3/ goes (default: results/ next to this script)
 set -euo pipefail
 
@@ -112,6 +114,8 @@ source "$SCRIPT_DIR/../lib/environment.sh"
 source "$SCRIPT_DIR/../lib/namespace.sh"
 # shellcheck source=../lib/results.sh
 source "$SCRIPT_DIR/../lib/results.sh"
+# shellcheck source=../lib/virt.sh
+source "$SCRIPT_DIR/../lib/virt.sh"
 if [[ -z "${STORAGE_CLASS:-}" ]]; then
   STORAGE_CLASS="$(find_class storageclass provisioner)" || { echo "set STORAGE_CLASS" >&2; exit 2; }
 fi
@@ -122,6 +126,15 @@ oc get storageclass "$STORAGE_CLASS" >/dev/null
 oc get volumesnapshotclass "$SNAPSHOT_CLASS" >/dev/null
 
 claim_run_namespace "$NAMESPACE" || exit 2
+
+# The harness clones VMs from the golden images with the snapshot class under
+# test, which only works when they live on the class under test: a rebuilt
+# storage cluster's new class is no default, and CDI imports to the cluster's
+# default class until one is (on AWS, gp3-csi, which TR-VIRT-018 then refuses).
+if [[ "$STEP" != package ]]; then
+  VIRT_DEFAULT_STATE="$(ensure_virt_default "$STORAGE_CLASS")" || exit 2
+  wait_golden_images "$STORAGE_CLASS" "${GOLDEN_IMAGE_WAIT:-2400}" "$POLL_SECONDS" || exit 2
+fi
 
 # The harness at the pinned commit: catalog, thresholds, and the two plans.
 HARNESS_DIR="$LEVEL3_DIR/.harness-$HARNESS_REF"
@@ -256,6 +269,7 @@ VERSION="$(oc get clusterversion version -o jsonpath='{.status.desired.version}'
   echo "harness:         $HARNESS_REF"
   echo "harness image:   $HARNESS_IMAGE"
   echo "storage class:   $STORAGE_CLASS"
+  echo "virt default:    ${VIRT_DEFAULT_STATE:-}"
   echo "snapshot class:  $SNAPSHOT_CLASS"
   echo "plan:            $PLAN ($SELECTED)"
   if [[ "$PLAN" == "level3-customer-no-load-80.yaml" ]]; then
