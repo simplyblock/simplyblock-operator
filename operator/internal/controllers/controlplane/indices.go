@@ -98,10 +98,9 @@ func indexJob(cp *simplyblockv1alpha2.ControlPlane) *batchv1.Job {
 	//nolint:prealloc // the literal is the declaration; the append below is the shared set
 	env := []corev1.EnvVar{
 		{Name: "LVOL_NVMF_PORT_START", Value: lvolNVMfPortStart},
-		namespaceEnv(),
 		{Name: "SIMPLYBLOCK_LOG_LEVEL", Value: defaultLogLevel},
 	}
-	env = append(env, prometheusEnv()...)
+	env = append(env, controlPlaneEnv()...)
 
 	var peerMount []corev1.VolumeMount
 	var peerVolume []corev1.Volume
