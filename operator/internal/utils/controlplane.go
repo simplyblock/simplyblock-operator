@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Finding the ControlPlane of a namespace without knowing its name. The
 // reconcilers, the resolvers, and the upgrade tool all read it, so the lookup
 // and the ordering that picks one of several live here once.
