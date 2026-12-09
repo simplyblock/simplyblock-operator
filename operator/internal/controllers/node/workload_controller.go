@@ -59,10 +59,6 @@ import (
 // Services, which are not its own objects and so send it no event.
 const memberServicesPoll = 10 * time.Second
 
-// SingletonControlPlaneName is the one ControlPlane a deployment has, which is
-// where a cluster that states no storage-node image takes one from.
-const SingletonControlPlaneName = "simplyblock"
-
 // StorageNodeWorkloadReconciler reconciles the workload of one StorageCluster.
 type StorageNodeWorkloadReconciler struct {
 	client.Client
@@ -477,21 +473,19 @@ func (r *StorageNodeWorkloadReconciler) image(
 	// which a fresh install does not deploy, and the cache it would be served from
 	// lists empty instead of failing: the fallback would report the singleton
 	// missing on a cluster that has it.
-	var controlPlane simplyblockv1alpha2.ControlPlane
-	key := types.NamespacedName{Namespace: r.Namespace, Name: SingletonControlPlaneName}
-	if err := r.Get(ctx, key, &controlPlane); err != nil {
+	controlPlane, err := utils.FindControlPlane(ctx, r.Client, r.Namespace)
+	if err != nil {
 		return "", fmt.Errorf(
-			"spec.storageNodes.image is unset and ControlPlane %s cannot be read: %w",
-			SingletonControlPlaneName, err)
+			"spec.storageNodes.image is unset and the ControlPlane cannot be read: %w", err)
 	}
 	// One function answers both this and the watch that wakes the pass, so an
 	// image the DaemonSet is built from is always one whose change is noticed.
-	if image := controlPlaneStorageNodeImage(&controlPlane); image != "" {
+	if image := controlPlaneStorageNodeImage(controlPlane); image != "" {
 		return image, nil
 	}
 	return "", fmt.Errorf(
 		"spec.storageNodes.image is unset and ControlPlane %s states no managed image",
-		SingletonControlPlaneName)
+		controlPlane.Name)
 }
 
 // eksRoleARN is the IAM role the storage-node service account assumes on
@@ -500,13 +494,12 @@ func (r *StorageNodeWorkloadReconciler) image(
 // the singleton is absent or its control plane is managed elsewhere: neither
 // is this operator's to annotate an account for.
 func (r *StorageNodeWorkloadReconciler) eksRoleARN(ctx context.Context) (string, error) {
-	var controlPlane simplyblockv1alpha2.ControlPlane
-	key := types.NamespacedName{Namespace: r.Namespace, Name: SingletonControlPlaneName}
-	if err := r.Get(ctx, key, &controlPlane); err != nil {
+	controlPlane, err := utils.FindControlPlane(ctx, r.Client, r.Namespace)
+	if err != nil {
 		if apierrors.IsNotFound(err) {
 			return "", nil
 		}
-		return "", fmt.Errorf("read ControlPlane %s: %w", SingletonControlPlaneName, err)
+		return "", fmt.Errorf("read the ControlPlane: %w", err)
 	}
 	if local := controlPlane.Spec.Source.Local; local != nil {
 		return local.EKSRoleARN, nil
@@ -530,12 +523,9 @@ const eksRoleChangedReason = "EKSRoleChanged"
 // control plane and the agents ran different versions meanwhile.
 func controlPlaneInputsChanged() predicate.Predicate {
 	return predicate.Funcs{
-		CreateFunc: func(e event.CreateEvent) bool { return e.Object.GetName() == SingletonControlPlaneName },
-		DeleteFunc: func(e event.DeleteEvent) bool { return e.Object.GetName() == SingletonControlPlaneName },
+		CreateFunc: func(event.CreateEvent) bool { return true },
+		DeleteFunc: func(event.DeleteEvent) bool { return true },
 		UpdateFunc: func(e event.UpdateEvent) bool {
-			if e.ObjectNew.GetName() != SingletonControlPlaneName {
-				return false
-			}
 			return controlPlaneEKSRole(e.ObjectOld) != controlPlaneEKSRole(e.ObjectNew) ||
 				controlPlaneStorageNodeImage(e.ObjectOld) != controlPlaneStorageNodeImage(e.ObjectNew)
 		},

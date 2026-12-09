@@ -41,8 +41,8 @@ import (
 
 	"github.com/simplyblock/atlas/lvol"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
-	"github.com/simplyblock/simplyblock-operator/internal/controllers/controlplane"
 	"github.com/simplyblock/simplyblock-operator/internal/mdsstate"
+	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
 const (
@@ -1042,8 +1042,7 @@ func (r *SimplyblockDriverReconciler) withInheritedTLS(
 	ctx context.Context, d *simplyblockv1alpha2.SimplyblockDriver,
 ) (*simplyblockv1alpha2.SimplyblockDriver, error) {
 	var cp *simplyblockv1alpha2.ControlPlane
-	found := &simplyblockv1alpha2.ControlPlane{}
-	err := r.Get(ctx, client.ObjectKey{Namespace: d.Namespace, Name: controlplane.SingletonName}, found)
+	found, err := utils.FindControlPlane(ctx, r.Client, d.Namespace)
 	switch {
 	case err == nil:
 		cp = found

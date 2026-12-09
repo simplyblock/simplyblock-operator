@@ -37,7 +37,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/events"
 	"k8s.io/client-go/util/retry"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -49,6 +48,7 @@ import (
 	"github.com/simplyblock/atlas/statemachine"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
 const (
@@ -408,11 +408,9 @@ func (r *ClusterDeploymentConfigReconciler) markReadyToDeploy(
 func (r *ClusterDeploymentConfigReconciler) controlPlaneReady(
 	ctx context.Context,
 ) (bool, string) {
-	var controlPlane simplyblockv1alpha2.ControlPlane
-	key := types.NamespacedName{Namespace: r.Namespace, Name: singletonControlPlane}
-	if err := r.Get(ctx, key, &controlPlane); err != nil {
-		return false, fmt.Sprintf("ControlPlane %s cannot be read: %v",
-			singletonControlPlane, err)
+	controlPlane, err := utils.FindControlPlane(ctx, r.Client, r.Namespace)
+	if err != nil {
+		return false, fmt.Sprintf("the ControlPlane cannot be read: %v", err)
 	}
 
 	switch controlPlane.Status.Phase {
@@ -424,7 +422,7 @@ func (r *ClusterDeploymentConfigReconciler) controlPlaneReady(
 		return true, ""
 	default:
 		return false, fmt.Sprintf("ControlPlane %s is %s, so it is not answering yet",
-			singletonControlPlane, phaseOrUnset(controlPlane.Status.Phase))
+			controlPlane.Name, phaseOrUnset(controlPlane.Status.Phase))
 	}
 }
 
@@ -775,8 +773,3 @@ func (e *refusedError) Error() string { return e.message }
 func refusef(reason, format string, args ...any) error {
 	return &refusedError{reason: reason, message: fmt.Sprintf(format, args...)}
 }
-
-// The ControlPlane the expansion waits on. Which phases let it through is
-// controlPlaneReady's, because it is a decision about answering rather than a
-// single value to compare against.
-const singletonControlPlane = "simplyblock"

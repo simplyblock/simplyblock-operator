@@ -59,20 +59,6 @@ func TestAnAbsentControlPlaneResolvesToNothing(t *testing.T) {
 	}
 }
 
-// Only the singleton answers, because a ControlPlane under another name is one
-// the reconciler ignores.
-func TestOnlyTheSingletonAnswers(t *testing.T) {
-	other := localControlPlane()
-	other.Name = "a-second-one"
-	other.Status.Endpoint = "https://not-the-singleton.example.com:5000"
-
-	resolve := NewEndpointResolver(newClient(t, other), testNamespace)
-
-	if got := resolve(context.Background()); got != "" {
-		t.Errorf("resolved %q from an object the reconciler ignores", got)
-	}
-}
-
 // A change to the published endpoint reaches callers, which is the property that
 // makes this a resolver rather than a value injected at startup.
 func TestAChangedEndpointReachesTheNextCaller(t *testing.T) {
