@@ -33,7 +33,7 @@ func aSegfault() *subscriptions.SpdkTermination {
 
 // crashedNode is a steady node whose control plane reports end as its
 // latest, synced once.
-func crashedNode(t *testing.T, end *subscriptions.SpdkTermination) (*StorageNodeReconciler, client.Client, *scriptedControlPlane) {
+func crashedNode(t *testing.T, end *subscriptions.SpdkTermination) (*StorageNodeReconciler, client.Client) {
 	t.Helper()
 	api := aControlPlane()
 	reading := api.nodes[opsNodeID]
@@ -43,7 +43,7 @@ func crashedNode(t *testing.T, end *subscriptions.SpdkTermination) (*StorageNode
 	r, apiClient := aSteadyNode(t, api)
 	settle(t, r)
 	phaseEvents(r)
-	return r, apiClient, api
+	return r, apiClient
 }
 
 func analysisJobs(t *testing.T, c client.Client) []batchv1.Job {
@@ -90,7 +90,7 @@ const gdbSummary = `Program terminated with signal SIGSEGV, Segmentation fault.
 `
 
 func TestTheLatestEndOfSPDKIsOnTheNode(t *testing.T) {
-	_, c, _ := crashedNode(t, aSegfault())
+	_, c := crashedNode(t, aSegfault())
 
 	end := nodeRead(t, c).Status.LastTermination
 	if end == nil {
@@ -103,7 +103,7 @@ func TestTheLatestEndOfSPDKIsOnTheNode(t *testing.T) {
 }
 
 func TestACrashIsAnalysedOnItsWorkerFromTheImageThatCrashed(t *testing.T) {
-	_, c, _ := crashedNode(t, aSegfault())
+	_, c := crashedNode(t, aSegfault())
 
 	jobs := analysisJobs(t, c)
 	if len(jobs) != 1 {
@@ -150,7 +150,7 @@ func TestACrashIsAnalysedOnItsWorkerFromTheImageThatCrashed(t *testing.T) {
 }
 
 func TestAnAnalysisThatReadTheStackSaysWhereItCrashedOnce(t *testing.T) {
-	r, c, _ := crashedNode(t, aSegfault())
+	r, c := crashedNode(t, aSegfault())
 	job := analysisJobs(t, c)[0]
 	finish(t, c, &job, true, gdbSummary)
 
@@ -175,7 +175,7 @@ func TestAnAnalysisThatReadTheStackSaysWhereItCrashedOnce(t *testing.T) {
 }
 
 func TestAnAnalysisThatFailedSaysWhy(t *testing.T) {
-	r, c, _ := crashedNode(t, aSegfault())
+	r, c := crashedNode(t, aSegfault())
 	job := analysisJobs(t, c)[0]
 	finish(t, c, &job, false, "the image has no zstd, so it cannot read the compressed core core.reactor_1.zst")
 
@@ -189,7 +189,7 @@ func TestAnAnalysisThatFailedSaysWhy(t *testing.T) {
 }
 
 func TestAJobGoneBeforeItFinishedIsAFailedAnalysis(t *testing.T) {
-	r, c, _ := crashedNode(t, aSegfault())
+	r, c := crashedNode(t, aSegfault())
 	job := analysisJobs(t, c)[0]
 	if err := c.Delete(context.Background(), &job); err != nil {
 		t.Fatal(err)
@@ -212,7 +212,7 @@ func TestOnlyACrashGetsAnAnalysis(t *testing.T) {
 			ExitCode: 139, ImageID: crashImage},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, c, _ := crashedNode(t, end)
+			_, c := crashedNode(t, end)
 			if jobs := analysisJobs(t, c); len(jobs) != 0 {
 				t.Errorf("%d analysis Jobs, want none", len(jobs))
 			}
@@ -223,7 +223,7 @@ func TestOnlyACrashGetsAnAnalysis(t *testing.T) {
 func TestAnAbortTheControlPlaneCouldNotPlaceIsAnalysed(t *testing.T) {
 	end := aSegfault()
 	end.Category, end.Cause, end.ExitCode = "self_abort", "other", 134
-	_, c, _ := crashedNode(t, end)
+	_, c := crashedNode(t, end)
 	if jobs := analysisJobs(t, c); len(jobs) != 1 {
 		t.Errorf("%d analysis Jobs, want 1", len(jobs))
 	}
@@ -232,7 +232,7 @@ func TestAnAbortTheControlPlaneCouldNotPlaceIsAnalysed(t *testing.T) {
 func TestWithoutADigestTheNodesImageIsUsedAndTheAnalysisSaysSo(t *testing.T) {
 	end := aSegfault()
 	end.ImageID = "sha256:0123456789abcdef"
-	_, c, _ := crashedNode(t, end)
+	_, c := crashedNode(t, end)
 
 	if image := analysisJobs(t, c)[0].Spec.Template.Spec.Containers[0].Image; image != "quay.io/simplyblock-io/spdk:main-latest" {
 		t.Errorf("image %q, want the node's current one", image)
