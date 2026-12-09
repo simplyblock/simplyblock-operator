@@ -66,3 +66,23 @@ func TestASecondControlPlaneInTheSameNamespaceDoesNotInstall(t *testing.T) {
 		t.Errorf("status.message = %q, want the holder named and a DuplicateControlPlane event", after.Status.Message)
 	}
 }
+
+// An older ControlPlane that never held the install (a leftover the old name
+// gate ignored) does not take it from the one that carries the finalizer.
+func TestAnOlderLeftoverDoesNotTakeTheInstall(t *testing.T) {
+	leftover := localControlPlane()
+	leftover.Name = "leftover"
+	leftover.CreationTimestamp = metav1.NewTime(time.Now().Add(-24 * time.Hour))
+	installed := localControlPlane()
+	installed.CreationTimestamp = metav1.NewTime(time.Now().Add(-time.Hour))
+	installed.Finalizers = []string{FinalizerControlPlane}
+
+	r := &ControlPlaneReconciler{Client: newClient(t, leftover, installed), Scheme: testScheme(t)}
+	key, err := r.deploymentHolder(context.Background())
+	if err != nil {
+		t.Fatalf("deploymentHolder: %v", err)
+	}
+	if key.Name != installed.Name {
+		t.Errorf("the holder is %s, want %s, which already holds the install", key.Name, installed.Name)
+	}
+}

@@ -47,7 +47,7 @@ const (
 	// FinalizerControlPlane is what holds a deletion while any StorageCluster in
 	// the namespace still exists, and what gives the controller a pass to delete
 	// the cluster-scoped objects the garbage collector will not.
-	FinalizerControlPlane = "storage.simplyblock.io/controlplane-finalizer"
+	FinalizerControlPlane = utils.ControlPlaneFinalizer
 
 	// steadyStateInterval is how often a settled control plane is probed. It is
 	// also the resolution at which an outage is noticed, which is the reason it
@@ -727,8 +727,9 @@ func (r *ControlPlaneReconciler) ensureFinalizer(
 	return r.Patch(ctx, cp, client.MergeFrom(base))
 }
 
-// deploymentHolder is the ControlPlane that owns the install: the oldest in the
-// Kubernetes cluster, with namespace and name breaking a tie. Every reconciler
+// deploymentHolder is the ControlPlane that owns the install: the one already
+// carrying the finalizer, otherwise the oldest in the Kubernetes cluster
+// (utils.ControlPlaneRanksBefore). Every reconciler
 // picks the same one from the same list, so two of them never disagree about
 // which object is the second.
 func (r *ControlPlaneReconciler) deploymentHolder(ctx context.Context) (client.ObjectKey, error) {
@@ -740,7 +741,7 @@ func (r *ControlPlaneReconciler) deploymentHolder(ctx context.Context) (client.O
 	var oldest *simplyblockv1alpha2.ControlPlane
 	for i := range list.Items {
 		item := &list.Items[i]
-		if oldest == nil || utils.ControlPlaneOlder(item, oldest) {
+		if oldest == nil || utils.ControlPlaneRanksBefore(item, oldest) {
 			oldest = item
 		}
 	}
