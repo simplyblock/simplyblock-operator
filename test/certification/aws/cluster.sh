@@ -70,6 +70,10 @@
 #   STORAGE_WAIT            seconds to wait for the storage cluster to go active (default 7200)
 #   MAX_SUBSYSTEM_COUNT     NVMe-oF subsystems, so volumes, per storage node, set in the draft
 #                           (default 128: the 260 volumes of the LUN stress test on three nodes)
+#   MAX_ATTACHED_VOLUMES_PER_WORKER
+#                           simplyblock volumes one worker may have attached, the
+#                           SimplyblockDriver's maxAttachedVolumesPerWorker (default 256:
+#                           Level 1 declares volume limits and attaches that many to one pod)
 #   STORAGE_SOCKETS         the NUMA sockets that run a storage node, one each, comma-separated,
 #                           or all (default all: on a c6id.metal two nodes per worker, each
 #                           with its socket's two drives; the draft proposes socket 0 alone)
@@ -96,6 +100,7 @@ VIRT_CHANNEL="${VIRT_CHANNEL:-stable}"
 APPROVE_DRAFT="${APPROVE_DRAFT:-true}"
 STORAGE_WAIT="${STORAGE_WAIT:-7200}"
 MAX_SUBSYSTEM_COUNT="${MAX_SUBSYSTEM_COUNT:-128}"
+MAX_ATTACHED_VOLUMES_PER_WORKER="${MAX_ATTACHED_VOLUMES_PER_WORKER:-256}"
 STORAGE_SOCKETS="${STORAGE_SOCKETS:-all}"
 VCPUS_PER_STORAGE_NODE="${VCPUS_PER_STORAGE_NODE:-12}"
 INSTALL_METHOD="${INSTALL_METHOD:-olm}"
@@ -644,6 +649,7 @@ metadata:
 spec:
   driverName: csi.simplyblock.io
   enableVolumeSnapshots: true
+  maxAttachedVolumesPerWorker: $MAX_ATTACHED_VOLUMES_PER_WORKER
 ---
 apiVersion: storage.simplyblock.io/v1alpha2
 kind: OperatorOps
@@ -700,6 +706,7 @@ install_from_chart() {
     --set image.simplyblock.tag="${simplyblock_image##*:}" \
     --set snapshotcontroller.create=false \
     --set controlplane.storageclass.name="$class" \
+    --set driver.maxAttachedVolumesPerWorker="$MAX_ATTACHED_VOLUMES_PER_WORKER" \
     --set controlplane.nodeSelector.create=true \
     --set controlplane.nodeSelector.key=node-role.kubernetes.io/master \
     --set-string controlplane.nodeSelector.value= \
