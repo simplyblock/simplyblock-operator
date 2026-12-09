@@ -26,6 +26,9 @@ type MDS struct {
 	Guest nfsexportrpc.MDS
 	// Tracker resolves connections and remembers the exports a promotion assembled.
 	Tracker *Tracker
+	// OnPromoteStart and OnPromoteEnd bracket every promotion relayed. Optional.
+	OnPromoteStart func()
+	OnPromoteEnd   func()
 }
 
 // Describe asks the guest for its role.
@@ -43,7 +46,13 @@ func (m MDS) Promote(ctx context.Context, req nfsexportrpc.PromoteRequest) (nfse
 	if err != nil {
 		return nfsexportrpc.PromoteResult{}, err
 	}
+	if m.OnPromoteStart != nil {
+		m.OnPromoteStart()
+	}
 	result, err := m.Guest.Promote(ctx, resolved)
+	if m.OnPromoteEnd != nil {
+		m.OnPromoteEnd()
+	}
 	if err != nil {
 		return result, err
 	}

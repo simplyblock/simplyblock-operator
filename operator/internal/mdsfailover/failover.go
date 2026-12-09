@@ -73,6 +73,15 @@ type Failover struct {
 	pending   *takeover
 	backoff   backoff
 	preferred string
+	// seen is the last pass that found the recorded active with a session.
+	seen activeSeen
+}
+
+// activeSeen names the active by its record, so a new record forgets it.
+type activeSeen struct {
+	pod   string
+	epoch uint64
+	at    time.Time
 }
 
 // New returns a Failover.
@@ -88,6 +97,7 @@ func (f *Failover) LeadershipAcquired() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.detector.Reset()
+	f.seen = activeSeen{}
 }
 
 // Pass observes the cluster and does the next piece of the takeover, if one is
@@ -167,6 +177,9 @@ func (f *Failover) first(ctx context.Context, obs Observation) (Result, error) {
 func (f *Failover) maintain(ctx context.Context, obs Observation) (Result, error) {
 	active, found := obs.guest(obs.Record.Active)
 	cond := f.conditions(obs, active, found)
+	if found && active.HasSession {
+		f.seen = activeSeen{pod: obs.Record.Active, epoch: obs.Record.Epoch, at: f.now()}
+	}
 	switch f.detector.Judge(f.now(), cond) {
 	case VerdictHeld:
 		f.deps.Events.Driver(corev1.EventTypeNormal, "MDSFailoverHeld", fmt.Sprintf(
@@ -201,9 +214,15 @@ func (f *Failover) conditions(obs Observation, active Guest, found bool) Conditi
 		Rebooted: found && !active.Deleting && active.Instance != rec.Instance &&
 			active.HasSession && active.Role == nfsexportrpc.RoleStandby,
 	}
+	seen := f.seen.pod == rec.Active && f.seen.epoch == rec.Epoch && !f.seen.at.IsZero()
 	for _, g := range obs.Guests {
 		if g.Pod != rec.Active && g.HasSession && g.Role == nfsexportrpc.RoleStandby {
 			c.StandbyUp = true
+			// A standby linked since before the active was last seen shows
+			// the operator's network held while the active's link was lost.
+			if c.NoSession && seen && !g.SessionSince.IsZero() && g.SessionSince.Before(f.seen.at) {
+				c.LinkLost = true
+			}
 		}
 	}
 	return c

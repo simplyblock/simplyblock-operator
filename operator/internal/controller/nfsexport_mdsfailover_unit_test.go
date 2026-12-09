@@ -31,8 +31,10 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
+	"github.com/simplyblock/atlas/link"
 	"github.com/simplyblock/atlas/nfsexport"
 	"github.com/simplyblock/atlas/nfsexport/nfsexportrpc"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
@@ -103,6 +105,8 @@ func newFakeGuests() *fakeGuests {
 }
 
 func (g *fakeGuests) HasSession(pod string) bool { return g.sessions[pod] }
+
+func (g *fakeGuests) SessionSince(string) time.Time { return time.Time{} }
 
 func (g *fakeGuests) Describe(_ context.Context, pod string) (nfsexportrpc.Description, error) {
 	if !g.sessions[pod] {
@@ -639,5 +643,48 @@ func TestNewMDSServingGateIsTheGateOverTheRecord(t *testing.T) {
 	pod, why, err := gate.ServingPod(context.Background(), failoverSTS)
 	if err != nil || pod != "" || why == "" {
 		t.Errorf("ServingPod = %q, %q, %v; want no pod and a reason", pod, why, err)
+	}
+}
+
+// The heartbeat drops a dead node's link in about 3 s; the pass it wakes must
+// be the StatefulSet's, not the next 5 s requeue.
+func TestALostMDSLinkWakesTheStatefulSetOfItsPod(t *testing.T) {
+	labeled := func(name string) *appsv1.StatefulSet {
+		return &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{
+			Name: name, Namespace: testOperatorNS, Labels: map[string]string{mdsfailover.ClusterLabel: "c1"},
+		}}
+	}
+	w := newFailoverWorld(t, labeled("pnfs-mds-a"), labeled("pnfs-mds-a-b"))
+	for pod, want := range map[string]string{
+		"pnfs-mds-a-1":   "pnfs-mds-a",
+		"pnfs-mds-a-b-0": "pnfs-mds-a-b",
+		"pnfs-mds-a-x":   "",
+		"unrelated-0":    "",
+	} {
+		reqs := w.r.statefulSetsOfPod(context.Background(), &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: pod}})
+		switch {
+		case want == "" && len(reqs) != 0:
+			t.Errorf("%s woke %v, want nothing", pod, reqs)
+		case want != "" && (len(reqs) != 1 || reqs[0].Name != want || reqs[0].Namespace != testOperatorNS):
+			t.Errorf("%s woke %v, want %s/%s", pod, reqs, testOperatorNS, want)
+		}
+	}
+}
+
+func TestNotifyLinkLostQueuesOnlyMetadataServerPodsAndNeverBlocks(t *testing.T) {
+	r := &MDSFailoverReconciler{linkLost: make(chan event.GenericEvent, 1)}
+	r.NotifyLinkLost(link.NodePeer("vm1"))
+	r.NotifyLinkLost(link.MDSPeer("pnfs-mds-a-0"))
+	r.NotifyLinkLost(link.MDSPeer("pnfs-mds-a-1")) // the queue is full: dropped
+	select {
+	case e := <-r.linkLost:
+		if e.Object.GetName() != "pnfs-mds-a-0" {
+			t.Errorf("queued %s, want pnfs-mds-a-0", e.Object.GetName())
+		}
+	default:
+		t.Fatal("nothing queued for a lost metadata server link")
+	}
+	if len(r.linkLost) != 0 {
+		t.Errorf("%d more events queued, want none", len(r.linkLost))
 	}
 }

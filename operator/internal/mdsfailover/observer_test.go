@@ -28,6 +28,15 @@ type sessionSet map[string]bool
 
 func (s sessionSet) HasSession(pod string) bool { return s[pod] }
 
+func (s sessionSet) SessionSince(pod string) time.Time {
+	if s[pod] {
+		return linkedAt
+	}
+	return time.Time{}
+}
+
+var linkedAt = time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+
 func observerFixture() []client.Object {
 	selector := map[string]string{"app": stsName}
 	two := int32(2)
@@ -493,5 +502,19 @@ func TestObserverReadsTheLeaseOfANodeReportingNotReady(t *testing.T) {
 	clk.advance(21 * time.Second)
 	if g := observeActive(t, obs); g.NodeReady || !g.NodeSilent {
 		t.Errorf("NotReady node whose Lease stopped 21 s ago = %+v, want silent", g)
+	}
+}
+
+// The failover judges a standby as a witness by when its session began.
+func TestObserverReportsWhenEachSessionBegan(t *testing.T) {
+	cl := fake.NewClientBuilder().WithObjects(observerFixture()...).Build()
+	obs := &KubeObserver{Client: cl, Namespace: "ns", StatefulSet: stsName, Sessions: sessionSet{pod1: true}, Clock: newFakeClock()}
+	got, err := obs.Observe(context.Background())
+	if err != nil {
+		t.Fatalf("Observe: %v", err)
+	}
+	if !got.Guests[1].SessionSince.Equal(linkedAt) || !got.Guests[0].SessionSince.IsZero() {
+		t.Errorf("SessionSince = %v, %v; want zero for mds-0 and %v for mds-1",
+			got.Guests[0].SessionSince, got.Guests[1].SessionSince, linkedAt)
 	}
 }

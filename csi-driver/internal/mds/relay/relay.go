@@ -16,7 +16,9 @@ package relay
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"time"
 
 	"github.com/simplyblock/atlas/lvol"
 	export "github.com/simplyblock/atlas/nfsexport"
@@ -89,4 +91,37 @@ func (r Relay) withConnection(ctx context.Context, spec export.Spec) (export.Spe
 	}
 	spec.Connection = &connection
 	return spec, nil
+}
+
+// FailFast gives each lookup of r its own timeout and tries a hung one again,
+// up to attempts in all. A request canceled on its deadline closes its
+// connection, so the next attempt dials anew and the Service may route it to
+// a live replica: one on a dead node keeps receiving traffic until the node is
+// marked NotReady. An answer that comes back in time, an error included, is
+// returned as it is.
+func FailFast(r Resolver, timeout time.Duration, attempts int) Resolver {
+	return func(ctx context.Context, spec export.Spec, identity string) (lvol.Connection, string, error) {
+		var (
+			conn  lvol.Connection
+			named string
+			err   error
+		)
+		for range max(1, attempts) {
+			attempt, cancel := context.WithTimeout(ctx, timeout)
+			conn, named, err = r(attempt, spec, identity)
+			hung := errors.Is(attempt.Err(), context.DeadlineExceeded)
+			cancel()
+			if err == nil || !hung || ctx.Err() != nil {
+				return conn, named, err
+			}
+		}
+		return conn, named, err
+	}
+}
+
+// createWith assembles the export in the guest with a connection already
+// resolved.
+func (r Relay) createWith(ctx context.Context, spec export.Spec, conn lvol.Connection) error {
+	spec.Connection = &conn
+	return r.Guest.Create(ctx, spec)
 }

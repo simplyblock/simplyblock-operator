@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"k8s.io/apimachinery/pkg/types"
 
@@ -110,6 +111,7 @@ func (s *sim) newGuest(ordinal int) Guest {
 		UID: fmt.Sprintf("u%d", ordinal), Instance: fmt.Sprintf("u%d/c%d", ordinal, ordinal),
 		PodIP: fmt.Sprintf("10.0.0.%d", ordinal+1), Revision: rev1,
 		Ready: true, NodeReady: true, HasSession: true,
+		SessionSince: s.clock.Now().Add(-time.Hour),
 	}
 }
 

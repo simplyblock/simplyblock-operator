@@ -74,6 +74,8 @@ type Supervisor struct {
 	ShutdownGrace time.Duration
 
 	ready atomic.Bool
+	// promoting counts promotions in flight.
+	promoting atomic.Int32
 }
 
 // Run starts the guest and supervises it until ctx is canceled, which shuts
@@ -122,7 +124,7 @@ func (s *Supervisor) Run(ctx context.Context) error {
 				booted = true
 				boot.Stop()
 			}
-			if !booted || healthy {
+			if !booted || healthy || s.promoting.Load() > 0 {
 				unhealthySince = time.Time{}
 				continue
 			}
@@ -206,3 +208,12 @@ func describeExit(err error) string {
 	}
 	return "QEMU " + err.Error()
 }
+
+// PromoteStarted and PromoteEnded bracket a promotion the relay hands the
+// guest. A promoting guest reports unhealthy, and its connect and fence can
+// wait on storage that is failing over: the deadline does not run meanwhile.
+// The operator bounds the call, so a hung promotion still ends.
+func (s *Supervisor) PromoteStarted() { s.promoting.Add(1) }
+
+// PromoteEnded ends the bracket PromoteStarted opened.
+func (s *Supervisor) PromoteEnded() { s.promoting.Add(-1) }

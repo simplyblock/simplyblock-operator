@@ -12,6 +12,7 @@ import (
 	"errors"
 	"net"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -36,6 +37,15 @@ func (m *guestMDS) Promote(_ context.Context, r nfsexportrpc.PromoteRequest) (nf
 }
 
 type fakeMDSRegistry map[link.PeerID]grpc.ClientConnInterface
+
+func (r fakeMDSRegistry) Peer(id link.PeerID) (*link.Peer, error) {
+	if _, ok := r[id]; !ok {
+		return nil, link.ErrNoSession
+	}
+	return &link.Peer{ID: id, ConnectedAt: fakeLinkedAt}, nil
+}
+
+var fakeLinkedAt = time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
 
 func (r fakeMDSRegistry) Conn(id link.PeerID) (grpc.ClientConnInterface, error) {
 	if c, ok := r[id]; ok {
@@ -107,5 +117,15 @@ func TestOnlyAnMDSPeerOfThatNameIsAGuest(t *testing.T) {
 	guests := NewMDSGuests(fakeMDSRegistry{link.NodePeer("mds-0"): serveGuest(t, &guestMDS{})})
 	if guests.HasSession("mds-0") {
 		t.Error("a node peer answered for an MDS pod")
+	}
+}
+
+func TestSessionSinceIsTheHandshakeTimeOfTheLinkedPod(t *testing.T) {
+	guests := NewMDSGuests(fakeMDSRegistry{link.MDSPeer("mds-0"): serveGuest(t, &guestMDS{})})
+	if got := guests.SessionSince("mds-0"); !got.Equal(fakeLinkedAt) {
+		t.Errorf("SessionSince(mds-0) = %v, want %v", got, fakeLinkedAt)
+	}
+	if got := guests.SessionSince("mds-1"); !got.IsZero() {
+		t.Errorf("SessionSince of an unlinked pod = %v, want zero", got)
 	}
 }
