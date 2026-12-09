@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the runner's two names: the guest's hostname is the StatefulSet's,
 // shared by every pod, and the link peer is the pod's own.
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Whether this node's kernel can connect a volume at all: the check the node
 // plugin makes before it starts, and again before a stage brings anything up.
 //

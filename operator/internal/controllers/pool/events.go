@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The reasons this package emits events under.
 //
 // They are collected here rather than declared beside the code that emits them
@@ -80,4 +83,21 @@ const (
 	OperationAborted      = "OperationAborted"
 	StepDeadlineExceeded  = "StepDeadlineExceeded"
 	OperationTargetFailed = "OperationTargetFailed"
+)
+
+// Reasons for a change in whether volumes can be made in the pool, raised once,
+// when the change is written to its status, under the SyncStatus action.
+const (
+	// actionSyncStatus is the operation these report: reading the pool's state.
+	actionSyncStatus = "SyncStatus"
+	// poolStatusInactive is the control plane's word for a disabled pool.
+	poolStatusInactive = "inactive"
+	// msgNoAllowedNode is the status message of a pool whose allowed nodes
+	// resolve to nothing.
+	msgNoAllowedNode = "every node in spec.allowedNodes resolves to nothing, so the pool can place no volume"
+
+	PoolInactive           = "PoolInactive"
+	PoolActive             = "PoolActive"
+	AllowedNodesUnresolved = "AllowedNodesUnresolved"
+	AllowedNodesResolved   = "AllowedNodesResolved"
 )

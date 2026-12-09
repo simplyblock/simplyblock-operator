@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the annotation-spelling check. The inventory's own tests cover the
 // matching, so what is left is that the check reaches the objects that carry
 // these keys, which includes claims in namespaces the installation does not own.

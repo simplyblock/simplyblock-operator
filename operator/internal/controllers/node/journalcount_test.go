@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // How many journal managers a node is added with.
 //
 // The requirement is the control plane's and it has more than one trigger: four

@@ -1,8 +1,12 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What an installed control plane needs in order to serve TLS.
 //
 // The control-plane image already speaks it, and has for as long as the chart
 // installed the control plane itself: SB_TLS_SERVE turns the listener on,
-// SB_TLS_PROVIDER says who signed the certificate, SB_TLS_CONNECT says what the
+// SB_TLS_PROVIDER names the issuer (always cert-manager; the image still reads
+// it, so the value is sent rather than dropped), SB_TLS_CONNECT says what the
 // control plane's own outbound calls do, SB_TLS_CLIENT_AUTH says what it demands
 // of a caller, and the FDB_TLS_* trio is FoundationDB's peer TLS. None of it was
 // reachable once the install moved off the chart, because the ControlPlane spec
@@ -10,10 +14,9 @@
 // whatever a deployment asked for.
 //
 // The certificates themselves are not minted here. They are cert-manager
-// Certificates and an OpenShift service-CA annotation, and the names below are
-// the ones the chart has always issued them under, for the same reason names.go
-// gives: a running deployment refers to them from places this operator does not
-// control.
+// Certificates, under the names the chart has always issued them under, for the
+// same reason names.go gives: a running deployment refers to them from places
+// this operator does not control.
 
 package controlplane
 
@@ -36,13 +39,6 @@ const (
 	// the secret the chart's Certificate issues into and the one a deployment
 	// migrating off the chart already has.
 	ServingCertSecret = "simplyblock-webappapi-tls"
-
-	// openShiftCAConfigMap is where the OpenShift service CA publishes the
-	// bundle its own certificates verify against. It arrives as a ConfigMap
-	// under a key of its own, so the projection below renames it to the ca.crt
-	// the image reads.
-	openShiftCAConfigMap = "simplyblock-certificate-authority"
-	openShiftCAKey       = "service-ca.crt"
 )
 
 // tlsEnv is the TLS half of a control-plane container's environment.
@@ -58,9 +54,7 @@ func tlsEnv(local *simplyblockv1alpha2.LocalControlPlane) []corev1.EnvVar {
 
 	env := []corev1.EnvVar{
 		{Name: "SB_TLS_SERVE", Value: "1"},
-		// The image accepts the provider only in lowercase, and the enum spells
-		// it OpenShift.
-		{Name: "SB_TLS_PROVIDER", Value: utils.NormalizeTLSProvider(string(local.TLSProvider()))},
+		{Name: "SB_TLS_PROVIDER", Value: utils.TLSProviderCertManager},
 	}
 
 	if !local.RequiresClientCertificate() {
@@ -89,13 +83,8 @@ func tlsMount(local *simplyblockv1alpha2.LocalControlPlane) []corev1.VolumeMount
 	}}
 }
 
-// tlsVolume is the material itself, which differs by issuer.
-//
-// cert-manager writes the certificate, its key, and the issuing CA into one
-// Secret, so the Secret is the volume. The OpenShift service CA writes only the
-// certificate and key there and publishes its bundle as a ConfigMap, so the two
-// are projected together and the bundle's key is renamed to the ca.crt the image
-// reads from either provider.
+// tlsVolume is the material itself: cert-manager writes the certificate, its
+// key, and the issuing CA into one Secret, so the Secret is the volume.
 //
 // The Secret is the serving certificate's for every workload of this install.
 // The driver's own tlsVolume takes the name as a parameter, because the node and
@@ -104,27 +93,6 @@ func tlsMount(local *simplyblockv1alpha2.LocalControlPlane) []corev1.VolumeMount
 func tlsVolume(local *simplyblockv1alpha2.LocalControlPlane) []corev1.Volume {
 	if !local.ServesTLS() {
 		return nil
-	}
-
-	if local.TLSProvider() == simplyblockv1alpha2.ControlPlaneTLSOpenShift {
-		return []corev1.Volume{{
-			Name: tlsVolumeName,
-			VolumeSource: corev1.VolumeSource{
-				Projected: &corev1.ProjectedVolumeSource{
-					Sources: []corev1.VolumeProjection{
-						{Secret: &corev1.SecretProjection{
-							LocalObjectReference: corev1.LocalObjectReference{Name: ServingCertSecret},
-						}},
-						{ConfigMap: &corev1.ConfigMapProjection{
-							LocalObjectReference: corev1.LocalObjectReference{Name: openShiftCAConfigMap},
-							Items: []corev1.KeyToPath{{
-								Key: openShiftCAKey, Path: "ca.crt",
-							}},
-						}},
-					},
-				},
-			},
-		}}
 	}
 
 	return []corev1.Volume{{
@@ -143,11 +111,6 @@ func tlsVolume(local *simplyblockv1alpha2.LocalControlPlane) []corev1.Volume {
 // Service without taking the certificate, so every pod mounted a Secret nothing
 // produced.
 //
-// The two issuers do it differently and neither is a choice made here.
-// cert-manager takes a Certificate naming the Service's DNS names, and the
-// OpenShift service CA takes an annotation on the Service itself, which is why
-// this returns objects for one and annotations for the other.
-//
 // The chart's own Certificate for this Service carried a commonName and, under
 // mutual TLS, client auth alongside server auth: this one is also presented
 // outbound, to FoundationDB and to a KMS such as OpenBao. The migration onto
@@ -156,7 +119,7 @@ func tlsVolume(local *simplyblockv1alpha2.LocalControlPlane) []corev1.Volume {
 // identity alias after.
 func servingCertificateObjects(cp *simplyblockv1alpha2.ControlPlane) []client.Object {
 	local := cp.Spec.Source.Local
-	if !local.ServesTLS() || local.TLSProvider() != simplyblockv1alpha2.ControlPlaneTLSCertManager {
+	if !local.ServesTLS() {
 		return nil
 	}
 	cert := utils.BuildServiceServingCertificate(cp.Namespace, ComponentWebAPI, ServingCertSecret)
@@ -166,14 +129,6 @@ func servingCertificateObjects(cp *simplyblockv1alpha2.ControlPlane) []client.Ob
 		}
 	}
 	return []client.Object{cert}
-}
-
-// servingCertAnnotations is the OpenShift half: the service CA signs from an
-// annotation on the Service and writes the result into the Secret it names.
-func servingCertAnnotations(cp *simplyblockv1alpha2.ControlPlane) map[string]string {
-	local := cp.Spec.Source.Local
-	return utils.ServingCertServiceAnnotations(
-		local.ServesTLS(), string(local.TLSProvider()), ServingCertSecret)
 }
 
 // FoundationDB's peer TLS. The database's own connections are a separate
@@ -267,12 +222,8 @@ func fdbClientMount() []corev1.VolumeMount {
 // certificate with only server auth fails the half of the handshake where it is
 // the client. That is why this is its own builder rather than the serving one
 // above: BuildServiceServingCertificate names a server and nothing else.
-//
-// Nothing is issued under the OpenShift service CA, which signs from an
-// annotation on a Service, and these processes have none.
 func fdbPeerCertificate(cp *simplyblockv1alpha2.ControlPlane) []client.Object {
-	if !fdbPeerTLS(cp) ||
-		cp.Spec.Source.Local.TLSProvider() != simplyblockv1alpha2.ControlPlaneTLSCertManager {
+	if !fdbPeerTLS(cp) {
 		return nil
 	}
 

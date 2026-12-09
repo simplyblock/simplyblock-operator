@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Which block devices a host has, and what each one is.
 //
 // The rest of this package resolves a path it was handed. This file enumerates,
@@ -272,6 +275,13 @@ type Disk struct {
 	// whether or not those partitions carry anything.
 	Partitions []string
 
+	// Parent is the kernel name of the disk a partition is on, and is empty
+	// for anything that is not a partition. It is read from where sysfs puts
+	// the partition, inside its disk's directory, because the name does not
+	// say: sda1 and nvme0n1p1 follow two conventions, and a caller that
+	// parsed them would be guessing at a third.
+	Parent string
+
 	// Holders is the kernel names of the devices stacked directly on top of
 	// this one: the device-mapper node of a volume group that took it, the
 	// software-RAID array it is a member of. A device with a holder is a device
@@ -365,6 +375,9 @@ func scanOne(cfg ScanConfig, dir, name string) (Disk, error) {
 		// What was read stays reported: the alternative is losing the rest of
 		// the host over one disk that was removed.
 		return disk, nil
+	}
+	if disk.Kind == KindPartition {
+		disk.Parent = filepath.Base(filepath.Dir(filepath.Clean(resolved)))
 	}
 	disk.Virtual = sysfs.IsVirtual(resolved)
 	disk.PCIAddress = sysfs.PCIAddressOf(resolved)

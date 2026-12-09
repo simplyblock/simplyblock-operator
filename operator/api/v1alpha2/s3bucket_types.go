@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // s3bucket_types.go defines the S3Bucket CRD: the desired existence of one S3
 // bucket, its backing PersistentVolumeClaim, its pNFS export, and the
 // per-node mount deliveries that make its gateway's pods see it
@@ -53,6 +56,7 @@ type S3BucketSpec struct {
 	// reconciles to a PVC expansion. A decrease is rejected, the same
 	// restriction the PVC it wraps already carries.
 	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:Minimum=1
 	// +kubebuilder:validation:XValidation:rule="self >= oldSelf",message="capacityBytes cannot decrease"
 	CapacityBytes int64 `json:"capacityBytes"`
 

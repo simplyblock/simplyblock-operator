@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // What the DR hub knows about its sites, for the forms: values are proposed
 // and offered from it, validated against it, and typed by hand only behind an

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The address the storage-node API EndpointSlice publishes for a worker: the
 // worker's own IP while the agent runs on the host network, and the agent pod's
 // IP once the cluster declares spec.storageNodes.network (design §5.2).

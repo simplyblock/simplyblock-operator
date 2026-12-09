@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Unit tests for the kubectl wrapper's reads against a faked kubectl.
 
 Covered here: listing pods rides out an API server that is briefly unreachable, and still

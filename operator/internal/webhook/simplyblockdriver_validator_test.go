@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the SimplyblockDriver singleton, which is the rule that a
 // Kubernetes cluster holds one CSI driver deployment.
 //

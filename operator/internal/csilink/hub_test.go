@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the two parts of the hub with behavior worth pinning: the
 // certificate reloader, which decides when a keypair on disk has been rotated
 // (getting that wrong means a long-lived listener serves an expired certificate
@@ -6,6 +9,7 @@
 package csilink
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -13,6 +17,8 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
+	"io"
 	"maps"
 	"math/big"
 	"net"
@@ -24,6 +30,9 @@ import (
 
 	"github.com/simplyblock/atlas/link"
 )
+
+// loopback binds a listener test to a free local port.
+const loopback = "127.0.0.1:0"
 
 // writeKeyPair writes a fresh self-signed keypair over the two paths and
 // returns the certificate's serial, which is what tells one generation from the
@@ -280,7 +289,12 @@ func handshake(t *testing.T, listener net.Listener, roots *x509.CertPool, client
 		}
 		defer func() { _ = conn.Close() }()
 		_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
-		serverErr <- conn.(*tls.Conn).Handshake()
+		hs, ok := conn.(interface{ Handshake() error })
+		if !ok {
+			serverErr <- errors.New("the hub accepted the peer without TLS")
+			return
+		}
+		serverErr <- hs.Handshake()
 	}()
 
 	cfg := &tls.Config{RootCAs: roots, ServerName: "hub.test", MinVersion: tls.VersionTLS13}
@@ -308,13 +322,13 @@ func handshake(t *testing.T, listener net.Listener, roots *x509.CertPool, client
 
 // The serving certificate is issued in the cluster and mounted from an optional
 // Secret, so the operator starts before it exists. The hub has to come up
-// anyway and begin serving TLS once it lands. Plaintext in the meantime is not
-// an option: the peers would hand it their tokens.
+// anyway and begin serving TLS once it lands. A peer that dials TLS is not
+// served plaintext in the meantime: it would hand the hub its token.
 func TestHubStartsBeforeItsCertificateExists(t *testing.T) {
 	ca := newLinkCA(t)
 	dir := t.TempDir()
 	cfg := Config{
-		BindAddress: "127.0.0.1:0",
+		BindAddress: loopback,
 		CertFile:    filepath.Join(dir, "tls.crt"),
 		KeyFile:     filepath.Join(dir, "tls.key"),
 	}
@@ -347,7 +361,7 @@ func TestHubRequiresAClientCertificateFromItsCA(t *testing.T) {
 	ca := newLinkCA(t)
 	dir := t.TempDir()
 	cfg := Config{
-		BindAddress:  "127.0.0.1:0",
+		BindAddress:  loopback,
 		CertFile:     filepath.Join(dir, "tls.crt"),
 		KeyFile:      filepath.Join(dir, "tls.key"),
 		ClientCAFile: filepath.Join(dir, "ca.crt"),
@@ -386,5 +400,156 @@ func TestHubRequiresAClientCertificateFromItsCA(t *testing.T) {
 	}
 	if err := handshake(t, listener, roots, clientCert(newLinkCA(t), "simplyblock-csi-node")); err == nil {
 		t.Error("a client certificate from another CA was admitted")
+	}
+}
+
+// plaintext dials the listener once without TLS, sends a few bytes, and returns
+// what the hub's side read, or the error it read them with.
+func plaintext(t *testing.T, listener net.Listener) ([]byte, error) {
+	t.Helper()
+	type result struct {
+		got []byte
+		err error
+	}
+	served := make(chan result, 1)
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			served <- result{err: err}
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+		got := make([]byte, 4)
+		_, err = io.ReadFull(conn, got)
+		served <- result{got: got, err: err}
+	}()
+
+	conn, err := net.DialTimeout("tcp", listener.Addr().String(), 5*time.Second)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer func() { _ = conn.Close() }()
+	if _, err := conn.Write([]byte("ping")); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+
+	select {
+	case r := <-served:
+		return r.got, r.err
+	case <-time.After(5 * time.Second):
+		t.Fatal("the hub saw no connection")
+		return nil, nil
+	}
+}
+
+// The OLM bundle mounts the link's Secret on every install, so the hub has a
+// certificate path even when the ControlPlane turns TLS off and nothing issues
+// one. Those peers dial plaintext, and the hub has to serve them, while a peer
+// that dials TLS still gets TLS and nothing else.
+//
+// Regression: 2026-12-03-csi-link-cert-path-tls-off
+func TestHubServesEachPeerTheWayItDials(t *testing.T) {
+	ca := newLinkCA(t)
+	dir := t.TempDir()
+	cfg := Config{
+		BindAddress: loopback,
+		CertFile:    filepath.Join(dir, "tls.crt"),
+		KeyFile:     filepath.Join(dir, "tls.key"),
+	}
+	listener, err := listen(cfg)
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+
+	got, err := plaintext(t, listener)
+	if err != nil || !bytes.Equal(got, []byte("ping")) {
+		t.Fatalf("a plaintext peer with no certificate issued: read %q, %v", got, err)
+	}
+
+	certPEM, keyPEM := ca.issue(t, "hub.test", x509.ExtKeyUsageServerAuth)
+	writeFile(t, cfg.CertFile, certPEM)
+	writeFile(t, cfg.KeyFile, keyPEM)
+	roots := x509.NewCertPool()
+	roots.AddCert(ca.cert)
+	if err := handshake(t, listener, roots, nil); err != nil {
+		t.Errorf("a TLS peer once the certificate arrived: %v", err)
+	}
+	got, err = plaintext(t, listener)
+	if err != nil || !bytes.Equal(got, []byte("ping")) {
+		t.Errorf("a plaintext peer once the certificate arrived: read %q, %v", got, err)
+	}
+}
+
+// Mutual TLS is the client certificate check, and a plaintext peer would skip
+// it, so under mutual TLS the hub serves TLS alone.
+func TestHubRefusesPlaintextUnderMutualTLS(t *testing.T) {
+	ca := newLinkCA(t)
+	dir := t.TempDir()
+	cfg := Config{
+		BindAddress:  loopback,
+		CertFile:     filepath.Join(dir, "tls.crt"),
+		KeyFile:      filepath.Join(dir, "tls.key"),
+		ClientCAFile: filepath.Join(dir, "ca.crt"),
+	}
+	certPEM, keyPEM := ca.issue(t, "hub.test", x509.ExtKeyUsageServerAuth)
+	writeFile(t, cfg.CertFile, certPEM)
+	writeFile(t, cfg.KeyFile, keyPEM)
+	writeFile(t, cfg.ClientCAFile, ca.pem())
+
+	listener, err := listen(cfg)
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+
+	if got, err := plaintext(t, listener); err == nil {
+		t.Errorf("a plaintext peer was served under mutual TLS: read %q", got)
+	}
+}
+
+// A peer that connects and sends nothing holds a read in the hub. Closing the
+// connection has to end that read, or a session torn down at shutdown never
+// finishes.
+func TestClosingASilentPeerEndsItsRead(t *testing.T) {
+	listener, err := listen(Config{
+		BindAddress: loopback,
+		CertFile:    filepath.Join(t.TempDir(), "tls.crt"),
+		KeyFile:     filepath.Join(t.TempDir(), "tls.key"),
+	})
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+
+	peer, err := net.Dial("tcp", listener.Addr().String())
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	t.Cleanup(func() { _ = peer.Close() })
+	conn, err := listener.Accept()
+	if err != nil {
+		t.Fatalf("accept: %v", err)
+	}
+
+	readDone := make(chan struct{})
+	go func() {
+		_, _ = conn.Read(make([]byte, 1))
+		close(readDone)
+	}()
+	time.Sleep(100 * time.Millisecond)
+
+	closed := make(chan struct{})
+	go func() {
+		_ = conn.Close()
+		close(closed)
+	}()
+	for _, done := range []chan struct{}{closed, readDone} {
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+			t.Fatal("closing a connection whose peer sent nothing hung")
+		}
 	}
 }

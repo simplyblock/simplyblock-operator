@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a run says about workers whose kernel cannot mount a volume over more
 // than one path.
 //

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Creating and deleting a volume, and the idempotency each RPC owes: the CSI
 // spec lets kubelet retry any of them, so every one has to reconcile against a
 // volume that may already exist.
@@ -41,7 +44,7 @@ func (cs *Server) CreateVolume(
 
 	// fsType "pnfs" is served by an export rather than a block device. The
 	// access mode does not decide it.
-	pnfs, err := isPNFSRequest(req.GetVolumeCapabilities())
+	pnfs, err := checkCapabilities(req)
 	if err != nil {
 		return nil, err
 	}

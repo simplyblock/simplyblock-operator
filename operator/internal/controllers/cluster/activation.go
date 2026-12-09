@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The Awaiting step of an Activate, and the retry of an attempt the control
 // plane gave up on.
 //

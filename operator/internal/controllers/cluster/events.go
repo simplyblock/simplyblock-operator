@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The reasons this package emits events under.
 //
 // They are collected here rather than declared beside the code that raises them
@@ -61,6 +64,19 @@ const (
 	// LeaderSiteRecorded says the leader wrote its site to the cluster record.
 	LeaderSiteRecorded = "LeaderSiteRecorded"
 
+	// BackupConfigured says spec.backup was sent to the control plane and
+	// accepted: the cluster had no backup configuration, and now does. It
+	// never fires again for a given cluster, because the control plane
+	// refuses a second one.
+	BackupConfigured = "BackupConfigured"
+
+	// BackupConfigRefused says spec.backup was sent to the control plane and
+	// refused as invalid (the credentials or the location itself), quoting
+	// its message. Not fired for the already-configured refusal, which is the
+	// ordinary outcome of every pass after the first that sent it
+	// successfully and carries nothing to report.
+	BackupConfigRefused = "BackupConfigRefused"
+
 	// WorkerUnreachable holds a follower one of whose workers the control plane
 	// cannot reach.
 	WorkerUnreachable = "WorkerUnreachable"
@@ -70,6 +86,13 @@ const (
 	// these are the record that something happened in it.
 	TaskCompleted = "TaskCompleted"
 	TaskCanceled  = "TaskCanceled"
+
+	// DevicesGrown, DevicesNotGrown, and DeviceShrunk report a GrowDevices: the
+	// factor every data device grew by and the capacity left unused, why
+	// nothing grew, and a warning per device whose block device shrank.
+	DevicesGrown    = "DevicesGrown"
+	DevicesNotGrown = "DevicesNotGrown"
+	DeviceShrunk    = "DeviceShrunk"
 
 	// TaskGaveUp is a task that left the window having been restarted, which is
 	// the control plane reporting a failure rather than a finish. Its own status
@@ -115,6 +138,19 @@ const (
 	// because the control plane stopped listing it or its removal started
 	// after the walk was planned.
 	NodeSkipped = "NodeSkipped"
+
+	// BatchShortened says the control plane refused to shut down a later node
+	// of a failure domain the walk was taking down together, so the nodes
+	// already down are restarted without it and it is walked afterward.
+	BatchShortened = "BatchShortened"
+
+	// NodeCurrent says an OutOfDate walk passed over a node because it already
+	// ran its desired images when the walk reached it.
+	NodeCurrent = "NodeCurrent"
+
+	// ImageMismatch says a node came back from the walk's restart on images
+	// other than its desired ones, so the walk stopped.
+	ImageMismatch = "ImageMismatch"
 
 	// FailureDomainNotReady says an activation is waiting because the cluster's
 	// failure domains do not yet hold an equal number of hosts.
@@ -162,4 +198,22 @@ const (
 	// AggregateCapacityThreshold says the members' combined capacity crossed
 	// the supercluster's warning or critical threshold.
 	AggregateCapacityThreshold = "AggregateCapacityThreshold"
+)
+
+// Control-plane status reasons, raised on the StorageCluster once, when the
+// control plane's own word for the cluster changes, under the SyncStatus
+// action. The Warnings are a cluster serving less than before.
+const (
+	// actionSyncStatus is the operation these report: reading the cluster's
+	// state from the control plane.
+	actionSyncStatus = "SyncStatus"
+	// clusterStatusReadOnly is the control plane's word for a cluster that
+	// takes no writes, which the phase reads as Degraded.
+	clusterStatusReadOnly = "read_only"
+
+	ClusterDegraded    = "ClusterDegraded"
+	ClusterReadOnly    = "ClusterReadOnly"
+	ClusterSuspended   = "ClusterSuspended"
+	ClusterUnavailable = "ClusterUnavailable"
+	ClusterRecovered   = "ClusterRecovered"
 )

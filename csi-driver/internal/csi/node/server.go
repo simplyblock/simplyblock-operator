@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The node service: the CSI RPCs that run on the node the volume is attached
 // to, rather than wherever the controller plugin happens to be.
 package node
@@ -5,6 +8,7 @@ package node
 import (
 	"context"
 
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/simplyblock/atlas/controlplane"
@@ -57,11 +61,20 @@ type Server struct {
 	// mapping it holds. Nil before the service is built, when nothing is held.
 	swapGate   swapGate
 	kubeClient kubernetes.Interface
-	manager    *sbkube.Manager
-	guardian   *guardian.Guardian
+	// exports reads NFSExports for a pNFS volume's health. Nil disables it.
+	exports  dynamic.Interface
+	manager  *sbkube.Manager
+	guardian *guardian.Guardian
+	// maxAttachedVolumes is how many volumes this worker may have attached at a
+	// time, reported to the scheduler by NodeGetInfo. Zero is no limit.
+	maxAttachedVolumes int64
 	// deviceMapper is whether this host can run the dmLinear indirection, as
 	// the probe at start found it. Set before the service serves.
 	deviceMapper bool
+	// publishMapper makes the read-only device a raw-block volume is published
+	// through when a pod asks for it read-only (publish_readonly.go). Nil is
+	// the host's dmsetup.
+	publishMapper publishMapper
 
 	// The stretched cluster's stage gate (syncgate.go): this node's site and
 	// whether a cluster is sync, and where a volume is led from. Seams, so the

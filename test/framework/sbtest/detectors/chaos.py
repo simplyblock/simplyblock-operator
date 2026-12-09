@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Whether every pod the run restarted on purpose came back.
 
 `chaos.restart` deletes the metadata server, a node plugin, or the controller mid-run. A

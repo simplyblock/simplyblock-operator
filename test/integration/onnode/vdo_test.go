@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 //go:build linux
 
 // A VDO volume whose creation was interrupted, and what the next bring-up does

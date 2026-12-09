@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the per-device I/O family: which query is issued, and how the series
 // it returns are folded into one reading per device.
 

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Meta-detectors: checks on the evidence itself.
 
 These answer "can this run be judged at all?", which is a different question from "did it

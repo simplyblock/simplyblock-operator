@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Precompiles the JSX sources into dist/app.js and dist/mock.js.
 // Each file is wrapped in its own function scope, exactly as
 // <script type="text/babel"> did — sibling files share only what they publish
@@ -24,8 +27,15 @@ const compile = files => files.map(f => {
   return `// ---- ${f} ----\n(function(){\n${code}\n})();`;
 }).join("\n");
 
+// The bundles are regenerated on every build, so the license header is written
+// here rather than added to dist/ by hand.
+// REUSE-IgnoreStart
+const header = "// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH\n// SPDX-License-Identifier: Apache-2.0\n\n" +
+  "// generated — do not edit; see build.md\n";
+// REUSE-IgnoreEnd
+
 mkdirSync("dist", {recursive: true});
-writeFileSync("dist/mock.js", "// generated — do not edit; see build.md\n" + compile(MOCK));
-writeFileSync("dist/app.js", "// generated — do not edit; see build.md\n" + compile(APP));
+writeFileSync("dist/mock.js", header + compile(MOCK));
+writeFileSync("dist/app.js", header + compile(APP));
 if (!/dist\/app\.js/.test(html)) throw new Error("index.html does not load dist/app.js");
 console.log(`bundled ${MOCK.length} mock + ${APP.length} app sources into dist/`);

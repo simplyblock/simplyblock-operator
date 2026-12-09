@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package runner
 
 import (
@@ -63,7 +66,7 @@ func TestStartedProcessCanBeKilled(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- proc.Wait() }()
 	select {
-	case <-done:
+	case <-done: //nolint:errcheck // a killed process exits with an error, and only its exit is under test
 	case <-time.After(5 * time.Second):
 		t.Fatal("killed process did not exit")
 	}

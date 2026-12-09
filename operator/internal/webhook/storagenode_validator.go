@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StorageNode admission guard, which answers two different kinds of question.
 //
 // On create it resolves spec.clusterRef and checks the node's configuration
@@ -276,13 +279,13 @@ func deviceClassDenial(
 		// so they are rejected rather than ignored: a filter that silently selects
 		// nothing is a node that comes up with no devices and no reason given.
 		var stated []string
-		if len(config.PcieAllowList) > 0 {
+		if len(config.PcieAllowList) > 0 { //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
 			stated = append(stated, "spec.config.pcieAllowList")
 		}
-		if len(config.PcieDenyList) > 0 {
+		if len(config.PcieDenyList) > 0 { //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
 			stated = append(stated, "spec.config.pcieDenyList")
 		}
-		if config.PcieModel != "" {
+		if config.PcieModel != "" { //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
 			stated = append(stated, "spec.config.pcieModel")
 		}
 		if len(stated) > 0 {

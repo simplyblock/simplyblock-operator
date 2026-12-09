@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // StorageGroupBackup: one backup of a whole consistency group, taken on demand.
 //
 // A StorageBackup is one copy of one volume. A group backup is N copies of one

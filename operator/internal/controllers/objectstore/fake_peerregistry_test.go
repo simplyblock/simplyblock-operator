@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // fakePeerRegistry stands in for a real csi-link session (design-bucket-
 // provisioning.md §5.2, §11): the real one is a node's CSI plugin dialing the
 // operator over TLS and answering bucketdeliveryrpc on the connection it

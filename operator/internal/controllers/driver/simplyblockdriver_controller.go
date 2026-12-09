@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The reconciler that turns a SimplyblockDriver into a running CSI driver.
 //
 // It applies the deployment's eighteen objects, keeps the two ownership
@@ -19,8 +22,10 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	storagev1 "k8s.io/api/storage/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -67,6 +72,9 @@ const (
 	reasonAdoptionRefused   = "AdoptionRefused"
 	reasonNoImage           = "NoImage"
 	reasonSnapshotsEnabled  = "SnapshotsEnabled"
+	// reasonSnapshotClassRemoved records the class pruned when snapshots
+	// are turned off.
+	reasonSnapshotClassRemoved = "SnapshotClassRemoved"
 	// The same reasons the export reconciler records for the same update.
 	reasonMDSUpdated          = "MDSUpdated"
 	reasonMDSResourcesInvalid = "MDSResourcesInvalid"
@@ -235,6 +243,12 @@ func (r *SimplyblockDriverReconciler) Reconcile(ctx context.Context, req ctrl.Re
 
 	met, err := r.apply(ctx, effective)
 	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if err := r.pruneCSIAddons(ctx, effective); err != nil {
+		return ctrl.Result{}, err
+	}
+	if err := r.pruneSnapshotClass(ctx, effective); err != nil {
 		return ctrl.Result{}, err
 	}
 	logger.V(1).Info("applied the driver deployment", "driver", names(&d).csiDriver, "adopted", met)
@@ -494,7 +508,12 @@ func (r *SimplyblockDriverReconciler) desired(
 		objects = append(objects, csiAddonsRole(d), csiAddonsRoleBinding(d), csiAddonsAuthDelegatorBinding(d))
 	}
 	objects = append(objects, clientCertificates(d)...)
-	objects = append(objects, nodeDaemonSet(d, image), withSiteLink(controllerStatefulSet(d, image), r.SiteLink), csiDriver(d))
+	groupVersion, err := r.groupSnapshotAPIVersion(ctx)
+	if err != nil {
+		return nil, err
+	}
+	controller := withGroupSnapshotAPI(withSiteLink(controllerStatefulSet(d, image), r.SiteLink), d, groupVersion)
+	objects = append(objects, nodeDaemonSet(d, image), controller, csiDriver(d))
 
 	// The class is this deployment's and is applied wherever the kinds exist,
 	// but only where they exist: a cluster serving no snapshot API has no kind
@@ -669,7 +688,8 @@ func (r *SimplyblockDriverReconciler) recordOrigin(
 // when it changes.
 //
 // Missing is revised to Detected once the cluster serves the API, so the field
-// tells an administrator that the fix worked.
+// tells an administrator that the fix worked. Turning volume snapshots off
+// clears it: the class goes with the toggle, so no origin is left to report.
 func (r *SimplyblockDriverReconciler) recordSnapshotSupport(
 	ctx context.Context, d *simplyblockv1alpha2.SimplyblockDriver,
 ) error {
@@ -677,8 +697,13 @@ func (r *SimplyblockDriverReconciler) recordSnapshotSupport(
 	if err != nil {
 		return err
 	}
-	if origin == "" || origin == d.Status.SnapshotSupport {
+	if origin == d.Status.SnapshotSupport {
 		return nil
+	}
+	if origin == "" {
+		return r.writeStatus(ctx, d, func(status *simplyblockv1alpha2.SimplyblockDriverStatus) {
+			status.SnapshotSupport = ""
+		})
 	}
 
 	if origin == simplyblockv1alpha2.SnapshotSupportOriginMissing {
@@ -778,10 +803,77 @@ func (r *SimplyblockDriverReconciler) finalize(ctx context.Context, d *simplyblo
 	return r.Update(ctx, d)
 }
 
+// pruneCSIAddons removes the csi-addons Role and bindings once the sidecar is
+// turned off. desired stops applying them, but an apply never deletes, and left
+// behind they grant the controller's account permissions for a sidecar that no
+// longer runs. Only objects this deployment controls, or labeled as its own for
+// the cluster-scoped binding, are removed.
+func (r *SimplyblockDriverReconciler) pruneCSIAddons(ctx context.Context, d *simplyblockv1alpha2.SimplyblockDriver) error {
+	if csiAddonsEnabled(d) {
+		return nil
+	}
+	n := names(d)
+	if err := r.deleteOwned(ctx, d, &rbacv1.RoleBinding{}, n.roleBinding(csiAddonsComponent)); err != nil {
+		return err
+	}
+	if err := r.deleteOwned(ctx, d, &rbacv1.Role{}, n.csiAddonsRole); err != nil {
+		return err
+	}
+	binding := &rbacv1.ClusterRoleBinding{}
+	key := client.ObjectKey{Name: n.clusterRoleBinding("csi-addons-auth-delegator")}
+	if err := r.Get(ctx, key, binding); err != nil {
+		if errors.IsNotFound(err) {
+			return nil
+		}
+		return fmt.Errorf("read ClusterRoleBinding %s: %w", key.Name, err)
+	}
+	if !mayDelete(binding) {
+		return nil
+	}
+	if err := r.Delete(ctx, binding); err != nil && !errors.IsNotFound(err) {
+		return fmt.Errorf("delete ClusterRoleBinding %s: %w", key.Name, err)
+	}
+	return nil
+}
+
+// pruneSnapshotClass removes the snapshot class once snapshots are turned off.
+// desired stops applying it, but an apply never deletes, and left behind it
+// keeps taking new VolumeSnapshots for a deployment that no longer offers them.
+// Existing snapshots do not need it: their content carries the driver and the
+// deletion policy itself. The class is cluster-scoped, so only one labeled as
+// this deployment's own is removed, and a cluster serving no snapshot API has
+// none to remove.
+func (r *SimplyblockDriverReconciler) pruneSnapshotClass(
+	ctx context.Context, d *simplyblockv1alpha2.SimplyblockDriver,
+) error {
+	if snapshotsEnabled(d) {
+		return nil
+	}
+	class := &unstructured.Unstructured{}
+	class.SetGroupVersionKind(volumeSnapshotClassGVK)
+	name := names(d).snapshotClass
+	if err := r.Get(ctx, client.ObjectKey{Name: name}, class); err != nil {
+		if errors.IsNotFound(err) || meta.IsNoMatchError(err) {
+			return nil
+		}
+		return fmt.Errorf("read VolumeSnapshotClass %s: %w", name, err)
+	}
+	if !mayDelete(class) {
+		return nil
+	}
+	if err := r.Delete(ctx, class); err != nil && !errors.IsNotFound(err) {
+		return fmt.Errorf("delete VolumeSnapshotClass %s: %w", name, err)
+	}
+	r.event(d, corev1.EventTypeNormal, reasonSnapshotClassRemoved,
+		fmt.Sprintf("removed %s with volume snapshots turned off; existing snapshots are kept", name))
+	return nil
+}
+
 // ownedClusterScoped is everything the finalizer has to consider: the
-// cluster-scoped half of the object set, and the snapshot class whether or not
-// the toggle currently asks for it. A class applied while snapshots were
-// enabled is one nothing else would ever remove.
+// cluster-scoped half of the object set, and the snapshot class and the
+// csi-addons auth-delegator binding whether or not their toggles currently ask
+// for them. A class applied while snapshots were enabled, or a binding applied
+// while csi-addons was on, is one nothing else would ever remove.
 //
 // It is built here rather than filtered out of desired, because the two answer
 // different questions. desired is what to apply now, and on a cluster serving no
@@ -799,7 +891,7 @@ func (r *SimplyblockDriverReconciler) ownedClusterScoped(
 	for _, crb := range clusterRoleBindings(d) {
 		out = append(out, crb)
 	}
-	return append(out, csiDriver(d), volumeSnapshotClass(d))
+	return append(out, csiDriver(d), volumeSnapshotClass(d), csiAddonsAuthDelegatorBinding(d))
 }
 
 // deploymentHolder is the object that owns the deployment: the oldest in the
@@ -911,7 +1003,7 @@ func (r *SimplyblockDriverReconciler) driversWithMDS(ctx context.Context, _ clie
 }
 
 // driversReferencingSecret maps a Secret event to the drivers whose
-// spec.remoteClusters name it.
+// spec.remoteClusters name it, for credentials or a CA bundle.
 func (r *SimplyblockDriverReconciler) driversReferencingSecret(ctx context.Context, obj client.Object) []reconcile.Request {
 	var drivers simplyblockv1alpha2.SimplyblockDriverList
 	if err := r.List(ctx, &drivers, client.InNamespace(obj.GetNamespace())); err != nil {
@@ -921,7 +1013,8 @@ func (r *SimplyblockDriverReconciler) driversReferencingSecret(ctx context.Conte
 	var requests []reconcile.Request
 	for _, d := range drivers.Items {
 		if slices.ContainsFunc(d.Spec.RemoteClusters, func(rc simplyblockv1alpha2.RemoteStorageCluster) bool {
-			return rc.CredentialsSecretRef.Name == obj.GetName()
+			return rc.CredentialsSecretRef.Name == obj.GetName() ||
+				(rc.CABundleSecretRef != nil && rc.CABundleSecretRef.Name == obj.GetName())
 		}) {
 			requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&d)})
 		}

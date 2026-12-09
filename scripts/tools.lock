@@ -23,10 +23,10 @@ clusteradm v1.3.1 darwin arm64 sha256:fd92e1aef695aec1cba9459fc6764b2845e75d8072
 clusteradm v1.3.1 linux amd64 sha256:20f5b0f57af27619d8337ee7255d95a76b6ce101f782b30284abebdab0255aef
 clusteradm v1.3.1 linux arm64 sha256:973af6a36363026942aaca10ac2f04cb02778baaff9e4f1d70b700ba24c68d56
 controller-gen v0.21.0 module all h1:KXDQza3bgjlPY6xLR63tI/40gzjhyUAvkCrwzd2/6cs=
-golangci-lint v2.11.4 darwin amd64 sha256:c900d4048db75d1edfd550fd11cf6a9b3008e7caa8e119fcddbc700412d63e60
-golangci-lint v2.11.4 darwin arm64 sha256:02db2a2dae8b26812e53b0688a6f617e3ef1f489790e829ea22862cf76945675
-golangci-lint v2.11.4 linux amd64 sha256:200c5b7503f67b59a6743ccf32133026c174e272b930ee79aa2aa6f37aca7ef1
-golangci-lint v2.11.4 linux arm64 sha256:3bcfa2e6f3d32b2bf5cd75eaa876447507025e0303698633f722a05331988db4
+golangci-lint v2.15.0 darwin amd64 sha256:767b899a28285e88ded2823d5dcc4bc5ef681173eb2d80f029a7b17ee4ece3b8
+golangci-lint v2.15.0 darwin arm64 sha256:d1e409481a8ca846c4bc97e781eb5cb1bd5c23353a0b3977a1cbda1b1b6447d5
+golangci-lint v2.15.0 linux amd64 sha256:9b7fe6a6bf6334b98decf8d86b11415ea7889afdabdd1959fdce23af2a9ebcea
+golangci-lint v2.15.0 linux arm64 sha256:b4d8f17068b35ee6060cc2f69a16fb48740d706fbba81661c318649c114a6998
 kustomize v5.7.1 darwin amd64 sha256:4a0dff80c5644df6bc8f51b342842969004cb6ba5f94dddaabbea7483493273d
 kustomize v5.7.1 darwin arm64 sha256:073e9d16d5a235e2ff83e62d6b76edb5d962adbc33be1e4860c4b3f1f39b33b9
 kustomize v5.7.1 linux amd64 sha256:ea375e7372f9aa029129d4b2d16c66b7750b7f1213c4f66f910d981c895818d8

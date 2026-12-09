@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The cluster-file stamp: what rolls the management API's pods when the
 // FoundationDB operator moves the coordinators, in place of a third-party
 // reloader. It lives beside the install because it is applied with the
@@ -29,10 +32,23 @@ const clusterFileHashAnnotation = "storage.simplyblock.io/cluster-file-hash"
 // nothing: the FoundationDB operator writes it, and the next pass stamps it. A
 // file that vanishes leaves the stamp the workload already carries, so its
 // absence is not a template change.
+//
+// The task runner keeps the stamp it carries while the hold is on
+// (taskshold.go): a coordinator move in the middle of a node add is not a
+// reason to start the add again. It is stamped on the first pass after the hold
+// is off. The hold is handed in, and is the one the pass wrote the runner's
+// budget from, so the budget and the stamp cannot disagree within a pass.
 func (r *ControlPlaneReconciler) managementAPIStamped(
-	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane,
+	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane, hold tasksHold,
 ) ([]client.Object, error) {
 	objects := managementAPIObjects(cp)
+	if r.OpenShift {
+		objects = openShiftPrometheus(cp, objects)
+	}
+	objects, err := r.prometheusGated(ctx, cp, objects)
+	if err != nil {
+		return nil, err
+	}
 
 	var file corev1.ConfigMap
 	key := client.ObjectKey{Namespace: cp.Namespace, Name: clusterFileConfigMapName}
@@ -45,8 +61,15 @@ func (r *ControlPlaneReconciler) managementAPIStamped(
 
 	hash := hashConfigMapData(file.Data)
 	for _, obj := range objects {
-		if d, ok := obj.(*appsv1.Deployment); ok && mountsClusterFile(d) {
-			stampPodTemplate(d, hash)
+		d, ok := obj.(*appsv1.Deployment)
+		if !ok || !mountsClusterFile(d) {
+			continue
+		}
+		stampPodTemplate(d, hash)
+		if hold.held && d.Name == ComponentTasks {
+			if err := r.keepLiveStamp(ctx, d); err != nil {
+				return nil, err
+			}
 		}
 	}
 	return objects, nil
@@ -60,16 +83,22 @@ func (r *ControlPlaneReconciler) keepLiveStamps(ctx context.Context, objects []c
 		if !ok || !mountsClusterFile(desired) {
 			continue
 		}
-		var live appsv1.Deployment
-		if err := r.Get(ctx, client.ObjectKeyFromObject(desired), &live); err != nil {
-			if apierrors.IsNotFound(err) {
-				continue
-			}
+		if err := r.keepLiveStamp(ctx, desired); err != nil {
 			return err
 		}
-		if hash, stamped := live.Spec.Template.Annotations[clusterFileHashAnnotation]; stamped {
-			stampPodTemplate(desired, hash)
-		}
+	}
+	return nil
+}
+
+// keepLiveStamp gives the desired Deployment the stamp its live object carries.
+// One that is not there yet, or carries none, is left as it was handed in.
+func (r *ControlPlaneReconciler) keepLiveStamp(ctx context.Context, desired *appsv1.Deployment) error {
+	var live appsv1.Deployment
+	if err := r.Get(ctx, client.ObjectKeyFromObject(desired), &live); err != nil {
+		return client.IgnoreNotFound(err)
+	}
+	if hash, stamped := live.Spec.Template.Annotations[clusterFileHashAnnotation]; stamped {
+		stampPodTemplate(desired, hash)
 	}
 	return nil
 }

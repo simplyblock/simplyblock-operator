@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The JoinConsistencyGroup action: a volume whose claim gained the
 // consistency-group label is migrated onto its group's node, added to the
 // group, and brought into the group's NVMe-oF subsystem while its consumers

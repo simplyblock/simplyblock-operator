@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package controlplane
 
 import (
@@ -189,7 +192,7 @@ func TestClientListVolumes(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`[{"id":"` + testVolume + `","name":"vol1","pool_name":"pool1","size":100,` +
 			`"ns_id":1,"nqn":"nqn.a"},{"id":"44444444-4444-4444-4444-444444444444","name":"vol2",` +
-			`"pool_name":"pool1","size":200,"ns_id":2,"nqn":"nqn.b"}]`))
+			`"pool_name":"pool1","size":200,"ns_id":2,"nqn":"nqn.b","status":"in_deletion"}]`))
 	})
 
 	vols, err := c.ListVolumes(context.Background(), testCluster, testPool)
@@ -204,6 +207,11 @@ func TestClientListVolumes(t *testing.T) {
 	}
 	if vols[1].Name != "vol2" || vols[1].SizeBytes != 200 {
 		t.Errorf("vols[1] = %+v", vols[1])
+	}
+	// The status separates a volume that is being deleted from one a caller can
+	// adopt by its name.
+	if vols[1].Status != "in_deletion" {
+		t.Errorf("vols[1].Status = %q, want the control plane's in_deletion", vols[1].Status)
 	}
 }
 

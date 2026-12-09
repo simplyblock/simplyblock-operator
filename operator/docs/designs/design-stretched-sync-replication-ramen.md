@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Design Document: One Storage Cluster across Two Kubernetes Clusters, driven by RamenDR
 
 **Status:** Draft  
@@ -501,7 +506,7 @@ The operator's `SwitchoverService.Move(volume, toSite)` (Appendix C) is the one 
 
 1. Read `GET V/replication/sync-status`. A volume already led from `to_site` answers `MOVED` with no call to the backend, which makes a repeated `Move` free.
 2. `POST V/replication/demote?site=<from>`. The backend answers `204`, or `409` naming the volumes of the store still served on the old site, which is the case of a store shared with a workload that did not move. The operator answers `REFUSED` with those volumes, which the VRG follower reports on the VRG. A demote the backend cannot reach because the old site is down is skipped; step 3 then escalates.
-3. `POST V/replication/failover?site=<to>&planned=true`. `200` answers `MOVED`. `409 promote in progress` answers `IN_PROGRESS`. `412`, the other site not online, escalates to `planned=false` when the request allows it, and emits the `SyncPeerSiteOffline` event on the site's `StorageCluster`s: the same inversion PR #673 §7.1 defines, whose safety rests on the backend's proof that the site is lost (§10, §13). Any other `409` answers `REFUSED`.
+3. `POST V/replication/failover?site=<to>&planned=true`. `200` answers `MOVED`. `409 promote in progress` answers `IN_PROGRESS`. `412`, the other site not online, escalates to `planned=false` when the request allows it. Once the backend has taken the forced promote, the operator emits the `SyncForcedPromote` event on this site's stretched `StorageCluster`, with the volume's `PersistentVolume` as the related object; a forced promote the backend turns down emits `SyncForcedPromoteFailed` instead. This is the same inversion PR #673 §7.1 defines, whose safety rests on the backend's proof that the site is lost (§10, §13). Any other `409` answers `REFUSED`.
 
 The operator serializes moves per store: a `Move` for a store with a move in flight answers `IN_PROGRESS` without calling the backend, so the volumes of one application on one store produce one demote and one promote. The service does not poll: its caller asks again, and the next `Move` finds the backend's resumable promote further along, which is the non-blocking wait PR #673 §6.4 chose.
 
@@ -603,7 +608,7 @@ The cluster record carries `leader_site` (§12): the leader's create sets it, an
 
 ### 11.2 Node operations on a site
 
-A site's own `StorageNodeOps` behave as on a single-site cluster, and the backend already refuses or waits where the two-site model requires it (`sync-replication.md` §6, "Node restart"; §8). Adding a worker to a site after approval is the existing day-two path on that site: a `StorageNode` for the worker, with the site's `site`, added through the site's operator (the leader for its own site, the follower for its own). The `StretchedCluster`'s discovery is not rerun once approved.
+A site's own `StorageNodeOps` behave as on a single-site cluster, and the backend already refuses or waits where the two-site model requires it (`sync-replication.md` §6, "Node restart"; §8). Adding a worker to a site after approval is the existing day-two path on that site: a `StorageNode` for the worker, with the site's `site`, added through the site's operator (the leader for its own site, the follower for its own). A site's discovery is fixed when the `StretchedCluster` is created and is never rerun.
 
 ### 11.3 Upgrades
 
@@ -675,7 +680,7 @@ The `StorageCluster` and `StorageClusterOps` controllers already emit events and
 | A role swap took effect, naming the old and the new role                                           | Normal           | `RoleChanged`         | `StorageCluster`                     |
 | The site's relay session came up or went down                                                      | Normal / Warning | `SiteLinkChanged`     | `StorageCluster`                     |
 | A switchover completed for the volume, naming the from and to sites and whether it was planned     | Normal           | `VolumeMoved`         | `PersistentVolume`                   |
-| A planned promote answered `412` and was escalated to a forced one (PR #673 §13, retained)         | Warning          | `SyncPeerSiteOffline` | `PersistentVolume`                   |
+| A planned promote answered `412` and was escalated to a forced one (PR #673 §13, retained)         | Warning          | `SyncForcedPromote` (on the stretched `StorageCluster`; `SyncForcedPromoteFailed` when the backend turns it down) | `PersistentVolume` (related)         |
 | The driver's fence or unfence completed on the control plane                                       | Normal           | `SiteFenceChanged`    | `StorageCluster`                     |
 | A fence was refused because its CIDRs resolved to no site or to both, or because the proof refused | Warning          | `FenceRefused`        | `NetworkFence`                       |
 
@@ -807,8 +812,8 @@ type StretchedSite struct {
 	SiteNamespace string `json:"siteNamespace,omitempty"`
 
 	// Discover is the discovery this site runs: which workers are inspected.
-	// Changing it before approval runs another discovery on this site only,
-	// which rewrites this site's draft; after approval it is refused.
+	// Immutable: another discovery would not rewrite the site's draft already
+	// written, so a different discovery is a new stretched cluster.
 	// +optional
 	Discover StorageSiteDiscovery `json:"discover,omitempty"`
 }
@@ -818,7 +823,7 @@ type StretchedSite struct {
 // +kubebuilder:validation:XValidation:rule="self.sites[0].site != self.sites[1].site",message="the two sites must name different backend sites"
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.sites) || oldSelf.sites.all(o, self.sites.exists(s, s.cluster == o.cluster))",message="the managed clusters of a stretched cluster cannot be replaced"
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.approved) || !oldSelf.approved || self.approved",message="approval is one-way: an approved stretched cluster cannot be un-approved"
-// +kubebuilder:validation:XValidation:rule="!has(oldSelf.approved) || !oldSelf.approved || oldSelf.sites.all(o, self.sites.exists(s, s.cluster == o.cluster && has(s.discover) == has(o.discover) && (!has(s.discover) || s.discover == o.discover)))",message="discover cannot change once the stretched cluster is approved"
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.sites) || oldSelf.sites.all(o, self.sites.exists(s, s.cluster == o.cluster && has(s.discover) == has(o.discover) && (!has(s.discover) || s.discover == o.discover)))",message="a site's discover is immutable: another discovery does not rewrite the site's draft already written, so a different discovery is a new stretched cluster"
 type StretchedClusterSpec struct {
 	// ClusterName is the backend cluster's name, and the name of the
 	// StorageCluster on both sites. Immutable.

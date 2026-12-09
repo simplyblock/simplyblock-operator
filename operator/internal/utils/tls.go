@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package utils
 
 import (
@@ -7,46 +10,26 @@ import (
 )
 
 const (
-	TLSProviderOpenShift           = "openshift"
-	TLSProviderCertManager         = "cert-manager"
-	OpenShiftServingCertAnnotation = "service.beta.openshift.io/serving-cert-secret-name"
-	CertManagerClusterIssuerName   = "simplyblock-certificate-authority-issuer"
+	TLSProviderCertManager       = "cert-manager"
+	CertManagerClusterIssuerName = "simplyblock-certificate-authority-issuer"
 )
 
 // NormalizeTLSProvider is the provider in the spelling sbcli's settings accept,
-// which is lowercase: the chart passes it that way, while the CRD enums spell
-// the same provider OpenShift. Empty is OpenShift.
+// which is lowercase: the chart passes it that way.
 func NormalizeTLSProvider(provider string) string {
-	if provider == "" {
-		return TLSProviderOpenShift
-	}
 	return strings.ToLower(provider)
 }
 
+// TLSProviderSupported is whether an explicitly set SB_TLS_PROVIDER is one this
+// operator understands. The only issuer for application TLS is cert-manager;
+// an unset value takes the self-signed webhook-bootstrap path instead of
+// naming a provider of its own, so it is never passed here.
 func TLSProviderSupported(provider string) bool {
-	switch NormalizeTLSProvider(provider) {
-	case TLSProviderOpenShift, TLSProviderCertManager:
-		return true
-	default:
-		return false
-	}
-}
-
-func IsOpenShiftTLSProvider(provider string) bool {
-	return NormalizeTLSProvider(provider) == TLSProviderOpenShift
+	return NormalizeTLSProvider(provider) == TLSProviderCertManager
 }
 
 func IsCertManagerTLSProvider(provider string) bool {
 	return NormalizeTLSProvider(provider) == TLSProviderCertManager
-}
-
-func ServingCertServiceAnnotations(tlsEnabled bool, tlsProvider, secretName string) map[string]string {
-	if !tlsEnabled || !IsOpenShiftTLSProvider(tlsProvider) {
-		return nil
-	}
-	return map[string]string{
-		OpenShiftServingCertAnnotation: secretName,
-	}
 }
 
 func BuildServiceServingCertificate(namespace, serviceName, secretName string) *unstructured.Unstructured {

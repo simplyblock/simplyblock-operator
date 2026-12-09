@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Writes the discovery generator's test fixtures: one directory per case in
 // docs/tests/discovery-generator-case-catalog.md, holding the probe reports, the
 // nodes, and the OperatorOps that case is run from.

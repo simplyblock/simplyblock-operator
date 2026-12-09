@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the device collector: the gauges it publishes from the device
 // objects, the used size it reads from Prometheus, and the one event that needs a
 // threshold to decide.

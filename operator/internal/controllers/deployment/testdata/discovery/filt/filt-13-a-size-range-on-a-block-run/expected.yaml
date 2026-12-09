@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 metadata:
   labels:
     storage.simplyblock.io/nodeprobe-run: discover-filt-13
@@ -15,9 +18,9 @@ spec:
       - eth1
       devices:
         block:
-        - /dev/vdb
-        - /dev/vdc
-        - /dev/vdd
+        - /dev/disk/by-id/virtio-vdb
+        - /dev/disk/by-id/virtio-vdc
+        - /dev/disk/by-id/virtio-vdd
       mgmtInterface: eth0
       name: group-1-block-3x4T
       workers:

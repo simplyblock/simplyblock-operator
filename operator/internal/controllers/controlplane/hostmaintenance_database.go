@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The HostMaintenance window's steps that talk to FoundationDB, each through
 // one command Job of fdbcommand.go: entering and leaving maintenance mode for
 // the worker's zone, moving the coordinators off the worker and verifying the
@@ -17,6 +20,7 @@ package controlplane
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -109,6 +113,13 @@ func (r *ControlPlaneOpsReconciler) windowMoveCoordinators(
 
 	if hm.CoordinatorPlacement == "" {
 		choice, err := r.chooseForWindow(ctx, ops)
+		if errors.Is(err, errMixedPorts) || errors.Is(err, errMixedTransports) {
+			// A cluster file the window cannot extend is a move it cannot make,
+			// and retrying reads the same file. Left as an error, the step sat
+			// on its deadline and failed the window with the processes never
+			// excluded; it is a command that did not happen, like a failed Job.
+			return r.leaveCoordinators(ctx, ops, err.Error())
+		}
 		if err != nil {
 			return false, "", err
 		}
@@ -143,17 +154,11 @@ func (r *ControlPlaneOpsReconciler) windowMoveCoordinators(
 	case jobRunning:
 		return false, fmt.Sprintf("moving the coordinators off zone %s", zone), nil
 	case jobFailed:
-		if err := r.patchWindow(ctx, ops, func(s *simplyblockv1alpha2.HostMaintenanceStatus) {
-			s.CoordinatorPlacement = simplyblockv1alpha2.HostMaintenanceCoordinatorPlacementUnchanged
-		}); err != nil {
+		output, err := failedCommandOutput(ctx, r.Client, job)
+		if err != nil {
 			return false, "", err
 		}
-		r.emit(ops, corev1.EventTypeWarning, CoordinatorsNotMoved, fmt.Sprintf(
-			"the coordinators on zone %s were not moved: Job %s failed; the host's absence runs "+
-				"one coordinator short", zone, job.Name))
-		fdbCoordinatorMovesTotal.WithLabelValues(ops.Namespace,
-			string(simplyblockv1alpha2.HostMaintenanceCoordinatorPlacementUnchanged)).Inc()
-		return true, "", nil
+		return r.leaveCoordinators(ctx, ops, fmt.Sprintf("Job %s failed%s", job.Name, output))
 	}
 
 	onHost, err := r.clusterFileNamesZone(ctx, ops.Namespace, zone)
@@ -585,6 +590,50 @@ func (r *ControlPlaneOpsReconciler) clusterFile(ctx context.Context, namespace s
 		return "", fmt.Errorf("read the cluster file ConfigMap %s: %w", clusterFileConfigMapName, err)
 	}
 	return cm.Data[clusterFileKey], nil
+}
+
+// leaveCoordinators completes the MovingCoordinators step with the set as it
+// is, and says why in the one event an administrator reads for it.
+func (r *ControlPlaneOpsReconciler) leaveCoordinators(
+	ctx context.Context, ops *simplyblockv1alpha2.ControlPlaneOps, why string,
+) (bool, string, error) {
+	zone := ops.Status.HostMaintenance.Zone
+	if err := r.patchWindow(ctx, ops, func(s *simplyblockv1alpha2.HostMaintenanceStatus) {
+		s.CoordinatorPlacement = simplyblockv1alpha2.HostMaintenanceCoordinatorPlacementUnchanged
+	}); err != nil {
+		return false, "", err
+	}
+	r.emit(ops, corev1.EventTypeWarning, CoordinatorsNotMoved, fmt.Sprintf(
+		"the coordinators on zone %s were not moved: %s; the host's absence runs "+
+			"one coordinator short", zone, why))
+	fdbCoordinatorMovesTotal.WithLabelValues(ops.Namespace,
+		string(simplyblockv1alpha2.HostMaintenanceCoordinatorPlacementUnchanged)).Inc()
+	return true, "", nil
+}
+
+// failedCommandOutputLimit bounds what of a command's output an event carries.
+const failedCommandOutputLimit = 300
+
+// failedCommandOutput is what fdbcli printed in a failed command Job, as the
+// end of a sentence: ": <output>", or nothing when no pod recorded any. The Job
+// is deleted an hour after it ends, so an event that says only that it failed
+// leaves nothing to diagnose it with.
+func failedCommandOutput(ctx context.Context, c client.Reader, job *batchv1.Job) (string, error) {
+	output, err := jobTerminationMessage(ctx, c, job)
+	if errors.Is(err, errNoTerminationMessage) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	output = strings.Join(strings.Fields(output), " ")
+	if len(output) > failedCommandOutputLimit {
+		output = output[:failedCommandOutputLimit] + "..."
+	}
+	if output == "" {
+		return "", nil
+	}
+	return ": " + output, nil
 }
 
 // clusterFileNamesZone reports whether the cluster file still names a process

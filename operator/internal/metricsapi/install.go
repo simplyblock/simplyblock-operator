@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // One call that puts the aggregated metrics API into a running operator:
 // the PersistentVolume index the join needs, the serving certificate, and the
 // server itself, in the order they depend on each other.
@@ -13,14 +16,10 @@
 package metricsapi
 
 import (
-	"context"
 	"fmt"
 
-	corev1 "k8s.io/api/core/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/simplyblock/atlas/kube"
 	"github.com/simplyblock/atlas/prometheus"
 )
 
@@ -39,21 +38,9 @@ func Install(
 	volumes VolumeSource,
 	prometheusURL string,
 ) error {
-	// The join reads PersistentVolumes by CSI volume handle. The key function is
-	// atlas-lib's, shared with the CSI driver's client-go indexer, so both
-	// resolve a handle the same way and only simplyblock-provisioned volumes are
-	// keyed at all.
-	err := mgr.GetFieldIndexer().IndexField(context.Background(), &corev1.PersistentVolume{},
-		kube.IndexPVByVolumeHandle, func(object client.Object) []string {
-			pv, ok := object.(*corev1.PersistentVolume)
-			if !ok {
-				return nil
-			}
-			return kube.VolumeHandleKeys(pv)
-		})
-	if err != nil {
-		return fmt.Errorf("metricsapi: index persistent volumes by volume handle: %w", err)
-	}
+	// The join reads PersistentVolumes by CSI volume handle, through the
+	// kube.IndexPVByVolumeHandle index cmd/main.go registers on the manager for
+	// every reader of it (this API and the control-plane event bridge).
 
 	ready, err := SetupCertificate(mgr, namespace, CertDir)
 	if err != nil {

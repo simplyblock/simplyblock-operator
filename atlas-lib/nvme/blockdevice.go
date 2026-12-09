@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The block-device half of a namespace, named on its own.
 //
 // A Namespace already carries the name, the device path, the device numbers, the

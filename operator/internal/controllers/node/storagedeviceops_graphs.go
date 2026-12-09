@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The state graph of each StorageDeviceOps action, declared as data.
 //
 //	Restart  Requesting ──► Awaiting

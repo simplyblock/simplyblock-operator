@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StorageCluster half of a draft, derived from what the fleet turned out to
 // have.
 //
@@ -16,8 +19,10 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
+	"github.com/simplyblock/atlas/blockdev"
 	"github.com/simplyblock/atlas/ptr"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 
@@ -90,10 +95,15 @@ type TemplateOptions struct {
 	// from and fills in. Nil is an installation that stated nothing.
 	Seed *simplyblockv1alpha2.ClusterTemplate
 
-	// ForceJournalDevice makes the run dedicate a journal device even where the
+	// EnableJournalDevice makes the run dedicate a journal device even where the
 	// fleet's disks do not say which one. journalDeviceFor is what it does, and
 	// what it does not.
-	ForceJournalDevice bool
+	EnableJournalDevice bool
+
+	// NoJournalDevice is a run that states enableJournalDevice: false. The
+	// draft then proposes no dedicated journal device, also where an NVMe
+	// fleet has a smaller disk on every worker and would get one unasked.
+	NoJournalDevice bool
 
 	// Network is the network the discovery run itself states, in its
 	// spec.discover.network. It overrides both the seed's and the one the plan
@@ -159,14 +169,14 @@ func ClusterTemplateFor(name string, plan Plan, opts TemplateOptions) (ClusterTe
 				"alone.")
 	}
 
-	// A stated count is taken as stated. Otherwise, the count is a share of the
-	// smallest worker's socket, because the control plane assumes it uniform
-	// across a cluster's nodes.
+	// A stated count is taken as stated. Otherwise, the count is a per-worker
+	// budget built from a share of the smallest socket a storage node uses,
+	// because the control plane assumes it uniform across a cluster's workers.
 	if seed.VCPUCount != nil {
 		out.Template.VCPUCount = seed.VCPUCount
 		out.Notes = append(out.Notes, statedNote("vcpuCount", fmt.Sprintf("%d", *seed.VCPUCount)))
 	} else {
-		vcpus, note := vcpuCountFor(plan, ptr.IntFrom(seed.NodesPerSocket, 1))
+		vcpus, note := vcpuCountFor(plan, seed.SocketsToUse, ptr.IntFrom(seed.NodesPerSocket, 1))
 		out.Template.VCPUCount = ptr.To(vcpus)
 		out.Notes = append(out.Notes, note)
 	}
@@ -193,9 +203,14 @@ func ClusterTemplateFor(name string, plan Plan, opts TemplateOptions) (ClusterTe
 	// Not seeded either: which disk becomes the journal follows from the sizes the
 	// probes read, and a fleet without a small disk to spare has no such layout to
 	// propose.
-	propose, journalNote, err := journalDeviceFor(plan, opts.ForceJournalDevice)
+	propose, journalNote, err := journalDeviceFor(plan, opts.EnableJournalDevice)
 	if err != nil {
 		return ClusterTemplate{}, err
+	}
+	if opts.NoJournalDevice {
+		propose, journalNote = false, "enableJournalDevice is left unset because "+
+			"spec.discover.enableJournalDevice says false: no disk is dedicated to the journal, "+
+			"which is carved from the devices of every storage node"
 	}
 	if journalNote != "" {
 		if propose {
@@ -644,27 +659,41 @@ func fleetSize(plan Plan) int {
 	return len(workers)
 }
 
-// vcpuCountFor proposes the vCPUs of each storage node: DefaultVCPUSharePercent
-// of the logical CPUs of the smallest chosen memory node (socket) across the
-// fleet, divided among the storage nodes that socket runs, and at least
-// DefaultMinimumVCPUCount. It never asks for more than the socket has beyond
-// the system reserve, and never less than the API's minimum.
+// vcpuCountFor proposes the SPDK budget of each worker. The control plane reads
+// vcpuCount as the budget of the whole host: it splits it evenly across the
+// sockets the worker's storage nodes use, the remainder going to the
+// lower-numbered sockets, and then between the storage nodes on each socket
+// (sbcli utils.generate_core_allocation and
+// storage_node_ops.apply_cluster_vcpu_count).
 //
-// The control plane counts logical CPUs, refuses a node without one CPU beyond
-// the cluster's vCPU count, and schedules the SPDK pod only within the node's
+// The draft therefore sizes one storage node and multiplies: each node gets
+// DefaultVCPUSharePercent of the logical CPUs of the smallest socket a storage
+// node uses across the fleet, divided among the nodes of that socket and at
+// least DefaultMinimumVCPUCount, and the worker's figure is that share times
+// the nodes per socket times the sockets. No socket is asked for more than it
+// has beyond the system reserve, and the figure is never less than the API's
+// minimum.
+//
+// The control plane counts logical CPUs, refuses a host without one CPU beyond
+// the cluster's vCPU count, and schedules each SPDK pod only within the host's
 // allocatable CPU.
-func vcpuCountFor(plan Plan, nodesPerSocket int) (int32, string) {
+func vcpuCountFor(plan Plan, socketsToUse []string, nodesPerSocket int) (int32, string) {
 	if nodesPerSocket < 1 {
 		nodesPerSocket = 1
 	}
-	smallest, smallestWorker := 0, ""
+	smallest, smallestWorker, sockets := 0, "", 0
 	for _, worker := range plan.Workers {
-		cpus := chosenNodeCPUs(worker)
-		if cpus == 0 {
+		cpus := usedSocketCPUs(worker, socketsToUse)
+		if len(cpus) == 0 {
 			continue
 		}
-		if smallestWorker == "" || cpus < smallest {
-			smallest, smallestWorker = cpus, worker.Name
+		if smallestWorker == "" || slices.Min(cpus) < smallest {
+			smallest, smallestWorker = slices.Min(cpus), worker.Name
+		}
+		// A worker with fewer of the sockets splits the figure across fewer,
+		// so the fewest any worker has is the count that fits them all.
+		if sockets == 0 || len(cpus) < sockets {
+			sockets = len(cpus)
 		}
 	}
 
@@ -675,21 +704,61 @@ func vcpuCountFor(plan Plan, nodesPerSocket int) (int32, string) {
 	}
 
 	spare := smallest - SystemReservedCPUs
-	if int32(spare) < MinimumVCPUCount {
+	if int32(spare*sockets) < MinimumVCPUCount {
 		return MinimumVCPUCount, fmt.Sprintf(
 			"vcpuCount is the API's minimum of %d, and the smallest placement (%s) has only "+
 				"%d CPUs to spare for SPDK, so this cluster asks for more than that worker has",
-			MinimumVCPUCount, smallestWorker, max(spare, 0))
+			MinimumVCPUCount, smallestWorker, max(spare*sockets, 0))
 	}
 
-	vcpus := max(smallest*DefaultVCPUSharePercent/100/nodesPerSocket, DefaultMinimumVCPUCount)
-	vcpus = min(vcpus, spare/nodesPerSocket)
-	vcpus = max(vcpus, int(MinimumVCPUCount))
+	perNode := max(smallest*DefaultVCPUSharePercent/100/nodesPerSocket, DefaultMinimumVCPUCount)
+	perNode = min(perNode, spare/nodesPerSocket)
+	vcpus := max(perNode*nodesPerSocket*sockets, int(MinimumVCPUCount))
+
+	layout := ""
+	if nodes := nodesPerSocket * sockets; nodes > 1 {
+		layout = fmt.Sprintf(" %d storage %s on %d %s, %d vCPUs each:",
+			nodes, plural(nodes, "node", "nodes"), sockets, plural(sockets, "socket", "sockets"), perNode)
+	}
 	return int32(vcpus), fmt.Sprintf(
-		"vcpuCount is %d, %d%% of the %d logical CPUs of the memory node chosen on %s (the smallest of the "+
-			"fleet) per storage node, at least %d: the control plane assumes this uniform across a cluster's "+
-			"nodes. Raise it for a dedicated storage node or an I/O-heavy workload",
-		vcpus, DefaultVCPUSharePercent, smallest, smallestWorker, DefaultMinimumVCPUCount)
+		"vcpuCount is %d, the SPDK budget of each worker:%s %d%% of the %d logical CPUs of the smallest "+
+			"socket a storage node uses (on %s), shared among the storage nodes of that socket, at least %d "+
+			"for each. The control plane splits it across a worker's sockets and then between the storage "+
+			"nodes on each, and assumes it uniform across a cluster's workers. Raise it for a dedicated "+
+			"storage node or an I/O-heavy workload",
+		vcpus, layout, DefaultVCPUSharePercent, smallest, smallestWorker, DefaultMinimumVCPUCount)
+}
+
+// usedSocketCPUs is the logical CPUs of each socket a worker's storage nodes
+// use. Stated socketsToUse names them, and a stated socket the worker does not
+// have is skipped, as the control plane skips it. Unstated, it is the memory
+// node the chosen devices hang off, which is what the draft has always sized
+// against.
+func usedSocketCPUs(worker Worker, socketsToUse []string) []int {
+	if len(socketsToUse) == 0 {
+		if cpus := chosenNodeCPUs(worker); cpus > 0 {
+			return []int{cpus}
+		}
+		return nil
+	}
+	var out []int
+	seen := map[int]struct{}{}
+	for _, stated := range socketsToUse {
+		socket, err := strconv.Atoi(strings.TrimSpace(stated))
+		if err != nil {
+			continue
+		}
+		if _, dup := seen[socket]; dup {
+			continue
+		}
+		seen[socket] = struct{}{}
+		for _, node := range worker.Report.CPU.NUMANodes {
+			if node.Node == socket && len(node.OnlineCPUs) > 0 {
+				out = append(out, len(node.OnlineCPUs))
+			}
+		}
+	}
+	return out
 }
 
 // chosenNodeCPUs is the logical CPUs of the memory node a worker's chosen
@@ -807,7 +876,7 @@ func chosenNodeHugePageBytes(worker Worker) uint64 {
 // its default is the journal split, one journal partition carved from each
 // node's smallest device at configure time, whatever the disks look like.
 //
-// TemplateOptions.ForceJournalDevice overrides the tie, and only the tie. It
+// TemplateOptions.EnableJournalDevice overrides the tie, and only the tie. It
 // breaks it by address, ascending, so two runs over one unchanged fleet name the
 // same disk. It does not override the worker with one disk or the worker whose
 // disks report no size: those are impossible rather than ambiguous, there is no
@@ -866,7 +935,7 @@ func journalDeviceFor(plan Plan, force bool) (bool, string, error) {
 
 	if forced {
 		return true, fmt.Sprintf(
-			"enableJournalDevice is set because spec.discover.forceJournalDevice asked for "+
+			"enableJournalDevice is set because spec.discover.enableJournalDevice asked for "+
 				"it, not because the fleet said so: at least one worker hands over no disk "+
 				"smaller than its others, and the draft takes one of the equal ones anyway. "+
 				"The smallest named is %s (%s) on %s, and that whole disk carries the journal "+
@@ -890,24 +959,39 @@ func journalDeviceFor(plan Plan, force bool) (bool, string, error) {
 // data, whatever sizes the disks have. That is also the only layout for a
 // worker with a single disk, such as one RAID-protected LUN of a storage array.
 //
-// ForceJournalDevice asks for the smallest disk of every node to be dedicated
+// EnableJournalDevice asks for the smallest disk of every node to be dedicated
 // to the journal instead. It is honored only where every worker hands over at
 // least two disks of known size; otherwise the draft keeps the split and says
 // which worker could not give up a disk.
+//
+// A worker of partitions carries the journal on the one whole disk the plan
+// kept beside them (partitionsAndOneJournalDisk). Without that disk the draft
+// keeps the split too: a partition is never the dedicated journal device.
 func blockJournalDeviceFor(plan Plan, force bool) (bool, string, error) {
 	if !force {
 		return false, "enableJournalDevice is left unset: the journal of every storage node " +
 			"is a partition carved from its smallest disk when the node is configured, and " +
-			"every disk carries data. Set spec.discover.forceJournalDevice to dedicate the " +
+			"every disk carries data. Set spec.discover.enableJournalDevice to dedicate the " +
 			"smallest disk of every node to the journal instead", nil
+	}
+	if plan.NoJournalDevice != "" {
+		return false, plan.NoJournalDevice, nil
 	}
 	var smallest uint64
 	var onWorker, named string
 	for _, worker := range plan.Workers {
+		if partitions, disks := kindsOf(worker); partitions > 0 && disks != 1 {
+			return false, fmt.Sprintf(
+				"enableJournalDevice is left unset although spec.discover.enableJournalDevice "+
+					"asks for it: %s hands over partitions and no whole disk, no larger than "+
+					"them, to carry the journal, and a partition is never the dedicated journal "+
+					"device. The journal of every storage node is carved from its partitions "+
+					"instead", worker.Name), nil
+		}
 		size, address, verdict := smallestDisk(worker)
 		if verdict == journalDiskImpossible {
 			return false, fmt.Sprintf(
-				"enableJournalDevice is left unset although spec.discover.forceJournalDevice "+
+				"enableJournalDevice is left unset although spec.discover.enableJournalDevice "+
 					"asks for it: %s hands over no second disk of known size, so dedicating one "+
 					"would leave it nothing to store on. The journal of every storage node is a "+
 					"partition carved from its smallest disk instead", worker.Name), nil
@@ -917,7 +1001,7 @@ func blockJournalDeviceFor(plan Plan, force bool) (bool, string, error) {
 		}
 	}
 	return true, fmt.Sprintf(
-		"enableJournalDevice is set because spec.discover.forceJournalDevice asked for it: "+
+		"enableJournalDevice is set because spec.discover.enableJournalDevice asked for it: "+
 			"the smallest disk of every node carries the journal instead of data, the "+
 			"smallest named being %s (%s) on %s. This is the line to remove to carve the "+
 			"journal from a partition instead",
@@ -946,6 +1030,19 @@ const (
 	// smallest disk reports no size. Neither is forceable.
 	journalDiskImpossible
 )
+
+// kindsOf counts the partitions and the whole disks a worker hands over.
+func kindsOf(worker Worker) (partitions, disks int) {
+	for _, device := range worker.Devices {
+		switch device.Kind {
+		case string(blockdev.KindPartition):
+			partitions++
+		case string(blockdev.KindDisk):
+			disks++
+		}
+	}
+	return partitions, disks
+}
 
 // smallestDisk returns the capacity and the draft's name of the disk a journal
 // would go on, and which of the three answers the worker gave.

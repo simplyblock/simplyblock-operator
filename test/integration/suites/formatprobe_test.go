@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The staging format probe against a real kernel: what atlas's blockdev prober
 // reads from an nvmet-backed device that is healthy, blank, and — the reading
 // the 2026-09-03 incident turned on — present with every path down. The unit

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // StorageNode in the shape design-storagenode.md Appendix A specifies: one
 // backend storage node, meaning one SPDK process bound to one NUMA socket of one
 // Kubernetes worker.
@@ -142,10 +145,15 @@ type JournalManagerSpec struct {
 // it is the same for every node of a cluster and is read from the cluster when the
 // node's configuration is generated.
 type StorageNodeSizing struct {
-	// VCPUCount is the number of vCPUs allocated to SPDK on this node, as an
-	// explicit core count rather than a percentage.
+	// VCPUCount is the number of vCPUs allocated to SPDK on this node's worker,
+	// as an explicit core count rather than a percentage. It is the cluster's
+	// vcpuCount: a budget for the whole worker, which the control plane divides
+	// evenly across the sockets in use and then between the storage nodes on
+	// each socket. A worker running two storage nodes on one socket with a
+	// vcpuCount of 8 gives each of them 4.
 	// +kubebuilder:validation:Minimum=4
 	// +kubebuilder:validation:Required
+	// +k8s:immutable
 	VCPUCount *int32 `json:"vcpuCount"`
 
 	// MinHugePagesSize is the smallest huge-page allocation this node makes, as a
@@ -153,6 +161,7 @@ type StorageNodeSizing struct {
 	// floor rather than a limit: the effective allocation is the larger of this
 	// value and the minimum the node's device and subsystem count requires.
 	// +optional
+	// +k8s:immutable
 	MinHugePagesSize string `json:"minHugePagesSize,omitempty"`
 }
 
@@ -167,11 +176,13 @@ type StorageNodeConfig struct {
 	// Sizing is what this node's huge pages and core layout were sized from.
 	// Writable by the operator alone.
 	// +kubebuilder:validation:Required
+	// +simplyblock:invisible
 	Sizing StorageNodeSizing `json:"sizing"`
 
 	// SpdkImage overrides the SPDK image the control plane starts for this node,
 	// which is what makes a phased image rollout expressible per node.
 	// +optional
+	// +simplyblock:invisible
 	SpdkImage string `json:"spdkImage,omitempty"`
 
 	// SpdkImagePullPolicy controls when that image is pulled, and defaults to
@@ -185,10 +196,12 @@ type StorageNodeConfig struct {
 	// +kubebuilder:validation:Enum=Always;Never;IfNotPresent
 	// +kubebuilder:default=Always
 	// +optional
+	// +simplyblock:invisible
 	SpdkImagePullPolicy corev1.PullPolicy `json:"spdkImagePullPolicy,omitempty"`
 
 	// SpdkProxyImage overrides the SPDK proxy image for this node.
 	// +optional
+	// +simplyblock:invisible
 	SpdkProxyImage string `json:"spdkProxyImage,omitempty"`
 
 	// SpdkProxyImagePullPolicy controls when that image is pulled. It is stated
@@ -198,14 +211,21 @@ type StorageNodeConfig struct {
 	// +kubebuilder:validation:Enum=Always;Never;IfNotPresent
 	// +kubebuilder:default=Always
 	// +optional
+	// +simplyblock:invisible
 	SpdkProxyImagePullPolicy corev1.PullPolicy `json:"spdkProxyImagePullPolicy,omitempty"`
 
 	// SpdkSystemMemory is the memory the control plane starts this node's SPDK
 	// with, as a size string such as 4G or 512M. It can be raised, because a
 	// node whose device count grew legitimately needs more, and who may raise it
 	// is decided at admission.
+	//
+	// Deprecated: the control plane sizes SPDK's memory itself, and the field is
+	// removed in the next release. It is still sent when the node is added, so a
+	// node that had it raised keeps that memory through a rebuild or a
+	// migration, and the node reports a Deprecated condition while it is set.
 	// +kubebuilder:validation:Pattern=`^[0-9]+(G|GI|GB|GiB|M|MI|MB|MiB|g|gi|gb|gib|m|mi|mb|mib)?$`
 	// +optional
+	// +simplyblock:invisible
 	SpdkSystemMemory string `json:"spdkSystemMemory,omitempty"`
 
 	// ReservedSystemCPU is the CPU set held back from SPDK for the system, as a
@@ -229,6 +249,7 @@ type StorageNodeConfig struct {
 	// +kubebuilder:validation:MaxLength=63
 	// +kubebuilder:validation:Pattern=`^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$`
 	// +optional
+	// +simplyblock:invisible
 	ReservedSystemCPU string `json:"reservedSystemCPU,omitempty"`
 
 	// JournalManager tunes the journal manager count and per-device capacity
@@ -236,6 +257,7 @@ type StorageNodeConfig struct {
 	// devices were partitioned.
 	// +optional
 	// +k8s:immutable
+	// +simplyblock:invisible
 	JournalManager *JournalManagerSpec `json:"journalManager,omitempty"`
 
 	// DeviceNames names the devices to use. An entry is a PCI address
@@ -244,12 +266,61 @@ type StorageNodeConfig struct {
 	// as a path under /dev. One list carries both spellings, and every entry is of
 	// the class its cluster declares in StorageCluster.spec.deviceClass: a list
 	// mixing the two, or naming the class the cluster is not, is rejected by the
-	// StorageNode validating webhook. Set explicitly, it overrides every filter
-	// below. Immutable: it selects which physical devices the node owns.
-	// +kubebuilder:validation:items:Pattern=`^([0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]|/dev/[a-zA-Z0-9._/-]+|[a-zA-Z0-9._-]+)$`
+	// StorageNode validating webhook. It is where a node states its devices, and
+	// only the operator changes it: a migration adds the drives it bound on the
+	// target host, so they survive a later rebuild of the node, and the
+	// controller folds the deprecated pcieAllowList into it. The webhook
+	// refuses a change from anyone else; an immutability marker would refuse the
+	// migration too.
+	// +kubebuilder:validation:items:Pattern=`^([0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]|/dev/[a-zA-Z0-9._:/-]+|[a-zA-Z0-9._-]+)$`
+	// +optional
+	// +simplyblock:operatorManaged
+	DeviceNames []string `json:"deviceNames,omitempty"`
+
+	// PcieAllowList selects devices by PCI address. Each entry is a PCI address
+	// in domain:bus:device.function form, such as 0000:3b:00.0.
+	//
+	// Deprecated: a node states its devices in deviceNames, and the field is
+	// removed in the next release. The StorageNode controller folds it into
+	// deviceNames and clears it, which is why it is operator-managed rather
+	// than immutable, and until then it is merged into PCI_ALLOWED. A node
+	// migrated on a v26.4.0 beta has its target's drives here.
+	// +kubebuilder:validation:items:Pattern=`^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$`
+	// +optional
+	// +simplyblock:operatorManaged
+	// +simplyblock:invisible
+	PcieAllowList []string `json:"pcieAllowList,omitempty"`
+
+	// PcieDenyList excludes devices by PCI address, in the same form as
+	// pcieAllowList. It and the two filters below belong to an NVMe cluster:
+	// the webhook refuses them on a cluster whose deviceClass is LogicalBlock,
+	// because a logical block device has no PCI address to match.
+	//
+	// Deprecated: removed in the next release. It is still rendered, and the
+	// node reports a Deprecated condition while it is set.
+	// +kubebuilder:validation:items:Pattern=`^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$`
 	// +optional
 	// +k8s:immutable
-	DeviceNames []string `json:"deviceNames,omitempty"`
+	// +simplyblock:invisible
+	PcieDenyList []string `json:"pcieDenyList,omitempty"`
+
+	// PcieModel filters devices by PCI model string.
+	//
+	// Deprecated: removed in the next release. It is still rendered, and the
+	// node reports a Deprecated condition while it is set.
+	// +optional
+	// +k8s:immutable
+	// +simplyblock:invisible
+	PcieModel string `json:"pcieModel,omitempty"`
+
+	// DriveSizeRange filters devices by size.
+	//
+	// Deprecated: removed in the next release. It is still rendered, and the
+	// node reports a Deprecated condition while it is set.
+	// +optional
+	// +k8s:immutable
+	// +simplyblock:invisible
+	DriveSizeRange string `json:"driveSizeRange,omitempty"`
 
 	// MgmtInterface is the management NIC this node binds. Unset, the cluster's
 	// spec.storageNodes.mgmtInterface applies, which is what a node created before
@@ -264,31 +335,6 @@ type StorageNodeConfig struct {
 	// +optional
 	// +k8s:immutable
 	DataInterfaces []string `json:"dataInterfaces,omitempty"`
-
-	// PcieAllowList selects devices by PCI address. It is the one device field a
-	// migration writes, merging spec.migrate.newSsdPcie into it so devices added
-	// on the target host survive a later rebuild, so it is guarded by the
-	// StorageNode validating webhook rather than by a marker. This and the two
-	// PCI filters below belong to an NVMe cluster: the webhook rejects them on a
-	// cluster whose deviceClass is LogicalBlock, because a logical block device
-	// has no PCI address to match.
-	// +optional
-	PcieAllowList []string `json:"pcieAllowList,omitempty"`
-
-	// PcieDenyList excludes devices by PCI address.
-	// +optional
-	// +k8s:immutable
-	PcieDenyList []string `json:"pcieDenyList,omitempty"`
-
-	// PcieModel filters devices by PCI model string.
-	// +optional
-	// +k8s:immutable
-	PcieModel string `json:"pcieModel,omitempty"`
-
-	// DriveSizeRange filters devices by size.
-	// +optional
-	// +k8s:immutable
-	DriveSizeRange string `json:"driveSizeRange,omitempty"`
 
 	// FailureDomain is the label of the fault group this node belongs to
 	// such as rack-b, naming the physical grouping it shares with its peers rather
@@ -354,6 +400,7 @@ type StorageNodeSpec struct {
 	// this site; a remote node (stretched.remote) runs on no worker of this
 	// cluster and leaves it empty.
 	// +optional
+	// +simplyblock:operatorManaged
 	WorkerNode string `json:"workerNode,omitempty"`
 
 	// SocketID is the NUMA socket this node is bound to, as declared in the node
@@ -366,12 +413,16 @@ type StorageNodeSpec struct {
 	// rejects a change made by an identity outside the operator's namespace,
 	// which is the same treatment WorkerNode takes and for the same reason.
 	// +optional
+	// +simplyblock:operatorManaged
+	// +simplyblock:advanced
 	SocketID string `json:"socketId,omitempty"`
 
 	// NodeIndex is the position among the nodes sharing this socket, in
 	// 0..nodesPerSocket-1. See SocketID, whose guard it shares.
 	// +kubebuilder:validation:Minimum=0
 	// +optional
+	// +simplyblock:operatorManaged
+	// +simplyblock:advanced
 	NodeIndex *int32 `json:"nodeIndex,omitempty"`
 
 	// Slot is which storage-node slot on this worker the object occupies, counted
@@ -384,6 +435,7 @@ type StorageNodeSpec struct {
 	// +kubebuilder:validation:Minimum=0
 	// +optional
 	// +k8s:immutable
+	// +simplyblock:advanced
 	Slot *int32 `json:"slot,omitempty"`
 
 	// Config is this node's complete configuration, copied from the
@@ -398,6 +450,7 @@ type StorageNodeSpec struct {
 	// belongs to the other site. Unset on every node of this site and on a
 	// standalone cluster. Cannot be added or removed after creation.
 	// +optional
+	// +simplyblock:invisible
 	Stretched *StretchedNodeSpec `json:"stretched,omitempty"`
 }
 
@@ -410,6 +463,7 @@ type StretchedNodeSpec struct {
 	// Immutable.
 	// +optional
 	// +k8s:immutable
+	// +simplyblock:advanced
 	Remote bool `json:"remote,omitempty"`
 }
 
@@ -598,6 +652,34 @@ type StorageNodeStatus struct {
 	// +optional
 	ActiveOpsRef string `json:"activeOpsRef,omitempty"`
 
+	// SpdkImage is the SPDK image the control plane reports it starts this node
+	// with. Empty when the control plane does not report one.
+	// +optional
+	SpdkImage string `json:"spdkImage,omitempty"`
+
+	// SpdkProxyImage is the SPDK proxy image the control plane reports for this
+	// node.
+	// +optional
+	SpdkProxyImage string `json:"spdkProxyImage,omitempty"`
+
+	// DesiredSpdkImage is the SPDK image this node should run: its own
+	// spec.config.spdkImage, else its cluster's spec.storageNodes.spdkImage,
+	// else the control plane's default. Every restart the operator requests
+	// carries it.
+	// +optional
+	DesiredSpdkImage string `json:"desiredSpdkImage,omitempty"`
+
+	// DesiredSpdkProxyImage is the SPDK proxy image this node should run,
+	// resolved like DesiredSpdkImage.
+	// +optional
+	DesiredSpdkProxyImage string `json:"desiredSpdkProxyImage,omitempty"`
+
+	// ImagesCurrent is true when the node runs its desired images and false
+	// when it does not, so a restart is due. Unset when the control plane
+	// reports no images and the answer is unknown.
+	// +optional
+	ImagesCurrent *bool `json:"imagesCurrent,omitempty"`
+
 	// LatencyMetrics holds the fio-measured NVMe-oF baseline the volume
 	// rebalancer reads.
 	// +optional
@@ -616,14 +698,22 @@ type StorageNodeStatus struct {
 	// +optional
 	Message string `json:"message,omitempty"`
 
-	// ObservedGeneration is the generation the rest of this status was computed
-	// from, so a stale status can be told from a current one.
-	// +optional
 	// Remediation is what Kubernetes knows about this node's host, reported
 	// for the two-node arbiter as positive fencing evidence.
 	// +optional
 	Remediation *NodeRemediationStatus `json:"remediation,omitempty"`
 
+	// Conditions are the node's standard conditions. Deprecated is True while
+	// the spec sets a field that is removed in the next release, and names
+	// them.
+	// +listType=map
+	// +listMapKey=type
+	// +optional
+	Conditions []metav1.Condition `json:"conditions,omitempty"`
+
+	// ObservedGeneration is the generation the rest of this status was computed
+	// from, so a stale status can be told from a current one.
+	// +optional
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
 }
 
@@ -650,6 +740,7 @@ type StorageNodeStatus struct {
 // +kubebuilder:printcolumn:name="Step",type=string,JSONPath=".status.step.state"
 // +kubebuilder:printcolumn:name="Status",type=string,JSONPath=".status.status"
 // +kubebuilder:printcolumn:name="Health",type=boolean,JSONPath=".status.health"
+// +kubebuilder:printcolumn:name="Images",type=boolean,JSONPath=".status.imagesCurrent"
 // +kubebuilder:printcolumn:name="UUID",type=string,JSONPath=".status.uuid",priority=1
 // +kubebuilder:printcolumn:name="FD",type=string,JSONPath=".status.failureDomain",priority=1
 // +kubebuilder:printcolumn:name="Site",type=string,JSONPath=".spec.config.site",priority=1

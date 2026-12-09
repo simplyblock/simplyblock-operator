@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package e2e
 
 import (
@@ -791,7 +794,7 @@ func waitForPVDeleted(c kubernetes.Interface, pvName string, timeout time.Durati
 //
 // It takes no parameters, because a spec that has any is a spec about them: it
 // names its class for what it is testing and calls createStorageClass directly,
-// rather than hiding the one thing it is about behind a word like "spec".
+// rather than hiding the one thing it is about behind a word like "spec."
 func specStorageClass(f *framework.Framework) string {
 	scName := f.Namespace.Name + "-sc"
 	createStorageClass(f, scName, nil, nil)
@@ -1026,6 +1029,7 @@ type managedWorkload struct {
 	pluginContainer string
 	lvolID          string
 	sub             *nvmeSubsystem
+	marker          string // written and synced before the outage
 }
 
 // setupManagedWorkload provisions everything a total-path-loss test needs: a
@@ -1093,6 +1097,7 @@ func setupManagedWorkload(f *framework.Framework, m fullLossMode, appLabel strin
 		pluginContainer: pluginContainer,
 		lvolID:          lvolID,
 		sub:             sub,
+		marker:          marker,
 	}
 }
 

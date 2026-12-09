@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The fixtures and the fake control plane the tests in this package are built
 // on.
 //
@@ -67,6 +70,17 @@ func localControlPlane() *simplyblockv1alpha2.ControlPlane {
 			},
 		},
 	}
+}
+
+// monitoredControlPlane is localControlPlane with monitoring enabled, which is
+// what runs the FoundationDB exporter and its ServiceMonitor.
+func monitoredControlPlane() *simplyblockv1alpha2.ControlPlane {
+	cp := localControlPlane()
+	cp.Spec.Source.Local.Observability = &simplyblockv1alpha2.ControlPlaneObservability{
+		EnableMonitoring: true,
+		SecretRef:        &corev1.LocalObjectReference{Name: "simplyblock-grafana-secrets"},
+	}
+	return cp
 }
 
 // managedControlPlane names a control plane that already exists.

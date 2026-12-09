@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a caller is told about a device this product already took.
 //
 // The reading is half the answer and the candidate is the other half, because a

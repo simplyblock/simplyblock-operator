@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the guest's role machine (U-15 to U-22, U-31, and U-32 of
 // test-plan-pnfs-mds-standby.md). Everything the sequence touches outside the
 // process is a fake that appends to one event list, so a test asserts the
@@ -40,6 +43,13 @@ type events struct {
 	list []string
 }
 
+// stepConnect is the step a promotion reports when a volume does not connect,
+// and nqnA the subsystem of the request's export "a".
+const (
+	stepConnect = "connect"
+	nqnA        = "nqn:a"
+)
+
 func (e *events) add(format string, args ...any) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -68,10 +78,26 @@ type fakeConnector struct {
 	fail map[string]error // by subsystem NQN
 	// flaky fails a subsystem's next n connects, then lets it through.
 	flaky map[string]int
+	// together, when set, holds every Connect until all of them have started,
+	// and fails one that waits a second for the others.
+	together *sync.WaitGroup
+	mu       sync.Mutex
 }
 
 func (f *fakeConnector) Connect(_ context.Context, conn lvol.Connection, hostNQN string) (blockdev.Device, error) {
 	f.ev.add("connect %s as %s", conn.NQN, hostNQN)
+	if f.together != nil {
+		f.together.Done()
+		all := make(chan struct{})
+		go func() { f.together.Wait(); close(all) }()
+		select {
+		case <-all:
+		case <-time.After(time.Second):
+			return blockdev.Device{}, errors.New("connected alone: the other volumes waited behind this one")
+		}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if err := f.fail[conn.NQN]; err != nil {
 		return blockdev.Device{}, err
 	}
@@ -281,10 +307,16 @@ func TestPromoteU15RunsConnectFenceMountKeyAndStartInOrder(t *testing.T) {
 	if res.Outcome != nfsexportrpc.PromoteActive {
 		t.Fatalf("Promote = %+v, want Active", res)
 	}
-	want := []string{
-		"connect nqn:state as " + podHostNQN,
+	got := r.ev.all()
+	connects := slices.Sorted(slices.Values(got[:3]))
+	if want := []string{
 		"connect nqn:a as " + podHostNQN,
 		"connect nqn:b as " + podHostNQN,
+		"connect nqn:state as " + podHostNQN,
+	}; !slices.Equal(connects, want) {
+		t.Errorf("connects = %v, want %v in any order", connects, want)
+	}
+	want := []string{
 		"fence /dev/nqn:state",
 		"fence /dev/nqn:a",
 		"fence /dev/nqn:b",
@@ -298,8 +330,8 @@ func TestPromoteU15RunsConnectFenceMountKeyAndStartInOrder(t *testing.T) {
 		"start nfsdcld.service",
 		"start nfs-server.service",
 	}
-	if got := r.ev.all(); !slices.Equal(got, want) {
-		t.Errorf("events:\n got  %q\n want %q", got, want)
+	if !slices.Equal(got[3:], want) {
+		t.Errorf("events after the connects:\n got  %q\n want %q", got[3:], want)
 	}
 	if d := r.describe(); d.Role != nfsexportrpc.RoleActive || d.Epoch != 3 || d.Key != req.Key {
 		t.Errorf("Describe = %+v, want Active at epoch 3 with the key", d)
@@ -465,7 +497,7 @@ func TestPromoteAConnectFailureStopsBeforeAnyFence(t *testing.T) {
 	r.conn.fail["nqn:b"] = errors.New("no path came up")
 
 	res := r.promote(r.request(1, "a", "b"))
-	if res.Outcome != nfsexportrpc.PromoteFenceFailed || res.Step != "connect" {
+	if res.Outcome != nfsexportrpc.PromoteFenceFailed || res.Step != stepConnect {
 		t.Fatalf("Promote = %+v, want FenceFailed at connect", res)
 	}
 	if got := r.ev.only("fence"); len(got) != 0 {
@@ -769,7 +801,7 @@ func TestPromoteHostIDComesFromTheHostNQN(t *testing.T) {
 // agent retries it before it gives the promotion up.
 func TestPromoteRetriesAConnectThatFailsAtFirst(t *testing.T) {
 	r := newRig(t)
-	r.conn.flaky = map[string]int{"nqn:a": 2}
+	r.conn.flaky = map[string]int{nqnA: 2}
 	var slept []time.Duration
 	r.cfg.ConnectAttempts, r.cfg.ConnectDelay = 3, 2*time.Second
 	r.cfg.Sleep = func(_ context.Context, d time.Duration) error { slept = append(slept, d); return nil }
@@ -790,7 +822,7 @@ func TestPromoteRetriesAConnectThatFailsAtFirst(t *testing.T) {
 
 func TestPromoteGivesUpAConnectThatNeverSucceedsAfterTheAttempts(t *testing.T) {
 	r := newRig(t)
-	r.conn.fail["nqn:a"] = errors.New("no path came up")
+	r.conn.fail[nqnA] = errors.New("no path came up")
 	var slept []time.Duration
 	r.cfg.ConnectAttempts, r.cfg.ConnectDelay = 3, time.Second
 	r.cfg.Sleep = func(_ context.Context, d time.Duration) error { slept = append(slept, d); return nil }
@@ -798,7 +830,7 @@ func TestPromoteGivesUpAConnectThatNeverSucceedsAfterTheAttempts(t *testing.T) {
 
 	res := r.promote(r.request(1, "a"))
 
-	if res.Outcome != nfsexportrpc.PromoteFenceFailed || res.Step != "connect" || res.Device != "nqn:a" {
+	if res.Outcome != nfsexportrpc.PromoteFenceFailed || res.Step != stepConnect || res.Device != nqnA {
 		t.Fatalf("Promote = %+v, want FenceFailed at connect on nqn:a", res)
 	}
 	if got := len(r.ev.only("connect nqn:a")); got != 3 {
@@ -814,7 +846,7 @@ func TestPromoteGivesUpAConnectThatNeverSucceedsAfterTheAttempts(t *testing.T) {
 
 func TestPromoteStopsRetryingWhenItsContextEnds(t *testing.T) {
 	r := newRig(t)
-	r.conn.fail["nqn:a"] = errors.New("no path came up")
+	r.conn.fail[nqnA] = errors.New("no path came up")
 	r.cfg.ConnectAttempts, r.cfg.ConnectDelay = 5, time.Second
 	r.cfg.Sleep = func(ctx context.Context, _ time.Duration) error { return context.Canceled }
 	r.rebuild()
@@ -826,5 +858,59 @@ func TestPromoteStopsRetryingWhenItsContextEnds(t *testing.T) {
 	}
 	if got := len(r.ev.only("connect nqn:a")); got != 1 {
 		t.Errorf("connect attempts = %d, want 1 once the wait was cut short", got)
+	}
+}
+
+// Regression: on cluster 66 a promoted guest reported its exports unhealthy
+// ("no such file or directory") until CreateExport mounted them, and the runner
+// restarted it when the assembly was slow. An export counts for the
+// filesystem check once it is assembled, not when the promotion connects it.
+func TestAPromotedExportIsCheckedOnlyOnceAssembled(t *testing.T) {
+	r := newRig(t)
+	keeper := newKeeper(&reconciles{}, &recordingLog{})
+	r.g.cfg.Tracker = keeper
+	r.promote(r.request(2, "a", "b"))
+
+	mounted := map[string]bool{r.g.cfg.StateDir: true}
+	statfs := func(path string) error {
+		if !mounted[path] {
+			return fmt.Errorf("statfs %s: %w", path, os.ErrNotExist)
+		}
+		return nil
+	}
+	if err := keeper.CheckFilesystems(statfs); err != nil {
+		t.Fatalf("CheckFilesystems before the exports are assembled = %v, want nil", err)
+	}
+	if err := keeper.Wrap(&fakeAssembler{}).Create(context.Background(), spec("/exports/a", nqnA)); err != nil {
+		t.Fatal(err)
+	}
+	if err := keeper.CheckFilesystems(statfs); err == nil {
+		t.Error("CheckFilesystems passed with an assembled export whose filesystem does not answer")
+	}
+}
+
+// A node reboot leaves one path of each volume dead, and each dead path costs a
+// connect timeout. Connecting the volumes at once pays it once, not per volume.
+func TestPromoteConnectsTheVolumesAtOnce(t *testing.T) {
+	r := newRig(t)
+	r.conn.together = &sync.WaitGroup{}
+	r.conn.together.Add(3)
+	if res := r.promote(r.request(3, "a", "b")); res.Outcome != nfsexportrpc.PromoteActive {
+		t.Fatalf("Promote = %+v, want Active with the volumes connected at once", res)
+	}
+}
+
+// With the volumes connected at once, the failure reported is still the first
+// volume's in the request's order, and nothing is fenced.
+func TestPromoteReportsTheFirstVolumeThatDidNotConnect(t *testing.T) {
+	r := newRig(t)
+	r.conn.fail[nqnA] = errors.New("a is down")
+	r.conn.fail["nqn:b"] = errors.New("b is down")
+	res := r.promote(r.request(3, "a", "b"))
+	if res.Outcome != nfsexportrpc.PromoteFenceFailed || res.Device != nqnA || res.Step != stepConnect {
+		t.Errorf("Promote = %+v, want the connect of nqn:a reported", res)
+	}
+	if got := r.ev.only("fence"); len(got) != 0 {
+		t.Errorf("fenced %v after a failed connect, want nothing", got)
 	}
 }

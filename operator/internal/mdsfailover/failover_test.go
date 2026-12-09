@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests of the takeover as the operator drives it: O-07 to O-09, O-11, O-12,
 // O-14 to O-19, O-22 to O-26, O-30, O-31, O-37, O-39, O-44, and O-45, against
 // the simulated cluster of sim_test.go (design-pnfs-mds-standby.md §7).
@@ -337,17 +340,22 @@ func TestO17ATakeoverWithNoExportsFencesTheStateVolumeAlone(t *testing.T) {
 	}
 }
 
+// The full window is 5 s: the readiness probe has already debounced Unready.
 func TestO18AndO19ThePassHoldsUntilTheWindowElapses(t *testing.T) {
 	s := lostActiveSim(t, 1)
 
 	s.tick()
-	s.clock.advance(10 * time.Second)
+	e, ok := s.lastEvent("MDSFailoverHeld")
+	if !ok || !strings.Contains(e.message, "the 5s detection window") {
+		t.Fatalf("held event = %+v, want the 5s window named", e)
+	}
+	s.clock.advance(2500 * time.Millisecond)
 	s.tick()
-	if len(s.writes) != 0 || !s.hasEvent("driver", "Normal", "MDSFailoverHeld") {
-		t.Fatalf("inside the window: writes=%v events=%v, want held", s.writes, s.reasons())
+	if len(s.writes) != 0 {
+		t.Fatalf("inside the window: writes=%v, want held", s.writes)
 	}
 
-	s.clock.advance(10 * time.Second) // exactly the window
+	s.clock.advance(2500 * time.Millisecond) // exactly the window
 	s.tick()
 	if len(s.writes) != 0 {
 		t.Fatal("took over at exactly the window")
@@ -396,7 +404,7 @@ func TestO22ALeaderChangeRestartsTheWindow(t *testing.T) {
 	if len(s.writes) != 0 {
 		t.Fatal("took over on the first observation after leadership")
 	}
-	s.clock.advance(19 * time.Second)
+	s.clock.advance(4 * time.Second)
 	s.tick()
 	if len(s.writes) != 0 {
 		t.Fatal("took over inside the window that began at leadership")
@@ -542,10 +550,10 @@ func TestO45AFenceFailureRetriesAtTheSameEpochWithBackoff(t *testing.T) {
 		t.Errorf("message = %q, want the device and the step", e.message)
 	}
 
-	s.clock.advance(time.Second)
+	s.clock.advance(fenceBackoff / 2)
 	s.tick()
 	if len(s.promotes) != 1 {
-		t.Errorf("promotes = %d one second into the backoff, want no retry yet", len(s.promotes))
+		t.Errorf("promotes = %d halfway into the backoff, want no retry yet", len(s.promotes))
 	}
 
 	failing = false
@@ -781,5 +789,153 @@ func TestAReadyActiveThatMissesAnAnswerIsNotReplaced(t *testing.T) {
 	}
 	if len(s.writes) != 0 || len(s.promotes) != 0 {
 		t.Errorf("replaced a Ready active over a missed answer: writes=%+v promotes=%+v", s.writes, s.promotes)
+	}
+}
+
+// A guest on a silent node with no session is taken over after the short
+// window, and the held event names that window.
+func TestALostActiveOnASilentNodeIsReplacedAfterTheShortWindow(t *testing.T) {
+	s := lostActiveSim(t, 1)
+	s.guest(pod0).NodeSilent = true
+
+	s.tick()
+	e, ok := s.lastEvent("MDSFailoverHeld")
+	if !ok || !strings.Contains(e.message, "the 3s detection window") {
+		t.Fatalf("held event = %+v, want the 3s window named", e)
+	}
+	s.clock.advance(silentDetectionWindow)
+	s.tick()
+	if len(s.writes) != 0 {
+		t.Fatal("took over at exactly the short window")
+	}
+	s.clock.advance(time.Millisecond)
+	s.tick()
+	if len(s.writes) != 1 {
+		t.Fatalf("writes = %+v, want the takeover one tick past the short window", s.writes)
+	}
+}
+
+// A hung guest that keeps its session on a silent node waits the full window.
+func TestAHungActiveOnASilentNodeStillWaitsTheFullWindow(t *testing.T) {
+	s := newSim(t)
+	s.serving(pod0, 1)
+	s.bind(2)
+	s.hang(pod0)
+	g := s.guest(pod0)
+	g.NodeReady, g.NodeSilent = false, true
+
+	s.tick()
+	s.clock.advance(silentDetectionWindow + time.Second)
+	s.tick()
+	if len(s.writes) != 0 {
+		t.Fatalf("took over a guest holding its session after %s: %+v", silentDetectionWindow+time.Second, s.writes)
+	}
+	s.clock.advance(17 * time.Second)
+	s.tick()
+	if len(s.writes) != 1 {
+		t.Errorf("writes = %+v, want the takeover once the full window elapsed", s.writes)
+	}
+}
+
+// Review of PR #1011: an active whose pod object is gone (its node deleted and
+// the pod collected) is as silent as a node that is gone, so it waits 3 s.
+func TestAnActiveWhosePodIsGoneIsReplacedAfterTheShortWindow(t *testing.T) {
+	s := newSim(t)
+	s.serving(pod0, 1)
+	s.bind(1)
+	s.obs.Guests = slices.DeleteFunc(s.obs.Guests, func(g Guest) bool { return g.Pod == pod0 })
+
+	s.tick()
+	s.clock.advance(silentDetectionWindow + time.Millisecond)
+	s.tick()
+	if len(s.writes) != 1 || s.writes[0].Active != pod1 {
+		t.Errorf("writes = %+v, want mds-1 recorded once 3 s passed", s.writes)
+	}
+}
+
+// The heartbeat drops a dead node's link in about 3 s; the standby's older
+// link shows the operator's own network is fine, so 2 s more decide it.
+func TestALinkLostWhileTheStandbysLinkHeldIsTakenOverAfterTheLinkWindow(t *testing.T) {
+	s := newSim(t)
+	s.serving(pod0, 1)
+	s.bind(1)
+	s.tick()
+	s.guest(pod0).HasSession = false // pod and node still Ready
+
+	s.tick()
+	e, ok := s.lastEvent("MDSFailoverHeld")
+	if !ok || !strings.Contains(e.message, "the 2s detection window") {
+		t.Fatalf("held event = %+v, want the 2s window named", e)
+	}
+	s.clock.advance(linkLostWindow)
+	s.tick()
+	if len(s.writes) != 0 {
+		t.Fatal("took over at exactly the link window")
+	}
+	s.clock.advance(time.Millisecond)
+	s.tick()
+	if len(s.writes) != 1 || s.writes[0].Active != pod1 {
+		t.Fatalf("writes = %+v, want mds-1 recorded one tick past the link window", s.writes)
+	}
+}
+
+// A standby that linked after the active was last seen proves nothing about
+// the operator's network: both may be reconnecting after a hub restart.
+func TestAStandbyLinkedAfterTheActiveWasLastSeenIsNoWitness(t *testing.T) {
+	s := newSim(t)
+	s.serving(pod0, 1)
+	s.bind(1)
+	s.tick()
+	s.clock.advance(time.Second)
+	s.guest(pod0).HasSession = false
+	s.guest(pod1).SessionSince = s.clock.Now()
+	for range 10 {
+		s.tick()
+		s.clock.advance(time.Second)
+	}
+	if len(s.writes) != 0 {
+		t.Errorf("writes = %+v, want none", s.writes)
+	}
+}
+
+// A new leader never saw the active's session, so it cannot have lost it.
+func TestALeaderThatNeverSawTheActivesLinkWaitsForTheOldConditions(t *testing.T) {
+	s := newSim(t)
+	s.serving(pod0, 1)
+	s.bind(1)
+	s.tick()
+	s.failover.LeadershipAcquired()
+	s.guest(pod0).HasSession = false
+	for range 10 {
+		s.tick()
+		s.clock.advance(time.Second)
+	}
+	if len(s.writes) != 0 {
+		t.Errorf("writes = %+v, want none", s.writes)
+	}
+}
+
+// A node reboot leaves the fence failing until its lvstore has a leader again.
+// The retry comes within a second at first, and once that leader is back, the
+// takeover finishes within 15 s at most instead of up to 2 minutes later.
+func TestAFenceFailureRetriesFastAndNeverWaitsLongerThanFifteenSeconds(t *testing.T) {
+	s := firstExportSim(t)
+	s.promoteFn = func(*sim, string, nfsexportrpc.PromoteRequest) (nfsexportrpc.PromoteResult, error) {
+		return nfsexportrpc.PromoteResult{Outcome: nfsexportrpc.PromoteFenceFailed, Device: "vol-3", Step: "register"}, nil
+	}
+	want := []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 15 * time.Second, 15 * time.Second}
+	var got []time.Duration
+	for len(got) < len(want) {
+		res, err := s.pass()
+		if err != nil {
+			t.Fatalf("pass: %v", err)
+		}
+		if n := len(s.promotes); n > len(got) {
+			got = append(got, res.RequeueAfter)
+		}
+		s.clock.advance(res.RequeueAfter)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("retry delays = %v, want %v", got, want)
 	}
 }

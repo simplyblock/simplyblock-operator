@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the host-side checks: the choice of interface by name or by PCI
 // slot, the refusal of a selector that names nothing, and a TCP connection that
 // succeeds, is refused, or is cut off by its context.

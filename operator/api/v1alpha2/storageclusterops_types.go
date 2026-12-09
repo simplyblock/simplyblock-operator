@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // StorageClusterOps in the shape design-storagecluster.md Appendix B
 // specifies: one operation performed against one StorageCluster, which runs to
 // a terminal phase and stays afterward as the record of what was done.
@@ -53,7 +56,7 @@ const (
 // StorageClusterOpsAction is the operation a StorageClusterOps performs. The
 // values are PascalCase, as every enum in the group is; v1alpha1 spelled them
 // lowercase and hyphenated, and the conversion maps between the two.
-// +kubebuilder:validation:Enum=Activate;Expand;Shutdown;Start;Restart;RollingRestart;CancelTask
+// +kubebuilder:validation:Enum=Activate;Expand;Shutdown;Start;Restart;RollingRestart;CancelTask;GrowDevices;SwitchWriteProtection
 type StorageClusterOpsAction string
 
 const (
@@ -68,12 +71,27 @@ const (
 	// inside the cluster: it names a task of the cluster's status.tasks by its
 	// control-plane ID.
 	StorageClusterOpsActionCancelTask StorageClusterOpsAction = "CancelTask"
+
+	// StorageClusterOpsActionGrowDevices grows every Linux block device (lblk)
+	// of the cluster online by the same factor, after the LUNs were grown on
+	// the storage array: the smallest growth of any of their block devices.
+	// Device weights and data placement never change, so the part of a LUN
+	// that grew by more stays unused (status.deviceGrowth.devices). If one
+	// block device did not grow, nothing grows. A block device that shrank,
+	// or a device that is not online, fails the operation without growing
+	// anything; a shrink also raises the control plane's device_shrunk alert.
+	StorageClusterOpsActionGrowDevices StorageClusterOpsAction = "GrowDevices"
+
+	// StorageClusterOpsActionSwitchWriteProtection moves the cluster's
+	// distribs from v1 to v2 write protection. The control plane switches every
+	// online node at runtime and stores v2 for the others, so nothing restarts.
+	StorageClusterOpsActionSwitchWriteProtection StorageClusterOpsAction = "SwitchWriteProtection"
 )
 
 // StorageClusterOpsStep is one step of a running cluster operation. The enum is
 // the union of every action's steps; which steps belong to which action is
 // declared by the graph rather than by this type.
-// +kubebuilder:validation:Enum=Requesting;Awaiting;ShuttingDown;Starting;CheckingPeers;ShuttingDownNode;RefreshingPod;AwaitingPod;RestartingNode;Rebalancing;Completed
+// +kubebuilder:validation:Enum=Requesting;Awaiting;ShuttingDown;Starting;CheckingPeers;ShuttingDownNode;RefreshingPod;AwaitingPod;RestartingNode;Rebalancing;Switching;Completed
 type StorageClusterOpsStep string
 
 const (
@@ -92,6 +110,10 @@ const (
 	StorageClusterOpsStepAwaitingPod      StorageClusterOpsStep = "AwaitingPod"
 	StorageClusterOpsStepRestartingNode   StorageClusterOpsStep = "RestartingNode"
 	StorageClusterOpsStepRebalancing      StorageClusterOpsStep = "Rebalancing"
+
+	// SwitchWriteProtection: the switch call, and the wait for the cluster to
+	// report V2. It follows CheckingPeers.
+	StorageClusterOpsStepSwitching StorageClusterOpsStep = "Switching"
 	// StorageClusterOpsStepCompleted is the terminal step of an operation that succeeded.
 	StorageClusterOpsStepCompleted StorageClusterOpsStep = "Completed"
 )
@@ -103,7 +125,29 @@ type RollingRestartSpec struct {
 	// node returns.
 	// +optional
 	RefreshSNodeAPI bool `json:"refreshSNodeAPI,omitempty"`
+
+	// Selection decides which nodes the walk restarts. All restarts every node
+	// that is not leaving the cluster. OutOfDate restarts only the nodes whose
+	// running images differ from their desired images, so a rerun continues
+	// where a stopped walk ended. Every restart carries the node's desired
+	// images whatever the selection.
+	// +kubebuilder:validation:Enum=All;OutOfDate
+	// +kubebuilder:default=All
+	// +optional
+	Selection RollingRestartSelection `json:"selection,omitempty"`
 }
+
+// RollingRestartSelection decides which nodes a rolling restart walks.
+// +kubebuilder:validation:Enum=All;OutOfDate
+type RollingRestartSelection string
+
+const (
+	// RollingRestartSelectionAll restarts every node not leaving the cluster.
+	RollingRestartSelectionAll RollingRestartSelection = "All"
+	// RollingRestartSelectionOutOfDate restarts only the nodes whose running
+	// images differ from their desired images.
+	RollingRestartSelectionOutOfDate RollingRestartSelection = "OutOfDate"
+)
 
 // CancelTaskSpec parameterizes the CancelTask action.
 type CancelTaskSpec struct {
@@ -116,6 +160,9 @@ type CancelTaskSpec struct {
 }
 
 // StorageClusterOpsSpec is one operation to perform against one StorageCluster.
+// +kubebuilder:validation:XValidation:rule="has(self.rollingRestart) == has(oldSelf.rollingRestart) && (!has(self.rollingRestart) || self.rollingRestart == oldSelf.rollingRestart)",message="spec.rollingRestart is immutable: each node's step re-reads it, so a change mid-walk restarts the remaining nodes under other parameters than the first"
+// +kubebuilder:validation:XValidation:rule="has(self.cancelTask) == has(oldSelf.cancelTask) && (!has(self.cancelTask) || self.cancelTask == oldSelf.cancelTask)",message="spec.cancelTask is immutable: Awaiting reads the task it cancels on every pass, so removing or replacing the block mid-operation waits on no task or on another"
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.abort) || !oldSelf.abort || (has(self.abort) && self.abort)",message="spec.abort cannot be withdrawn: the operation may already be unwinding, and resuming it would run the forward steps against a partly undone operation"
 type StorageClusterOpsSpec struct {
 	// ClusterRef names the StorageCluster this operation acts on. The operation
 	// never owns its target, because deleting the record of an operation must
@@ -136,6 +183,8 @@ type StorageClusterOpsSpec struct {
 	// Abort asks a running operation to stop at its next step and unwind.
 	// Whether an abort is expressible from the current step is declared by that
 	// action's graph rather than checked here.
+	// Setting it is final: an unwind withdrawn midway would resume the forward
+	// steps against a partly undone operation, so it cannot be withdrawn.
 	// +optional
 	Abort bool `json:"abort,omitempty"`
 
@@ -149,25 +198,97 @@ type StorageClusterOpsSpec struct {
 	RollingRestart *RollingRestartSpec `json:"rollingRestart,omitempty"`
 }
 
+// ClusterDeviceGrowthStatus is what one GrowDevices did to the devices of a
+// cluster.
+type ClusterDeviceGrowthStatus struct {
+	// Grown reports whether the devices grew. Nothing grows unless every data
+	// device can grow by the same factor; Reason says why not.
+	Grown bool `json:"grown"`
+
+	// Factor is the growth factor applied to every data device, as a decimal
+	// string ("1.5"), or "1" when nothing grew.
+	Factor string `json:"factor"`
+
+	// Reason says why nothing grew.
+	// +optional
+	Reason string `json:"reason,omitempty"`
+
+	// Devices lists every data device with its new size and the part of its
+	// block device that stays unused.
+	// +optional
+	Devices []DeviceGrowthStatus `json:"devices,omitempty"`
+
+	// UnusedBytes is the sum of the devices' unused capacity.
+	// +optional
+	UnusedBytes int64 `json:"unusedBytes,omitempty"`
+
+	// Errors maps the control-plane ID of each device that stopped the growth
+	// to the reason.
+	// +optional
+	Errors map[string]string `json:"errors,omitempty"`
+
+	// Shrunk lists the control-plane IDs of the devices whose block device is
+	// smaller than the device. Shrinking is not supported; restore the LUN.
+	// +optional
+	Shrunk []string `json:"shrunk,omitempty"`
+}
+
+// DeviceGrowthStatus is one data device after a GrowDevices.
+type DeviceGrowthStatus struct {
+	// DeviceID is the control-plane ID of the device.
+	DeviceID string `json:"deviceID"`
+
+	// Size is the device's size in bytes after the growth.
+	Size int64 `json:"size"`
+
+	// UnusedBytes is the part of the device's block device beyond Size: grown
+	// on the storage array by more than the cluster-wide factor.
+	// +optional
+	UnusedBytes int64 `json:"unusedBytes,omitempty"`
+}
+
 // RollingRestartStatus is the walk's position over the cluster's nodes. Where
-// the machine has got to within the node currently being restarted is
-// status.step, and neither field is complete without the other.
+// the machine has got to within the batch of nodes currently being restarted
+// is status.step, and neither field is complete without the other.
 type RollingRestartStatus struct {
 	// Nodes is the ordered list of storage node UUIDs this action covers,
 	// written once when the walk starts and not modified afterward, so a node
 	// added mid-walk is not restarted and one removed mid-walk is skipped when
-	// the walk reaches it.
+	// the walk reaches it. The nodes of one failure domain are listed next to
+	// each other.
 	// +optional
 	Nodes []string `json:"nodes,omitempty"`
 
-	// NodeIndex is the position in Nodes of the node being restarted. Advancing
-	// the walk increments it, and the walk is complete when it reaches
-	// len(Nodes).
+	// NodeIndex is the position in Nodes of the first node of the batch being
+	// restarted. Advancing the walk moves it past the batch, and the walk is
+	// complete when it reaches len(Nodes).
 	//
 	// No omitempty: zero is a valid index, and a field that disappears at zero
 	// makes "the first node" and "unset" the same wire value.
 	// +kubebuilder:validation:Minimum=0
 	NodeIndex int32 `json:"nodeIndex"`
+
+	// BatchSize is how many nodes, starting at NodeIndex, are being restarted
+	// together. It is more than one only when the cluster is in failure-domain
+	// mode and its failure domains, less status.maxFaultTolerance of the
+	// StorageCluster, are at least as many as a stripe has chunks, where
+	// a whole failure domain may be down at once: the batch is then the nodes
+	// of one failure domain, which Nodes lists next to each other. Advancing
+	// the walk moves NodeIndex past the batch and writes the next one's size
+	// in the same write. Zero is an object written before the field existed
+	// and reads as one.
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	BatchSize int32 `json:"batchSize,omitempty"`
+
+	// Calls are the control-plane calls made for the batch's nodes in the
+	// current step, each trusted to be in flight until its lease runs out. A
+	// batch makes one call per node in a step, so status.step.claim, which
+	// holds one claim for the step, cannot say which of them were made.
+	// +listType=map
+	// +listMapKey=node
+	// +optional
+	Calls []RollingRestartCall `json:"calls,omitempty"`
 
 	// Skipped are the nodes of Nodes the walk passed over without restarting
 	// them, in walk order: a node the control plane stopped listing, or one
@@ -175,6 +296,29 @@ type RollingRestartStatus struct {
 	// cluster belongs to its removal, and the walk sends it nothing.
 	// +optional
 	Skipped []string `json:"skipped,omitempty"`
+
+	// Current are the nodes an OutOfDate walk passed over because they already
+	// ran their desired images when the walk reached them, in walk order.
+	// +optional
+	Current []string `json:"current,omitempty"`
+}
+
+// RollingRestartCall records that a step's control-plane call was made for one
+// node of the batch, and until when that call is trusted to still be in flight.
+type RollingRestartCall struct {
+	// Node is the UUID of the storage node the call was made for.
+	// +kubebuilder:validation:Required
+	Node string `json:"node"`
+
+	// Step is the step the call belongs to. An entry of an earlier step is
+	// spent and is replaced by the next call for its node.
+	// +kubebuilder:validation:Required
+	Step StorageClusterOpsStep `json:"step"`
+
+	// LeaseUntil is when the call may be made again, which happens only when
+	// the node did not move in the meantime.
+	// +kubebuilder:validation:Required
+	LeaseUntil metav1.Time `json:"leaseUntil"`
 }
 
 // StorageClusterOpsStatus is the observed state of one cluster operation.
@@ -185,7 +329,7 @@ type StorageClusterOpsStatus struct {
 
 	// Step is the position of the running action's state machine. The value is
 	// one of the steps the running action declares.
-	// +kubebuilder:validation:XValidation:rule="!has(self.state) || self.state in ['Requesting','Awaiting','ShuttingDown','Starting','CheckingPeers','ShuttingDownNode','RefreshingPod','AwaitingPod','RestartingNode','Rebalancing','Completed']",message="unknown step"
+	// +kubebuilder:validation:XValidation:rule="!has(self.state) || self.state in ['Requesting','Awaiting','ShuttingDown','Starting','CheckingPeers','ShuttingDownNode','RefreshingPod','AwaitingPod','RestartingNode','Rebalancing','Switching','Completed']",message="unknown step"
 	// +optional
 	Step statemachine.KubeSnapshot `json:"step,omitempty"`
 
@@ -198,6 +342,10 @@ type StorageClusterOpsStatus struct {
 	// RollingRestart.
 	// +optional
 	RollingRestart *RollingRestartStatus `json:"rollingRestart,omitempty"`
+
+	// DeviceGrowth is what a GrowDevices did, set only for that action.
+	// +optional
+	DeviceGrowth *ClusterDeviceGrowthStatus `json:"deviceGrowth,omitempty"`
 
 	// ObservedGeneration is the generation the rest of this status was computed
 	// from, so a stale status can be told from a current one.

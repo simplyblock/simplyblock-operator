@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a node's reconcile does with the SPDK pod's network-status: it records
 // each network's phase on the node, announces the first full attach once, and
 // goes quiet while nothing changes.

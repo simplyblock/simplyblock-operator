@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The manual collection commands, run as written against a stub kubectl that
 // serves the bundle-v10 fixture, must write a bundle this tool reads: the
 // commands are the script's steps for someone who cannot run the script, and a

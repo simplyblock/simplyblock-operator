@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The forwarder: in the metadata server pod, it accepts the guest's connections
 // the runner redirected, reads where each was headed, and hands it to the proxy
 // on the host.

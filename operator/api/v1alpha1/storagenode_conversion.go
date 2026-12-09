@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Conversion of StorageNode between this version and the v1alpha2 hub.
 //
 // design-storagenode.md §15.1 is the delta, and four of its rows need more than
@@ -187,11 +190,11 @@ func (dst *StorageNode) ConvertFrom(srcRaw conversion.Hub) error {
 		Overrides: &StorageNodeOverrides{
 			SpdkImage:                config.SpdkImage,
 			SpdkProxyImage:           config.SpdkProxyImage,
-			SpdkSystemMemory:         config.SpdkSystemMemory,
-			PcieAllowList:            config.PcieAllowList,
-			PcieDenyList:             config.PcieDenyList,
-			PcieModel:                config.PcieModel,
-			DriveSizeRange:           config.DriveSizeRange,
+			SpdkSystemMemory:         config.SpdkSystemMemory, //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
+			PcieAllowList:            config.PcieAllowList,    //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
+			PcieDenyList:             config.PcieDenyList,     //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
+			PcieModel:                config.PcieModel,        //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
+			DriveSizeRange:           config.DriveSizeRange,   //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
 			DeviceNames:              config.DeviceNames,
 			FailureDomain:            parseInt32(config.FailureDomain),
 			Expand:                   config.Expand,

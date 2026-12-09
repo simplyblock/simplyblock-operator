@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Reading the deployed Helm release, which §12 differences the new chart
 // against.
 //
@@ -66,6 +69,14 @@ type Release struct {
 	// than the chart's defaults merged over them, which is what Helm records
 	// here.
 	Values map[string]any
+
+	// ChartVersion is the version of the chart the release installed, which is
+	// the release the deployment runs (design-release-upgrade.md §6.1).
+	ChartVersion string
+
+	// Defaults are the values.yaml of the chart the release installed, which
+	// Helm keeps with the chart. Values are laid over them.
+	Defaults map[string]any
 }
 
 // ObjectRef names one object a release manifest declares.
@@ -120,14 +131,21 @@ func Deployed(ctx context.Context, c client.Client, namespace string) (*Release,
 	return newest, newest != nil, nil
 }
 
-// stored is the part of Helm's release JSON this reads. The rest of it is the
-// chart, the values, and the hooks, none of which the handover enumerates.
+// stored is the part of Helm's release JSON this reads: the manifest, the
+// values, and the chart's version and defaults. The rest of the chart and the
+// hooks are left.
 type stored struct {
 	Name      string         `json:"name"`
 	Namespace string         `json:"namespace"`
 	Version   int            `json:"version"`
 	Manifest  string         `json:"manifest"`
 	Config    map[string]any `json:"config"`
+	Chart     struct {
+		Metadata struct {
+			Version string `json:"version"`
+		} `json:"metadata"`
+		Values map[string]any `json:"values"`
+	} `json:"chart"`
 }
 
 // decode unwraps one release Secret.
@@ -162,6 +180,9 @@ func decode(secret *corev1.Secret) (*Release, error) {
 		Version:   held2.Version,
 		Objects:   objects,
 		Values:    held2.Config,
+
+		ChartVersion: held2.Chart.Metadata.Version,
+		Defaults:     held2.Chart.Values,
 	}, nil
 }
 
@@ -243,4 +264,54 @@ func (r *Release) Sorted() []ObjectRef {
 		return out[i].Name < out[j].Name
 	})
 	return out
+}
+
+// The statuses of a revision that ran: the deployed one, and the ones a later
+// revision replaced. A failed, pending, or uninstalled revision never became
+// what the deployment runs.
+const statusSuperseded = "superseded"
+
+// Source returns the release an upgrade to target starts from: the chart
+// version of the newest revision that ran and was installed from another
+// chart than the target. It is the deployed revision while the upgrade is
+// still pending, and the revision before the target once Helm has upgraded,
+// so a rollout started, or retried, after `helm upgrade` finds the release it
+// upgrades from rather than the target.
+//
+// Revisions of the target are passed over, so a later `helm upgrade` within the
+// target, one that only changes values, does not move the source. When every
+// kept revision is at the target, the source is the target, and there is
+// nothing to do. Only revisions of the release the deployed one belongs to are
+// read, since other releases may share the namespace.
+func Source(ctx context.Context, c client.Client, namespace, target string) (string, bool, error) {
+	deployed, found, err := Deployed(ctx, c, namespace)
+	if err != nil || !found {
+		return "", false, err
+	}
+	var secrets corev1.SecretList
+	if err := c.List(ctx, &secrets, client.InNamespace(namespace), client.MatchingLabels{labelOwner: ownerHelm}); err != nil {
+		return "", false, fmt.Errorf("listing Helm release secrets: %w", err)
+	}
+	var newest *Release
+	for i := range secrets.Items {
+		secret := &secrets.Items[i]
+		status := secret.Labels[labelStatus]
+		if secret.Type != SecretType || (status != statusDeployed && status != statusSuperseded) {
+			continue
+		}
+		rev, err := decode(secret)
+		if err != nil {
+			return "", false, fmt.Errorf("reading %s: %w", secret.Name, err)
+		}
+		if rev.Name != deployed.Name || rev.ChartVersion == target {
+			continue
+		}
+		if newest == nil || rev.Version > newest.Version {
+			newest = rev
+		}
+	}
+	if newest == nil {
+		return deployed.ChartVersion, true, nil
+	}
+	return newest.ChartVersion, true, nil
 }

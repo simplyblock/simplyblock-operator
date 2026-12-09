@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // ACTION LAYER — per-object command registry, kebab menus and the
 // parameterised confirm dialogs they open. Every command maps 1:1 to a

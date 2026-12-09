@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Which network interfaces a host has, and how fast each link is.
 //
 // A storage cluster's throughput is bounded by the NIC its nodes serve NVMe-oF

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // NFSExportReconciler drives one pNFS export from creation to Ready and back.
 //
 // Every export is served by the metadata server of its storage cluster, a
@@ -356,11 +359,13 @@ func (r *NFSExportReconciler) reconcileReady(
 	ctx context.Context,
 	export *simplyblockv1alpha2.NFSExport,
 ) (ctrl.Result, error) {
-	if result, handled, err := r.resyncAfterRestart(ctx, export); handled || err != nil {
-		return result, err
-	}
+	// The StatefulSet before the pod: a pod that is gone because its
+	// StatefulSet is gone comes back only once the StatefulSet does.
 	if err := r.refreshMDS(ctx, export); err != nil {
 		return ctrl.Result{}, err
+	}
+	if result, handled, err := r.resyncAfterRestart(ctx, export); handled || err != nil {
+		return result, err
 	}
 
 	host := mdsHost(export)
@@ -648,8 +653,12 @@ func (r *NFSExportReconciler) writeStatus(
 		}
 		mutate(&fresh.Status)
 		// On every write: a lagging observedGeneration is indistinguishable
-		// from an uninteresting one.
-		fresh.Status.ObservedGeneration = fresh.Generation
+		// from an uninteresting one. The generation stamped is the one this
+		// pass read, not the fresh one: a spec write that landed since, such
+		// as the CSI controller's size, has not been acted on, and marking it
+		// observed would skip the re-assembly that grows the filesystem. A
+		// later pass may already have observed more, which is kept.
+		fresh.Status.ObservedGeneration = max(fresh.Status.ObservedGeneration, export.Generation)
 		if err := r.Status().Update(ctx, &fresh); err != nil {
 			return err
 		}

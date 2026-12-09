@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: simplyblock-site-link-agent
+rules:
+- apiGroups:
+  - ""
+  resourceNames:
+  - simplyblock-site-link
+  resources:
+  - configmaps
+  verbs:
+  - get
+- apiGroups:
+  - ""
+  resourceNames:
+  - simplyblock-site-link
+  resources:
+  - serviceaccounts/token
+  verbs:
+  - create

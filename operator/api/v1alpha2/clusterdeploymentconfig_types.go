@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A whole simplyblock deployment written down as one reviewable document.
 //
 // The kind exists because deploying simplyblock meant writing a StorageCluster
@@ -55,7 +58,10 @@ const (
 	ClusterDeploymentConfigPhaseExpanded ClusterDeploymentConfigPhase = "Expanded"
 
 	// ClusterDeploymentConfigPhaseFailed is a document the expansion refused or
-	// could not finish.
+	// could not finish. It is final, with one exception: a document that failed
+	// in its last step, waiting for nodes it had already created, becomes
+	// Expanded if those nodes come online within a day and the activation it
+	// owed is asked for.
 	ClusterDeploymentConfigPhaseFailed ClusterDeploymentConfigPhase = "Failed"
 )
 
@@ -219,11 +225,14 @@ type DeviceSelection struct {
 	// +optional
 	NVMe []string `json:"nvme,omitempty"`
 
-	// Block names logical block devices by path ("/dev/sdb"). It expands into the
+	// Block names logical block devices by path: a persistent /dev/disk name
+	// such as /dev/disk/by-id/wwn-0x5000c500a1b2c3d4, the by-path link
+	// /dev/disk/by-path/pci-0000:00:08.0 for a disk that reports no
+	// identifier, or a kernel path such as /dev/sdb. It expands into the
 	// same config.deviceNames as NVMe, which takes a PCI address and a device
 	// path in one list. It is the alternative to NVMe rather than a companion of
 	// it: the two classes are not mixed within a cluster.
-	// +kubebuilder:validation:items:Pattern=`^/dev/[a-zA-Z0-9._/-]+$`
+	// +kubebuilder:validation:items:Pattern=`^/dev/[a-zA-Z0-9._:/-]+$`
 	// +kubebuilder:validation:items:MaxLength=255
 	// +kubebuilder:validation:MaxItems=128
 	// +listType=set
@@ -319,9 +328,13 @@ type NodeGroup struct {
 
 	// SpdkSystemMemory is the memory the control plane starts SPDK with on these
 	// nodes.
+	//
+	// Deprecated: the control plane sizes SPDK's memory itself, and the field is
+	// removed in the next release. It still reaches every node of the group.
 	// +kubebuilder:validation:Pattern=`^[0-9]+(G|GI|GB|GiB|M|MI|MB|MiB|g|gi|gb|gib|m|mi|mb|mib)?$`
 	// +kubebuilder:validation:MaxLength=32
 	// +optional
+	// +simplyblock:invisible
 	SpdkSystemMemory string `json:"spdkSystemMemory,omitempty"`
 
 	// ReservedSystemCPU is the CPU set held back from SPDK for the system on
@@ -376,8 +389,9 @@ type NodeSet struct {
 // place of the document's cluster template. A field left unset takes the
 // template's value.
 type NodeSetClusterOverrides struct {
-	// VCPUCount is the number of vCPUs allocated to SPDK on each storage node of
-	// this member.
+	// VCPUCount is the number of vCPUs allocated to SPDK on each worker of this
+	// member, divided between the worker's sockets and the storage nodes on
+	// each socket as the template's vcpuCount is.
 	// +kubebuilder:validation:Minimum=4
 	// +optional
 	VCPUCount *int32 `json:"vcpuCount,omitempty"`
@@ -444,13 +458,19 @@ type ClusterTemplate struct {
 	// +kubebuilder:validation:Maximum=500
 	MaxSubsystemCount *int32 `json:"maxSubsystemCount"`
 
-	// VCPUCount is the number of vCPUs allocated to SPDK on each storage node of
-	// this cluster. It is stated here and nowhere below, because the control
-	// plane assumes it uniform across a cluster's nodes; CreatingNodes copies it
-	// into every StorageNode.spec.config.sizing it writes. Required, because the
-	// StorageCluster's own field is.
+	// VCPUCount is the number of vCPUs allocated to SPDK on each worker of this
+	// cluster. It is stated here and nowhere below, because the control plane
+	// assumes it uniform across a cluster's workers. Every StorageNode the
+	// document creates carries a copy in spec.config.sizing. Required, because
+	// the StorageCluster's own field is.
+	//
+	// The budget is per worker, not per storage node. The control plane
+	// divides it evenly across the CPU sockets the worker's storage nodes use,
+	// the remainder going to the lower-numbered sockets, and then between the
+	// storage nodes on each socket. A worker running two storage nodes on one
+	// socket with a vcpuCount of 8 gives each of them 4.
 	// +kubebuilder:validation:Required
-	// The floor is 4 rather than a hardware limit: a node must carry one core
+	// The floor is 4 rather than a hardware limit: a worker must carry one core
 	// beyond this budget for the system, and the control plane's core layout
 	// assigns no NVMe-oF poller core at all for a 2-vCPU budget.
 	// +kubebuilder:validation:Minimum=4
@@ -731,6 +751,7 @@ type ClusterTemplate struct {
 	// StorageCluster. Requires enableSyncReplication; every node group's site
 	// must equal stretched.site.
 	// +optional
+	// +simplyblock:invisible
 	Stretched *StretchedSpec `json:"stretched,omitempty"`
 
 	// EnableNodeAffinity has the data plane serve an erasure-coded volume's I/O
@@ -916,12 +937,6 @@ type ClusterDeploymentConfigSpec struct {
 	// carries the family for the reviewer reading the document.
 	// +optional
 	HostOS *HostOSSpec `json:"hostOS,omitempty"`
-
-	// EdgeCluster states that this is an edge deployment. An edge deployment
-	// differs from a datacenter one in topology and scale rather than in kind,
-	// so it is the same StorageCluster with fewer, smaller nodes.
-	// +optional
-	EdgeCluster *bool `json:"edgeCluster,omitempty"`
 
 	// ClusterRef names an existing StorageCluster this document adds to: the
 	// nodes of every node set to a standalone cluster or a member, and one new

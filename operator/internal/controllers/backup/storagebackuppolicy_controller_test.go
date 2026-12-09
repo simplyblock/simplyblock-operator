@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for StorageBackupPolicy: what the selector covers, and what attaching
 // and detaching does to the control plane.
 //

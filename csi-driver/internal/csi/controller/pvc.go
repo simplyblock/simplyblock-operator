@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Reading and clearing the annotations a PersistentVolumeClaim carries into
 // provisioning. They are how a workload asks for something its StorageClass
 // does not say, so they are read at create time and cleared afterward.

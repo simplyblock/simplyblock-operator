@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A pool whose clusterRef names a supercluster (design-superclusters.md §7.1).
 //
 // The supercluster has no backend cluster, so the pool has no backend pool of
@@ -307,7 +310,7 @@ func (r *StoragePoolReconciler) createMemberPool(
 		}
 		return uuid, err
 	case status >= 300:
-		return "", fmt.Errorf("status %d: %s", status, string(body))
+		return "", fmt.Errorf("status %d: %s", status, webapi.ErrorDetail(body))
 	}
 	dto, err := parsePoolResponse(body)
 	if err != nil {
@@ -338,7 +341,7 @@ func (r *StoragePoolReconciler) updateMemberPool(
 	body, status, err := api.Do(ctx, http.MethodPut, endpoint, params)
 	if err != nil || status >= 300 {
 		if err == nil {
-			err = fmt.Errorf("status %d: %s", status, string(body))
+			err = fmt.Errorf("status %d: %s", status, webapi.ErrorDetail(body))
 		}
 		return fmt.Errorf("update pool %s: %w", p.Name, err)
 	}

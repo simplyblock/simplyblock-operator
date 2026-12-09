@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Where a probe leaves its report, and how the discovery step finds it again.
 //
 // A ConfigMap, and not the pod's termination message that the fio baseline Job

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StorageDevice delete guard: a validating webhook that refuses DELETE from
 // every identity except the operator's own, and admits the namespace
 // controller's teardown so that deleting a namespace cannot deadlock.

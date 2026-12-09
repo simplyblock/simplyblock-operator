@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Consistency-group reads: the backend consistency group a set of member
 // volumes already belongs to, which the csi-addons VolumeGroup service needs
 // (design-csi-addons-replication.md §14.3), and the group formed under a label,
@@ -93,6 +96,20 @@ func (c *Client) ConsistencyGroupByName(ctx context.Context, clusterID, name str
 	}
 	return "", fmt.Errorf("no consistency group named %q in cluster %s: %w",
 		name, clusterID, errs.ErrNotFound)
+}
+
+// ConsistencyGroupMembers returns the volume ids of a group's current members.
+// An empty group is an empty list.
+func (c *Client) ConsistencyGroupMembers(ctx context.Context, gh lvol.GroupHandle) ([]string, error) {
+	cluster, err := parseUUID("cluster id", gh.ClusterID)
+	if err != nil {
+		return nil, err
+	}
+	group, err := parseUUID("consistency group id", gh.GroupID)
+	if err != nil {
+		return nil, err
+	}
+	return c.consistencyGroupMembers(ctx, cluster, group)
 }
 
 // consistencyGroupMembers returns a group's current open-epoch member lvol ids.

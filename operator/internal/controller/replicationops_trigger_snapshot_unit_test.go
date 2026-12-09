@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package controller
 
 // The trigger and snapshot actions of ReplicationOps: replicate each volume now,
@@ -450,5 +453,42 @@ func TestOps_Snapshot_SlotInErrorFailsThePolicy(t *testing.T) {
 	if len(got.Status.Results) != 1 ||
 		got.Status.Results[0].Status != string(simplyblockv1alpha1.ReplicationOpsResultFailed) {
 		t.Errorf("results = %+v, want the policy failed", got.Status.Results)
+	}
+}
+
+// Regression: simplyblock-operator#1014 review. A refused generation take put
+// the whole response body into the result's detail, stack trace included,
+// because the body was formatted as bytes and the bounding pass missed it.
+func TestOps_Snapshot_RefusalDetailCarriesOnlyTheControlPlanesMessage(t *testing.T) {
+	r, cl := newOpsReplReconciler(t, readyPairForOps(), readyPolicyForOps(testPolicyName),
+		opsFor("snapshot", utils.ReplicationOpsScopePolicy, testPolicyName))
+	srv := newAPIServer(t, func(w http.ResponseWriter, req *http.Request) {
+		switch {
+		case req.Method == http.MethodGet && req.URL.Path == groupPath:
+			_, _ = w.Write([]byte(groupsBody))
+		case req.Method == http.MethodPost:
+			w.WriteHeader(http.StatusConflict)
+			_, _ = w.Write([]byte(`{"error":"Group is busy","detail":"a generation is being taken",` +
+				`"stacktrace":"Traceback (most recent call last): File \"/app/x.py\""}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	t.Setenv("SIMPLYBLOCK_WEBAPI_BASE_URL", srv.URL)
+
+	if _, err := r.Reconcile(context.Background(), opsRequest(testOpsName)); err != nil {
+		t.Fatal(err)
+	}
+
+	got := wantPhase(t, cl, simplyblockv1alpha1.ReplicationOpsPhaseFailed)
+	if len(got.Status.Results) != 1 {
+		t.Fatalf("results = %+v, want one", got.Status.Results)
+	}
+	detail := got.Status.Results[0].Detail
+	if !strings.Contains(detail, "Group is busy: a generation is being taken") {
+		t.Errorf("detail = %q, want the control plane's message", detail)
+	}
+	if strings.Contains(detail, "Traceback") || strings.Contains(detail, `"detail"`) {
+		t.Errorf("detail = %q, want the message without the body around it", detail)
 	}
 }

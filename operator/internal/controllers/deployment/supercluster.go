@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A document whose node sets become member clusters (design-superclusters.md
 // §5): one that creates a supercluster, with two or more node sets and no
 // cluster to grow, and one that adds members to a supercluster it names in

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the StoragePool admission guard.
 //
 // The cases are design-storagepool.md §3.4, and the line they draw is which
@@ -430,6 +433,95 @@ func TestAStripedPoolIsRefusedOnASyncReplicatedSuperclusterMember(t *testing.T) 
 			}
 			if !tc.allowed && !strings.Contains(response.Result.Message, "member-sync") {
 				t.Errorf("the refusal %q does not name the member", response.Result.Message)
+			}
+		})
+	}
+}
+
+// poolWithLimits is the test pool with the two size ceilings set.
+func poolWithLimits(capacity, maxVolumeSize string) *simplyblockv1alpha2.StoragePool {
+	pool := testStoragePool("simplyblock")
+	pool.Spec.Limits = &simplyblockv1alpha2.PoolLimits{Capacity: capacity, MaxVolumeSize: maxVolumeSize}
+	return pool
+}
+
+// A size ceiling the operator cannot read is refused when it is written.
+//
+// Regression: simplyblock-operator#203 — limits.capacity and
+// limits.maxVolumeSize accepted any string, and the controller reads one it
+// cannot parse as zero, which the control plane takes as unlimited: a pool
+// written with "10 terabytes" was created without a ceiling.
+func TestAPoolsSizeLimitsMustBeReadable(t *testing.T) {
+	tests := []struct {
+		name                    string
+		capacity, maxVolumeSize string
+		refusal                 string
+	}{
+		{name: "unset", capacity: "", maxVolumeSize: ""},
+		{name: "decimal units", capacity: "10T", maxVolumeSize: "500G"},
+		{name: "binary units", capacity: "10Ti", maxVolumeSize: "512Gi"},
+		{name: "bytes", capacity: "1099511627776", maxVolumeSize: "1073741824"},
+		{name: "a capacity in words", capacity: "10 terabytes", refusal: "spec.limits.capacity"},
+		{name: "a capacity with an unknown unit", capacity: "10X", refusal: "spec.limits.capacity"},
+		{name: "a negative capacity", capacity: "-1T", refusal: "spec.limits.capacity"},
+		{name: "a max volume size that is not a size", maxVolumeSize: "large", refusal: "spec.limits.maxVolumeSize"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newPoolScheme(t)
+			validator := &StoragePoolValidator{
+				Client: fake.NewClientBuilder().WithScheme(s).
+					WithObjects(testStorageCluster("simplyblock", "a-uuid")).Build(),
+				Decoder: admission.NewDecoder(s),
+			}
+			pool := poolWithLimits(tc.capacity, tc.maxVolumeSize)
+			response := validator.Handle(context.Background(), admission.Request{
+				AdmissionRequest: admissionv1.AdmissionRequest{
+					Operation: admissionv1.Create,
+					Namespace: pool.Namespace,
+					Object:    poolRaw(t, pool),
+				},
+			})
+			if response.Allowed != (tc.refusal == "") {
+				t.Fatalf("allowed = %t, want %t (%s)", response.Allowed, tc.refusal == "", response.Result.Message)
+			}
+			if tc.refusal != "" && !strings.Contains(response.Result.Message, tc.refusal) {
+				t.Errorf("the refusal %q does not name %s", response.Result.Message, tc.refusal)
+			}
+		})
+	}
+}
+
+// An update is held to the same rule for a ceiling it changes. One it leaves as
+// it was is not checked, so a pool written before the rule stays editable.
+func TestAnUpdateThatChangesASizeLimitIsChecked(t *testing.T) {
+	tests := []struct {
+		name     string
+		old, new *simplyblockv1alpha2.StoragePool
+		allowed  bool
+	}{
+		{"the update sets an unreadable capacity", poolWithLimits("10T", ""), poolWithLimits("ten", ""), false},
+		{"the update sets an unreadable max volume size", poolWithLimits("", ""), poolWithLimits("", "big"), false},
+		{"the update sets a readable capacity", poolWithLimits("10T", ""), poolWithLimits("20T", ""), true},
+		{"the unreadable capacity was already there", poolWithLimits("ten", ""), poolWithLimits("ten", ""), true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newPoolScheme(t)
+			validator := &StoragePoolValidator{
+				Client:  fake.NewClientBuilder().WithScheme(s).Build(),
+				Decoder: admission.NewDecoder(s),
+			}
+			response := validator.Handle(context.Background(), admission.Request{
+				AdmissionRequest: admissionv1.AdmissionRequest{
+					Operation: admissionv1.Update,
+					Namespace: tc.new.Namespace,
+					Object:    poolRaw(t, tc.new),
+					OldObject: poolRaw(t, tc.old),
+				},
+			})
+			if response.Allowed != tc.allowed {
+				t.Errorf("allowed = %t, want %t (%s)", response.Allowed, tc.allowed, response.Result.Message)
 			}
 		})
 	}

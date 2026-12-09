@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Rendering an object of the operator's API as a document to apply: YAML with
 // its apiVersion and kind, and without the status and the metadata only an API
 // server sets. Both editors hand their result to a customer to apply, so both

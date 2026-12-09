@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package tlsutil holds TLS plumbing shared by other internal packages. It is
 // a leaf package — keep it free of imports from utils or webapi to avoid
 // creating an import cycle.

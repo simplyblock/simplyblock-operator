@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // How workers become groups, and groups become node sets.
 //
 // A NodeGroup's device selection is shared by every worker in it — that is what

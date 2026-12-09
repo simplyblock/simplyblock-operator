@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Proves run (main.go) actually serves S3 over the wire: a real aws-sdk-go-v2
 // client, talking HTTP to a gateway run has started against a temporary
 // directory and a fake Kubernetes client, creates a bucket through the

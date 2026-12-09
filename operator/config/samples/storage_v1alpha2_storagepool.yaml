@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # A StoragePool carving a cluster into one tenancy unit, with both kinds of
 # ceiling so the pairing is readable: the pool may do 200,000 IOPS and each
 # volume in it defaults to 20,000, so ten busy volumes saturate it. That

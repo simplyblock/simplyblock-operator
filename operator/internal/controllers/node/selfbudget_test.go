@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The operator protecting itself from the drain it is arranging.
 //
 // The case this is about is narrow and total: the manager pod runs on the

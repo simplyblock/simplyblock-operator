@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Reusable Makefile fragment: downloads pinned dev tools into the repo-root
 # .bin directory (shared by every component). Include it from a component
 # Makefile with:

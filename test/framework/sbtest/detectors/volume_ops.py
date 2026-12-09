@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Whether each operation chaos.volume-ops ran on a live pNFS volume completed, reached the
 clients, and left fio running.
 

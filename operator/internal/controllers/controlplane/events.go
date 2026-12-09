@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The event reasons this package emits.
 //
 // Events land on the object an administrator has open. For the entity that is
@@ -53,6 +56,12 @@ const (
 	// carries no token. It is separate from EndpointUnreachable because the two
 	// have different fixes.
 	CredentialsError = "CredentialsError"
+
+	// NodeAddsRunningLong is a run of storage node adds that has held the task
+	// runner, in turns, for longer than adds usually take. It names a node still
+	// being added, which is the one to look at when the run is not a fleet being
+	// deployed but a node the control plane never finished creating.
+	NodeAddsRunningLong = "NodeAddsRunningLong"
 
 	// PrerequisiteMissing is an install held on something the cluster has to
 	// provide and does not, such as the FoundationDB CRDs.

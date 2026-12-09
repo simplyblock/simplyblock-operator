@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 {{/*
 Authored at v1alpha2, which is the storage version a fresh install gets.
 
@@ -49,7 +52,19 @@ spec:
 {{- if eq .Values.deployment.profile "standalone" }}
     # This cluster hosts its own control plane, and the operator installs it.
     local:
-      image: "{{ .Values.image.simplyblock.repository }}:{{ .Values.image.simplyblock.tag }}"
+      {{- /*
+      With the release upgrade on, an upgrade keeps the image the live
+      ControlPlane has: the rollout Job moves it through a ControlPlaneOps
+      Upgrade, which drains and verifies, and a chart value must not move it
+      first or move it back (design-release-upgrade.md §7.4). lookup answers
+      nothing during a dry run or a template render, which renders the value.
+      */}}
+      {{- $live := dict }}
+      {{- if and .Values.upgrade.enabled .Release.IsUpgrade }}
+      {{- $live = lookup "storage.simplyblock.io/v1alpha2" "ControlPlane" .Release.Namespace "simplyblock" }}
+      {{- end }}
+      {{- $liveImage := dig "spec" "source" "local" "image" "" ($live | default dict) }}
+      image: {{ $liveImage | default (printf "%s:%s" .Values.image.simplyblock.repository .Values.image.simplyblock.tag) | quote }}
       imagePullPolicy: "{{ .Values.image.simplyblock.pullPolicy }}"
       foundationDB:
         # The chart states the redundancy mode and the operator states the
@@ -81,10 +96,6 @@ spec:
       tls:
         enableTLS: {{ .Values.tls.enabled }}
         enableMutualTLS: {{ and .Values.tls.enabled .Values.tls.mutual_enabled }}
-        # The chart spells the providers in lower case and this API spells
-        # OpenShift as the product does, the same translation
-        # _bootstrap_simplyblockdriver.tpl performs.
-        provider: {{ if eq .Values.tls.provider "openshift" }}OpenShift{{ else }}cert-manager{{ end }}
       {{- if .Values.controlplane.observability.enabled }}
       # The monitoring stack this chart installs beside the control plane. The
       # control plane opens its Graylog input and creates its Grafana user when
@@ -123,6 +134,7 @@ spec:
         installCertManager: {{ ne .installCertManager false }}
         installLocalPathProvisioner: {{ ne .installLocalPathProvisioner false }}
         installSnapshotController: {{ ne .installSnapshotController false }}
+        installPrometheusOperator: {{ ne .installPrometheusOperator false }}
       {{- end }}
       {{- if .Values.controlplane.local.adminTokenSecretRef }}
       adminTokenSecretRef:

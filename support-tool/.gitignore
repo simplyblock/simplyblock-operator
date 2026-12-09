@@ -1,2 +1,5 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Build output of the support tool, which make build writes.
 /bin/

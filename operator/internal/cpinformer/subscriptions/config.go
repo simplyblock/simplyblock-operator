@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The connection half of a subscription: where the control plane is and how to
 // authenticate against it. It is resource-agnostic and shared by every
 // subscription, which is why it lives beside them rather than in any one of

@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Test Plan: ClusterDeploymentConfig and OperatorOps
 
 Related design: [`designs/crd-redesign/design-clusterdeploymentconfig.md`](../designs/crd-redesign/design-clusterdeploymentconfig.md)
@@ -301,6 +306,10 @@ and `operator/internal/controllers/deployment/operatorops_discover_test.go`
 | U-245     | `enableFailureDomains` false states an explicit false on the draft, not an unset value                                          | Positive   | `TestFailureDomainsDisabledWritesFalseOnTheDraft`                 |
 | U-246     | `enableFailureDomains` true reads the topology and proposes the mode on                                                         | Positive   | `TestFailureDomainsForcedOnReadsTheTopology`                      |
 | U-247     | `enableFailureDomains` true on too few domains writes the mode on with a note the control plane will refuse to activate         | Boundary   | `TestFailureDomainsForcedOnWithoutEnoughDomainsIsNoted`           |
+| U-535     | Compact cluster: control-plane nodes are inspected with the field unset (regression 2026-11-19-compact-cluster-finds-no-worker) | Regression | `TestDiscoverUsesTheControlPlaneOfACompactCluster`                |
+| U-536     | An explicit `enableControlPlaneNodes: false` keeps a compact cluster's control-plane nodes out                                  | Negative   | `TestDiscoverHonorsAnExplicitNoOnACompactCluster`                 |
+| U-537     | One dedicated worker makes the cluster not compact, and its control-plane nodes stay out                                        | Negative   | `TestDiscoverKeepsTheControlPlaneOutBesideADedicatedWorker`       |
+| U-538     | Compactness is judged on every node, not on the ones a `nodeSelector` picked                                                    | Boundary   | `TestDiscoverJudgesCompactnessOnTheWholeCluster`                  |
 | U-202     | A cluster that states no tolerations: the Job placement carries none, which is what it carried before                           | Boundary   | `TestJobPlacementOfAClusterThatTakesNoTaint`                      |
 | U-203     | The latency baseline Job: it tolerates what the storage nodes of its cluster tolerate                                           | Positive   | `TestTheBaselineJobToleratesWhatTheStorageNodesDo`                |
 | U-204     | `spec.cluster.containerResources`: the cluster's storage-node container is sized as the document states                         | Positive   | `TestTheDocumentsContainerResourcesReachTheStorageNodes`          |
@@ -450,6 +459,21 @@ File: `operator/internal/controllers/deployment/clusterdeploymentconfig_expand_t
 `U-149` is the row that keeps the cap where it belongs. A per-node copy could only
 repeat the cluster's value, and design §3.1 leaves it out for that reason.
 
+### The Draft's vcpuCount (design §8)
+
+File: `operator/internal/discovery/template_vcpu_test.go`
+
+| #     | Scenario                                                                                                                                                                           | Type       | Test                                              |
+|-------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------|---------------------------------------------------|
+| U-539 | The draft's vcpuCount is the budget of the whole worker: two nodes on a socket, or nodes on two sockets, each get their share (regression 2026-11-26-discovery-vcpucount-per-node) | Regression | `TestTheDraftVCPUCountIsABudgetForTheWholeWorker` |
+| U-540 | One storage node per worker gets 10% of its socket, at least 5, within the spare CPUs, and never below the API's 4                                                                 | Boundary   | `TestTheDraftVCPUCountIsAShareOfTheSocket`        |
+| U-541 | A stated vcpuCount is kept as stated                                                                                                                                               | Positive   | `TestAStatedVCPUCountIsKept`                      |
+
+`U-539` follows the control plane's reading of the field. sbcli divides the
+figure across the sockets a worker's storage nodes use and then between the
+nodes on each socket, so a draft that proposed one node's share left a worker
+of two nodes with half of what the draft meant each to have.
+
 ### Deployment Images (design §3.1)
 
 File: `operator/internal/controllers/deployment/images_test.go`
@@ -472,22 +496,35 @@ Files: `operator/internal/controllers/deployment/erasurecoding_test.go`,
 `operator/internal/discovery/template_stripe_test.go`,
 `operator/internal/discovery/template_affinity_test.go`
 
-| #     | Scenario                                                                                                                    | Type     | Test                                                             |
-|-------|-----------------------------------------------------------------------------------------------------------------------------|----------|------------------------------------------------------------------|
-| U-151 | The supported set is the control plane's seven schemes and nothing else                                                     | Positive | `TestTheSupportedSchemesAreTheControlPlanes`                     |
-| U-152 | The minimum node count is the documented table, scheme by scheme                                                            | Positive | `TestTheMinimumNodeCountIsTheDocumentedOne`                      |
-| U-153 | An unstated stripe, and a half-stated one, are read as 1+1                                                                  | Boundary | `TestAnUnstatedStripeIsOnePlusOne`                               |
-| U-154 | A two-worker draft that states no stripe: `StripeBelowMinimumNodes`, still `Draft`                                          | Negative | `TestADraftTooSmallForTheDefaultStripeIsReported`                |
-| U-155 | A draft stating 3+1: `StripeUnsupported`, and no node count derived from it                                                 | Negative | `TestADraftWhoseSchemeTheControlPlaneRefusesIsReported`          |
-| U-156 | A two-worker draft stating 1+0: no finding, because the minimum is met                                                      | Positive | `TestADraftStatingNoRedundancyIsAccepted`                        |
-| U-157 | 1+1 reached by two nodes per socket on two workers: `StripeBelowMinimumWorkers`                                             | Negative | `TestNodesSharingAWorkerAreNotSpares`                            |
-| U-158 | A growth document: the cluster's existing nodes count toward the minimum                                                    | Positive | `TestAGrowthDocumentCountsTheNodesTheClusterHas`                 |
-| U-159 | A growth document still short: the message counts what the cluster ends up with                                             | Negative | `TestAGrowthDocumentThatStaysBelowTheMinimumIsReported`          |
-| U-160 | A growth document re-naming a worker the cluster already has a node on: the slot counts once                                | Boundary | `TestAGrowthDocumentDoesNotCountASlotTwice`                      |
-| U-161 | A discovery draft proposes a scheme its own fleet satisfies, at every fleet size                                            | Positive | `TestTheProposedSchemeIsOneTheFleetAndTheControlPlaneBothAccept` |
-| U-162 | A fleet of one or two is proposed 1+0, and the note says what a third worker would allow                                    | Boundary | `TestAFleetTooSmallForRedundancyIsSaidSo`                        |
-| U-163 | A fleet of four or more is proposed 2+1, with the alternatives named                                                        | Positive | `TestTheDraftAccountsForTheSchemeItProposed`                     |
-| U-248 | A draft whose stripe is 1+1 sets `enableNodeAffinity` unless the seed states it; other schemes leave it unset unless stated | Positive | `TestNodeAffinityIsOnByDefaultForOnePlusOneOnly`                 |
+| #     | Scenario                                                                                                                                                                                                                                      | Type       | Test                                                               |
+|-------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------|--------------------------------------------------------------------|
+| U-151 | The supported set is the control plane's seven schemes and nothing else                                                                                                                                                                       | Positive   | `TestTheSupportedSchemesAreTheControlPlanes`                       |
+| U-152 | The minimum node count is the documented table, scheme by scheme                                                                                                                                                                              | Positive   | `TestTheMinimumNodeCountIsTheDocumentedOne`                        |
+| U-153 | An unstated stripe, and a half-stated one, are read as 1+1                                                                                                                                                                                    | Boundary   | `TestAnUnstatedStripeIsOnePlusOne`                                 |
+| U-154 | A two-worker draft that states no stripe: `StripeBelowMinimumNodes`, still `Draft`                                                                                                                                                            | Negative   | `TestADraftTooSmallForTheDefaultStripeIsReported`                  |
+| U-155 | A draft stating 3+1: `StripeUnsupported`, and no node count derived from it                                                                                                                                                                   | Negative   | `TestADraftWhoseSchemeTheControlPlaneRefusesIsReported`            |
+| U-156 | A two-worker draft stating 1+0: no finding, because the minimum is met                                                                                                                                                                        | Positive   | `TestADraftStatingNoRedundancyIsAccepted`                          |
+| U-157 | 1+1 reached by two nodes per socket on two workers: `StripeBelowMinimumWorkers`                                                                                                                                                               | Negative   | `TestNodesSharingAWorkerAreNotSpares`                              |
+| U-158 | A growth document: the cluster's existing nodes count toward the minimum                                                                                                                                                                      | Positive   | `TestAGrowthDocumentCountsTheNodesTheClusterHas`                   |
+| U-159 | A growth document still short: the message counts what the cluster ends up with                                                                                                                                                               | Negative   | `TestAGrowthDocumentThatStaysBelowTheMinimumIsReported`            |
+| U-160 | A growth document re-naming a worker the cluster already has a node on: the slot counts once                                                                                                                                                  | Boundary   | `TestAGrowthDocumentDoesNotCountASlotTwice`                        |
+| U-161 | A discovery draft proposes a scheme its own fleet satisfies, at every fleet size                                                                                                                                                              | Positive   | `TestTheProposedSchemeIsOneTheFleetAndTheControlPlaneBothAccept`   |
+| U-162 | A fleet of one or two is proposed 1+0, and the note says what a third worker would allow                                                                                                                                                      | Boundary   | `TestAFleetTooSmallForRedundancyIsSaidSo`                          |
+| U-163 | A fleet of four or more is proposed 2+1, with the alternatives named                                                                                                                                                                          | Positive   | `TestTheDraftAccountsForTheSchemeItProposed`                       |
+| U-248 | A draft whose stripe is 1+1 sets `enableNodeAffinity` unless the seed states it; other schemes leave it unset unless stated                                                                                                                   | Positive   | `TestNodeAffinityIsOnByDefaultForOnePlusOneOnly`                   |
+| U-249 | Nodes still `Pending` or `Provisioning` on a step with a live deadline do not run out the `Activating` deadline, and the activation is asked for when they come online however late (2026-11-25-activation-deadline-counts-node-adds)         | Regression | `TestNodesStillBeingProvisionedDoNotRunOutTheActivationDeadline`   |
+| U-250 | A node that is `Failed` still runs out the `Activating` deadline, whatever the others are doing                                                                                                                                               | Negative   | `TestANodeThatFailedStillRunsOutTheActivationDeadline`             |
+| U-251 | The `Activating` deadline is moved only once half of it is spent                                                                                                                                                                              | Boundary   | `TestTheActivationDeadlineIsNotRewrittenOnEveryPass`               |
+| U-252 | A node that is `Offline` or `Degraded` runs out the `Activating` deadline as a `Failed` one does                                                                                                                                              | Negative   | `TestANodeThatFailedStillRunsOutTheActivationDeadline`             |
+| U-253 | A `Provisioning` node with no step, or a step whose deadline has passed, does not hold the `Activating` deadline                                                                                                                              | Negative   | `TestANodeNobodyIsBoundingStillRunsOutTheActivationDeadline`       |
+| U-254 | A document that failed in `Activating` asks for the activation once every node it created is online, and ends `Expanded` (2026-11-25-activation-deadline-counts-node-adds)                                                                    | Regression | `TestADocumentThatFailedWaitingForItsNodesActivatesWhenTheyArrive` |
+| U-255 | A document that failed in an earlier step, or names no cluster or no nodes, stays `Failed` and is not looked at again                                                                                                                         | Negative   | `TestADocumentThatFailedElsewhereStaysFailed`                      |
+| U-256 | A document whose nodes have all been removed is not activated late                                                                                                                                                                            | Negative   | `TestADocumentWhoseNodesAreAllGoneIsNotActivatedLate`              |
+| U-257 | Only a node in a step of its add (`AwaitingSlot`, `Posting`, `Resolving`, `AwaitingWorker`) holds the `Activating` deadline; one in `CheckingHost`, `CheckingConfig`, `CheckingNetwork`, or `Adopting` runs it out, whatever its own deadline | Boundary   | `TestOnlyTheStepsOfANodeAddHoldTheActivationDeadline`              |
+| U-258 | A document waiting for a node names the node, its step, and the node's own message                                                                                                                                                            | Positive   | `TestTheDocumentSaysWhyTheNodeItWaitsOnIsWaiting`                  |
+| U-259 | A document that failed in `Activating` is activated late only within a day of its deadline; after that it is left `Failed` and is not looked at again                                                                                         | Boundary   | `TestADocumentThatFailedLongAgoIsNotActivatedLate`                 |
+| U-260 | A document that failed in `Activating` with no deadline recorded is not activated late                                                                                                                                                        | Negative   | `TestAFailedDocumentWithNoDeadlineIsNotActivatedLate`              |
+| U-261 | A late activation adds nothing to the expansion-duration histogram                                                                                                                                                                            | Negative   | `TestALateActivationIsNotObservedAsAnExpansion`                    |
 
 `U-157` is the row that makes the minimum mean what it says. The count is of
 storage nodes, and a fleet that reaches it by running several nodes on one worker
@@ -505,68 +542,72 @@ approve.
 Full reconcile loop against a real Kubernetes API server via `envtest`. The
 immutability rules are CEL and cannot be exercised any other way.
 
-| #        | Scenario                                                                                                               | Type     | Test                                               |
-|----------|------------------------------------------------------------------------------------------------------------------------|----------|----------------------------------------------------|
-| I-01     | An approved config edited: rejected by the immutability rule                                                           | Negative | —                                                  |
-| I-02     | An unapproved config edited: accepted                                                                                  | Positive | —                                                  |
-| I-03     | `spec.approved` set true, then false: the withdrawal is rejected                                                       | Negative | —                                                  |
-| I-04     | `spec.approved` false, then true: accepted                                                                             | Positive | —                                                  |
-| I-05     | An approved config edited only in `metadata`: accepted, since the rule is on spec                                      | Boundary | —                                                  |
-| I-06     | `spec.nodeSets` omitted: rejected as `Required`                                                                        | Negative | —                                                  |
-| I-07     | `spec.nodeSets` empty: rejected by `MinItems`                                                                          | Boundary | —                                                  |
-| I-08     | `spec.environment` outside the enum: rejected                                                                          | Negative | —                                                  |
-| I-09     | A group with 201 workers: rejected by `MaxItems`                                                                       | Boundary | —                                                  |
-| I-10     | A group with duplicate workers: rejected by `listType=set`                                                             | Negative | —                                                  |
-| ~~I-11~~ | `spec.nodeSets[].sizing` omitted: rejected as `Required`. Withdrawn: the field is gone, and `I-52` is what replaces it | —        | —                                                  |
-| I-12     | `OperatorOps.spec.action` outside the enum: rejected                                                                   | Negative | —                                                  |
-| I-13     | `OperatorOps.spec.action` changed after creation: rejected as immutable                                                | Negative | —                                                  |
-| I-14     | Short names `cdc` and `oops` resolve to the same lists as the full kinds                                               | Positive | —                                                  |
-| I-15     | A full expansion against a real API server: cluster and nodes exist afterward                                          | Positive | —                                                  |
-| I-16     | Deleting the config afterward: the cluster and nodes survive                                                           | Positive | —                                                  |
-| I-17     | Two configs in two namespaces with the same name: neither reads the other                                              | Negative | —                                                  |
-| I-18     | Two configs in one namespace naming one cluster: the second is refused                                                 | Negative | —                                                  |
-| I-19     | The controller's role covers every object the expansion creates                                                        | Positive | —                                                  |
-| I-20     | A `devices` block with neither `nvme` nor `block`: rejected by the CEL rule                                            | Negative | —                                                  |
-| I-21     | A `devices` block with only `nvme`: accepted                                                                           | Boundary | —                                                  |
-| I-22     | A `devices` block with duplicate `nvme` entries: rejected by `listType=set`                                            | Negative | —                                                  |
-| I-23     | A `devices` block carrying a filter field such as `pcieDenyList`: rejected                                             | Negative | —                                                  |
-| I-34     | `devices.nvme` holding a well-formed PCI address: accepted                                                             | Positive | —                                                  |
-| I-35     | `devices.nvme` holding a device path: rejected by the item pattern                                                     | Negative | —                                                  |
-| I-36     | `devices.nvme` holding a truncated PCI address: rejected by the item pattern                                           | Negative | —                                                  |
-| I-37     | `devices.block` holding a path under `/dev`: accepted                                                                  | Positive | —                                                  |
-| I-38     | `devices.block` holding a bare device name: rejected by the item pattern                                               | Negative | —                                                  |
-| I-39     | `devices.block` holding a path outside `/dev`: rejected by the item pattern                                            | Negative | —                                                  |
-| I-24     | The webhook is registered for `create` and `update` on the kind                                                        | Positive | —                                                  |
-| I-25     | An approving apply naming a missing worker: rejected by the API server                                                 | Negative | —                                                  |
-| I-26     | The same document with the worker created first: accepted                                                              | Positive | —                                                  |
-| I-27     | An invalid draft applied unapproved: accepted, and `status.message` reports it                                         | Positive | —                                                  |
-| I-28     | An edit to an approved document: rejected, and the stored object is unchanged                                          | Negative | —                                                  |
-| I-29     | `enableLogicalBlockDevices` outside a boolean: rejected by the schema                                                  | Negative | —                                                  |
-| I-30     | A group whose `devices.block` names a path: accepted                                                                   | Positive | —                                                  |
-| I-31     | `enablePartitionedDevices` outside a boolean: rejected by the schema                                                   | Negative | —                                                  |
-| I-32     | Approving a config naming a mounted device: accepted by the API server, then `Failed` at `Validating`                  | Negative | —                                                  |
-| I-33     | Approving a config naming a partitioned device: accepted and expanded                                                  | Positive | —                                                  |
-| I-40     | A group naming both `nvme` and `block`: rejected by the selection's CEL rule                                           | Negative | —                                                  |
-| I-41     | Two groups of one node set naming different classes: rejected by the spec's CEL rule                                   | Negative | —                                                  |
-| I-42     | Two node sets naming different classes: rejected by the same rule                                                      | Negative | —                                                  |
-| I-43     | Every group of every node set naming `block`: accepted                                                                 | Positive | —                                                  |
-| I-44     | `enableLogicalBlockDevices` with a `pcieDenyList`: rejected by the discover block's CEL rule                           | Negative | `TestTheFiltersOfTheClassNotScannedAreRefused`     |
-| I-45     | `blockDenyList` with `enableLogicalBlockDevices` unset: rejected by the same rule                                      | Negative | `TestTheFiltersOfTheClassNotScannedAreRefused`     |
-| I-46     | `enableLogicalBlockDevices` with a `blockAllowList`: accepted                                                          | Positive | `TestABlockRunStatesItsClassOnTheDiscoverBlock`    |
-| I-47     | The PCI filters with `enableLogicalBlockDevices` unset: accepted                                                       | Positive | —                                                  |
-| I-48     | A group's `failureDomain` of `rack-b`: accepted                                                                        | Positive | —                                                  |
-| I-49     | A `failureDomain` holding a slash, and one of 64 characters: both rejected by the schema                               | Boundary | —                                                  |
-| I-50     | `spec.cluster.maxSubsystemCount` omitted on a creating document: rejected as `Required`                                | Negative | —                                                  |
-| I-51     | A node set's `sizing` carrying `maxSubsystemCount`: pruned rather than stored                                          | Boundary | —                                                  |
-| I-52     | A node set carrying a `sizing` block at all: pruned rather than stored                                                 | Boundary | —                                                  |
-| I-53     | `spec.cluster.vcpuCount` omitted on a creating document: rejected as `Required`                                        | Negative | —                                                  |
-| I-54     | `spec.cluster.minHugePagesSize` omitted: accepted, and each node uses the computed minimum                             | Boundary | —                                                  |
-| I-55     | A document whose cluster template states a scheme outside the supported seven: rejected by the schema                  | Negative | `TestTheDocumentsSchemaRefusesAnUnsupportedScheme` |
-| I-56     | An image slot stating no `imagePullPolicy`: the stored document reads `Always`                                         | Boundary | `TestTheApiserverStampsAndPolicesTheImageSlots`    |
-| I-57     | An `imagePullPolicy` outside the enum: rejected                                                                        | Negative | `TestTheApiserverStampsAndPolicesTheImageSlots`    |
-| I-58     | An image from a registry outside the trusted set: rejected by the pattern                                              | Negative | `TestTheApiserverStampsAndPolicesTheImageSlots`    |
-| I-59     | `deviceFilter.enableLogicalBlockDevices`, the class inside the filter: rejected as an unknown field                    | Negative | `TestTheDeviceFilterNoLongerCarriesTheClass`       |
-| I-60     | A `journalManager.count` below 3: rejected by the minimum                                                              | Negative | `TestAJournalCountBelowThreeIsRefusedBySchema`     |
+| #        | Scenario                                                                                                               | Type     | Test                                                          |
+|----------|------------------------------------------------------------------------------------------------------------------------|----------|---------------------------------------------------------------|
+| I-01     | An approved config edited: rejected by the immutability rule                                                           | Negative | —                                                             |
+| I-02     | An unapproved config edited: accepted                                                                                  | Positive | —                                                             |
+| I-03     | `spec.approved` set true, then false: the withdrawal is rejected                                                       | Negative | —                                                             |
+| I-04     | `spec.approved` false, then true: accepted                                                                             | Positive | —                                                             |
+| I-05     | An approved config edited only in `metadata`: accepted, since the rule is on spec                                      | Boundary | —                                                             |
+| I-06     | `spec.nodeSets` omitted: rejected as `Required`                                                                        | Negative | —                                                             |
+| I-07     | `spec.nodeSets` empty: rejected by `MinItems`                                                                          | Boundary | —                                                             |
+| I-08     | `spec.environment` outside the enum: rejected                                                                          | Negative | —                                                             |
+| I-09     | A group with 201 workers: rejected by `MaxItems`                                                                       | Boundary | —                                                             |
+| I-10     | A group with duplicate workers: rejected by `listType=set`                                                             | Negative | —                                                             |
+| ~~I-11~~ | `spec.nodeSets[].sizing` omitted: rejected as `Required`. Withdrawn: the field is gone, and `I-52` is what replaces it | —        | —                                                             |
+| I-12     | `OperatorOps.spec.action` outside the enum: rejected                                                                   | Negative | —                                                             |
+| I-13     | `OperatorOps.spec.action` changed after creation: rejected as immutable                                                | Negative | —                                                             |
+| I-14     | Short names `cdc` and `oops` resolve to the same lists as the full kinds                                               | Positive | —                                                             |
+| I-15     | A full expansion against a real API server: cluster and nodes exist afterward                                          | Positive | —                                                             |
+| I-16     | Deleting the config afterward: the cluster and nodes survive                                                           | Positive | —                                                             |
+| I-17     | Two configs in two namespaces with the same name: neither reads the other                                              | Negative | —                                                             |
+| I-18     | Two configs in one namespace naming one cluster: the second is refused                                                 | Negative | —                                                             |
+| I-19     | The controller's role covers every object the expansion creates                                                        | Positive | —                                                             |
+| I-20     | A `devices` block with neither `nvme` nor `block`: rejected by the CEL rule                                            | Negative | —                                                             |
+| I-21     | A `devices` block with only `nvme`: accepted                                                                           | Boundary | —                                                             |
+| I-22     | A `devices` block with duplicate `nvme` entries: rejected by `listType=set`                                            | Negative | —                                                             |
+| I-23     | A `devices` block carrying a filter field such as `pcieDenyList`: rejected                                             | Negative | —                                                             |
+| I-34     | `devices.nvme` holding a well-formed PCI address: accepted                                                             | Positive | —                                                             |
+| I-35     | `devices.nvme` holding a device path: rejected by the item pattern                                                     | Negative | —                                                             |
+| I-36     | `devices.nvme` holding a truncated PCI address: rejected by the item pattern                                           | Negative | —                                                             |
+| I-37     | `devices.block` holding a path under `/dev`: accepted                                                                  | Positive | —                                                             |
+| I-38     | `devices.block` holding a bare device name: rejected by the item pattern                                               | Negative | —                                                             |
+| I-39     | `devices.block` holding a path outside `/dev`: rejected by the item pattern                                            | Negative | —                                                             |
+| I-24     | The webhook is registered for `create` and `update` on the kind                                                        | Positive | —                                                             |
+| I-25     | An approving apply naming a missing worker: rejected by the API server                                                 | Negative | —                                                             |
+| I-26     | The same document with the worker created first: accepted                                                              | Positive | —                                                             |
+| I-27     | An invalid draft applied unapproved: accepted, and `status.message` reports it                                         | Positive | —                                                             |
+| I-28     | An edit to an approved document: rejected, and the stored object is unchanged                                          | Negative | —                                                             |
+| I-61     | An edit to a draft nobody approved, of a setting a StorageCluster freezes: accepted                                    | Positive | `TestAnUnapprovedDocumentTakesAnyEdit`                        |
+| I-62     | The schema carries no update rule but the one keeping approval one-way                                                 | Negative | `TestTheDeploymentConfigSchemaCarriesNoUpdateRuleButApproval` |
+| I-29     | `enableLogicalBlockDevices` outside a boolean: rejected by the schema                                                  | Negative | —                                                             |
+| I-30     | A group whose `devices.block` names a path: accepted                                                                   | Positive | —                                                             |
+| I-31     | `enablePartitionedDevices` outside a boolean: rejected by the schema                                                   | Negative | —                                                             |
+| I-63     | `blockDeviceUnit` on a run without `enableLogicalBlockDevices`: rejected, naming what to set                           | Negative | `TestTheBlockDeviceUnitNeedsTheBlockClass`                    |
+| I-64     | `blockDeviceUnit` `Disks` or `Partitions` on a logical block device run: accepted                                      | Positive | `TestTheBlockDeviceUnitNeedsTheBlockClass`                    |
+| I-32     | Approving a config naming a mounted device: accepted by the API server, then `Failed` at `Validating`                  | Negative | —                                                             |
+| I-33     | Approving a config naming a partitioned device: accepted and expanded                                                  | Positive | —                                                             |
+| I-40     | A group naming both `nvme` and `block`: rejected by the selection's CEL rule                                           | Negative | —                                                             |
+| I-41     | Two groups of one node set naming different classes: rejected by the spec's CEL rule                                   | Negative | —                                                             |
+| I-42     | Two node sets naming different classes: rejected by the same rule                                                      | Negative | —                                                             |
+| I-43     | Every group of every node set naming `block`: accepted                                                                 | Positive | —                                                             |
+| I-44     | `enableLogicalBlockDevices` with a `pcieDenyList`: rejected by the discover block's CEL rule                           | Negative | `TestTheFiltersOfTheClassNotScannedAreRefused`                |
+| I-45     | `blockDenyList` with `enableLogicalBlockDevices` unset: rejected by the same rule                                      | Negative | `TestTheFiltersOfTheClassNotScannedAreRefused`                |
+| I-46     | `enableLogicalBlockDevices` with a `blockAllowList`: accepted                                                          | Positive | `TestABlockRunStatesItsClassOnTheDiscoverBlock`               |
+| I-47     | The PCI filters with `enableLogicalBlockDevices` unset: accepted                                                       | Positive | —                                                             |
+| I-48     | A group's `failureDomain` of `rack-b`: accepted                                                                        | Positive | —                                                             |
+| I-49     | A `failureDomain` holding a slash, and one of 64 characters: both rejected by the schema                               | Boundary | —                                                             |
+| I-50     | `spec.cluster.maxSubsystemCount` omitted on a creating document: rejected as `Required`                                | Negative | —                                                             |
+| I-51     | A node set's `sizing` carrying `maxSubsystemCount`: pruned rather than stored                                          | Boundary | —                                                             |
+| I-52     | A node set carrying a `sizing` block at all: pruned rather than stored                                                 | Boundary | —                                                             |
+| I-53     | `spec.cluster.vcpuCount` omitted on a creating document: rejected as `Required`                                        | Negative | —                                                             |
+| I-54     | `spec.cluster.minHugePagesSize` omitted: accepted, and each node uses the computed minimum                             | Boundary | —                                                             |
+| I-55     | A document whose cluster template states a scheme outside the supported seven: rejected by the schema                  | Negative | `TestTheDocumentsSchemaRefusesAnUnsupportedScheme`            |
+| I-56     | An image slot stating no `imagePullPolicy`: the stored document reads `Always`                                         | Boundary | `TestTheApiserverStampsAndPolicesTheImageSlots`               |
+| I-57     | An `imagePullPolicy` outside the enum: rejected                                                                        | Negative | `TestTheApiserverStampsAndPolicesTheImageSlots`               |
+| I-58     | An image from a registry outside the trusted set: rejected by the pattern                                              | Negative | `TestTheApiserverStampsAndPolicesTheImageSlots`               |
+| I-59     | `deviceFilter.enableLogicalBlockDevices`, the class inside the filter: rejected as an unknown field                    | Negative | `TestTheDeviceFilterNoLongerCarriesTheClass`                  |
+| I-60     | A `journalManager.count` below 3: rejected by the minimum                                                              | Negative | `TestAJournalCountBelowThreeIsRefusedBySchema`                |
 
 ---
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The writes whose ExistingObjectIsDirectory error Backend reclassifies, over
 // a fake inner backend that fails every write the way versitygw's posix
 // backend does when the bucket's volume is full, and a stubbed statfs.

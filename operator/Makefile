@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Image URL to use all building/pushing image targets
 VERSION ?= 0.1.0
 IMG_BASE ?= quay.io/simplyblock-io/simplyblock-operator
@@ -24,6 +27,14 @@ SPDK_IMAGE_BASE    ?= quay.io/simplyblock-io/ultra
 SPDK_IMAGE_TAG     ?= $(RELEASE_IMAGE_TAG)
 NUMA_PLUGIN_IMAGE_BASE ?= quay.io/simplyblock-io/numa-resource-plugin
 NUMA_PLUGIN_IMAGE_TAG  ?= v1.0.0
+
+# OLM offers a bundle as the update of every installed release in its
+# olm.skipRange, and of no other: no published bundle names the one it replaces.
+# The range starts at the oldest release the release upgrade accepts, the
+# MinimumSource of the newest module in internal/upgrade/releases, which
+# TestTheBundleSkipRangeStartsAtTheOldestReleaseTheUpgradeAccepts holds this to.
+OLM_SKIP_RANGE_FROM ?= 26.4.0-beta6
+OLM_SKIP_RANGE      ?= >=$(OLM_SKIP_RANGE_FROM) <$(VERSION)
 
 YQ_CSV_EXPR = .metadata.annotations.containerImage = strenv(OPERATOR_IMG) \
   | .spec.relatedImages = [{"name": "simplyblock-operator", "image": strenv(OPERATOR_IMG)}, \
@@ -85,13 +96,34 @@ help: ## Display this help.
 
 ##@ Development
 
+# The license header controller-gen writes into every manifest it generates.
+YAML_HEADER := hack/boilerplate.yaml.txt
+
 .PHONY: manifests
 manifests: controller-gen yq ## Generate WebhookConfiguration, ClusterRole and CustomResourceDefinition objects.
-	"$(CONTROLLER_GEN)" rbac:roleName=manager-role crd:allowDangerousTypes=true webhook paths="./..." output:crd:artifacts:config=config/crd/bases
-	@# controller-gen has no marker for spec.conversion, so the stanza is written
-	@# back after every regeneration. The upgrade tool embeds these files through
-	@# config/crd/bases/bases.go, so the stanza reaches its binary too.
-	@bash hack/apply-conversion-webhook.sh config/crd/bases "$(YQ)"
+	@# headerFile puts the license header into each generated manifest; the
+	@# yq edits below keep it.
+	"$(CONTROLLER_GEN)" rbac:roleName=manager-role,headerFile="$(YAML_HEADER)" \
+		crd:allowDangerousTypes=true,headerFile="$(YAML_HEADER)" webhook:headerFile="$(YAML_HEADER)" \
+		paths="./..." output:crd:artifacts:config=config/crd/bases
+	@# The +simplyblock: field markers become CRD annotations the Control Center
+	@# reads; controller-gen cannot carry a custom marker into a CRD itself.
+	@bash hack/apply-field-markers.sh config/crd/bases "$(YQ)"
+	@# The operatorManaged markers are also the table the operator-managed-fields
+	@# validator reads, with a webhook marker per kind. The file is written from
+	@# the CRDs just generated, so controller-gen's webhook pass runs once more to
+	@# register what it declares.
+	@go run ./hack/fieldmarkers -webhook internal/webhook/zz_generated.operatormanaged.go config/crd/bases
+	"$(CONTROLLER_GEN)" webhook:headerFile="$(YAML_HEADER)" paths="./..."
+	@# Those webhooks fail closed and read only spec, so a matchCondition keeps
+	@# every metadata-only update off them: removing a finalizer while the
+	@# operator is down must not wait for the operator. A webhook marker cannot
+	@# express matchConditions, so they are set on the generated file.
+	@"$(YQ)" -i '(select(.kind == "ValidatingWebhookConfiguration") | .webhooks[] | select(.name | test("^vmanaged-")) | .matchConditions) = [{"name": "spec-changed", "expression": "!has(object.spec) || !has(oldObject.spec) || object.spec != oldObject.spec"}]' config/webhook/manifests.yaml
+	@# The converted kinds come out of controller-gen serving v1alpha1 and
+	@# v1alpha2. The installed CRDs keep v1alpha2 alone; the upgrade tool gets the
+	@# two-version copies with the conversion stanza in config/crd/conversion.
+	@bash hack/split-converted-crds.sh config/crd "$(YQ)"
 
 .PHONY: generate
 generate: controller-gen openapi ## Generate code containing DeepCopy, DeepCopyInto, and DeepCopyObject method implementations.
@@ -176,6 +208,14 @@ lint-fix: golangci-lint ## Run golangci-lint linter and perform fixes
 lint-config: golangci-lint ## Verify golangci-lint linter configuration
 	"$(GOLANGCI_LINT)" config verify
 
+# PROMETHEUS_OPERATOR_VERSION is the prometheus-operator release embedded as a
+# prerequisite. Change it and run the target below to update.
+PROMETHEUS_OPERATOR_VERSION ?= v0.95.2
+
+.PHONY: prometheus-operator-manifest
+prometheus-operator-manifest: ## Regenerate the embedded prometheus-operator from its upstream bundle.
+	hack/update-prometheus-operator.sh $(PROMETHEUS_OPERATOR_VERSION)
+
 ##@ Build
 
 .PHONY: build
@@ -199,13 +239,17 @@ run: manifests generate fmt vet ## Run a controller from your host.
 # is run from.
 UPGRADE_GOOS   ?= $(shell go env GOOS)
 UPGRADE_GOARCH ?= $(shell go env GOARCH)
-UPGRADE_BIN    ?= build/simplyblock-upgrade-$(UPGRADE_GOOS)-$(UPGRADE_GOARCH)
+# Windows runs only files that end in .exe.
+UPGRADE_EXT    ?= $(if $(filter windows,$(UPGRADE_GOOS)),.exe,)
+UPGRADE_BIN    ?= build/simplyblock-upgrade-$(UPGRADE_GOOS)-$(UPGRADE_GOARCH)$(UPGRADE_EXT)
+# The release the tool upgrades to (design-release-upgrade.md §6.1), the chart version.
+UPGRADE_VERSION ?= dev
 
 .PHONY: build-upgrade
 build-upgrade: ## Build simplyblock-upgrade for UPGRADE_GOOS/UPGRADE_GOARCH.
 	mkdir -p $(dir $(UPGRADE_BIN))
 	CGO_ENABLED=0 GOOS=$(UPGRADE_GOOS) GOARCH=$(UPGRADE_GOARCH) \
-		go build -o $(UPGRADE_BIN) ./cmd/simplyblock-upgrade
+		go build -ldflags "-X main.version=$(UPGRADE_VERSION)" -o $(UPGRADE_BIN) ./cmd/simplyblock-upgrade
 	@echo "built $(UPGRADE_BIN)"
 
 # If you wish to build the manager image targeting other platforms you can use the --platform flag.
@@ -363,6 +407,9 @@ bundle: yq kustomize verify-config-yaml verify-crd-kustomization ## Generate bun
 	REBALANCER_IMG="$(REBALANCER_IMG_BASE)@$$REBALANCER_DIGEST" \
 	NUMA_PLUGIN_IMG="$(NUMA_PLUGIN_IMAGE_BASE):$(NUMA_PLUGIN_IMAGE_TAG)@$$NUMA_PLUGIN_DIGEST" \
 	"$(YQ)" e '$(YQ_CSV_EXPR)' -i bundle/manifests/simplyblock-operator.clusterserviceversion.yaml; \
+	OLM_SKIP_RANGE='$(OLM_SKIP_RANGE)' \
+	"$(YQ)" e '.metadata.annotations."olm.skipRange" = strenv(OLM_SKIP_RANGE)' \
+	  -i bundle/manifests/simplyblock-operator.clusterserviceversion.yaml; \
 	OPENSHIFT_VERSION="$(OPENSHIFT_VERSION)" \
 	"$(YQ)" e '$(YQ_ANNOTATIONS_EXPR)' -i bundle/metadata/annotations.yaml;
 

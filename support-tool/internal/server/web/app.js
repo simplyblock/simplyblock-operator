@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The support tool's page: uploads a bundle, renders the server's analysis into
 // five views, and drives the ClusterDeploymentConfig editor.
 //
@@ -702,6 +705,11 @@ function runEditor() {
     oninput: (e) => { const v = lines(e.target.value); obj[key] = v.length ? v : undefined; } }, lineText(obj[key]));
   const tri = (obj, key) => el("select", { onchange: (e) => { obj[key] = e.target.value === "" ? undefined : e.target.value === "true"; } },
     [["", "unset"], ["true", "on"], ["false", "off"]].map(([v, l]) => el("option", { value: v, selected: String(obj[key] ?? "") === v }, l)));
+  // What a logical block device run proposes. Unset is whole disks, and the
+  // API refuses a unit on an NVMe run, which Build run then reports.
+  const unit = el("select", { onchange: (e) => { d.blockDeviceUnit = e.target.value || undefined; } },
+    [["", "unset"], ["Disks", "whole disks, block mode"], ["Partitions", "partitions, block mode"]]
+      .map(([v, l]) => el("option", { value: v, selected: (d.blockDeviceUnit || "") === v }, l)));
   const selector = el("textarea", { rows: 3, placeholder: "key=value, one per line",
     oninput: (e) => {
       const entries = lines(e.target.value).map((l) => l.split("=")).map(([k, ...v]) => [k.trim(), v.join("=").trim()]);
@@ -772,8 +780,9 @@ function runEditor() {
     el("div", { class: "grid" },
       card("Devices", el("div", { class: "form" },
         el("label", {}, "Logical block devices"), tri(d, "enableLogicalBlockDevices"),
-        el("label", {}, "Partitioned devices"), tri(d, "enablePartitionedDevices"),
-        el("label", {}, "Force journal device"), tri(d, "forceJournalDevice"),
+        el("label", {}, "Block device unit"), unit,
+        el("label", {}, "Take disks with a partition table"), tri(d, "enablePartitionedDevices"),
+        el("label", {}, "Dedicated journal device"), tri(d, "enableJournalDevice"),
         el("label", {}, "Size range"), text(f, "driveSizeRange", "for example 500G-4T"))),
       card("Device filter", el("div", { class: "form" },
         el("label", {}, "PCI allow list"), list(f, "pcieAllowList", "PCI addresses, NVMe mode"),
@@ -824,16 +833,12 @@ function currentRequest() {
   return { ...req, workers: Object.values(state.edit.byWorker).filter((w) => state.edit.included.has(w.name)) };
 }
 
-// journalSelect offers the journal device. Force exists for logical block
-// devices: a document has no field for it and writes the device on, and the
-// editor stops warning that the worker's smallest devices tie.
-function journalSelect(c, mode) {
-  const value = c.forceJournalDevice ? "force" : String(c.enableJournalDevice ?? "");
+// journalSelect offers the journal device.
+function journalSelect(c) {
+  const value = String(c.enableJournalDevice ?? "");
   const options = [["", "unset"], ["true", "on"], ["false", "off"]];
-  if (mode === "block") options.push(["force", "force (accept tied smallest devices)"]);
   return el("select", { onchange: (e) => {
     const v = e.target.value;
-    c.forceJournalDevice = v === "force";
     c.enableJournalDevice = v === "" ? null : v !== "false";
     refreshStripes();
   } }, options.map(([v, l]) => el("option", { value: v, selected: value === v }, l)));
@@ -907,7 +912,6 @@ function editor() {
     el("label", {}, "Device mode"), el("select", { onchange: (e) => {
       req.mode = e.target.value;
       for (const w of Object.values(state.edit.byWorker)) { w.devices = []; w.mode = req.mode; }
-      if (req.mode !== "block") req.cluster.forceJournalDevice = false;
       render();
     } },
       [["nvme", "NVMe (PCI addresses)"], ["block", "Logical block devices (paths)"]].map(([v, l]) => el("option", { value: v, selected: req.mode === v }, l))),
@@ -939,7 +943,7 @@ function editor() {
     el("label", {}, "Sockets to use"), el("input", { type: "text", value: (c.socketsToUse || []).join(","), placeholder: "for example 0,1",
       oninput: (e) => { c.socketsToUse = e.target.value.split(",").map((s) => s.trim()).filter(Boolean); } }),
     el("label", {}, "Format drives"), tri(c, "enableDriveFormat"),
-    el("label", {}, "Journal device"), journalSelect(c, req.mode),
+    el("label", {}, "Journal device"), journalSelect(c),
     el("label", {}, "Failure domains"), tri(c, "enableFailureDomains"),
     el("label", {}, "Checksum validation"), tri(c, "enableChecksumValidation"),
     el("label", {}, "4K atomicity"), tri(c, "enableAtomicity4K"),

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Whether the default address is reached over TLS, decided per request.
 //
 // A client built with no address is built at startup, before the operator has

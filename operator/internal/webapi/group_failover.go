@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Group test-failover reads: the control-plane calls the TestFailover controller
 // makes to recover a whole consistency group. A group drill needs three things
 // the per-volume path does not: the group's replication policy (the group form
@@ -61,7 +64,7 @@ func (c *Client) LatestReplicatedGeneration(
 		return 0, nil, false, fmt.Errorf("resolve latest replicated generation: %w", doErr)
 	}
 	if statusCode >= 300 {
-		return 0, nil, false, fmt.Errorf("resolve latest replicated generation: status %d: %s", statusCode, string(body))
+		return 0, nil, false, fmt.Errorf("resolve latest replicated generation: status %d: %s", statusCode, ErrorDetail(body))
 	}
 	var dto latestGenerationResponse
 	if err := json.Unmarshal(body, &dto); err != nil {
@@ -117,7 +120,7 @@ func (c *Client) ResolveMemberVolumes(
 		return nil, fmt.Errorf("list storage pools: %w", err)
 	}
 	if statusCode >= 300 {
-		return nil, fmt.Errorf("list storage pools: status %d: %s", statusCode, string(body))
+		return nil, fmt.Errorf("list storage pools: status %d: %s", statusCode, ErrorDetail(body))
 	}
 	var pools []struct {
 		ID string `json:"id"`

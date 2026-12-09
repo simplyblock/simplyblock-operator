@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the StorageCluster reconciler: the creation machine, the three
 // routes into adoption, the steady-state reading, and deletion.
 //
@@ -19,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -581,10 +585,12 @@ func TestAFailedTaskReadLeavesTheWindowAlone(t *testing.T) {
 	}
 }
 
-// The effective restart concurrency is the smaller of what the spec asks for
-// and what the cluster's fault tolerance allows, published so tooling reads
-// one authoritative number rather than recomputing it.
-func TestTheEffectiveRestartLimitIsClampedToTheFaultTolerance(t *testing.T) {
+// The published worker cap is the one the spec states, beside the fault
+// tolerance and not clamped to it. The cap counts workers and the fault
+// tolerance counts failure domains where a domain is the unit, so the smaller
+// of the two said "1" for a cluster whose gate lets four workers of one
+// failure domain go.
+func TestTheStatedWorkerCapIsPublishedBesideTheFaultTolerance(t *testing.T) {
 	api := &fakeControlPlane{
 		cluster: func(string) (atlascp.Cluster, error) { return activeCluster(), nil },
 	}
@@ -594,9 +600,26 @@ func TestTheEffectiveRestartLimitIsClampedToTheFaultTolerance(t *testing.T) {
 	r := newClusterReconciler(t, api, &recorder{}, asked)
 
 	cluster := reconcileCluster(t, r, 1)
-	if got := cluster.Status.MaxConcurrentWorkerRestarts; got == nil || *got != 1 {
-		t.Errorf("status.maxConcurrentWorkerRestarts = %v, want it clamped to the "+
-			"fault tolerance of 1", got)
+	if got := cluster.Status.MaxConcurrentWorkerRestarts; got == nil || *got != 4 {
+		t.Errorf("status.maxConcurrentWorkerRestarts = %v, want the stated cap of 4", got)
+	}
+	if got := cluster.Status.MaxFaultTolerance; got == nil || *got != 1 {
+		t.Errorf("status.maxFaultTolerance = %v, want the cluster's 1", got)
+	}
+}
+
+// A cluster that states no cap publishes none. It published one, and one
+// worker at a time is not what such a cluster does.
+func TestAClusterThatStatesNoWorkerCapPublishesNone(t *testing.T) {
+	api := &fakeControlPlane{
+		cluster: func(string) (atlascp.Cluster, error) { return activeCluster(), nil },
+	}
+	r := newClusterReconciler(t, api, &recorder{}, newTestCluster())
+
+	cluster := reconcileCluster(t, r, 1)
+	if got := cluster.Status.MaxConcurrentWorkerRestarts; got != nil {
+		t.Errorf("status.maxConcurrentWorkerRestarts = %d, want none for a cluster "+
+			"that states no cap", *got)
 	}
 }
 
@@ -778,5 +801,48 @@ func TestTheClusterReconcilerLeavesASuperclusterAlone(t *testing.T) {
 	if cluster.Status.Step.State != "" || cluster.Status.Phase != "" {
 		t.Errorf("the creation machine ran on a supercluster: step %q, phase %q",
 			cluster.Status.Step.State, cluster.Status.Phase)
+	}
+}
+
+// leakyRefusalBody is a refusal that carries the control plane's message beside
+// a stack trace, the way the storage-node API answers.
+const leakyRefusalBody = `{"error":"Preconditions are not met","detail":"distr_ndcs must be positive",` +
+	`"stacktrace":"Traceback (most recent call last): File \"/app/simplyblock_core/db.py\""}`
+
+// Regression: simplyblock-operator#1014 review. A refused creation put the
+// whole response body into the ClusterCreationFailed event and status.message,
+// for both the atlas client's StatusError and the operator's ControlPlaneError,
+// so a stack trace reached anyone who can read the StorageCluster.
+func TestARefusedCreationCarriesOnlyTheControlPlanesMessage(t *testing.T) {
+	for name, refusal := range map[string]error{
+		"the atlas client": &atlascp.StatusError{
+			Op: "create cluster", StatusCode: http.StatusBadRequest, Body: leakyRefusalBody,
+		},
+		"the operator's own client": &ControlPlaneError{
+			Status: http.StatusBadRequest, Body: leakyRefusalBody,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api := &fakeControlPlane{
+				create: func(atlascp.CreateClusterParams) (atlascp.Cluster, error) {
+					return atlascp.Cluster{}, refusal
+				},
+			}
+			rec := &recorder{}
+			r := newClusterReconciler(t, api, rec, newUncreatedCluster())
+
+			cluster := reconcileCluster(t, r, 5)
+			for what, text := range map[string]string{
+				"event":          rec.noteFor(ClusterCreationFailed),
+				"status.message": cluster.Status.Message,
+			} {
+				if !strings.Contains(text, "distr_ndcs must be positive") {
+					t.Errorf("%s = %q, want the control plane's message", what, text)
+				}
+				if strings.Contains(text, "Traceback") || strings.Contains(text, `"detail"`) {
+					t.Errorf("%s = %q, want the message without the body around it", what, text)
+				}
+			}
+		})
 	}
 }

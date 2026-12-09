@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What every command does before it does its own work: connect, choose a
 // reporter, and build the scope the framework's rules run against. It is one
 // function so the three commands cannot differ in how they read the cluster,
@@ -37,6 +40,14 @@ func (s *session) Close() error { return s.Reporter.Close() }
 // for the preflight, which promises that nothing changed, and for a dry run of
 // the other two.
 func newSession(global *globalOptions, stage upgrade.Stage, dryRun bool) (*session, error) {
+	return newSessionWith(global, stage, dryRun, catalog.Default())
+}
+
+// newSessionWith is newSession over a catalog the command built, which is what
+// the release commands run: one assembled for a source and a target.
+func newSessionWith(
+	global *globalOptions, stage upgrade.Stage, dryRun bool, cat *upgrade.Catalog,
+) (*session, error) {
 	if err := mustNamespace(global); err != nil {
 		return nil, err
 	}
@@ -60,7 +71,7 @@ func newSession(global *globalOptions, stage upgrade.Stage, dryRun bool) (*sessi
 	}
 
 	return &session{
-		Runner:   upgrade.NewRunner(catalog.Default(), scope),
+		Runner:   upgrade.NewRunner(cat, scope),
 		Reporter: reporter,
 		Client:   c,
 	}, nil

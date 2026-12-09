@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // How a support bundle is collected: the one command a support agent hands a
 // customer, shown wherever the tool waits for a bundle. It lives with the
 // server because the page reads it from the API, and the CLI banner reads it

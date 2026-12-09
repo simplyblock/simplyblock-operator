@@ -1,18 +1,5 @@
-/*
-Copyright 2025.
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-    http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
-*/
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
 
 package backup
 
@@ -384,7 +371,7 @@ func (r *BackupPolicyReconciler) handleDeletion(
 		if status >= 300 && status != http.StatusNotFound {
 			log.Info("Backup policy delete returned non-success status", "status", status, "body", string(body))
 			r.Recorder.Eventf(policyCR, nil, corev1.EventTypeWarning, eventReasonPolicyDeleteFailed, eventReasonPolicyDeleteFailed,
-				"Backup policy delete returned status %d: %s", status, string(body))
+				"Backup policy delete returned status %d: %s", status, webapi.ErrorDetail(body))
 			return ctrl.Result{RequeueAfter: backupPolicyReconcileRequeue}, nil
 		}
 	}
@@ -450,7 +437,7 @@ func (r *BackupPolicyReconciler) listPolicies(
 		return nil, err
 	}
 	if status >= 300 {
-		return nil, fmt.Errorf("list backup policies failed: status=%d body=%s", status, string(body))
+		return nil, fmt.Errorf("list backup policies failed: status=%d body=%s", status, webapi.ErrorDetail(body))
 	}
 
 	var policies []backupPolicyAPIResponse
@@ -480,7 +467,7 @@ func (r *BackupPolicyReconciler) createPolicy(
 		return "", err
 	}
 	if status >= 300 {
-		return "", fmt.Errorf("create backup policy failed: status=%d body=%s", status, string(body))
+		return "", fmt.Errorf("create backup policy failed: status=%d body=%s", status, webapi.ErrorDetail(body))
 	}
 
 	policyID := headers.Get("X-Policy-Id")
@@ -507,7 +494,7 @@ func (r *BackupPolicyReconciler) attachPolicy(
 		return err
 	}
 	if status >= 300 {
-		return fmt.Errorf("attach policy failed: status=%d body=%s", status, string(body))
+		return fmt.Errorf("attach policy failed: status=%d body=%s", status, webapi.ErrorDetail(body))
 	}
 	return nil
 }
@@ -539,7 +526,7 @@ func (r *BackupPolicyReconciler) detachPolicy(
 		if isAttachmentNotFound(status, body) {
 			return nil
 		}
-		return fmt.Errorf("detach policy failed: status=%d body=%s", status, string(body))
+		return fmt.Errorf("detach policy failed: status=%d body=%s", status, webapi.ErrorDetail(body))
 	}
 	return nil
 }

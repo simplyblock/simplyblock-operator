@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the reconcile does about a node whose SPDK pod holds an address other than
 // the declared one: its listeners were created on an address nothing can be
 // assumed to answer, so the node is taken out of service and left there until

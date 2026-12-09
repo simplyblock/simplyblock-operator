@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // objectstore_types.go defines the ObjectStore CRD: the desired existence of
 // one S3 gateway, its Deployment, its Service, and that Service's serving
 // certificate (design-objectstore.md §4, Appendix A).
@@ -88,13 +91,6 @@ type ObjectStoreSpec struct {
 	// +optional
 	EnvFrom []corev1.EnvFromSource `json:"envFrom,omitempty"`
 
-	// TLSProvider selects how the Service's serving certificate is issued.
-	// Always issued: an S3 gateway is assumed to always serve over TLS.
-	// +kubebuilder:validation:Enum=OpenShift;cert-manager
-	// +kubebuilder:default=OpenShift
-	// +optional
-	TLSProvider string `json:"tlsProvider,omitempty"`
-
 	// Buckets is what every S3Bucket the gateway creates for an S3
 	// CreateBucket request is provisioned with: the request itself carries
 	// no size or storage class.
@@ -131,7 +127,7 @@ type ObjectStoreStatus struct {
 
 	// Conditions carries why an ObjectStore is Degraded, which a phase
 	// alone cannot express. Expected types: DeploymentAvailable,
-	// CertificateReady.
+	// DeploymentProgressing, CertificateReady.
 	// +optional
 	// +patchStrategy=merge
 	// +listType=map

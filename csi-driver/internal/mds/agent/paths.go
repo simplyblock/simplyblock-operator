@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The guest's path keeper: it keeps every export's namespace on all the paths
 // the control plane published, by reconciling each one periodically against
 // the connection its last Create carried, or Promote tracked
@@ -23,6 +26,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/simplyblock/atlas/locks"
 	"github.com/simplyblock/atlas/lvol"
 	export "github.com/simplyblock/atlas/nfsexport"
 	"github.com/simplyblock/atlas/nvmeof"
@@ -57,14 +61,17 @@ type PathKeeper struct {
 
 	mu      sync.Mutex
 	exports map[string]*kept
-	locks   map[string]*sync.Mutex
+	perPath map[string]*sync.Mutex
 }
 
 // kept is one export's connection and what was last seen of its paths.
 type kept struct {
 	conn    lvol.Connection
 	hostNQN string
-	state   nvmeof.PathState
+	// assembled is an export kept through Create, whose filesystem is mounted.
+	// One a promotion connected waits for its Create before it is checked.
+	assembled bool
+	state     nvmeof.PathState
 	// down is every path last seen down, by address, with the reason.
 	down    map[string]string
 	lastErr string
@@ -83,52 +90,53 @@ type keeping struct {
 }
 
 func (w keeping) Create(ctx context.Context, spec export.Spec) error {
-	unlock := w.k.lock(spec.Path)
-	defer unlock()
-	if err := w.inner.Create(ctx, spec); err != nil {
-		return err
-	}
-	w.k.keep(spec)
-	return nil
+	return locks.WithLock(w.k.pathLock(spec.Path), func() error {
+		if err := w.inner.Create(ctx, spec); err != nil {
+			return err
+		}
+		w.k.keep(spec)
+		return nil
+	})
 }
 
 func (w keeping) Delete(ctx context.Context, spec export.Spec) error {
-	unlock := w.k.lock(spec.Path)
-	defer unlock()
-	if err := w.inner.Delete(ctx, spec); err != nil {
-		return err
-	}
-	w.k.forget(spec.Path)
-	return nil
+	return locks.WithLock(w.k.pathLock(spec.Path), func() error {
+		if err := w.inner.Delete(ctx, spec); err != nil {
+			return err
+		}
+		w.k.forget(spec.Path)
+		return nil
+	})
 }
 
 func (w keeping) Check(ctx context.Context, spec export.Spec) error {
 	return w.inner.Check(ctx, spec)
 }
 
-// lock holds one export's lock and returns its release.
-func (k *PathKeeper) lock(path string) func() {
-	k.mu.Lock()
-	if k.locks == nil {
-		k.locks = map[string]*sync.Mutex{}
-	}
-	l, ok := k.locks[path]
-	if !ok {
-		l = &sync.Mutex{}
-		k.locks[path] = l
-	}
-	k.mu.Unlock()
-	l.Lock()
-	return l.Unlock
+// pathLock returns one export's lock, which serializes its Create, Delete, and
+// reconcile.
+func (k *PathKeeper) pathLock(path string) *sync.Mutex {
+	var l *sync.Mutex
+	locks.ViaLock(&k.mu, func() {
+		if k.perPath == nil {
+			k.perPath = map[string]*sync.Mutex{}
+		}
+		if l = k.perPath[path]; l == nil {
+			l = &sync.Mutex{}
+			k.perPath[path] = l
+		}
+	})
+	return l
 }
 
 func (k *PathKeeper) keep(spec export.Spec) {
 	if spec.Connection == nil {
 		return
 	}
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	k.store(spec.Path, *spec.Connection, spec.HostNQN)
+	locks.ViaLock(&k.mu, func() {
+		k.store(spec.Path, *spec.Connection, spec.HostNQN)
+		k.exports[spec.Path].assembled = true
+	})
 }
 
 // store records name's connection with k.mu held.
@@ -142,6 +150,7 @@ func (k *PathKeeper) store(name string, conn lvol.Connection, hostNQN string) {
 		// What was said about the paths stays said: a reassembly does not
 		// make a path that is still down news again.
 		next.down, next.state, next.lastErr = prev.down, prev.state, prev.lastErr
+		next.assembled = prev.assembled
 	}
 	k.exports[name] = next
 }
@@ -149,30 +158,26 @@ func (k *PathKeeper) store(name string, conn lvol.Connection, hostNQN string) {
 // Track keeps a connection that did not arrive through Create, such as the
 // state volume's, reconciled under name until Forget.
 func (k *PathKeeper) Track(name string, conn lvol.Connection, hostNQN string) {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	k.store(name, conn, hostNQN)
+	locks.ViaLock(&k.mu, func() { k.store(name, conn, hostNQN) })
 }
 
 // Forget stops keeping name.
 func (k *PathKeeper) Forget(name string) { k.forget(name) }
 
 func (k *PathKeeper) forget(path string) {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	delete(k.exports, path)
+	locks.ViaLock(&k.mu, func() { delete(k.exports, path) })
 }
 
 // Tick reconciles every kept export once. Subsystems are reconciled beside
 // each other, and the exports of one subsystem one after another, since both
 // would connect the same missing path.
 func (k *PathKeeper) Tick(ctx context.Context) {
-	k.mu.Lock()
 	bySubsystem := map[string][]string{}
-	for path, e := range k.exports {
-		bySubsystem[e.conn.NQN] = append(bySubsystem[e.conn.NQN], path)
-	}
-	k.mu.Unlock()
+	locks.ViaLock(&k.mu, func() {
+		for path, e := range k.exports {
+			bySubsystem[e.conn.NQN] = append(bySubsystem[e.conn.NQN], path)
+		}
+	})
 
 	limit := k.Concurrency
 	if limit <= 0 {
@@ -198,11 +203,14 @@ func (k *PathKeeper) Tick(ctx context.Context) {
 }
 
 func (k *PathKeeper) reconcile(ctx context.Context, path string) {
-	unlock := k.lock(path)
-	defer unlock()
-	k.mu.Lock()
-	e, ok := k.exports[path]
-	k.mu.Unlock()
+	locks.ViaLock(k.pathLock(path), func() { k.reconcileLocked(ctx, path) })
+}
+
+// reconcileLocked reconciles one export with its path lock held.
+func (k *PathKeeper) reconcileLocked(ctx context.Context, path string) {
+	var e *kept
+	var ok bool
+	locks.ViaLock(&k.mu, func() { e, ok = k.exports[path] })
 	if !ok {
 		return
 	}
@@ -233,20 +241,19 @@ func (k *PathKeeper) reconcile(ctx context.Context, path string) {
 		e.lastErr = ""
 	}
 
-	k.mu.Lock()
-	e.state = state
-	k.mu.Unlock()
+	locks.ViaLock(&k.mu, func() { e.state = state })
 }
 
 // States returns what was last seen of each kept export's paths, by export
 // path.
 func (k *PathKeeper) States() map[string]nvmeof.PathState {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	out := make(map[string]nvmeof.PathState, len(k.exports))
-	for path, e := range k.exports {
-		out[path] = e.state
-	}
+	var out map[string]nvmeof.PathState
+	locks.ViaLock(&k.mu, func() {
+		out = make(map[string]nvmeof.PathState, len(k.exports))
+		for path, e := range k.exports {
+			out[path] = e.state
+		}
+	})
 	return out
 }
 
@@ -264,15 +271,18 @@ func (k *PathKeeper) Run(ctx context.Context, interval time.Duration) {
 	}
 }
 
-// CheckFilesystems runs statfs on every kept export's mount point and returns
-// the first failure. A filesystem that shut down on an I/O error fails it.
+// CheckFilesystems runs statfs on every assembled export's mount point and
+// returns the first failure. A filesystem that shut down on an I/O error fails
+// it. The state volume has its own checks.
 func (k *PathKeeper) CheckFilesystems(statfs func(path string) error) error {
-	k.mu.Lock()
-	paths := make([]string, 0, len(k.exports))
-	for path := range k.exports {
-		paths = append(paths, path)
-	}
-	k.mu.Unlock()
+	var paths []string
+	locks.ViaLock(&k.mu, func() {
+		for path, e := range k.exports {
+			if e.assembled {
+				paths = append(paths, path)
+			}
+		}
+	})
 	sort.Strings(paths)
 	for _, path := range paths {
 		if err := statfs(path); err != nil {

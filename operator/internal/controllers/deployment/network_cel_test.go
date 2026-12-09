@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The schema rules of a document's storage network, enforced by the apiserver:
 // the network replaces the interfaces rather than joining them, and a network
 // attached through a definition carries the pool its nodes' addresses come from.

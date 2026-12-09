@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 #
 # Audits the CRD types in operator/api/v1alpha1 for the conventions the
 # api-design skill states, and reports the marker adoption those conventions are

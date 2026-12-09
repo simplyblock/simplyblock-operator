@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A deployment's whole inventory, gathered in one call.
 //
 // This is the only place a caller has to know about to ask what there is to
@@ -97,6 +100,11 @@ type Config struct {
 	// Exclusive is blockdev.OpenExclusive, the real question against the real
 	// kernel.
 	Exclusive blockdev.ExclusiveOpener
+
+	// Openers answers which processes hold each block device open. A nil
+	// Openers is blockdev.ReadOpeners over ProcRoot, which a collection running
+	// in a pod has to point at the host's procfs to see the host's processes.
+	Openers blockdev.ProcessReader
 
 	// InterfaceAddresses answers which IP addresses each interface holds. A nil
 	// reader is LocalAddresses, this process's own network namespace, which is
@@ -233,6 +241,7 @@ func (c Config) inspector() blockdev.Inspector {
 		},
 		Prober:    c.Prober,
 		Exclusive: c.Exclusive,
+		Openers:   c.Openers,
 	}
 }
 

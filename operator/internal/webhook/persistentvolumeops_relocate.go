@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Admission of a Relocate (design-superclusters.md §8.1, §9.3, §9.4). The
 // target is another member of the supercluster the volume's member belongs
 // to, and accepts new volumes; the volume is in no consistency group and is

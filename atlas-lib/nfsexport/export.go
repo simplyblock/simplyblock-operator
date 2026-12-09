@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package nfsexport publishes a pNFS export on its metadata-server host.
 //
 // An export is a volume stack (the namespace attached, formatted, and mounted)

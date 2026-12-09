@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Bringing a stack up, and taking it down.
 //
 // The order is the contract. Up walks the plan bottom to top and unwinds with

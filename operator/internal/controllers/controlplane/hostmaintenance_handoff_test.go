@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the hand-off of design-fdb-host-maintenance.md §5.12: the window
 // excludes the worker's log and stateless processes before it releases the
 // budget, so their roles move while they are alive, and includes them again

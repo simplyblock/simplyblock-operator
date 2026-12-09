@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a fresh install's own objects must survive: admission, on a cluster where
 // the operator serving the webhooks is part of the same install and is not up
 // yet.
@@ -114,6 +117,21 @@ func envTestBinaryDir() string {
 // field under test.
 func registerGeneratedWebhooks(t *testing.T, c client.Client) {
 	t.Helper()
+	t.Cleanup(registerGeneratedWebhooksUntilCleanup(t, c))
+}
+
+// registerGeneratedWebhooksUntilCleanup registers the same configurations and
+// returns the function that removes them, for a test that has to clean up its
+// own objects without the webhooks in the way.
+func registerGeneratedWebhooksUntilCleanup(t *testing.T, c client.Client) func() {
+	t.Helper()
+	var registered []client.Object
+	unregister := func() {
+		for _, object := range registered {
+			_ = c.Delete(context.Background(), object)
+		}
+		registered = nil
+	}
 
 	raw, err := os.ReadFile(filepath.Join("..", "..", "config", "webhook", "manifests.yaml"))
 	if err != nil {
@@ -133,10 +151,12 @@ func registerGeneratedWebhooks(t *testing.T, c client.Client) {
 			continue
 		}
 		if err := c.Create(context.Background(), object); err != nil {
+			unregister()
 			t.Fatalf("registering %s/%s: %v", object.GetKind(), object.GetName(), err)
 		}
-		t.Cleanup(func() { _ = c.Delete(context.Background(), object) })
+		registered = append(registered, object)
 	}
+	return unregister
 }
 
 // TestBootstrapDriverIsAdmittedWhileTheOperatorIsNotServing covers the object the
@@ -182,6 +202,64 @@ func TestAStorageClusterIsDeletedWhileTheOperatorIsNotServing(t *testing.T) {
 
 	if err := c.Delete(context.Background(), cluster); err != nil {
 		t.Errorf("deleting a StorageCluster was refused while the operator was not serving: %v", err)
+	}
+}
+
+// TestFinalizersAreRemovedWhileTheOperatorIsNotServing covers an uninstall that
+// removes the operator before the ControlPlane and the NFSExports, both of which
+// carry a finalizer. Removing a finalizer is an UPDATE, and the
+// operator-managed-fields webhook fails closed on UPDATE, so without a
+// condition that keeps metadata-only updates off it the finalizer could never be
+// removed and the namespace would hang until the webhook configuration was
+// deleted by hand. A spec change is still sent to the webhook, and refused while
+// nothing answers it.
+func TestFinalizersAreRemovedWhileTheOperatorIsNotServing(t *testing.T) {
+	c := apiServer(t)
+	for _, tc := range []struct {
+		name       string
+		object     client.Object
+		changeSpec func(client.Object)
+	}{
+		{
+			name: "ControlPlane",
+			object: &simplyblockv1alpha2.ControlPlane{
+				ObjectMeta: metav1.ObjectMeta{Name: "uninstalled", Namespace: "default", Finalizers: []string{"storage.simplyblock.io/test"}},
+				Spec: simplyblockv1alpha2.ControlPlaneSpec{
+					Source: simplyblockv1alpha2.ControlPlaneSource{Local: &simplyblockv1alpha2.LocalControlPlane{Image: "registry.example/cp:1"}},
+				},
+			},
+			changeSpec: func(o client.Object) {
+				o.(*simplyblockv1alpha2.ControlPlane).Spec.Source.Local.Image = "registry.example/cp:2"
+			},
+		},
+		{
+			name: "NFSExport",
+			object: &simplyblockv1alpha2.NFSExport{
+				ObjectMeta: metav1.ObjectMeta{Name: "uninstalled", Namespace: "default", Finalizers: []string{"storage.simplyblock.io/test"}},
+				Spec:       simplyblockv1alpha2.NFSExportSpec{VolumeRef: "6c8060e8-0000-4000-8000-000000000001:pool:6c8060e8-0000-4000-8000-000000000002", ExportPath: "/var/lib/simplyblock/exports/uninstalled", SizeBytes: 1 << 30},
+			},
+			changeSpec: func(o client.Object) { o.(*simplyblockv1alpha2.NFSExport).Spec.SizeBytes = 2 << 30 },
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := c.Create(context.Background(), tc.object); err != nil {
+				t.Fatalf("create: %v", err)
+			}
+			unregister := registerGeneratedWebhooksUntilCleanup(t, c)
+
+			edited := tc.object.DeepCopyObject().(client.Object)
+			tc.changeSpec(edited)
+			if err := c.Update(context.Background(), edited); err == nil {
+				t.Errorf("a spec change was admitted while the operator was not serving, so it never reached the webhook")
+			}
+
+			tc.object.SetFinalizers(nil)
+			if err := c.Update(context.Background(), tc.object); err != nil {
+				t.Errorf("removing the finalizer was refused while the operator was not serving: %v", err)
+			}
+			unregister()
+			_ = c.Delete(context.Background(), tc.object)
+		})
 	}
 }
 

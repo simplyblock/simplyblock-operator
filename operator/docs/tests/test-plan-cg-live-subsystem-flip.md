@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Test Plan: Live Consistency-Group Subsystem Flip
 
 Related design: [`designs/design-cg-live-subsystem-flip.md`](../designs/design-cg-live-subsystem-flip.md)

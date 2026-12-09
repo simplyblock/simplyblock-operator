@@ -1,28 +1,13 @@
-# The fleet manager's permissions on the hub: the members it gives site-link
-# objects to, the TokenReviews its relay verifies agents with, its certificate
-# Secret, and its leader election.
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
+# The fleet manager's identity on the hub and the bindings that give it its
+# roles. The roles' rules are not written here: make manifests generates them
+# into role.yaml from the +kubebuilder:rbac markers in the manager's code.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: simplyblock-fleet-manager
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: simplyblock-fleet-manager
-rules:
-  - apiGroups: ["cluster.open-cluster-management.io"]
-    resources: ["managedclusters"]
-    verbs: ["get", "list", "watch"]
-  - apiGroups: [""]
-    resources: ["serviceaccounts", "configmaps"]
-    verbs: ["get", "list", "watch", "create", "update"]
-  - apiGroups: ["authentication.k8s.io"]
-    resources: ["tokenreviews"]
-    verbs: ["create"]
-  - apiGroups: [""]
-    resources: ["events"]
-    verbs: ["create", "patch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -32,22 +17,11 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
   name: simplyblock-fleet-manager
+# The subject carries no namespace: Kustomize sets the one the ServiceAccount is
+# installed into, which a namespace written here would not follow.
 subjects:
   - kind: ServiceAccount
     name: simplyblock-fleet-manager
-    namespace: simplyblock
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: simplyblock-fleet-manager
-rules:
-  - apiGroups: [""]
-    resources: ["secrets"]
-    verbs: ["get", "create"]
-  - apiGroups: ["coordination.k8s.io"]
-    resources: ["leases"]
-    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

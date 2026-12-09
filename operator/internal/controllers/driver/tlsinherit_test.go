@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the driver's TLS following the ControlPlane in its namespace where
 // the driver states none of its own.
 
@@ -30,28 +33,23 @@ func TestAnUnsetDriverTLSFollowsTheControlPlane(t *testing.T) {
 	for name, tc := range map[string]struct {
 		cp                  *simplyblockv1alpha2.ControlPlane
 		wantTLS, wantMutual bool
-		wantProvider        simplyblockv1alpha2.DriverTLSProvider
 	}{
 		"control plane defaults: mutual TLS through cert-manager": {
 			cp: localCP(simplyblockv1alpha2.ControlPlaneTLS{}), wantTLS: true, wantMutual: true,
-			wantProvider: simplyblockv1alpha2.DriverTLSProviderCertManager,
 		},
 		"control plane without TLS": {
-			cp:           localCP(simplyblockv1alpha2.ControlPlaneTLS{EnableTLS: ptr.To(false)}),
-			wantProvider: simplyblockv1alpha2.DriverTLSProviderCertManager,
+			cp: localCP(simplyblockv1alpha2.ControlPlaneTLS{EnableTLS: ptr.To(false)}),
 		},
-		"one-way TLS through the OpenShift service CA": {
-			cp: localCP(simplyblockv1alpha2.ControlPlaneTLS{
-				EnableMutualTLS: ptr.To(false), Provider: simplyblockv1alpha2.ControlPlaneTLSOpenShift,
-			}),
-			wantTLS: true, wantProvider: simplyblockv1alpha2.DriverTLSProviderOpenShift,
+		"one-way TLS through cert-manager": {
+			cp:      localCP(simplyblockv1alpha2.ControlPlaneTLS{EnableMutualTLS: ptr.To(false)}),
+			wantTLS: true,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := inheritTLS(simplyblockv1alpha2.DriverTLS{}, tc.cp)
-			if *got.EnableTLS != tc.wantTLS || *got.EnableMutualTLS != tc.wantMutual || got.Provider != tc.wantProvider {
-				t.Errorf("got enableTLS=%v enableMutualTLS=%v provider=%q, want %v %v %q",
-					*got.EnableTLS, *got.EnableMutualTLS, got.Provider, tc.wantTLS, tc.wantMutual, tc.wantProvider)
+			if *got.EnableTLS != tc.wantTLS || *got.EnableMutualTLS != tc.wantMutual {
+				t.Errorf("got enableTLS=%v enableMutualTLS=%v, want %v %v",
+					*got.EnableTLS, *got.EnableMutualTLS, tc.wantTLS, tc.wantMutual)
 			}
 		})
 	}

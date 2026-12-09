@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 ### case#1: volume mount/unmount failed
 
 #### simplyblock CSI driver requires nvme-cli to be installed.

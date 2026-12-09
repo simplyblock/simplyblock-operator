@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The guest's role machine: a guest boots as a standby and becomes the active
 // metadata server only through Promote, at most once per boot
 // (design-pnfs-mds-standby.md §5.3, §7.3 step 4).
@@ -14,6 +17,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/simplyblock/atlas/blockdev"
+	"github.com/simplyblock/atlas/locks"
 	"github.com/simplyblock/atlas/lvol"
 	export "github.com/simplyblock/atlas/nfsexport"
 	"github.com/simplyblock/atlas/nfsexport/nfsexportrpc"
@@ -116,16 +120,16 @@ func NewGuest(cfg GuestConfig) *Guest {
 
 // Role returns the guest's current role.
 func (g *Guest) Role() nfsexportrpc.Role {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	return g.role
+	var role nfsexportrpc.Role
+	locks.ViaLock(&g.mu, func() { role = g.role })
+	return role
 }
 
 // Describe reports the role, the accepted epoch, and the key.
 func (g *Guest) Describe(context.Context) (nfsexportrpc.Description, error) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	return nfsexportrpc.Description{Role: g.role, Epoch: g.epoch, Key: g.key}, nil
+	return locks.WithLockValue(&g.mu, func() (nfsexportrpc.Description, error) {
+		return nfsexportrpc.Description{Role: g.role, Epoch: g.epoch, Key: g.key}, nil
+	})
 }
 
 func (g *Guest) logf(format string, args ...any) {
@@ -142,21 +146,20 @@ func (g *Guest) Promote(ctx context.Context, req nfsexportrpc.PromoteRequest) (n
 	if err := validatePromote(req); err != nil {
 		return nfsexportrpc.PromoteResult{}, err
 	}
-	g.promoteMu.Lock()
-	defer g.promoteMu.Unlock()
-
-	if res, done := g.admit(req); done {
-		return res, nil
-	}
-	res, err := g.run(ctx, req)
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if err != nil || res.Outcome != nfsexportrpc.PromoteActive {
-		g.role, g.epoch, g.key = nfsexportrpc.RoleStandby, 0, 0
+	return locks.WithLockValue(&g.promoteMu, func() (nfsexportrpc.PromoteResult, error) {
+		if res, done := g.admit(req); done {
+			return res, nil
+		}
+		res, err := g.run(ctx, req)
+		locks.ViaLock(&g.mu, func() {
+			if err != nil || res.Outcome != nfsexportrpc.PromoteActive {
+				g.role, g.epoch, g.key = nfsexportrpc.RoleStandby, 0, 0
+				return
+			}
+			g.role = nfsexportrpc.RoleActive
+		})
 		return res, err
-	}
-	g.role = nfsexportrpc.RoleActive
-	return res, nil
+	})
 }
 
 func validatePromote(req nfsexportrpc.PromoteRequest) error {
@@ -183,9 +186,13 @@ func validatePromote(req nfsexportrpc.PromoteRequest) error {
 
 // admit decides whether this call may run, and answers it when it may not. A
 // call it admits has moved the guest to Promoting.
-func (g *Guest) admit(req nfsexportrpc.PromoteRequest) (nfsexportrpc.PromoteResult, bool) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
+func (g *Guest) admit(req nfsexportrpc.PromoteRequest) (res nfsexportrpc.PromoteResult, done bool) {
+	locks.ViaLock(&g.mu, func() { res, done = g.admitLocked(req) })
+	return res, done
+}
+
+// admitLocked is admit with g.mu held.
+func (g *Guest) admitLocked(req nfsexportrpc.PromoteRequest) (nfsexportrpc.PromoteResult, bool) {
 	stale := nfsexportrpc.PromoteResult{Outcome: nfsexportrpc.PromoteStaleEpoch,
 		Message: fmt.Sprintf("epoch %d, the guest is at %d", req.Epoch, max(g.epoch, g.attempted))}
 	switch {
@@ -219,14 +226,19 @@ func (g *Guest) run(ctx context.Context, req nfsexportrpc.PromoteRequest) (nfsex
 	}
 
 	// Connect everything first: a device that does not connect is found before
-	// anything is fenced.
-	for _, v := range vols {
-		dev, err := g.connect(ctx, v.conn, req.HostNQN)
-		if err != nil {
+	// anything is fenced. The volumes connect at once, so a dead node's path
+	// costs one connect timeout rather than one per volume.
+	errs := make([]error, len(vols))
+	var wg sync.WaitGroup
+	for i, v := range vols {
+		wg.Go(func() { v.dev, errs[i] = g.connect(ctx, v.conn, req.HostNQN) })
+	}
+	wg.Wait()
+	for i, v := range vols {
+		if errs[i] != nil {
 			return nfsexportrpc.PromoteResult{Outcome: nfsexportrpc.PromoteFenceFailed,
-				Device: v.conn.NQN, Step: "connect", Message: err.Error()}, nil
+				Device: v.conn.NQN, Step: "connect", Message: errs[i].Error()}, nil
 		}
-		v.dev = dev
 	}
 
 	paths := make([]string, len(vols))
@@ -247,11 +259,11 @@ func (g *Guest) run(ctx context.Context, req nfsexportrpc.PromoteRequest) (nfsex
 		return nfsexportrpc.PromoteResult{}, err
 	}
 
-	g.mu.Lock()
-	for _, v := range vols[1:] {
-		g.held[v.name] = true
-	}
-	g.mu.Unlock()
+	locks.ViaLock(&g.mu, func() {
+		for _, v := range vols[1:] {
+			g.held[v.name] = true
+		}
+	})
 	g.logf("promoted at epoch %d with key %x", req.Epoch, req.Key)
 	return nfsexportrpc.PromoteResult{Outcome: nfsexportrpc.PromoteActive}, nil
 }
@@ -306,9 +318,13 @@ type activeGuard struct {
 
 func (a activeGuard) Create(ctx context.Context, spec export.Spec) error {
 	g := a.g
-	g.mu.Lock()
-	role, held, hostNQN, key := g.role, g.held[spec.Path], g.hostNQN, g.key
-	g.mu.Unlock()
+	var role nfsexportrpc.Role
+	var held bool
+	var hostNQN string
+	var key uint64
+	locks.ViaLock(&g.mu, func() {
+		role, held, hostNQN, key = g.role, g.held[spec.Path], g.hostNQN, g.key
+	})
 	if role != nfsexportrpc.RoleActive {
 		return ErrNotActive
 	}
@@ -320,9 +336,7 @@ func (a activeGuard) Create(ctx context.Context, spec export.Spec) error {
 	if err := a.inner.Create(ctx, spec); err != nil {
 		return err
 	}
-	g.mu.Lock()
-	g.held[spec.Path] = true
-	g.mu.Unlock()
+	locks.ViaLock(&g.mu, func() { g.held[spec.Path] = true })
 	return nil
 }
 
@@ -387,9 +401,7 @@ func (a activeGuard) Delete(ctx context.Context, spec export.Spec) error {
 	if err := a.inner.Delete(ctx, spec); err != nil {
 		return err
 	}
-	a.g.mu.Lock()
-	delete(a.g.held, spec.Path)
-	a.g.mu.Unlock()
+	locks.ViaLock(&a.g.mu, func() { delete(a.g.held, spec.Path) })
 	return nil
 }
 

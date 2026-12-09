@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # simplyblock Operator
 
 **Kubernetes operator for declarative management of simplyblock storage clusters**
@@ -62,7 +67,6 @@ webhook:
 | `BackupRestore`       | Restore a backup into a cluster/pool/node (superseded by the above)      |
 | `BackupImport`        | Import a backup from a source cluster's backend into a target cluster    |
 | `BackupPolicy`        | Define retention (`maxVersions`, `maxAge`) attached to PVCs (superseded) |
-| `SnapshotReplication` | Replicate snapshots between clusters/pools                               |
 | `VolumeMigration`     | Migrate volumes between clusters                                         |
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for a detailed component and reconciliation overview.

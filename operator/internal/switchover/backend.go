@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package switchover is the operator's half of a stretched cluster's switchover
 // (design-stretched-sync-replication-ramen.md §9.3): the backend the atlas-lib
 // switchover server issues its sync verbs through. The server itself, and the
@@ -49,6 +52,13 @@ func (b *Backend) client(ctx context.Context) (*controlplane.Client, error) {
 		}
 	}
 	return controlplane.New(controlplane.Config{Endpoint: endpoint, Token: token, Transport: b.Transport})
+}
+
+// Client builds the client of this site's control plane for one call, for a
+// caller outside the switchover that reaches the same control plane with the
+// same credential (the Fence action of a VolumeGroupReplicationOps).
+func (b *Backend) Client(ctx context.Context) (*controlplane.Client, error) {
+	return b.client(ctx)
 }
 
 // Volume reads the volume, for the store its move is serialized on.

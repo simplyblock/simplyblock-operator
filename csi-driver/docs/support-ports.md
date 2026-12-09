@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Supported ports for EKS or K3s for a storage node
 
 | Port        | Protocol | Description                                                                                                                                                                                                                                                  |

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The volume stack an export's filesystem sits on.
 //
 // It is the same two layers the block path stages (the namespace attached, then

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package twonode
 
 import (
@@ -131,9 +134,22 @@ func (r *ArbitrationReconciler) reportRemediation(
 	return nil
 }
 
+// withMessage is the cluster's arbitration status as it stands, with message
+// in place of its last one: for a pass that cannot apply a verdict, whose
+// taints, and so whose fenced nodes, are left as they were.
+func withMessage(cluster *simplyblockv1alpha2.StorageCluster, message string) *simplyblockv1alpha2.ArbitrationStatus {
+	st := cluster.Status.Arbitration.DeepCopy()
+	if st == nil {
+		st = &simplyblockv1alpha2.ArbitrationStatus{}
+	}
+	st.Message = message
+	return st
+}
+
 // setStatus records the arbiter's state on the cluster when it changed.
 func (r *ArbitrationReconciler) setStatus(
 	ctx context.Context, cluster *simplyblockv1alpha2.StorageCluster, st *simplyblockv1alpha2.ArbitrationStatus,
+	nodes []simplyblockv1alpha2.StorageNode,
 ) error {
 	prev := cluster.Status.Arbitration
 	if st == nil && prev == nil {
@@ -152,7 +168,11 @@ func (r *ArbitrationReconciler) setStatus(
 	}
 	base := cluster.DeepCopy()
 	cluster.Status.Arbitration = st
-	return r.Status().Patch(ctx, cluster, client.MergeFrom(base))
+	if err := r.Status().Patch(ctx, cluster, client.MergeFrom(base)); err != nil {
+		return err
+	}
+	r.announce(cluster, prev, st, nodes)
+	return nil
 }
 
 func withoutTaint(taints []corev1.Taint, key string) []corev1.Taint {

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The mover's refusal to aim a move at a node of a stretched cluster's other
 // site, kept apart from the interface properties in mover_test.go because it
 // holds only for the kind that resolves a backend UUID to a StorageNode.

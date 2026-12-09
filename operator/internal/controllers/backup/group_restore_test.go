@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The group path of the Restore action, driven end to end against the fake
 // control plane and a fake API server: a group restore produces one claim per
 // member, named <claimName>-<member> and labeled into the restored consistency

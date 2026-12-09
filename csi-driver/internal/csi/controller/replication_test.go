@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package controller
 
 import (
@@ -34,13 +37,16 @@ func replicationSourceFor() *replication.ReplicationSource {
 	}
 }
 
-func TestEnableVolumeReplication(t *testing.T) {
+// A caller that still sends only the legacy flat VolumeId is served through
+// volumeIDFrom's fallback. Every other test sends ReplicationSource, as the
+// sidecar does.
+func TestEnableVolumeReplicationAcceptsTheLegacyFlatVolumeId(t *testing.T) {
 	mock := newMockSBCLI()
 	defer mock.Close()
 	cs := newReplicationTestServer(t, mock)
 
 	_, err := cs.EnableVolumeReplication(context.Background(), &replication.EnableVolumeReplicationRequest{
-		VolumeId:   testReplVolID,
+		VolumeId:   testReplVolID, //nolint:staticcheck // the deprecated field is the one under test
 		Parameters: map[string]string{replicationPolicyParam: testReplPolicyID},
 	})
 	if err != nil {
@@ -59,8 +65,8 @@ func TestEnableVolumeReplicationRepeatedIsIdempotent(t *testing.T) {
 	defer mock.Close()
 	cs := newReplicationTestServer(t, mock)
 	req := &replication.EnableVolumeReplicationRequest{
-		VolumeId:   testReplVolID,
-		Parameters: map[string]string{replicationPolicyParam: testReplPolicyID},
+		ReplicationSource: replicationSourceFor(),
+		Parameters:        map[string]string{replicationPolicyParam: testReplPolicyID},
 	}
 	if _, err := cs.EnableVolumeReplication(context.Background(), req); err != nil {
 		t.Fatal(err)
@@ -116,8 +122,8 @@ func TestEnableVolumeReplicationResolvesToTargetWhenGivenTheSourceSideOfARelatio
 	}
 
 	_, err := cs.EnableVolumeReplication(context.Background(), &replication.EnableVolumeReplicationRequest{
-		VolumeId:   testReplVolID,
-		Parameters: map[string]string{replicationPolicyParam: testReplPolicyID},
+		ReplicationSource: replicationSourceFor(),
+		Parameters:        map[string]string{replicationPolicyParam: testReplPolicyID},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -149,8 +155,8 @@ func TestEnableVolumeReplicationNoOpsWhenVolumeDoesNotExistYet(t *testing.T) {
 	notYetClonedVolID := sanityClusterID + ":" + sanityPoolUUID + ":" + notYetClonedVolumeID
 
 	_, err := cs.EnableVolumeReplication(context.Background(), &replication.EnableVolumeReplicationRequest{
-		VolumeId:   notYetClonedVolID,
-		Parameters: map[string]string{replicationPolicyParam: testReplPolicyID},
+		ReplicationSource: volumeSource(notYetClonedVolID),
+		Parameters:        map[string]string{replicationPolicyParam: testReplPolicyID},
 	})
 	if err != nil {
 		t.Errorf("EnableVolumeReplication = %v, want nil (no-op: nothing to attach a policy to yet)", err)
@@ -171,7 +177,7 @@ func TestEnableVolumeReplicationEmptyPolicyIsNoOp(t *testing.T) {
 	cs := newReplicationTestServer(t, mock)
 
 	_, err := cs.EnableVolumeReplication(context.Background(), &replication.EnableVolumeReplicationRequest{
-		VolumeId: testReplVolID,
+		ReplicationSource: replicationSourceFor(),
 	})
 	if err != nil {
 		t.Fatalf("empty policy should be a no-op on the fail-over target, got: %v", err)
@@ -188,8 +194,8 @@ func TestEnableVolumeReplicationBackendRefusal(t *testing.T) {
 	mock.replicationPUTStatus = 412
 
 	_, err := cs.EnableVolumeReplication(context.Background(), &replication.EnableVolumeReplicationRequest{
-		VolumeId:   testReplVolID,
-		Parameters: map[string]string{replicationPolicyParam: testReplPolicyID},
+		ReplicationSource: replicationSourceFor(),
+		Parameters:        map[string]string{replicationPolicyParam: testReplPolicyID},
 	})
 	st, _ := status.FromError(err)
 	if st.Code() != codes.FailedPrecondition {
@@ -203,8 +209,8 @@ func TestEnableVolumeReplicationMalformedVolumeHandle(t *testing.T) {
 	cs := newReplicationTestServer(t, mock)
 
 	_, err := cs.EnableVolumeReplication(context.Background(), &replication.EnableVolumeReplicationRequest{
-		VolumeId:   "not-a-valid-handle",
-		Parameters: map[string]string{replicationPolicyParam: testReplPolicyID},
+		ReplicationSource: volumeSource("not-a-valid-handle"),
+		Parameters:        map[string]string{replicationPolicyParam: testReplPolicyID},
 	})
 	st, _ := status.FromError(err)
 	if st.Code() != codes.InvalidArgument {
@@ -224,8 +230,8 @@ func TestEnableVolumeReplicationUnknownCluster(t *testing.T) {
 	unknownClusterVolID := unregisteredClusterID + ":" + sanityPoolUUID + ":" + testReplVolumeID
 
 	_, err := cs.EnableVolumeReplication(context.Background(), &replication.EnableVolumeReplicationRequest{
-		VolumeId:   unknownClusterVolID,
-		Parameters: map[string]string{replicationPolicyParam: testReplPolicyID},
+		ReplicationSource: volumeSource(unknownClusterVolID),
+		Parameters:        map[string]string{replicationPolicyParam: testReplPolicyID},
 	})
 	st, _ := status.FromError(err)
 	if st.Code() != codes.Unavailable {
@@ -240,7 +246,7 @@ func TestDisableVolumeReplication(t *testing.T) {
 	mock.volumes[testReplVolumeID].ReplicationPolicyID = testReplPolicyID
 
 	_, err := cs.DisableVolumeReplication(context.Background(), &replication.DisableVolumeReplicationRequest{
-		VolumeId: testReplVolID,
+		ReplicationSource: replicationSourceFor(),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -258,7 +264,7 @@ func TestDisableVolumeReplicationNotAttachedIsSuccess(t *testing.T) {
 	cs := newReplicationTestServer(t, mock)
 
 	_, err := cs.DisableVolumeReplication(context.Background(), &replication.DisableVolumeReplicationRequest{
-		VolumeId: testReplVolID,
+		ReplicationSource: replicationSourceFor(),
 	})
 	if err != nil {
 		t.Errorf("DisableVolumeReplication = %v, want nil", err)
@@ -289,7 +295,7 @@ func TestDisableVolumeReplicationResolvesToTargetWhenGivenTheSourceSideOfARelati
 	}
 
 	_, err := cs.DisableVolumeReplication(context.Background(), &replication.DisableVolumeReplicationRequest{
-		VolumeId: testReplVolID,
+		ReplicationSource: replicationSourceFor(),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -323,7 +329,7 @@ func TestDisableVolumeReplicationDuringCutoverIsAborted(t *testing.T) {
 	mock.replicationPUTStatus = 409
 
 	_, err := cs.DisableVolumeReplication(context.Background(), &replication.DisableVolumeReplicationRequest{
-		VolumeId: testReplVolID,
+		ReplicationSource: replicationSourceFor(),
 	})
 	st, _ := status.FromError(err)
 	if st.Code() != codes.Aborted {
@@ -344,7 +350,7 @@ func TestGetVolumeReplicationInfo(t *testing.T) {
 	}
 
 	resp, err := cs.GetVolumeReplicationInfo(context.Background(), &replication.GetVolumeReplicationInfoRequest{
-		VolumeId: testReplVolID,
+		ReplicationSource: replicationSourceFor(),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -362,7 +368,7 @@ func TestGetVolumeReplicationInfoNeverReplicated(t *testing.T) {
 	cs := newReplicationTestServer(t, mock)
 
 	resp, err := cs.GetVolumeReplicationInfo(context.Background(), &replication.GetVolumeReplicationInfoRequest{
-		VolumeId: testReplVolID,
+		ReplicationSource: replicationSourceFor(),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -402,7 +408,7 @@ func TestGetVolumeReplicationInfoUnknownVolume(t *testing.T) {
 	delete(mock.volumes, testReplVolumeID)
 
 	_, err := cs.GetVolumeReplicationInfo(context.Background(), &replication.GetVolumeReplicationInfoRequest{
-		VolumeId: testReplVolID,
+		ReplicationSource: replicationSourceFor(),
 	})
 	st, _ := status.FromError(err)
 	if st.Code() != codes.NotFound {

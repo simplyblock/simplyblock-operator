@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Capacity and health reporting for a staged volume, including the redirect a
 // failed-over volume needs before either can be read.
 package node
@@ -40,6 +43,14 @@ func (ns *Server) NodeGetVolumeStats(
 	if vc, err := lookupVolumeContext(req.GetStagingTargetPath()); err == nil {
 		if devicePath := vc["devicePath"]; devicePath != "" && !pathExists(devicePath) {
 			return abnormalStats("NVMe device %s not found; volume has disconnected", devicePath), nil
+		}
+	}
+
+	// A pNFS export the operator reports unserved is answered before the mount
+	// is touched: stat and statfs block on a hard mount whose server is down.
+	if isNFSPath(volumePath) {
+		if condition := ns.exportCondition(ctx, volID); condition.GetAbnormal() {
+			return &csi.NodeGetVolumeStatsResponse{VolumeCondition: condition}, nil
 		}
 	}
 
@@ -211,6 +222,33 @@ func redirectToActiveVolume(
 		return connInfo
 	}
 	klog.Warningf("replication chain for deleted volume %s did not converge within %d hops", volumeID, maxChainHops)
+	return nil
+}
+
+// redirectThroughLocalCluster is the redirect for a volume whose handle names
+// a cluster on another site's control plane (a Peer entry in the secret, or
+// none): on a split control plane, a fail-over clones it on this site, and
+// this site's own control plane records the relationship under the source
+// volume's id. The other site's control plane may be cut off, so it is not
+// asked. Returns nil when the handle's cluster is not on another control
+// plane, or when no cluster of this site holds a relationship for the volume.
+func redirectThroughLocalCluster(
+	ctx context.Context, clusterID, lvolID, volumeID string, vc map[string]string,
+) map[string]string {
+	local, err := clusters.FailoverClusters(clusterID)
+	if err != nil || len(local) == 0 {
+		return nil
+	}
+	for _, cluster := range local {
+		client, err := clusterClientFor(ctx, cluster, "")
+		if err != nil {
+			klog.Warningf("volume %s: no client for this site's cluster %s: %v", volumeID, cluster, err)
+			continue
+		}
+		if connInfo := redirectToActiveVolume(ctx, client, lvolID, volumeID, vc); connInfo != nil {
+			return connInfo
+		}
+	}
 	return nil
 }
 

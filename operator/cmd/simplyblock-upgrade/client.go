@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Connecting to the cluster, and the scheme the tool reads it through. The
 // scheme carries both API versions and the core kinds, because the migration
 // reads objects at v1alpha1, writes them at v1alpha2, and reparents core

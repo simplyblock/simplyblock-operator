@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package webhook
 
 import (
@@ -36,8 +39,9 @@ import (
 // The source of the certificate is selected by SB_TLS_PROVIDER (via tlsProvider):
 //   - cert-manager: the operator creates a cert-manager Certificate and consumes
 //     the Secret it issues (see certManagerProvisioner).
-//   - anything else (default OpenShift): a self-signed cert is generated and
-//     rotated by open-policy-agent/cert-controller.
+//   - unset (the default): a self-signed cert is generated and rotated by
+//     open-policy-agent/cert-controller, so the raw install.yaml/OLM bundle can
+//     start without cert-manager installed.
 func SetupWebhookCertificate(mgr ctrl.Manager, namespace, tlsProvider string) (chan struct{}, error) {
 	ready := make(chan struct{})
 
@@ -87,7 +91,7 @@ func SetupWebhookCertificate(mgr ctrl.Manager, namespace, tlsProvider string) (c
 		ExtraDNSNames:          []string{dnsName + "." + utils.ClusterDNSDomain()},
 		IsReady:                ready,
 		Webhooks:               webhooks,
-		RestartOnSecretRefresh: true,
+		RestartOnSecretRefresh: false,
 		RequireLeaderElection:  true,
 	}); err != nil {
 		return nil, fmt.Errorf("add webhook cert rotator: %w", err)

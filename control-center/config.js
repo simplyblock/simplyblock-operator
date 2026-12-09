@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Development configuration: the preview runs against the in-browser fixture
 // backend. In a container this file is REPLACED at startup by
 // docker-entrypoint.sh from the pod's environment, and mock is false.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The two ownership mechanisms, and the rule that decides which an object gets.
 //
 // U-61, U-62, and I-17 in the test plan: namespaced objects are children by

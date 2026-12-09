@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // fakeCSIBinder stands in for the CSI controller's own PVC provisioning and
 // binding (design-bucket-provisioning.md §11, Testing Strategy): envtest runs
 // no kubelet, no scheduler, and no real CSI driver, so nothing ever binds a

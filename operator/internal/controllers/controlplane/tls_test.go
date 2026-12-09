@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the install carries when a deployment asks for TLS.
 //
 // The assertions are on the pod spec rather than on the helpers, because the
@@ -62,7 +65,7 @@ func TestTheInstalledControlPlaneServesTLSByDefault(t *testing.T) {
 	if got, ok := envOf(container, "SB_TLS_SERVE"); !ok || got != "1" {
 		t.Errorf("the management API was installed without a TLS listener (SB_TLS_SERVE=%q, set=%v)", got, ok)
 	}
-	if got, _ := envOf(container, "SB_TLS_PROVIDER"); got != string(simplyblockv1alpha2.ControlPlaneTLSCertManager) {
+	if got, _ := envOf(container, "SB_TLS_PROVIDER"); got != "cert-manager" {
 		t.Errorf("the issuer reached the pod as %q", got)
 	}
 	if got, _ := envOf(container, "SB_TLS_CLIENT_AUTH"); got != "required" {
@@ -170,44 +173,6 @@ func TestEveryControlPlaneWorkloadCarriesTheDecision(t *testing.T) {
 	}
 }
 
-// The OpenShift service CA publishes its bundle separately, so the volume is a
-// projection rather than the Secret alone.
-func TestTheOpenShiftIssuerProjectsItsBundle(t *testing.T) {
-	deployment := webAPIDeployment(aLocalControlPlane(simplyblockv1alpha2.ControlPlaneTLS{
-		Provider: simplyblockv1alpha2.ControlPlaneTLSOpenShift,
-	}))
-
-	var volume *corev1.Volume
-	for i := range deployment.Spec.Template.Spec.Volumes {
-		if deployment.Spec.Template.Spec.Volumes[i].Name == tlsVolumeName {
-			volume = &deployment.Spec.Template.Spec.Volumes[i]
-		}
-	}
-	if volume == nil {
-		t.Fatal("no TLS volume")
-	}
-	if volume.Projected == nil {
-		t.Fatal("the OpenShift issuer's volume is the Secret alone, so ca.crt is missing")
-	}
-	if len(volume.Projected.Sources) != 2 {
-		t.Fatalf("the projection carries %d sources", len(volume.Projected.Sources))
-	}
-}
-
-// Regression: 2026-10-19-tls-provider-case. The CRD enum spells the provider
-// OpenShift, and the control-plane image's settings accept it only in lowercase,
-// so the enum value copied into SB_TLS_PROVIDER fails the image's validation.
-func TestTheOpenShiftIssuerReachesThePodInTheImagesSpelling(t *testing.T) {
-	deployment := webAPIDeployment(aLocalControlPlane(simplyblockv1alpha2.ControlPlaneTLS{
-		Provider: simplyblockv1alpha2.ControlPlaneTLSOpenShift,
-	}))
-	container := deployment.Spec.Template.Spec.Containers[0]
-
-	if got, _ := envOf(container, "SB_TLS_PROVIDER"); got != "openshift" {
-		t.Errorf("SB_TLS_PROVIDER = %q, want openshift", got)
-	}
-}
-
 // certificateKind is what an applied cert-manager object reports itself as.
 const certificateKind = "Certificate"
 
@@ -233,7 +198,7 @@ func nestedAny(t *testing.T, obj map[string]any, path ...string) any {
 // with the mounts and without the field is the shape that looks configured and
 // is not.
 func TestTheDatabaseListensForTLSWhenItsPeersAreAuthenticated(t *testing.T) {
-	cluster := foundationDBCluster(aLocalControlPlane(simplyblockv1alpha2.ControlPlaneTLS{}))
+	cluster := foundationDBCluster(aLocalControlPlane(simplyblockv1alpha2.ControlPlaneTLS{}), fdbSpread{})
 
 	if got := nestedAny(t, cluster.Object, "spec", "mainContainer", "enableTls"); got != true {
 		t.Errorf("the database's own listeners carry enableTls = %v", got)
@@ -247,7 +212,7 @@ func TestTheDatabaseListensForTLSWhenItsPeersAreAuthenticated(t *testing.T) {
 // replaces general.podTemplate wholesale for a class that overrides it: a volume
 // stated once on general reaches neither storage nor log.
 func TestEveryProcessClassCarriesThePeerCertificate(t *testing.T) {
-	cluster := foundationDBCluster(aLocalControlPlane(simplyblockv1alpha2.ControlPlaneTLS{}))
+	cluster := foundationDBCluster(aLocalControlPlane(simplyblockv1alpha2.ControlPlaneTLS{}), fdbSpread{})
 
 	for _, class := range []string{"general", "storage", "log"} {
 		volumes := nestedAny(t, cluster.Object,
@@ -277,7 +242,7 @@ func TestEveryProcessClassCarriesThePeerCertificate(t *testing.T) {
 // none of them do.
 func TestAnAnonymousDeploymentLeavesTheDatabaseInTheClear(t *testing.T) {
 	cluster := foundationDBCluster(aLocalControlPlane(
-		simplyblockv1alpha2.ControlPlaneTLS{EnableMutualTLS: ptr.To(false)}))
+		simplyblockv1alpha2.ControlPlaneTLS{EnableMutualTLS: ptr.To(false)}), fdbSpread{})
 
 	if got := nestedAny(t, cluster.Object, "spec", "mainContainer", "enableTls"); got != nil {
 		t.Errorf("the database listens for TLS with no certificates issued for it (%v)", got)
@@ -320,7 +285,7 @@ func TestTheDatabaseOperatorCarriesThePeerCertificate(t *testing.T) {
 // writes, and the narrower one takes client auth away from a database whose
 // processes are each other's clients.
 func TestThePeerCertificateIsIssuedOnceAndForBothRoles(t *testing.T) {
-	objects := foundationDBObjects(aLocalControlPlane(simplyblockv1alpha2.ControlPlaneTLS{}))
+	objects := foundationDBObjects(aLocalControlPlane(simplyblockv1alpha2.ControlPlaneTLS{}), fdbSpread{})
 
 	var issued []*unstructured.Unstructured
 	for _, obj := range objects {
@@ -353,7 +318,7 @@ func TestThePeerCertificateIsIssuedOnceAndForBothRoles(t *testing.T) {
 // A deployment with no peer TLS issues nothing for it.
 func TestNoPeerCertificateWithoutPeerTLS(t *testing.T) {
 	objects := foundationDBObjects(aLocalControlPlane(
-		simplyblockv1alpha2.ControlPlaneTLS{EnableMutualTLS: ptr.To(false)}))
+		simplyblockv1alpha2.ControlPlaneTLS{EnableMutualTLS: ptr.To(false)}), fdbSpread{})
 
 	for _, obj := range objects {
 		if u, ok := obj.(*unstructured.Unstructured); ok && u.GetKind() == certificateKind {
@@ -378,7 +343,7 @@ func TestNoPeerCertificateWithoutPeerTLS(t *testing.T) {
 func TestEveryHolderOfTheClusterFileCanReachATLSDatabase(t *testing.T) {
 	cp := aLocalControlPlane(simplyblockv1alpha2.ControlPlaneTLS{})
 
-	objects := append(foundationDBObjects(cp), managementAPIObjects(cp)...)
+	objects := append(foundationDBObjects(cp, fdbSpread{}), managementAPIObjects(cp)...)
 	for _, obj := range objects {
 		spec := podSpecOf(obj)
 		if spec == nil {

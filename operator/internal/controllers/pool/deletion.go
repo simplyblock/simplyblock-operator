@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Deleting a pool, and what stops a cluster deletion from taking tenant data
 // with it.
 //
@@ -188,7 +191,7 @@ func (r *StoragePoolReconciler) deleteBackendPool(
 	case status == http.StatusNotFound:
 		return nil
 	case status >= 300:
-		return fmt.Errorf("status %d: %s", status, string(body))
+		return fmt.Errorf("status %d: %s", status, webapi.ErrorDetail(body))
 	}
 	return nil
 }

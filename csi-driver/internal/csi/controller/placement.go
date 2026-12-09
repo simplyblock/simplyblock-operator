@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Which cluster a volume is created in, and on which node it is placed.
 //
 // Every function here is a pure function of the topology the external

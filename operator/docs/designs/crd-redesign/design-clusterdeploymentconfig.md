@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Design Document: The Deployment Config and the Operator's Own Operations
 
 **Status:** Implemented, with the exceptions §12 records  
@@ -144,7 +149,6 @@ metadata:
 spec:
   approved: true
   environment: OpenShift
-  edgeCluster: false
   images:
     nodeAgent:
       image: public.ecr.aws/simply-block/simplyblock:main
@@ -259,11 +263,6 @@ NVMe layout are written once rather than ten times. A worker is a hostname.
 
 The middle level is `groups` rather than `members`, because an entry is several
 workers sharing one configuration rather than one of anything.
-
-`spec.edgeCluster` names a fact about the deployment rather than switching a
-capability on, which is the class
-[`design-crd-model.md`](design-crd-model.md) §7.5 leaves outside the `enableXyz`
-and `disableXyz` rule, alongside `ubuntuHost`.
 
 **`spec.environment` is a shorthand, and the expansion is where it is spent.** A
 distribution decides whether the kubelet is reconfigured and whether CPU topology
@@ -461,6 +460,14 @@ rejection naming a CEL rule into one naming the field that was edited.
 
 `status.phase` is `Draft`, `Expanding`, `Expanded`, or `Failed`.
 
+`Expanded` and `Failed` are where an expansion ends. `Expanded` is never left.
+`Failed` is left one way only: a document that failed in `Activating`, with its
+cluster and its nodes already created, becomes `Expanded` if every node it
+created comes online within a day of the step's deadline. The controller then
+asks for the activation the document still owed and emits `ActivatedLate`.
+Finishing the activation is not re-running the deployment, and a document that
+failed in any earlier step stays `Failed`.
+
 `Draft` is an unapproved document, and it is the phase a discovery run's output
 starts in. Nothing reconciles a `Draft` beyond validating it, which is what makes
 review safe: a document that is wrong is a document that has done nothing.
@@ -487,7 +494,8 @@ conventions ([`design-crd-model.md`](design-crd-model.md) §3.1, §7.9).
   CR observed
     │
     ▼
-  phase Expanded or Failed? ← terminal, return
+  phase Expanded or Failed? ← terminal, return (a document Failed in
+    │                          Activating is first given its late activation)
     │  no
     ▼
   spec.approved false?      ← Validating: check the document, stay Draft
@@ -978,9 +986,9 @@ writes describes one cluster and a cluster is built out of one class
 both would write a document no reviewer could approve and no CEL rule would admit
 (§3.1).
 
-The field sits on `spec.discover` beside `forceJournalDevice` rather than inside
+The field sits on `spec.discover` beside `enableJournalDevice` rather than inside
 `deviceFilter`, because it does not narrow the candidates. It decides which class
-of them is looked at, which of the filters apply, and what `forceJournalDevice`
+of them is looked at, which of the filters apply, and what `enableJournalDevice`
 resolves, since the two classes lay out a journal differently.
 
 Unset is the conservative default for two reasons. Upgrading to 26.4 must not
@@ -1038,7 +1046,20 @@ reviewer the job of noticing.
 the available ones, for the case where the partition table is stale and the
 device is meant to be handed over anyway. It sits on `spec.discover` rather than
 inside `deviceFilter` because it widens what a run reports, where every filter
-narrows it. Naming such a device in a group is
+narrows it. The disk is taken whole, on an NVMe run and on a logical block
+device run of whole disks alike.
+
+**A logical block device run chooses between whole disks and partitions.** A
+cluster does not mix the two, and `spec.discover.blockDeviceUnit` states which
+the run proposes. `Disks`, which is also what unset means, proposes whole disks
+and no partition, and takes a partitioned disk whole when its partitions are
+what a previous simplyblock deployment left or when `enablePartitionedDevices`
+waives its table. `Partitions` proposes partitions (one of each disk, the
+largest) and no whole disk but the one journal disk of a run that also sets
+`enableJournalDevice: true`, and `enablePartitionedDevices` has no effect on it. The
+unit is refused on an NVMe run, which takes every device whole.
+
+Naming a partitioned device in a group is
 then how it is forced into use (§3.1). Mounted and busy stay absolute: a device
 another subsystem is writing to is one simplyblock would corrupt, and a flag that
 turned that into an intention would be a flag for losing data.
@@ -1519,6 +1540,9 @@ type NodeGroup struct {
 
 	// SpdkSystemMemory is the memory the control plane starts SPDK with on these
 	// nodes.
+	//
+	// Deprecated: the control plane sizes SPDK's memory itself; removed in the
+	// next release. It still reaches every node of the group.
 	// +kubebuilder:validation:Pattern=`^[0-9]+(G|GI|GB|GiB|M|MI|MB|MiB|g|gi|gb|gib|m|mi|mb|mib)?$`
 	// +optional
 	SpdkSystemMemory string `json:"spdkSystemMemory,omitempty"`
@@ -1578,8 +1602,9 @@ type ClusterTemplate struct {
 	// +kubebuilder:validation:Maximum=75
 	MaxSubsystemCount *int32 `json:"maxSubsystemCount"`
 
-	// VCPUCount is the number of vCPUs allocated to SPDK on each storage node of
-	// this cluster. It is stated here and nowhere below, because the control
+	// VCPUCount is the number of vCPUs allocated to SPDK on each worker of this
+	// cluster, divided across its sockets and then between the storage nodes on
+	// each socket. It is stated here and nowhere below, because the control
 	// plane assumes it uniform across a cluster's nodes; CreatingNodes copies it
 	// into every StorageNode.spec.config.sizing it writes. Required, because the
 	// StorageCluster's own field is, and with the same floor.
@@ -1855,12 +1880,6 @@ type ClusterDeploymentConfigSpec struct {
 	// +optional
 	HostOS *HostOSSpec `json:"hostOS,omitempty"`
 
-	// EdgeCluster states that this is an edge deployment. An edge deployment
-	// differs from a datacenter one in topology and scale rather than in kind,
-	// so it is the same StorageCluster with fewer, smaller nodes.
-	// +optional
-	EdgeCluster *bool `json:"edgeCluster,omitempty"`
-
 	// ClusterRef names an existing StorageCluster this document adds nodes to.
 	// Absent means the document creates the cluster in Cluster. Setting it to a
 	// cluster that does not exist, or leaving it absent when one already does,
@@ -2047,13 +2066,14 @@ const (
 // ClusterDeploymentConfig carries the explicit list the filter produced, not the
 // rule that produced it.
 //
-// Every member narrows the devices of the class a run scans. Neither choosing
-// that class nor waiving an availability condition is a member: both are
-// statements about the run, spec.discover.enableLogicalBlockDevices and
-// spec.discover.enablePartitionedDevices, because the first decides which kind
-// of cluster the draft describes and the second widens what is reported. The
-// filters come in two sets, one per class, and the rules on DiscoverSpec reject
-// the set belonging to the class the run is not scanning.
+// Every member narrows the devices of the class a run scans. Choosing that
+// class, choosing between whole disks and partitions, and waiving an
+// availability condition are not members. They are statements about the run:
+// spec.discover.enableLogicalBlockDevices decides which kind of cluster the
+// draft describes, spec.discover.blockDeviceUnit decides what a logical block
+// device run hands over, and spec.discover.enablePartitionedDevices widens what
+// is reported. The filters come in two sets, one per class, and the rules on
+// DiscoverSpec reject the set belonging to the class the run is not scanning.
 type DeviceFilter struct {
 	// PcieAllowList restricts candidates to these PCI addresses. This and the two
 	// PCI filters below narrow the NVMe class alone, because a logical block
@@ -2097,6 +2117,21 @@ type DeviceFilter struct {
 	DriveSizeRange string `json:"driveSizeRange,omitempty"`
 }
 
+// BlockDeviceUnit is what a logical block device run hands to a cluster: whole
+// disks or partitions. A cluster is built from one of the two and never both.
+// +kubebuilder:validation:Enum=Disks;Partitions
+type BlockDeviceUnit string
+
+const (
+	// BlockDeviceUnitDisks proposes whole disks and no partition. It is what
+	// an unset spec.discover.blockDeviceUnit means.
+	BlockDeviceUnitDisks BlockDeviceUnit = "Disks"
+
+	// BlockDeviceUnitPartitions proposes partitions, one of each disk, and no
+	// whole disk except the one a dedicated journal device needs.
+	BlockDeviceUnitPartitions BlockDeviceUnit = "Partitions"
+)
+
 // DiscoverSpec parameterizes the Discover action.
 //
 // The device filters come in two sets, one per device class, and a run scans
@@ -2105,6 +2140,7 @@ type DeviceFilter struct {
 // administrator reads as having narrowed a draft that was never narrowed.
 // +kubebuilder:validation:XValidation:rule="!(has(self.enableLogicalBlockDevices) && self.enableLogicalBlockDevices) || !has(self.deviceFilter) || !(has(self.deviceFilter.pcieAllowList) || has(self.deviceFilter.pcieDenyList) || has(self.deviceFilter.pcieModel))",message="the PCI filters select NVMe devices and cannot be combined with enableLogicalBlockDevices; use blockAllowList and blockDenyList"
 // +kubebuilder:validation:XValidation:rule="(has(self.enableLogicalBlockDevices) && self.enableLogicalBlockDevices) || !has(self.deviceFilter) || !(has(self.deviceFilter.blockAllowList) || has(self.deviceFilter.blockDenyList))",message="blockAllowList and blockDenyList select logical block devices and require enableLogicalBlockDevices"
+// +kubebuilder:validation:XValidation:rule="!has(self.blockDeviceUnit) || (has(self.enableLogicalBlockDevices) && self.enableLogicalBlockDevices)",message="blockDeviceUnit chooses between whole disks and partitions of logical block devices and requires enableLogicalBlockDevices; remove it from an NVMe run, where enablePartitionedDevices is what takes a disk that carries a stale partition table"
 type DiscoverSpec struct {
 	// ConfigName is the ClusterDeploymentConfig to write. Absent generates one
 	// from the run's timestamp, so that a second discovery never overwrites the
@@ -2161,22 +2197,44 @@ type DiscoverSpec struct {
 	// It is a statement about the run rather than a member of DeviceFilter,
 	// because it does not narrow the devices reported: it decides which class of
 	// them is looked at, which filters in DeviceFilter apply, and what
-	// ForceJournalDevice resolves, since the two classes lay out a journal
+	// EnableJournalDevice resolves, since the two classes lay out a journal
 	// differently.
 	// +optional
 	EnableLogicalBlockDevices *bool `json:"enableLogicalBlockDevices,omitempty"`
 
-	// EnablePartitionedDevices reports devices carrying a partition table
-	// alongside the available ones, for the administrator who knows the table is
-	// stale and intends to hand the device over anyway. It is the only one of the
-	// three availability conditions that can be waived: a mounted or otherwise
-	// busy device is never reported, because simplyblock taking it would corrupt
-	// whatever is using it.
+	// BlockDeviceUnit chooses what a logical block device run proposes: whole
+	// disks or partitions. Unset means Disks. It is valid only together with
+	// EnableLogicalBlockDevices, because an NVMe device is always taken whole.
+	//
+	// Disks proposes whole disks and no partition. A disk carrying a partition
+	// table is refused, with two exceptions. A disk whose every partition is
+	// what a previous simplyblock deployment left is taken whole again. With
+	// EnablePartitionedDevices, a disk whose only refusal is its table is taken
+	// whole as well.
+	//
+	// Partitions proposes partitions and no whole disk: of each disk the largest
+	// usable partition. A run that also sets EnableJournalDevice to true keeps one
+	// whole disk per worker beside the partitions, for the journal.
+	// EnablePartitionedDevices has no effect in this mode.
+	// +optional
+	BlockDeviceUnit BlockDeviceUnit `json:"blockDeviceUnit,omitempty"`
+
+	// EnablePartitionedDevices reports a disk that carries a partition table
+	// alongside the available ones, and the disk is taken whole. It is for the
+	// administrator who knows the table is stale and intends to hand the disk
+	// over anyway.
+	//
+	// The partition table is the only one of the three availability conditions
+	// that can be waived: a mounted or otherwise busy device is never reported,
+	// because simplyblock taking it would corrupt whatever is using it.
+	//
+	// It applies to an NVMe run and to a logical block device run that proposes
+	// whole disks. It has no effect on a run whose BlockDeviceUnit is
+	// Partitions, which takes no disk for its table.
 	//
 	// It is a statement about the run rather than a member of DeviceFilter for
-	// the reason EnableLogicalBlockDevices is: it waives an availability
-	// condition for whichever class is scanned, and so widens what is reported,
-	// where every member of the filter narrows it.
+	// the reason EnableLogicalBlockDevices is: it decides which devices are looked
+	// at, where every member of the filter narrows them.
 	// +optional
 	EnablePartitionedDevices *bool `json:"enablePartitionedDevices,omitempty"`
 

@@ -1,7 +1,10 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package prerequisites detects and installs the cluster add-ons a control plane
-// depends on: the FoundationDB CRDs, cert-manager, local-path-provisioner, and
-// the CSI snapshot controller. It lives apart from the controllers because it
-// is about the cluster, not about any one custom resource.
+// depends on: the FoundationDB CRDs, cert-manager, local-path-provisioner, the
+// CSI snapshot controller, and the prometheus-operator. It lives apart from the
+// controllers because it is about the cluster, not about any one custom resource.
 //
 // Each add-on is detected first and installed only when missing. What is
 // installed carries LabelInstalledBy and no owner reference, because other
@@ -10,12 +13,15 @@ package prerequisites
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"embed"
 	"errors"
 	"fmt"
 	"io"
 	"sort"
+	"strings"
+	"sync"
 
 	storagev1 "k8s.io/api/storage/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -25,8 +31,34 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-//go:embed manifests/*.yaml
+//go:embed manifests/*.yaml manifests/*.yaml.gz
 var manifests embed.FS
+
+// manifestCache holds each manifest as read, decompressed once.
+var manifestCache sync.Map
+
+// readManifest returns an embedded manifest's YAML. A .gz file, kept for a
+// manifest too large to review as text, is decompressed.
+func readManifest(file string) ([]byte, error) {
+	if raw, ok := manifestCache.Load(file); ok {
+		return raw.([]byte), nil
+	}
+	raw, err := manifests.ReadFile(file)
+	if err != nil {
+		return nil, err
+	}
+	if strings.HasSuffix(file, ".gz") {
+		zr, err := gzip.NewReader(bytes.NewReader(raw))
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", file, err)
+		}
+		if raw, err = io.ReadAll(zr); err != nil {
+			return nil, fmt.Errorf("%s: %w", file, err)
+		}
+	}
+	manifestCache.Store(file, raw)
+	return raw, nil
+}
 
 const (
 	// LabelInstalledBy marks an object the operator installed as a
@@ -129,6 +161,30 @@ var (
 		marker:       objectRef{schema.GroupVersionKind{Group: "storage.k8s.io", Version: "v1", Kind: "StorageClass"}, "simplyblock-gp3", ""},
 		file:         "manifests/ebs-gp3-storageclass.yaml",
 	}
+	// PrometheusOperator runs the control plane's Prometheus. Detected through
+	// the Prometheus kind, so a customer's prometheus-operator is used as is.
+	PrometheusOperator = Prerequisite{
+		Name:        "prometheus-operator",
+		probe:       schema.GroupVersionKind{Group: "monitoring.coreos.com", Version: "v1", Kind: "Prometheus"},
+		marker:      crdRef("prometheuses.monitoring.coreos.com"),
+		workload:    deploymentRef("prometheus-operator", "prometheus-operator"),
+		AutoUpgrade: true,
+		file:        "manifests/prometheus-operator.yaml.gz",
+	}
+	// PrometheusOperatorOpenShift runs the control plane's Prometheus on
+	// OpenShift, on the CRDs the platform serves: it carries none, renames every
+	// object off the platform's prometheus-operator names, and watches the
+	// control-plane namespace alone. Its ClusterRole is the marker, since the
+	// manifest has no CRD to carry one.
+	PrometheusOperatorOpenShift = Prerequisite{
+		Name:        "prometheus-operator-openshift",
+		probe:       schema.GroupVersionKind{Group: "monitoring.coreos.com", Version: "v1", Kind: "Prometheus"},
+		marker:      objectRef{schema.GroupVersionKind{Group: "rbac.authorization.k8s.io", Version: "v1", Kind: "ClusterRole"}, openShiftPrometheusOperator, ""},
+		workload:    deploymentRef(openShiftPrometheusManifestNamespace, openShiftPrometheusOperator),
+		relocatable: true,
+		AutoUpgrade: true,
+		file:        "manifests/prometheus-operator-openshift.yaml",
+	}
 	LocalPathProvisioner = Prerequisite{
 		Name:         "local-path-provisioner",
 		present:      localPathPresent,
@@ -146,7 +202,23 @@ var (
 
 // All lists every prerequisite, in the order they are checked.
 func All() []Prerequisite {
-	return []Prerequisite{FoundationDBCRDs, CertManager, EBSCSIDriver, EBSStorageClass, LocalPathProvisioner, SnapshotController}
+	return []Prerequisite{FoundationDBCRDs, CertManager, EBSCSIDriver, EBSStorageClass, LocalPathProvisioner, SnapshotController, PrometheusOperator, PrometheusOperatorOpenShift}
+}
+
+const (
+	// openShiftPrometheusOperator names every object of the OpenShift
+	// prometheus-operator, off the platform's prometheus-operator names.
+	openShiftPrometheusOperator = "simplyblock-prometheus-operator"
+	// openShiftPrometheusManifestNamespace is the namespace its manifest is
+	// written for, replaced on relocation.
+	openShiftPrometheusManifestNamespace = "prometheus-operator"
+)
+
+// OpenShiftPrometheusControllerID is the controller ID the OpenShift
+// prometheus-operator runs under in namespace. A Prometheus resource it is to
+// reconcile carries it in operator.prometheus.io/controller-id.
+func OpenShiftPrometheusControllerID(namespace string) string {
+	return namespace + "/" + openShiftPrometheusOperator
 }
 
 // Present reports whether the add-on is already on the cluster.
@@ -182,7 +254,7 @@ func (p Prerequisite) Objects() ([]*unstructured.Unstructured, error) {
 // objects is Objects with the images moved to the mirror registry and every
 // object annotated with the digest it was built from.
 func (p Prerequisite) objects(opts InstallOptions) ([]*unstructured.Unstructured, error) {
-	raw, err := manifests.ReadFile(p.file)
+	raw, err := readManifest(p.file)
 	if err != nil {
 		return nil, fmt.Errorf("reading %s: %w", p.file, err)
 	}
@@ -235,6 +307,9 @@ func (p Prerequisite) objects(opts InstallOptions) ([]*unstructured.Unstructured
 // binding names, into namespace.
 func relocate(u *unstructured.Unstructured, namespace string) {
 	if u.GetNamespace() != "" {
+		if u.GetKind() == kindDeployment {
+			rescopeArgs(u, u.GetNamespace(), namespace)
+		}
 		u.SetNamespace(namespace)
 	}
 	subjects, found, _ := unstructured.NestedSlice(u.Object, "subjects")
@@ -247,6 +322,33 @@ func relocate(u *unstructured.Unstructured, namespace string) {
 		}
 	}
 	_ = unstructured.SetNestedSlice(u.Object, subjects, "subjects")
+}
+
+// rescopeArgs moves the flags that name the Deployment's own namespace, the
+// prometheus-operator's --namespaces and --controller-id, from one namespace to
+// another.
+func rescopeArgs(u *unstructured.Unstructured, from, to string) {
+	containers, found, _ := unstructured.NestedSlice(u.Object, "spec", "template", "spec", "containers")
+	if !found {
+		return
+	}
+	for _, c := range containers {
+		container, ok := c.(map[string]any)
+		if !ok {
+			continue
+		}
+		args, _ := container["args"].([]any)
+		for i, a := range args {
+			arg, _ := a.(string)
+			switch {
+			case arg == "--namespaces="+from:
+				args[i] = "--namespaces=" + to
+			case strings.HasPrefix(arg, "--controller-id="+from+"/"):
+				args[i] = "--controller-id=" + to + "/" + strings.TrimPrefix(arg, "--controller-id="+from+"/")
+			}
+		}
+	}
+	_ = unstructured.SetNestedSlice(u.Object, containers, "spec", "template", "spec", "containers")
 }
 
 // isMarker reports whether u is the object State reads.
@@ -313,13 +415,26 @@ func localPathPresent(ctx context.Context, c client.Reader) (bool, error) {
 
 // defaultClassIfNone marks the installed class as the default on a
 // cluster that has none, and never displaces an existing default.
+//
+// The installed class itself does not count as an existing default. Install
+// is a server-side apply, so a class applied without the annotation loses it:
+// counting our own class made every second install (a control plane installed
+// again, an outdated add-on upgraded) take the default away from the class the
+// first one had given it, and the FoundationDB claims, which name no class,
+// then stayed Pending.
 func defaultClassIfNone(ctx context.Context, c client.Reader, objs []*unstructured.Unstructured) error {
+	installed := map[string]bool{}
+	for _, o := range objs {
+		if o.GetKind() == "StorageClass" {
+			installed[o.GetName()] = true
+		}
+	}
 	var classes storagev1.StorageClassList
 	if err := c.List(ctx, &classes); err != nil {
 		return fmt.Errorf("listing StorageClasses: %w", err)
 	}
 	for _, sc := range classes.Items {
-		if sc.Annotations[defaultClassAnnotation] == annotationTrue {
+		if sc.Annotations[defaultClassAnnotation] == annotationTrue && !installed[sc.Name] {
 			return nil
 		}
 	}

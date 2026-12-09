@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the supercluster's two gauges: one series set per supercluster,
 // namespaced like the object, and nothing left behind that the status no
 // longer reports.

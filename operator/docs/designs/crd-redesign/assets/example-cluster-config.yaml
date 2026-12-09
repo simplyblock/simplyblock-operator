@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # An example ClusterDeploymentConfig, referenced from design-clusterdeploymentconfig.md
 # §3. It lives beside the design rather than in a chart or a test fixture because it is
 # what a discovery run writes and an administrator then reviews, which is a document
@@ -27,7 +30,6 @@ spec:
   # Detected from the markers a distribution leaves, not asked for (§8.1). One of
   # Vanilla, OpenShift, Rancher, K3s, Talos, EKS, GKE, AKS, or OKE.
   environment: OpenShift
-  edgeCluster: false
 
   # Absent spec.clusterRef, so this document creates its cluster. A growth document
   # names an existing cluster in spec.clusterRef and carries no spec.cluster (§6).
@@ -115,7 +117,6 @@ metadata:
 spec:
   approved: false
   environment: Vanilla
-  edgeCluster: false
 
   cluster:
     name: archive

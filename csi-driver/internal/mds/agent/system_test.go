@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the guest's system adapters: the state volume's format-or-mount
 // decision (U-22), nfsd's key parameter, systemd, the host identifier, and the
 // connector's use of the host NQN.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // MOCK: MIGRATION PATHS — online migration of workloads and their volumes from
 // site A to site B inside one (stretched) Kubernetes cluster.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The consistency-group membership watcher (design §4.5, Phase 4): a PVC
 // informer in the controller plugin that makes the membership label live for
 // the volume's whole life. A label added to an existing PVC joins its volume
@@ -193,6 +196,12 @@ func (w *cgMembershipWatcher) reconcile(ctx context.Context, pvc *corev1.Persist
 					"remove the label", width, pvc.Labels[consistencyGroupLabel])
 		}
 		return nil
+	}
+	// A peer cluster's volume that failed over onto this site lives on as its
+	// clone here, a member of the group the fail-over made; the other site,
+	// which may be cut off, is not asked.
+	if moved, ok := movedOnThisSite(ctx, pv.Spec.CSI.VolumeHandle, handle); ok {
+		handle = moved
 	}
 	client, err := w.clientFor(ctx, handle.ClusterID, handle.PoolRef)
 	if err != nil {

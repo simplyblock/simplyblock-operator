@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 <!-- Every rule the discovery generator applies between a fleet's probe reports and the
      ClusterDeploymentConfig a reviewer approves: the precedence between them, the exact
      condition each turns on, and where each rule came from. Written for validation, because
@@ -205,10 +210,16 @@ Parsing rather than matching a prefix is what makes it specific. A subsystem of
 this product that is not a logical volume does not read as one, and a namespace
 another product exported falls through to the class rule.
 
-**3. Available**: admits a device the probe found free. One waiver, and it is
-narrow: with `enablePartitionedDevices`, a device whose **only** ground is a
-partition table is admitted. A device also mounted, held, or unreadable is not.
-`GROUNDED`, and the narrowness is enforced on the probe's side too.
+**3. Available**: admits a device the probe found free. There are three
+waivers, and each is narrow. With `enablePartitionedDevices`, a device whose
+**only** ground is a partition table is admitted. A device also mounted, held,
+or unreadable is not. `GROUNDED`, and the narrowness is enforced on the probe's
+side too. A logical block device run with `blockDeviceUnit: Partitions` admits a
+partition whose only ground is being one and that the probe read as blank,
+released, or simplyblock's own; it takes no disk for its table, and
+`enablePartitionedDevices` has no effect on it. A logical block device run of
+whole disks, which is `blockDeviceUnit: Disks` or the unit left unset, admits a
+disk whose partitions are all what a previous simplyblock deployment left.
 
 The refusal quotes the ground *names* joined by commas, not the details. A
 device marked unavailable with no grounds at all, which is inconsistent data the
@@ -654,7 +665,7 @@ be right, it has to be plausible, stated, and easy to correct.
 | `name`                 | the document's name plus `-cluster`                               | `ASSERTED` |
 | `maxSubsystemCount`    | always 30                                                         | `GROUNDED` |
 | `enableDriveFormat`    | always true                                                       | `GROUNDED` |
-| `vcpuCount`            | the smallest chosen memory node's physical cores, floored at 4    | `GROUNDED` |
+| `vcpuCount`            | a per-worker budget from the smallest socket, floored at 4        | `GROUNDED` |
 | `minHugePagesSize`     | the smallest free huge pages on any chosen node, or unset         | `ASSERTED` |
 | `socketsToUse`         | never set                                                         | `INVENTED` |
 | `nodesPerSocket`       | never set                                                         | `INVENTED` |
@@ -672,7 +683,14 @@ document is what somebody approves. The cluster's own field is immutable once th
 cluster exists, so a default nobody saw could not be undone.
 
 **`vcpuCount`** takes the smallest worker because the control plane assumes the
-count uniform across a cluster's nodes. The floor of 4 is the best-grounded
+count uniform across a cluster's nodes. It is a budget for the whole worker: sbcli
+splits it evenly across the sockets the worker's storage nodes use, the remainder
+going to the lower-numbered sockets, and then between the storage nodes on each
+socket. The draft sizes one storage node as 10% of the logical CPUs of the
+smallest socket a node uses, at least 5, within what that socket has beyond the
+two reserved CPUs, and proposes that share times `nodesPerSocket` times the
+sockets. A seed that states `socketsToUse` names the sockets; otherwise it is the
+chosen memory node alone. The floor of 4 is the best-grounded
 number in the generator: below it, sbcli's core layout assigns no NVMe-oF poller
 core at all. Where the smallest worker cannot meet the floor, the floor is used
 anyway and the note says the cluster asks for more than that worker has.

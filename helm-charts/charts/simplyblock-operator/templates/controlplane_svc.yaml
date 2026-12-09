@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
 
 ---
 {{- if .Values.controlplane.observability.enabled }}
@@ -22,23 +24,6 @@ spec:
       protocol: UDP
       targetPort: 12201
   
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: simplyblock-thanos
-  namespace: {{ .Release.Namespace }}
-spec:
-  selector:
-    app: simplyblock-thanos
-  ports:
-    - name: store
-      port: 10901
-      targetPort: 10901
-    - name: query
-      port: 9091
-      targetPort: 9091
-
 ---
 apiVersion: v1
 kind: Service

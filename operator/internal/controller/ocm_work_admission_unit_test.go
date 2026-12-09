@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The hub's site works checked against what OCM's API server admits: every
 // ManifestWork the StorageSiteDeployment and StretchedCluster reconcilers write
 // is validated against the ManifestWork CRD schema that open-cluster-management.io/api

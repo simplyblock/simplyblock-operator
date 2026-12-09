@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
 
 set -euo pipefail
 
@@ -146,6 +148,34 @@ if [[ "$FORCE" != true ]]; then
             ;;
     esac
 fi
+
+# Deletes the objects of the given kinds that carry the label selector, except
+# those the platform manages: a forced apply adds the label to any object of the
+# same name, and an OpenShift cluster-version or cluster-monitoring object is
+# never deleted on the strength of it. Pass -A to cover every namespace.
+delete_labeled() {
+    local kinds="$1" selector="$2" scope="${3:-}" listed
+    listed=$($KUBECTL get "$kinds" $scope -l "$selector" -o json 2>/dev/null) || return 0
+    python3 -c '
+import json, sys
+platform = {"cluster-version-operator", "cluster-monitoring-operator"}
+for o in json.load(sys.stdin).get("items", []):
+    m = o["metadata"]
+    managed = (m.get("labels") or {}).get("app.kubernetes.io/managed-by")
+    owned = any(r.get("kind") == "ClusterVersion" for r in m.get("ownerReferences") or [])
+    tag = "skip" if managed in platform or owned else "delete"
+    print(tag, o["kind"].lower(), m.get("namespace") or "_", m["name"])
+' <<< "$listed" | while read -r tag kind ns name; do
+        if [[ "$tag" == skip ]]; then
+            warn "  Keeping $kind $name: the platform manages it, although it carries $selector"
+            continue
+        fi
+        nsarg=()
+        [[ "$ns" != _ ]] && nsarg=(-n "$ns")
+        $KUBECTL delete "$kind" "$name" "${nsarg[@]}" --ignore-not-found --timeout=60s >/dev/null 2>&1 || \
+            warn "  Could not delete $kind $name ${nsarg[*]}"
+    done
+}
 
 # Prints the pods in the namespace that mount a volume of $CSI_DRIVER, one per
 # line as `name owner-kind owner-name`. Kubelet can only unmount such a volume
@@ -532,6 +562,21 @@ print(' '.join(k + '-' for k in d if k.startswith('simplyblock.io/storage-node-u
 fi
 
 # ---------------------------------------------------------------------------
+# 2c. Remove the Prometheus resource and its monitors
+# ---------------------------------------------------------------------------
+# The prometheus-operator recreates the Prometheus StatefulSet that step 3
+# deletes, and step 5b keeps the prometheus-operator while these remain. The
+# StatefulSet and its Secrets are owned by the Prometheus resource and follow it.
+if $KUBECTL api-resources --api-group=monitoring.coreos.com -o name 2>/dev/null | grep -q '^prometheuses\.'; then
+    section "Removing the Prometheus resource, its monitors and its rules"
+    # One kind at a time: an older prometheus-operator serves no ScrapeConfig.
+    for kind in prometheuses scrapeconfigs servicemonitors podmonitors prometheusrules; do
+        $KUBECTL delete "$kind.monitoring.coreos.com" --all -n "$NAMESPACE" \
+            --ignore-not-found --timeout=60s >/dev/null 2>&1 || true
+    done
+fi
+
+# ---------------------------------------------------------------------------
 # 3. Remove remaining workloads
 # ---------------------------------------------------------------------------
 section "Removing remaining workloads in namespace '$NAMESPACE'"
@@ -698,8 +743,12 @@ fi
 section "Removing the local-path-provisioner installed by the operator"
 
 LP_SELECTOR="storage.simplyblock.io/installed-prerequisite=local-path-provisioner"
-$KUBECTL delete storageclass,clusterrolebinding,clusterrole -l "$LP_SELECTOR" \
-    --ignore-not-found --timeout=30s || warn "Could not delete the local-path-provisioner objects"
+delete_labeled storageclass,clusterrolebinding,clusterrole "$LP_SELECTOR"
+
+# The OpenShift prometheus-operator runs in the namespace too, so step 3 deleted
+# its Deployment, and step 5b, which finds a prerequisite by it, never sees it.
+delete_labeled clusterrolebinding,clusterrole \
+    "storage.simplyblock.io/installed-prerequisite=prometheus-operator-openshift"
 
 # ---------------------------------------------------------------------------
 # 4b. Remove what a Helm release or OLM installed for this namespace outside it
@@ -894,8 +943,11 @@ else
     while read -r ns name secret; do
         [[ -z "$ns" ]] && continue
         info "  Deleting Certificate $name and Secret $secret in $ns..."
-        $KUBECTL delete certificates.cert-manager.io "$name" -n "$ns" --ignore-not-found --timeout=30s >/dev/null 2>&1
-        $KUBECTL delete secret "$secret" -n "$ns" --ignore-not-found --timeout=30s >/dev/null 2>&1
+        # Under set -e a failed delete here would end the script without a word.
+        $KUBECTL delete certificates.cert-manager.io "$name" -n "$ns" --ignore-not-found --timeout=30s >/dev/null 2>&1 || \
+            warn "  Could not delete Certificate $name in $ns"
+        $KUBECTL delete secret "$secret" -n "$ns" --ignore-not-found --timeout=30s >/dev/null 2>&1 || \
+            warn "  Could not delete Secret $secret in $ns"
     done
     for kind in issuers.cert-manager.io clusterissuers.cert-manager.io; do
         $KUBECTL delete "$kind" -A -l "$PREREQ_LABEL" --ignore-not-found --timeout=30s >/dev/null 2>&1 || true
@@ -917,10 +969,8 @@ else
             continue
         fi
         info "Deleting prerequisite $prereq..."
-        $KUBECTL delete deployment,daemonset,service,serviceaccount,role,rolebinding,configmap,secret \
-            -A -l "$sel" --ignore-not-found --timeout=60s >/dev/null 2>&1 || warn "  Could not delete some of $prereq"
-        $KUBECTL delete apiservice,mutatingwebhookconfiguration,validatingwebhookconfiguration,clusterrole,clusterrolebinding,storageclass,csidriver,crd,namespace \
-            -l "$sel" --ignore-not-found --timeout=60s >/dev/null 2>&1 || warn "  Could not delete some of $prereq"
+        delete_labeled deployment,daemonset,service,serviceaccount,role,rolebinding,configmap,secret "$sel" -A
+        delete_labeled apiservice,mutatingwebhookconfiguration,validatingwebhookconfiguration,clusterrole,clusterrolebinding,storageclass,csidriver,crd,namespace "$sel"
         # The controller creates its leader-election Lease itself, unlabeled.
         if [[ "$prereq" == snapshot-controller ]] && [[ "$($KUBECTL get lease snapshot-controller-leader -n kube-system \
             -o jsonpath='{.spec.holderIdentity}' 2>/dev/null)" == simplyblock-snapshot-controller-* ]]; then

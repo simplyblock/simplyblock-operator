@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the positioning. §27 has the read-only command report the plan for
 // whichever phase the cluster is positioned for, and it reads that rather than
 // being told, so what is asserted is that the reading matches §7.4's staging.

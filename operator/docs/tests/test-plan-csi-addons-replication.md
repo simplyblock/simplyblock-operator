@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Test Plan: csi-addons Volume Replication
 
 Related design: [`designs/design-csi-addons-replication.md`](../designs/design-csi-addons-replication.md)

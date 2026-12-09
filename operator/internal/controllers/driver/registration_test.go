@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // U-02, U-35, U-36, U-37, and the sidecar rows U-85 to U-87.
 //
 // The registration and the snapshot class both carry spec.driverName, and the
@@ -9,6 +12,7 @@ package driver
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	storagev1 "k8s.io/api/storage/v1"
@@ -142,16 +146,36 @@ func TestSidecarsDefaultToTheOperatorsRelease(t *testing.T) {
 	}
 }
 
-// The csi-addons sidecar's default names the real upstream image
-// (quay.io/csiaddons/k8s-sidecar) rather than a quay.io/simplyblock-io mirror
-// that does not exist yet -- unlike the other six sidecars, which do have one.
-// TestSidecarsDefaultToTheOperatorsRelease checks defaultCSIAddonsImage
-// against itself, so a wrong constant would still pass it; this pins the
-// literal a pod actually pulls.
-func TestTheCSIAddonsSidecarDefaultsToTheRealUpstreamImage(t *testing.T) {
-	const wantImage = "quay.io/csiaddons/k8s-sidecar:v0.15.0"
+// The csi-addons sidecar's default names the quay.io/simplyblock-io copy of
+// the upstream image (quay.io/csiaddons/k8s-sidecar), like the other six
+// sidecars. TestSidecarsDefaultToTheOperatorsRelease checks
+// defaultCSIAddonsImage against itself, so a wrong constant would still pass
+// it; this pins the literal a pod actually pulls.
+func TestTheCSIAddonsSidecarDefaultsToTheSimplyblockCopy(t *testing.T) {
+	const wantImage = "quay.io/simplyblock-io/csi-addons-k8s-sidecar:v0.15.0"
 	if got := sidecars(testDriver("simplyblock")).csiAddons; got != wantImage {
-		t.Errorf("csiAddons default = %q, want the real upstream image %q", got, wantImage)
+		t.Errorf("csiAddons default = %q, want the simplyblock copy %q", got, wantImage)
+	}
+}
+
+// Every default sidecar is pulled from quay.io/simplyblock-io: an air-gapped
+// installation mirrors that one namespace, and a default that points
+// anywhere else is an image the mirror does not hold.
+func TestEveryDefaultSidecarComesFromTheSimplyblockRegistry(t *testing.T) {
+	const registry = "quay.io/simplyblock-io/"
+	s := sidecars(testDriver("simplyblock"))
+	for name, image := range map[string]string{
+		"provisioner":         s.provisioner,
+		"attacher":            s.attacher,
+		"resizer":             s.resizer,
+		"snapshotter":         s.snapshotter,
+		"healthMonitor":       s.healthMonitor,
+		"nodeDriverRegistrar": s.nodeDriverRegistrar,
+		"csiAddons":           s.csiAddons,
+	} {
+		if !strings.HasPrefix(image, registry) {
+			t.Errorf("%s default = %q, want an image under %s", name, image, registry)
+		}
 	}
 }
 
@@ -203,10 +227,18 @@ func TestSidecarsAreSixAndExcludeTheSnapshotController(t *testing.T) {
 type fixedSnapshotAPI struct {
 	served bool
 	err    error
+	// groupVersion is the groupsnapshot.storage.k8s.io version served, empty
+	// for none; groupErr is a failure to tell.
+	groupVersion string
+	groupErr     error
 }
 
 func (f fixedSnapshotAPI) SnapshotAPIServed(context.Context) (bool, error) {
 	return f.served, f.err
+}
+
+func (f fixedSnapshotAPI) GroupSnapshotAPIVersion(context.Context) (string, error) {
+	return f.groupVersion, f.groupErr
 }
 
 // U-04: a cluster already serving the API is one the operator adds nothing to.
@@ -350,6 +382,33 @@ func TestReconcileSucceedsOnAClusterWithNoSnapshotAPI(t *testing.T) {
 	}
 	if got.Status.SnapshotSupport != simplyblockv1alpha2.SnapshotSupportOriginMissing {
 		t.Errorf("status.snapshotSupport = %q, want Missing on a cluster with no snapshot support at all",
+			got.Status.SnapshotSupport)
+	}
+}
+
+// U-117: turning volume snapshots off clears status.snapshotSupport. The class
+// is removed with the toggle (U-115), so a status still reading Detected would
+// report snapshot support the deployment no longer offers.
+func TestTurningSnapshotsOffClearsSnapshotSupport(t *testing.T) {
+	scheme := reconcilerScheme(t)
+	d := testDriver("simplyblock")
+	d.Spec.EnableVolumeSnapshots = ptr.To(false)
+	d.Status.SnapshotSupport = simplyblockv1alpha2.SnapshotSupportOriginDetected
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(d).WithStatusSubresource(d).Build()
+	r := &SimplyblockDriverReconciler{
+		Client: c, Scheme: scheme, Snapshots: fixedSnapshotAPI{served: true},
+	}
+
+	if _, err := r.Reconcile(t.Context(), requestFor(d)); err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+
+	var got simplyblockv1alpha2.SimplyblockDriver
+	if err := c.Get(t.Context(), client.ObjectKeyFromObject(d), &got); err != nil {
+		t.Fatalf("re-read: %v", err)
+	}
+	if got.Status.SnapshotSupport != "" {
+		t.Errorf("status.snapshotSupport = %q with volume snapshots off, want it cleared",
 			got.Status.SnapshotSupport)
 	}
 }

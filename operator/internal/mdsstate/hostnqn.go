@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The host NQN of each metadata server pod. The takeover sends it with every
 // call and the allowed-hosts sync authorizes it on every volume, so both read
 // it from here rather than derive it twice.

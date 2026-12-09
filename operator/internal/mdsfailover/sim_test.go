@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A simulated metadata server cluster for the takeover tests: one object that
 // is the observer, the record store, the guests, the gateway, the exports, the
 // pods, and the event sink, so a test reads what the Failover did as one log.
@@ -15,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"k8s.io/apimachinery/pkg/types"
 
@@ -107,6 +111,7 @@ func (s *sim) newGuest(ordinal int) Guest {
 		UID: fmt.Sprintf("u%d", ordinal), Instance: fmt.Sprintf("u%d/c%d", ordinal, ordinal),
 		PodIP: fmt.Sprintf("10.0.0.%d", ordinal+1), Revision: rev1,
 		Ready: true, NodeReady: true, HasSession: true,
+		SessionSince: s.clock.Now().Add(-time.Hour),
 	}
 }
 

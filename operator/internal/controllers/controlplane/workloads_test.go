@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What each step builds, and the properties of it that other parts of this
 // design rest on.
 //
@@ -26,12 +29,13 @@ import (
 // Every component the phase table watches is a workload some step applies.
 // A component in the table that nothing installs is one whose counts are always
 // zero, which for an essential one would hold every controller in the operator
-// on a workload nobody asked for.
+// on a workload nobody asked for. The exporter is applied only with monitoring
+// enabled, so the check runs against a monitored control plane.
 func TestEveryWatchedComponentIsOneTheInstallApplies(t *testing.T) {
-	cp := localControlPlane()
+	cp := monitoredControlPlane()
 	applied := map[string]bool{}
-	for _, obj := range append(foundationDBObjects(cp),
-		append(datastoreObjects(cp), managementAPIObjects(cp)...)...) {
+	for _, obj := range append(foundationDBObjects(cp, fdbSpread{}),
+		managementAPIObjects(cp)...) {
 		applied[obj.GetName()] = true
 	}
 
@@ -364,7 +368,7 @@ func podReferences(spec corev1.PodSpec) []string {
 // The exporter is deliberately not on that image: it is upstream's, and its
 // version is independent of the control plane's.
 func TestTheExporterDoesNotRunTheControlPlanesImage(t *testing.T) {
-	cp := localControlPlane()
+	cp := monitoredControlPlane()
 
 	exporter := findDeployment(t, managementAPIObjects(cp), ComponentFDBExporter)
 
@@ -380,7 +384,7 @@ func TestTheExporterDoesNotRunTheControlPlanesImage(t *testing.T) {
 // stamp that rolls them when it changes is tested in clusterfile_test.go, and it
 // reaches only the workloads this test finds mounting the file.
 func TestEveryWorkloadThatReachesTheDatabaseMountsTheClusterFile(t *testing.T) {
-	cp := localControlPlane()
+	cp := monitoredControlPlane()
 
 	for _, name := range []string{
 		ComponentWebAPI, ComponentTasks, ComponentMonitoring, ComponentAdminControl,
@@ -426,6 +430,13 @@ func TestTheServicePoolsRunWhatTheyDeclare(t *testing.T) {
 				tc.name, len(d.Spec.Template.Spec.Containers), len(tc.services))
 		}
 
+		// A service with a command of its own, one an older image ships as a
+		// binary, is tested on its own (collector_test.go).
+		ownCommand := map[string]bool{}
+		for _, s := range tc.services {
+			ownCommand[s.name] = len(s.command) > 0
+		}
+
 		seen := map[string]bool{}
 		for _, container := range d.Spec.Template.Spec.Containers {
 			if seen[container.Name] {
@@ -433,6 +444,9 @@ func TestTheServicePoolsRunWhatTheyDeclare(t *testing.T) {
 			}
 			seen[container.Name] = true
 
+			if ownCommand[container.Name] {
+				continue
+			}
 			if len(container.Command) != 2 || container.Command[0] != "python3" {
 				t.Errorf("%s/%s runs %v, want a python3 module", tc.name, container.Name,
 					container.Command)
@@ -582,27 +596,6 @@ func TestTheControlPlanesAccountKeepsTheGrantsItCannotWorkWithout(t *testing.T) 
 	}
 }
 
-// The object store's volume comes from the same class as the database's. It
-// cannot be a class this operator provides, because the control plane has to
-// exist before any simplyblock volume can.
-func TestTheObjectStoreTakesTheSameStorageClassAsTheDatabase(t *testing.T) {
-	cp := localControlPlane()
-	cp.Spec.Source.Local.FoundationDB = &simplyblockv1alpha2.FoundationDBSpec{
-		StorageClassName: "fast-local",
-	}
-
-	store := minioStatefulSet(cp)
-	if len(store.Spec.VolumeClaimTemplates) != 1 {
-		t.Fatalf("the object store claims %d volumes, want 1",
-			len(store.Spec.VolumeClaimTemplates))
-	}
-	claim := store.Spec.VolumeClaimTemplates[0]
-	if claim.Spec.StorageClassName == nil || *claim.Spec.StorageClassName != "fast-local" {
-		t.Errorf("storageClassName = %v, want the database's fast-local",
-			claim.Spec.StorageClassName)
-	}
-}
-
 // Nothing the install applies names a Secret that the install does not also
 // create, because a workload waiting on a Secret nobody writes never starts and
 // reports the wait as a pod event rather than on the ControlPlane.
@@ -615,8 +608,8 @@ func TestTheObjectStoreTakesTheSameStorageClassAsTheDatabase(t *testing.T) {
 func TestNoWorkloadWaitsOnASecretTheInstallDoesNotCreate(t *testing.T) {
 	cp := localControlPlane()
 
-	objects := append(foundationDBObjects(cp),
-		append(datastoreObjects(cp), managementAPIObjects(cp)...)...)
+	objects := append(foundationDBObjects(cp, fdbSpread{}),
+		managementAPIObjects(cp)...)
 	issued := secretsTheInstallIssues(objects)
 
 	for _, obj := range objects {
@@ -713,14 +706,14 @@ func TestNoExtraAdminServiceAccountsMeansTheOperatorAlone(t *testing.T) {
 	}
 }
 
-// The two-node arbiter and event collector must name what the control-plane
-// image ships (sbcli simplyblock_core/services/two_node_arbiter.py,
-// two_node_event_collector.py), or they crash-loop and pin the monitoring pod.
+// The two-node arbiter must name what the control-plane image ships (sbcli
+// simplyblock_core/services/two_node_arbiter.py), or it crash-loops and pins the
+// monitoring pod. The event collector, which older images ship as a binary, is
+// collector_test.go's.
 func TestTheTwoNodeServicesNameWhatTheImageShips(t *testing.T) {
 	d := findDeployment(t, managementAPIObjects(localControlPlane()), ComponentMonitoring)
 	want := map[string][]string{
-		"two-node-arbiter":         {"python3", "simplyblock_core/services/two_node_arbiter.py"},
-		"two-node-event-collector": {"python3", "simplyblock_core/services/two_node_event_collector.py"},
+		"two-node-arbiter": {"python3", "simplyblock_core/services/two_node_arbiter.py"},
 	}
 	for _, c := range d.Spec.Template.Spec.Containers {
 		if w, ok := want[c.Name]; ok {

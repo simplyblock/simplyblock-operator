@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Building a discovery run, an OperatorOps with action Discover, without a
 // bundle: the run a support agent asks a customer to start, with the settings
 // a previous run or a symptom calls for.

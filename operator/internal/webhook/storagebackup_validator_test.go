@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the data-protection band's three admission guards: who may write a
 // backup record, what a policy and an operation have to name, and when the
 // record of a running restore may be withdrawn.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Bucket-delivery reconciliation (design §5.3) against a real apiserver,
 // once a bucket has already reached Ready: a gateway pod moving to a new
 // node, status drifting from what the gateway's pods actually show, and the

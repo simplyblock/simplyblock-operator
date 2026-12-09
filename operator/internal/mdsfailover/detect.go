@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Deciding that the active is lost (design-pnfs-mds-standby.md §7.2).
 //
 // Every condition has to hold continuously for the detection window, so a
@@ -20,10 +23,16 @@ type Conditions struct {
 	NoSession bool
 	// Unready is the active's pod or its node not being Ready.
 	Unready bool
+	// Silent is the active's node silent for a span already measured (see
+	// Guest.NodeSilent). With NoSession, the short window follows.
+	Silent bool
 	// Unresponsive is an active that holds a session and does not answer Describe.
 	Unresponsive bool
 	// StandbyUp is a standby with a session that reports the standby role.
 	StandbyUp bool
+	// LinkLost is an active whose session this leader saw and then lost,
+	// while a standby's session that predates the loss still holds.
+	LinkLost bool
 }
 
 // Verdict is the detector's answer for one observation.
@@ -42,6 +51,9 @@ const (
 type Detector struct {
 	window time.Duration
 	since  time.Time
+	// shortSince is when a shorter window's conditions (a silent node, or a
+	// witnessed lost link) began to hold.
+	shortSince time.Time
 }
 
 // NewDetector returns a detector with the given window.
@@ -51,7 +63,7 @@ func NewDetector(window time.Duration) *Detector {
 
 // Reset forgets the loss observed so far. It is what leadership and a failed
 // read do: neither lets the elapsed time count.
-func (d *Detector) Reset() { d.since = time.Time{} }
+func (d *Detector) Reset() { d.since, d.shortSince = time.Time{}, time.Time{} }
 
 // Judge folds one observation in.
 func (d *Detector) Judge(now time.Time, c Conditions) Verdict {
@@ -62,16 +74,39 @@ func (d *Detector) Judge(now time.Time, c Conditions) Verdict {
 	// A lost node shows as no session. A frozen guest keeps its runner's
 	// session and shows as an active that does not answer. Either way the pod
 	// has to be not Ready, and a standby has to be able to take over.
+	// A link lost under a standby's older link is the third: the operator's
+	// own network held, so the active's side is gone.
 	gone := c.NoSession || c.Unresponsive
-	if !gone || !c.Unready || !c.StandbyUp {
+	if (!gone || !c.Unready || !c.StandbyUp) && !c.LinkLost {
 		d.Reset()
 		return VerdictHealthy
 	}
 	if d.since.IsZero() {
 		d.since = now
 	}
-	if now.Sub(d.since) > d.window {
+	// A shorter window counts from its own signal, never the loss before it.
+	w := d.Window(c)
+	if w >= d.window {
+		d.shortSince = time.Time{}
+	} else if d.shortSince.IsZero() {
+		d.shortSince = now
+	}
+	if now.Sub(d.since) > d.window || (!d.shortSince.IsZero() && now.Sub(d.shortSince) > w) {
 		return VerdictLost
 	}
 	return VerdictHeld
+}
+
+// Window is the span a loss with conditions c has to hold. A silent node whose
+// guest also lost its session waits the silent window, and a link lost under a
+// standby's older link the link window; any other loss waits the full one.
+func (d *Detector) Window(c Conditions) time.Duration {
+	w := d.window
+	if c.Silent && c.NoSession {
+		w = min(w, silentDetectionWindow)
+	}
+	if c.LinkLost {
+		w = min(w, linkLostWindow)
+	}
+	return w
 }

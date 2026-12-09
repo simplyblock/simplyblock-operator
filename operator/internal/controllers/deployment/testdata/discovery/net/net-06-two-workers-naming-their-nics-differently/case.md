@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # NET-06
 
 **Mutation.** Two workers with identical disks calling their NIC `eth0` and `ens5f0`

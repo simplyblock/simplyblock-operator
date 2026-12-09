@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The Restore action's group path: restoring a whole consistency-group backup
 // into a new group of claims (design-consistency-group-backup.md §6, §7.3).
 //

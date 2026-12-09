@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The tests of the anyuid SCC grant's removal: an operator that once granted it
 // deletes the binding it left behind.
 
@@ -34,7 +37,7 @@ func TestOnOpenShiftTheLeftoverAnyUIDBindingIsDeleted(t *testing.T) {
 	c := newClient(t, cp, leftoverAnyUIDBinding(cp.Namespace))
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t), OpenShift: true}
 
-	if err := r.applyEverything(context.Background(), cp); err != nil {
+	if err := r.applyEverything(context.Background(), cp, tasksHold{}); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
 
@@ -51,7 +54,7 @@ func TestOnOpenShiftNoAnyUIDBindingIsNotAnError(t *testing.T) {
 	cp := localControlPlane()
 	r := &ControlPlaneReconciler{Client: newClient(t, cp), Scheme: testScheme(t), OpenShift: true}
 
-	if err := r.applyEverything(context.Background(), cp); err != nil {
+	if err := r.applyEverything(context.Background(), cp, tasksHold{}); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
 }

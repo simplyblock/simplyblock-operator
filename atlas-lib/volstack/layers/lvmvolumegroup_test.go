@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the volume-group layer has to guarantee.
 //
 // Membership and the host's hold, which are the two things that change without

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 name: "Operator: Docker Build"
 
 on:
@@ -43,12 +46,17 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
+      # Docker Hub, ECR Public, and Quay.io are public registries, so only a
+      # release run (one that names a version) logs in and pushes there. A
+      # branch build pushes only to the internal registry.
       - name: Log in to container registries
         id: login
         uses: ./.github/actions/registry-login
         with:
+          dockerhub: ${{ inputs.version != '' }}
           dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
           dockerhub-password: ${{ secrets.DOCKERHUB_TOKEN }}
+          ecr: ${{ inputs.version != '' }}
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           quay: ${{ inputs.version != '' }}
@@ -66,12 +74,14 @@ jobs:
         with:
           version: ${{ inputs.version || github.ref_name }}
 
+      # Docker Hub, ECR, and Quay.io are only listed on a release run, matching
+      # the login step above.
       - name: Determine target repositories
         id: repos
         run: |
-          names="${{ matrix.image_name }},${{ steps.login.outputs.ecr-registry }}/${{ matrix.ecr_image_name }},${{ matrix.internal_image_name }}"
+          names="${{ matrix.internal_image_name }}"
           if [ -n "${{ inputs.version }}" ]; then
-            names="${names},${{ matrix.quay_image_name }}"
+            names="${names},${{ matrix.image_name }},${{ steps.login.outputs.ecr-registry }}/${{ matrix.ecr_image_name }},${{ matrix.quay_image_name }}"
           fi
           echo "names=${names}" >> "$GITHUB_OUTPUT"
 
@@ -131,14 +141,17 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
-      # Quay.io ships customer-facing images, so only a release run (one that
-      # names a version) logs in and pushes there.
+      # Docker Hub, ECR Public, and Quay.io are public registries, so only a
+      # release run (one that names a version) logs in and pushes there. A
+      # branch build pushes only to the internal registry.
       - name: Log in to container registries
         id: login
         uses: ./.github/actions/registry-login
         with:
+          dockerhub: ${{ inputs.version != '' }}
           dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
           dockerhub-password: ${{ secrets.DOCKERHUB_TOKEN }}
+          ecr: ${{ inputs.version != '' }}
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           quay: ${{ inputs.version != '' }}
@@ -156,16 +169,18 @@ jobs:
         with:
           version: ${{ inputs.version || github.ref_name }}
 
-      # Quay.io is only listed on a release run, matching the login step above.
+      # Docker Hub, ECR, and Quay.io are only listed on a release run, matching
+      # the login step above. A branch build pushes only to the internal
+      # registry.
       - name: Determine target tags
         id: tags
         run: |
           {
             echo "tags<<EOF"
-            echo "${{ matrix.image_name }}:${{ steps.image_tag.outputs.tag }}"
-            echo "${{ steps.login.outputs.ecr-registry }}/${{ matrix.ecr_image_name }}:${{ steps.image_tag.outputs.tag }}"
             echo "${{ matrix.internal_image_name }}:${{ steps.image_tag.outputs.tag }}"
             if [ -n "${{ inputs.version }}" ]; then
+              echo "${{ matrix.image_name }}:${{ steps.image_tag.outputs.tag }}"
+              echo "${{ steps.login.outputs.ecr-registry }}/${{ matrix.ecr_image_name }}:${{ steps.image_tag.outputs.tag }}"
               echo "${{ matrix.quay_image_name }}:${{ steps.image_tag.outputs.tag }}"
             fi
             echo "EOF"
@@ -188,11 +203,14 @@ jobs:
       # Red Hat certification runs these checks on every image the bundle lists.
       # Running them on the pushed digest fails the build instead of the release.
       # preflight exits 0 either way, so the verdict is read from results.json.
+      #
+      # Read from the internal registry rather than Docker Hub: a branch build
+      # pushes only there, and the digest is the same wherever it is pulled from.
       - name: Run Red Hat preflight container checks
         env:
           PREFLIGHT_VERSION: "1.22.0"
           PREFLIGHT_SHA256: "1451ed8763f209f4d4a63848d9d62d1d40653a247db43d7606feb28eadbbd99b"
-          IMAGE: docker.io/${{ matrix.image_name }}@${{ steps.build.outputs.digest }}
+          IMAGE: ${{ matrix.internal_image_name }}@${{ steps.build.outputs.digest }}
         run: |
           curl -fsSL -o preflight \
             "https://github.com/redhat-openshift-ecosystem/openshift-preflight/releases/download/${PREFLIGHT_VERSION}/preflight-linux-amd64"
@@ -234,11 +252,15 @@ jobs:
         with:
           version: ${{ github.ref_name }}
 
-      - name: Log in to Docker Hub
+      # A branch build's bundle image is a dev artifact, so it goes to the
+      # internal registry only, matching the operator and rebalancer images it
+      # references.
+      - name: Log in to registry.simplyblock.ai
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          registry: registry.simplyblock.ai
+          username: ${{ secrets.INTERNAL_USERNAME }}
+          password: ${{ secrets.INTERNAL_PASSWORD }}
 
       - name: Set up Go
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
@@ -268,9 +290,9 @@ jobs:
           [ -n "$TAG" ] || { echo "::error::empty image tag"; exit 1; }
           make bundle-dev \
             VERSION=0.0.0-${{ github.run_number }} IMG_TAG="$TAG" \
-            IMG_BASE=docker.io/simplyblock/simplyblock-operator \
-            REBALANCER_IMG_BASE=docker.io/simplyblock/simplyblock-rebalancer \
+            IMG_BASE=registry.simplyblock.ai/simplyblock/simplyblock-operator \
+            REBALANCER_IMG_BASE=registry.simplyblock.ai/simplyblock/simplyblock-rebalancer \
             CLUSTER_IMAGE_BASE=docker.io/simplyblock/simplyblock CLUSTER_IMAGE_TAG=main
           make bundle-validate
-          docker build -f bundle.Dockerfile -t "docker.io/simplyblock/simplyblock-operator-bundle:$TAG" .
-          docker push "docker.io/simplyblock/simplyblock-operator-bundle:$TAG"
+          docker build -f bundle.Dockerfile -t "registry.simplyblock.ai/simplyblock/simplyblock-operator-bundle:$TAG" .
+          docker push "registry.simplyblock.ai/simplyblock/simplyblock-operator-bundle:$TAG"

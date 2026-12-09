@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the prerequisite gate a local install passes before its first step:
 // install what is missing when allowed, and hold naming it when not.
 
@@ -101,19 +104,6 @@ func TestDisabledPrerequisitesAreOnlyChecked(t *testing.T) {
 		if !strings.Contains(after.Status.Message, want) {
 			t.Errorf("status.message = %q, want it to name %s", after.Status.Message, want)
 		}
-	}
-}
-
-// cert-manager is neither installed nor required when the control plane does
-// not get its certificate from it.
-func TestCertManagerIsSkippedWhenTLSDoesNotUseIt(t *testing.T) {
-	cp := localControlPlane()
-	cp.Spec.Source.Local.TLS.Provider = simplyblockv1alpha2.ControlPlaneTLSOpenShift
-	cp.Spec.Source.Local.Prerequisites.InstallCertManager = ptr.To(false)
-	_, after, _ := reconcileOnce(t, cp)
-
-	if strings.Contains(after.Status.Message, "cert-manager") {
-		t.Errorf("status.message = %q names cert-manager, which this TLS provider does not use", after.Status.Message)
 	}
 }
 
@@ -258,6 +248,7 @@ func (rejectingApply) Apply(context.Context, runtime.ApplyConfiguration, ...clie
 func TestAFailedUpgradeDoesNotStopTheReconcile(t *testing.T) {
 	cp := localControlPlane()
 	cp.Spec.Source.Local.TLS.EnableTLS = ptr.To(false)
+	cp.Spec.Source.Local.Prerequisites.InstallPrometheusOperator = ptr.To(false)
 	const crd = "volumesnapshots.snapshot.storage.k8s.io"
 	current := prerequisites.FoundationDBCRDs.Digest(prerequisites.InstallOptions{Namespace: cp.Namespace})
 	c := gateClient(t, servedExcept(), cp,

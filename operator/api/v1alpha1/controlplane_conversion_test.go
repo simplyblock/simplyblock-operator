@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the ControlPlane conversion between v1alpha1 and the v1alpha2 hub.
 //
 // Two properties are converted (design-property-renames.md §2.4 and §2.5): the
@@ -264,9 +267,6 @@ func TestControlPlaneConvertToIsPlaintextWhenNoTLSWasRecorded(t *testing.T) {
 	if tls.EnableMutualTLS == nil || *tls.EnableMutualTLS {
 		t.Errorf("enableMutualTLS = %v, want an explicit false", tls.EnableMutualTLS)
 	}
-	if tls.Provider != v1alpha2.ControlPlaneTLSCertManager {
-		t.Errorf("provider = %q, want %q", tls.Provider, v1alpha2.ControlPlaneTLSCertManager)
-	}
 }
 
 // An installation that did use TLS records it on the object before the upgrade,
@@ -276,7 +276,7 @@ func TestControlPlaneConvertToCarriesTheRecordedTLS(t *testing.T) {
 	src := &ControlPlane{
 		ObjectMeta: metav1.ObjectMeta{
 			Annotations: map[string]string{
-				AnnotationControlPlaneTLS: `{"enableTLS":true,"enableMutualTLS":false,"provider":"OpenShift"}`,
+				AnnotationControlPlaneTLS: `{"enableTLS":true,"enableMutualTLS":false}`,
 				"unrelated":               "kept",
 			},
 		},
@@ -294,9 +294,6 @@ func TestControlPlaneConvertToCarriesTheRecordedTLS(t *testing.T) {
 	}
 	if tls.EnableMutualTLS == nil || *tls.EnableMutualTLS {
 		t.Errorf("enableMutualTLS = %v, want an explicit false", tls.EnableMutualTLS)
-	}
-	if tls.Provider != v1alpha2.ControlPlaneTLSOpenShift {
-		t.Errorf("provider = %q, want %q", tls.Provider, v1alpha2.ControlPlaneTLSOpenShift)
 	}
 	if _, left := dst.Annotations[AnnotationControlPlaneTLS]; left {
 		t.Error("the TLS annotation was left on the converted object")
@@ -336,7 +333,6 @@ func TestControlPlaneTLSSurvivesTheV1Alpha1View(t *testing.T) {
 			TLS: v1alpha2.ControlPlaneTLS{
 				EnableTLS:       ptr.To(true),
 				EnableMutualTLS: ptr.To(false),
-				Provider:        v1alpha2.ControlPlaneTLSOpenShift,
 			},
 		}},
 	}}
@@ -354,8 +350,7 @@ func TestControlPlaneTLSSurvivesTheV1Alpha1View(t *testing.T) {
 		t.Fatalf("ConvertTo: %v", err)
 	}
 	got, want := back.Spec.Source.Local.TLS, hub.Spec.Source.Local.TLS
-	if *got.EnableTLS != *want.EnableTLS || *got.EnableMutualTLS != *want.EnableMutualTLS ||
-		got.Provider != want.Provider {
+	if *got.EnableTLS != *want.EnableTLS || *got.EnableMutualTLS != *want.EnableMutualTLS {
 		t.Errorf("TLS after the round trip = %+v, want %+v", got, want)
 	}
 	if _, left := hub.Annotations[AnnotationControlPlaneTLS]; left {

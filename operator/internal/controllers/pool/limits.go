@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Reading a pool's two groups of ceiling without a nil check at every call site.
 //
 // spec.limits, spec.volumeDefaults, and each throughput block below them are all

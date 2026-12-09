@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # The fleet image. It carries the hub manager and the member agent, for the reason the operator's image carries its
 # node probe: the manager renders the add-on template that deploys the agent and
 # names its own image for it, so the agent cannot be a version out of step with
@@ -6,7 +9,7 @@
 # The build context is the repository root, because this module resolves
 # atlas-lib and the operator through local replace directives and a Docker build
 # cannot reach outside its context.
-FROM --platform=$BUILDPLATFORM golang:1.26 AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27 AS builder
 ARG TARGETOS
 ARG TARGETARCH
 

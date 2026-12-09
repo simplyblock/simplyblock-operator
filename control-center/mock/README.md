@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # sb-mock — the Control Center's test backend
 
 One process that impersonates all three upstreams the console proxies, so the

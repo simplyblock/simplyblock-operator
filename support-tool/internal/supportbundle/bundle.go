@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Reading a support bundle: the .tar.gz that kubectl-simplyblock-bundle writes,
 // into the operator's own types.
 //
@@ -31,7 +34,7 @@ import (
 )
 
 // SupportedReportVersions are the probe report versions this tool reads.
-var SupportedReportVersions = []int{9, 10, 11}
+var SupportedReportVersions = []int{9, 10, 11, 12, 13}
 
 // MaxEntryBytes is the largest file a bundle may hold. A bundle is mostly YAML
 // and logs, and a limit keeps a hostile or broken archive from exhausting

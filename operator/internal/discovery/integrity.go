@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The integrity settings a draft derives from its devices: the metadata
 // journal, and the 4K atomicity checksum validation needs on a device it
 // cannot check any other way.

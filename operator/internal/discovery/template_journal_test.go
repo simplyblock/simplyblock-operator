@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the draft proposes for the journal device, against the disks the run found.
 //
 // A fleet built with a small disk beside its big ones was built that way on

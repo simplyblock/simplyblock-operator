@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The derivation has to reproduce the names the chart writes, because that is
 // what lets adoption be a Get on each object rather than a mapping table
 // maintained against chart history.

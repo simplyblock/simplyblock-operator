@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # The pNFS metadata server image: QEMU, the guest with mds-agent in it,
 # mds-runner, and mds-proxy, built per architecture (design-pnfs-mds-vm.md
 # §5.6). mds-proxy runs from this image on the host's network, beside the
@@ -14,7 +17,7 @@
 
 ARG GUEST_IMAGE=simplyblock/spdkcsi:pnfsos
 
-FROM --platform=$BUILDPLATFORM golang:1.26 AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27 AS builder
 ARG TARGETOS
 ARG TARGETARCH
 WORKDIR /workspace

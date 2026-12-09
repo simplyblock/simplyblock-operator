@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 ---
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
@@ -240,15 +243,6 @@ spec:
                       More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
                     type: object
                 type: object
-              tlsProvider:
-                default: OpenShift
-                description: |-
-                  TLSProvider selects how the Service's serving certificate is issued.
-                  Always issued: an S3 gateway is assumed to always serve over TLS.
-                enum:
-                - OpenShift
-                - cert-manager
-                type: string
               tolerations:
                 description: Tolerations let gateway pods schedule onto tainted nodes.
                 items:
@@ -302,7 +296,7 @@ spec:
                 description: |-
                   Conditions carries why an ObjectStore is Degraded, which a phase
                   alone cannot express. Expected types: DeploymentAvailable,
-                  CertificateReady.
+                  DeploymentProgressing, CertificateReady.
                 items:
                   description: Condition contains details for one aspect of the current
                     state of this API Resource.

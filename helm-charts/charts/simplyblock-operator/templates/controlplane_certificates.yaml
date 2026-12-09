@@ -1,4 +1,7 @@
-{{- if and .Values.tls.enabled (eq .Values.tls.provider "cert-manager") }}
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
+{{- if .Values.tls.enabled }}
 # The root ClusterIssuer, the CA Certificate, and the CA ClusterIssuer are
 # the operator's (--cert-manager-ca-chain): the CA must live in cert-manager's
 # cluster resource namespace, which only a reader of the cluster can find.

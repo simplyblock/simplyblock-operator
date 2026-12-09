@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for ActiveVolume: the walk from a provisioning-time handle to the
 // volume that serves the data after one or more completed moves.
 

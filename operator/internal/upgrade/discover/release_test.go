@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for reading the deployed release's objects into the graph.
 //
 // The case that mattered on a real cluster is the one a manifest does not say:

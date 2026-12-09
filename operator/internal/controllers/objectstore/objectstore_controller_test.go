@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ObjectStoreReconciler driven against a real apiserver, with cert-manager's
 // CRDs installed (testdata/certificate-crd.yaml) and no kubelet or
 // cert-manager controller running: Deployment.status and the Certificate's
@@ -21,11 +24,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
-	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
-func testObjectStoreFixture(name string, mutate ...func(*simplyblockv1alpha2.ObjectStore)) *simplyblockv1alpha2.ObjectStore {
-	store := &simplyblockv1alpha2.ObjectStore{
+func testObjectStoreFixture(name string) *simplyblockv1alpha2.ObjectStore {
+	return &simplyblockv1alpha2.ObjectStore{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
 		Spec: simplyblockv1alpha2.ObjectStoreSpec{
 			Image:   "docker.io/simplyblock/gateway:main",
@@ -33,10 +35,6 @@ func testObjectStoreFixture(name string, mutate ...func(*simplyblockv1alpha2.Obj
 			Buckets: testObjectStoreBuckets,
 		},
 	}
-	for _, m := range mutate {
-		m(store)
-	}
-	return store
 }
 
 // reconcileStoreUntil calls Reconcile in a loop against a real apiserver
@@ -107,17 +105,15 @@ func markCertificateReady(t *testing.T, cli client.Client, key client.ObjectKey,
 	}
 }
 
-// I-01: an ObjectStore created with the cert-manager provider gets a
-// Deployment, a Service, a Certificate, and the gateway's ServiceAccount,
-// Role, and RoleBinding, each owned via ownerReferences.
+// I-01: an ObjectStore created gets a Deployment, a Service, a Certificate,
+// and the gateway's ServiceAccount, Role, and RoleBinding, each owned via
+// ownerReferences.
 func TestObjectStoreCreatesItsOwnedObjects(t *testing.T) {
 	cli := apiServer(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 
-	store := testObjectStoreFixture("os-i01-store", func(o *simplyblockv1alpha2.ObjectStore) {
-		o.Spec.TLSProvider = utils.TLSProviderCertManager
-	})
+	store := testObjectStoreFixture("os-i01-store")
 	if err := cli.Create(ctx, store); err != nil {
 		t.Fatalf("creating the ObjectStore: %v", err)
 	}
@@ -166,9 +162,7 @@ func TestObjectStoreReachesReadyOnceDeploymentAndCertificateAreReady(t *testing.
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 
-	store := testObjectStoreFixture("os-i02-store", func(o *simplyblockv1alpha2.ObjectStore) {
-		o.Spec.TLSProvider = utils.TLSProviderCertManager
-	})
+	store := testObjectStoreFixture("os-i02-store")
 	if err := cli.Create(ctx, store); err != nil {
 		t.Fatalf("creating the ObjectStore: %v", err)
 	}
@@ -210,6 +204,7 @@ func TestObjectStoreReplicaChangeUpdatesTheDeploymentInPlace(t *testing.T) {
 		return o.Status.Phase == osPhaseProvisioning
 	})
 	markDeploymentAvailable(t, cli, key, true, 1)
+	markCertificateReady(t, cli, key, true)
 	got := reconcileStoreUntil(t, r, key, func(o *simplyblockv1alpha2.ObjectStore) bool {
 		return o.Status.Phase == osPhaseReady
 	})

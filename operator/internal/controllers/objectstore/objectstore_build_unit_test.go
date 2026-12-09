@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // buildDeployment, buildService, and the TLS provider dispatch between them
 // (design-objectstore.md §4, §5), proved as pure functions: no cluster, no
 // client.Client.
@@ -237,36 +240,15 @@ func TestBuildServicePortAtItsLimits(t *testing.T) {
 	}
 }
 
-// U-14: tlsProvider OpenShift sets the serving-cert annotation on the
-// Service and creates no Certificate object (applyCertificate is never
-// called for this provider; see applyOwnedObjects).
-func TestOpenShiftTLSProviderAnnotatesTheServiceOnly(t *testing.T) {
-	store := testObjectStoreSpec(func(o *simplyblockv1alpha2.ObjectStore) {
-		o.Spec.TLSProvider = utils.TLSProviderOpenShift
-	})
+// U-14: the Service carries no TLS annotation, and the Certificate
+// utils.BuildServiceServingCertificate builds names this ObjectStore's
+// Service and Secret.
+func TestBuildServiceCarriesNoTLSAnnotationAndACertificateIsBuilt(t *testing.T) {
+	store := testObjectStoreSpec()
 	service := buildService(store)
 
-	secretName := service.Annotations[utils.OpenShiftServingCertAnnotation]
-	if secretName != store.Name {
-		t.Errorf("Service annotation %s = %q, want %q",
-			utils.OpenShiftServingCertAnnotation, secretName, store.Name)
-	}
-	if utils.IsCertManagerTLSProvider(store.Spec.TLSProvider) {
-		t.Error("OpenShift provider reads as cert-manager, which would also create a Certificate")
-	}
-}
-
-// U-15: tlsProvider cert-manager carries no OpenShift annotation, and the
-// Certificate utils.BuildServiceServingCertificate builds names this
-// ObjectStore's Service and Secret.
-func TestCertManagerTLSProviderBuildsACertificateAndNoAnnotation(t *testing.T) {
-	store := testObjectStoreSpec(func(o *simplyblockv1alpha2.ObjectStore) {
-		o.Spec.TLSProvider = utils.TLSProviderCertManager
-	})
-	service := buildService(store)
-
-	if _, set := service.Annotations[utils.OpenShiftServingCertAnnotation]; set {
-		t.Error("cert-manager provider carries the OpenShift serving-cert annotation")
+	if len(service.Annotations) != 0 {
+		t.Errorf("Service annotations = %+v, want none", service.Annotations)
 	}
 
 	cert := utils.BuildServiceServingCertificate(store.Namespace, store.Name, tlsSecretName(store.Name))
@@ -327,30 +309,44 @@ func TestBuildDeploymentPassesTheRegionToTheGateway(t *testing.T) {
 	}
 }
 
-// The gateway serves the certificate mounted from the TLS Secret, for either
-// provider: cert-manager and OpenShift's service CA both write tls.crt and
-// tls.key, so the paths are the same.
-func TestBuildDeploymentPointsTheGatewayAtTheMountedCertificate(t *testing.T) {
-	for _, provider := range []string{"cert-manager", "OpenShift"} {
-		t.Run(provider, func(t *testing.T) {
-			store := testObjectStoreSpec(func(s *simplyblockv1alpha2.ObjectStore) {
-				s.Spec.TLSProvider = provider
-			})
-			container := buildDeployment(store).Spec.Template.Spec.Containers[0]
+// The Service and the container port follow spec.port, so the gateway has to
+// listen there too: it binds VGW_PORT, and left unset that is :9000, which no
+// Service port pointed at when spec.port named another.
+func TestBuildDeploymentTellsTheGatewayWhichPortToListenOn(t *testing.T) {
+	store := testObjectStoreSpec(func(s *simplyblockv1alpha2.ObjectStore) {
+		s.Spec.Port = 9443
+	})
+	container := buildDeployment(store).Spec.Template.Spec.Containers[0]
 
-			env := map[string]string{}
-			for _, e := range container.Env {
-				env[e.Name] = e.Value
-			}
-			for name, want := range map[string]string{
-				gatewayTLSCertFileEnv: tlsMountPath + "/tls.crt",
-				gatewayTLSKeyFileEnv:  tlsMountPath + "/tls.key",
-			} {
-				if got, ok := env[name]; !ok || got != want {
-					t.Errorf("%s = %q (set: %v), want %q", name, got, ok, want)
-				}
-			}
-		})
+	env := map[string]string{}
+	for _, e := range container.Env {
+		env[e.Name] = e.Value
+	}
+	if got, ok := env["VGW_PORT"]; !ok || got != ":9443" {
+		t.Errorf("VGW_PORT = %q (set: %v), want :9443", got, ok)
+	}
+	if got := container.Ports[0].ContainerPort; got != 9443 {
+		t.Errorf("containerPort = %d, want 9443", got)
+	}
+}
+
+// The gateway serves the certificate mounted from the TLS Secret
+// cert-manager writes.
+func TestBuildDeploymentPointsTheGatewayAtTheMountedCertificate(t *testing.T) {
+	store := testObjectStoreSpec()
+	container := buildDeployment(store).Spec.Template.Spec.Containers[0]
+
+	env := map[string]string{}
+	for _, e := range container.Env {
+		env[e.Name] = e.Value
+	}
+	for name, want := range map[string]string{
+		gatewayTLSCertFileEnv: tlsMountPath + "/tls.crt",
+		gatewayTLSKeyFileEnv:  tlsMountPath + "/tls.key",
+	} {
+		if got, ok := env[name]; !ok || got != want {
+			t.Errorf("%s = %q (set: %v), want %q", name, got, ok, want)
+		}
 	}
 }
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package lvm
 
 import (
@@ -167,4 +170,30 @@ func TestManager_ExpandLogicalVolume_OtherFailuresStillFail(t *testing.T) {
 			t.Errorf("ExpandLogicalVolume swallowed %q", msg)
 		}
 	}
+}
+
+// Regression: 2026-11-26-lvextend-matches-existing-size. lvextend has a second
+// wording for a volume already at its target, `matches existing size`, which it
+// prints when the free space it was asked to add is zero. It is the same state
+// as `not larger than existing size`, and both calls treated it as a failure:
+// every bring-up of an LVM stack that grows onto the volume failed on a volume
+// group with nothing free.
+func TestManager_LvextendMatchingTheExistingSizeIsAlreadyAtTarget(t *testing.T) {
+	const msg = "New size (254 extents) matches existing size (254 extents)."
+	lv := LogicalVolume{VolumeGroup: VolumeGroup{Name: "vg1"}, Name: "lv1"}
+
+	t.Run("relative", func(t *testing.T) {
+		key := joinKey([]string{"lvextend", "-l+100%FREE", "vg1/lv1"})
+		fake := &fakeRunner{out: map[string]string{}, err: map[string]error{key: errors.New(msg)}}
+		if err := NewManagerWithRunner(fake.run).ExpandLogicalVolume(context.Background(), lv); err != nil {
+			t.Errorf("ExpandLogicalVolume on a volume group with nothing free = %v, want nil", err)
+		}
+	})
+	t.Run("absolute", func(t *testing.T) {
+		key := joinKey([]string{"lvextend", "-L4096B", "vg1/lv1"})
+		fake := &fakeRunner{out: map[string]string{}, err: map[string]error{key: errors.New(msg)}}
+		if err := NewManagerWithRunner(fake.run).ExtendLogicalVolumeToSize(context.Background(), lv, 4096); err != nil {
+			t.Errorf("ExtendLogicalVolumeToSize to the size the volume has = %v, want nil", err)
+		}
+	})
 }

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the redirect of the guest's connections to its own node through
 // the mds-proxy (design-pnfs-mds-vm.md §8.5): the rules the plan asks for, and
 // rebuilding the chain they live in.

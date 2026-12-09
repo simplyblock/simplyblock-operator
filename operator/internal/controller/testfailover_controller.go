@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The TestFailover controller drives one non-disruptive test-failover drill to a
 // terminal phase and holds it there until the object is deleted.
 //
@@ -656,7 +659,7 @@ func backendDelete(ctx context.Context, api *webapi.Client, what, endpoint strin
 	if status == http.StatusNotFound || status < 300 {
 		return nil
 	}
-	return fmt.Errorf("%s: status %d: %s", what, status, string(body))
+	return fmt.Errorf("%s: status %d: %s", what, status, webapi.ErrorDetail(body))
 }
 
 // sourceUnchanged re-reads the source PV projection and reports whether the
@@ -1444,7 +1447,7 @@ func requestError(what string, body []byte, status int, err error) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", what, err)
 	}
-	return fmt.Errorf("%s: status %d: %s", what, status, string(body))
+	return fmt.Errorf("%s: status %d: %s", what, status, webapi.ErrorDetail(body))
 }
 
 // SetupWithManager registers the controller.

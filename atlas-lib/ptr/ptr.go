@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package ptr provides helpers for pointers to values, which generated API
 // request bodies and Kubernetes types use pervasively for optional fields.
 package ptr
@@ -112,7 +115,7 @@ func StringOrDefault(val any, def string) string {
 		return def
 	}
 	// Unwrap a pointer of any type. A nil pointer yields the default.
-	if rv := reflect.ValueOf(val); rv.Kind() == reflect.Ptr {
+	if rv := reflect.ValueOf(val); rv.Kind() == reflect.Pointer {
 		if rv.IsNil() {
 			return def
 		}

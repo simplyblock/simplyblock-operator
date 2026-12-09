@@ -1,18 +1,27 @@
 #!/usr/bin/env bash
-# Rewrites the operator chart's simplyblock and operator image tags to a release
-# version, for the packaging step of the release pipeline.
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
+# Rewrites the operator chart's simplyblock, operator, and Control Center images
+# to a release version on quay.io, for the packaging step of the release pipeline.
 #
-# values.yaml commits the moving `main` tags, because the chart in the branch
-# installs the branch. A published release has to name the images that release
+# values.yaml commits the moving `main` tags in registry.simplyblock.ai, because
+# the chart in the branch installs the branch and only release builds are pushed
+# to quay.io. A published release has to name the images that release
 # built instead, and stamping them here rather than in the commit keeps the two
 # apart: the branch keeps following main, and no release leaves a pinned tag
 # behind for the next development install to pick up.
 #
-# Only these tags are rewritten. The rebalancer and the CSI plugin take the
+# Only these images are rewritten. The rebalancer and the CSI plugin take the
 # operator's tag when theirs is empty, and Chart.yaml is left alone because
 # `helm package` takes --version and --app-version. The Control Center image and
 # its mock are pushed under the release tag verbatim, so they cannot fall back to
 # the appVersion, which has no "v".
+#
+# The defaults are stamped with the chart version the release packages them as,
+# the tag without its "v", and their copy in files/ is written again from the
+# stamped values.yaml (sync-chart-defaults.sh), because the chart's upgrade
+# guards read the defaults from that copy.
 set -euo pipefail
 
 if [ "$#" -ne 2 ]; then
@@ -24,7 +33,9 @@ CHART="$1"
 TAG="$2"
 # The operator image is pushed under the release tag verbatim, the simplyblock
 # image without the "v" and with a hotfix dash as a dot (26.3.2-1 is 26.3.2.1).
+# SIMPLYBLOCK_IMAGE_TAG (release-images.env) overrides the latter when set.
 VERSION="$(printf '%s' "${TAG#v}" | sed -E 's/-([0-9]+)$/.\1/')"
+VERSION="${SIMPLYBLOCK_IMAGE_TAG:-$VERSION}"
 VALUES="$CHART/values.yaml"
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -45,15 +56,22 @@ awk -v operator_tag="$TAG" -v simplyblock_tag="$VERSION" '
     if (sub_key == "operator")    { print "    tag: \"" operator_tag "\"";    next }
     if (sub_key == "simplyblock") { print "    tag: \"" simplyblock_tag "\""; next }
   }
-  top == "controlCenter" && sub_key == "image" && /^    tag:/ {
-    print "    tag: \"" operator_tag "\""; next
+  top == "image" && /^    repository:/ {
+    if (sub_key == "operator")    { print "    repository: quay.io/simplyblock-io/simplyblock-operator"; next }
+    if (sub_key == "simplyblock") { print "    repository: quay.io/simplyblock-io/simplyblock";          next }
   }
-  top == "controlCenter" && sub_key == "mock" && /^      tag:/ {
-    print "      tag: \"" operator_tag "\""; next
+  top == "controlCenter" && sub_key == "image" {
+    if (/^    tag:/)        { print "    tag: \"" operator_tag "\"";                         next }
+    if (/^    repository:/) { print "    repository: quay.io/simplyblock-io/control-center"; next }
+  }
+  top == "controlCenter" && sub_key == "mock" {
+    if (/^      tag:/)        { print "      tag: \"" operator_tag "\"";                              next }
+    if (/^      repository:/) { print "      repository: quay.io/simplyblock-io/control-center-mock"; next }
   }
   { print }
 ' "$VALUES" > "$VALUES.stamped"
 mv "$VALUES.stamped" "$VALUES"
+"$REPO/helm-charts/scripts/sync-chart-defaults.sh" "$CHART" "${TAG#v}" >/dev/null
 
 # The rewrite is anchored to a shape values.yaml is free to change, so it states
 # what it produced and fails the release rather than publishing a chart that
@@ -62,10 +80,21 @@ stamped_operator="$("$YQ" -r '.image.operator.tag' "$VALUES")"
 stamped_simplyblock="$("$YQ" -r '.image.simplyblock.tag' "$VALUES")"
 stamped_control_center="$("$YQ" -r '.controlCenter.image.tag' "$VALUES")"
 stamped_mock="$("$YQ" -r '.controlCenter.mock.image.tag' "$VALUES")"
+stamped_defaults="$("$YQ" -r '.chartDefaultsVersion' "$VALUES")"
+if [ "$stamped_defaults" != "${TAG#v}" ]; then
+  echo "$(basename "$0"): chartDefaultsVersion is '$stamped_defaults', want '${TAG#v}'" >&2
+  exit 1
+fi
 if [ "$stamped_operator" != "$TAG" ] || [ "$stamped_simplyblock" != "$VERSION" ] ||
   [ "$stamped_control_center" != "$TAG" ] || [ "$stamped_mock" != "$TAG" ]; then
   echo "$(basename "$0"): the image tags did not take: operator is '$stamped_operator' (want '$TAG'), simplyblock is '$stamped_simplyblock' (want '$VERSION'), controlCenter is '$stamped_control_center' (want '$TAG'), controlCenter.mock is '$stamped_mock' (want '$TAG')" >&2
   exit 1
 fi
 
-echo "Stamped $VALUES: image.operator.tag=$TAG, image.simplyblock.tag=$VERSION, controlCenter.image.tag=$TAG, controlCenter.mock.image.tag=$TAG"
+if grep -q 'registry\.simplyblock\.ai' "$VALUES"; then
+  echo "$(basename "$0"): the stamped chart still names registry.simplyblock.ai, which carries development builds only:" >&2
+  grep -n 'registry\.simplyblock\.ai' "$VALUES" >&2
+  exit 1
+fi
+
+echo "Stamped $VALUES: chartDefaultsVersion=${TAG#v}, image.operator.tag=$TAG, image.simplyblock.tag=$VERSION, controlCenter.image.tag=$TAG, controlCenter.mock.image.tag=$TAG"

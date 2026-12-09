@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The fleet manager's entry point: the manager process that runs on the hub
 // beside a shared simplyblock control plane and reconciles the
 // fleet.simplyblock.io kinds into Open Cluster Management objects.
@@ -63,6 +66,13 @@ func init() {
 	utilruntime.Must(workv1.Install(scheme))
 	// +kubebuilder:scaffold:scheme
 }
+
+// Leader election holds a Lease in the manager's own namespace and records each
+// change of leader as an Event. "system" is the placeholder the install replaces
+// with that namespace.
+// +kubebuilder:rbac:groups=coordination.k8s.io,resources=leases,verbs=get;list;watch,namespace=system
+// +kubebuilder:rbac:groups=coordination.k8s.io,resources=leases,verbs=create;update;patch;delete,namespace=system
+// +kubebuilder:rbac:groups="",resources=events,verbs=create;patch
 
 func main() {
 	var metricsAddr string

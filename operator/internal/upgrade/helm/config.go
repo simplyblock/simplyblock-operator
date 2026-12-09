@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Building a Helm action configuration over a connection somebody else made.
 //
 // The type that matters is genericclioptions.RESTClientGetter, which is how

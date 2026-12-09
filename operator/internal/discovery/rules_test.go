@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What each rule admits and declines, and the reason it gives.
 //
 // The reason is asserted alongside the verdict throughout, because a refusal
@@ -93,6 +96,7 @@ func TestClassRuleRefusesADeviceItCannotName(t *testing.T) {
 func TestWholeDiskRuleRefusesAPartition(t *testing.T) {
 	part := disk("nvme0n1p1", "0000:5e:00.0", 0, tb)
 	part.Kind = string(blockdev.KindPartition)
+	part.Parent = "nvme0n1"
 
 	if ok, why := admit(WholeDiskRule{}, part); ok {
 		t.Error("admitted a partition as backend storage")

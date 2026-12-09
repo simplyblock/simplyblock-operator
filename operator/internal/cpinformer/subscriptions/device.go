@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The device subscription: it streams one storage node's backend devices,
 // decodes and caches them, and enqueues a reconcile trigger naming the
 // StorageDevice object each one mirrors. It lives here rather than in the
@@ -42,6 +45,9 @@ type DeviceDTO struct {
 	IOError        bool              `json:"io_error"`
 	Size           int64             `json:"size"`
 	Capacity       DeviceCapacityDTO `json:"capacity"`
+	// ClusterDeviceOrder is the device's cluster-wide index, nil when the
+	// control plane has not assigned one.
+	ClusterDeviceOrder *int32 `json:"cluster_device_order"`
 }
 
 // DeviceSubscription streams a storage node's devices (one stream per node),

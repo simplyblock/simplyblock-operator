@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The Degraded → Provisioning edge (design-objectstore.md §6), proved against
 // a fake client: a Degraded ObjectStore returns to Provisioning once the
 // object it was waiting on appears, and stays Degraded while nothing changed.
@@ -14,7 +17,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
-	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
 // degradedStore is an ObjectStore Degraded at degradedAt for conditionType,
@@ -81,10 +83,27 @@ func TestDegradedObjectStoreStaysDegradedWhileNothingChanged(t *testing.T) {
 // was created.
 func TestDegradedObjectStoreRecoversWhenItsCertificateIsReady(t *testing.T) {
 	degradedAt := time.Now().Add(-time.Minute)
-	store := degradedStore(degradedAt, conditionCertificateReady, "CertificateNotReady", func(o *simplyblockv1alpha2.ObjectStore) {
-		o.Spec.TLSProvider = utils.TLSProviderCertManager
-	})
+	store := degradedStore(degradedAt, conditionCertificateReady, "CertificateNotReady")
 	cli := newTestClient(t, store, availableDeployment(store, true, 1), readyCertificate(store, true), envSecret(degradedAt.Add(-time.Hour)))
+
+	got := reconcileStore(t, cli, store)
+
+	if got.Status.Phase != osPhaseProvisioning {
+		t.Errorf("phase = %q, want Provisioning", got.Status.Phase)
+	}
+}
+
+// A Degraded ObjectStore whose spec changed since it degraded returns to
+// Provisioning: the edit may be the fix, such as a corrected image, and
+// before this only deleting and recreating the object let it take effect.
+func TestDegradedObjectStoreRecoversWhenItsSpecChanges(t *testing.T) {
+	degradedAt := time.Now().Add(-time.Minute)
+	store := degradedStore(degradedAt, conditionDeploymentAvailable, "DeploymentNotAvailable",
+		func(o *simplyblockv1alpha2.ObjectStore) {
+			o.Generation = 3
+			o.Status.ObservedGeneration = 2
+		})
+	cli := newTestClient(t, store, availableDeployment(store, false, 0), envSecret(degradedAt.Add(-time.Hour)))
 
 	got := reconcileStore(t, cli, store)
 

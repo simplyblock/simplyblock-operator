@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The QEMU command line that starts the pNFS metadata server's guest.
 //
 // The guest is the pnfs-os image (vela-os, prototype/boards/pnfs-common), and

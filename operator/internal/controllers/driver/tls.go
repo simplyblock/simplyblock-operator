@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Whether the two plugins reach the control plane over TLS, and what that
 // puts on their pods: the environment the driver's own TLS-dialing code
 // reads, and the volume carrying the CA bundle and, for mutual TLS, the
@@ -35,15 +38,9 @@ const (
 	tlsVolumeName = "tls"
 	tlsMountPath  = "/etc/simplyblock/tls"
 
-	// openshiftCABundleConfigMap is the cluster-wide CA bundle OpenShift's
-	// service-ca operator writes. It is not derived from this object's name:
-	// it is the cluster's bundle, shared by every component, the same
-	// ConfigMap the chart's simplyblock.caVolume and simplyblock.clientTlsVolume
-	// already name literally.
-	openshiftCABundleConfigMap = "simplyblock-certificate-authority"
 	// certManagerCABundleSecret is the CA-only bundle the chart's ClusterIssuer
-	// issues into the release namespace for the non-mutual case. Also fixed,
-	// for the same reason.
+	// issues into the release namespace for the non-mutual case. Fixed, for the
+	// same reason tlsVolumeName and tlsMountPath are.
 	certManagerCABundleSecret = "simplyblock-ca-bundle-tls"
 )
 
@@ -56,14 +53,6 @@ func tlsEnabled(d *simplyblockv1alpha2.SimplyblockDriver) bool {
 
 func mutualTLSEnabled(d *simplyblockv1alpha2.SimplyblockDriver) bool {
 	return tlsEnabled(d) && d.Spec.TLS.EnableMutualTLS != nil && *d.Spec.TLS.EnableMutualTLS
-}
-
-// tlsProvider is spec.tls.provider with the CRD's default applied.
-func tlsProvider(d *simplyblockv1alpha2.SimplyblockDriver) simplyblockv1alpha2.DriverTLSProvider {
-	if d.Spec.TLS.Provider != "" {
-		return d.Spec.TLS.Provider
-	}
-	return simplyblockv1alpha2.DriverTLSProviderCertManager
 }
 
 // tlsConnectMode is SB_TLS_CONNECT's value for spec.tls, or "disabled" for a
@@ -90,8 +79,10 @@ func tlsEnv(d *simplyblockv1alpha2.SimplyblockDriver) []corev1.EnvVar {
 	}
 	env := []corev1.EnvVar{
 		{Name: "SB_TLS_SERVE", Value: "1"},
-		// Lowercase, as the chart renders it; the enum spells it OpenShift.
-		{Name: "SB_TLS_PROVIDER", Value: utils.NormalizeTLSProvider(string(tlsProvider(d)))},
+		// The driver's own TLS-dialing code does not read this; it is sent for
+		// parity with an already-running deployment's pod spec (see the header
+		// comment above).
+		{Name: "SB_TLS_PROVIDER", Value: utils.TLSProviderCertManager},
 	}
 	if mutualTLSEnabled(d) {
 		env = append(env,
@@ -115,30 +106,12 @@ func tlsVolume(d *simplyblockv1alpha2.SimplyblockDriver, clientSecret string) *c
 		return nil
 	}
 	if !mutualTLSEnabled(d) {
-		return caOnlyVolume(d)
+		return caOnlyVolume()
 	}
 
-	if tlsProvider(d) == simplyblockv1alpha2.DriverTLSProviderOpenShift {
-		return &corev1.Volume{
-			Name: tlsVolumeName,
-			VolumeSource: corev1.VolumeSource{
-				Projected: &corev1.ProjectedVolumeSource{
-					Sources: []corev1.VolumeProjection{
-						{Secret: &corev1.SecretProjection{
-							LocalObjectReference: corev1.LocalObjectReference{Name: clientSecret},
-						}},
-						{ConfigMap: &corev1.ConfigMapProjection{
-							LocalObjectReference: corev1.LocalObjectReference{Name: openshiftCABundleConfigMap},
-							Items:                []corev1.KeyToPath{{Key: "service-ca.crt", Path: "ca.crt"}},
-						}},
-					},
-				},
-			},
-		}
-	}
-	// cert-manager: the Certificate this chart's controlplane_certificates.yaml
-	// issues under clientSecret already carries tls.crt, tls.key, and ca.crt
-	// together, so a plain Secret volume is enough.
+	// The Certificate this chart's controlplane_certificates.yaml issues under
+	// clientSecret already carries tls.crt, tls.key, and ca.crt together, so a
+	// plain Secret volume is enough.
 	v := secretVolume(tlsVolumeName, clientSecret)
 	return &v
 }
@@ -146,18 +119,7 @@ func tlsVolume(d *simplyblockv1alpha2.SimplyblockDriver, clientSecret string) *c
 // caOnlyVolume is the CA bundle alone, for a deployment with TLS on but
 // mutual TLS off: the plugin dials over an encrypted connection but presents
 // no client identity.
-func caOnlyVolume(d *simplyblockv1alpha2.SimplyblockDriver) *corev1.Volume {
-	if tlsProvider(d) == simplyblockv1alpha2.DriverTLSProviderOpenShift {
-		return &corev1.Volume{
-			Name: tlsVolumeName,
-			VolumeSource: corev1.VolumeSource{
-				ConfigMap: &corev1.ConfigMapVolumeSource{
-					LocalObjectReference: corev1.LocalObjectReference{Name: openshiftCABundleConfigMap},
-					Items:                []corev1.KeyToPath{{Key: "service-ca.crt", Path: "ca.crt"}},
-				},
-			},
-		}
-	}
+func caOnlyVolume() *corev1.Volume {
 	return &corev1.Volume{
 		Name: tlsVolumeName,
 		VolumeSource: corev1.VolumeSource{
@@ -183,7 +145,7 @@ func tlsVolumeMount(d *simplyblockv1alpha2.SimplyblockDriver) []corev1.VolumeMou
 // certificates come from. The chart used to issue them; an OLM install has no
 // chart, so the driver issues what it mounts.
 func clientCertificates(d *simplyblockv1alpha2.SimplyblockDriver) []client.Object {
-	if !mutualTLSEnabled(d) || tlsProvider(d) != simplyblockv1alpha2.DriverTLSProviderCertManager {
+	if !mutualTLSEnabled(d) {
 		return nil
 	}
 	n := names(d)
@@ -214,13 +176,9 @@ func clientCertificates(d *simplyblockv1alpha2.SimplyblockDriver) []client.Objec
 // unset field is off, the driver's behavior before inheritance existed.
 func inheritTLS(stated simplyblockv1alpha2.DriverTLS, cp *simplyblockv1alpha2.ControlPlane) simplyblockv1alpha2.DriverTLS {
 	enable, mutual := false, false
-	provider := simplyblockv1alpha2.DriverTLSProviderCertManager
 	if cp != nil && cp.Spec.Source.Local != nil {
 		local := cp.Spec.Source.Local
 		enable, mutual = local.ServesTLS(), local.RequiresClientCertificate()
-		if local.TLSProvider() == simplyblockv1alpha2.ControlPlaneTLSOpenShift {
-			provider = simplyblockv1alpha2.DriverTLSProviderOpenShift
-		}
 	}
 	out := stated
 	if out.EnableTLS == nil {
@@ -228,9 +186,6 @@ func inheritTLS(stated simplyblockv1alpha2.DriverTLS, cp *simplyblockv1alpha2.Co
 	}
 	if out.EnableMutualTLS == nil {
 		out.EnableMutualTLS = &mutual
-	}
-	if out.Provider == "" {
-		out.Provider = provider
 	}
 	return out
 }

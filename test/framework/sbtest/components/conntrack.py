@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Sampling each node's connection tracking table for its NFS flows, over the run.
 
 A Service routes a new connection to a pod by rewriting its destination, and the node's

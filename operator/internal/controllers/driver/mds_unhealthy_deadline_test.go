@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests that SimplyblockDriver.spec.pnfs.mds.unhealthyDeadline reaches the
 // runner, the only lever short of pinning an image (SFAM-2857).
 

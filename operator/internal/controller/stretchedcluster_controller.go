@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StretchedCluster controller: the hub carries one stretched cluster's
 // request to its two sites, one site-deployment flow each, and joins them.
 
@@ -87,8 +90,12 @@ func (r *StretchedClusterReconciler) Reconcile(ctx context.Context, req ctrl.Req
 		return r.reconcileDeletion(ctx, &sc)
 	}
 	if !controllerutil.ContainsFinalizer(&sc, finalizerStretchedCluster) {
+		// A patch, not an Update: a typed Update re-serializes the spec through
+		// omitempty, and a site's explicitly empty discover block would then read as
+		// a new discovery to the immutability rule.
+		base := client.MergeFromWithOptions(sc.DeepCopy(), client.MergeFromWithOptimisticLock{})
 		controllerutil.AddFinalizer(&sc, finalizerStretchedCluster)
-		return ctrl.Result{Requeue: true}, r.Update(ctx, &sc)
+		return ctrl.Result{Requeue: true}, r.Patch(ctx, &sc, base)
 	}
 
 	leader, follower, ok := stretchedRoles(&sc)
@@ -388,8 +395,9 @@ func (r *StretchedClusterReconciler) reconcileDeletion(
 			return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
 		}
 	}
+	base := client.MergeFromWithOptions(sc.DeepCopy(), client.MergeFromWithOptimisticLock{})
 	controllerutil.RemoveFinalizer(sc, finalizerStretchedCluster)
-	return ctrl.Result{}, r.Update(ctx, sc)
+	return ctrl.Result{}, r.Patch(ctx, sc, base)
 }
 
 // stretchedHash is a short, deterministic id of the request for the names of

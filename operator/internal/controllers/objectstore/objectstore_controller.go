@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ObjectStoreReconciler drives one S3 gateway's workload from creation to
 // Ready: the Deployment, the ClusterIP Service, that Service's serving
 // certificate (design-objectstore.md), and the gateway's ServiceAccount,
@@ -50,10 +53,17 @@ const (
 	osPhaseDegraded     = simplyblockv1alpha2.ObjectStorePhaseDegraded
 )
 
+// rolloutDeadlineExceeded is the reason a Deployment's Progressing condition
+// carries once a rollout has made no progress within its deadline.
+const rolloutDeadlineExceeded = "ProgressDeadlineExceeded"
+
 // Condition types this reconciler sets, design §4.2's own names.
 const (
 	conditionDeploymentAvailable = "DeploymentAvailable"
 	conditionCertificateReady    = "CertificateReady"
+	// DeploymentProgressing is False once a Ready store's rollout is stuck
+	// past the Deployment's progress deadline.
+	conditionDeploymentProgressing = "DeploymentProgressing"
 	// BucketsRemaining is True while a requested delete is held because
 	// S3Buckets still reference the ObjectStore (design §4.2).
 	conditionBucketsRemaining = "BucketsRemaining"
@@ -102,7 +112,7 @@ type ObjectStoreReconciler struct {
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=objectstores/finalizers,verbs=update
 // +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=services,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=cert-manager.io,resources=certificates,verbs=get;list;watch;create;update;delete
+// +kubebuilder:rbac:groups=cert-manager.io,resources=certificates,verbs=get;list;watch;create;update
 // +kubebuilder:rbac:groups="",resources=serviceaccounts,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=secrets;configmaps,verbs=get;list;watch
 // +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=roles;rolebindings,verbs=get;list;watch;create;update;patch;delete
@@ -141,17 +151,6 @@ func (r *ObjectStoreReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	}
 	defer sm.Close()
 
-	if sm.IsTerminal() {
-		// Ready has no outgoing edge: a routine spec change (replicas,
-		// image, placement) reconciles the owned objects in place and
-		// stays Ready (design §6's own failure-table row for
-		// spec.replicas), it never returns to Provisioning or Pending.
-		if sm.CurrentState() == osPhaseReady {
-			return ctrl.Result{}, r.reconcileReady(ctx, &store)
-		}
-		return ctrl.Result{}, nil
-	}
-
 	if sm.TimeoutReached() {
 		reason, message, conditionType := r.provisioningFailure(ctx, &store)
 		return ctrl.Result{}, r.toDegraded(ctx, &store, sm, reason, message, conditionType)
@@ -162,6 +161,8 @@ func (r *ObjectStoreReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		return r.reconcilePending(ctx, &store, sm)
 	case osPhaseProvisioning:
 		return r.reconcileProvisioning(ctx, &store, sm, logger)
+	case osPhaseReady:
+		return r.reconcileReady(ctx, &store, sm)
 	default:
 		// restore refuses to build a machine for an unknown phase, so this
 		// is a known phase with nothing to do in it.
@@ -228,6 +229,12 @@ func (r *ObjectStoreReconciler) reconcileProvisioning(
 		meta.SetStatusCondition(&s.Conditions, metav1.Condition{
 			Type: conditionCertificateReady, Status: metav1.ConditionTrue, Reason: "CertificateIssued",
 		})
+		// A False left by an earlier stuck rollout would otherwise keep its
+		// transition time through the next one, and degradedSince would read
+		// a Secret written in between as a change that recovers the store.
+		meta.SetStatusCondition(&s.Conditions, metav1.Condition{
+			Type: conditionDeploymentProgressing, Status: metav1.ConditionTrue, Reason: "RolloutProgressing",
+		})
 	}); err != nil {
 		return ctrl.Result{}, err
 	}
@@ -239,29 +246,93 @@ func (r *ObjectStoreReconciler) reconcileProvisioning(
 // image, placement) converges without leaving Ready, and refreshes
 // status.readyReplicas. design §6's own failure-table row for
 // spec.replicas: "ordinary Deployment rolling scale-down... stays Ready."
-func (r *ObjectStoreReconciler) reconcileReady(ctx context.Context, store *simplyblockv1alpha2.ObjectStore) error {
+//
+// It also keeps reading the Deployment: pods no longer Available send the
+// store back to Provisioning, whose deadline degrades it if they never
+// return, and a rollout stuck past its progress deadline degrades it at
+// once, while the old pods still serve. An ordinary rollout stays Ready.
+func (r *ObjectStoreReconciler) reconcileReady(
+	ctx context.Context, store *simplyblockv1alpha2.ObjectStore, sm *statemachine.Machine[osPhase],
+) (ctrl.Result, error) {
 	if err := r.applyOwnedObjects(ctx, store); err != nil {
-		return fmt.Errorf("reconciling the gateway's Deployment, Service, and certificate: %w", err)
+		return ctrl.Result{}, fmt.Errorf("reconciling the gateway's Deployment, Service, and certificate: %w", err)
 	}
 
-	_, readyReplicas, err := r.deploymentAvailable(ctx, store)
+	available, readyReplicas, err := r.deploymentAvailable(ctx, store)
 	if err != nil {
-		return err
+		return ctrl.Result{}, err
+	}
+	if !available {
+		return r.reprovision(ctx, store, sm)
+	}
+	if stuck, err := r.rolloutStuck(ctx, store); err != nil || stuck {
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		return ctrl.Result{}, r.toDegraded(ctx, store, sm, rolloutDeadlineExceeded,
+			fmt.Sprintf("gateway Deployment %s made no rollout progress within its deadline; "+
+				"the pods already running keep serving", store.Name),
+			conditionDeploymentProgressing)
 	}
 	if readyReplicas == store.Status.ReadyReplicas {
-		return nil
+		return ctrl.Result{}, nil
 	}
-	return r.writeStatus(ctx, store, func(s *simplyblockv1alpha2.ObjectStoreStatus) {
+	return ctrl.Result{}, r.writeStatus(ctx, store, func(s *simplyblockv1alpha2.ObjectStoreStatus) {
 		s.ReadyReplicas = readyReplicas
 	})
 }
 
+// reprovision returns a Ready store whose Deployment is no longer Available
+// to Provisioning, with a fresh deadline, as on first install.
+func (r *ObjectStoreReconciler) reprovision(
+	ctx context.Context, store *simplyblockv1alpha2.ObjectStore, sm *statemachine.Machine[osPhase],
+) (ctrl.Result, error) {
+	if err := sm.TransitionTo(ctx, osPhaseProvisioning); err != nil {
+		return ctrl.Result{}, fmt.Errorf("transition to Provisioning: %w", err)
+	}
+	message := fmt.Sprintf("gateway Deployment %s is no longer Available", store.Name)
+	r.event(store, corev1.EventTypeWarning, "DeploymentUnavailable", message)
+	if err := r.writeStatus(ctx, store, func(s *simplyblockv1alpha2.ObjectStoreStatus) {
+		s.Phase = osPhaseProvisioning
+		setObjectStoreDeadline(s, sm)
+		meta.SetStatusCondition(&s.Conditions, metav1.Condition{
+			Type: conditionDeploymentAvailable, Status: metav1.ConditionFalse, Reason: "DeploymentUnavailable", Message: message,
+		})
+	}); err != nil {
+		return ctrl.Result{}, err
+	}
+	return ctrl.Result{RequeueAfter: objectStoreFreshCopyRequeue}, nil
+}
+
+// rolloutStuck reports whether the gateway Deployment's Progressing condition
+// says its rollout exceeded the progress deadline. Read only once the
+// Deployment controller has observed the current spec, so a condition left
+// from before a fixing edit does not count.
+func (r *ObjectStoreReconciler) rolloutStuck(
+	ctx context.Context, store *simplyblockv1alpha2.ObjectStore,
+) (bool, error) {
+	var deployment appsv1.Deployment
+	if err := r.Get(ctx, client.ObjectKey{Namespace: store.Namespace, Name: store.Name}, &deployment); err != nil {
+		return false, client.IgnoreNotFound(err)
+	}
+	if deployment.Status.ObservedGeneration < deployment.Generation {
+		return false, nil
+	}
+	for _, cond := range deployment.Status.Conditions {
+		if cond.Type == appsv1.DeploymentProgressing {
+			return cond.Status == corev1.ConditionFalse && cond.Reason == rolloutDeadlineExceeded, nil
+		}
+	}
+	return false, nil
+}
+
 // applyOwnedObjects creates or updates the gateway's ServiceAccount, Role,
 // and RoleBinding, the Deployment that runs as that ServiceAccount, the
-// Service, and the cert-manager Certificate where that provider is selected
-// (the OpenShift provider needs no object of its own: its annotation is
-// already on the Service buildService returns).
-func (r *ObjectStoreReconciler) applyOwnedObjects(ctx context.Context, store *simplyblockv1alpha2.ObjectStore) error {
+// Service, and the cert-manager Certificate that issues the Service's
+// serving certificate.
+func (r *ObjectStoreReconciler) applyOwnedObjects(
+	ctx context.Context, store *simplyblockv1alpha2.ObjectStore,
+) error {
 	for _, owned := range []struct {
 		what string
 		obj  client.Object
@@ -280,10 +351,8 @@ func (r *ObjectStoreReconciler) applyOwnedObjects(ctx context.Context, store *si
 	if err := r.applyService(ctx, store); err != nil {
 		return fmt.Errorf("the Service: %w", err)
 	}
-	if utils.IsCertManagerTLSProvider(store.Spec.TLSProvider) {
-		if err := r.applyCertificate(ctx, store); err != nil {
-			return fmt.Errorf("the certificate: %w", err)
-		}
+	if err := r.applyCertificate(ctx, store); err != nil {
+		return fmt.Errorf("the certificate: %w", err)
 	}
 	return nil
 }
@@ -403,18 +472,10 @@ func (r *ObjectStoreReconciler) deploymentAvailable(
 }
 
 // certificateReady reports whether the cert-manager Certificate's own Ready
-// condition is True. The OpenShift provider creates no Certificate object at
-// all (its annotation is self-sufficient, §5), so it is read as ready
-// immediately: there is nothing this reconciler can observe about whether
-// the service-ca-operator has acted yet, the same boundary §9's failure
-// table draws around it.
+// condition is True.
 func (r *ObjectStoreReconciler) certificateReady(
 	ctx context.Context, store *simplyblockv1alpha2.ObjectStore,
 ) (bool, error) {
-	if !utils.IsCertManagerTLSProvider(store.Spec.TLSProvider) {
-		return true, nil
-	}
-
 	var certificate unstructured.Unstructured
 	certificate.SetGroupVersionKind(certificateGVK)
 	err := r.Get(ctx, client.ObjectKey{Namespace: store.Namespace, Name: store.Name}, &certificate)
@@ -481,10 +542,12 @@ func (r *ObjectStoreReconciler) restore(
 }
 
 // objectStorePhases is the declared graph. An edge not written here is an
-// error at the transition rather than a silent status write. Ready has no
-// exit: it reconciles routine spec changes in place without leaving it
-// (design §6). Degraded returns to Provisioning, with a fresh deadline, once
-// the object it was waiting on changes (reconcileDegraded).
+// error at the transition rather than a silent status write. Ready
+// reconciles routine spec changes in place without leaving it (design §6).
+// It returns to Provisioning when the Deployment is no longer Available
+// (reprovision), and degrades on a rollout stuck past its deadline. Degraded
+// returns to Provisioning, with a fresh deadline, once the object it was
+// waiting on changes (reconcileDegraded).
 func objectStorePhases() statemachine.Config[osPhase] {
 	return statemachine.Config[osPhase]{
 		Initial: osPhasePending,
@@ -496,7 +559,7 @@ func objectStorePhases() statemachine.Config[osPhase] {
 					return objectStoreProvisioningDeadline, nil
 				},
 			},
-			osPhaseReady:    {To: []osPhase{}},
+			osPhaseReady:    {To: []osPhase{osPhaseProvisioning, osPhaseDegraded}},
 			osPhaseDegraded: {To: []osPhase{osPhaseProvisioning}},
 		},
 	}
@@ -526,7 +589,10 @@ func (r *ObjectStoreReconciler) writeStatus(
 			return err
 		}
 		mutate(&fresh.Status)
-		fresh.Status.ObservedGeneration = fresh.Generation
+		// The generation this pass read, not the fresh one: a spec edit that
+		// landed since has not been acted on, and a Degraded store leaves on an
+		// unobserved generation. One a later pass recorded is kept.
+		fresh.Status.ObservedGeneration = max(fresh.Status.ObservedGeneration, store.Generation)
 		if err := r.Status().Update(ctx, &fresh); err != nil {
 			return err
 		}
@@ -608,21 +674,35 @@ func (r *ObjectStoreReconciler) SetupWithManager(mgr ctrl.Manager) error {
 const objectStoreDegradedCertificatePoll = time.Minute
 
 // reconcileDegraded returns the ObjectStore to Provisioning when the cause it
-// degraded on may be gone: a Secret or ConfigMap named in spec.envFrom was
-// created or changed after the ObjectStore degraded, or, when it degraded on
-// its certificate, the Certificate now reports Ready. Otherwise, it stays
+// degraded on may be gone: its spec changed since it degraded, which may be
+// the fix (a corrected image, for one), a Secret or ConfigMap named in
+// spec.envFrom was created or changed after it degraded, when it degraded on
+// its certificate, the Certificate now reports Ready, or, when it degraded on
+// its Deployment, the Deployment is Available again with no rollout stuck. The
+// last one covers a cause that clears by itself, such as a node that comes
+// back or a registry outage that ends, where nothing else changes. The
+// Deployment is owned, so its events reach this pass. Otherwise, it stays
 // Degraded, so the event that explains the refusal is not buried under
 // retries.
 func (r *ObjectStoreReconciler) reconcileDegraded(
 	ctx context.Context, store *simplyblockv1alpha2.ObjectStore,
 ) (ctrl.Result, error) {
-	since, onCertificate := degradedSince(store)
-	recovered, err := r.envFromChangedSince(ctx, store, since)
-	if err != nil {
-		return ctrl.Result{}, err
+	since, cause := degradedSince(store)
+	onCertificate := cause == conditionCertificateReady
+	recovered := store.Generation > store.Status.ObservedGeneration
+	var err error
+	if !recovered {
+		if recovered, err = r.envFromChangedSince(ctx, store, since); err != nil {
+			return ctrl.Result{}, err
+		}
 	}
 	if !recovered && onCertificate {
 		if recovered, err = r.certificateReady(ctx, store); err != nil {
+			return ctrl.Result{}, err
+		}
+	}
+	if !recovered && (cause == conditionDeploymentAvailable || cause == conditionDeploymentProgressing) {
+		if recovered, err = r.deploymentRecovered(ctx, store); err != nil {
 			return ctrl.Result{}, err
 		}
 	}
@@ -654,15 +734,29 @@ func (r *ObjectStoreReconciler) reconcileDegraded(
 }
 
 // degradedSince is when the ObjectStore degraded, read from the condition
-// toDegraded set False, and whether that condition is the certificate's.
-func degradedSince(store *simplyblockv1alpha2.ObjectStore) (since time.Time, onCertificate bool) {
-	for _, condType := range []string{conditionDeploymentAvailable, conditionCertificateReady} {
+// toDegraded set False, and that condition's type, the cause.
+func degradedSince(store *simplyblockv1alpha2.ObjectStore) (since time.Time, cause string) {
+	for _, condType := range []string{conditionDeploymentAvailable, conditionDeploymentProgressing, conditionCertificateReady} {
 		cond := meta.FindStatusCondition(store.Status.Conditions, condType)
 		if cond != nil && cond.Status == metav1.ConditionFalse && cond.LastTransitionTime.After(since) {
-			since, onCertificate = cond.LastTransitionTime.Time, condType == conditionCertificateReady
+			since, cause = cond.LastTransitionTime.Time, condType
 		}
 	}
-	return since, onCertificate
+	return since, cause
+}
+
+// deploymentRecovered reports whether the gateway Deployment is Available
+// with no rollout stuck past its progress deadline, the state a store
+// degraded on its Deployment waits for.
+func (r *ObjectStoreReconciler) deploymentRecovered(
+	ctx context.Context, store *simplyblockv1alpha2.ObjectStore,
+) (bool, error) {
+	available, _, err := r.deploymentAvailable(ctx, store)
+	if err != nil || !available {
+		return false, err
+	}
+	stuck, err := r.rolloutStuck(ctx, store)
+	return !stuck, err
 }
 
 // envFromChangedSince reports whether a Secret or ConfigMap named in

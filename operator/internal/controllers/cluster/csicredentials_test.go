@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package cluster
 
 import (
@@ -60,6 +63,20 @@ func TestMergeCSICredentialsWithoutTheListOnlyWritesTheOwnEntry(t *testing.T) {
 	got := entryIDs(creds)
 	if len(got) != 2 || got["B"].ClusterSecret != "sb" || !got["A"].Local {
 		t.Fatalf("entries %+v", creds.Clusters)
+	}
+}
+
+func TestMergeCSICredentialsKeepsAPeerEntryItsControlPlaneDoesNotList(t *testing.T) {
+	// Control-plane split: site A's control plane lists only cluster A; a
+	// ReplicationPair registered B through B's own control plane.
+	creds := CSICredentials{Clusters: []CSIClusterEntry{
+		{ClusterID: "B", ClusterEndpoint: "http://10.70.3.21:15000", ClusterSecret: "sb", Peer: true},
+	}}
+	own := CSIClusterEntry{ClusterID: "A", ClusterEndpoint: "http://cp:5000", ClusterSecret: "sa", Local: true}
+	mergeCSICredentials(&creds, own, []atlascp.Cluster{{ID: "A", Secret: "sa"}}, true, nil)
+	got := entryIDs(creds)
+	if b, ok := got["B"]; !ok || !b.Peer || b.ClusterEndpoint != "http://10.70.3.21:15000" || b.ClusterSecret != "sb" {
+		t.Fatalf("the peer entry was pruned or changed: %+v", creds.Clusters)
 	}
 }
 

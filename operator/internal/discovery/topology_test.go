@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The Kubernetes topology a draft reads off every worker's Node object
 // (design-superclusters.md §5.7): the failure-domain label, by default
 // topology.kubernetes.io/zone, and what the draft does when only some workers

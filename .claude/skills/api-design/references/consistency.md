@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Consistency: what is checked, and what is outstanding
 
 `scripts/check-crds.py` reads the conventions this skill states out of

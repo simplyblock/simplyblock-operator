@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests of the detection window, the target choice, the API read retry, and
 // the record write: O-18 to O-23, O-35 to O-40, and the record half of O-08
 // (design-pnfs-mds-standby.md §7.2, §7.3, §4.3).
@@ -50,6 +53,40 @@ func TestO18ALossShorterThanTheWindowIsHeld(t *testing.T) {
 	clk.advance(10 * time.Second)
 	if got := d.Judge(clk.Now(), lostConditions); got != VerdictHeld {
 		t.Errorf("10s into a 20s window = %v, want held", got)
+	}
+}
+
+// Regression: SFAM-2868. A node already silent for the node controller's grace
+// or half its Lease was confirmed lost before the window began; 20 s more only
+// delayed the takeover.
+func TestALossOnASilentNodeWaitsOnlyTheShortWindow(t *testing.T) {
+	clk := newFakeClock()
+	d := NewDetector(20 * time.Second)
+	silent := lostConditions
+	silent.Silent = true
+
+	if got := d.Judge(clk.Now(), silent); got != VerdictHeld {
+		t.Fatalf("first observation = %v, want held", got)
+	}
+	clk.advance(silentDetectionWindow)
+	if got := d.Judge(clk.Now(), silent); got != VerdictHeld {
+		t.Errorf("exactly at the short window = %v, want held", got)
+	}
+	clk.advance(time.Nanosecond)
+	if got := d.Judge(clk.Now(), silent); got != VerdictLost {
+		t.Errorf("one tick past the short window = %v, want lost", got)
+	}
+}
+
+// A loss nothing has confirmed yet (a dropped session and a pod failing its
+// readiness probe) still waits the full window.
+func TestALossOnANodeNotSilentStillWaitsTheFullWindow(t *testing.T) {
+	clk := newFakeClock()
+	d := NewDetector(20 * time.Second)
+	d.Judge(clk.Now(), lostConditions)
+	clk.advance(silentDetectionWindow + time.Second)
+	if got := d.Judge(clk.Now(), lostConditions); got != VerdictHeld {
+		t.Errorf("past the short window without silence = %v, want held", got)
 	}
 }
 
@@ -351,5 +388,81 @@ func TestAHungActiveNeedsEachOfItsSignalsAndAStandby(t *testing.T) {
 		if got := d.Judge(clk.Now(), c); got != VerdictHealthy {
 			t.Errorf("%s: verdict = %v, want healthy", name, got)
 		}
+	}
+}
+
+// Review of PR #1011: a guest that holds its session shows its node reaches
+// the operator. A node under pressure can miss Lease renewals and Describe
+// answers together, and that must not cut the window to 3 s.
+func TestASilentNodeWhoseGuestHoldsItsSessionWaitsTheFullWindow(t *testing.T) {
+	d := NewDetector(20 * time.Second)
+	c := Conditions{Unresponsive: true, Unready: true, Silent: true, StandbyUp: true}
+	if got := d.Window(c); got != 20*time.Second {
+		t.Errorf("window for a silent node whose guest holds its session = %s, want 20s", got)
+	}
+}
+
+// Review of PR #1011: the short window counts silence, not the loss before it.
+// A loss held 10 s on a node still talking, whose node then turns silent, is
+// held another 3 s rather than taken over at once.
+func TestTheShortWindowCountsOnlyTheSilence(t *testing.T) {
+	clk := newFakeClock()
+	d := NewDetector(20 * time.Second)
+	d.Judge(clk.Now(), lostConditions)
+	clk.advance(10 * time.Second)
+
+	silent := lostConditions
+	silent.Silent = true
+	if got := d.Judge(clk.Now(), silent); got != VerdictHeld {
+		t.Fatalf("first pass that sees the node silent = %v, want held", got)
+	}
+	clk.advance(silentDetectionWindow)
+	if got := d.Judge(clk.Now(), silent); got != VerdictHeld {
+		t.Errorf("exactly 3 s of silence = %v, want held", got)
+	}
+	clk.advance(time.Nanosecond)
+	if got := d.Judge(clk.Now(), silent); got != VerdictLost {
+		t.Errorf("past 3 s of silence = %v, want lost", got)
+	}
+}
+
+// A link lost under a standby's older link is a loss on its own, Ready or not.
+func TestALostLinkWitnessedByTheStandbyWaitsOnlyTheLinkWindow(t *testing.T) {
+	clk := newFakeClock()
+	d := NewDetector(20 * time.Second)
+	c := Conditions{NoSession: true, LinkLost: true, StandbyUp: true}
+
+	if got := d.Judge(clk.Now(), c); got != VerdictHeld {
+		t.Fatalf("first observation = %v, want held", got)
+	}
+	clk.advance(linkLostWindow)
+	if got := d.Judge(clk.Now(), c); got != VerdictHeld {
+		t.Errorf("exactly at the link window = %v, want held", got)
+	}
+	clk.advance(time.Nanosecond)
+	if got := d.Judge(clk.Now(), c); got != VerdictLost {
+		t.Errorf("past the link window = %v, want lost", got)
+	}
+}
+
+// The link window counts from the lost link, like the silent window from the
+// silence: a hung guest held 4 s whose link then drops is held 2 s more.
+func TestTheLinkWindowCountsOnlyTheLostLink(t *testing.T) {
+	clk := newFakeClock()
+	d := NewDetector(20 * time.Second)
+	d.Judge(clk.Now(), hungConditions)
+	clk.advance(4 * time.Second)
+
+	lost := Conditions{NoSession: true, LinkLost: true, Unready: true, StandbyUp: true}
+	if got := d.Judge(clk.Now(), lost); got != VerdictHeld {
+		t.Fatalf("first pass that sees the link lost = %v, want held", got)
+	}
+	clk.advance(linkLostWindow)
+	if got := d.Judge(clk.Now(), lost); got != VerdictHeld {
+		t.Errorf("exactly 2 s after the link was lost = %v, want held", got)
+	}
+	clk.advance(time.Nanosecond)
+	if got := d.Judge(clk.Now(), lost); got != VerdictLost {
+		t.Errorf("past 2 s after the link was lost = %v, want lost", got)
 	}
 }

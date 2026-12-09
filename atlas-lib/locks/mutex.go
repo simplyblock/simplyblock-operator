@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package locks provides helpers that scope a mutex to a single function call,
 // so critical sections read as one expression instead of a Lock/Unlock pair the
 // reader has to match up by eye. Every helper unlocks with defer, which keeps

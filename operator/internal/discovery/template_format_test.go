@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the draft says about formatting the devices it names.
 //
 // A storage node takes a device by formatting it, so the flag is not an unusual

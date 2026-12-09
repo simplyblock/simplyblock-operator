@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Design Document: The StorageDevice and Its Operations
 
 **Status:** Partially Implemented  
@@ -496,8 +501,9 @@ that is a device serving and not as it should, which is `Degraded`. On a node th
 is shut down, on its way there, restarting, unreachable, or in any step of a
 removal, every device reports `unavailable` for that reason alone. Its state is not
 observable until the node is back or gone, so it reads `Unknown`, with the node's
-status in the message and a `Normal` `DeviceStateUnknown` event rather than a
-`DeviceDegraded` warning for each device of a node somebody took down on purpose.
+status in the message and a `DeviceStateUnknown` Warning rather than a
+`DeviceDegraded` for each device. It is a Warning because an unobservable device may
+be serving nothing and nobody can tell, even when the node was taken down on purpose.
 A real verdict the control plane reports for the device (`failed`, `removed`,
 `failed_and_migrated`) is kept whatever the node's status.
 
@@ -965,7 +971,7 @@ exception, and it is a different event on a different object.
 | The device failed                                             | `Warning` | `DeviceFailed`           | `StorageDevice`    |
 | The device is degraded and still serving                      | `Warning` | `DeviceDegraded`         | `StorageDevice`    |
 | The device recovered                                          | `Normal`  | `DeviceOnline`           | `StorageDevice`    |
-| The device's node cannot be reached, so its state is unknown  | `Normal`  | `DeviceStateUnknown`     | `StorageDevice`    |
+| The device's node cannot be reached, so its state is unknown  | `Warning` | `DeviceStateUnknown`     | `StorageDevice`    |
 | The device is above its capacity threshold                    | `Warning` | `DeviceNearlyFull`       | `StorageDevice`    |
 | The operation is waiting for another to release the lock      | `Normal`  | `OperationQueued`        | `StorageDeviceOps` |
 | The operation acquired the lock and started                   | `Normal`  | `OperationStarted`       | `StorageDeviceOps` |

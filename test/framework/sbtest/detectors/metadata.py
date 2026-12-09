@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Whether the pNFS namespace held up under metadata traffic: consistent, available, and fast.
 
 workload.pnfs-metadata keeps namespace operations going against the metadata server and

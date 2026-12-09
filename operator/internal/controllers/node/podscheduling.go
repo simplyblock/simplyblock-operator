@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The Kubernetes-side failure a storage node's own status cannot show.
 //
 // Every other reason a node is held is one the operator or the control plane

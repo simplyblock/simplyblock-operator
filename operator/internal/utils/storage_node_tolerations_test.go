@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The storage-node agent's tolerations on a cluster with two-node host fencing:
 // it must survive the out-of-service taint the storage fence remediation puts
 // on a fenced node, because the control plane heals the node through it.
@@ -17,7 +20,7 @@ import (
 )
 
 func agentTolerations(cluster *simplyblockv1alpha2.StorageCluster) []corev1.Toleration {
-	return BuildStorageNodeDaemonSet(cluster, false, false, "", "", "").Spec.Template.Spec.Tolerations
+	return BuildStorageNodeDaemonSet(cluster, false, false, "", "").Spec.Template.Spec.Tolerations
 }
 
 func dualCluster(hostFencing bool, tolerations ...corev1.Toleration) *simplyblockv1alpha2.StorageCluster {

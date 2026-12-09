@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The Kubernetes half of statemachine.WithClaim: the write that records a claim
 // on an operation's step in its status subresource. atlas-lib takes the write as
 // a callback so that it does not depend on controller-runtime, and every *Ops

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package prometheus reads the telemetry simplyblock exports about itself.
 //
 // It exists as its own package rather than as part of [controlplane] because

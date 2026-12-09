@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The S3 specs: an ObjectStore gateway created for the run, then a fixed
 // lifecycle (S1), a randomized workload checked against a model (S2), MinIO's
 // mint suites (S3), and a warp load run (S4) against it.
@@ -243,9 +246,8 @@ func createObjectStore(env *s3Env, rootSecret string) error {
 		"kind":       "ObjectStore",
 		"metadata":   map[string]any{"name": s3StoreName, "namespace": env.ns},
 		"spec": map[string]any{
-			"image":       os.Getenv("GATEWAY_IMAGE"),
-			"port":        int64(s3Port),
-			"tlsProvider": "cert-manager",
+			"image": os.Getenv("GATEWAY_IMAGE"),
+			"port":  int64(s3Port),
 			"envFrom": []any{
 				map[string]any{"secretRef": map[string]any{"name": rootSecret}},
 				map[string]any{"secretRef": map[string]any{"name": s3IAMSecret}},

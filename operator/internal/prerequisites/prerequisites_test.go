@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for detecting and installing the cluster add-ons a control plane needs.
 
 package prerequisites
@@ -123,6 +126,27 @@ func TestLocalPathClassIsDefaultOnlyWithoutAnotherDefault(t *testing.T) {
 				t.Errorf("default = %v, want %v", got, tc.wantDefault)
 			}
 		})
+	}
+}
+
+// A second install, of a control plane installed again or of an add-on being
+// upgraded, finds the class the first one made the default. It stays the
+// default: applied without the annotation it would lose it, and the claims
+// that name no class would have nothing to bind to.
+func TestLocalPathClassStaysDefaultWhenInstalledAgain(t *testing.T) {
+	ctx := context.Background()
+	c := fake.NewClientBuilder().WithScheme(clientgoscheme.Scheme).Build()
+	for attempt := 1; attempt <= 2; attempt++ {
+		if err := LocalPathProvisioner.Install(ctx, c, InstallOptions{}); err != nil {
+			t.Fatalf("install %d: %v", attempt, err)
+		}
+		var sc storagev1.StorageClass
+		if err := c.Get(ctx, client.ObjectKey{Name: "local-path"}, &sc); err != nil {
+			t.Fatalf("install %d: the class was not created: %v", attempt, err)
+		}
+		if sc.Annotations[defaultClassAnnotation] != annotationTrue {
+			t.Fatalf("install %d: the class is not the default", attempt)
+		}
 	}
 }
 

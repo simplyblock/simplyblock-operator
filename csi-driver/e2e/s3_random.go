@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // S2: a randomized S3 workload checked against an in-memory model.
 //
 // Each worker owns two accounts, a userplus owner and a user-role outsider,

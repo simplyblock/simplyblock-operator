@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the supercluster reconciler (design-superclusters.md §10.1): it
 // finds the members that name it, reads each member's capacity as that member,
 // and writes the rollup, the aggregate identifier, and the events an
@@ -16,6 +19,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -25,7 +29,6 @@ import (
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/controlplane"
-	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
 const (
@@ -288,7 +291,7 @@ func TestASuperclusterBuildsTheServicesItsMembersShare(t *testing.T) {
 	}
 	r := newSuperclusterReconciler(t, &fakeControlPlane{}, &recorder{}, supercluster)
 	r.TLS = func(context.Context) controlplane.TLSSettings {
-		return controlplane.TLSSettings{Enabled: true, Provider: "openshift"}
+		return controlplane.TLSSettings{Enabled: true}
 	}
 
 	key := types.NamespacedName{Namespace: testNamespace, Name: testSuperclusterName}
@@ -312,9 +315,16 @@ func TestASuperclusterBuildsTheServicesItsMembersShare(t *testing.T) {
 		if owner := metav1.GetControllerOf(&object); owner == nil || owner.UID != got.UID {
 			t.Errorf("Service %s is controlled by %+v, want the supercluster", service, owner)
 		}
-		if object.Annotations[utils.OpenShiftServingCertAnnotation] != secret {
-			t.Errorf("Service %s asks for certificate %q, want %q",
-				service, object.Annotations[utils.OpenShiftServingCertAnnotation], secret)
+
+		certificate := &unstructured.Unstructured{}
+		certificate.SetAPIVersion("cert-manager.io/v1")
+		certificate.SetKind("Certificate")
+		if err := r.Get(context.Background(), types.NamespacedName{Namespace: testNamespace, Name: service}, certificate); err != nil {
+			t.Errorf("the Certificate for %s was not applied: %v", service, err)
+			continue
+		}
+		if got, _, _ := unstructured.NestedString(certificate.Object, "spec", "secretName"); got != secret {
+			t.Errorf("Certificate for %s names secret %q, want %q", service, got, secret)
 		}
 	}
 }
@@ -336,7 +346,7 @@ func TestASuperclusterOwnsItsServingSecrets(t *testing.T) {
 	}
 	r := newSuperclusterReconciler(t, &fakeControlPlane{}, &recorder{}, objects...)
 	r.TLS = func(context.Context) controlplane.TLSSettings {
-		return controlplane.TLSSettings{Enabled: true, Provider: "openshift"}
+		return controlplane.TLSSettings{Enabled: true}
 	}
 
 	key := types.NamespacedName{Namespace: testNamespace, Name: testSuperclusterName}

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package webapi
 
 import (
@@ -33,7 +36,7 @@ func (c *Client) CreatePool(
 		return nil, fmt.Errorf("create pool %q: %w", params.Name, err)
 	}
 	if statusCode >= 300 {
-		return nil, fmt.Errorf("create pool %q: status %d: %s", params.Name, statusCode, string(body))
+		return nil, fmt.Errorf("create pool %q: status %d: %s", params.Name, statusCode, ErrorDetail(body))
 	}
 	var pool StoragePoolInfo
 	if err := json.Unmarshal(body, &pool); err != nil {
@@ -56,7 +59,7 @@ func (c *Client) CreateVolume(
 		return nil, fmt.Errorf("create volume %q: %w", params.Name, err)
 	}
 	if statusCode >= 300 {
-		return nil, fmt.Errorf("create volume %q: status %d: %s", params.Name, statusCode, string(body))
+		return nil, fmt.Errorf("create volume %q: status %d: %s", params.Name, statusCode, ErrorDetail(body))
 	}
 	location := headers.Get("Location")
 	if location == "" {

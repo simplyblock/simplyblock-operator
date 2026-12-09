@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package webapi
 
 import (
@@ -20,7 +23,7 @@ func (c *Client) TriggerDataRealignment(
 		return fmt.Errorf("trigger data realignment for cluster %s: %w", clusterUUID, err)
 	}
 	if statusCode >= 300 {
-		return fmt.Errorf("trigger data realignment for cluster %s: status %d: %s", clusterUUID, statusCode, string(body))
+		return fmt.Errorf("trigger data realignment for cluster %s: status %d: %s", clusterUUID, statusCode, ErrorDetail(body))
 	}
 	return nil
 }

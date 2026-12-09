@@ -1,18 +1,5 @@
-/*
-Copyright 2025.
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-    http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
-*/
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
 
 package backup
 
@@ -233,7 +220,7 @@ func (r *BackupImportReconciler) exportBackup(
 		return nil, fmt.Errorf("backup %s not found on source cluster", backupID)
 	}
 	if status >= 300 {
-		return nil, fmt.Errorf("export API failed: status=%d body=%s", status, string(body))
+		return nil, fmt.Errorf("export API failed: status=%d body=%s", status, webapi.ErrorDetail(body))
 	}
 	// An export that carries no manifest would import as a success and leave the
 	// restore with nothing to read, so it is refused here instead.
@@ -260,7 +247,7 @@ func (r *BackupImportReconciler) importBackup(
 		return 0, err
 	}
 	if status >= 300 {
-		return 0, fmt.Errorf("import API failed: status=%d body=%s", status, string(body))
+		return 0, fmt.Errorf("import API failed: status=%d body=%s", status, webapi.ErrorDetail(body))
 	}
 	var resp importBackupsResponse
 	if err := json.Unmarshal(body, &resp); err != nil {

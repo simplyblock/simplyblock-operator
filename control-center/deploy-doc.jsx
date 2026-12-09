@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // DEPLOYMENT DOCUMENT — tile, detail, per-node progress, general log and
 // drill-in to the step / node logs.

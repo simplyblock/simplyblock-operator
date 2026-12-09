@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A watchdog over the guest's nfsd, read from /proc and written to the agent's
 // log. journald passes that log to the console, which the runner streams into
 // the pod log.
