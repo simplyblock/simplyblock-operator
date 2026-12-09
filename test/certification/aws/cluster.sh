@@ -70,6 +70,9 @@
 #   STORAGE_WAIT            seconds to wait for the storage cluster to go active (default 7200)
 #   MAX_SUBSYSTEM_COUNT     NVMe-oF subsystems, so volumes, per storage node, set in the draft
 #                           (default 128: the 260 volumes of the LUN stress test on three nodes)
+#   SPDK_CPU_PERCENT        share of each worker's vCPUs given to SPDK, set in the draft as
+#                           vcpuCount (default 10: 12 of a c6id.metal's 128; the draft's own
+#                           6 held Level 3's latency test to about 35,000 IOPS per node)
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -91,6 +94,7 @@ VIRT_CHANNEL="${VIRT_CHANNEL:-stable}"
 APPROVE_DRAFT="${APPROVE_DRAFT:-true}"
 STORAGE_WAIT="${STORAGE_WAIT:-7200}"
 MAX_SUBSYSTEM_COUNT="${MAX_SUBSYSTEM_COUNT:-128}"
+SPDK_CPU_PERCENT="${SPDK_CPU_PERCENT:-10}"
 INSTALL_METHOD="${INSTALL_METHOD:-olm}"
 OLM_SOURCE="${OLM_SOURCE:-certified-operators}"
 OLM_PACKAGE=simplyblock-operator
@@ -709,7 +713,7 @@ install_from_chart() {
 # online. On OpenShift every worker reboots into the storage MachineConfig on
 # the way, one at a time, so this takes most of an hour.
 build_storage_cluster() {
-  local draft cluster phase step active
+  local draft cluster phase step active vcpus
   # A rerun of the step, to upgrade the chart, finds the cluster built.
   active="$(oc_ get storagecluster -n simplyblock \
     -o jsonpath='{range .items[?(@.status.status=="active")]}{.metadata.name}{"\n"}{end}' 2>/dev/null)"
@@ -734,10 +738,17 @@ build_storage_cluster() {
       return 0
     fi
     # The draft proposes 30 subsystems per storage node, one per volume, and the
-    # Level 1 LUN stress test alone puts 260 volumes on the cluster. The count
-    # is fixed when the cluster is created, so it is set in the draft.
+    # Level 1 LUN stress test alone puts 260 volumes on the cluster. It also
+    # proposes 6 vCPUs for SPDK per worker. Both are fixed when the cluster is
+    # created, so they are set in the draft. The vCPU budget is a share of the
+    # smallest worker's capacity, and never below the API's floor of 4.
+    vcpus="$(oc_ get nodes -l node-role.kubernetes.io/worker \
+      -o jsonpath='{range .items[*]}{.status.capacity.cpu}{"\n"}{end}' | sort -n | head -1)"
+    vcpus=$((vcpus * SPDK_CPU_PERCENT / 100))
+    ((vcpus >= 4)) || vcpus=4
+    echo "approving with $vcpus vCPUs for SPDK per worker and $MAX_SUBSYSTEM_COUNT subsystems per node"
     oc_ patch -n simplyblock "$draft" --type merge \
-      -p "{\"spec\":{\"approved\":true,\"cluster\":{\"maxSubsystemCount\":$MAX_SUBSYSTEM_COUNT}}}" >/dev/null
+      -p "{\"spec\":{\"approved\":true,\"cluster\":{\"maxSubsystemCount\":$MAX_SUBSYSTEM_COUNT,\"vcpuCount\":$vcpus}}}" >/dev/null
   fi
   # The draft creates the storage cluster once the control plane answers, and
   # a control plane installed together with it first builds the database's
