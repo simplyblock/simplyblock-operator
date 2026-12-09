@@ -11,11 +11,15 @@ import (
 	"encoding/json"
 
 	corev1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/simplyblock/atlas/ptr"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
@@ -82,6 +86,7 @@ func prometheusObjects(cp *simplyblockv1alpha2.ControlPlane) []client.Object {
 		prometheusScrapeConfigSecret(cp),
 		prometheusResource(cp),
 		prometheusService(ns),
+		prometheusDisruptionBudget(ns),
 		problemRules(ns),
 	}
 	if cp.Spec.Source.Local.MonitoringEnabled() {
@@ -94,11 +99,9 @@ func prometheusObjects(cp *simplyblockv1alpha2.ControlPlane) []client.Object {
 }
 
 // prometheusHasOwnCertificate says whether Prometheus presents a client
-// certificate of its own. The OpenShift service CA signs serving certificates
-// only, so that provider still presents the serving one (#863).
+// certificate of its own.
 func prometheusHasOwnCertificate(local *simplyblockv1alpha2.LocalControlPlane) bool {
-	return local.RequiresClientCertificate() &&
-		local.TLSProvider() == simplyblockv1alpha2.ControlPlaneTLSCertManager
+	return local.RequiresClientCertificate()
 }
 
 // prometheusClientCertificateObject is Prometheus's client identity under
@@ -223,7 +226,8 @@ func prometheusResource(cp *simplyblockv1alpha2.ControlPlane) *unstructured.Unst
 		claim["storageClassName"] = class
 	}
 	spec := map[string]any{
-		"replicas":           int64(1),
+		"replicas":           int64(2),
+		"affinity":           toUnstructured(spreadAcrossHosts(ComponentPrometheus)),
 		"image":              image(prometheusImage),
 		"version":            "v2.51.0",
 		"imagePullPolicy":    string(pullPolicyOf(local)),
@@ -264,6 +268,17 @@ func prometheusResource(cp *simplyblockv1alpha2.ControlPlane) *unstructured.Unst
 	u.SetName(prometheusName)
 	withManagementAPIJob(local, u)
 	return u
+}
+
+// prometheusDisruptionBudget lets a drain take one replica at a time.
+func prometheusDisruptionBudget(namespace string) *policyv1.PodDisruptionBudget {
+	return &policyv1.PodDisruptionBudget{
+		ObjectMeta: metav1.ObjectMeta{Name: ComponentPrometheus, Namespace: namespace},
+		Spec: policyv1.PodDisruptionBudgetSpec{
+			MaxUnavailable: ptr.To(intstr.FromInt32(1)),
+			Selector:       &metav1.LabelSelector{MatchLabels: map[string]string{appLabel: ComponentPrometheus}},
+		},
+	}
 }
 
 func resources(cpu, memory, cpuLimit, memoryLimit string) map[string]any {

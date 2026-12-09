@@ -22,8 +22,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -403,5 +405,98 @@ func TestAShutdownCarriesForceOnlyWhenTheSpecSetsIt(t *testing.T) {
 				t.Errorf("the shutdown request carried query %q, want %q", queries[0], c.want)
 			}
 		})
+	}
+}
+
+// answeredBy runs the Requesting step of action against a node in the state the
+// call starts from, with the call answered by err.
+func answeredBy(
+	t *testing.T, action simplyblockv1alpha2.StorageNodeOpsAction, err error,
+) (bool, error) {
+	t.Helper()
+	from := map[simplyblockv1alpha2.StorageNodeOpsAction]struct{ status, method string }{
+		simplyblockv1alpha2.StorageNodeOpsActionShutdown: {nodeStatusOnline, "ShutdownNode"},
+		simplyblockv1alpha2.StorageNodeOpsActionRestart:  {nodeStatusOffline, "RestartNode"},
+		simplyblockv1alpha2.StorageNodeOpsActionSuspend:  {nodeStatusOnline, "Suspend"},
+		simplyblockv1alpha2.StorageNodeOpsActionResume:   {nodeStatusSuspended, "Resume"},
+	}[action]
+	api := aControlPlane().reporting(from.status).refusing(from.method, err)
+	r, _ := anOpsWorld(t, api)
+	return performing(t, r, anOperation("an-action", action), stepRequesting)
+}
+
+// requestingActions are the actions whose one call goes through request().
+var requestingActions = []simplyblockv1alpha2.StorageNodeOpsAction{
+	simplyblockv1alpha2.StorageNodeOpsActionShutdown,
+	simplyblockv1alpha2.StorageNodeOpsActionRestart,
+	simplyblockv1alpha2.StorageNodeOpsActionSuspend,
+	simplyblockv1alpha2.StorageNodeOpsActionResume,
+}
+
+// Regression: 2026-12-07-shutdown-409-unexplained — the control plane answers a
+// call it cannot run yet with 409 and the reason (a resource floor, a peer
+// restarting, a node in the wrong state). Every action read it as an unexplained
+// error, with no event, and the step ended with only its deadline expiry.
+func TestA409IsHeldWithItsReasonByEveryAction(t *testing.T) {
+	const reason = "Cannot shut down node: cluster would drop below the 2+2 node floor"
+	for _, action := range requestingActions {
+		t.Run(string(action), func(t *testing.T) {
+			done, err := answeredBy(t, action, &ControlPlaneError{
+				Status: http.StatusConflict, Body: `{"detail":"` + reason + `"}`,
+			})
+
+			var blocked *blockedStepError
+			if !errors.As(err, &blocked) || blocked.reason != ActionDeferred {
+				t.Fatalf("err = %v, want the step held with %s", err, ActionDeferred)
+			}
+			if done {
+				t.Error("the step finished on a refusal")
+			}
+			if !strings.Contains(blocked.message, reason) {
+				t.Errorf("the hold says %q, want %q in it", blocked.message, reason)
+			}
+		})
+	}
+}
+
+// A held shutdown says that spec.force takes the node down past the hold.
+func TestAHeldShutdownPointsAtSpecForce(t *testing.T) {
+	_, err := answeredBy(t, simplyblockv1alpha2.StorageNodeOpsActionShutdown,
+		&ControlPlaneError{Status: http.StatusConflict, Body: `{"detail":"a peer is restarting"}`})
+
+	if err == nil || !strings.Contains(err.Error(), "spec.force") {
+		t.Errorf("err = %v, want it to name spec.force", err)
+	}
+}
+
+// Any other 4xx is the control plane's decision, which asking again does not
+// change, and the operation ends with it. No answer, or a 5xx, says nothing about
+// whether the call took effect, and the step is retried.
+//
+// Regression: 2026-12-07-shutdown-409-unexplained — a refused call was retried
+// until the step deadline.
+func TestARefusalEndsEveryActionAndNoAnswerIsRetried(t *testing.T) {
+	cases := map[string]struct {
+		err      error
+		terminal bool
+	}{
+		"a 400":     {&ControlPlaneError{Status: http.StatusBadRequest, Body: `{"detail":"bad node"}`}, true},
+		"a 5xx":     {&ControlPlaneError{Status: http.StatusBadGateway, Body: "bad gateway"}, false},
+		"no answer": {fmt.Errorf("http error: %w", context.DeadlineExceeded), false},
+	}
+	for _, action := range requestingActions {
+		for name, c := range cases {
+			t.Run(string(action)+"/"+name, func(t *testing.T) {
+				done, err := answeredBy(t, action, c.err)
+
+				var fatal *terminalStepError
+				if got := errors.As(err, &fatal); got != c.terminal {
+					t.Errorf("err = %v, terminal = %t, want %t", err, got, c.terminal)
+				}
+				if done || err == nil {
+					t.Errorf("done, err = %t, %v; want the step unfinished with the error", done, err)
+				}
+			})
+		}
 	}
 }

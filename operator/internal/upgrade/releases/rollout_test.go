@@ -9,6 +9,8 @@ package releases
 
 import (
 	"context"
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -162,6 +164,54 @@ func TestAFailedOperationStopsTheRollout(t *testing.T) {
 	}
 }
 
+// The operator replaces the FoundationDB pods when it moves to the target, and
+// the control plane is Degraded meanwhile. An operation created then spends its
+// Preflight deadline on that, so the step holds the create until the control
+// plane is Available.
+func TestTheControlPlaneUpgradeWaitsForAnAvailableControlPlane(t *testing.T) {
+	target := MustVersion("26.4.0-beta7")
+	cp := sourceControlPlane()
+	cp.Status.Phase = simplyblockv1alpha2.ControlPlanePhaseDegraded
+	s := scopeWith(t, cp)
+
+	err := upgradeControlPlane(target, fastOptions()).Apply(context.Background(), s, upgrade.TheUpgrade(ns))
+	if err == nil || !strings.Contains(err.Error(), "the control plane is Degraded") {
+		t.Errorf("err = %v, want the wait for an Available control plane", err)
+	}
+	var ops simplyblockv1alpha2.ControlPlaneOpsList
+	if err := s.Client.List(context.Background(), &ops, client.InNamespace(ns)); err != nil {
+		t.Fatal(err)
+	}
+	if len(ops.Items) != 0 {
+		t.Errorf("%d operations exist, want none before the control plane is Available", len(ops.Items))
+	}
+}
+
+// An operation that failed in Preflight changed nothing, and it stays Failed
+// for good: a rerun that waited on it could never pass. The rerun replaces it.
+func TestAnOperationThatFailedInPreflightIsReplaced(t *testing.T) {
+	target := MustVersion("26.4.0-beta7")
+	cp := sourceControlPlane()
+	cp.Status.Phase = simplyblockv1alpha2.ControlPlanePhaseAvailable
+	failed := &simplyblockv1alpha2.ControlPlaneOps{ObjectMeta: metav1.ObjectMeta{Name: OperationName(target), Namespace: ns}}
+	failed.Status.Phase = simplyblockv1alpha2.ControlPlaneOpsPhaseFailed
+	failed.Status.Step.State = string(simplyblockv1alpha2.ControlPlaneOpsStepPreflight)
+	failed.Status.Message = "step Preflight outlived its deadline"
+	s := scopeWith(t, cp, failed)
+
+	err := upgradeControlPlane(target, fastOptions()).Apply(context.Background(), s, upgrade.TheUpgrade(ns))
+	if err == nil || strings.Contains(err.Error(), "outlived its deadline") {
+		t.Errorf("err = %v, want the wait for the new operation, not the old failure", err)
+	}
+	var ops simplyblockv1alpha2.ControlPlaneOps
+	if err := s.Client.Get(context.Background(), client.ObjectKey{Namespace: ns, Name: OperationName(target)}, &ops); err != nil {
+		t.Fatalf("read the operation: %v", err)
+	}
+	if ops.Status.Phase != "" || ops.Spec.Upgrade == nil {
+		t.Errorf("operation = %+v, want a new Upgrade in place of the failed one", ops)
+	}
+}
+
 // The control-plane step refuses to run without the target image.
 func TestTheControlPlaneUpgradeNeedsTheTargetImage(t *testing.T) {
 	s := scopeWith(t, sourceControlPlane())
@@ -228,7 +278,7 @@ func TestASucceededRollingRestartIsSkipped(t *testing.T) {
 func TestTheOperatorIsReadyAtTheTargetOnly(t *testing.T) {
 	target := MustVersion("26.4.0-beta7")
 	deployment := func(tag string, available int32) *appsv1.Deployment {
-		d := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: operatorDeployment, Namespace: ns}}
+		d := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: operatorDeployments[0], Namespace: ns}}
 		d.Spec.Template.Spec.Containers = []corev1.Container{{Name: operatorContainer,
 			Image: "quay.io/simplyblock-io/simplyblock-operator:" + tag}}
 		d.Status.UpdatedReplicas, d.Status.AvailableReplicas = available, available
@@ -267,7 +317,7 @@ func TestOperationNamesCarryTheRelease(t *testing.T) {
 // the leader lease. Right after `helm upgrade` the new pod is the updated one
 // and the old one is still available, so the available count alone is met.
 func TestTheOperatorIsNotReadyWhileAnOldPodRemains(t *testing.T) {
-	d := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: operatorDeployment, Namespace: ns}}
+	d := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: operatorDeployments[0], Namespace: ns}}
 	d.Spec.Template.Spec.Containers = []corev1.Container{{Name: operatorContainer,
 		Image: "quay.io/simplyblock-io/simplyblock-operator:v26.4.0-beta7"}}
 	d.Status.Replicas, d.Status.UpdatedReplicas, d.Status.AvailableReplicas = 2, 1, 1
@@ -276,5 +326,74 @@ func TestTheOperatorIsNotReadyWhileAnOldPodRemains(t *testing.T) {
 		Describe(context.Background(), scopeWith(t, d), upgrade.TheUpgrade(ns))
 	if err != nil || action == nil {
 		t.Errorf("action = %+v, %v; the old pod is still running, so the operator is not the target yet", action, err)
+	}
+}
+
+// Regression: on an OLM install the rollout stopped at its first step,
+// `deployments.apps "simplyblock-operator" not found`. OLM names the
+// Deployment after the CSV's install strategy and pins its image by digest
+// alone, so the step has to find the operator under that name and read the
+// release from the tag SB_OPERATOR_IMAGE still carries.
+func TestTheOperatorInstalledByOLMIsAwaitedAtTheTarget(t *testing.T) {
+	target := MustVersion("26.4.0-beta7")
+	olmDeployment := func(tag string) *appsv1.Deployment {
+		d := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{
+			Name: "simplyblock-operator-controller-manager", Namespace: ns}}
+		d.Spec.Template.Spec.Containers = []corev1.Container{{Name: operatorContainer,
+			Image: "quay.io/simplyblock-io/simplyblock-operator@sha256:55fa7e3f",
+			Env: []corev1.EnvVar{{Name: "SB_OPERATOR_IMAGE",
+				Value: "quay.io/simplyblock-io/simplyblock-operator:" + tag + "@sha256:55fa7e3f"}}}}
+		d.Status.Replicas, d.Status.UpdatedReplicas, d.Status.AvailableReplicas = 1, 1, 1
+		return d
+	}
+	for _, tc := range []struct {
+		tag   string
+		ready bool
+	}{
+		{"v26.4.0-beta6.2", false},
+		{"v26.4.0-beta7", true},
+	} {
+		action, err := awaitOperator(target, fastOptions()).
+			Describe(context.Background(), scopeWith(t, olmDeployment(tc.tag)), upgrade.TheUpgrade(ns))
+		if err != nil || (action == nil) != tc.ready {
+			t.Errorf("OLM operator at %s: action = %+v, %v; want ready=%v", tc.tag, action, err, tc.ready)
+		}
+	}
+}
+
+// upgradeRoleVerbs reads the verbs the chart's upgrade role grants on a
+// resource, from the rules as the template writes them.
+func upgradeRoleVerbs(t *testing.T, resource string) string {
+	t.Helper()
+	const path = "../../../../helm-charts/charts/simplyblock-operator/templates/upgrade.yaml"
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read the chart's upgrade template: %v", err)
+	}
+	rule := regexp.MustCompile(`resources: \[([^\]]*)\]\s*\n\s*verbs: \[([^\]]*)\]`)
+	var verbs []string
+	for _, m := range rule.FindAllStringSubmatch(string(raw), -1) {
+		if strings.Contains(m[1], `"`+resource+`"`) {
+			verbs = append(verbs, m[2])
+		}
+	}
+	return strings.Join(verbs, ", ")
+}
+
+// Regression: on OpenShift the rollout Job stopped at the pNFS step: `cannot set an
+// ownerRef on a resource you can't delete`. OpenShift's admission
+// refuses a change to an object's owner references from a caller that may not
+// delete the object, and the role granted update alone on the Service and the
+// EndpointSlice the step releases from the StatefulSet. The same role has to
+// let a rerun delete a ControlPlaneOps that failed in Preflight.
+func TestTheUpgradeRoleCoversWhatTheRolloutWrites(t *testing.T) {
+	for _, c := range []struct{ resource, verb string }{
+		{"services", "update"}, {"services", "delete"},
+		{"endpointslices", "update"}, {"endpointslices", "delete"},
+		{"controlplaneops", "create"}, {"controlplaneops", "delete"},
+	} {
+		if verbs := upgradeRoleVerbs(t, c.resource); !strings.Contains(verbs, `"`+c.verb+`"`) {
+			t.Errorf("the upgrade role grants [%s] on %s, want %s among them", verbs, c.resource, c.verb)
+		}
 	}
 }

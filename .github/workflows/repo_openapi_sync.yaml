@@ -42,12 +42,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # sbcli is private and in another organization, so GITHUB_TOKEN cannot read it.
+      - name: Require the sbcli read token
+        env:
+          SBCLI_READ_TOKEN: ${{ secrets.SBCLI_READ_TOKEN }}
+        run: |
+          if [ -z "$SBCLI_READ_TOKEN" ]; then
+            echo "::error::secret SBCLI_READ_TOKEN is not set; it needs contents:read on simplyblock-io/sbcli"
+            exit 1
+          fi
+
       - name: Check out sbcli
         uses: actions/checkout@v4
         with:
           repository: simplyblock-io/sbcli
           ref: ${{ inputs.sbcli_ref || 'main' }}
           path: .sbcli
+          token: ${{ secrets.SBCLI_READ_TOKEN }}
+          persist-credentials: false
 
       # sbcli declares its dependencies in pyproject.toml and pins them in
       # uv.lock, so uv is what installs them and brings its own interpreter. The

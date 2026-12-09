@@ -74,9 +74,9 @@ func TestAFieldCarriesItsCommentAndItsKind(t *testing.T) {
 }
 
 func TestAFieldCarriesTheSchemasEnum(t *testing.T) {
-	f := field(t, Fields(), "tls.provider")
+	f := field(t, Fields(), "controlCenter.mode")
 	if len(f.Enum) != 2 {
-		t.Errorf("tls.provider is %+v", f)
+		t.Errorf("controlCenter.mode is %+v", f)
 	}
 }
 
@@ -94,9 +94,9 @@ func TestWhatTheSchemaRefusesIsAnError(t *testing.T) {
 	if !severity(found, "error", "notAField") {
 		t.Errorf("an unknown key in the closed discovery section is %+v", found)
 	}
-	found = Check(map[string]any{"tls": map[string]any{"provider": "letsencrypt"}})
-	if !severity(found, "error", "tls") {
-		t.Errorf("a provider outside the enum is %+v", found)
+	found = Check(map[string]any{"controlCenter": map[string]any{"mode": "bogus"}})
+	if !severity(found, "error", "controlCenter") {
+		t.Errorf("a value outside the enum is %+v", found)
 	}
 }
 
@@ -140,7 +140,7 @@ func TestTheFirstValueDoesNotCarryTheFilesHeader(t *testing.T) {
 }
 
 func TestASchemaCombinatorIsNotAFindingOfItsOwn(t *testing.T) {
-	for _, f := range Check(map[string]any{"tls": map[string]any{"provider": "letsencrypt"}}) {
+	for _, f := range Check(map[string]any{"controlCenter": map[string]any{"mode": "bogus"}}) {
 		if strings.Contains(f.Message, "'allOf' failed") || strings.Contains(f.Message, "'anyOf' failed") || strings.Contains(f.Message, "'oneOf' failed") {
 			t.Errorf("a combinator wrapping the real findings is reported: %+v", f)
 		}

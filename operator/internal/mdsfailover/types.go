@@ -39,6 +39,9 @@ type Guest struct {
 	Deleting   bool
 	// HasSession is whether a csi-link session of the pod exists now.
 	HasSession bool
+	// SessionSince is when that session completed its handshake, zero
+	// without one.
+	SessionSince time.Time
 	// Role and Epoch are the guest's answer to Describe, and zero when it has no
 	// session or did not answer.
 	Role  nfsexportrpc.Role
@@ -138,9 +141,14 @@ const (
 	// silentDetectionWindow replaces it when the active's node is silent and
 	// its guest has no session: about 25 s after the node's last renewal.
 	silentDetectionWindow = 3 * time.Second
-	parallelism           = 8
-	fenceBackoff          = 5 * time.Second
-	maxFenceBackoff       = 2 * time.Minute
+	// linkLostWindow replaces it when the active's link was lost while a
+	// standby's link, older than that loss, held.
+	linkLostWindow = 2 * time.Second
+	parallelism    = 8
+	// A fence fails while its lvstore has no leader, as after a node reboot:
+	// retry fast, and never wait long once the leader is back.
+	fenceBackoff    = time.Second
+	maxFenceBackoff = 15 * time.Second
 )
 
 // Cause is why a takeover started.

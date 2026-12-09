@@ -22,6 +22,7 @@ import (
 	"sync"
 
 	"github.com/simplyblock/atlas/errs/deferrers"
+	"github.com/simplyblock/atlas/locks"
 )
 
 // Client is one QMP session. Commands are serialized: QMP answers them in
@@ -79,19 +80,18 @@ func (c *Client) Close() error {
 // Execute runs the named command with arguments (nil for none) and returns its
 // result as raw JSON, or the error QEMU answered with.
 func (c *Client) Execute(ctx context.Context, name string, arguments any) ([]byte, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	var result []byte
-	err := c.withDeadline(ctx, func() error {
-		if err := c.send(name, arguments); err != nil {
+	return locks.WithLockValue(&c.mu, func() ([]byte, error) {
+		var result []byte
+		err := c.withDeadline(ctx, func() error {
+			if err := c.send(name, arguments); err != nil {
+				return err
+			}
+			var err error
+			result, err = c.readReply(name)
 			return err
-		}
-		var err error
-		result, err = c.readReply(name)
-		return err
+		})
+		return result, err
 	})
-	return result, err
 }
 
 // SystemPowerdown presses the guest's ACPI power button. The guest shuts down

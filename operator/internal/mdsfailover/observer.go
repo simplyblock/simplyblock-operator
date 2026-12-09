@@ -46,6 +46,9 @@ const (
 // Sessions says which pods have a csi-link session now.
 type Sessions interface {
 	HasSession(pod string) bool
+	// SessionSince is when the pod's session completed its handshake, zero
+	// without one.
+	SessionSince(pod string) time.Time
 }
 
 // KubeObserver observes one StatefulSet of the metadata server.
@@ -137,6 +140,9 @@ func (o *KubeObserver) guest(ctx context.Context, pod *corev1.Pod, active bool) 
 		Ready:      podReady(pod),
 		Deleting:   !pod.DeletionTimestamp.IsZero(),
 		HasSession: o.Sessions != nil && o.Sessions.HasSession(pod.Name),
+	}
+	if g.HasSession {
+		g.SessionSince = o.Sessions.SessionSince(pod.Name)
 	}
 	if g.Node == "" {
 		return g, nil

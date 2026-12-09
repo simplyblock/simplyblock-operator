@@ -107,19 +107,6 @@ func TestDisabledPrerequisitesAreOnlyChecked(t *testing.T) {
 	}
 }
 
-// cert-manager is neither installed nor required when the control plane does
-// not get its certificate from it.
-func TestCertManagerIsSkippedWhenTLSDoesNotUseIt(t *testing.T) {
-	cp := localControlPlane()
-	cp.Spec.Source.Local.TLS.Provider = simplyblockv1alpha2.ControlPlaneTLSOpenShift
-	cp.Spec.Source.Local.Prerequisites.InstallCertManager = ptr.To(false)
-	_, after, _ := reconcileOnce(t, cp)
-
-	if strings.Contains(after.Status.Message, "cert-manager") {
-		t.Errorf("status.message = %q names cert-manager, which this TLS provider does not use", after.Status.Message)
-	}
-}
-
 // local-path-provisioner is not installed when the FoundationDB volumes name
 // their own StorageClass.
 func TestLocalPathIsSkippedWhenAStorageClassIsNamed(t *testing.T) {

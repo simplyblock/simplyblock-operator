@@ -147,7 +147,7 @@ atlas/
 │   └── tasks.go            control-plane tasks: read one, as a caller waiting on queued work
 ├── link/                   gRPC operator ↔ CSI, over connections the CSI driver opens
 │   ├── doc.go              why the connection runs backwards, and how gRPC still works on it
-│   ├── session.go          Session: yamux-multiplexed link, gRPC server + client on both ends
+│   ├── session.go          Session: yamux-multiplexed link, gRPC server + client on both ends, Heartbeat
 │   ├── hub.go              Hub: the operator side; accepts links, serves the handshake
 │   ├── agent.go            Agent: the CSI side; dials, identifies, serves, reconnects
 │   ├── registry.go         Registry: who is linked right now (ErrNoSession when not)

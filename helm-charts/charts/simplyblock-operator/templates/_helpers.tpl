@@ -34,22 +34,13 @@ http://simplyblock-webappapi.{{ .Release.Namespace }}.svc:5000
 
 {{/*
 Volume named "tls" holding only ca.crt, for client-only consumers without mTLS.
-- openshift: cabundle ConfigMap (renamed key).
-- cert-manager: project ca.crt out of simplyblock-ca-bundle-tls, a Certificate
-  issued by the chart's ClusterIssuer into the release namespace. The root CA
-  secret lives in the cert-manager namespace and cannot be mounted directly.
+Projects ca.crt out of simplyblock-ca-bundle-tls, a Certificate issued by the
+chart's ClusterIssuer into the release namespace. The root CA secret lives in
+the cert-manager namespace and cannot be mounted directly.
 Caller pipes through `nindent N`.
 */}}
 {{- define "simplyblock.caVolume" -}}
 {{- if .Values.tls.enabled -}}
-{{- if eq .Values.tls.provider "openshift" }}
-- name: tls
-  configMap:
-    name: simplyblock-certificate-authority
-    items:
-    - key: service-ca.crt
-      path: ca.crt
-{{- else if eq .Values.tls.provider "cert-manager" }}
 - name: tls
   secret:
     # simplyblock-ca-bundle-tls is issued in the release namespace by the chart's
@@ -61,14 +52,13 @@ Caller pipes through `nindent N`.
       path: ca.crt
 {{- end -}}
 {{- end -}}
-{{- end -}}
 
 {{/*
 Volume named "tls" for client pods, with optional mTLS.
 Args: dict "ctx" $root "clientSecret" <client-cert-secret-name>
 - mutual_enabled=false: delegate to simplyblock.caVolume (CA-only mount).
-- mutual_enabled=true: project the client cert Secret alongside the
-  per-provider CA bundle.
+- mutual_enabled=true: mount the client cert Secret, which cert-manager
+  populates with tls.crt, tls.key, and ca.crt together.
 Caller pipes through `nindent N`.
 */}}
 {{- define "simplyblock.clientTlsVolume" -}}
@@ -77,18 +67,7 @@ Caller pipes through `nindent N`.
 {{- if $ctx.Values.tls.enabled -}}
 {{- if not $ctx.Values.tls.mutual_enabled -}}
 {{- include "simplyblock.caVolume" $ctx }}
-{{- else if eq $ctx.Values.tls.provider "openshift" }}
-- name: tls
-  projected:
-    sources:
-    - secret:
-        name: {{ $clientSecret }}
-    - configMap:
-        name: simplyblock-certificate-authority
-        items:
-        - key: service-ca.crt
-          path: ca.crt
-{{- else if eq $ctx.Values.tls.provider "cert-manager" }}
+{{- else }}
 - name: tls
   secret:
     # cert-manager populates the client cert secret with tls.crt, tls.key, and
@@ -115,17 +94,19 @@ Caller pipes through `nindent N` to land it inside a `volumeMounts:` list.
 {{/*
 The operator's TLS environment.
 
-It carries one thing: SB_TLS_PROVIDER, which selects where the admission
-webhooks' serving certificate comes from. The installation's own TLS is stated by
-the ControlPlane (spec.source.local.tls) and read from it, so nothing else about
-TLS is set here. The webhook certificate has to exist before the manager starts,
-which is before any ControlPlane can be read.
+It carries one thing: SB_TLS_PROVIDER=cert-manager, which tells the admission
+webhooks to get their serving certificate from cert-manager rather than from
+the self-signed fallback (cert-manager is already required for the rest of
+this chart's TLS). The installation's own TLS is stated by the ControlPlane
+(spec.source.local.tls) and read from it, so nothing else about TLS is set
+here. The webhook certificate has to exist before the manager starts, which is
+before any ControlPlane can be read.
 Caller pipes through `nindent N`.
 */}}
 {{- define "simplyblock.tlsEnv" -}}
 {{- if .Values.tls.enabled }}
 - name: SB_TLS_PROVIDER
-  value: {{ .Values.tls.provider | quote }}
+  value: "cert-manager"
 {{- end }}
 {{- end -}}
 

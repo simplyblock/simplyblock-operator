@@ -4,7 +4,10 @@
 # It should be installed as part of the base Kubernetes distribution in an appropriate
 # namespace for components implementing base system functionality. For installing with
 # Vanilla Kubernetes, kube-system makes sense for the namespace.
-{{- if .Values.snapshotcontroller.create -}}
+{{- /* OpenShift runs its own csi-snapshot-controller. A second one would act on the same
+       VolumeSnapshots. The guard is the platform, not the snapshot API, which the chart
+       installs where it is missing. */ -}}
+{{- if and .Values.snapshotcontroller.create (not (.Capabilities.APIVersions.Has "config.openshift.io/v1/ClusterVersion")) -}}
 ---
 kind: Deployment
 apiVersion: apps/v1

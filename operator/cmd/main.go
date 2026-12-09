@@ -97,9 +97,11 @@ var (
 const (
 	// eventLogQueue is how many batches of control-plane log entries wait for
 	// the event bridge before one is dropped and reported as a gap.
-	eventLogQueue           = 1000
+	eventLogQueue       = 1000
+	certManagerAPIGroup = "cert-manager.io"
+	// openShiftConfigAPIGroup detects an OpenShift cluster for the NUMA device
+	// plugin's SELinux type, unrelated to the control plane's TLS provider.
 	openShiftConfigAPIGroup = "config.openshift.io"
-	certManagerAPIGroup     = "cert-manager.io"
 	// ocmWorkGroupVersion is OCM's work API group/version, and ocmManifestWorkResource
 	// the ManifestWork resource within it. ManifestWork is served only on the hub;
 	// a managed cluster serves the SAME group/version for AppliedManifestWork (the
@@ -188,22 +190,14 @@ func validateTLSConfiguration(discoveryClient serverGroupsGetter, providerSet bo
 		return fmt.Errorf("unsupported SB_TLS_PROVIDER %q", tlsProvider)
 	}
 
-	requiredGroup := openShiftConfigAPIGroup
-	switch utils.NormalizeTLSProvider(tlsProvider) {
-	case utils.TLSProviderCertManager:
-		requiredGroup = certManagerAPIGroup
-	case utils.TLSProviderOpenShift:
-		requiredGroup = openShiftConfigAPIGroup
-	}
-
-	served, err := serverHasGroup(discoveryClient, requiredGroup)
+	served, err := serverHasGroup(discoveryClient, certManagerAPIGroup)
 	if err != nil {
 		return err
 	}
 	if served {
 		return nil
 	}
-	return fmt.Errorf("SB_TLS_PROVIDER=%q requires API group %q", tlsProvider, requiredGroup)
+	return fmt.Errorf("SB_TLS_PROVIDER=%q requires API group %q", tlsProvider, certManagerAPIGroup)
 }
 
 // nolint:gocyclo
@@ -489,6 +483,9 @@ func main() {
 		setupLog.Error(err, "unable to build the placement service")
 		os.Exit(1)
 	}
+	// The metadata server's takeover, declared here so the hub can wake it when
+	// a guest's link ends. It is set further down, before the hub accepts.
+	var mdsFailover *controller.MDSFailoverReconciler
 	// A striped volume's freeze (atlas-lib/freeze/freezerpc) is relayed from
 	// the CSI controller to the node that stages the volume: the controller has
 	// no link to a node, and both link to here. The registry the relay reaches
@@ -528,6 +525,12 @@ func main() {
 				freezeRelay.Register(r)
 			},
 			Capabilities: append(placementrpc.Capabilities(), freezerpc.Capabilities()...),
+			MDSHeartbeat: link.Heartbeat{Interval: time.Second, Misses: 3},
+			OnDisconnect: func(id link.PeerID) {
+				if mdsFailover != nil {
+					mdsFailover.NotifyLinkLost(id)
+				}
+			},
 		})
 		if err != nil {
 			setupLog.Error(err, "unable to set up the CSI link")
@@ -684,7 +687,6 @@ func main() {
 	// The metadata server's takeover. It needs the link to reach each guest, so
 	// it exists only with the link on; without it the driver coordinator still
 	// runs, with no switchover hook, and holds a scale-down.
-	var mdsFailover *controller.MDSFailoverReconciler
 	mdsHosts := &controller.MDSHostGate{}
 	if csiPeers != nil {
 		nfsExportReconciler.Assembler = controller.NewLinkAssembler(csiPeers)

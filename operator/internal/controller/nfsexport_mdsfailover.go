@@ -11,6 +11,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
+	"strings"
 	"sync"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -24,9 +26,14 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+	"sigs.k8s.io/controller-runtime/pkg/source"
 
+	"github.com/simplyblock/atlas/link"
 	atlaslvol "github.com/simplyblock/atlas/lvol"
 	"github.com/simplyblock/atlas/nfsexport"
 	"github.com/simplyblock/atlas/nfsexport/nfsexportrpc"
@@ -86,6 +93,44 @@ type MDSFailoverReconciler struct {
 
 	mu        sync.Mutex
 	failovers map[client.ObjectKey]*mdsfailover.Failover
+	// linkLost carries the pods whose link ended into the controller's queue.
+	linkLost chan event.GenericEvent
+}
+
+// NotifyLinkLost wakes the takeover of the StatefulSet the metadata server pod
+// belongs to when its link ends, instead of leaving it to the next requeue.
+// It never blocks the hub: a full queue already has a pass coming.
+func (r *MDSFailoverReconciler) NotifyLinkLost(id link.PeerID) {
+	if id.Kind != link.PeerKindMDS || r.linkLost == nil {
+		return
+	}
+	select {
+	case r.linkLost <- event.GenericEvent{Object: &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: id.Name}}}:
+	default:
+	}
+}
+
+// statefulSetsOfPod maps a pod name to its StatefulSet: the name before the
+// last dash, followed by an ordinal.
+func (r *MDSFailoverReconciler) statefulSetsOfPod(ctx context.Context, obj client.Object) []reconcile.Request {
+	cut := strings.LastIndexByte(obj.GetName(), '-')
+	if cut < 0 {
+		return nil
+	}
+	if _, err := strconv.Atoi(obj.GetName()[cut+1:]); err != nil {
+		return nil
+	}
+	var list appsv1.StatefulSetList
+	if err := r.List(ctx, &list, client.HasLabels{mdsfailover.ClusterLabel}); err != nil {
+		return nil
+	}
+	var reqs []reconcile.Request
+	for _, sts := range list.Items {
+		if sts.Name == obj.GetName()[:cut] {
+			reqs = append(reqs, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&sts)})
+		}
+	}
+	return reqs
 }
 
 // +kubebuilder:rbac:groups=apps,resources=statefulsets,verbs=get;list;watch;update
@@ -207,12 +252,14 @@ func (r *MDSFailoverReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	})); err != nil {
 		return err
 	}
+	r.linkLost = make(chan event.GenericEvent, 64)
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&appsv1.StatefulSet{}, builder.WithPredicates(predicate.NewPredicateFuncs(func(obj client.Object) bool {
 			_, ok := obj.GetLabels()[mdsfailover.ClusterLabel]
 			return ok
 		}))).
 		Owns(&corev1.Pod{}).
+		WatchesRawSource(source.Channel(r.linkLost, handler.EnqueueRequestsFromMapFunc(r.statefulSetsOfPod))).
 		Named("mdsfailover").
 		Complete(r)
 }

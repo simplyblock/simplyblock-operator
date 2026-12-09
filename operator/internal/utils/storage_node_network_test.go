@@ -28,7 +28,7 @@ func TestTheAgentLeavesTheHostNetworkWhenANetworkIsDeclared(t *testing.T) {
 		PodNetwork: true,
 	})
 
-	ds := BuildStorageNodeDaemonSet(cluster, false, false, "", "", "agent:test")
+	ds := BuildStorageNodeDaemonSet(cluster, false, false, "", "agent:test")
 
 	if ds.Spec.Template.Spec.HostNetwork {
 		t.Fatal("the agent kept hostNetwork although spec.storageNodes.network is declared")
@@ -44,7 +44,7 @@ func TestTheAgentIsOffTheHostNetworkWhateverTheNetwork(t *testing.T) {
 		"no network":       clusterWithNetwork(nil),
 		"the host network": clusterWithNetwork(&simplyblockv1alpha2.StorageNetworkSpec{SpdkOnHostNetwork: true}),
 	} {
-		spec := BuildStorageNodeDaemonSet(cluster, false, false, "", "", "agent:test").Spec.Template.Spec
+		spec := BuildStorageNodeDaemonSet(cluster, false, false, "", "agent:test").Spec.Template.Spec
 		if spec.HostNetwork {
 			t.Errorf("%s: the agent is on the host network", name)
 		}
@@ -63,7 +63,7 @@ func TestTheAgentAPIIsPublishedOnTheWorkersPort5000(t *testing.T) {
 		"the pod network":  clusterWithNetwork(&simplyblockv1alpha2.StorageNetworkSpec{PodNetwork: true}),
 		"the host network": clusterWithNetwork(&simplyblockv1alpha2.StorageNetworkSpec{SpdkOnHostNetwork: true}),
 	} {
-		ds := BuildStorageNodeDaemonSet(cluster, false, false, "", "", "agent:test")
+		ds := BuildStorageNodeDaemonSet(cluster, false, false, "", "agent:test")
 		published := false
 		for _, port := range ds.Spec.Template.Spec.Containers[0].Ports {
 			if port.ContainerPort == 5000 && port.HostPort == 5000 && port.Protocol == corev1.ProtocolTCP {
@@ -78,7 +78,7 @@ func TestTheAgentAPIIsPublishedOnTheWorkersPort5000(t *testing.T) {
 
 // envVarOf finds one variable on the agent's container.
 func envVarOf(cluster *simplyblockv1alpha2.StorageCluster, name string) (corev1.EnvVar, bool) {
-	ds := BuildStorageNodeDaemonSet(cluster, false, false, "", "", "agent:test")
+	ds := BuildStorageNodeDaemonSet(cluster, false, false, "", "agent:test")
 	for _, variable := range ds.Spec.Template.Spec.Containers[0].Env {
 		if variable.Name == name {
 			return variable, true

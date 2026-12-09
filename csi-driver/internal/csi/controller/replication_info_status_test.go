@@ -23,7 +23,7 @@ func volumeInfoFor(t *testing.T, body map[string]any) *replication.GetVolumeRepl
 		mock.replicationStatus[testReplVolumeID] = body
 	}
 	resp, err := cs.GetVolumeReplicationInfo(context.Background(), &replication.GetVolumeReplicationInfoRequest{
-		VolumeId: testReplVolID,
+		ReplicationSource: replicationSourceFor(),
 	})
 	if err != nil {
 		t.Fatal(err)
