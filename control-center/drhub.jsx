@@ -2590,7 +2590,7 @@ function DrHubHome({nav}) {
   const mappingOpen = as.filter(a => a.siteMapping === "Open").length;
   const gate = (ok, el, why) => ok ? el : React.cloneElement(el, {disabled: true, title: why, onClick: undefined});
   return (
-    <div>
+    <div className="scroll">
       <div className="dhead"><div style={{minWidth: 0, flex: 1}}>
         <h1>Disaster recovery</h1>
         <div className="dsub">Plans declare sites and replication; DR paths declare directions; applications are protected along them. Every screen is a CR on the hub, every write a CR write with your RBAC.</div>

@@ -35162,7 +35162,9 @@ function DrHubHome({
     title: why,
     onClick: undefined
   });
-  return /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+  return /*#__PURE__*/React.createElement("div", {
+    className: "scroll"
+  }, /*#__PURE__*/React.createElement("div", {
     className: "dhead"
   }, /*#__PURE__*/React.createElement("div", {
     style: {
@@ -36694,7 +36696,9 @@ function DiscoveryHome({
     n: "plus",
     s: 12
   }), "Run discovery");
-  return /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+  return /*#__PURE__*/React.createElement("div", {
+    className: "scroll"
+  }, /*#__PURE__*/React.createElement("div", {
     className: "dhead"
   }, /*#__PURE__*/React.createElement("div", {
     style: {
@@ -36997,7 +37001,9 @@ function ProposalsView({
   const [f, setF] = React.useState("open");
   const [props, cfg] = r.data || [[], {}];
   const shown = props.filter(PROP_FILTERS[f]);
-  return /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+  return /*#__PURE__*/React.createElement("div", {
+    className: "scroll"
+  }, /*#__PURE__*/React.createElement("div", {
     className: "dhead"
   }, /*#__PURE__*/React.createElement("div", {
     style: {
