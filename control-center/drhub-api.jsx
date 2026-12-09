@@ -292,7 +292,14 @@ function normDRConfig(o) {
   const sp = o.spec || {}, st = o.status || {};
   const ramen = drCondOK(o, "RamenConfigured");
   const agents = st.agents || [];
+  // With a hub per site, only the activated hub acts. The other is held until
+  // an Activate order. Without spec.activation.required the hub is always active.
+  const act = st.activation || {};
+  const activation = {required: !!(sp.activation || {}).required, active: act.active === true,
+    message: act.message || "", activatedAt: act.activatedAt || ""};
+  activation.held = activation.required && !activation.active;
   return reg(Object.assign(base(o, "drconfig"), {
+    activation,
     status: sp.recoveryMode ? "Suspended" : ramen === false ? "NotReady" : ramen === true ? "Ready" : "Unknown",
     executor: sp.executor || {}, agent: sp.agent || {}, ramen: sp.ramen || {}, archive: sp.archive || null, bootstrap: sp.bootstrap || {}, retention: sp.retention || {},
     recoveryMode: !!sp.recoveryMode, featureGates: sp.featureGates || {}, agents, stack: st.stack || [], lastBundle: st.lastBundle || null, ramenConfigured: ramen,
