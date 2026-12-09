@@ -755,6 +755,15 @@ for s, nodeset in enumerate(draft["spec"]["nodeSets"]):
             drives = {d["pciAddress"] for d in report["devices"]
                       if d.get("kind") == "Disk" and d.get("available") and d.get("pciAddress")
                       and d.get("numaNode") in chosen}
+            # A socket without a drive would run a storage node with none of
+            # its own; the refusals say why each drive there was left out.
+            for n in chosen:
+                if not any(d.get("numaNode") == n and d.get("pciAddress") in drives
+                           for d in report["devices"]):
+                    refused = ["%s %s" % (d["name"], [r["reason"] for r in d.get("rejections", [])])
+                               for d in report["devices"]
+                               if d.get("kind") == "Disk" and d.get("numaNode") == n]
+                    sys.exit("%s has no available drive on socket %d: %s" % (worker, n, refused))
             common = drives if common is None else common & drives
         if not common:
             sys.exit("group %s has no available drive on sockets %s" % (group["name"], sockets))
@@ -909,7 +918,6 @@ cmd_uninstall_simplyblock() {
   # the rendered configuration does not exist.
   local pools pool id
   pools="$(oc_ get machineconfigpool -o name | grep '/storage-' || true)"
-  [[ -n "$pools" ]] || return 0
   for pool in $pools; do
     oc_ patch "$pool" --type=json \
       -p '[{"op":"replace","path":"/spec/nodeSelector","value":{"matchLabels":{"simplyblock.io/released-pool":"none"}}}]'
@@ -920,6 +928,31 @@ cmd_uninstall_simplyblock() {
     oc_ delete kubeletconfig "storage-kubelet-$id" --ignore-not-found
     oc_ delete machineconfig "storage-mc-$id" "99-storage-$id-generated-kubelet" --ignore-not-found
     oc_ delete "$pool"
+  done
+  release_instance_store
+}
+
+# Erases the signatures on every worker's instance-store drives, which the
+# storage cluster partitioned. The next discovery run reads a partitioned
+# drive as somebody else's and leaves it out of the draft, so without this a
+# rebuilt storage cluster has fewer drives than the one before. wipefs removes
+# the signatures alone, which discovery reads as a drive given up on purpose.
+# A mounted drive is left alone. The drives are on the kernel's NVMe driver
+# again once the workers have left the storage pool.
+release_instance_store() {
+  local node
+  for node in $(oc_ get nodes -l node-role.kubernetes.io/worker -o name); do
+    echo "releasing the instance-store drives of ${node#node/}"
+    oc_ debug -q "$node" -- chroot /host sh -c '
+      lsblk -dn -o NAME,MODEL | while read -r name model; do
+        case "$model" in "Amazon EC2 NVMe Instance Storage"*) ;; *) continue ;; esac
+        if lsblk -n -o MOUNTPOINTS "/dev/$name" | grep -q .; then
+          echo "  /dev/$name is mounted, left alone"
+          continue
+        fi
+        for part in $(lsblk -ln -o NAME "/dev/$name" | tail -n +2); do wipefs -a -q "/dev/$part"; done
+        wipefs -a -q "/dev/$name" && echo "  /dev/$name released"
+      done'
   done
 }
 
