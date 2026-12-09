@@ -62,9 +62,9 @@ DriverInfo:
     # mount, staged and unstaged once. The suite's test covers filesystem
     # volumes only.
     multiplePVsSameID: true
-    # NodeGetInfo reports MaxVolumesPerNode only when the SimplyblockDriver sets
-    # maxAttachedVolumesPerWorker, which has no default.
-    volumeLimits: false
+    # NodeGetInfo reports the SimplyblockDriver's maxAttachedVolumesPerWorker,
+    # which aws/cluster.sh sets (MAX_ATTACHED_VOLUMES_PER_WORKER).
+    volumeLimits: true
     # run.sh decides: on where groupsnapshot.storage.k8s.io/v1 is served.
     groupSnapshot: ${GROUP_SNAPSHOT}
     topology: true

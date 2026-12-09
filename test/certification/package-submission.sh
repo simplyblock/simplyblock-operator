@@ -6,8 +6,9 @@
 # per worker operating system, the way Red Hat asks for them:
 #
 #   Level 1  the test output (results.txt), the JUnit results, the cluster's
-#            version object, and the identity of the tests image, for both
-#            profiles (main and block-multinode)
+#            version object, and the identity of the tests image, for the
+#            main and block-multinode profiles, and the performance profile
+#            when there is a run of it
 #   Level 2  the KubeVirt storage checkup's result ConfigMap, with the cluster
 #            and OpenShift Virtualization versions
 #
@@ -63,14 +64,16 @@ check_level1() {
 }
 
 package_os() {
-  local os="$1" src="$RESULTS/$1" main multi level2 dest version l2version profile run
+  local os="$1" src="$RESULTS/$1" main multi perf level2 dest version l2version profile run profiles
   main="$(newest_run "$src" level1-main-)"
   multi="$(newest_run "$src" level1-block-multinode-)"
+  perf="$(newest_run "$src" level1-performance-)"
   level2="$(newest_run "$src" level2-)"
   [[ -n "$main" && -n "$multi" && -n "$level2" ]] ||
     die "$src: needs a level1-main-, a level1-block-multinode-, and a level2- run"
   check_level1 "$main"
   check_level1 "$multi"
+  [[ -z "$perf" ]] || check_level1 "$perf"
   grep -q 'status.succeeded: "true"' "$level2/storage-checkup-config.yaml" ||
     die "$level2: the checkup did not succeed"
 
@@ -78,7 +81,7 @@ package_os() {
   # worker image, and one simplyblock release.
   version="$(field "$main" OpenShift)"
   l2version="$(field "$level2" OpenShift)"
-  for run in "$multi" "$level2"; do
+  for run in "$multi" ${perf:+"$perf"} "$level2"; do
     for f in OpenShift workers simplyblock; do
       [[ "$(field "$run" "$f")" == "$(field "$main" "$f")" ]] ||
         die "$run: $f differs from $main: $(field "$run" "$f")"
@@ -89,9 +92,13 @@ package_os() {
   dest="$OUT/$os"
   rm -rf "$dest"
   mkdir -p "$dest/level1" "$dest/level2"
-  for profile in main block-multinode; do
-    run="$main"
-    [[ "$profile" == block-multinode ]] && run="$multi"
+  profiles="main block-multinode${perf:+ performance}"
+  for profile in $profiles; do
+    case "$profile" in
+      main) run="$main" ;;
+      block-multinode) run="$multi" ;;
+      performance) run="$perf" ;;
+    esac
     mkdir -p "$dest/level1/$profile/junit"
     cp "$run/openshift-tests.log" "$dest/level1/$profile/results.txt"
     cp "$run"/junit/junit_e2e_*.xml "$dest/level1/$profile/junit/"
@@ -108,7 +115,7 @@ package_os() {
   fi
   cp "$level2"/{storage-checkup-config.yaml,run-info.txt,clusterversion.yaml,virtualization-csv.yaml,storageprofiles.yaml,checkup.log} "$dest/level2/"
 
-  summarize "$os" "$main" "$multi" "$level2" >"$dest/SUMMARY.md"
+  summarize "$os" "$main" "$multi" "$level2" "$perf" >"$dest/SUMMARY.md"
   tar -czf "$OUT/simplyblock-$os-level1.tar.gz" -C "$dest" level1 SUMMARY.md
   tar -czf "$OUT/simplyblock-$os-level2.tar.gz" -C "$dest" level2 SUMMARY.md
   echo "$os: $dest, $OUT/simplyblock-$os-level1.tar.gz, $OUT/simplyblock-$os-level2.tar.gz"
@@ -146,12 +153,13 @@ tests_image() {
 # summarize writes the summary a reviewer reads first: what ran on what, and
 # the counts the JUnit files and the checkup's ConfigMap report.
 summarize() {
-  local os="$1" main="$2" multi="$3" level2="$4"
-  python3 -I - "$os" "$main" "$multi" "$level2" <<'PY'
+  local os="$1" main="$2" multi="$3" level2="$4" perf="${5:-}"
+  python3 -I - "$os" "$main" "$multi" "$level2" "$perf" <<'PY'
 import glob, re, sys
 import xml.etree.ElementTree as ET
 
-os_name, main, multi, level2 = sys.argv[1:]
+os_name, main, multi, level2, perf = sys.argv[1:]
+profiles = [("main", main), ("block-multinode", multi)] + ([("performance", perf)] if perf else [])
 
 def info(run):
     out = {}
@@ -201,7 +209,7 @@ print(f"| Level 2 checkup image | {l2.get('checkup image', '')} |")
 print("\n## Level 1: OpenShift CSI Certified\n")
 print("| Profile | Run (UTC) | JUnit tests | Passed | Skipped | Failed | openshift-tests summary |")
 print("|---|---|---|---|---|---|---|")
-for profile, run in (("main", main), ("block-multinode", multi)):
+for profile, run in profiles:
     tests, skipped, failures, storage = counts(run)
     stamp = run.rstrip("/").rsplit("-", 1)[-1]
     summary = (f"{storage[0]} pass, {storage[1]} flaky, {storage[2]} skip" if storage
@@ -254,7 +262,7 @@ print("\n### Skipped tests\n")
 print("Undeclared capabilities are skipped rather than failed. Every skip, grouped by reason:\n")
 print("| Profile | Tests | Reason | Example skip message |")
 print("|---|---|---|---|")
-for profile, run in (("main", main), ("block-multinode", multi)):
+for profile, run in profiles:
     for why, (n, msg) in sorted(skips(run).items(), key=lambda kv: -kv[1][0]):
         print(f"| {profile} | {n} | {why} | {msg[:120].replace('|', '/')} |")
 

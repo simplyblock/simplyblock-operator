@@ -67,6 +67,21 @@ JUnit files under `junit/`, and the monitor output. `results/` is not committed.
 Run one suite at a time on a cluster: the LUN stress test in `ocp-manifest.yaml`
 expects nothing else to run beside it.
 
+The `performance` profile (`make level1-performance`) runs the suite's
+provisioning and deletion performance tests, which time how fast a batch of 100
+claims is bound and deleted against the baseline in `manifest-performance.yaml`.
+Both tests refuse a `WaitForFirstConsumer` class, so the profile runs against a
+copy of the class under test with `Immediate` binding, which the script creates
+without the default-class annotations and the operator's labels, and removes
+when it exits.
+
+Both manifests declare volume limits, which the driver reports from the
+SimplyblockDriver's `maxAttachedVolumesPerWorker`. The script refuses to start
+when a worker reports no limit, since the suite's check of every CSINode would
+fail. The AWS install sets it (`MAX_ATTACHED_VOLUMES_PER_WORKER`, default 256);
+the suite's volume-limit test attaches that many volumes to one pod on one
+worker and expects one more to be refused.
+
 The LUN stress test provisions 260 volumes at once, which Red Hat recommends
 for a submission. On a cluster that cannot hold that many, a rehearsal can lower
 the count with `LUN_STRESS_PODS=<n>`; `run-info.txt` then marks the run as a
