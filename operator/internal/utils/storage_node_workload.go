@@ -240,6 +240,12 @@ func BuildStorageNodeDaemonSet(
 				},
 			},
 		},
+		// Where the host's core_pattern leaves a core of SPDK: /var/crash, or
+		// systemd-coredump's directory. Before deleting an SPDK pod that
+		// crashed, the agent names the core in its termination record (sbcli
+		// termination_capture); it only reads them.
+		hostDirectoryOrCreate("host-crash", "/var/crash"),
+		hostDirectoryOrCreate("host-coredump", "/var/lib/systemd/coredump"),
 	}
 
 	nodeEnvMount := corev1.VolumeMount{Name: "node-env", MountPath: "/etc/node-env"}
@@ -260,6 +266,8 @@ func BuildStorageNodeDaemonSet(
 		{Name: "etc-simplyblock", MountPath: "/etc/simplyblock"},
 		{Name: "host-sys", MountPath: "/sys"},
 		{Name: "var-run-simplyblock", MountPath: "/var/run/simplyblock"},
+		{Name: "host-crash", MountPath: "/host/var/crash", ReadOnly: true},
+		{Name: "host-coredump", MountPath: "/host/var/lib/systemd/coredump", ReadOnly: true},
 		nodeEnvMount,
 	}
 
@@ -533,6 +541,14 @@ func BuildStorageNodeSetClusterRole(isOpenShift bool) *rbacv1.ClusterRole {
 			APIGroups: []string{""},
 			Resources: []string{"pods", "pods/exec"},
 			Verbs:     []string{"list", "get", "create", "delete", "watch"},
+		},
+		{
+			// The events about an SPDK pod (OOMKilling, Evicted, Killing), read
+			// by the pod's name into its termination record before the agent
+			// deletes it (sbcli termination_capture).
+			APIGroups: []string{""},
+			Resources: []string{"events"},
+			Verbs:     []string{"list"},
 		},
 		{
 			// The Service in front of an SPDK pod on the pod network: created
@@ -859,4 +875,16 @@ func storageNodeAgentTolerations(
 	}
 	return append(slices.Clone(wl.Tolerations), corev1.Toleration{Key: simplyblockv1alpha2.TaintOutOfService,
 		Operator: corev1.TolerationOpExists, Effect: corev1.TaintEffectNoExecute})
+}
+
+// hostDirectoryOrCreate is a hostPath volume of the directory at path, created
+// empty on a host that does not have it.
+func hostDirectoryOrCreate(name, path string) corev1.Volume {
+	t := corev1.HostPathDirectoryOrCreate
+	return corev1.Volume{
+		Name: name,
+		VolumeSource: corev1.VolumeSource{
+			HostPath: &corev1.HostPathVolumeSource{Path: path, Type: &t},
+		},
+	}
 }

@@ -1,7 +1,8 @@
 # Design Document: Why the SPDK Process Ended
 
-**Status:** Phase 1 implemented (ultra `spdk-launcher-keeps-exit-status`, sbcli
-`spdk-termination-message`), not yet built or live-tested; phases 2-5 proposed
+**Status:** Phases 1 and 2 implemented (simplyblock/ultra#255,
+simplyblock/sbcli#1787, and the storage-node role and mounts in this PR), not yet
+built or live-tested; phases 3-5 proposed
 **Author:** geoffrey1330
 **Date:** 2026-12-09
 **Origin:** [`event-audit.md`](../event-audit.md), deferred from
@@ -476,7 +477,7 @@ SNodeAPI only finds the core (§7.1).
 | Phase | What | Repo |
 |---|---|---|
 | 1 | Launcher keeps the exit status, `ulimit -c`, logs `core_pattern`, drops `coredumpctl`; `zstd` in the image; `terminationMessagePolicy: FallbackToLogsOnError` on the pod (implemented) | ultra, sbcli |
-| 2 | Capture before delete, kill reasons, tail and evidence on the host; Docker mode in the same layout; `events` list in the storage-node role | sbcli, operator |
+| 2 | Capture before delete, kill reasons, tail and evidence on the host; Docker mode in the same layout; `events` list in the storage-node role and the host's core directories mounted read-only on SNodeAPI (implemented) | sbcli, operator |
 | 3 | Classifier, `SpdkTermination`, `snode_spdk_terminated`, `NodeDTO.last_termination`, API and CLI | sbcli |
 | 4 | `status.lastTermination`, the bridge rule, the core analysis Job | operator |
 | 5 | Backtrace before killing a hung process; structured abort reason in the fork; support bundle collects tails and analyses | sbcli, simplyblock/spdk, ultra, operator |
@@ -495,7 +496,10 @@ shows it.
    stack helps for `self_abort/other`. Proposed: analyse those, not the
    classified ones.
 3. **Deletes outside SNodeAPI.** A node reboot or a manual `kubectl delete`
-   skips the capture. Should the operator's Pod watch record what it can as a
+   skips the capture, and so does an add-node abort in Kubernetes mode: the
+   control plane deletes that pod through the API server itself
+   (`_delete_spdk_pod_via_k8s`), because the agent is routinely unreachable
+   then. Should the operator's Pod watch record what it can as a
    fallback?
 4. **Exhaustion lines in the fork.** List the SPDK and DPDK messages for mempool,
    iobuf and hugepage exhaustion, at startup and at runtime, and add them to the
