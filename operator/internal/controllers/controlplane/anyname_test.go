@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A ControlPlane may carry any name, and a second one in the same namespace is
 // refused like a second one in another namespace.
 
