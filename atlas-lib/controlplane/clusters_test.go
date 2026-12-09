@@ -476,3 +476,32 @@ func TestFlexGeometryIsAskedForAtCreate(t *testing.T) {
 		}
 	}
 }
+
+// A cluster's flex geometry is read back, so that adopting a cluster can be
+// checked against what the adopting object states. A record without the field
+// comes from a control plane that predates it, which created no flex cluster.
+func TestAClusterReadsItsFlexGeometry(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		dto  string
+		want bool
+	}{
+		{"recorded on", clusterDTOOpen + `,"flex_geometry":true}`, true},
+		{"recorded off", clusterDTOOpen + `,"flex_geometry":false}`, false},
+		{"not recorded", clusterDTO, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(tc.dto))
+			})
+			cluster, err := c.GetCluster(context.Background(), testCluster)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cluster.FlexGeometry != tc.want {
+				t.Errorf("FlexGeometry = %v, want %v", cluster.FlexGeometry, tc.want)
+			}
+		})
+	}
+}

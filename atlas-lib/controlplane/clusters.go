@@ -33,6 +33,10 @@ type Cluster struct {
 	// SyncReplication is whether the cluster spans two sites, every write
 	// landing on both before it is acknowledged.
 	SyncReplication bool
+	// FlexGeometry is whether the cluster was created with flex geometry, every
+	// lvstore using an 8 MiB cluster whatever its scheme. False from a control
+	// plane that predates the field, which created no cluster with it.
+	FlexGeometry bool
 	// LeaderSite is the site the cluster record names as leader; empty when
 	// none is recorded.
 	LeaderSite string
@@ -269,6 +273,7 @@ func clusterFromDTO(d cpapi.ClusterDTO) Cluster {
 			NodeLabelSuffix:    d.NodeLabelSuffix,
 		},
 		SyncReplication:  ptr.BoolFromOrFalse(d.SyncReplication),
+		FlexGeometry:     ptr.BoolFromOrFalse(d.FlexGeometry),
 		LeaderSite:       ptr.From(d.LeaderSite, ""),
 		LostSite:         ptr.From(d.LostSite, ""),
 		LostSiteState:    ptr.From(d.LostSiteState, ""),

@@ -437,6 +437,75 @@ func TestAFailedPostAdoptsAClusterThatAlreadyExists(t *testing.T) {
 	}
 }
 
+// U-640: flex geometry is fixed at create on both sides, so a backend cluster
+// whose flex geometry the spec does not state is refused by both routes into
+// adoption. Adopting it would leave an object that misstates the cluster's
+// lvstore layout, which the immutability rule then keeps anyone from fixing.
+// Nothing is recorded for a refused cluster, so deleting the object leaves the
+// backend cluster alone.
+func TestAdoptionRefusesAClusterWhoseFlexGeometryDiffers(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		stated  *bool
+		backend bool
+		byName  bool
+		refused bool
+	}{
+		{name: "flex cluster, spec leaves it out, upgrade Secret", backend: true, refused: true},
+		{name: "flex cluster, spec leaves it out, failed POST", backend: true, byName: true, refused: true},
+		{name: "plain cluster, spec asks for flex", stated: ptr.To(true), backend: false, refused: true},
+		{name: "flex cluster, spec asks for flex", stated: ptr.To(true), backend: true, refused: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			backend := activeCluster()
+			backend.Secret, backend.Name = testClusterSecret, testClusterName
+			backend.FlexGeometry = tc.backend
+			api := &fakeControlPlane{
+				cluster: func(string) (atlascp.Cluster, error) { return backend, nil },
+			}
+			objects := []client.Object{newUncreatedCluster(func(c *simplyblockv1alpha2.StorageCluster) {
+				c.Spec.FlexGeometry = tc.stated
+			})}
+			if tc.byName {
+				api.create = func(atlascp.CreateClusterParams) (atlascp.Cluster, error) {
+					return atlascp.Cluster{}, &ControlPlaneError{
+						Status: http.StatusConflict, Body: "a cluster of that name exists",
+					}
+				}
+				api.byName = func(string) (atlascp.Cluster, bool, error) { return backend, true, nil }
+			} else {
+				objects = append(objects, upgradeSecret())
+			}
+			rec := &recorder{}
+			r := newClusterReconciler(t, api, rec, objects...)
+
+			cluster := reconcileCluster(t, r, 8)
+			if !tc.refused {
+				if cluster.Status.UUID != testClusterUUID {
+					t.Fatalf("status.uuid = %q, want the matching cluster adopted (message %q)",
+						cluster.Status.UUID, cluster.Status.Message)
+				}
+				if rec.has(FlexGeometryMismatch) {
+					t.Error("a matching cluster raised FlexGeometryMismatch")
+				}
+				return
+			}
+			if cluster.Status.UUID != "" {
+				t.Errorf("status.uuid = %q: a cluster whose flex geometry differs was adopted", cluster.Status.UUID)
+			}
+			if !rec.has(FlexGeometryMismatch) {
+				t.Error("the refusal emitted no FlexGeometryMismatch")
+			}
+			var recorded corev1.Secret
+			err := r.Get(context.Background(),
+				types.NamespacedName{Namespace: testNamespace, Name: "simplyblock-cluster-" + testClusterName}, &recorded)
+			if err == nil {
+				t.Error("the refused cluster was recorded in the cluster Secret, so deleting the object would delete it")
+			}
+		})
+	}
+}
+
 // A refusal with nothing behind it is reported with the control plane's own
 // status and body, so the cause is in `kubectl describe` rather than in the
 // operator's log.

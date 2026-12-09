@@ -96,13 +96,21 @@ File: `operator/internal/controllers/cluster/storagecluster_controller_test.go`
 
 File: `operator/internal/controllers/cluster/storagecluster_controller_test.go`
 
-| #     | Scenario                                                                       | Type     | Test                                                  |
-|-------|--------------------------------------------------------------------------------|----------|-------------------------------------------------------|
-| U-17  | Upgrade Secret present and readable: cluster adopted without a `POST`          | Positive | `TestAnUpgradeSecretAdoptsRatherThanCreating`         |
-| U-18  | Upgrade Secret present but `uuid` or `secret` empty: falls through to create   | Negative | `TestAnIncompleteUpgradeSecretFallsThroughToCreation` |
-| U-19  | Creation `POST` fails but the cluster exists by name: adopted instead          | Positive | `TestAFailedPostAdoptsAClusterThatAlreadyExists`      |
-| U-20  | Adoption writes the per-cluster Secret with a controller reference             | Positive | `TestTheClusterSecretIsOwnedByTheCluster`             |
-| U-640 | A cluster recorded with `flex_geometry` on, adopted under a spec that omits it | Negative | —                                                     |
+| #     | Scenario                                                                                                                                                                                                   | Type     | Test                                                  |
+|-------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|-------------------------------------------------------|
+| U-17  | Upgrade Secret present and readable: cluster adopted without a `POST`                                                                                                                                      | Positive | `TestAnUpgradeSecretAdoptsRatherThanCreating`         |
+| U-18  | Upgrade Secret present but `uuid` or `secret` empty: falls through to create                                                                                                                               | Negative | `TestAnIncompleteUpgradeSecretFallsThroughToCreation` |
+| U-19  | Creation `POST` fails but the cluster exists by name: adopted instead                                                                                                                                      | Positive | `TestAFailedPostAdoptsAClusterThatAlreadyExists`      |
+| U-20  | Adoption writes the per-cluster Secret with a controller reference                                                                                                                                         | Positive | `TestTheClusterSecretIsOwnedByTheCluster`             |
+| U-640 | A cluster recorded with `flex_geometry` on, adopted under a spec that omits it, by the upgrade Secret and by a failed `POST`: refused with `FlexGeometryMismatch`, no `status.uuid`, and no cluster Secret | Negative | `TestAdoptionRefusesAClusterWhoseFlexGeometryDiffers` |
+| U-641 | A cluster recorded with `flex_geometry` off, adopted under a spec that asks for it: refused                                                                                                                | Negative | `TestAdoptionRefusesAClusterWhoseFlexGeometryDiffers` |
+| U-642 | A cluster recorded with `flex_geometry` on, adopted under a spec that asks for it: adopted                                                                                                                 | Positive | `TestAdoptionRefusesAClusterWhoseFlexGeometryDiffers` |
+| U-643 | A cluster record's `flex_geometry` is decoded, and a record without the field reads off                                                                                                                    | Boundary | `TestAClusterReadsItsFlexGeometry`                    |
+
+`U-643` is tested in `atlas-lib/controlplane/clusters_test.go`, where the
+cluster record is decoded. Reading an absent field as off is what keeps a
+cluster created by a control plane that predates the setting adoptable under a
+spec that leaves it out.
 
 ### Entity Reconciler: Steady-State Sync (design §4.4)
 
@@ -532,17 +540,17 @@ against a real API server under real concurrency.
 
 | Class       | Scenarios | Covered | Not covered |
 |-------------|-----------|---------|-------------|
-| Unit        | 228       | 211     | 17          |
+| Unit        | 231       | 215     | 16          |
 | Integration | 38        | 19      | 19          |
 | E2E         | 14        | 0       | 14          |
 | Manual      | 3         | 0       | 3           |
-| **Total**   | **283**   | **230** | **53**      |
+| **Total**   | **286**   | **234** | **52**      |
 
 The unit count excludes the six struck-through rows, which the rework removed
 rather than left uncovered, and includes the `U-CM-`, `U-SM-`, `U-CP-`, and
 `U-CV-` blocks, none of which is future work any more.
 
-One hundred and seventy-nine distinct test functions cover those scenarios,
+One hundred and eighty-one distinct test functions cover those scenarios,
 because a table-driven test satisfies one ID per subtest and several scenarios are
 two assertions of one test. A row pointing at a test that does not exist is worse
 than a row pointing at nothing, and three rows do: `U-69`, `U-SM-29`, and
@@ -566,7 +574,6 @@ needs a process kill), or a data path (which needs a cluster).
 | U-46                                 | An unrecognized `spec.action`                                | The `Enum` marker refuses it at admission, so it is reachable only after a downgrade. `U-SM-05` covers the same path through an unrecognized step                                                                                                          |
 | U-49                                 | Two operations passing the free-check together               | Needs two stale copies of one object racing, which is `I-14`'s territory: a fake client honors `resourceVersion` but does not schedule the race                                                                                                            |
 | U-63                                 | The pod refresh                                              | Needs a Kubernetes Node carrying the control plane's management IP and a storage-node pod scheduled on it, which is fixture-heavy enough to belong in `envtest`                                                                                            |
-| U-640                                | A flex cluster adopted under a spec that omits the field     | The behavior is not decided. Adoption does not read `flex_geometry` back, and design §13, Q4 owns whether it should refuse the mismatch or report it                                                                                                       |
 | U-CM-08 … U-CM-10                    | Illegal creation edges, restore-without-hook, and the expiry | The graph's own guarantees, exercised indirectly by every creation test but not asserted on their own                                                                                                                                                      |
 | U-SM-04, U-SM-13, U-SM-15, U-SM-22   | Four machine properties                                      | `U-SM-22` needs a crash and is `M-01`. The other three are `atlas-lib/statemachine`'s own guarantees, tested there                                                                                                                                         |
 | I-02 … I-08, I-10 … I-19, I-22, I-23 | The remaining admission and lock rules                       | Needs `envtest` rows that do not exist yet. The apiserver is already started once per package, so each is a test rather than a harness                                                                                                                     |

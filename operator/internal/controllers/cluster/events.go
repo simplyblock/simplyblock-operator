@@ -42,6 +42,11 @@ const (
 	// that is not a sync-replication cluster, which no stretched cluster can be;
 	// the adoption is refused rather than joining it.
 	SyncReplicationMismatch = "SyncReplicationMismatch"
+	// FlexGeometryMismatch says the backend cluster to be adopted was created
+	// with a flex geometry the spec does not state. Both are fixed at create, so
+	// the adoption is refused rather than leaving an object that misstates the
+	// cluster's layout and cannot be corrected.
+	FlexGeometryMismatch = "FlexGeometryMismatch"
 	// ForeignNodeOnSite says a follower's site already has a node in the backend
 	// cluster that none of this site's StorageNodes is, so another installation
 	// holds the site; the adoption is held rather than putting two operators on

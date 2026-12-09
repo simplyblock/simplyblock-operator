@@ -930,13 +930,21 @@ Adoption writes a Secret named `simplyblock-cluster-{name}` holding the UUID and
 the cluster secret, owned by the CR through a controller reference.
 
 Adoption copies the stripe and the fault tolerance from the cluster record into
-`status`, and checks sync replication only for a stretched follower, which it
-refuses to adopt onto a cluster without it. Nothing else of the create-time
-layout is read back, and none of it is compared with the spec. `flexGeometry` is
-not compared with the record's `flex_geometry` either. An
-adopted cluster created with flex geometry runs with it whatever the spec says,
-and a spec that left the field out reads `false`. §13, Q4 owns whether adoption
-should refuse the mismatch or report it.
+`status`, and checks two create-time settings against what the object states.
+A stretched follower is refused a cluster without sync replication.
+
+**Every route refuses a cluster whose flex geometry the spec does not state.**
+`flexGeometry` is fixed at create on the backend cluster and immutable on the
+object, so an object adopted across a mismatch would misstate the cluster's
+lvstore cluster size for the rest of its life, with nothing able to correct it.
+The record's `flex_geometry` is compared with `spec.flexGeometry`, an unstated
+field and a record that predates the setting both reading as off, and a
+mismatch holds the cluster in `Adopting` with a `FlexGeometryMismatch` event
+naming both values. The refusal comes before the cluster Secret is written, so
+deleting the object leaves the backend cluster alone, and recreating it with
+the record's value adopts it.
+
+Nothing else of the create-time layout is read back or compared with the spec.
 
 ### 4.4 Steady-state synchronization
 
@@ -1696,6 +1704,7 @@ administrator has open. An event about an operation goes on the
 | A user-supplied field failed validation                                                                                                         | `Warning` | `InvalidConfig`          | `StorageCluster`    |
 | The creation call was rejected by the control plane                                                                                             | `Warning` | `ClusterCreationFailed`  | `StorageCluster`    |
 | An existing backend cluster was adopted rather than made                                                                                        | `Normal`  | `ClusterAdopted`         | `StorageCluster`    |
+| The backend cluster to be adopted has a flex geometry the spec does not state, so the adoption is refused                                       | `Warning` | `FlexGeometryMismatch`   | `StorageCluster`    |
 | The operation is waiting for another to release the lock                                                                                        | `Normal`  | `OperationQueued`        | `StorageClusterOps` |
 | The operation acquired the lock and started                                                                                                     | `Normal`  | `OperationStarted`       | `StorageClusterOps` |
 | The operation finished successfully                                                                                                             | `Normal`  | `OperationSucceeded`     | `StorageClusterOps` |
@@ -2040,16 +2049,14 @@ objects only, and states it as one setting covering the operations of every kind
 takes it, which is a decision about adding one field here and one predicate to this
 controller rather than about designing anything.
 
-**Q4: What adoption does when the cluster record's layout disagrees with the spec.**
-Adoption takes over a cluster as it exists (§4.3), so a `StorageCluster` written
-without `flexGeometry` and pointed at a flex cluster adopts it and reads `false`
-from then on. The object then misstates the cluster's lvstore cluster size, and
-the immutability rule keeps anyone from correcting it. The same holds for every
-create-only field the record carries and adoption does not read. The choice is
-between refusing the adoption with an event naming the field, as a stretched
-follower's sync-replication mismatch already is, and adopting while reporting the
-record's value in `status`. The record exposes `flex_geometry` on the cluster DTO,
-so either answer needs no backend change.
+**Q4: Whether adoption checks the other create-only settings as it checks flex
+geometry.** Adoption refuses a cluster whose `flex_geometry` the spec does not
+state (§4.3). The cluster record carries other settings fixed at create,
+`enable_failure_domain`, `inline_checksum`, and `atomic_4k` among them, that
+the object also holds immutable, and adoption compares none of them, so an
+adopted object can misstate any of them with nothing able to correct it. Each is
+the same refusal and the same event shape. What is open is which of them the
+record reports reliably enough on an older control plane to be compared at all.
 
 **Q5: Whether lvstores of different cluster sizes can replicate to each other.** A
 flex cluster and a non-flex cluster with a 1+x or 2+x stripe pair lvstores whose
