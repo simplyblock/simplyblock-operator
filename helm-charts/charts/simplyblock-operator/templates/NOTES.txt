@@ -18,17 +18,17 @@ the management API starts, so the first install takes a few minutes.
 
 Watch it settle:
 
-  kubectl --namespace={{ .Release.Namespace }} get controlplane simplyblock -w
+  kubectl --namespace={{ .Release.Namespace }} get controlplane {{ .Values.controlplane.name }} -w
 
 Wait for it to become Available:
 
-  kubectl --namespace={{ .Release.Namespace }} wait controlplane simplyblock \
+  kubectl --namespace={{ .Release.Namespace }} wait controlplane {{ .Values.controlplane.name }} \
     --for=jsonpath='{.status.phase}'=Available --timeout=600s
 {{- else if eq .Values.deployment.profile "empty" }}
 This deployment installs the operator alone. Nothing is running for it to act
 on until you write the objects it reconciles, in this order:
 
-  1. A ControlPlane named simplyblock, with spec.source.local to host the control
+  1. A ControlPlane, under any name, with spec.source.local to host the control
      plane here or spec.source.managed to point at one elsewhere.
   2. A SimplyblockDriver, which is what the operator builds the CSI driver from.
      Volumes cannot be provisioned until it exists.
@@ -44,7 +44,7 @@ the operator resolves that endpoint, probes it, and reports.
 Check that it is reachable (the operator applies the ControlPlane from the
 simplyblock-bootstrap-objects ConfigMap shortly after it starts):
 
-  kubectl --namespace={{ .Release.Namespace }} get controlplane simplyblock
+  kubectl --namespace={{ .Release.Namespace }} get controlplane {{ .Values.controlplane.name }}
 {{- end }}
 
 status.phase is Available once the control plane answers. Degraded means it
