@@ -301,8 +301,15 @@ rebase onto it on their first boot. The control plane stays on RHCOS 9. On
 `nvme_tcp` driver panics the kernel in hardened usercopy when a send fragment
 spans two huge pages and a local SPDK target receives it over loopback. The
 kernel fix is submitted to Red Hat, and `DISABLE_THP=false` turns the workaround off
-once RHCOS 9 carries it. Each runner records the workers' OS image, kernel, THP
-setting, and the simplyblock install in `run-info.txt`.
+once RHCOS 9 carries it.
+
+`DISABLE_SMT=true` boots the workers with `nosmt=force`, one thread per core. EC2
+takes no CPU options for metal instances, so the kernel is the only place to
+turn hyper-threading off. SPDK busy-polls a reactor on every CPU it is given,
+and the CPU manager gives it both threads of a core, so without SMT each of its
+CPUs is a whole core. The worker then has half the CPUs for everything else.
+Each runner records the workers' OS image, kernel, THP and SMT settings, and
+the simplyblock install in `run-info.txt`.
 
 Two operator defects are worked around in the step, so that it runs without a
 person: on a Helm install, a discovery run that has not appeared within five

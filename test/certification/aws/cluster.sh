@@ -52,6 +52,8 @@
 #                           certification runs every level on both. The control plane stays on rhel9
 #   DISABLE_THP             true turns transparent huge pages off on the workers (default: true on
 #                           rhel9, false on rhel10)
+#   DISABLE_SMT             true boots the workers with nosmt, one thread per core (default false);
+#                           EC2 takes no CPU options for metal instances, so the kernel does it
 #   SSH_KEY_FILE            public key for the nodes (default ~/.ssh/id_ed25519.pub)
 #   OWNER                   the owner tag on every AWS resource (default $USER)
 #   EXPIRES                 the expiry tag, a date (default three days from now); nothing acts on it
@@ -313,6 +315,23 @@ spec:
   osImageURL: $image
 EOF
   fi
+  # SPDK busy-polls a reactor on every CPU it is given, and the CPU manager
+  # gives it both threads of each core, so two spinning reactors share one
+  # core's execution units. nosmt makes every CPU a whole core, at the price of
+  # half the CPUs for everything else on the worker.
+  if [[ "$DISABLE_SMT" == "true" ]]; then
+    cat >"$INSTALL_DIR/openshift/99-worker-nosmt.yaml" <<'EOF'
+apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfig
+metadata:
+  name: 99-worker-nosmt
+  labels:
+    machineconfiguration.openshift.io/role: worker
+spec:
+  kernelArguments:
+  - nosmt=force
+EOF
+  fi
   if [[ "$DISABLE_THP" == "true" ]]; then
     cat >"$INSTALL_DIR/openshift/99-worker-disable-thp.yaml" <<'EOF'
 apiVersion: machineconfiguration.openshift.io/v1
@@ -337,6 +356,8 @@ cmd_create() {
     *) die "WORKER_OS is rhel9 or rhel10, not $WORKER_OS" ;;
   esac
   [[ "$DISABLE_THP" == true || "$DISABLE_THP" == false ]] || die "DISABLE_THP is true or false, not $DISABLE_THP"
+  DISABLE_SMT="${DISABLE_SMT:-false}"
+  [[ "$DISABLE_SMT" == true || "$DISABLE_SMT" == false ]] || die "DISABLE_SMT is true or false, not $DISABLE_SMT"
   check_delegation
   [[ -x "$(tools_dir)/openshift-install" ]] || download_tools
   render_config
@@ -344,7 +365,8 @@ cmd_create() {
   [[ "$WORKER_OS" == rhel10 ]] && os_image="$(rhcos10_image)"
   echo "creating $CLUSTER_NAME.$BASE_DOMAIN: OpenShift $(cat "$STATE_DIR/ocp-version")," \
     "$CONTROL_PLANE_REPLICAS x $CONTROL_PLANE_TYPE control plane, $WORKER_REPLICAS x $WORKER_TYPE workers ($WORKER_OS," \
-    "THP $([[ "$DISABLE_THP" == true ]] && echo off || echo default)), $ZONE"
+    "THP $([[ "$DISABLE_THP" == true ]] && echo off || echo default)," \
+    "SMT $([[ "$DISABLE_SMT" == true ]] && echo off || echo on)), $ZONE"
   installer create manifests --dir "$INSTALL_DIR" --log-level=info
   add_kdump_manifest
   add_worker_os_manifests "$os_image"

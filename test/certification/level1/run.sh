@@ -217,6 +217,7 @@ fi
   echo "OpenShift:      $VERSION"
   echo "workers:        $(worker_os | paste -sd';' -)"
   echo "THP:            $(worker_thp)"
+  echo "SMT:            $(worker_smt)"
   echo "simplyblock:    $(simplyblock_install)"
   echo "tests image:    $TESTS_IMAGE"
   echo "profile:        $PROFILE"

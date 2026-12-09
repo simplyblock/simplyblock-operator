@@ -24,6 +24,16 @@ worker_thp() {
   fi
 }
 
+# worker_smt prints whether a MachineConfig boots the workers with one thread
+# per core (aws/cluster.sh names it 99-worker-nosmt).
+worker_smt() {
+  if oc get machineconfig 99-worker-nosmt >/dev/null 2>&1; then
+    echo "off (MachineConfig 99-worker-nosmt)"
+  else
+    echo "on"
+  fi
+}
+
 # simplyblock_install prints how simplyblock is installed: the operator's
 # ClusterServiceVersion and catalog for an OLM install, the chart otherwise, and
 # the operator image either way.

@@ -265,6 +265,7 @@ VERSION="$(oc get clusterversion version -o jsonpath='{.status.desired.version}'
   echo "step:            $STEP"
   echo "workers:         $(worker_os | paste -sd';' -)"
   echo "THP:             $(worker_thp)"
+  echo "SMT:             $(worker_smt)"
   echo "simplyblock:     $(simplyblock_install)"
   echo "harness:         $HARNESS_REF"
   echo "harness image:   $HARNESS_IMAGE"
