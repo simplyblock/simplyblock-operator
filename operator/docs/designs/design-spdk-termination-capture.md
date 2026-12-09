@@ -3,8 +3,8 @@
 **Status:** Phases 1 to 4 implemented (simplyblock/ultra#255,
 simplyblock/sbcli#1787, and the operator side in this PR), not yet built or
 live-tested. Phase 5: the backtrace of a hung process (simplyblock/sbcli#1787)
-and the structured abort reason (simplyblock/ultra#255) implemented; collecting
-the records into the support bundle open (§13)
+and the structured abort reason (simplyblock/ultra#255) implemented; the records
+stay on the workers rather than in the support bundle (§13, decided)
 **Author:** geoffrey1330
 **Date:** 2026-12-09
 **Origin:** [`event-audit.md`](../event-audit.md), deferred from
@@ -560,7 +560,7 @@ SNodeAPI only finds the core (§7.1).
 | 2 | Capture before delete, kill reasons, tail and evidence on the host; Docker mode in the same layout; `events` list in the storage-node role and the host's core directories mounted read-only on SNodeAPI (implemented) | sbcli, operator |
 | 3 | Classifier (run by the agent), `SpdkTermination`, collection by the health-check service, `snode_spdk_terminated`, `StorageNodeDTO.last_spdk_termination`, API and CLI (implemented) | sbcli |
 | 4 | `status.lastTermination`, the core analysis Job and its events (implemented; the bridge needed no new rule) | operator |
-| 5 | Backtrace before killing a hung process (implemented); structured abort reason from the JC (implemented in simplyblock/ultra#255, no fork change); support bundle collects tails and analyses (open, §13) | sbcli, simplyblock/spdk, ultra, operator |
+| 5 | Backtrace before killing a hung process (implemented); structured abort reason from the JC (implemented in simplyblock/ultra#255, no fork change); support bundle: the files stay on the worker (decided, §13) | sbcli, simplyblock/spdk, ultra, operator |
 
 Phases 1 to 3 are useful on their own. The record exists before the operator
 shows it.
@@ -584,13 +584,14 @@ shows it.
 4. **Exhaustion lines in the fork.** List the SPDK and DPDK messages for mempool,
    iobuf and hugepage exhaustion, at startup and at runtime, and add them to the
    signs.
-5. **The support bundle.** Each node's latest end is already in the bundle, in the
-   StorageNode YAML. The records on the workers (log tails, backtraces, gdb
-   output) are not. Reading them from a customer's cluster takes `kubectl exec`
-   into each storage-node agent, which the bundle script's rule "the bundle only
-   reads" does not allow today and which needs `pods/exec`. Either the rule makes
-   room for this one read-only `tar`, or the agent serves the records over the
-   API server's pod proxy (`kubectl get --raw`, which stays within `get`), or the
-   bundle leaves them on the worker.
+5. **The support bundle (decided: the files stay on the worker).** Each node's
+   latest end is in the bundle, in the StorageNode YAML, and the control plane
+   keeps the verdict and its lines for the last 20 ends. The files on the workers
+   (log tails, backtraces, gdb output) are not collected: reading them would take
+   `kubectl exec` into each storage-node agent, which the bundle script's rule
+   "the bundle only reads" does not allow and which needs `pods/exec`. Every
+   record names where its files are (`host_path`, the backtrace's and the
+   analysis's paths), so support asks for them by path when the verdict is not
+   enough.
 6. **Retention.** 20 ends per node on the host and in FDB, cores left to the
    host's own cleanup. Is that the right default, and who prunes `/var/crash`?
