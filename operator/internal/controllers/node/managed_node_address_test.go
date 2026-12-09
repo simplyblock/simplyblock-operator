@@ -25,7 +25,7 @@ import (
 
 func managedControlPlaneSingleton() *simplyblockv1alpha2.ControlPlane {
 	return &simplyblockv1alpha2.ControlPlane{
-		ObjectMeta: metav1.ObjectMeta{Name: SingletonControlPlaneName, Namespace: opsNamespace},
+		ObjectMeta: metav1.ObjectMeta{Name: "simplyblock", Namespace: opsNamespace},
 		Spec: simplyblockv1alpha2.ControlPlaneSpec{
 			Source: simplyblockv1alpha2.ControlPlaneSource{
 				Managed: &simplyblockv1alpha2.ManagedControlPlane{
@@ -38,7 +38,7 @@ func managedControlPlaneSingleton() *simplyblockv1alpha2.ControlPlane {
 
 func localControlPlaneSingleton() *simplyblockv1alpha2.ControlPlane {
 	return &simplyblockv1alpha2.ControlPlane{
-		ObjectMeta: metav1.ObjectMeta{Name: SingletonControlPlaneName, Namespace: opsNamespace},
+		ObjectMeta: metav1.ObjectMeta{Name: "simplyblock", Namespace: opsNamespace},
 		Spec: simplyblockv1alpha2.ControlPlaneSpec{
 			Source: simplyblockv1alpha2.ControlPlaneSource{
 				Local: &simplyblockv1alpha2.LocalControlPlane{Image: "docker.io/simplyblock/simplyblock:1.0"},

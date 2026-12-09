@@ -28,38 +28,6 @@ import (
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 )
 
-// A ControlPlane under any other name is ignored and sits inert, which is the
-// singleton enforced by convention. Reconciling one would install a second
-// control plane beside the first.
-func TestAControlPlaneThatIsNotTheSingletonIsIgnored(t *testing.T) {
-	other := localControlPlane()
-	other.Name = "a-second-one"
-	c := newClient(t, other)
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
-
-	result, err := r.Reconcile(context.Background(), ctrl.Request{
-		NamespacedName: client.ObjectKeyFromObject(other),
-	})
-	if err != nil {
-		t.Fatalf("Reconcile: %v", err)
-	}
-	if result.RequeueAfter != 0 {
-		t.Errorf("RequeueAfter = %s, want 0: an ignored object is not looked at again",
-			result.RequeueAfter)
-	}
-
-	var after simplyblockv1alpha2.ControlPlane
-	if err := c.Get(context.Background(), client.ObjectKeyFromObject(other), &after); err != nil {
-		t.Fatalf("read the object back: %v", err)
-	}
-	if after.Status.Phase != "" {
-		t.Errorf("status.phase = %s, want nothing written at all", after.Status.Phase)
-	}
-	if len(after.Finalizers) != 0 {
-		t.Errorf("finalizers = %v, want none on an object the controller ignores", after.Finalizers)
-	}
-}
-
 // A ControlPlane is one per Kubernetes cluster, not one per namespace. Two of
 // them reconciling at once apply the same fixed-name cluster-scoped RBAC under
 // the same managed-by label, so each overwrites the other's and either one's

@@ -28,6 +28,7 @@ import (
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/upgrade"
+	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
 // The identities of the generic steps.
@@ -42,7 +43,6 @@ const (
 // The objects a deployment's rollout reads by name.
 const (
 	operatorContainer = "manager"
-	controlPlaneName  = "simplyblock"
 )
 
 // operatorDeployments are the names the operator Deployment has: the chart's,
@@ -318,10 +318,17 @@ func upgradeControlPlane(target Version, o Options) upgrade.Step {
 				if err := awaitAvailableControlPlane(ctx, s, o); err != nil {
 					return err
 				}
+				cp, err := readControlPlane(ctx, s)
+				if err != nil {
+					return err
+				}
+				if cp == nil {
+					return fmt.Errorf("no ControlPlane in %s to upgrade", s.Namespace)
+				}
 				ops = &simplyblockv1alpha2.ControlPlaneOps{
 					ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: s.Namespace},
 					Spec: simplyblockv1alpha2.ControlPlaneOpsSpec{
-						ControlPlaneRef: controlPlaneName,
+						ControlPlaneRef: cp.Name,
 						Action:          simplyblockv1alpha2.ControlPlaneOpsActionUpgrade,
 						Upgrade:         &simplyblockv1alpha2.UpgradeSpec{Image: crdtypes.ImageReference(o.SimplyblockImage)},
 					},
@@ -587,15 +594,14 @@ func verify() upgrade.Step {
 }
 
 func readControlPlane(ctx context.Context, s *upgrade.Scope) (*simplyblockv1alpha2.ControlPlane, error) {
-	var cp simplyblockv1alpha2.ControlPlane
-	err := s.Client.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: controlPlaneName}, &cp)
+	cp, err := utils.FindControlPlane(ctx, s.Client, s.Namespace)
 	if apierrors.IsNotFound(err) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read the ControlPlane: %w", err)
 	}
-	return &cp, nil
+	return cp, nil
 }
 
 // readOps reads an operation by name, and nil when there is none.

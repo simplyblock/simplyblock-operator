@@ -64,6 +64,11 @@ jobs:
           make -C operator yq
           helm-charts/scripts/test-image-values.sh
 
+      - name: ControlPlane name values
+        run: |
+          make -C operator yq
+          helm-charts/scripts/test-controlplane-name-values.sh
+
       - name: Hub work agent values
         run: |
           make -C operator yq

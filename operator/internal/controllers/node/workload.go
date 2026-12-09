@@ -137,9 +137,8 @@ func (w *Workload) workloadNames(ctx context.Context, namespace, cluster string)
 // cannot tell falls back to the address that has always worked for a control
 // plane this cluster hosts.
 func (w *Workload) managedNodeAddress(ctx context.Context, worker, namespace string) (string, bool) {
-	var cp simplyblockv1alpha2.ControlPlane
-	key := client.ObjectKey{Namespace: namespace, Name: SingletonControlPlaneName}
-	if err := w.Get(ctx, key, &cp); err != nil || cp.Spec.Source.Managed == nil {
+	cp, err := utils.FindControlPlane(ctx, w.Client, namespace)
+	if err != nil || cp.Spec.Source.Managed == nil {
 		return "", false
 	}
 
