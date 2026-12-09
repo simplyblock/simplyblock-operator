@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Capturing each client node's NFS traffic, headers only, for the whole run.
 
 The metadata workload records what a call returned and the restart log records when the

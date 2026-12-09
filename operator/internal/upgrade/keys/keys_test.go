@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the key inventory. What matters is that a conflict is found where
 // one exists and not invented where none does, since the second kind of mistake
 // blocks an upgrade on an object that is perfectly fine.

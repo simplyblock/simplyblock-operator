@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Who installed an add-on and whether it is current: the marker object's
 // installed-by label and manifest digest decide whether the operator installs,
 // upgrades, or leaves it alone.
@@ -51,7 +54,7 @@ func crdRef(name string) objectRef {
 // Digest identifies the manifest and the mirror registry it is installed with,
 // so a new operator release or a changed registry both read as Outdated.
 func (p Prerequisite) Digest(opts InstallOptions) string {
-	raw, err := manifests.ReadFile(p.file)
+	raw, err := readManifest(p.file)
 	if err != nil {
 		panic(err) // the embedded set is fixed at build time
 	}

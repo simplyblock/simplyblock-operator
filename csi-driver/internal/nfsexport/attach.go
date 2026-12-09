@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Attaching the backing namespace of a pNFS export to a client host.
 //
 // A client is an NVMe-oF initiator for the same namespace the metadata server

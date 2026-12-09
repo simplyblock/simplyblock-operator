@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The result a validation Job reports, and how the operator reads it back.
 //
 // A Job that completed only says its process exited zero, and the validate

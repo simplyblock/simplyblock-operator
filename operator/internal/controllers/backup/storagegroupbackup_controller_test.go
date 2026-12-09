@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the StorageGroupBackup reconciler: it takes one generation of the
 // group its claims belong to, backs it up as one unit, and follows the member
 // copies. The counts of what the control plane was asked are the assertions,
@@ -121,23 +124,25 @@ func (f *fakeGroupStream) GroupTriggers() <-chan event.GenericEvent { return nil
 // group and bound to a volume of the given cluster, and the volume it is bound to.
 func memberClaim(name, lvolID, clusterID string) (*corev1.PersistentVolumeClaim, *corev1.PersistentVolume) {
 	pvName := "pv-" + name
-	return &corev1.PersistentVolumeClaim{
-			ObjectMeta: metav1.ObjectMeta{
-				Name: name, Namespace: groupBackupNamespace,
-				Labels: map[string]string{consistencyGroupLabel: testGroupName},
-			},
-			Spec: corev1.PersistentVolumeClaimSpec{VolumeName: pvName},
-		}, &corev1.PersistentVolume{
-			ObjectMeta: metav1.ObjectMeta{Name: pvName},
-			Spec: corev1.PersistentVolumeSpec{
-				ClaimRef: &corev1.ObjectReference{Name: name, Namespace: groupBackupNamespace},
-				PersistentVolumeSource: corev1.PersistentVolumeSource{
-					CSI: &corev1.CSIPersistentVolumeSource{
-						VolumeHandle: clusterID + ":" + testPoolID + ":" + lvolID, FSType: "xfs",
-					},
+	pvc := &corev1.PersistentVolumeClaim{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: name, Namespace: groupBackupNamespace,
+			Labels: map[string]string{consistencyGroupLabel: testGroupName},
+		},
+		Spec: corev1.PersistentVolumeClaimSpec{VolumeName: pvName},
+	}
+	pv := &corev1.PersistentVolume{
+		ObjectMeta: metav1.ObjectMeta{Name: pvName},
+		Spec: corev1.PersistentVolumeSpec{
+			ClaimRef: &corev1.ObjectReference{Name: name, Namespace: groupBackupNamespace},
+			PersistentVolumeSource: corev1.PersistentVolumeSource{
+				CSI: &corev1.CSIPersistentVolumeSource{
+					VolumeHandle: clusterID + ":" + testPoolID + ":" + lvolID, FSType: "xfs",
 				},
 			},
-		}
+		},
+	}
+	return pvc, pv
 }
 
 // newGroupBackupReconciler holds a StorageGroupBackup for testGroupName in the

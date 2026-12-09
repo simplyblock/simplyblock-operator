@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package controlplane
 
 import (
@@ -161,6 +164,7 @@ func (c *Client) ListVolumes(ctx context.Context, clusterID, poolID string) ([]l
 			SizeBytes:     uint64(d.Size),
 			NQN:           d.Nqn,
 			StorageNodeID: nodeID(d.StorageNodeId),
+			Status:        d.Status,
 		})
 	}
 	return out, nil

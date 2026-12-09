@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // U-54 to U-58, U-63 to U-67, and U-75: what happens when the reconcile meets a
 // deployment a Helm release installed.
 //
@@ -25,17 +28,19 @@ import (
 
 // helmMeta is what a release leaves behind, measured from the live namespace.
 func helmMeta() (map[string]string, map[string]string) {
-	return map[string]string{
-			"app.kubernetes.io/managed-by": "Helm",
-			"chart":                        "simplyblock-operator",
-			"chartVersion":                 "26.2.7",
-			"heritage":                     "Helm",
-			"release":                      "simplyblock-operator",
-			"revision":                     "1",
-		}, map[string]string{
-			"meta.helm.sh/release-name":      "simplyblock-operator",
-			"meta.helm.sh/release-namespace": "simplyblock",
-		}
+	labels := map[string]string{
+		"app.kubernetes.io/managed-by": "Helm",
+		"chart":                        "simplyblock-operator",
+		"chartVersion":                 "26.2.7",
+		"heritage":                     "Helm",
+		"release":                      "simplyblock-operator",
+		"revision":                     "1",
+	}
+	annotations := map[string]string{
+		"meta.helm.sh/release-name":      "simplyblock-operator",
+		"meta.helm.sh/release-namespace": "simplyblock",
+	}
+	return labels, annotations
 }
 
 // chartInstalledNodeDaemonSet is the object a chart install leaves running,
@@ -470,4 +475,20 @@ func TestFinalizerReachesADisabledSnapshotClass(t *testing.T) {
 	if !found {
 		t.Error("a snapshot class applied before the toggle went false would outlive the object")
 	}
+}
+
+// The csi-addons auth-delegator binding is cluster-scoped, so the garbage
+// collector never removes it. Left behind, it grants system:auth-delegator to
+// any later ServiceAccount that takes the controller plugin's name.
+func TestFinalizerReachesTheCSIAddonsAuthDelegatorBinding(t *testing.T) {
+	r := &SimplyblockDriverReconciler{Scheme: reconcilerScheme(t)}
+	d := testDriver("simplyblock")
+	want := csiAddonsAuthDelegatorBinding(d).GetName()
+
+	for _, obj := range r.ownedClusterScoped(d) {
+		if _, ok := obj.(*rbacv1.ClusterRoleBinding); ok && obj.GetName() == want {
+			return
+		}
+	}
+	t.Errorf("the ClusterRoleBinding %s would outlive the object", want)
 }

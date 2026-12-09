@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The events a volume operation emits.
 //
 // They land on the PersistentVolumeOps, which is the audit record. That has one

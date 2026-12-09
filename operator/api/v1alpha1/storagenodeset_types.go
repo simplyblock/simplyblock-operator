@@ -1,18 +1,5 @@
-/*
-Copyright 2025.
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-    http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
-*/
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
 
 package v1alpha1
 
@@ -76,9 +63,11 @@ type StorageNodeSetSpec struct {
 	JournalManagerSpec *JournalManagerSpec `json:"journalManager,omitempty"`
 	// +operator-sdk:csv:customresourcedefinitions:type=spec,displayName="PCIe Allow List"
 	// PcieAllowList is the list of PCI addresses allowed for use.
+	// +kubebuilder:validation:items:Pattern=`^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$`
 	PcieAllowList []string `json:"pcieAllowList,omitempty"`
 	// +operator-sdk:csv:customresourcedefinitions:type=spec,displayName="PCIe Deny List"
 	// PcieDenyList is the list of PCI addresses excluded from use.
+	// +kubebuilder:validation:items:Pattern=`^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$`
 	PcieDenyList []string `json:"pcieDenyList,omitempty"`
 	// +operator-sdk:csv:customresourcedefinitions:type=spec,displayName="PCIe Model"
 	// PcieModel filters devices by PCI model.

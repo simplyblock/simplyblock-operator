@@ -2,6 +2,10 @@
 name: house-style
 description: The writing house style of this repository and the gates that enforce it: American English, the Oxford comma, the lowercase simplyblock brand, product-name spelling, punctuation, and impersonal third-person voice. Applies to the design documents and test plans below operator/docs/ and to the prose in Go, Python, and YAML comments. Use when writing or editing any of those, and when a gate reports a finding that has to be resolved.
 ---
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
 
 # House style
 

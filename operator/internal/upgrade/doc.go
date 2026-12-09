@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package upgrade is the extension framework the API upgrade and the
 // resource-model migration are written in.
 //

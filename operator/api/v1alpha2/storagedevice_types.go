@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // StorageDevice is one storage backend device belonging to one storage node,
 // expressed as a Kubernetes resource. Objects are discovered rather than
 // declared: the operator creates them from what the control plane reports on the
@@ -321,14 +324,18 @@ type DeviceHealth struct {
 type StorageDeviceSpec struct {
 	// NodeRef names the StorageNode this device belongs to. The node owns this
 	// object by controller reference, so deleting the node deletes its devices.
+	// The operator's device mirror writes it when it creates the object.
 	// +kubebuilder:validation:Required
 	// +k8s:immutable
+	// +simplyblock:operatorManaged
 	NodeRef string `json:"nodeRef"`
 
 	// DeviceID is the control plane's identifier for the device. With NodeRef it
-	// is the whole of this object's identity.
+	// is the whole of this object's identity, and the device mirror writes it the
+	// same way.
 	// +kubebuilder:validation:Required
 	// +k8s:immutable
+	// +simplyblock:operatorManaged
 	DeviceID string `json:"deviceID"`
 }
 
@@ -365,6 +372,11 @@ type StorageDeviceStatus struct {
 	ClusterID string `json:"clusterID,omitempty"`
 	// +optional
 	NodeID string `json:"nodeID,omitempty"`
+
+	// ClusterDeviceOrder is the device's cluster-wide index, which the control
+	// plane's distrib events name a device by (storage_id).
+	// +optional
+	ClusterDeviceOrder *int32 `json:"clusterDeviceOrder,omitempty"`
 
 	// Site is the sync-replication site of the device's node, copied from the
 	// node; empty off a sync cluster.

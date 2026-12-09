@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Decoding the LBA formats from Identify Namespace buffers built to the layout
 // the kernel's struct nvme_id_ns gives, and listing a controller's namespaces
 // from a sysfs tree.

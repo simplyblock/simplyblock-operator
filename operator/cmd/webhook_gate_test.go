@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the ordering between the operator's admission webhooks and its
 // controllers: a controller holds its first reconcile until the webhook Service
 // can be reached, and the pod reports ready only once the webhook serves.
@@ -105,7 +108,7 @@ func TestAGatedRunnableReturnsWhenTheManagerStops(t *testing.T) {
 	go func() { done <- rec.added[0].Start(ctx) }()
 	cancel()
 	select {
-	case <-done:
+	case <-done: //nolint:errcheck // only that the runnable returns is under test, not what it returns
 	case <-time.After(2 * time.Second):
 		t.Fatal("the gated runnable kept waiting after its context ended")
 	}

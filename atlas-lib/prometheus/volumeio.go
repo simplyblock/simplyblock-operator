@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Per-volume IOPS and throughput, which the rebalancer ranks volumes by. It is
 // separate from the capacity family because the control plane exports these as
 // cumulative counters that have to be turned into rates and added together

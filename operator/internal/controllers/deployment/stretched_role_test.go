@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package deployment
 
 // A role swap on an expanded stretched cluster: the hub re-delivers the site's

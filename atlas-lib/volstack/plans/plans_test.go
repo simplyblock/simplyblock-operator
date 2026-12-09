@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the plan shapes have to guarantee.
 //
 // Shape, mostly: every test here reads a plan's layer names and compares them

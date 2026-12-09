@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The Remove action: draining a node before it leaves.
 //
 // Removing a storage node destroys it, and every logical volume whose data lives
@@ -202,8 +205,14 @@ func (r *StorageNodeOpsReconciler) drainValidate(
 // computed here, from the StorageNodes, by the rule the control plane enforces
 // (cluster.RemovalBalanceViolation). The control plane's own admission, which
 // also covers fault-tolerance headroom, replica relocation, and active tasks,
-// is asked through its read-only check; a control plane that does not offer
-// one runs the admission inside prepare-removal only, as it always has.
+// is asked through its read-only check.
+//
+// A control plane that does not offer the check runs the admission inside
+// prepare-removal only, after the drain has shut the node down. No other call
+// asks it without acting on it: prepare-removal on a running node admits it,
+// marks it pending_removal, and shuts it down forced, inside one request. The
+// drain therefore goes on, and says before the shutdown what was not checked
+// and what a refusal then costs (RemovalAdmissionUnchecked).
 func (r *StorageNodeOpsReconciler) removalRefusal(
 	ctx context.Context, ops *simplyblockv1alpha2.StorageNodeOps, clusterID, nodeID string,
 ) (string, error) {
@@ -215,10 +224,20 @@ func (r *StorageNodeOpsReconciler) removalRefusal(
 	if err != nil {
 		return "", fmt.Errorf("ask the removal admission of node %s: %w", ops.Spec.NodeRef, err)
 	}
+	if !offered {
+		r.emit(ctx, ops, corev1.EventTypeWarning, RemovalAdmissionUnchecked, fmt.Sprintf(
+			"node %s is shut down before the control plane's removal admission runs, because this "+
+				"control plane offers no read-only check. The shutdown checks fault-tolerance headroom "+
+				"and active tasks, and the failure-domain balance was checked here. Replica relocation "+
+				"and the rest of the admission run only in prepare-removal: a refusal there leaves the "+
+				"node offline and fails the operation, and a Restart operation brings the node back",
+			ops.Spec.NodeRef))
+		return "", nil
+	}
 	// The flag decides, not the text: a refusal that comes without a reason
 	// is still a refusal, and reading it as an admission would shut the node
 	// down for a removal the control plane declined.
-	if offered && !answer.Admitted {
+	if !answer.Admitted {
 		if answer.Reason == "" {
 			return "the control plane did not admit the removal and gave no reason", nil
 		}
@@ -305,7 +324,7 @@ func (r *StorageNodeOpsReconciler) workerKeepsANode(
 // Only a node still running is shut down: one already offline is not shut down
 // again, one in_shutdown is under a shutdown already, and one in a removal status
 // is past this step. A 409 is a shutdown the control plane cannot run yet, and
-// the step holds on it (shutdownDeferral). Any other 4xx is a refusal that
+// the step holds on it (answered). Any other 4xx is a refusal that
 // changed nothing, with the node still serving, so the operation fails. A
 // timeout or a 5xx is retried, and the next pass reads the node.
 //
@@ -326,17 +345,8 @@ func (r *StorageNodeOpsReconciler) drainShutDown(
 	}
 
 	claimed, err := r.once(ctx, ops, func() error {
-		if err := r.API.ShutdownNode(ctx, clusterID, nodeID); err != nil {
-			if deferral := shutdownDeferral(ops, err); deferral != nil {
-				return deferral
-			}
-			if refused(err) {
-				return fatalf("the control plane refused to shut node %s down for its removal: %v",
-					ops.Spec.NodeRef, err)
-			}
-			return fmt.Errorf("shut node %s down: %w", ops.Spec.NodeRef, err)
-		}
-		return nil
+		return answered(r.API.ShutdownNode(ctx, clusterID, nodeID, false),
+			RemovalDeferred, "the shutdown of node "+ops.Spec.NodeRef+" for its removal", "")
 	})
 	return claimed && err == nil, err
 }
@@ -593,21 +603,6 @@ func (r *StorageNodeOpsReconciler) clusterBusy(clusterID string) string {
 		return "is rebalancing"
 	}
 	return ""
-}
-
-// shutdownDeferral reads the answer to the removal's shutdown and returns the
-// hold to report when the control plane answered 409, which is how it says a
-// graceful shutdown's precondition is not met yet, and nil otherwise. Every
-// such precondition clears by itself, the node is still serving while the step
-// waits, and the claim's lease sends the shutdown again at most once a minute.
-func shutdownDeferral(ops *simplyblockv1alpha2.StorageNodeOps, err error) error {
-	var answer *ControlPlaneError
-	if !errors.As(err, &answer) || answer.Status != http.StatusConflict {
-		return nil
-	}
-	return blockedf(RemovalDeferred,
-		"the control plane deferred the shutdown of node %s for its removal: %s; it is asked again",
-		ops.Spec.NodeRef, refusalReason(answer.Body))
 }
 
 // refused reports whether the control plane answered with a 4xx, which is its

@@ -1,8 +1,11 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 apiVersion: v1
 data:
   report.json: |-
     {
-      "version": 12,
+      "version": 14,
       "node": "worker-01",
       "probedAt": "2026-09-18T09:00:00Z",
       "cpu": {
@@ -118,6 +121,10 @@ data:
         {
           "name": "nvme0n1",
           "path": "/dev/nvme0n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00005e0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00005e0000001"
+          ],
           "pciAddress": "0000:5e:00.0",
           "sizeBytes": 3298534883328,
           "kind": "Disk",
@@ -130,6 +137,10 @@ data:
         {
           "name": "nvme1n1",
           "path": "/dev/nvme1n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00005f0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00005f0000001"
+          ],
           "pciAddress": "0000:5f:00.0",
           "sizeBytes": 3298534883328,
           "kind": "Disk",
@@ -142,6 +153,10 @@ data:
         {
           "name": "nvme2n1",
           "path": "/dev/nvme2n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000600000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000600000001"
+          ],
           "pciAddress": "0000:60:00.0",
           "sizeBytes": 3298534883328,
           "kind": "Disk",
@@ -154,6 +169,10 @@ data:
         {
           "name": "nvme3n1",
           "path": "/dev/nvme3n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.0000610000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.0000610000001"
+          ],
           "pciAddress": "0000:61:00.0",
           "sizeBytes": 3298534883328,
           "kind": "Disk",
@@ -166,10 +185,15 @@ data:
         {
           "name": "nvme0n1p1",
           "path": "/dev/nvme0n1p1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00005e0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00005e0000001"
+          ],
           "pciAddress": "0000:5e:00.0",
           "sizeBytes": 549755813888,
           "kind": "Partition",
           "transport": "NVMe",
+          "parent": "nvme0n1",
           "model": "SAMSUNG MZQL23T8HCLS-00A07",
           "numaNode": 0,
           "available": true,
@@ -178,6 +202,10 @@ data:
         {
           "name": "loop0",
           "path": "/dev/loop0",
+          "stablePath": "/dev/disk/by-id/virtio-loop0",
+          "links": [
+            "/dev/disk/by-id/virtio-loop0"
+          ],
           "sizeBytes": 68719476736,
           "kind": "Loop",
           "numaNode": 0,
@@ -187,6 +215,10 @@ data:
         {
           "name": "loop1",
           "path": "/dev/loop1",
+          "stablePath": "/dev/disk/by-id/virtio-loop1",
+          "links": [
+            "/dev/disk/by-id/virtio-loop1"
+          ],
           "sizeBytes": 68719476736,
           "kind": "Loop",
           "numaNode": 0,

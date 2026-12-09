@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Migration-outcome detectors — the run's success rate, and how it failed.
 
 Deliberately rate-based rather than per-migration: one failed migration in a long run is

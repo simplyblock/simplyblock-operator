@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Conversion of ControlPlane between this version and the v1alpha2 hub.
 //
 // Two properties move (design-property-renames.md §2.4 and §2.5): the top-level
@@ -140,7 +143,6 @@ func unstashControlPlaneTLS(meta *metav1.ObjectMeta) v1alpha2.ControlPlaneTLS {
 	return v1alpha2.ControlPlaneTLS{
 		EnableTLS:       ptr.To(false),
 		EnableMutualTLS: ptr.To(false),
-		Provider:        v1alpha2.ControlPlaneTLSCertManager,
 	}
 }
 

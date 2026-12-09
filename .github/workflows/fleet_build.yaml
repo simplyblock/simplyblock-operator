@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 name: "Fleet: Docker Build"
 
 # The fleet image carries both fleet binaries: the hub's fleet manager, which
@@ -34,14 +37,17 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
-      # Quay.io ships customer-facing images, so only a release run (one that
-      # names a version) logs in and pushes there.
+      # Docker Hub, ECR Public, and Quay.io are public registries, so only a
+      # release run (one that names a version) logs in and pushes there. A
+      # branch build pushes only to the internal registry.
       - name: Log in to container registries
         id: login
         uses: ./.github/actions/registry-login
         with:
+          dockerhub: ${{ inputs.version != '' }}
           dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
           dockerhub-password: ${{ secrets.DOCKERHUB_TOKEN }}
+          ecr: ${{ inputs.version != '' }}
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           quay: ${{ inputs.version != '' }}
@@ -70,22 +76,24 @@ jobs:
           # carry the tag's leading "v."
           echo "label_version=${tag#v}" >> "$GITHUB_OUTPUT"
 
-      # Quay.io is only listed on a release run, matching the login step above.
+      # Docker Hub, ECR, and Quay.io are only listed on a release run, matching
+      # the login step above. A branch build pushes only to the internal
+      # registry.
       - name: Determine target tags
         id: tags
         run: |
           {
             echo "tags<<EOF"
-            echo "${IMAGE_NAME}:${{ steps.image_tag.outputs.tag }}"
-            echo "${{ steps.login.outputs.ecr-registry }}/${ECR_IMAGE_NAME}:${{ steps.image_tag.outputs.tag }}"
             echo "${INTERNAL_IMAGE_NAME}:${{ steps.image_tag.outputs.tag }}"
             if [ -n "${{ inputs.version }}" ]; then
+              echo "${IMAGE_NAME}:${{ steps.image_tag.outputs.tag }}"
+              echo "${{ steps.login.outputs.ecr-registry }}/${ECR_IMAGE_NAME}:${{ steps.image_tag.outputs.tag }}"
               echo "${QUAY_IMAGE_NAME}:${{ steps.image_tag.outputs.tag }}"
             fi
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Build and push multi-arch fleet image (DockerHub + ECR + Quay + Internal)
+      - name: Build and push multi-arch fleet image (Internal; DockerHub + ECR + Quay on release)
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .

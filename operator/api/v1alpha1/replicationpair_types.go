@@ -1,18 +1,5 @@
-/*
-Copyright 2025.
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-    http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
-*/
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
 
 package v1alpha1
 
@@ -23,7 +10,9 @@ import (
 // ReplicationPairSpec defines the source and target clusters for a replication relationship.
 type ReplicationPairSpec struct {
 	// SourceCluster is the name of the local StorageCluster (the replication source).
+	// It cannot change once set.
 	// +kubebuilder:validation:Required
+	// +k8s:immutable
 	SourceCluster string `json:"sourceCluster"`
 
 	// TargetCluster is the name or UUID of the remote cluster (the replication target).
@@ -31,6 +20,32 @@ type ReplicationPairSpec struct {
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="targetCluster is immutable"
 	TargetCluster string `json:"targetCluster"`
+
+	// Peer names the control plane that manages TargetCluster when it is not
+	// this site's own: each site runs its own control plane and the two share no
+	// database (the control-plane split). The backend target is then created with
+	// the peer's endpoint and credential, and the CSI driver gets an entry for
+	// TargetCluster through the peer, so a volume handle naming it resolves.
+	// Unset: TargetCluster is in this site's control plane, as before.
+	// +optional
+	Peer *ReplicationPeer `json:"peer,omitempty"`
+}
+
+// ReplicationPeer is the control plane that manages a pair's target cluster.
+type ReplicationPeer struct {
+	// Endpoint is the root URL of the peer control plane's API, e.g.
+	// http://10.70.3.21:15000.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:Pattern=`^https?://`
+	Endpoint string `json:"endpoint"`
+
+	// CredentialsSecretRef names a Secret in the pair's namespace. Its key
+	// "secret" holds the bearer credential the peer accepts for TargetCluster;
+	// its optional key "ca.crt" holds the PEM bundle that signs the peer's
+	// certificate (without it, the system trust store).
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	CredentialsSecretRef string `json:"credentialsSecretRef"`
 }
 
 // ReplicationPairStatus holds the observed state of a ReplicationPair.

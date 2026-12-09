@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The reachability gate: once the control plane reports a node online and its
 // SPDK pod holds the declared address, the CSI node plugins of the workers are
 // asked to connect to the SPDK listener, because that connection is the path a

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StorageClusterOps guard: a validating webhook on DELETE that refuses to
 // withdraw the record of an operation sitting on a step the graph declares no
 // abort edge from.
@@ -80,6 +83,8 @@ var undeletableClusterSteps = map[simplyblockv1alpha2.StorageClusterOpsStep]stri
 		"replacement pod is still coming up",
 	simplyblockv1alpha2.StorageClusterOpsStepRestartingNode: "the node is offline and is being " +
 		"brought back from the shutdown this walk performed",
+	simplyblockv1alpha2.StorageClusterOpsStepSwitching: "the write-protection switch may already " +
+		"have reached the nodes, and this operation is what waits for the cluster to report it",
 }
 
 func (v *StorageClusterOpsValidator) Handle(

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // PeerRegistry is the part of the csi-link hub S3BucketReconciler needs to
 // reach a node's CSI plugin: resolving a node name to a live gRPC connection,
 // the same join NFSExportReconciler's own PeerRegistry already makes in the

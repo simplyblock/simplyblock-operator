@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Signature edge cases a captured image cannot show.
 //
 // Every capture is one device a tool wrote one way. These are the variants of

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 ---
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
@@ -455,12 +458,14 @@ spec:
                       description: PcieAllowList overrides the list of PCI addresses
                         allowed for use on this node.
                       items:
+                        pattern: ^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$
                         type: string
                       type: array
                     pcieDenyList:
                       description: PcieDenyList overrides the list of PCI addresses
                         excluded from use on this node.
                       items:
+                        pattern: ^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$
                         type: string
                       type: array
                     pcieModel:
@@ -548,12 +553,14 @@ spec:
                 description: PcieAllowList is the list of PCI addresses allowed for
                   use.
                 items:
+                  pattern: ^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$
                   type: string
                 type: array
               pcieDenyList:
                 description: PcieDenyList is the list of PCI addresses excluded from
                   use.
                 items:
+                  pattern: ^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$
                   type: string
                 type: array
               pcieModel:

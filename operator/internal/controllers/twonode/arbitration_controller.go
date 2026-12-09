@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package twonode applies the two-node arbiter's verdicts on the edge: the
 // storage-fenced taint on the Kubernetes node of a storage node the arbiter
 // fenced, its removal once the cluster is steady again, and the remediation
@@ -17,6 +20,7 @@ import (
 	"time"
 
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -99,6 +103,8 @@ type ArbitrationReconciler struct {
 	client.Client
 	Scheme *runtime.Scheme
 	API    API
+	// Recorder records the cluster's arbitration events; nil records none.
+	Recorder events.EventRecorder
 	// Now, the clock, is time.Now when nil.
 	Now func() time.Time
 }
@@ -138,14 +144,16 @@ func (r *ArbitrationReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		if cluster.Spec.ClusterMode == simplyblockv1alpha2.ClusterModeDual && cluster.Status.UUID != "" {
 			r.pushSettings(ctx, &cluster, nil)
 		}
-		return ctrl.Result{}, r.setStatus(ctx, &cluster, nil)
+		return ctrl.Result{}, r.setStatus(ctx, &cluster, nil, nodes)
 	}
 	if cluster.Status.UUID == "" {
 		return ctrl.Result{RequeueAfter: requeueSteady}, nil
 	}
 	if len(nodes) != 2 {
-		return ctrl.Result{RequeueAfter: requeueSteady}, r.setStatus(ctx, &cluster, &simplyblockv1alpha2.ArbitrationStatus{
-			Message: "two-node arbitration needs exactly two storage nodes"})
+		// The pass stops before any taint is touched, so what the last status
+		// says is fenced still is: it is kept, with the reason beside it. A
+		// status holding the message alone read as every fence let go.
+		return ctrl.Result{RequeueAfter: requeueSteady}, r.setStatus(ctx, &cluster, withMessage(&cluster, msgNeedsTwoNodes), nodes)
 	}
 
 	rec, err := r.API.Get(ctx, &cluster)
@@ -153,15 +161,10 @@ func (r *ArbitrationReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		// Unreadable or not initialized: no verdict to follow, so nothing changes.
 		msg := "the control plane holds no arbitration record yet"
 		if err != nil {
-			msg = "cannot read the arbitration record: " + err.Error()
+			msg = msgRecordUnreadable + err.Error()
 			log.Info("arbitration record unreadable; leaving taints as they are", "error", err.Error())
 		}
-		prev := cluster.Status.Arbitration.DeepCopy()
-		if prev == nil {
-			prev = &simplyblockv1alpha2.ArbitrationStatus{}
-		}
-		prev.Message = msg
-		return ctrl.Result{RequeueAfter: requeueError}, r.setStatus(ctx, &cluster, prev)
+		return ctrl.Result{RequeueAfter: requeueError}, r.setStatus(ctx, &cluster, withMessage(&cluster, msg), nodes)
 	}
 
 	byUUID := map[string]string{}
@@ -193,7 +196,7 @@ func (r *ArbitrationReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 
 	st := &simplyblockv1alpha2.ArbitrationStatus{State: rec.State, Epoch: rec.Epoch,
 		FencedNodes: sortedKeys(fenced), HostFences: hostFences}
-	if err := r.setStatus(ctx, &cluster, st); err != nil {
+	if err := r.setStatus(ctx, &cluster, st, nodes); err != nil {
 		return ctrl.Result{}, err
 	}
 	if rec.State == stateSteady && !active {

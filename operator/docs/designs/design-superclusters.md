@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Design Document: Superclusters
 
 **Status:** Draft  
@@ -2378,8 +2383,8 @@ Appendix A.
 // NodeSetClusterOverrides is the sizing a node set's member takes in place of
 // the document's cluster template. An unset field inherits the template.
 type NodeSetClusterOverrides struct {
-	// VCPUCount is the number of vCPUs allocated to SPDK on each storage node of
-	// this member.
+	// VCPUCount is the number of vCPUs allocated to SPDK on each worker of this
+	// member.
 	// +kubebuilder:validation:Minimum=4
 	// +optional
 	VCPUCount *int32 `json:"vcpuCount,omitempty"`

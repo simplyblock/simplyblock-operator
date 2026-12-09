@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package webapi
 
 import (
@@ -51,7 +54,7 @@ func ParseClusterResponse(body []byte) (ClusterResponse, error) {
 	}
 
 	if payload.ID == "" {
-		return ClusterResponse{}, fmt.Errorf("cluster response missing id: %s", string(body))
+		return ClusterResponse{}, fmt.Errorf("cluster response missing id: %s", ErrorDetail(body))
 	}
 
 	return ClusterResponse{
@@ -82,7 +85,7 @@ func (c *Client) GetCluster(ctx context.Context, clusterUUID string) (ClusterRes
 		return ClusterResponse{}, fmt.Errorf("get cluster %s: %w", clusterUUID, err)
 	}
 	if status >= 300 {
-		return ClusterResponse{}, fmt.Errorf("get cluster %s: status %d: %s", clusterUUID, status, string(body))
+		return ClusterResponse{}, fmt.Errorf("get cluster %s: status %d: %s", clusterUUID, status, ErrorDetail(body))
 	}
 	return ParseClusterResponse(body)
 }

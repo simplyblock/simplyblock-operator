@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 These CRDs cover all resource types for Simplyblock operator.
 Apart from the standard operations (create, get, update, delete), some have additional
 actions, specified in the "action" field.
@@ -43,7 +48,6 @@ app_MainDistrEventCollector.1.8ub3urb45m7abvvsi522432fr
 app_TasksNodeAddRunner.1.mi4xkekchokfc3prwn744cw3l
 app_CapacityAndStatsCollector.1.vw55n3kxmnxzn5bnnt77p6exb
 app_TasksRunnerFailedMigration.1.8nn9u7uhpupwecq7jumrqley9
-app_TasksRunnerClusterStatus.1.nuifhdq985efldlzyxfce8747
 app_StorageNodeMonitor.1.q430g2vfpz2gambbf18arb4c8
 app_LVolMonitor.1.le2sqbw3ebgklkan2gf5fylzl
 app_TasksRunnerMigration.1.vl19rxbnquuct0t0vej6runou

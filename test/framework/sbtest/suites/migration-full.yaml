@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # The full driven migration run: the sbtest equivalent of
 #
 #   fio_migration_test.py --keep --pods 0 --runtime 7200 --ns-pods 25 \

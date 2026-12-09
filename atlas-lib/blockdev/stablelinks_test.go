@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the host's /dev/disk tree is read as, and which of a device's links is
 // the one to write down.
 //
@@ -12,6 +15,7 @@ package blockdev
 
 import (
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -96,8 +100,7 @@ func TestEveryLinkOfADeviceIsReported(t *testing.T) {
 func TestTheFilesystemsOwnNamesAreNotStableLinks(t *testing.T) {
 	dev := devTree(t, map[string]string{
 		"disk/by-uuid/0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9": "sda",
-		"disk/by-label/data":                  "sda",
-		"disk/by-path/pci-0000:00:1f.2-ata-1": "sda",
+		"disk/by-label/data": "sda",
 	})
 
 	set, err := ReadStableLinks(ScanConfig{DevRoot: dev})
@@ -221,5 +224,93 @@ func TestACandidateCarriesItsPersistentName(t *testing.T) {
 	// kernel path as though that were persistent.
 	if got := found(t, cands, "vda").StablePath; got != "" {
 		t.Errorf("vda carries the persistent name %q, and udev made it none", got)
+	}
+}
+
+// A device whose only /dev/disk links are by-path ones is recorded by its slot.
+// A virtio disk without a serial has nothing else, and the slot is the better
+// of the two names left: /dev/vdb moves when a disk ahead of it is added or
+// removed, while the PCI address moves only when this disk's own slot does.
+// The pci- link is chosen over virtio-pci-, which udev keeps only for
+// compatibility with older rules.
+func TestASlotIsRecordedWhenTheDeviceHasNoOtherName(t *testing.T) {
+	dev := devTree(t, map[string]string{
+		"disk/by-path/virtio-pci-0000:08:00.0": "vdb",
+		"disk/by-path/pci-0000:08:00.0":        "vdb",
+	})
+
+	set, err := ReadStableLinks(ScanConfig{DevRoot: dev})
+	if err != nil {
+		t.Fatalf("read the stable links: %v", err)
+	}
+
+	device := filepath.Join(dev, "vdb")
+	if got, want := set.Preferred(device), filepath.Join(dev, "disk/by-path/pci-0000:08:00.0"); got != want {
+		t.Errorf("preferred %q, want %q", got, want)
+	}
+	if got := len(set.Links(device)); got != 2 {
+		t.Errorf("vdb answers to %d links, want 2", got)
+	}
+}
+
+// Beside a by-id link, the by-path link is still reported and the by-id link is
+// still the one recorded.
+func TestABySlotLinkDoesNotDisplaceTheDevicesOwnName(t *testing.T) {
+	dev := devTree(t, map[string]string{
+		"disk/by-path/virtio-pci-0000:08:00.0": "vdb",
+		"disk/by-id/virtio-data01":             "vdb",
+	})
+
+	set, err := ReadStableLinks(ScanConfig{DevRoot: dev})
+	if err != nil {
+		t.Fatalf("read the stable links: %v", err)
+	}
+
+	device := filepath.Join(dev, "vdb")
+	if got, want := set.Preferred(device), filepath.Join(dev, "disk/by-id/virtio-data01"); got != want {
+		t.Errorf("preferred %q, want %q", got, want)
+	}
+	if got := len(set.Links(device)); got != 2 {
+		t.Errorf("vdb answers to %d links, want 2", got)
+	}
+}
+
+// A candidate carries every link its device answers to, by-path included, so a
+// filter can name the device by any of them.
+func TestACandidateCarriesEveryLinkItAnswersTo(t *testing.T) {
+	host := storageHost()
+	host.files["self/mountinfo"] = mountedBootDisk
+	host.files["swaps"] = swapOnVirtio
+	sysfs := host.write(t)
+
+	dev := devTree(t, map[string]string{
+		"disk/by-id/wwn-0x5000c500a1b2c3d4":     "sdb",
+		"disk/by-path/pci-0000:00:1f.2-ata-2.0": "sdb",
+		"disk/by-path/virtio-pci-0000:08:00.0":  "vda",
+	})
+
+	in := Inspector{
+		Config:    ScanConfig{SysfsRoot: sysfs, ProcRoot: sysfs, DevRoot: dev},
+		Prober:    NewProberWithOpener(contentOpener(nil), WithRegionSize(MinRegionSize)),
+		Exclusive: free,
+	}
+	cands, err := in.Candidates(t.Context())
+	if err != nil {
+		t.Fatalf("read the candidates: %v", err)
+	}
+
+	for name, want := range map[string][]string{
+		"sdb": {
+			filepath.Join(dev, "disk/by-id/wwn-0x5000c500a1b2c3d4"),
+			filepath.Join(dev, "disk/by-path/pci-0000:00:1f.2-ata-2.0"),
+		},
+		"vda": {filepath.Join(dev, "disk/by-path/virtio-pci-0000:08:00.0")},
+	} {
+		if got := found(t, cands, name).Links; !slices.Equal(got, want) {
+			t.Errorf("%s carries the links %v, want %v", name, got, want)
+		}
+	}
+	if got, want := found(t, cands, "vda").StablePath, filepath.Join(dev, "disk/by-path/virtio-pci-0000:08:00.0"); got != want {
+		t.Errorf("vda carries the persistent name %q, want its slot %q", got, want)
 	}
 }

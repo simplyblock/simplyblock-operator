@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # SIZE-09
 
 **Mutation.** 512 × 1 GiB pages pre-allocated, 256 free per node

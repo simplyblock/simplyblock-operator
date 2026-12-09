@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package webapi
 
 import (
@@ -202,7 +205,7 @@ func (c *Client) GetStoragePools(
 		return nil, fmt.Errorf("list storage pools: %w", err)
 	}
 	if statusCode >= 300 {
-		return nil, fmt.Errorf("list storage pools: status %d: %s", statusCode, string(body))
+		return nil, fmt.Errorf("list storage pools: status %d: %s", statusCode, ErrorDetail(body))
 	}
 	var pools []StoragePoolInfo
 	if err := json.Unmarshal(body, &pools); err != nil {
@@ -222,7 +225,7 @@ func (c *Client) GetStorageNodes(
 		return nil, fmt.Errorf("list storage nodes: %w", err)
 	}
 	if statusCode >= 300 {
-		return nil, fmt.Errorf("list storage nodes: status %d: %s", statusCode, string(body))
+		return nil, fmt.Errorf("list storage nodes: status %d: %s", statusCode, ErrorDetail(body))
 	}
 	var nodes []StorageNodeInfo
 	if err := json.Unmarshal(body, &nodes); err != nil {
@@ -242,7 +245,7 @@ func (c *Client) GetPoolVolumes(
 		return nil, fmt.Errorf("list pool volumes: %w", err)
 	}
 	if statusCode >= 300 {
-		return nil, fmt.Errorf("list pool volumes: status %d: %s", statusCode, string(body))
+		return nil, fmt.Errorf("list pool volumes: status %d: %s", statusCode, ErrorDetail(body))
 	}
 	var volumes []VolumeInfo
 	if err := json.Unmarshal(body, &volumes); err != nil {
@@ -301,7 +304,7 @@ func (c *Client) GetVolume(
 		return nil, nil
 	}
 	if statusCode >= 300 {
-		return nil, fmt.Errorf("get volume %s: status %d: %s", volumeUUID, statusCode, string(body))
+		return nil, fmt.Errorf("get volume %s: status %d: %s", volumeUUID, statusCode, ErrorDetail(body))
 	}
 	// The endpoint may return a single object or a one-element array depending on
 	// the backend version; accept both.
@@ -344,7 +347,7 @@ func (c *Client) GetStorageNodeNICs(
 		return nil, fmt.Errorf("get NICs for node %s: %w", nodeUUID, err)
 	}
 	if statusCode >= 300 {
-		return nil, fmt.Errorf("get NICs for node %s: status %d: %s", nodeUUID, statusCode, string(body))
+		return nil, fmt.Errorf("get NICs for node %s: status %d: %s", nodeUUID, statusCode, ErrorDetail(body))
 	}
 	var nics []StorageNodeNIC
 	if err := json.Unmarshal(body, &nics); err != nil {
@@ -376,7 +379,7 @@ func (c *Client) CreateMigration(
 
 	if isMigrationNotAcceptingYet(statusCode, body) {
 		return nil, fmt.Errorf("create migration for subsystem %s: %s: %w",
-			nqn, strings.TrimSpace(string(body)), ErrMigrationNotAcceptingYet)
+			nqn, ErrorDetail(body), ErrMigrationNotAcceptingYet)
 	}
 
 	if isExistingMigrationConflict(statusCode, body) {
@@ -389,14 +392,12 @@ func (c *Client) CreateMigration(
 		return nil, nil
 	}
 
-	// FIXME: logging the full response body is a debugging aid and should be
-	// removed — or at least masked — before this is considered production-ready,
-	// since the body may carry NVMe connection details (NQNs, IPs) or other
-	// sensitive fields.
-	logger.Info("CreateMigration response", "subsystem", nqn, "status", statusCode, "body", string(body))
+	// The full body is a debugging aid, and it may carry NVMe connection details
+	// (NQNs, IPs), so it is logged at debug verbosity only.
+	logger.V(1).Info("CreateMigration response", "subsystem", nqn, "status", statusCode, "body", string(body))
 
 	if statusCode >= 300 {
-		return nil, fmt.Errorf("create migration for subsystem %s: status %d: %s", nqn, statusCode, string(body))
+		return nil, fmt.Errorf("create migration for subsystem %s: status %d: %s", nqn, statusCode, ErrorDetail(body))
 	}
 	var m MigrationDTO
 	if err := json.Unmarshal(body, &m); err != nil {
@@ -485,7 +486,7 @@ func (c *Client) GetMigrations(
 		return nil, fmt.Errorf("list migrations for subsystem %s: %w", nqn, err)
 	}
 	if statusCode >= 300 {
-		return nil, fmt.Errorf("list migrations for subsystem %s: status %d: %s", nqn, statusCode, string(body))
+		return nil, fmt.Errorf("list migrations for subsystem %s: status %d: %s", nqn, statusCode, ErrorDetail(body))
 	}
 	var migrations []MigrationDTO
 	if err := json.Unmarshal(body, &migrations); err != nil {
@@ -509,7 +510,7 @@ func (c *Client) GetMigration(
 		return nil, fmt.Errorf("get migration %s: %w", migrationID, err)
 	}
 	if statusCode >= 300 {
-		return nil, fmt.Errorf("get migration %s: status %d: %s", migrationID, statusCode, string(body))
+		return nil, fmt.Errorf("get migration %s: status %d: %s", migrationID, statusCode, ErrorDetail(body))
 	}
 	var m MigrationDTO
 	if err := json.Unmarshal(body, &m); err != nil {
@@ -533,7 +534,7 @@ func (c *Client) ContinueMigration(
 		return fmt.Errorf("continue migration %s: %w", migrationID, err)
 	}
 	if statusCode >= 300 {
-		return fmt.Errorf("continue migration %s: status %d: %s", migrationID, statusCode, string(body))
+		return fmt.Errorf("continue migration %s: status %d: %s", migrationID, statusCode, ErrorDetail(body))
 	}
 	return nil
 }
@@ -548,7 +549,7 @@ func (c *Client) CancelMigration(
 		return fmt.Errorf("cancel migration %s: %w", migrationID, err)
 	}
 	if statusCode >= 300 {
-		return fmt.Errorf("cancel migration %s: status %d: %s", migrationID, statusCode, string(body))
+		return fmt.Errorf("cancel migration %s: status %d: %s", migrationID, statusCode, ErrorDetail(body))
 	}
 	return nil
 }
@@ -569,7 +570,7 @@ func (c *Client) GetVolumeConnections(
 		return nil, err
 	}
 	if status >= 300 {
-		return nil, fmt.Errorf("GET volume connections: status %d: %s", status, string(body))
+		return nil, fmt.Errorf("GET volume connections: status %d: %s", status, ErrorDetail(body))
 	}
 	var conns []LvolConnectResp
 	if err := json.Unmarshal(body, &conns); err != nil {

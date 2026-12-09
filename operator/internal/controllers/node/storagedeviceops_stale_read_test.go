@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for a device operation's pass that reads the operation from a cache one
 // write behind. The restart's write-ahead record, DeviceStatusBefore, was written
 // through a write that rereads and retries on a conflict, so a pass holding a

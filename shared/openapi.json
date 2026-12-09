@@ -250,7 +250,7 @@
             "description": "A refused field (detail.message)"
           },
           "409": {
-            "description": "leader_site names the lost site (detail.message)"
+            "description": "leader_site names the lost site, or backup_config names a cluster that already has one (detail.message)"
           },
           "422": {
             "description": "Validation Error",
@@ -892,6 +892,48 @@
         }
       }
     },
+    "/api/v2/clusters/{cluster_id}/switch-write-protection": {
+      "post": {
+        "summary": "Clusters:Switch-Write-Protection",
+        "description": "Move the cluster's distribs from v1 to v2 write protection.\n\nThe runtime switch reaches every online node, and an offline node picks v2\nup from its stored parameters when it next restarts. A cluster already on v2\nsucceeds without acting.",
+        "operationId": "clusters_switch_write_protection_api_v2_clusters__cluster_id__switch_write_protection_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cluster_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Cluster Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "The switch did not complete: no node is online, or a node rejected it. The cluster stays on v1 write protection; call again once the nodes are online"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v2/clusters/{cluster_id}/rebalance": {
       "post": {
         "summary": "Clusters:Rebalance",
@@ -959,7 +1001,7 @@
               "anyOf": [
                 {
                   "type": "number",
-                  "exclusiveMinimum": 1.0
+                  "exclusiveMinimum": 1
                 },
                 {
                   "type": "null"
@@ -976,7 +1018,7 @@
               "anyOf": [
                 {
                   "type": "integer",
-                  "exclusiveMinimum": 0.0
+                  "exclusiveMinimum": 0
                 },
                 {
                   "type": "null"
@@ -1425,6 +1467,219 @@
                 "schema": {}
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/clusters/{cluster_id}/arrays/": {
+      "post": {
+        "summary": "Clusters:Arrays:Create",
+        "description": "Register the cluster's storage array (or re-register it, e.g. to\nrotate its credentials). The plugin is loaded and connected with the\ncredentials and its capabilities read before anything is saved.",
+        "operationId": "clusters_arrays_create_api_v2_clusters__cluster_id__arrays__post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cluster_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Cluster Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArrayParams"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArrayDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "summary": "Clusters:Arrays:List",
+        "operationId": "clusters_arrays_list_api_v2_clusters__cluster_id__arrays__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cluster_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Cluster Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ArrayDTO"
+                  },
+                  "title": "Response Clusters Arrays List Api V2 Clusters  Cluster Id  Arrays  Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/clusters/{cluster_id}/arrays/{array_id}": {
+      "get": {
+        "summary": "Clusters:Arrays:Get",
+        "operationId": "clusters_arrays_get_api_v2_clusters__cluster_id__arrays__array_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "array_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Array Id"
+            }
+          },
+          {
+            "name": "cluster_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Cluster Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArrayDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Clusters:Arrays:Delete",
+        "description": "Remove the registration and its credentials. Refused while LUNs\ncreated through the array exist, unless ``force``.",
+        "operationId": "clusters_arrays_delete_api_v2_clusters__cluster_id__arrays__array_id__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "array_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Array Id"
+            }
+          },
+          {
+            "name": "cluster_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Cluster Id"
+            }
+          },
+          {
+            "name": "force",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Force"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",
@@ -3039,75 +3294,6 @@
           },
           "409": {
             "description": "The device cannot be replaced"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v2/clusters/{cluster_id}/storage-nodes/{storage_node_id}/devices/{device_id}/resize": {
-      "post": {
-        "summary": "Clusters:Storage Nodes:Devices:Resize",
-        "description": "Grow an lblk device online to the size its block device now has.\n\nThe storage node's host re-reads the size of the block device (for\nexample, a LUN grown on its storage array) and the device takes it over\nwithout interrupting I/O. Shrinking is refused. The placement weight of\nthe device stays at its original size, so the added capacity is only\nfully usable once all data devices of the cluster have grown by the same\nfactor; `uniform` and `warning` report it.",
-        "operationId": "clusters_storage_nodes_devices_resize_api_v2_clusters__cluster_id__storage_nodes__storage_node_id__devices__device_id__resize_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "cluster_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Cluster Id"
-            }
-          },
-          {
-            "name": "storage_node_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Storage Node Id"
-            }
-          },
-          {
-            "name": "device_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Device Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DeviceResizeDTO"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The device cannot be grown"
           },
           "422": {
             "description": "Validation Error",
@@ -5570,6 +5756,7 @@
       },
       "delete": {
         "summary": "Clusters:Storage-Pools:Volumes:Backups:Delete",
+        "description": "Start deleting every backup of this volume. Completed backups are\nclaimed and a task removes their S3 objects and then their records and\nmanifests; the request returns once they are claimed, not once they are\ngone.",
         "operationId": "clusters_storage_pools_volumes_backups_delete_api_v2_clusters__cluster_id__storage_pools__pool_id__volumes__volume_id__backups_delete",
         "security": [
           {
@@ -5609,7 +5796,7 @@
           }
         ],
         "responses": {
-          "204": {
+          "202": {
             "description": "Successful Response"
           },
           "422": {
@@ -6263,7 +6450,7 @@
           "replication"
         ],
         "summary": "Clusters:Storage-Pools:Volumes:Replication:Demote",
-        "description": "Fence the source and confirm the last write replicated (P0-3).\n\nSynchronous and re-drivable, not queued: each call does only the work its\ncurrent state calls for (fence + trigger the final snapshot once, then\njust check whether it has landed), so the caller re-invokes this route\nuntil it reports 204. A 202 means still waiting -- call again, the same\nway `GET .../status` is re-read rather than pushed.\n\nOn a sync-replication cluster: fence the volume on ``site`` (required),\nsynchronously - 204 (also when it is not served there), 409 when the gate\nfails (the replicas are not in sync).",
+        "description": "Fence the source and confirm the last write replicated (P0-3).\n\nSynchronous and re-drivable, not queued: each call does only the work its\ncurrent state calls for (fence + trigger the final snapshot once, then\njust check whether it has landed), so the caller re-invokes this route\nuntil it reports 204. A 202 means still waiting -- call again, the same\nway `GET .../status` is re-read rather than pushed.\n\nOn a sync-replication cluster: fence the volume on ``site`` (required),\nsynchronously - 204 (also when it is not served there), 409 when the gate\nfails (the replicas are not in sync).\n\n``superseded=true`` is the fence order for a volume failed over elsewhere\n(control-plane split): it is fenced and its replication stopped, with no\ndemote cut, and the route answers 204. The caller decides it, never this\ncontrol plane.",
         "operationId": "clusters_storage_pools_volumes_replication_demote_api_v2_clusters__cluster_id__storage_pools__pool_id__volumes__volume_id__replication_demote_post",
         "security": [
           {
@@ -6318,6 +6505,18 @@
               "title": "Site"
             },
             "description": "Sync replication: the site the caller acts from"
+          },
+          {
+            "name": "superseded",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "The caller says the volume or group was failed over elsewhere: fence it and stop its replication, with no demote cut",
+              "default": false,
+              "title": "Superseded"
+            },
+            "description": "The caller says the volume or group was failed over elsewhere: fence it and stop its replication, with no demote cut"
           }
         ],
         "responses": {
@@ -7742,7 +7941,7 @@
           }
         ],
         "responses": {
-          "204": {
+          "202": {
             "description": "Successful Response"
           },
           "422": {
@@ -8080,6 +8279,53 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Clusters:Backups:Delete-One",
+        "description": "Delete one backup. A backup nothing chains against is claimed for\ndeletion: its record and manifest are marked deleting, and a task\nremoves its S3 objects and then both. A backup something chains against\nis instead merged into that successor -- deleting it and merging it are\nthe same request once a successor exists.",
+        "operationId": "clusters_backups_delete_one_api_v2_clusters__cluster_id__backups__backup_id___delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cluster_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Cluster Id"
+            }
+          },
+          {
+            "name": "backup_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Backup Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",
@@ -9227,6 +9473,146 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ReplicatedGenerationDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/clusters/{cluster_id}/replication/replicated-groups/{source_cluster_id}/{group_id}/failover": {
+      "post": {
+        "tags": [
+          "replication"
+        ],
+        "summary": "Clusters:Replication:Replicated-Groups:Failover",
+        "description": "Fail the source cluster's consistency group over onto this cluster, from\nthe copies here, with the source cluster cut off (control-plane split).\n\nUnlike ``consistency-groups/{id}/replication/failover`` this needs no record\nof the group, its volumes, or the source cluster in this control plane:\nevery copy carries what its clone needs. The response matches that\nendpoint: ``{\"members\": [...]}``; 409 when no generation with a copy of\nevery member is here, or when a member failed (retryable).",
+        "operationId": "clusters_replication_replicated_groups_failover_api_v2_clusters__cluster_id__replication_replicated_groups__source_cluster_id___group_id__failover_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "source_cluster_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Source Cluster Id"
+            }
+          },
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Group Id"
+            }
+          },
+          {
+            "name": "cluster_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Cluster Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Clusters Replication Replicated Groups Failover Api V2 Clusters  Cluster Id  Replication Replicated Groups  Source Cluster Id   Group Id  Failover Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/clusters/{cluster_id}/replication/replicated-groups/{source_cluster_id}/{group_id}/resolution": {
+      "get": {
+        "tags": [
+          "replication"
+        ],
+        "summary": "Clusters:Replication:Replicated-Groups:Resolution",
+        "description": "Where the source cluster's consistency group lives now, from this\ncontrol plane's own records (control-plane split): the group a fail-over\nmade here from the copies, and each protected volume's original handle with\nthe clone serving it. The same shape as\n``consistency-groups/{id}/replication/resolution``, which needs the group\nrecord and so is answered only by the source's control plane, which may be\ncut off. ``active_group_id`` is empty while the group was not failed over\nhere: the source's control plane still serves it.",
+        "operationId": "clusters_replication_replicated_groups_resolution_api_v2_clusters__cluster_id__replication_replicated_groups__source_cluster_id___group_id__resolution_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "source_cluster_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Source Cluster Id"
+            }
+          },
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Group Id"
+            }
+          },
+          {
+            "name": "cluster_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Cluster Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsistencyGroupResolutionDTO"
                 }
               }
             }
@@ -11026,7 +11412,7 @@
           "consistency-groups"
         ],
         "summary": "Clusters:Consistency-Groups:Replication:Demote",
-        "description": "Demote the whole group: fence every member and confirm each one's last\nwrite replicated (design-csi-addons-replication.md \u00a714.4). Re-drivable, not\nqueued: 204 once every member is demoted, 202 (with per-member detail) while\nany is still converging, 500 on a hard failure.\n\nOn a sync-replication cluster: fence every member on ``site`` (required),\none gate for all - 204, 409 when the gate fails.",
+        "description": "Demote the whole group: fence every member and confirm each one's last\nwrite replicated (design-csi-addons-replication.md \u00a714.4). Re-drivable, not\nqueued: 204 once every member is demoted, 202 (with per-member detail) while\nany is still converging, 500 on a hard failure.\n\nOn a sync-replication cluster: fence every member on ``site`` (required),\none gate for all - 204, 409 when the gate fails.\n\n``superseded=true`` is the fence order for a group failed over elsewhere\n(control-plane split): every member is fenced and its replication stopped,\nwith no demote cut. The caller decides it, never this control plane.",
         "operationId": "clusters_consistency_groups_replication_demote_api_v2_clusters__cluster_id__consistency_groups__group_id__replication_demote_post",
         "security": [
           {
@@ -11071,6 +11457,18 @@
               "title": "Site"
             },
             "description": "Sync replication: the site the caller acts from"
+          },
+          {
+            "name": "superseded",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "The caller says the volume or group was failed over elsewhere: fence it and stop its replication, with no demote cut",
+              "default": false,
+              "title": "Superseded"
+            },
+            "description": "The caller says the volume or group was failed over elsewhere: fence it and stop its replication, with no demote cut"
           }
         ],
         "responses": {
@@ -11219,7 +11617,7 @@
           "sync-replication"
         ],
         "summary": "Clusters:Sites:Fence",
-        "description": "Fence the site as a whole: the backend's disaster site steps, run once\nfor the site (sync_replication_controller.fence_site) - the liveness\nproof of each of its nodes, then the site recorded lost, its devices\nunavailable, its nodes offline, every volume of every store led from it\nfenced there. Leadership does not move: a forced promote on the\nsurviving site opens the volumes afterwards.\n\nIdempotent and resumable: 202 with the task while the fence runs (the\ncall that queues it included - call again), 200 with the site's record\nonce the cluster records the site ``done``, 409 while the fence is\nrefused - a node of the site may still run, another site is lost, the\nmonitor drains the site, a site activation runs, no other site serves,\nor the last fence task failed its proof (reported once, with its\n``task_id``; the next call queues a new attempt).",
+        "description": "Fence the site as a whole: the backend's disaster site steps, run once\nfor the site (sync_replication_controller.fence_site) - the liveness\nproof of each of its nodes, then the site recorded lost, its devices\nunavailable, its nodes offline, every volume of every store led from it\nfenced there. Leadership does not move: a forced promote on the\nsurviving site opens the volumes afterwards.\n\nIdempotent and resumable: 202 with the task while the fence runs (the\ncall that queues it included - call again), 200 with the site's record\nonce the cluster records the site ``done``, 409 while the fence is\nrefused - a node of the site may still run, another site is lost, the\nmonitor drains the site, a site activation runs, no other site serves,\nor the last fence task failed its proof (reported once, with its\n``task_id``; the next call queues a new attempt).\n\nOn a stretched control plane, a fence of the leading site asked on the\nother site takes over first (control_plane_controller.\ntake_over_before_fence): 409 with ``alive`` while anything of the site\nstill answers.",
         "operationId": "clusters_sites_fence_api_v2_clusters__cluster_id__sites__site__fence_post",
         "security": [
           {
@@ -11329,6 +11727,185 @@
           },
           "409": {
             "description": "The cluster still records the site as lost"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/clusters/{cluster_id}/control-plane/": {
+      "get": {
+        "tags": [
+          "control-plane"
+        ],
+        "summary": "Clusters:Control-Plane:Status",
+        "description": "The control plane's mode on this site, the lease, and the readiness\nof every site (``failback_ready`` per site: what a planned move gates\non).",
+        "operationId": "clusters_control_plane_status_api_v2_clusters__cluster_id__control_plane__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cluster_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Cluster Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlPlaneStatusDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/clusters/{cluster_id}/control-plane/leader-site": {
+      "post": {
+        "tags": [
+          "control-plane"
+        ],
+        "summary": "Clusters:Control-Plane:Leader-Site",
+        "description": "The planned move: refused while a readiness gate of the site is red\nunless ``force``; the lease then drains on the holder and moves within\na few seconds.",
+        "operationId": "clusters_control_plane_leader_site_api_v2_clusters__cluster_id__control_plane_leader_site_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cluster_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Cluster Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaderSiteParams"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteReadinessDTO"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a stretched cluster, or no control plane on the site"
+          },
+          "409": {
+            "description": "The site is not ready (detail.problems); pass force"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/clusters/{cluster_id}/control-plane/takeover": {
+      "post": {
+        "tags": [
+          "control-plane"
+        ],
+        "summary": "Clusters:Control-Plane:Takeover",
+        "description": "The unplanned move after the leading site is down. FoundationDB must\nanswer on the surviving site: when the coordinator majority was lost\nwith the leader, the FDB recovery comes first.",
+        "operationId": "clusters_control_plane_takeover_api_v2_clusters__cluster_id__control_plane_takeover_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cluster_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Cluster Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TakeoverParams"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlPlaneStatusDTO"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a stretched cluster, a wrong site, or a confirmation that does not name the leading site"
+          },
+          "409": {
+            "description": "The confirmed site still answers (detail.alive)"
           },
           "422": {
             "description": "Validation Error",
@@ -11705,6 +12282,79 @@
             }
           }
         }
+      },
+      "post": {
+        "summary": "Management Nodes:Create",
+        "description": "Register a management node of ``cluster``: the second site's control\nplane of a stretched cluster announces itself with its ``site`` and the\nAPI endpoint the other site redirects to.",
+        "operationId": "management_nodes_create_api_v2_management_nodes__post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "response-format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "empty",
+                "full",
+                "identifier"
+              ],
+              "type": "string",
+              "default": "full",
+              "title": "Response-Format"
+            }
+          },
+          {
+            "name": "cluster_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Cluster Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManagementNodeParams"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "400": {
+            "description": "The site is missing, not allowed or malformed (detail.message)"
+          },
+          "409": {
+            "description": "A management node with that address already exists"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v2/management-nodes/{management_node_id}/": {
@@ -11774,6 +12424,27 @@
         }
       }
     },
+    "/api/v2/_meta/fdb-datacenters": {
+      "get": {
+        "summary": "Fdb Datacenters",
+        "description": "The FoundationDB data centers (``dcid``) with processes in the database.\nA stretched control plane's operator reads it to learn that the other\nsite's region has joined (docs/stretched-control-plane.md).",
+        "operationId": "fdb_datacenters_api_v2__meta_fdb_datacenters_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Fdb Datacenters Api V2  Meta Fdb Datacenters Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v2/_meta/ready": {
       "get": {
         "summary": "Ready",
@@ -11786,141 +12457,81 @@
         }
       }
     },
-    "/api/v2/clusters/{cluster_id}/arrays/": {
+    "/api/v2/_peer/clusters/{cluster_id}/info": {
       "get": {
-        "operationId": "clusters_arrays_list_api_v2_clusters__cluster_id__arrays__get",
+        "summary": "Peer:Info",
+        "description": "Identity, peer API version and capabilities of this cluster.",
+        "operationId": "peer_info_api_v2__peer_clusters__cluster_id__info_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
-            "in": "path",
             "name": "cluster_id",
+            "in": "path",
             "required": true,
             "schema": {
+              "type": "string",
               "format": "uuid",
-              "title": "Cluster Id",
-              "type": "string"
+              "title": "Cluster Id"
             }
           }
         ],
         "responses": {
           "200": {
+            "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/ArrayDTO"
-                  },
-                  "title": "Response Clusters Arrays List Api V2 Clusters  Cluster Id  Arrays  Get",
-                  "type": "array"
+                  "$ref": "#/components/schemas/PeerInfo"
                 }
               }
-            },
-            "description": "Successful Response"
+            }
           },
           "422": {
+            "description": "Validation Error",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Clusters:Arrays:List"
-      },
-      "post": {
-        "description": "Register the cluster's storage array (or re-register it, e.g. to\nrotate its credentials). The plugin is loaded and connected with the\ncredentials and its capabilities read before anything is saved.",
-        "operationId": "clusters_arrays_create_api_v2_clusters__cluster_id__arrays__post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "cluster_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Cluster Id",
-              "type": "string"
             }
           }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ArrayParams"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ArrayDTO"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Clusters:Arrays:Create"
+        }
       }
     },
-    "/api/v2/clusters/{cluster_id}/arrays/{array_id}": {
+    "/api/v2/_peer/clusters/{cluster_id}/landing-volumes/{lvol_id}": {
       "delete": {
-        "description": "Remove the registration and its credentials. Refused while LUNs\ncreated through the array exist, unless ``force``.",
-        "operationId": "clusters_arrays_delete_api_v2_clusters__cluster_id__arrays__array_id__delete",
+        "summary": "Peer:Landing-Volumes:Delete",
+        "description": "Delete a replication landing volume; one that is already gone is success.",
+        "operationId": "peer_landing_volumes_delete_api_v2__peer_clusters__cluster_id__landing_volumes__lvol_id__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
+            "name": "lvol_id",
             "in": "path",
-            "name": "array_id",
             "required": true,
             "schema": {
-              "title": "Array Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "cluster_id",
-            "required": true,
-            "schema": {
+              "type": "string",
               "format": "uuid",
-              "title": "Cluster Id",
-              "type": "string"
+              "title": "Lvol Id"
             }
           },
           {
-            "in": "query",
-            "name": "force",
-            "required": false,
+            "name": "cluster_id",
+            "in": "path",
+            "required": true,
             "schema": {
-              "default": false,
-              "title": "Force",
-              "type": "boolean"
+              "type": "string",
+              "format": "uuid",
+              "title": "Cluster Id"
             }
           }
         ],
@@ -11929,74 +12540,408 @@
             "description": "Successful Response"
           },
           "422": {
+            "description": "Validation Error",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
-            },
-            "description": "Validation Error"
+            }
           }
-        },
+        }
+      }
+    },
+    "/api/v2/_peer/clusters/{cluster_id}/describe": {
+      "post": {
+        "summary": "Peer:Describe",
+        "description": "Read-only answers about this cluster's side of a replication: who leads a\nlanding volume's lvstore, whether copies exist or have dependent clones, and\nwhether copies are chained. POST only because the question has a body.",
+        "operationId": "peer_describe_api_v2__peer_clusters__cluster_id__describe_post",
         "security": [
           {
             "HTTPBearer": []
           }
         ],
-        "summary": "Clusters:Arrays:Delete"
-      },
-      "get": {
-        "operationId": "clusters_arrays_get_api_v2_clusters__cluster_id__arrays__array_id__get",
         "parameters": [
           {
+            "name": "cluster_id",
             "in": "path",
-            "name": "array_id",
             "required": true,
             "schema": {
-              "title": "Array Id",
-              "type": "string"
+              "type": "string",
+              "format": "uuid",
+              "title": "Cluster Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DescribeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DescribeResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/_peer/clusters/{cluster_id}/landing-volumes": {
+      "post": {
+        "summary": "Peer:Landing-Volumes:Prepare",
+        "description": "Make a replicated snapshot's landing volume ready: adopt one a previous\nrequest made, report a copy of the same data, or create it.",
+        "operationId": "peer_landing_volumes_prepare_api_v2__peer_clusters__cluster_id__landing_volumes_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cluster_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Cluster Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LandingRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LandingResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/_peer/clusters/{cluster_id}/landing-volumes/{lvol_id}/hub": {
+      "post": {
+        "summary": "Peer:Landing-Volumes:Hub",
+        "description": "Get this cluster ready to receive a transfer into a landing volume: its\nsettled leader, the receiving hub's attach address and the volume's map id.",
+        "operationId": "peer_landing_volumes_hub_api_v2__peer_clusters__cluster_id__landing_volumes__lvol_id__hub_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "lvol_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Lvol Id"
             }
           },
           {
-            "in": "path",
             "name": "cluster_id",
+            "in": "path",
             "required": true,
             "schema": {
+              "type": "string",
               "format": "uuid",
-              "title": "Cluster Id",
-              "type": "string"
+              "title": "Cluster Id"
             }
           }
         ],
         "responses": {
           "200": {
+            "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ArrayDTO"
+                  "$ref": "#/components/schemas/EnsureHubResponse"
                 }
               }
-            },
-            "description": "Successful Response"
+            }
           },
           "422": {
+            "description": "Validation Error",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
-            },
-            "description": "Validation Error"
+            }
           }
-        },
+        }
+      }
+    },
+    "/api/v2/_peer/clusters/{cluster_id}/chain": {
+      "post": {
+        "summary": "Peer:Chain",
+        "description": "Chain a landing volume onto the copy of the snapshot before it, on the\nleader and its secondary, so the transfer can ship only the delta.",
+        "operationId": "peer_chain_api_v2__peer_clusters__cluster_id__chain_post",
         "security": [
           {
             "HTTPBearer": []
           }
         ],
-        "summary": "Clusters:Arrays:Get"
+        "parameters": [
+          {
+            "name": "cluster_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Cluster Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChainRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChainResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/_peer/clusters/{cluster_id}/finish": {
+      "post": {
+        "summary": "Peer:Finish",
+        "description": "Make a landing volume the copy of its source snapshot after the transfer:\nchain, merge and convert it, record the copy and retire the landing volume.",
+        "operationId": "peer_finish_api_v2__peer_clusters__cluster_id__finish_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cluster_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Cluster Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinishRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinishResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/_peer/clusters/{cluster_id}/snapshots/{snapshot_id}": {
+      "delete": {
+        "summary": "Peer:Snapshots:Delete",
+        "description": "Delete a replicated copy (retention); one already gone counts as deleted.",
+        "operationId": "peer_snapshots_delete_api_v2__peer_clusters__cluster_id__snapshots__snapshot_id__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "snapshot_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Snapshot Id"
+            }
+          },
+          {
+            "name": "cluster_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Cluster Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteSnapshotResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/_peer/clusters/{cluster_id}/place": {
+      "post": {
+        "summary": "Peer:Place",
+        "description": "Pick the member a volume's copies land on when its replication starts.",
+        "operationId": "peer_place_api_v2__peer_clusters__cluster_id__place_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cluster_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Cluster Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaceRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaceResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     }
   },
@@ -12117,6 +13062,159 @@
         ],
         "title": "AlertDTO",
         "description": "One condition that currently needs an operator.\n\nDeliberately NOT an EventObj. An event is a journal entry -- it happened,\nit is kept forever, and nothing ever retracts it. An alert is a claim\nabout the present that goes away by itself when it stops being true, so\nit carries the object it is about and the time the condition started\nrather than the time something was logged. ``id`` is derived from the\nkind and the object, so it is stable across polls and a consumer can\ndedupe on it without keeping state."
+      },
+      "ArrayDTO": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "plugin": {
+            "type": "string",
+            "title": "Plugin"
+          },
+          "endpoint": {
+            "type": "string",
+            "title": "Endpoint"
+          },
+          "options": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Options"
+          },
+          "lun_size": {
+            "type": "integer",
+            "title": "Lun Size"
+          },
+          "journal": {
+            "type": "string",
+            "title": "Journal",
+            "default": "local"
+          },
+          "journal_lun_size": {
+            "type": "integer",
+            "title": "Journal Lun Size",
+            "default": 0
+          },
+          "journal_options": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Journal Options"
+          },
+          "has_credentials": {
+            "type": "boolean",
+            "title": "Has Credentials"
+          },
+          "credential_ref": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Credential Ref"
+          },
+          "capabilities": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Capabilities"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "plugin",
+          "endpoint",
+          "options",
+          "lun_size",
+          "has_credentials"
+        ],
+        "title": "ArrayDTO"
+      },
+      "ArrayParams": {
+        "properties": {
+          "plugin": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Plugin",
+            "description": "Plugin name (entry point in simplyblock.array_plugins), e.g. aws-ebs"
+          },
+          "endpoint": {
+            "type": "string",
+            "title": "Endpoint",
+            "default": ""
+          },
+          "options": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Options"
+          },
+          "credentials": {
+            "additionalProperties": {
+              "type": "string",
+              "format": "password",
+              "writeOnly": true
+            },
+            "type": "object",
+            "title": "Credentials"
+          },
+          "credential_ref": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Credential Ref",
+            "description": "Instead of credentials: a secret kept outside simplyblock, {\"kind\": \"vault-kv\", \"mount\": ..., \"path\": ..., \"version\": ...} or {\"kind\": \"kmip-secret\", \"uid\": ..., \"field\": ...}"
+          },
+          "lun_size": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Lun Size",
+            "description": "Size of the LUN created for each added node; 0 = none",
+            "default": 0
+          },
+          "allow_local_kms_credentials": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allow Local Kms Credentials",
+            "description": "Opt in (true) or out (false) of keeping the credentials in the cluster's local key store, effectively unencrypted, when it has no external KMS (test environments); omitted, unchanged"
+          },
+          "journal": {
+            "type": "string",
+            "enum": [
+              "local",
+              "lun"
+            ],
+            "title": "Journal",
+            "description": "Where each node's journal is kept: local (a disk or partition of its host) or lun (a LUN of its own, created next to its data LUN; needs lun_size)",
+            "default": "local"
+          },
+          "journal_lun_size": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Journal Lun Size",
+            "description": "journal lun: size of each node's journal LUN; 0 = 3% of lun_size, at least 2 GiB",
+            "default": 0
+          },
+          "journal_options": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Journal Options",
+            "description": "journal lun: plugin options for the journal LUNs, applied over options, e.g. {\"pool\": \"fast-pool\"}"
+          }
+        },
+        "type": "object",
+        "required": [
+          "plugin"
+        ],
+        "title": "ArrayParams"
       },
       "BackupConfig-Input": {
         "properties": {
@@ -12632,6 +13730,10 @@
           },
           "dataplane": {
             "$ref": "#/components/schemas/ManifestDataPlane"
+          },
+          "state": {
+            "$ref": "#/components/schemas/BackupManifestState",
+            "default": "active"
           }
         },
         "additionalProperties": false,
@@ -12647,6 +13749,16 @@
           "dataplane"
         ],
         "title": "BackupManifest"
+      },
+      "BackupManifestState": {
+        "type": "string",
+        "enum": [
+          "active",
+          "deleting",
+          "broken"
+        ],
+        "title": "BackupManifestState",
+        "description": "Whether a backup manifest's objects can be relied on.\n\nA manifest is written (and stays) ``active`` for as long as its backup is\nrestorable from its own objects. A delete marks it ``deleting`` before it\ntouches any S3 object, and removes the manifest only once the data plane\nhas confirmed those objects are gone -- the single-backup half of the same\nmetadata-before-data ordering :class:`GroupManifestState` keeps for group\nbackups. A reader that is not the one deleting it -- a disaster-recovery\n``discover``/``import`` on another cluster -- must skip a manifest in this\nstate rather than treat it as restorable, the same rule\n``import_group_backup_from_bucket`` already applies to a non-``COMMITTED``\ngroup manifest. A manifest written before deletes marked it reads as\n``active``, which is what it was.\n\n``broken`` is the confirmed-gone state: the data plane (a merge) or the\ncontrol plane (a direct delete) has removed this backup's objects, but the\nmanifest/record cleanup that follows has not finished. Mirrors\n``Backup.STATUS_BROKEN`` and :class:`GroupManifestState`'s own ``broken``."
       },
       "BackupPolicyDTO": {
         "properties": {
@@ -12792,6 +13904,109 @@
         ],
         "title": "CapacityStatDTO"
       },
+      "ChainCheck": {
+        "properties": {
+          "successor_id": {
+            "type": "string",
+            "title": "Successor Id"
+          },
+          "predecessor_id": {
+            "type": "string",
+            "title": "Predecessor Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "successor_id",
+          "predecessor_id"
+        ],
+        "title": "ChainCheck",
+        "description": "Is the copy *successor_id* chained onto the copy *predecessor_id*?"
+      },
+      "ChainRequest": {
+        "properties": {
+          "landing_lvol_id": {
+            "type": "string",
+            "title": "Landing Lvol Id"
+          },
+          "leader_node_id": {
+            "type": "string",
+            "title": "Leader Node Id"
+          },
+          "predecessor_id": {
+            "type": "string",
+            "title": "Predecessor Id"
+          },
+          "chained_on": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Chained On"
+          }
+        },
+        "type": "object",
+        "required": [
+          "landing_lvol_id",
+          "leader_node_id",
+          "predecessor_id"
+        ],
+        "title": "ChainRequest",
+        "description": "Chain the landing volume onto the copy of the snapshot before it, on the\nleader and its secondary, so the transfer can ship only the delta.\n\nRetry key: ``chained_on`` is what the source recorded from earlier answers;\na member in it is not chained again (add_clone is not idempotent in SPDK)."
+      },
+      "ChainResponse": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "chained",
+              "declined",
+              "unresolvable"
+            ],
+            "title": "State"
+          },
+          "chained_on": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Chained On"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "title": "ChainResponse"
+      },
+      "ChainState": {
+        "properties": {
+          "successor_id": {
+            "type": "string",
+            "title": "Successor Id"
+          },
+          "predecessor_id": {
+            "type": "string",
+            "title": "Predecessor Id"
+          },
+          "chained": {
+            "type": "boolean",
+            "title": "Chained"
+          }
+        },
+        "type": "object",
+        "required": [
+          "successor_id",
+          "predecessor_id",
+          "chained"
+        ],
+        "title": "ChainState"
+      },
       "ClusterDTO": {
         "properties": {
           "id": {
@@ -12920,6 +14135,11 @@
             "type": "boolean",
             "title": "Atomic 4K"
           },
+          "flex_geometry": {
+            "type": "boolean",
+            "title": "Flex Geometry",
+            "default": false
+          },
           "page_copy": {
             "type": "boolean",
             "title": "Page Copy",
@@ -12928,6 +14148,21 @@
           "md_journal": {
             "type": "boolean",
             "title": "Md Journal",
+            "default": false
+          },
+          "raid_devices": {
+            "type": "boolean",
+            "title": "Raid Devices",
+            "default": false
+          },
+          "multi_attach": {
+            "type": "boolean",
+            "title": "Multi Attach",
+            "default": false
+          },
+          "multi_attach_warm_standby": {
+            "type": "boolean",
+            "title": "Multi Attach Warm Standby",
             "default": false
           },
           "secret": {
@@ -12968,6 +14203,11 @@
             "title": "Leader Site",
             "default": ""
           },
+          "stretched_control_plane": {
+            "type": "boolean",
+            "title": "Stretched Control Plane",
+            "default": false
+          },
           "capacity": {
             "$ref": "#/components/schemas/CapacityStatDTO"
           },
@@ -12987,10 +14227,20 @@
             "type": "string",
             "title": "Node Label Suffix"
           },
-          "multi_attach": {
-            "default": false,
-            "title": "Multi Attach",
-            "type": "boolean"
+          "write_protection_v2": {
+            "type": "boolean",
+            "title": "Write Protection V2",
+            "default": false
+          },
+          "default_spdk_image": {
+            "type": "string",
+            "title": "Default Spdk Image",
+            "default": ""
+          },
+          "default_spdk_proxy_image": {
+            "type": "string",
+            "title": "Default Spdk Proxy Image",
+            "default": ""
           }
         },
         "type": "object",
@@ -13205,14 +14455,39 @@
             "title": "Strict Node Anti Affinity",
             "default": false
           },
-          "is_single_node": {
-            "type": "boolean",
-            "title": "Is Single Node",
-            "default": false
-          },
           "raid_devices": {
             "type": "boolean",
             "title": "Raid Devices",
+            "default": false
+          },
+          "multi_attach": {
+            "type": "boolean",
+            "title": "Multi Attach",
+            "default": false
+          },
+          "ftt": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "enum": [
+                  1,
+                  2
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ftt"
+          },
+          "multi_attach_warm_standby": {
+            "type": "boolean",
+            "title": "Multi Attach Warm Standby",
+            "default": false
+          },
+          "is_single_node": {
+            "type": "boolean",
+            "title": "Is Single Node",
             "default": false
           },
           "fabric": {
@@ -13310,6 +14585,21 @@
             "title": "Leader Site",
             "default": ""
           },
+          "stretched_control_plane": {
+            "type": "boolean",
+            "title": "Stretched Control Plane",
+            "default": false
+          },
+          "site": {
+            "type": "string",
+            "title": "Site",
+            "default": ""
+          },
+          "site_api_endpoint": {
+            "type": "string",
+            "title": "Site Api Endpoint",
+            "default": ""
+          },
           "container_image_prefix": {
             "anyOf": [
               {
@@ -13356,6 +14646,11 @@
             "title": "Atomic 4K",
             "default": false
           },
+          "flex_geometry": {
+            "type": "boolean",
+            "title": "Flex Geometry",
+            "default": false
+          },
           "page_copy": {
             "type": "boolean",
             "title": "Page Copy",
@@ -13392,26 +14687,6 @@
             "pattern": "^(-[a-z0-9]{1,3})?$",
             "title": "Node Label Suffix",
             "default": ""
-          },
-          "multi_attach": {
-            "default": false,
-            "title": "Multi Attach",
-            "type": "boolean"
-          },
-          "ftt": {
-            "anyOf": [
-              {
-                "enum": [
-                  1,
-                  2
-                ],
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ftt"
           }
         },
         "type": "object",
@@ -14130,6 +15405,208 @@
         "title": "ConsistencyGroupSubsystemMoveVolumeDTO",
         "description": "One volume whose namespace changes subsystem: where it is exported\nfrom and at which nsid, its wire identity, and its nsid in the target."
       },
+      "ControlPlaneLeaseDTO": {
+        "properties": {
+          "holder_site": {
+            "type": "string",
+            "title": "Holder Site"
+          },
+          "holder_host": {
+            "type": "string",
+            "title": "Holder Host"
+          },
+          "epoch": {
+            "type": "integer",
+            "title": "Epoch"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "expires_at": {
+            "type": "string",
+            "title": "Expires At"
+          },
+          "state_since": {
+            "type": "string",
+            "title": "State Since"
+          },
+          "released_by": {
+            "type": "string",
+            "title": "Released By"
+          }
+        },
+        "type": "object",
+        "required": [
+          "holder_site",
+          "holder_host",
+          "epoch",
+          "state",
+          "expires_at",
+          "state_since",
+          "released_by"
+        ],
+        "title": "ControlPlaneLeaseDTO"
+      },
+      "ControlPlaneStatusDTO": {
+        "properties": {
+          "cluster_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Cluster Id"
+          },
+          "stretched_control_plane": {
+            "type": "boolean",
+            "title": "Stretched Control Plane"
+          },
+          "local_site": {
+            "type": "string",
+            "title": "Local Site"
+          },
+          "mode": {
+            "type": "string",
+            "title": "Mode"
+          },
+          "mode_reason": {
+            "type": "string",
+            "title": "Mode Reason"
+          },
+          "leader_site": {
+            "type": "string",
+            "title": "Leader Site"
+          },
+          "lease": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ControlPlaneLeaseDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fdb_region_lag_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fdb Region Lag Seconds"
+          },
+          "fdb_data_state": {
+            "type": "string",
+            "title": "Fdb Data State"
+          },
+          "sites": {
+            "items": {
+              "$ref": "#/components/schemas/SiteReadinessDTO"
+            },
+            "type": "array",
+            "title": "Sites"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cluster_id",
+          "stretched_control_plane",
+          "local_site",
+          "mode",
+          "mode_reason",
+          "leader_site",
+          "lease",
+          "fdb_region_lag_seconds",
+          "fdb_data_state",
+          "sites"
+        ],
+        "title": "ControlPlaneStatusDTO"
+      },
+      "DeleteSnapshotResponse": {
+        "properties": {
+          "deleted": {
+            "type": "boolean",
+            "title": "Deleted"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "deleted"
+        ],
+        "title": "DeleteSnapshotResponse"
+      },
+      "DescribeRequest": {
+        "properties": {
+          "landing_lvol_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Landing Lvol Id"
+          },
+          "snapshot_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Snapshot Ids"
+          },
+          "chain_checks": {
+            "items": {
+              "$ref": "#/components/schemas/ChainCheck"
+            },
+            "type": "array",
+            "title": "Chain Checks"
+          }
+        },
+        "type": "object",
+        "title": "DescribeRequest",
+        "description": "Reads about the target side that the source needs mid-transfer and for retention.\n\nEvery part is optional, so a caller asks only for what it needs: the transfer\nstatus check sends just ``landing_lvol_id`` and stays cheap."
+      },
+      "DescribeResponse": {
+        "properties": {
+          "landing_leaders": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Landing Leaders"
+          },
+          "snapshots": {
+            "items": {
+              "$ref": "#/components/schemas/SnapshotState"
+            },
+            "type": "array",
+            "title": "Snapshots"
+          },
+          "chains": {
+            "items": {
+              "$ref": "#/components/schemas/ChainState"
+            },
+            "type": "array",
+            "title": "Chains"
+          }
+        },
+        "type": "object",
+        "title": "DescribeResponse"
+      },
       "DeviceDTO": {
         "properties": {
           "id": {
@@ -14273,27 +15750,39 @@
       },
       "DeviceGrowthDTO": {
         "properties": {
+          "grown": {
+            "type": "boolean",
+            "title": "Grown"
+          },
+          "factor": {
+            "type": "number",
+            "title": "Factor"
+          },
           "devices": {
             "items": {
               "$ref": "#/components/schemas/DeviceGrowthEntryDTO"
             },
-            "title": "Devices",
-            "type": "array"
+            "type": "array",
+            "title": "Devices"
           },
           "errors": {
             "additionalProperties": {
               "type": "string"
             },
-            "title": "Errors",
-            "type": "object"
+            "type": "object",
+            "title": "Errors"
           },
-          "factor": {
-            "title": "Factor",
-            "type": "number"
+          "reason": {
+            "type": "string",
+            "title": "Reason"
           },
-          "grown": {
-            "title": "Grown",
-            "type": "boolean"
+          "shrunk": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Shrunk",
+            "default": []
           },
           "luns": {
             "anyOf": [
@@ -14309,20 +15798,9 @@
               }
             ],
             "title": "Luns"
-          },
-          "reason": {
-            "title": "Reason",
-            "type": "string"
-          },
-          "shrunk": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "title": "Shrunk",
-            "type": "array"
           }
         },
+        "type": "object",
         "required": [
           "grown",
           "factor",
@@ -14330,8 +15808,45 @@
           "errors",
           "reason"
         ],
-        "title": "DeviceGrowthDTO",
-        "type": "object"
+        "title": "DeviceGrowthDTO"
+      },
+      "DeviceGrowthEntryDTO": {
+        "properties": {
+          "device_id": {
+            "type": "string",
+            "title": "Device Id"
+          },
+          "old_size": {
+            "type": "integer",
+            "title": "Old Size"
+          },
+          "new_size": {
+            "type": "integer",
+            "title": "New Size"
+          },
+          "backend_size": {
+            "type": "integer",
+            "title": "Backend Size"
+          },
+          "unused_size": {
+            "type": "integer",
+            "title": "Unused Size"
+          },
+          "placement_size": {
+            "type": "integer",
+            "title": "Placement Size"
+          }
+        },
+        "type": "object",
+        "required": [
+          "device_id",
+          "old_size",
+          "new_size",
+          "backend_size",
+          "unused_size",
+          "placement_size"
+        ],
+        "title": "DeviceGrowthEntryDTO"
       },
       "DeviceHealthAssessmentDTO": {
         "properties": {
@@ -14775,49 +16290,6 @@
         ],
         "title": "DevicePerformanceAssessmentDTO"
       },
-      "DeviceResizeDTO": {
-        "properties": {
-          "device_id": {
-            "type": "string",
-            "title": "Device Id"
-          },
-          "old_size": {
-            "type": "integer",
-            "title": "Old Size"
-          },
-          "new_size": {
-            "type": "integer",
-            "title": "New Size"
-          },
-          "placement_size": {
-            "type": "integer",
-            "title": "Placement Size"
-          },
-          "resized": {
-            "type": "boolean",
-            "title": "Resized"
-          },
-          "uniform": {
-            "type": "boolean",
-            "title": "Uniform"
-          },
-          "warning": {
-            "type": "string",
-            "title": "Warning",
-            "default": ""
-          }
-        },
-        "type": "object",
-        "required": [
-          "device_id",
-          "old_size",
-          "new_size",
-          "placement_size",
-          "resized",
-          "uniform"
-        ],
-        "title": "DeviceResizeDTO"
-      },
       "DeviceSmartAssessmentDTO": {
         "properties": {
           "verdict": {
@@ -14924,6 +16396,89 @@
         "title": "DrainVerification",
         "description": "Whether the node still hosts anything, before its DELETE."
       },
+      "EnsureHubResponse": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "unsettled",
+              "not_leader",
+              "converted",
+              "failed"
+            ],
+            "title": "State"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "default": ""
+          },
+          "backoff": {
+            "type": "boolean",
+            "title": "Backoff",
+            "default": true
+          },
+          "leader_node_id": {
+            "type": "string",
+            "title": "Leader Node Id",
+            "default": ""
+          },
+          "map_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Map Id"
+          },
+          "hub": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HubAddress"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pair_online": {
+            "type": "boolean",
+            "title": "Pair Online",
+            "default": false
+          },
+          "converted_on": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Converted On"
+          },
+          "page_copy": {
+            "type": "boolean",
+            "title": "Page Copy",
+            "default": false
+          },
+          "members": {
+            "type": "string",
+            "title": "Members",
+            "default": ""
+          },
+          "io_promotion": {
+            "type": "boolean",
+            "title": "Io Promotion",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "title": "EnsureHubResponse"
+      },
       "FDBKeyDescriptor": {
         "properties": {
           "dek_path": {
@@ -15017,6 +16572,159 @@
           "status"
         ],
         "title": "FailoverResultDTO"
+      },
+      "FinishRequest": {
+        "properties": {
+          "source_cluster_id": {
+            "type": "string",
+            "title": "Source Cluster Id"
+          },
+          "landing_lvol_id": {
+            "type": "string",
+            "title": "Landing Lvol Id"
+          },
+          "snapshot": {
+            "$ref": "#/components/schemas/SourceSnapshot"
+          },
+          "sent_to": {
+            "type": "string",
+            "title": "Sent To",
+            "default": ""
+          },
+          "predecessor_id": {
+            "type": "string",
+            "title": "Predecessor Id",
+            "default": ""
+          },
+          "partial_base": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Partial Base",
+            "default": 0
+          },
+          "chained_on": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Chained On"
+          },
+          "converted_on": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Converted On"
+          },
+          "merged": {
+            "type": "boolean",
+            "title": "Merged",
+            "default": false
+          },
+          "cow_landing": {
+            "type": "boolean",
+            "title": "Cow Landing",
+            "default": false
+          },
+          "link": {
+            "type": "string",
+            "enum": [
+              "source",
+              "target",
+              "none"
+            ],
+            "title": "Link"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_cluster_id",
+          "landing_lvol_id",
+          "snapshot",
+          "link"
+        ],
+        "title": "FinishRequest",
+        "description": "Make the landing volume the copy of the source snapshot, after its transfer.\n\nRetry key: the copy's record id is derived from (``source_cluster_id``,\n``snapshot.snapshot_id``, ``landing_lvol_id``); ``chained_on``,\n``converted_on`` and ``merged`` are what earlier answers reported."
+      },
+      "FinishResponse": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "done",
+              "pending",
+              "retry",
+              "restart",
+              "gone"
+            ],
+            "title": "State"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "default": ""
+          },
+          "leader_node_id": {
+            "type": "string",
+            "title": "Leader Node Id",
+            "default": ""
+          },
+          "waiting_for_leader": {
+            "type": "boolean",
+            "title": "Waiting For Leader",
+            "default": false
+          },
+          "chained_on": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Chained On"
+          },
+          "converted_on": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Converted On"
+          },
+          "merged": {
+            "type": "boolean",
+            "title": "Merged",
+            "default": false
+          },
+          "merge_failed": {
+            "type": "boolean",
+            "title": "Merge Failed",
+            "default": false
+          },
+          "merge_rc": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Merge Rc"
+          },
+          "copy_id": {
+            "type": "string",
+            "title": "Copy Id",
+            "default": ""
+          },
+          "record": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Record"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "title": "FinishResponse"
       },
       "GroupBackupDTO": {
         "properties": {
@@ -15355,6 +17063,66 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "HubAddress": {
+        "properties": {
+          "bdev_name": {
+            "type": "string",
+            "title": "Bdev Name"
+          },
+          "remote_bdev_name": {
+            "type": "string",
+            "title": "Remote Bdev Name"
+          },
+          "nqn": {
+            "type": "string",
+            "title": "Nqn"
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Port"
+          },
+          "paths": {
+            "items": {
+              "$ref": "#/components/schemas/HubPath"
+            },
+            "type": "array",
+            "title": "Paths"
+          }
+        },
+        "type": "object",
+        "required": [
+          "bdev_name",
+          "remote_bdev_name",
+          "nqn",
+          "port"
+        ],
+        "title": "HubAddress",
+        "description": "What the source needs to attach the target's receiving hub over NVMe-oF."
+      },
+      "HubPath": {
+        "properties": {
+          "ip": {
+            "type": "string",
+            "title": "Ip"
+          },
+          "trtype": {
+            "type": "string",
+            "enum": [
+              "TCP",
+              "RDMA"
+            ],
+            "title": "Trtype"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ip",
+          "trtype"
+        ],
+        "title": "HubPath",
+        "description": "One address the source can attach the receiving hub over."
+      },
       "KMIPKMSSettings": {
         "properties": {
           "provider": {
@@ -15413,6 +17181,168 @@
         ],
         "title": "KMIPKeyDescriptor",
         "description": "Keys held in a KMIP-speaking appliance, wrapped under a named key."
+      },
+      "LandingRequest": {
+        "properties": {
+          "source_cluster_id": {
+            "type": "string",
+            "title": "Source Cluster Id"
+          },
+          "snapshot_id": {
+            "type": "string",
+            "title": "Snapshot Id"
+          },
+          "landing_name": {
+            "type": "string",
+            "pattern": "^REP_.+",
+            "title": "Landing Name"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Size"
+          },
+          "ha_type": {
+            "type": "string",
+            "title": "Ha Type"
+          },
+          "max_namespace_per_subsys": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Max Namespace Per Subsys",
+            "default": 0
+          },
+          "data_uuid": {
+            "type": "string",
+            "title": "Data Uuid",
+            "default": ""
+          },
+          "node_hint": {
+            "type": "string",
+            "title": "Node Hint",
+            "default": ""
+          },
+          "pool_hints": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Pool Hints"
+          },
+          "counterpart_hint": {
+            "type": "string",
+            "title": "Counterpart Hint",
+            "default": ""
+          },
+          "create_only": {
+            "type": "boolean",
+            "title": "Create Only",
+            "default": false
+          },
+          "source_lvol_id": {
+            "type": "string",
+            "title": "Source Lvol Id",
+            "default": ""
+          },
+          "source_busy": {
+            "type": "string",
+            "title": "Source Busy",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_cluster_id",
+          "snapshot_id",
+          "landing_name",
+          "size",
+          "ha_type"
+        ],
+        "title": "LandingRequest",
+        "description": "Make a replicated snapshot's landing volume ready on the target.\n\nRetry key: (``source_cluster_id``, ``snapshot_id``), with the landing\nvolume named after the snapshot (``REP_<name>``). A repeated request adopts\nthe volume the first one made instead of making a second."
+      },
+      "LandingResponse": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "counterpart",
+              "retry",
+              "exists"
+            ],
+            "title": "State"
+          },
+          "lvol_id": {
+            "type": "string",
+            "title": "Lvol Id",
+            "default": ""
+          },
+          "adopted": {
+            "type": "boolean",
+            "title": "Adopted",
+            "default": false
+          },
+          "counterpart_snapshot_id": {
+            "type": "string",
+            "title": "Counterpart Snapshot Id",
+            "default": ""
+          },
+          "lvs_name": {
+            "type": "string",
+            "title": "Lvs Name",
+            "default": ""
+          },
+          "top_bdev": {
+            "type": "string",
+            "title": "Top Bdev",
+            "default": ""
+          },
+          "node_id": {
+            "type": "string",
+            "title": "Node Id",
+            "default": ""
+          },
+          "pool_id": {
+            "type": "string",
+            "title": "Pool Id",
+            "default": ""
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "default": ""
+          },
+          "waiting": {
+            "type": "boolean",
+            "title": "Waiting",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "title": "LandingResponse"
+      },
+      "LeaderSiteParams": {
+        "properties": {
+          "site": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Site"
+          },
+          "force": {
+            "type": "boolean",
+            "title": "Force",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "site"
+        ],
+        "title": "LeaderSiteParams"
       },
       "LocatedManifests-Input": {
         "properties": {
@@ -15477,6 +17407,11 @@
             "type": "string",
             "format": "ipv4",
             "title": "Ip"
+          },
+          "site": {
+            "type": "string",
+            "title": "Site",
+            "default": ""
           }
         },
         "type": "object",
@@ -15487,6 +17422,34 @@
           "ip"
         ],
         "title": "ManagementNodeDTO"
+      },
+      "ManagementNodeParams": {
+        "properties": {
+          "site": {
+            "type": "string",
+            "title": "Site",
+            "default": ""
+          },
+          "api_endpoint": {
+            "type": "string",
+            "title": "Api Endpoint",
+            "default": ""
+          },
+          "mgmt_ip": {
+            "type": "string",
+            "title": "Mgmt Ip",
+            "default": "0.0.0.0"
+          },
+          "mode": {
+            "type": "string",
+            "pattern": "^(kubernetes|docker)$",
+            "title": "Mode",
+            "default": "kubernetes"
+          }
+        },
+        "type": "object",
+        "title": "ManagementNodeParams",
+        "description": "A control plane registering itself (docs/stretched-control-plane.md):\non Kubernetes the operator calls this from the joining site, where no\nhost exists to run ``control-plane add`` on."
       },
       "ManifestDataPlane": {
         "properties": {
@@ -16161,6 +18124,90 @@
           "connect"
         ],
         "title": "NvmeConnectEntry"
+      },
+      "PeerInfo": {
+        "properties": {
+          "cluster_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Cluster Id"
+          },
+          "api_version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Api Version"
+          },
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Capabilities"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cluster_id",
+          "api_version",
+          "capabilities"
+        ],
+        "title": "PeerInfo",
+        "description": "What a peer control plane reports about one of its clusters."
+      },
+      "PlaceRequest": {
+        "properties": {
+          "size": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Size"
+          },
+          "preferred_node": {
+            "type": "string",
+            "title": "Preferred Node",
+            "default": ""
+          },
+          "data_uuids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Data Uuids"
+          },
+          "exclude_copy_id": {
+            "type": "string",
+            "title": "Exclude Copy Id",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "size"
+        ],
+        "title": "PlaceRequest",
+        "description": "Pick the member a volume's copies land on, when replication starts.\n\nThe source applies its co-location rules from its own records and names\nthe node a subsystem sibling or a consistency-group member already\nreplicates to (``preferred_node``); the target keeps it when it is online,\nelse takes the member holding the volume's chain, else the least loaded."
+      },
+      "PlaceResponse": {
+        "properties": {
+          "node_id": {
+            "type": "string",
+            "title": "Node Id"
+          },
+          "rule": {
+            "type": "string",
+            "enum": [
+              "preferred",
+              "chain",
+              "capacity"
+            ],
+            "title": "Rule"
+          }
+        },
+        "type": "object",
+        "required": [
+          "node_id",
+          "rule"
+        ],
+        "title": "PlaceResponse"
       },
       "PlanParams": {
         "properties": {
@@ -17024,6 +19071,17 @@
               "inactive"
             ],
             "title": "Status"
+          },
+          "peer_endpoint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Peer Endpoint"
           }
         },
         "type": "object",
@@ -17137,6 +19195,79 @@
         ],
         "title": "SiteNodeDTO",
         "description": "A node of a site, as the site record lists it. ``id`` is the storage\nnode's id (``StorageNodeDTO.id``)."
+      },
+      "SiteReadinessDTO": {
+        "properties": {
+          "site": {
+            "type": "string",
+            "title": "Site"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "holds_lease": {
+            "type": "boolean",
+            "title": "Holds Lease"
+          },
+          "mgmt_nodes_online": {
+            "type": "integer",
+            "title": "Mgmt Nodes Online"
+          },
+          "mgmt_nodes_total": {
+            "type": "integer",
+            "title": "Mgmt Nodes Total"
+          },
+          "storage_nodes_online": {
+            "type": "integer",
+            "title": "Storage Nodes Online"
+          },
+          "storage_nodes_total": {
+            "type": "integer",
+            "title": "Storage Nodes Total"
+          },
+          "fdb_lag_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fdb Lag Seconds"
+          },
+          "fdb_data_state": {
+            "type": "string",
+            "title": "Fdb Data State"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Problems"
+          },
+          "failback_ready": {
+            "type": "boolean",
+            "title": "Failback Ready"
+          }
+        },
+        "type": "object",
+        "required": [
+          "site",
+          "role",
+          "holds_lease",
+          "mgmt_nodes_online",
+          "mgmt_nodes_total",
+          "storage_nodes_online",
+          "storage_nodes_total",
+          "fdb_lag_seconds",
+          "fdb_data_state",
+          "problems",
+          "failback_ready"
+        ],
+        "title": "SiteReadinessDTO"
       },
       "SiteRecordDTO": {
         "properties": {
@@ -17262,6 +19393,288 @@
           "group_seq"
         ],
         "title": "SnapshotDTO"
+      },
+      "SnapshotState": {
+        "properties": {
+          "snapshot_id": {
+            "type": "string",
+            "title": "Snapshot Id"
+          },
+          "exists": {
+            "type": "boolean",
+            "title": "Exists"
+          },
+          "has_dependent_clone": {
+            "type": "boolean",
+            "title": "Has Dependent Clone",
+            "default": false
+          },
+          "in_deletion": {
+            "type": "boolean",
+            "title": "In Deletion",
+            "default": false
+          },
+          "pool_id": {
+            "type": "string",
+            "title": "Pool Id",
+            "default": ""
+          },
+          "lvol_id": {
+            "type": "string",
+            "title": "Lvol Id",
+            "default": ""
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size",
+            "default": 0
+          },
+          "used_size": {
+            "type": "integer",
+            "title": "Used Size",
+            "default": 0
+          },
+          "created_at": {
+            "type": "integer",
+            "title": "Created At",
+            "default": 0
+          },
+          "group_id": {
+            "type": "string",
+            "title": "Group Id",
+            "default": ""
+          },
+          "group_seq": {
+            "type": "integer",
+            "title": "Group Seq",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "snapshot_id",
+          "exists"
+        ],
+        "title": "SnapshotState",
+        "description": "One replicated copy as the target sees it."
+      },
+      "SourceGroup": {
+        "properties": {
+          "group_name": {
+            "type": "string",
+            "title": "Group Name"
+          },
+          "policy_id": {
+            "type": "string",
+            "title": "Policy Id",
+            "default": ""
+          },
+          "members": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Members"
+          }
+        },
+        "type": "object",
+        "required": [
+          "group_name",
+          "members"
+        ],
+        "title": "SourceGroup",
+        "description": "The consistency group a group snapshot belongs to, on the source."
+      },
+      "SourceHostAccess": {
+        "properties": {
+          "nqn": {
+            "type": "string",
+            "title": "Nqn"
+          },
+          "dhchap_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "password",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dhchap Key"
+          },
+          "dhchap_ctrlr_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "password",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dhchap Ctrlr Key"
+          },
+          "psk": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "password",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Psk"
+          }
+        },
+        "type": "object",
+        "required": [
+          "nqn"
+        ],
+        "title": "SourceHostAccess",
+        "description": "A host allowed on the source volume's subsystem, with its keys."
+      },
+      "SourceOrigin": {
+        "properties": {
+          "lvol_id": {
+            "type": "string",
+            "title": "Lvol Id"
+          },
+          "cluster_id": {
+            "type": "string",
+            "title": "Cluster Id"
+          },
+          "pool_id": {
+            "type": "string",
+            "title": "Pool Id",
+            "default": ""
+          },
+          "node_id": {
+            "type": "string",
+            "title": "Node Id",
+            "default": ""
+          },
+          "lvol_name": {
+            "type": "string",
+            "title": "Lvol Name",
+            "default": ""
+          },
+          "group_id": {
+            "type": "string",
+            "title": "Group Id",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "lvol_id",
+          "cluster_id"
+        ],
+        "title": "SourceOrigin",
+        "description": "The volume the source volume's lineage started from, when the source is\nitself a clone that came over by a fail-over or a relocate: the volume a\nPersistentVolume's handle still names. Its relationship to the source is in\nthe source's control plane only, so a fail-back home records it again on\nthe copy's side, or the home cluster cannot resolve that handle."
+      },
+      "SourceSnapshot": {
+        "properties": {
+          "snapshot_id": {
+            "type": "string",
+            "title": "Snapshot Id"
+          },
+          "snap_name": {
+            "type": "string",
+            "title": "Snap Name"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Size"
+          },
+          "used_size": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Used Size",
+            "default": 0
+          },
+          "data_uuid": {
+            "type": "string",
+            "title": "Data Uuid",
+            "default": ""
+          },
+          "group_id": {
+            "type": "string",
+            "title": "Group Id",
+            "default": ""
+          },
+          "group_seq": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Group Seq",
+            "default": 0
+          },
+          "volume": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceVolume"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "group": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceGroup"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceOrigin"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "snapshot_id",
+          "snap_name",
+          "size"
+        ],
+        "title": "SourceSnapshot",
+        "description": "What the copy's record carries over from the source snapshot."
+      },
+      "SourceVolume": {
+        "properties": {
+          "record": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Record"
+          },
+          "allowed_hosts": {
+            "items": {
+              "$ref": "#/components/schemas/SourceHostAccess"
+            },
+            "type": "array",
+            "title": "Allowed Hosts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "record"
+        ],
+        "title": "SourceVolume",
+        "description": "The source volume as it was when the snapshot was taken: the template a\nfail-over on the copy's side clones the copy as, keeping its name, NQN,\nnamespace and size. The host keys travel in ``allowed_hosts`` as secrets,\nnever inside ``record``."
       },
       "StorageNodeDTO": {
         "properties": {
@@ -17438,6 +19851,22 @@
           "site": {
             "type": "string",
             "title": "Site",
+            "default": ""
+          },
+          "socket": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Socket",
+            "default": 0
+          },
+          "spdk_image": {
+            "type": "string",
+            "title": "Spdk Image",
+            "default": ""
+          },
+          "spdk_proxy_image": {
+            "type": "string",
+            "title": "Spdk Proxy Image",
             "default": ""
           },
           "capacity": {
@@ -17659,6 +20088,17 @@
               }
             ],
             "title": "Site"
+          },
+          "node_ip": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node Ip"
           },
           "expand": {
             "type": "boolean",
@@ -17942,6 +20382,31 @@
         "title": "SyncReplicationStatusDTO",
         "description": "The sync-replication status of a volume or consistency group seen from\none site (``GET .../replication/sync-status?site=``).\n\nEverything but ``role`` is cluster-wide (the worst over every LVS), so\nevery volume and group answers the same: csi-addons' GetReplicationStatus\n(``state``, ``last_replicated_at``, ``lag_seconds``, ``bytes_behind``,\n``diverged``) and GetSecondaryReadiness (``peer_ready = completed and not\ndegraded and not resyncing``)."
       },
+      "TakeoverParams": {
+        "properties": {
+          "site": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Site"
+          },
+          "confirm_site_down": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Confirm Site Down"
+          },
+          "operator": {
+            "type": "string",
+            "title": "Operator",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "site",
+          "confirm_site_down"
+        ],
+        "title": "TakeoverParams"
+      },
       "TargetParams": {
         "properties": {
           "target_name": {
@@ -17976,6 +20441,43 @@
               }
             ],
             "title": "Timeout Sec"
+          },
+          "peer_endpoint": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "format": "uri"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Peer Endpoint"
+          },
+          "peer_secret": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "password",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Peer Secret"
+          },
+          "peer_ca_cert": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Peer Ca Cert"
           }
         },
         "type": "object",
@@ -18057,7 +20559,8 @@
               "lvol_batch_migration",
               "s3_backup",
               "s3_backup_restore",
-              "s3_backup_merge",
+              "s3_backup_delete",
+              "s3_backup_delete_chain",
               "group_backup_commit",
               "group_backup_delete",
               "cluster_expand",
@@ -18065,7 +20568,8 @@
               "fdb_backup",
               "sync_promote",
               "sync_resync",
-              "sync_site_fence"
+              "sync_site_fence",
+              "jm_raid_reshape"
             ],
             "title": "Function Name"
           },
@@ -18264,6 +20768,16 @@
               }
             ],
             "title": "Two Node Host Fencing"
+          },
+          "backup_config": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UnresolvedBackupConfig"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -18524,6 +21038,17 @@
             "type": "string",
             "title": "Cert Role",
             "default": "simplyblock-webappapi"
+          },
+          "credentials_cert_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credentials Cert Role"
           }
         },
         "additionalProperties": false,
@@ -19457,6 +21982,28 @@
             "type": "array",
             "title": "New Ssd Pcie",
             "default": []
+          },
+          "spdk_image": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spdk Image"
+          },
+          "spdk_proxy_image": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spdk Proxy Image"
           }
         },
         "type": "object",
@@ -19555,197 +22102,6 @@
           "spdk_image"
         ],
         "title": "_UpdateParams"
-      },
-      "ArrayDTO": {
-        "properties": {
-          "capabilities": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Capabilities"
-          },
-          "credential_ref": {
-            "additionalProperties": true,
-            "title": "Credential Ref",
-            "type": "object"
-          },
-          "endpoint": {
-            "title": "Endpoint",
-            "type": "string"
-          },
-          "has_credentials": {
-            "title": "Has Credentials",
-            "type": "boolean"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "journal": {
-            "default": "local",
-            "title": "Journal",
-            "type": "string"
-          },
-          "journal_lun_size": {
-            "default": 0,
-            "title": "Journal Lun Size",
-            "type": "integer"
-          },
-          "journal_options": {
-            "additionalProperties": true,
-            "title": "Journal Options",
-            "type": "object"
-          },
-          "lun_size": {
-            "title": "Lun Size",
-            "type": "integer"
-          },
-          "options": {
-            "additionalProperties": true,
-            "title": "Options",
-            "type": "object"
-          },
-          "plugin": {
-            "title": "Plugin",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "plugin",
-          "endpoint",
-          "options",
-          "lun_size",
-          "has_credentials"
-        ],
-        "title": "ArrayDTO",
-        "type": "object"
-      },
-      "ArrayParams": {
-        "properties": {
-          "allow_local_kms_credentials": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Opt in (true) or out (false) of keeping the credentials in the cluster's local key store, effectively unencrypted, when it has no external KMS (test environments); omitted, unchanged",
-            "title": "Allow Local Kms Credentials"
-          },
-          "credential_ref": {
-            "additionalProperties": true,
-            "description": "Instead of credentials: a secret kept outside simplyblock, {\"kind\": \"vault-kv\", \"mount\": ..., \"path\": ..., \"version\": ...} or {\"kind\": \"kmip-secret\", \"uid\": ..., \"field\": ...}",
-            "title": "Credential Ref",
-            "type": "object"
-          },
-          "credentials": {
-            "additionalProperties": {
-              "format": "password",
-              "type": "string",
-              "writeOnly": true
-            },
-            "title": "Credentials",
-            "type": "object"
-          },
-          "endpoint": {
-            "default": "",
-            "title": "Endpoint",
-            "type": "string"
-          },
-          "journal": {
-            "default": "local",
-            "description": "Where each node's journal is kept: local (a disk or partition of its host) or lun (a LUN of its own, created next to its data LUN; needs lun_size)",
-            "enum": [
-              "local",
-              "lun"
-            ],
-            "title": "Journal",
-            "type": "string"
-          },
-          "journal_lun_size": {
-            "default": 0,
-            "description": "journal lun: size of each node's journal LUN; 0 = 3% of lun_size, at least 2 GiB",
-            "minimum": 0.0,
-            "title": "Journal Lun Size",
-            "type": "integer"
-          },
-          "journal_options": {
-            "additionalProperties": true,
-            "description": "journal lun: plugin options for the journal LUNs, applied over options, e.g. {\"pool\": \"fast-pool\"}",
-            "title": "Journal Options",
-            "type": "object"
-          },
-          "lun_size": {
-            "default": 0,
-            "description": "Size of the LUN created for each added node; 0 = none",
-            "minimum": 0.0,
-            "title": "Lun Size",
-            "type": "integer"
-          },
-          "options": {
-            "additionalProperties": true,
-            "title": "Options",
-            "type": "object"
-          },
-          "plugin": {
-            "description": "Plugin name (entry point in simplyblock.array_plugins), e.g. aws-ebs",
-            "minLength": 1,
-            "title": "Plugin",
-            "type": "string"
-          }
-        },
-        "required": [
-          "plugin"
-        ],
-        "title": "ArrayParams",
-        "type": "object"
-      },
-      "DeviceGrowthEntryDTO": {
-        "properties": {
-          "device_id": {
-            "title": "Device Id",
-            "type": "string"
-          },
-          "old_size": {
-            "title": "Old Size",
-            "type": "integer"
-          },
-          "new_size": {
-            "title": "New Size",
-            "type": "integer"
-          },
-          "backend_size": {
-            "title": "Backend Size",
-            "type": "integer"
-          },
-          "unused_size": {
-            "title": "Unused Size",
-            "type": "integer"
-          },
-          "placement_size": {
-            "title": "Placement Size",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "device_id",
-          "old_size",
-          "new_size",
-          "backend_size",
-          "unused_size",
-          "placement_size"
-        ],
-        "title": "DeviceGrowthEntryDTO",
-        "type": "object"
       }
     },
     "securitySchemes": {

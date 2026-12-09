@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 //go:build tools
 
 // This file pins the oapi-codegen generator as a module dependency so

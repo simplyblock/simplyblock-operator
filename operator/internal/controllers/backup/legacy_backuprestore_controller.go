@@ -1,18 +1,5 @@
-/*
-Copyright 2025.
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-    http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
-*/
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
 
 package backup
 
@@ -683,7 +670,7 @@ func (r *BackupRestoreReconciler) lookupPoolUUID(
 		return "", err
 	}
 	if status >= 300 {
-		return "", fmt.Errorf("list storage pools failed: status=%d body=%s", status, string(body))
+		return "", fmt.Errorf("list storage pools failed: status=%d body=%s", status, webapi.ErrorDetail(body))
 	}
 	var pools []storagePoolAPIResponse
 	if err := json.Unmarshal(body, &pools); err != nil {
@@ -715,7 +702,7 @@ func (r *BackupRestoreReconciler) callRestoreAPI(
 		return "", err
 	}
 	if status >= 300 {
-		return "", apiError{StatusCode: status, Message: fmt.Sprintf("restore API failed: status=%d body=%s", status, string(body))}
+		return "", apiError{StatusCode: status, Message: fmt.Sprintf("restore API failed: status=%d body=%s", status, webapi.ErrorDetail(body))}
 	}
 	var resp restoreAPIResponse
 	if err := json.Unmarshal(body, &resp); err != nil {
@@ -739,7 +726,7 @@ func (r *BackupRestoreReconciler) pollLvolStatus(
 		return "", err
 	}
 	if status >= 300 {
-		return "", fmt.Errorf("get lvol status failed: status=%d body=%s", status, string(body))
+		return "", fmt.Errorf("get lvol status failed: status=%d body=%s", status, webapi.ErrorDetail(body))
 	}
 	var resp restoreLvolStatusResponse
 	if err := json.Unmarshal(body, &resp); err != nil {
@@ -888,7 +875,7 @@ func (r *BackupRestoreReconciler) restoreVolumeAttributes(
 		return nil, fmt.Errorf("get volume connect info: %w", err)
 	}
 	if status >= 300 {
-		return nil, fmt.Errorf("get volume connect info failed: status=%d body=%s", status, string(body))
+		return nil, fmt.Errorf("get volume connect info failed: status=%d body=%s", status, webapi.ErrorDetail(body))
 	}
 
 	var connectInfo []restoreVolumeConnectResponse

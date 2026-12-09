@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The reconciler that puts a cluster's storage-node workload on the cluster.
 //
 // It watches StorageCluster and owns everything a storage node needs to run: the
@@ -131,6 +134,14 @@ func (r *StorageNodeWorkloadReconciler) SetupWithManager(mgr ctrl.Manager) error
 		Watches(&corev1.Pod{},
 			handler.EnqueueRequestsFromMapFunc(r.clusterOfAgentPod),
 			builder.WithPredicates(isAgentPod())).
+		// Two things every cluster's workload takes from the singleton
+		// ControlPlane, in whichever namespace: the EKS role its storage-node
+		// ServiceAccount carries, and the image of the DaemonSet when the cluster
+		// names none. A change of either is applied right away rather than on
+		// the next unrelated event.
+		Watches(&simplyblockv1alpha2.ControlPlane{},
+			handler.EnqueueRequestsFromMapFunc(r.everyCluster),
+			builder.WithPredicates(controlPlaneInputsChanged())).
 		Complete(r)
 }
 
@@ -198,9 +209,27 @@ func (r *StorageNodeWorkloadReconciler) clusterOfProxyPod(
 	if !ok || pod.Labels["role"] != utils.LabelSpdkProxyRole {
 		return nil
 	}
+	return r.clustersInNamespace(ctx, pod)
+}
 
+// clustersInNamespace enqueues every StorageCluster in object's namespace.
+func (r *StorageNodeWorkloadReconciler) clustersInNamespace(
+	ctx context.Context, object client.Object,
+) []reconcile.Request {
+	return r.clustersMatching(ctx, client.InNamespace(object.GetNamespace()))
+}
+
+// everyCluster enqueues every StorageCluster, whatever the event.
+func (r *StorageNodeWorkloadReconciler) everyCluster(ctx context.Context, _ client.Object) []reconcile.Request {
+	return r.clustersMatching(ctx)
+}
+
+// clustersMatching enqueues the StorageClusters the list options select.
+func (r *StorageNodeWorkloadReconciler) clustersMatching(
+	ctx context.Context, opts ...client.ListOption,
+) []reconcile.Request {
 	var clusters simplyblockv1alpha2.StorageClusterList
-	if err := r.List(ctx, &clusters, client.InNamespace(pod.Namespace)); err != nil {
+	if err := r.List(ctx, &clusters, opts...); err != nil {
 		return nil
 	}
 
@@ -404,7 +433,7 @@ func (r *StorageNodeWorkloadReconciler) reconcileDaemonSet(
 
 	tls := r.TLS.Settings(ctx)
 	desired := utils.BuildStorageNodeDaemonSet(cluster,
-		tls.Enabled, tls.Mutual, tls.Provider, secretVersion, image)
+		tls.Enabled, tls.Mutual, secretVersion, image)
 	if err := controllerutil.SetControllerReference(cluster, desired, r.Scheme); err != nil {
 		return err
 	}
@@ -455,15 +484,10 @@ func (r *StorageNodeWorkloadReconciler) image(
 			"spec.storageNodes.image is unset and ControlPlane %s cannot be read: %w",
 			SingletonControlPlaneName, err)
 	}
-	if local := controlPlane.Spec.Source.Local; local != nil && local.Image != "" {
-		return string(local.Image), nil
-	}
-	// A managed control plane is a different Kubernetes cluster's install and
-	// carries no image of its own here to fall back to -- spec.source.managed
-	// says where the control plane is, not what this cluster's storage nodes
-	// should run. StorageNodeImage is the only source of a default left.
-	if managed := controlPlane.Spec.Source.Managed; managed != nil && managed.StorageNodeImage != "" {
-		return string(managed.StorageNodeImage), nil
+	// One function answers both this and the watch that wakes the pass, so an
+	// image the DaemonSet is built from is always one whose change is noticed.
+	if image := controlPlaneStorageNodeImage(&controlPlane); image != "" {
+		return image, nil
 	}
 	return "", fmt.Errorf(
 		"spec.storageNodes.image is unset and ControlPlane %s states no managed image",
@@ -488,6 +512,95 @@ func (r *StorageNodeWorkloadReconciler) eksRoleARN(ctx context.Context) (string,
 		return local.EKSRoleARN, nil
 	}
 	return "", nil
+}
+
+// eksRoleChangedReason is the event a changed EKS role leaves on each cluster.
+const eksRoleChangedReason = "EKSRoleChanged"
+
+// controlPlaneInputsChanged admits a ControlPlane singleton event that can
+// change what a cluster's workload is built from: its creation, its deletion,
+// an edit of spec.source.local.eksRoleARN, which the storage-node
+// ServiceAccount carries, and an edit of the image the storage-node DaemonSet
+// falls back to. Any other edit leaves both as they are and wakes nothing
+// here.
+//
+// The image is in the list because nothing else reports it. A DaemonSet
+// built once from the ControlPlane's image kept that image when the control
+// plane moved to another one, until a node or a pod happened to change: the
+// control plane and the agents ran different versions meanwhile.
+func controlPlaneInputsChanged() predicate.Predicate {
+	return predicate.Funcs{
+		CreateFunc: func(e event.CreateEvent) bool { return e.Object.GetName() == SingletonControlPlaneName },
+		DeleteFunc: func(e event.DeleteEvent) bool { return e.Object.GetName() == SingletonControlPlaneName },
+		UpdateFunc: func(e event.UpdateEvent) bool {
+			if e.ObjectNew.GetName() != SingletonControlPlaneName {
+				return false
+			}
+			return controlPlaneEKSRole(e.ObjectOld) != controlPlaneEKSRole(e.ObjectNew) ||
+				controlPlaneStorageNodeImage(e.ObjectOld) != controlPlaneStorageNodeImage(e.ObjectNew)
+		},
+		GenericFunc: func(event.GenericEvent) bool { return false },
+	}
+}
+
+// controlPlaneStorageNodeImage is the image a ControlPlane gives the
+// storage-node DaemonSet of a cluster that names none: a local control
+// plane's own image, or the one a managed control plane states for this
+// purpose. It is empty when the ControlPlane states neither.
+//
+// A managed control plane is a different Kubernetes cluster's install and
+// carries no image of its own here: spec.source.managed says where the
+// control plane is, not what this cluster's storage nodes run, so
+// storageNodeImage is the only default it has.
+func controlPlaneStorageNodeImage(object client.Object) string {
+	cp, ok := object.(*simplyblockv1alpha2.ControlPlane)
+	if !ok {
+		return ""
+	}
+	if local := cp.Spec.Source.Local; local != nil && local.Image != "" {
+		return string(local.Image)
+	}
+	if managed := cp.Spec.Source.Managed; managed != nil {
+		return string(managed.StorageNodeImage)
+	}
+	return ""
+}
+
+// controlPlaneEKSRole is the role a ControlPlane states, empty when it states
+// none or its control plane is managed elsewhere.
+func controlPlaneEKSRole(object client.Object) string {
+	cp, ok := object.(*simplyblockv1alpha2.ControlPlane)
+	if !ok || cp.Spec.Source.Local == nil {
+		return ""
+	}
+	return cp.Spec.Source.Local.EKSRoleARN
+}
+
+// warnEKSRoleChanged reports a changed role on every cluster in namespace.
+// Amazon EKS's pod-identity webhook injects the role when a pod is admitted,
+// and restarting storage-node pods interrupts the data path, so the operator
+// leaves that to a rolling restart and says so here.
+func (r *StorageNodeWorkloadReconciler) warnEKSRoleChanged(ctx context.Context, namespace, roleARN string) error {
+	if r.Recorder == nil {
+		return nil
+	}
+	var clusters simplyblockv1alpha2.StorageClusterList
+	if err := r.List(ctx, &clusters, client.InNamespace(namespace)); err != nil {
+		return err
+	}
+	assumes := "now assumes IAM role " + roleARN
+	if roleARN == "" {
+		assumes = "no longer assumes an IAM role"
+	}
+	for i := range clusters.Items {
+		if clusters.Items[i].Spec.Supercluster != nil {
+			continue
+		}
+		r.Recorder.Eventf(&clusters.Items[i], nil, corev1.EventTypeWarning, eksRoleChangedReason, eksRoleChangedReason,
+			"the storage-node service account %s; running storage-node pods keep the role they were admitted "+
+				"with until they restart, which a StorageClusterOps rollingRestart does", assumes)
+	}
+	return nil
 }
 
 // tlsSecretVersion is what a certificate rotation is noticed by.
@@ -518,8 +631,7 @@ func (r *StorageNodeWorkloadReconciler) reconcileService(
 	if cluster.Spec.SuperclusterRef != "" {
 		return nil
 	}
-	tls := r.TLS.Settings(ctx)
-	return utils.ApplyWorkloadServices(ctx, r.Client, r.Scheme, cluster, tls.Enabled, tls.Provider)
+	return utils.ApplyWorkloadServices(ctx, r.Client, r.Scheme, cluster)
 }
 
 // reconcileEndpointSlice publishes one per-pod DNS name per worker the cluster's
@@ -703,7 +815,9 @@ func (r *StorageNodeWorkloadReconciler) shareServiceAccount(
 		return err
 	}
 	account := utils.BuildStorageNodeSetServiceAccount(cluster.Namespace, roleARN)
-	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+	roleChanged := false
+	err = retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		roleChanged = false
 		var existing corev1.ServiceAccount
 		err := r.Get(ctx, client.ObjectKeyFromObject(account), &existing)
 		if apierrors.IsNotFound(err) {
@@ -728,8 +842,16 @@ func (r *StorageNodeWorkloadReconciler) shareServiceAccount(
 		if len(existing.OwnerReferences) == before && !controlled && !annotationChanged {
 			return nil
 		}
-		return r.Update(ctx, &existing)
+		if err := r.Update(ctx, &existing); err != nil {
+			return err
+		}
+		roleChanged = annotationChanged
+		return nil
 	})
+	if err != nil || !roleChanged {
+		return err
+	}
+	return r.warnEKSRoleChanged(ctx, cluster.Namespace, roleARN)
 }
 
 // setEKSRoleARNAnnotation keeps sa's EKS role annotation equal to roleARN,
@@ -763,7 +885,7 @@ func (r *StorageNodeWorkloadReconciler) reconcileCertificates(
 		return nil
 	}
 	tls := r.TLS.Settings(ctx)
-	if err := utils.ApplyServingCertificates(ctx, r.Client, r.Scheme, cluster, tls.Enabled, tls.Provider); err != nil {
+	if err := utils.ApplyServingCertificates(ctx, r.Client, r.Scheme, cluster, tls.Enabled); err != nil {
 		return err
 	}
 	return utils.OwnServingSecrets(ctx, r.Client, r.Scheme, cluster, tls.Enabled)

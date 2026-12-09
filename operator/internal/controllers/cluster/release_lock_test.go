@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Releasing the lock an operation holds on its cluster, against a status the
 // cluster's own reconciler is writing at the same time.
 //

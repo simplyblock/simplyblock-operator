@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The metadata server's attachment to the storage data network: the Multus
 // NetworkAttachmentDefinition the operator keeps for it, and the choice of the
 // host interface its macvlan sits on.
@@ -241,7 +244,10 @@ func dataNetworkPodSpec(
 	}
 	template.Annotations[multus.NetworksAnnotation] = string(networks)
 	template.Annotations[MDSDataRangeAnnotation] = network.RangeStart + "-" + network.RangeEnd
-	template.Spec.Affinity = &corev1.Affinity{NodeAffinity: &corev1.NodeAffinity{
+	if template.Spec.Affinity == nil {
+		template.Spec.Affinity = &corev1.Affinity{}
+	}
+	template.Spec.Affinity.NodeAffinity = &corev1.NodeAffinity{
 		RequiredDuringSchedulingIgnoredDuringExecution: &corev1.NodeSelector{
 			NodeSelectorTerms: []corev1.NodeSelectorTerm{{MatchExpressions: []corev1.NodeSelectorRequirement{{
 				Key: kube.SubnetLabel(subnet), Operator: corev1.NodeSelectorOpIn, Values: []string{data.Interface},
@@ -253,6 +259,6 @@ func dataNetworkPodSpec(
 				Key: kube.LabelStorageNodeSet, Operator: corev1.NodeSelectorOpDoesNotExist,
 			}}},
 		}},
-	}}
+	}
 	return nil
 }

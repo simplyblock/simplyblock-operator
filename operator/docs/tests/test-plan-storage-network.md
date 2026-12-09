@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Test Plan: Storage Node Network Attachment
 
 Related design: [`designs/design-storage-network.md`](../designs/design-storage-network.md)

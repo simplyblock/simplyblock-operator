@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The physical-volume layer: a label on a device, and the question of whether the
 // device was anybody's before the label went on.
 //

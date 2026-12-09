@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests that a draft states the data NICs it chose as spec.cluster.network host
 // interfaces, keeps the management NIC in the group's mgmtInterface, and keeps a
 // fleet with no data NIC on the host network unless the run states otherwise.

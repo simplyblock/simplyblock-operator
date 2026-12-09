@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests of the baseline the discovery cases are recorded against.
 //
 // The case tree relies on these helpers to be lossless for the document: a

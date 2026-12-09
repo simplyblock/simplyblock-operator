@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Mutual exclusion between two operations on one NVMe-oF subsystem, through an
 // annotation on every volume of it.
 //

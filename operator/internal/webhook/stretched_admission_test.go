@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Admission on one site of a stretched cluster: a follower runs no cluster-wide
 // operation, and nobody runs an operation on the other site's remote nodes or
 // their devices from this site.
@@ -68,6 +71,8 @@ var clusterWideActions = []simplyblockv1alpha2.StorageClusterOpsAction{
 	simplyblockv1alpha2.StorageClusterOpsActionStart,
 	simplyblockv1alpha2.StorageClusterOpsActionRestart,
 	simplyblockv1alpha2.StorageClusterOpsActionRollingRestart,
+	// The write-protection switch changes every distrib of the backend cluster.
+	simplyblockv1alpha2.StorageClusterOpsActionSwitchWriteProtection,
 }
 
 // U-14: a follower's cluster-wide actions run on its leader, which owns them.

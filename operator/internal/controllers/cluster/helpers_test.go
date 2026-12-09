@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The fake client, the event recorder, and the scripted control plane every
 // test in this package is driven with.
 //
@@ -75,6 +78,7 @@ func newClient(t *testing.T, objects ...client.Object) client.Client {
 			&simplyblockv1alpha2.StorageCluster{},
 			&simplyblockv1alpha2.StorageClusterOps{},
 			&simplyblockv1alpha2.StoragePool{},
+			&simplyblockv1alpha2.StorageNode{},
 		).
 		WithObjects(objects...).
 		WithIndex(&simplyblockv1alpha2.StorageCluster{}, superclusterRefIndex, superclusterRefOf).
@@ -233,13 +237,18 @@ type fakeControlPlane struct {
 	restartNode  func(string, string) error
 	tasks        func(string) ([]subscriptions.TaskDTO, error)
 	cancelTask   func(string, string) error
+	growDevices  func(string) (atlascp.ClusterDeviceGrowth, error)
 
-	setLeaderSite     func(string, string) error
-	reachability      func(string, []string) ([]WorkerReachability, error)
-	serviceClasses    func(string) (ServiceClassConfig, error)
-	setServiceClasses func(string, ServiceClassConfig) error
-	registerArray     func(string, atlascp.ArrayRegistration) (atlascp.Array, error)
-	growLUNs          func(string, int64) (atlascp.LUNGrowth, error)
+	switchWriteProtection      func(string) error
+	switchWriteProtectionCalls int
+
+	setLeaderSite          func(string, string) error
+	setClusterBackupConfig func(string, atlascp.ClusterBackup) error
+	reachability           func(string, []string) ([]WorkerReachability, error)
+	serviceClasses         func(string) (ServiceClassConfig, error)
+	setServiceClasses      func(string, ServiceClassConfig) error
+	registerArray          func(string, atlascp.ArrayRegistration) (atlascp.Array, error)
+	growLUNs               func(string, int64) (atlascp.LUNGrowth, error)
 
 	// The counters the write-ahead tests read. Each is the number of times the
 	// control plane was actually asked to do something, which is the only way
@@ -252,10 +261,13 @@ type fakeControlPlane struct {
 	deleteCalls       int
 	shutdownNodeCalls int
 	restartNodeCalls  int
-	cancelTaskCalls   int
+	// restartImages are the images each restart asked for, in call order.
+	restartImages   []NodeImages
+	cancelTaskCalls int
 
 	serviceClassesCalls    int
 	setServiceClassesCalls int
+	growDevicesCalls       int
 }
 
 func (f *fakeControlPlane) Endpoint(context.Context) string { return f.endpoint }
@@ -265,6 +277,15 @@ func (f *fakeControlPlane) SetLeaderSite(_ context.Context, clusterID, site stri
 		return nil
 	}
 	return f.setLeaderSite(clusterID, site)
+}
+
+func (f *fakeControlPlane) SetClusterBackupConfig(
+	_ context.Context, clusterID string, backup atlascp.ClusterBackup,
+) error {
+	if f.setClusterBackupConfig == nil {
+		return nil
+	}
+	return f.setClusterBackupConfig(clusterID, backup)
 }
 
 // Reachability answers every address reachable unless a test scripts it.
@@ -392,8 +413,9 @@ func (f *fakeControlPlane) ShutdownNode(_ context.Context, clusterID, nodeID str
 	return f.shutdownNode(clusterID, nodeID)
 }
 
-func (f *fakeControlPlane) RestartNode(_ context.Context, clusterID, nodeID string) error {
+func (f *fakeControlPlane) RestartNode(_ context.Context, clusterID, nodeID string, images NodeImages) error {
 	f.restartNodeCalls++
+	f.restartImages = append(f.restartImages, images)
 	if f.restartNode == nil {
 		return nil
 	}
@@ -449,6 +471,16 @@ func (f *fakeControlPlane) GrowLUNs(_ context.Context, clusterID string, sizeByt
 		f.t.Fatal("the control plane was asked to grow the LUNs and the test did not script it")
 	}
 	return f.growLUNs(clusterID, sizeBytes)
+}
+
+func (f *fakeControlPlane) GrowDevices(
+	_ context.Context, clusterID string,
+) (atlascp.ClusterDeviceGrowth, error) {
+	f.growDevicesCalls++
+	if f.growDevices == nil {
+		return atlascp.ClusterDeviceGrowth{Factor: 1}, nil
+	}
+	return f.growDevices(clusterID)
 }
 
 var _ ControlPlane = (*fakeControlPlane)(nil)
@@ -537,4 +569,12 @@ func activeCluster() atlascp.Cluster {
 		NPCS:              1,
 		MaxFaultTolerance: 1,
 	}
+}
+
+func (f *fakeControlPlane) SwitchWriteProtection(_ context.Context, clusterID string) error {
+	f.switchWriteProtectionCalls++
+	if f.switchWriteProtection == nil {
+		f.t.Fatal("the control plane was asked to switch write protection and the test did not script it")
+	}
+	return f.switchWriteProtection(clusterID)
 }

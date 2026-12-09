@@ -3,6 +3,31 @@
   "type": "object",
   "additionalProperties": true,
   "properties": {
+    "chartDefaultsVersion": { "type": "string" },
+    "upgrade": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "image": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "repository": { "type": "string" },
+            "tag": { "type": "string" },
+            "pullPolicy": { "type": "string", "enum": ["Always", "IfNotPresent", "Never"] }
+          }
+        },
+        "skip": { "type": "array", "items": { "type": "string" } },
+        "spdkImage": { "type": "string" },
+        "rollout": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "enabled": { "type": "boolean" } }
+        },
+        "allowDroppedValues": { "type": "boolean" }
+      }
+    },
     "tls": {
       "type": "object",
       "additionalProperties": false,
@@ -12,12 +37,6 @@
       "properties": {
         "enabled": {
           "type": "boolean"
-        },
-        "provider": {
-          "enum": [
-            "openshift",
-            "cert-manager"
-          ]
         },
         "mutual_enabled": {
           "type": "boolean"
@@ -52,27 +71,6 @@
           },
           "then": {
             "required": [
-              "provider"
-            ]
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "enabled": {
-                "const": true
-              },
-              "provider": {
-                "const": "cert-manager"
-              }
-            },
-            "required": [
-              "enabled",
-              "provider"
-            ]
-          },
-          "then": {
-            "required": [
               "cert-manager"
             ],
             "properties": {
@@ -85,13 +83,6 @@
                     "minLength": 1
                   }
                 }
-              }
-            }
-          },
-          "else": {
-            "properties": {
-              "mutual_enabled": {
-                "const": false
               }
             }
           }
@@ -378,18 +369,6 @@
                 }
               }
             },
-            "thanos": {
-              "type": "object",
-              "properties": {
-                "pullPolicy": {
-                  "enum": [
-                    "Always",
-                    "IfNotPresent",
-                    "Never"
-                  ]
-                }
-              }
-            },
             "fluentbit": {
               "type": "object",
               "properties": {
@@ -457,6 +436,10 @@
         "enableNVMeTCPModuleInstall": {
           "type": "boolean"
         },
+        "maxAttachedVolumesPerWorker": {
+          "type": "integer",
+          "minimum": 0
+        },
         "controllerNodeSelector": {
           "type": "object"
         },
@@ -504,6 +487,8 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
+                "stateSize": { "type": "string", "deprecated": true, "description": "Removed in 26.4.0-beta7, where the metadata server keeps its state on a volume of its own. Accepted and ignored for one release so a values file carried over does not fail the upgrade." },
+                "stateStorageClassName": { "type": "string", "deprecated": true, "description": "Removed in 26.4.0-beta7. Accepted and ignored for one release, like stateSize." },
                 "enabled": {
                   "type": "boolean"
                 },
@@ -516,8 +501,10 @@
                 "resources": {
                   "type": "object"
                 },
-                "stateSize": {
-                  "type": "string"
+                "standbys": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4
                 },
                 "dataNetwork": {
                   "type": "object",
@@ -601,10 +588,14 @@
         "enableLogicalBlockDevices": {
           "type": "boolean"
         },
+        "blockDeviceUnit": {
+          "type": "string",
+          "enum": ["Disks", "Partitions"]
+        },
         "enablePartitionedDevices": {
           "type": "boolean"
         },
-        "forceJournalDevice": {
+        "enableJournalDevice": {
           "type": "boolean"
         },
         "network": {

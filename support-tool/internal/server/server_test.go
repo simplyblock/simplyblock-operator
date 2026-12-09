@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The API end to end over httptest: uploading the fixture bundle, reading its
 // analysis back, building a document, and the requests the server refuses.
 
@@ -220,7 +223,7 @@ func TestTheStripeOptionsAreTheEditorsChoices(t *testing.T) {
 	}
 }
 
-func TestAForcedJournalSilencesTheTieWarning(t *testing.T) {
+func TestTiedSmallestDisksAreWarnedAbout(t *testing.T) {
 	s := New()
 	up := uploadFixture(t, s)
 	req := prefillOf(t, s, up.ID)
@@ -251,10 +254,6 @@ func TestAForcedJournalSilencesTheTieWarning(t *testing.T) {
 	}
 	if n := ties(); n != 3 {
 		t.Errorf("%d tie warnings for three workers of equal disks, want 3", n)
-	}
-	req.Cluster.ForceJournalDevice = true
-	if n := ties(); n != 0 {
-		t.Errorf("%d tie warnings with the journal forced", n)
 	}
 }
 
@@ -377,7 +376,7 @@ func TestTheValuesEditorChecksAndRenders(t *testing.T) {
 	}
 	joined := strings.Join(out.Commands, "\n")
 	if !strings.Contains(joined, "helm repo add simplyblock https://simplyblock.github.io/helm-charts/charts") ||
-		!strings.Contains(joined, "-f values.yaml") || !strings.Contains(joined, "--version 26.3.0") {
+		!strings.Contains(joined, "-f values.yaml") || !strings.Contains(joined, "--version 26.4-dev") {
 		t.Errorf("the commands are %v", out.Commands)
 	}
 }

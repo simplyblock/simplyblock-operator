@@ -1,7 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 simplyblock GmbH (modifications)
 # Copyright (c) Arm Limited and Contributors
 # Copyright (c) Intel Corporation
 ---
+# -- The chart version whose defaults these are. Leave it out of a values file: the chart
+# fills it in, and refuses values laid over another chart's defaults, which is what
+# `helm upgrade --reuse-values` produces. `make helm-sync` and the release stamp set it.
+chartDefaultsVersion: "26.4-dev"
 image:
   csiSnapshotterController:
     # -- CSI snapshot controller image, used when `snapshotcontroller.create` is `true`.
@@ -11,27 +16,29 @@ image:
     # -- CSI snapshot controller image pull policy.
     pullPolicy: Always
   csiAddonsController:
-    # Upstream registry until the image is mirrored to quay.io/simplyblock-io,
-    # which is the convention every other component follows. Keep the tag in
+    # The upstream image (quay.io/csiaddons/k8s-controller) copied unchanged to
+    # quay.io/simplyblock-io, the registry of every other component. Keep the tag in
     # lockstep with the vendored CRDs and RBAC (templates/*csi-addons*,
     # templates/csiaddons.openshift.io_*, templates/replication.storage.*).
     # -- CSI-Addons controller image, used when `csiaddons.create` is `true`.
-    repository: quay.io/csiaddons/k8s-controller
+    repository: quay.io/simplyblock-io/csi-addons-k8s-controller
     # -- CSI-Addons controller image tag.
     tag: v0.15.0
     # -- CSI-Addons controller image pull policy.
     pullPolicy: Always
   simplyblock:
+    # The branch installs the main builds from the internal registry. A release
+    # names quay.io, where release builds are published, and stamps the tag.
     # -- Control plane image, written to `ControlPlane.spec.source.local.image`. It is also the default
     # storage node image.
-    repository: quay.io/simplyblock-io/simplyblock
+    repository: registry.simplyblock.ai/simplyblock/simplyblock
     # -- Control plane image tag.
     tag: "main"
     # -- Control plane image pull policy.
     pullPolicy: Always
   operator:
     # -- Simplyblock Operator image.
-    repository: quay.io/simplyblock-io/simplyblock-operator
+    repository: registry.simplyblock.ai/simplyblock/simplyblock-operator
     # -- Simplyblock Operator image tag.
     tag: "main"
     # -- Simplyblock Operator image pull policy.
@@ -59,7 +66,8 @@ rbac:
 
 snapshotcontroller:
   # -- Installs the CSI snapshot controller, its RBAC, and the volume group snapshot CRDs where the
-  # cluster does not serve them.
+  # cluster does not serve them. On OpenShift, which runs its own snapshot controller, only the CRDs
+  # are installed.
   create: true
 
 csiaddons:
@@ -88,8 +96,7 @@ csiConfig:
     # The pool volumes on this cluster are created in. Set, the chart renders a
     # block StorageClass for the cluster and pool, named storageClassName or
     # simplyblock-<pool>. A cluster given here has no StorageCluster or
-    # StoragePool object, so nothing else writes a class for it, and the pNFS
-    # metadata server derives its state disk's class from one.
+    # StoragePool object, so nothing else writes a class for it.
     # -- Storage pool the volumes on this cluster are created in. When set, the chart renders a block
     # StorageClass for the cluster and pool.
     pool:
@@ -186,7 +193,8 @@ discovery:
   # What the run is called. It is also what the draft is named after, unless
   # draft.name below states one, and the draft's name is what the proposed
   # StorageCluster is named after in turn, so a long name here is refused by the
-  # 37-character check on that last one.
+  # 37-character check on that last one. An existing run is never rewritten, so
+  # changing the values below on an upgrade discovers nothing until this changes.
   # -- Name of the discovery run, at most 18 characters. The draft is named `discovered-<name>`, and
   # its storage cluster `discovered-<name>-cluster`.
   name: initial-discovery
@@ -249,30 +257,52 @@ discovery:
   # a placement almost nobody intends. The single-node development cluster and the
   # combined three-node deployment are what it is for, and on a single-node
   # cluster it is what makes the run happen at all: the one machine there is the
-  # control-plane node.
-  # -- Lets the discovery run inspect Kubernetes control plane nodes. Required on a single-node
-  # cluster.
+  # control-plane node. Left false, the run still includes them on a cluster whose
+  # every node is a control-plane node that also carries the worker role, which
+  # is how OpenShift labels a compact cluster.
+  # -- Lets the discovery run inspect Kubernetes control plane nodes. Implied when every node is a
+  # control-plane node that also carries the worker role.
   enableControlPlaneNodes: false
 
   # Scan each worker's logical block devices instead of its NVMe devices. It
   # selects the class rather than adding one: a cluster is built out of one
   # class of backend storage, and a draft describes one cluster. It decides which
-  # of the filters under deviceFilter apply, and what forceJournalDevice
+  # of the filters under deviceFilter apply, and what enableJournalDevice
   # resolves, which is why it sits here rather than among the filters.
   # -- Scans logical block devices instead of NVMe devices. A cluster uses one class of device, so this
   # selects the class rather than adding one.
   enableLogicalBlockDevices: false
 
-  # Report devices carrying a partition table alongside the available ones. On,
-  # because a machine that has held data before carries one on every disk and
-  # refusing them makes the run meant to show a fleet what it has report that it
-  # has nothing. It waives the table and nothing else: a device that is also
-  # mounted, held by the kernel, or carrying swap stays out. It widens what the
-  # run reports for either class, which is why it sits here rather than among
-  # the filters.
-  # -- Reports devices that carry a partition table. Devices that are mounted, in use, or carry swap
-  # stay excluded.
-  enablePartitionedDevices: true
+  # What a logical block device run (enableLogicalBlockDevices) proposes: whole
+  # disks or partitions. A cluster is built from one of the two, so the run
+  # proposes one. It is refused on an NVMe run, which takes every device whole,
+  # and that is why the key is left unset here.
+  #
+  # Disks, which is also what unset means, proposes whole disks and no
+  # partition. Partitions proposes partitions and no whole disk, one partition
+  # of each disk, the largest, and with enableJournalDevice one whole disk per
+  # worker beside them for the journal.
+  # -- Logical block devices only: `Disks` proposes whole disks and `Partitions` proposes one partition of
+  # each disk. Unset means `Disks`.
+  # blockDeviceUnit: Disks
+
+  # Report a disk that carries a partition table alongside the available ones.
+  # The disk is taken whole. It waives the table and nothing else: a device
+  # that is also mounted, held by the kernel, or carrying swap stays out.
+  #
+  # The default depends on the class, which is why the key is left unset here.
+  # An NVMe run has it on, because a machine that has held data before carries
+  # a table on every disk and refusing them makes the run meant to show a fleet
+  # what it has report that it has nothing. A logical block device run has it
+  # off, because a table on such a disk more often describes partitions
+  # somebody uses. That run takes a disk whose partitions are all what a
+  # previous simplyblock deployment left with the setting on or off.
+  #
+  # It has no effect on a run whose blockDeviceUnit is Partitions, which takes
+  # no disk whole for its table.
+  # -- Reports disks that carry a partition table, and takes them whole (default true on an NVMe run, false
+  # on a logical block device run).
+  # enablePartitionedDevices: true
 
   # Dedicate a journal device on a fleet whose disks do not say which one.
   #
@@ -296,7 +326,7 @@ discovery:
   # -- Dedicates one of several equal-sized disks as the journal device. Without it, an NVMe cluster
   # carves journal partitions out of every device, and a discovery run over logical block devices
   # fails. The draft notes which disk was taken.
-  forceJournalDevice: false
+  enableJournalDevice: false
 
   # Override whether the draft proposes failure-domain mode, which the run
   # otherwise decides from the workers' topology: on when every worker carries a
@@ -406,8 +436,8 @@ discovery:
   # enableChecksumValidation, and enableAtomicity4K are immutable on the
   # StorageCluster the draft expands into, and enableDriveFormat is spent when a
   # node takes its devices, which is destructive and happens once.
-  # maxSubsystemCount is the exception and can be corrected on the cluster later.
-  # It is here because nothing about the hardware decides it.
+  # maxSubsystemCount is immutable on the StorageCluster as well, and is here
+  # because nothing about the hardware decides it.
   #
   # What is left out is what the probes answer better than an installation can:
   # the vCPU count, the huge-page size, the journal device, the host OS, and the
@@ -567,6 +597,15 @@ driver:
   # distributions are left unchanged.
   enableNVMeTCPModuleInstall: false
 
+  # How many simplyblock volumes one worker may have attached at a time. The
+  # node plugin reports it to the scheduler, which then sends no pod to a worker
+  # whose attached volumes would go past it. It counts volumes a worker uses,
+  # whichever storage nodes serve them; how many volumes one storage node serves
+  # is the cluster's maxSubsystemCount. 0 is no limit.
+  # -- Maximum number of simplyblock volumes attached to one worker at a time, enforced by the
+  # scheduler. `0` is no limit.
+  maxAttachedVolumesPerWorker: 0
+
   # Where the controller plugin runs. This is ordinary pod placement for one
   # workload, unlike the pair above.
   # -- Node selector for the CSI controller plugin.
@@ -594,10 +633,8 @@ driver:
 
   # Overrides for the seven CSI sidecars, as full `repository:tag` references.
   # Empty takes the version this operator release ships, which is the
-  # combination it was tested against. csiAddons's own default is already the
-  # real upstream image (quay.io/csiaddons/k8s-sidecar) rather than a
-  # quay.io/simplyblock-io mirror, which does not exist yet -- see
-  # SimplyblockDriverSpec.SidecarImages.CSIAddons.
+  # combination it was tested against. Every default, csiAddons included,
+  # is pulled from quay.io/simplyblock-io.
   sidecarImages:
     # -- Override for the CSI provisioner sidecar, as a full `repository:tag` reference from a
     # simplyblock registry.
@@ -618,30 +655,27 @@ driver:
   # pNFS: ReadWriteMany volumes served by an NFS metadata server, whose clients
   # read and write the volume's NVMe-oF namespace directly.
   pnfs:
-    # The metadata server: one pod per storage cluster, running the NFS server in
-    # a QEMU guest on a node with /dev/kvm. On by default, so a ReadWriteMany
-    # volume needs nothing beyond the install. Off, no pNFS volume can be
-    # exported and its export waits in Pending.
+    # The metadata server: per storage cluster, an active pod and standby pods,
+    # each running the NFS server in a QEMU guest on a node with /dev/kvm. On by
+    # default, so a ReadWriteMany volume needs nothing beyond the install. Off,
+    # no pNFS volume can be exported and its export waits in Pending.
     mds:
-      # -- Runs the pNFS metadata server, one pod per storage cluster, which serves ReadWriteMany
+      # -- Runs the pNFS metadata server, an active and standby pods per storage cluster, which serves ReadWriteMany
       # volumes. It requires a node with `/dev/kvm`. With `false`, pNFS volumes stay `Pending`.
       enabled: true
-      # Merged with the kvm-capable label the pod always requires.
-      # -- Node selector of the metadata server, merged with the KVM-capable label the pod always
-      # requires.
+      # -- Node selector of the metadata server pods, merged with the KVM-capable label the pods
+      # always require.
       nodeSelector: {}
       # -- Tolerations of the metadata server.
       tolerations: []
-      # The pod's requests and limits. Empty takes the driver's defaults: 2 CPUs
+      # Each pod's requests and limits. Empty takes the driver's defaults: 2 CPUs
       # and 2Gi of memory as limits.
       # -- Resource requests and limits of the metadata server. Empty uses limits of 2 CPUs and 2Gi of
       # memory.
       resources: {}
-      # The guest's state disk, which holds the NFS client-recovery database.
-      # Empty takes 1Gi.
-      # -- Size of the metadata server's state disk, which holds the NFS client recovery database.
-      # Empty uses `1Gi`.
-      stateSize: ""
+      # -- Standby guests beside the active one, each on its own KVM node, 0 to 4. Unset uses the
+      # driver's default of 1. A standby without a node stays pending while the active serves.
+      # standbys: 1
       # The storage data network the metadata server is attached to, through a
       # Multus macvlan on the host interface carrying the subnet. All three are
       # needed, and the range must hold no address anything else on the network
@@ -674,7 +708,8 @@ controlplane:
     # Cluster add-ons the operator installs from its embedded manifests when
     # the cluster lacks them. One set to false is only checked for: when it is
     # missing, the install holds and the ControlPlane status names it (the
-    # snapshot controller only raises a warning event). Installed add-ons are
+    # snapshot controller and the prometheus-operator only raise a warning
+    # event). Installed add-ons are
     # cluster-wide and outlive the ControlPlane.
     prerequisites:
       # -- Installs the FoundationDB CRDs when `apps.foundationdb.org/v1beta2` is not served.
@@ -687,6 +722,9 @@ controlplane:
       # -- Installs the CSI snapshot CRDs and snapshot-controller when `snapshot.storage.k8s.io/v1` is
       # not served.
       installSnapshotController: true
+      # -- Installs the prometheus-operator and its CRDs when `monitoring.coreos.com/v1` is not
+      # served. The control plane's Prometheus runs through it.
+      installPrometheusOperator: true
 
     # The IAM role this control plane's pods and every StorageCluster's
     # storage-node pods in this namespace assume, through a ServiceAccount
@@ -773,6 +811,36 @@ controlplane:
       # across `maxNumberIndex` indices: `7d` over 3 indices rotates every 56 hours. Applies only
       # when Graylog first starts. A later change reaches only a new installation.
       retentionPeriod: "7d"
+      # Sized for the storage nodes' SPDK logs, the largest stream Graylog takes:
+      # one busy node writes thousands of lines a second. At 400m CPU Graylog
+      # processed about 1,500 messages a second, fell 13 minutes behind ten
+      # nodes within half an hour of a cluster start and filled half its journal
+      # (EKS bed bf34, 2026-11-24); with the values below it kept up.
+      # -- Resources of the Graylog container. The memory limit has to leave room above `heapSize`.
+      resources:
+        requests:
+          cpu: "1"
+          memory: "3Gi"
+        limits:
+          cpu: "4"
+          memory: "6Gi"
+      # -- Java heap of Graylog (`-Xms` and `-Xmx`). About half the memory limit.
+      heapSize: "3g"
+      # -- Threads that decode and process incoming messages.
+      processbufferProcessors: 4
+      # -- Threads that write processed messages to OpenSearch.
+      outputbufferProcessors: 3
+      # -- Messages per bulk write to OpenSearch.
+      outputBatchSize: 5000
+      journal:
+        # -- Keeps the message journal on a persistent volume, so the messages Graylog has received
+        # but not yet written to OpenSearch survive a restart of its pod. Off, the journal is an
+        # `emptyDir` and a restart drops them.
+        persistence: true
+        # -- Size of the journal volume. Uses `controlplane.storageclass.name`.
+        size: 20Gi
+        # -- Largest journal Graylog keeps before it drops incoming messages. Below the volume size.
+        maxSize: "15gb"
     grafana:
       # -- Grafana image.
       repository: quay.io/simplyblock-io/grafana
@@ -862,13 +930,6 @@ controlplane:
           # Cap on the alerts in a single notification. 0 sends all of them.
           # -- Maximum number of alerts per notification. `0` sends all of them.
           maxAlerts: 0
-    thanos:
-      # -- Thanos image.
-      repository: quay.io/simplyblock-io/thanos
-      # -- Thanos image tag.
-      tag: v0.31.0
-      # -- Thanos image pull policy.
-      pullPolicy: IfNotPresent
     fluentbit:
       # -- Fluent Bit image.
       repository: quay.io/simplyblock-io/fluent-bit
@@ -990,6 +1051,16 @@ siteLink:
   address: simplyblock-site-link.open-cluster-management-agent-addon.svc:9443
   agentNamespace: open-cluster-management-agent-addon
 
+# The account the hub's ManifestWorks are applied under on this cluster. The
+# operator-managed-fields webhook admits it as the "hub" writer, the one that
+# may change a stretched cluster's role and peer besides the operator. The
+# default is a standard klusterlet's work agent. A hosted-mode klusterlet or a
+# renamed agent namespace runs it under another account, and without the right
+# name here the hub's role swap is refused.
+hubWorkAgent:
+  # -- Username of the hub's work agent on this cluster.
+  username: system:serviceaccount:open-cluster-management-agent:klusterlet-work-sa
+
 csiLink:
   # Port the operator listens on, and the Service that fronts it.
   # -- Port the operator listens on, and the port of its Service.
@@ -1045,6 +1116,17 @@ metricsAPI:
   # empty value serves each volume's provisioned size and nothing measured.
   # -- Prometheus the capacity samples are read from. Empty serves provisioned sizes only.
   prometheusURL: http://simplyblock-prometheus:9090
+
+operatorMetrics:
+  # The operator's controller-runtime metrics, including the ObjectStore and
+  # S3Bucket families. Served per pod, on the container port named "metrics",
+  # over HTTPS behind Kubernetes authentication and authorization: a scraper
+  # presents a ServiceAccount token bound to the
+  # simplyblock-operator-metrics-reader ClusterRole.
+  # -- Serves the operator's own metrics. `false` closes the port.
+  enabled: false
+  # -- Container port of the operator's metrics endpoint.
+  port: 8443
 
 mongodb-kubernetes:
   # -- Name of the MongoDB operator.
@@ -1159,196 +1241,6 @@ opensearch:
     # -- Enables the OpenSearch security configuration.
     enabled: false
 
-prometheus:
-  # The operator runs Prometheus and its Thanos sidecar as a ControlPlane
-  # component, so the subchart stays off; enabling it creates a second
-  # simplyblock-prometheus that the operator and Helm fight over.
-  # -- Installs the Prometheus subchart. Off: the ControlPlane installs Prometheus.
-  enabled: false
-  simplyblock:
-    # -- Prometheus service name the Control Center queries when `controlCenter.prometheusUrl` is
-    # empty.
-    prometheusURL: simplyblock-prometheus
-    # -- Prometheus service port the Control Center queries when `controlCenter.prometheusUrl` is
-    # empty.
-    prometheusPORT: 9090   
-  server:
-    image:
-      # -- Prometheus image.
-      repository: quay.io/simplyblock-io/prometheus
-      # -- Prometheus image tag.
-      tag: v2.51.0
-    # -- Name of the Prometheus server resources.
-    fullnameOverride: simplyblock-prometheus
-    # -- Deploys the Prometheus server.
-    enabled: true
-    statefulSet:
-      # -- Runs the server as a StatefulSet.
-      enabled: true
-    # -- Prometheus server name.
-    name: simplyblock-prometheus
-    # -- Number of Prometheus replicas.
-    replicaCount: 1
-    # -- Prometheus pod labels.
-    podLabels:
-      app: simplyblock-prometheus
-    # -- Prometheus pod annotations, for log collection.
-    podAnnotations:
-      log-collector/enabled: "true"
-    # -- Node selector for the Prometheus server.
-    nodeSelector: {}
-    # -- Tolerations for the Prometheus server.
-    tolerations: []
-    # -- Affinity of the Prometheus pods. The default spreads them across nodes.
-    affinity:
-      podAntiAffinity:
-        requiredDuringSchedulingIgnoredDuringExecution:
-          - labelSelector:
-              matchExpressions:
-                - key: app.kubernetes.io/component
-                  operator: In
-                  values:
-                    - simplyblock-prometheus
-            topologyKey: "kubernetes.io/hostname"
-    service:
-      # -- Service port.
-      servicePort: 9090
-      # -- Service type.
-      type: ClusterIP
-      gRPC:
-        # -- Exposes the Thanos sidecar gRPC port on the Service.
-        enabled: true
-        # -- gRPC service port.
-        servicePort: 10901
-      # -- Additional Service ports. The default exposes the Thanos sidecar HTTP port `10902`.
-      additionalPorts:
-        - name: http-thanos
-          port: 10902
-          targetPort: 10902
-          protocol: TCP
-    securityContext:
-      # -- File system group of the server pod.
-      fsGroup: 65534
-    persistentVolume:
-      # -- Stores the time series on a persistent volume.
-      enabled: true
-      # -- Size of the Prometheus volume.
-      size: 20Gi
-      # -- StorageClass of the Prometheus volume. Empty uses the cluster default.
-      storageClass:
-    # -- Additional Prometheus arguments. The default sets a 2-hour block duration for the Thanos
-    # sidecar.
-    extraArgs:
-      storage.tsdb.min-block-duration: 2h
-      storage.tsdb.max-block-duration: 2h
-    # -- Sidecar containers of the Prometheus pod. The default runs the Thanos sidecar, which uploads
-    # blocks to the object store.
-    sidecarContainers:
-      thanos-sidecar:
-        image: quay.io/simplyblock-io/thanos:v0.31.0
-        args:
-          - sidecar
-          - --tsdb.path=/prometheus
-          - --prometheus.url=http://localhost:9090
-          - --objstore.config-file=/etc/thanos/objstore.yml
-        ports:
-          - name: grpc
-            containerPort: 10901
-          - name: http
-            containerPort: 10902
-        volumeMounts:
-          - name: storage-volume
-            mountPath: /prometheus
-          - name: objstore-config
-            mountPath: /etc/thanos
-        resources:
-          requests:
-            cpu: "100m"
-            memory: "256Mi"
-          limits:
-            cpu: "250m"
-            memory: "1Gi"
-    resources:
-      requests:
-        # -- Prometheus CPU request.
-        cpu: "100m"
-        # -- Prometheus memory request.
-        memory: "512Mi"
-      limits:
-        # -- Prometheus CPU limit.
-        cpu: "500m"
-        # -- Prometheus memory limit.
-        memory: "1Gi"
-    # -- Path of the simplyblock Prometheus configuration.
-    configPath: /etc/simplyblock-config/prometheus.yml
-    # -- Additional volumes of the Prometheus pod: the scrape configuration, the object store
-    # configuration, and the TLS CA.
-    extraVolumes:
-      - name: simplyblock-prometheus-config
-        configMap:
-          name: simplyblock-prometheus-config
-      - name: objstore-config
-        configMap:
-          name: simplyblock-objstore-config
-      # The CA the control plane's certificate is verified against: a scrape
-      # that encrypts without verifying is one an in-cluster impersonator answers.
-      - name: prometheus-ca-tls
-        secret:
-          secretName: simplyblock-ca-bundle-tls
-          optional: true
-    # -- Mounts of `prometheus.server.extraVolumes`.
-    extraVolumeMounts:
-      - name: simplyblock-prometheus-config
-        mountPath: /etc/simplyblock-config
-      - name: prometheus-ca-tls
-        mountPath: /etc/prometheus/ca
-        readOnly: true
-  alertmanager:
-    # -- Deploys Alertmanager.
-    enabled: false
-
-  prometheus-pushgateway:
-    # -- Deploys the Pushgateway.
-    enabled: false
-
-  prometheus-node-exporter:
-    # -- Deploys the node exporter.
-    enabled: false
-
-  kube-state-metrics:
-    # -- Deploys kube-state-metrics.
-    enabled: false
-  configmapReload:
-    prometheus:
-      image:
-        # -- Configuration reloader image.
-        repository: quay.io/simplyblock-io/prometheus-config-reloader
-        # -- Configuration reloader image tag.
-        tag: v0.72.0
-      # The scrape configuration is not the subchart's own ConfigMap: it is
-      # `simplyblock-prometheus-config`, mounted at `configPath`. Without this
-      # the sidecar watches a directory nothing writes to.
-      # -- Mounts of the reloader sidecar. The scrape configuration, so that a change reloads it.
-      extraVolumeMounts:
-        - name: simplyblock-prometheus-config
-          mountPath: /etc/simplyblock-config
-          readOnly: true
-      # -- Directories the reloader sidecar watches, beside the subchart's own.
-      extraVolumeDirs:
-        - /etc/simplyblock-config
-
-  defaultBackend:
-    # -- Deploys the default backend.
-    enabled: false
-    # -- Default backend name.
-    name: defaultbackend
-    image:
-      # -- Default backend image registry.
-      registry: "quay.io/simplyblock-io"
-      # -- Default backend image.
-      image: defaultbackend-amd64
-      # -- Default backend image tag.
-      tag: "1.5"
 # The Control Center — the simplyblock web console (control-center/ in the
 # monorepo). Off by default: it proxies the Kubernetes API with the pod's
 # ServiceAccount token, so enabling it is a deliberate decision about who may
@@ -1367,16 +1259,15 @@ controlCenter:
   fullnameOverride: ""
 
   image:
-    # defaults to quay.io when unset
-    # -- Control Center image registry. Empty uses `quay.io`.
-    registry: ""
+    # The branch installs the main build from the internal registry, and a
+    # release names quay.io and its own tag.
     # -- Control Center image repository.
-    repository: simplyblock-io/control-center
-    # inherits .Chart.AppVersion when unset. This chart's appVersion is a
-    # floating tag, so pin a released console tag here for production.
+    repository: registry.simplyblock.ai/simplyblock/control-center
+    # Empty inherits .Chart.AppVersion. This chart's appVersion is a floating
+    # tag, so pin a released console tag here for production.
     # -- Control Center image tag. Empty uses the chart's `appVersion`. Pin a released tag in
     # production.
-    tag: ""
+    tag: "main"
     # -- Control Center image pull policy.
     pullPolicy: IfNotPresent
   # -- Image pull secrets of the Control Center pods.
@@ -1561,11 +1452,9 @@ controlCenter:
   mock:
     enabled: false
     image:
-      # defaults to quay.io when unset
-      registry: ""
-      repository: simplyblock-io/control-center-mock
-      # inherits .Chart.AppVersion when unset
-      tag: ""
+      repository: registry.simplyblock.ai/simplyblock/control-center-mock
+      # Empty inherits .Chart.AppVersion.
+      tag: "main"
       pullPolicy: IfNotPresent
     # small-healthy | medium-degraded | large-scale | dr-failover | chaos,
     # or auto for a seeded random pick
@@ -1699,20 +1588,13 @@ tls:
   # registration, and volume record, so plaintext is a deployment's decision to
   # state rather than the one it reaches by leaving a value alone.
   #
-  # It requires an issuer: with provider=cert-manager the chart refuses to render
-  # where cert-manager.io/v1 is not served, and with provider=openshift it
-  # refuses off OpenShift. A cluster that has neither sets this to false.
-  # -- Encrypts control plane traffic with TLS. The render fails when the selected provider is
-  # unavailable, so a cluster with neither cert-manager nor OpenShift sets this to `false`.
+  # It requires cert-manager, the only issuer: the chart refuses to render where
+  # cert-manager.io/v1 is not served. A cluster without it sets this to false.
+  # -- Encrypts control plane traffic with TLS. The render fails when cert-manager is
+  # unavailable, so a cluster without it sets this to `false`.
   enabled: true
 
-  # Provider responsible for issuing serving certificates. One of `openshift` or
-  # `cert-manager`. Required if enabled.
-  # -- Certificate provider. The `openshift` provider requires `tls.mutual_enabled: false`.
-  provider: cert-manager
-
-  # Required if provider == cert-manager. Names a ClusterIssuer used to mint
-  # the chart's own CA Certificate.
+  # Names a ClusterIssuer used to mint the chart's own CA Certificate.
   cert-manager:
     # When true, the operator creates a self-signed ClusterIssuer whose name is
     # given by cluster-issuer. Set to false to use an issuer you created yourself.
@@ -1722,13 +1604,47 @@ tls:
     # -- ClusterIssuer the chart mints its CA certificate from.
     cluster-issuer: selfsigned
 
-  # Mutual TLS (clients present and verify certificates). Only allowed when
-  # provider == cert-manager. On by default, with tls.enabled: the chart issues a
-  # client certificate for each of the operator, the two CSI plugins, Prometheus,
-  # and FoundationDB's peers, so there is nothing left for a deployment to
-  # provision before it can be required.
+  # Mutual TLS (clients present and verify certificates). On by default, with
+  # tls.enabled: the chart issues a client certificate for each of the
+  # operator, the two CSI plugins, Prometheus, and FoundationDB's peers, so
+  # there is nothing left for a deployment to provision before it can be
+  # required.
   # -- Requires client certificates (mutual TLS) and issues them for the operator, the CSI plugins,
-  # Prometheus, and the FoundationDB peers. Only allowed with `tls.provider=cert-manager`.
+  # Prometheus, and the FoundationDB peers.
   mutual_enabled: true
 
 
+
+# The release upgrade (operator/docs/designs/design-release-upgrade.md §7). On an
+# upgrade, a pre-upgrade hook Job runs `simplyblock-upgrade release prepare`
+# (checks and CRDs) before Helm changes anything, and a Job named for the target
+# release runs `simplyblock-upgrade release rollout` (control plane, then every
+# storage cluster). Neither is rendered on install.
+upgrade:
+  # -- Runs the release upgrade from the chart. Off until the `simplyblock-upgrade` image is
+  # published for every release; with it off, `helm upgrade` behaves as before and the upgrade
+  # is run by hand (`simplyblock-upgrade release prepare`, `helm upgrade`, `release rollout`).
+  # With it on, the chart no longer moves the control-plane image on an upgrade: the rollout
+  # Job does, through a `ControlPlaneOps` of the action `Upgrade`.
+  enabled: false
+  image:
+    # -- The `simplyblock-upgrade` image.
+    repository: quay.io/simplyblock-io/simplyblock-upgrade
+    # -- Its tag. Empty is the chart's `appVersion`, which is the release the tool upgrades to.
+    tag: ""
+    # -- Its pull policy.
+    pullPolicy: IfNotPresent
+  # -- Rule identities passed to `--skip`, for a check the operator has accepted.
+  skip: []
+  # -- The SPDK image the target control plane reports as its default. Set, the storage plane
+  # waits for every cluster to report exactly it before the rolling restart; empty, it waits a
+  # settle period after the control-plane upgrade instead.
+  spdkImage: ""
+  rollout:
+    # -- Runs the rollout Job. Off runs only the pre-upgrade hook, for a deployment that rolls
+    # the control plane and the storage plane in its own maintenance window.
+    enabled: true
+  # -- Lets an upgrade reset values the release set before to the chart's defaults. The chart
+  # refuses such an upgrade otherwise, because a `helm upgrade` that passes no values resets
+  # every one of them. Pass the values again instead, with `--reset-then-reuse-values` or `-f`.
+  allowDroppedValues: false

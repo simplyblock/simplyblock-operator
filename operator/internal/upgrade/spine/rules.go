@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What becomes of each kind a retiring StorageNodeSet owns.
 //
 // The list is declarative for the same reason §12.2's classification is: an

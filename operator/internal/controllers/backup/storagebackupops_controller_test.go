@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for StorageBackupOps: the Restore graph, the lock it takes on its
 // target, and the refusal that stands between a restore and overwriting a
 // running workload's data.

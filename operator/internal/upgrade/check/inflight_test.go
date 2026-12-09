@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the in-flight checks. The design calls these the ones that matter
 // most, and the failure that matters is the false negative: a migration that
 // starts while an operation is running rewrites the object the operation is

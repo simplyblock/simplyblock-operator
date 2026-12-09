@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The CSI driver's deployment as a Kubernetes resource: the node plugin, the
 // controller plugin, their RBAC, the configuration both mount, and the core
 // CSIDriver registration they produce.
@@ -19,7 +22,6 @@ package v1alpha2
 
 import (
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/simplyblock/atlas/crdtypes"
@@ -95,24 +97,6 @@ type SidecarImages struct {
 	CSIAddons crdtypes.ImageReference `json:"csiAddons,omitempty"`
 }
 
-// DriverTLSProvider is where the TLS certificate on this connection comes
-// from. The values are not this group's to spell: OpenShift and cert-manager
-// are the two products, and ControlPlaneTLSProvider uses the same words, so a
-// driver and a control plane in the same namespace agree on the provider.
-// +kubebuilder:validation:Enum=OpenShift;cert-manager
-type DriverTLSProvider string
-
-const (
-	// DriverTLSProviderOpenShift is OpenShift's service-ca operator: a
-	// ConfigMap carrying the cluster CA, and a Secret an administrator
-	// provisions for each plugin's client certificate.
-	DriverTLSProviderOpenShift DriverTLSProvider = "OpenShift"
-	// DriverTLSProviderCertManager is cert-manager: a ClusterIssuer already
-	// installed by this chart mints a Certificate per plugin, and the Secret
-	// it writes carries the CA bundle alongside the client keypair.
-	DriverTLSProviderCertManager DriverTLSProvider = "cert-manager"
-)
-
 // DriverTLS configures whether this deployment's two plugins reach the
 // control plane over TLS. A field left unset follows the ControlPlane in the
 // same namespace, so a driver that states nothing talks to the control plane
@@ -136,30 +120,24 @@ type DriverTLS struct {
 	// the ControlPlane's spec.source.local.tls.enableMutualTLS.
 	// +optional
 	EnableMutualTLS *bool `json:"enableMutualTLS,omitempty"`
-
-	// Provider selects where the CA bundle (and, with EnableMutualTLS, the
-	// client certificate) comes from. Required reading whenever EnableTLS is
-	// true: the two providers mount a differently shaped volume, and neither
-	// shape can be inferred from anything else on this object. Unset follows
-	// the ControlPlane's provider, and is cert-manager without one.
-	// +optional
-	Provider DriverTLSProvider `json:"provider,omitempty"`
 }
 
 // DriverPNFS configures pNFS support: ReadWriteMany volumes served by an NFS
 // metadata server, whose clients read and write the volume's NVMe-oF namespace
 // directly.
 type DriverPNFS struct {
-	// MDS runs the metadata server: one pod per storage cluster, whose QEMU
-	// guest runs the NFS server with its own kernel, so no node runs nfsd,
-	// mounts an export, or needs nfs-utils. The pod needs a node with
-	// /dev/kvm. Unset, no pNFS volume can be exported: its export waits in
-	// Pending until this is set.
+	// MDS runs the metadata server: per storage cluster, an active pod and,
+	// by default, one standby on another node, each a QEMU guest running the
+	// NFS server with its own kernel, so no node runs nfsd, mounts an
+	// export, or needs nfs-utils. The pods need nodes with /dev/kvm. Unset,
+	// no pNFS volume can be exported: its export waits in Pending until this
+	// is set.
 	// +optional
 	MDS *DriverPNFSMDS `json:"mds,omitempty"`
 }
 
-// DriverPNFSMDS is the pod that hosts the metadata server's guest.
+// DriverPNFSMDS is the metadata server: an active guest and standbys on other
+// nodes, one of which takes over when the active is lost.
 type DriverPNFSMDS struct {
 	// Image is the metadata server image: QEMU, the guest kernel, the guest
 	// root filesystem, and the runner. Unset takes the operator's own registry
@@ -169,52 +147,47 @@ type DriverPNFSMDS struct {
 	// +optional
 	Image crdtypes.ImageReference `json:"image,omitempty"`
 
-	// Resources are the pod's requests and limits. The guest's vCPUs are the
-	// whole cores the CPU limit covers, at least one, and its memory is the
-	// memory limit less 256Mi for QEMU, so the memory limit has to be at
-	// least 512Mi. A CPU or memory limit left unset defaults to 2 and 2Gi,
-	// and a memory request left unset to 512Mi, or the limit when that is
-	// lower. The guest returns the memory it frees to the node, so the pod
-	// uses about what the guest does.
+	// Resources are each pod's requests and limits, so every standby adds
+	// one pod's worth. The guest's vCPUs are the whole cores the CPU limit
+	// covers, at least one, and its memory is the memory limit less 256Mi for
+	// QEMU, so the memory limit has to be at least 512Mi. A CPU or memory
+	// limit left unset defaults to 2 and 2Gi, and a memory request left unset
+	// to 512Mi, or the limit when that is lower. The guest returns the memory
+	// it frees to the node, so each pod uses about what its guest does.
 	// +optional
 	Resources corev1.ResourceRequirements `json:"resources,omitempty"`
 
-	// NodeSelector is merged with the kvm-capable label the pod always
-	// requires.
+	// NodeSelector is merged with the kvm-capable label the pods always
+	// require. No two of the guests run on one node.
 	// +optional
 	NodeSelector map[string]string `json:"nodeSelector,omitempty"`
 
-	// Tolerations let the pod schedule onto tainted KVM nodes.
+	// Tolerations let the pods schedule onto tainted KVM nodes.
 	// +optional
 	Tolerations []corev1.Toleration `json:"tolerations,omitempty"`
 
-	// StateSize is the size of the guest's state disk, which holds the NFS
-	// client-recovery database that lets clients reclaim their state after
-	// the pod restarts.
-	// +kubebuilder:default="1Gi"
+	// Standbys is how many standby guests run beside the active one, each on
+	// its own node. A standby takes over when the active is lost, in about the
+	// time a restart takes. At 0, exports stay unserved after the loss of the
+	// active's node until the lost pod is deleted and started again
+	// elsewhere. Each standby needs another node offering KVM, and one
+	// without such a node stays pending while the active serves.
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=4
+	// +kubebuilder:default=1
 	// +optional
-	StateSize resource.Quantity `json:"stateSize,omitempty"`
-
-	// StateStorageClassName is the storage class of the state disk, which is
-	// always a simplyblock volume so the pod can restart on any worker with
-	// its client-recovery database. A named class must be provisioned by this
-	// driver and must not be a pNFS class. Unset gives each storage cluster a
-	// class of its own, <driver>-<cluster>-pnfs-mds-state, derived from the
-	// cluster's simplyblock class without its QoS caps and reserved for the
-	// state disk by an admission policy. Read only when the metadata server is
-	// first created: a StatefulSet's claim template cannot change afterward.
-	// +optional
-	StateStorageClassName *string `json:"stateStorageClassName,omitempty"`
+	Standbys *int32 `json:"standbys,omitempty"`
 
 	// DataNetwork attaches the metadata server to the storage data network, so
-	// its guest reaches the storage nodes there rather than through the pod
-	// network. The pod gets a macvlan interface on whichever host interface
+	// its guests reach the storage nodes there rather than through the pod
+	// network. Each pod gets a macvlan interface on whichever host interface
 	// carries the subnet, and runs only on nodes that have one, preferring
 	// nodes that are not storage nodes. It needs Multus and the whereabouts IPAM
-	// plugin, which OpenShift ships. Unset, the guest reaches the storage nodes
-	// through the pod network, which needs the nodes to forward traffic
-	// arriving on their data interfaces. Changing it restarts the metadata
-	// server.
+	// plugin, which OpenShift ships, and a range of at least one address per
+	// pod. Unset, the guests reach the storage nodes through the pod network,
+	// which needs the nodes to forward traffic arriving on their data
+	// interfaces. Changing it rolls every guest onto the new template, the
+	// active last.
 	// +optional
 	DataNetwork *DriverPNFSDataNetwork `json:"dataNetwork,omitempty"`
 
@@ -332,7 +305,10 @@ type SimplyblockDriverSpec struct {
 
 	// EnableVolumeSnapshots decides whether snapshot support is part of this
 	// deployment: the VolumeSnapshotClass for DriverName, and the CRDs and a
-	// controller where the cluster serves neither. False applies none of them.
+	// controller where the cluster serves neither. False applies none of them,
+	// and turning it false removes the VolumeSnapshotClass this deployment
+	// applied. Existing snapshots are kept: their content carries the driver
+	// and the deletion policy itself.
 	// +kubebuilder:default=true
 	// +optional
 	EnableVolumeSnapshots *bool `json:"enableVolumeSnapshots,omitempty"`
@@ -370,6 +346,19 @@ type SimplyblockDriverSpec struct {
 	// +optional
 	EnableNVMeTCPModuleInstall *bool `json:"enableNVMeTCPModuleInstall,omitempty"`
 
+	// MaxAttachedVolumesPerWorker is how many simplyblock volumes one Kubernetes
+	// worker may have attached at a time. The node plugin reports it to the
+	// scheduler, which places no pod on a worker whose attached volumes would go
+	// past it, so such a pod goes to a worker with room or stays Pending rather
+	// than waiting on an attach the worker cannot take. It counts what a worker
+	// consumes, from any storage node, and is unrelated to how many volumes one
+	// storage node serves, which is StorageCluster spec.maxSubsystemCount. 0 is
+	// no limit. Changing it restarts every node plugin, and a worker already
+	// past a lowered limit keeps its volumes and takes no new ones.
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	MaxAttachedVolumesPerWorker int32 `json:"maxAttachedVolumesPerWorker,omitempty"`
+
 	// TLS configures whether both plugins reach the control plane over TLS.
 	// Unset is plaintext, the shape every deployment ran before this field
 	// existed. Adopting a deployment that already runs TLS requires this to
@@ -381,6 +370,83 @@ type SimplyblockDriverSpec struct {
 	// PNFS configures pNFS support on the node plugin.
 	// +optional
 	PNFS DriverPNFS `json:"pnfs,omitempty"`
+
+	// RemoteClusters are storage clusters served by a management API outside
+	// this Kubernetes cluster. The operator writes one entry per item into the
+	// Secret the CSI driver reads its clusters from.
+	// +listType=map
+	// +listMapKey=clusterID
+	// +kubebuilder:validation:MaxItems=64
+	// +optional
+	RemoteClusters []RemoteStorageCluster `json:"remoteClusters,omitempty"`
+}
+
+// RemoteStorageCluster is a storage cluster whose control plane runs outside
+// this Kubernetes cluster, and which the CSI driver provisions volumes on.
+// +kubebuilder:validation:XValidation:rule="!has(self.caBundleSecretRef) || url(self.endpoint).getScheme() == 'https'",message="caBundleSecretRef requires an https endpoint"
+type RemoteStorageCluster struct {
+	// ClusterID is the storage cluster's UUID.
+	// +kubebuilder:validation:Pattern=`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`
+	ClusterID string `json:"clusterID"`
+
+	// Endpoint is the base URL of the management API serving the cluster. An
+	// HTTPS endpoint must present a certificate from a publicly trusted CA,
+	// unless caBundleSecretRef names the CA that signs it.
+	// +kubebuilder:validation:MaxLength=2048
+	// +kubebuilder:validation:XValidation:rule="isURL(self) && url(self).getScheme() in ['https', 'http']",message="endpoint must be an http or https URL"
+	Endpoint string `json:"endpoint"`
+
+	// CredentialsSecretRef names a Secret in this namespace that holds the
+	// cluster secret under the key cluster_secret.
+	CredentialsSecretRef corev1.LocalObjectReference `json:"credentialsSecretRef"`
+
+	// CABundleSecretRef names a Secret in this namespace that holds the PEM CA
+	// bundle signing the endpoint's certificate, under the key ca.crt. When set,
+	// the operator and the CSI driver trust only this bundle for the cluster,
+	// and the endpoint must be an HTTPS URL.
+	// +optional
+	CABundleSecretRef *corev1.LocalObjectReference `json:"caBundleSecretRef,omitempty"`
+}
+
+// RemoteStorageClusterState is the outcome of the last check of a remote cluster.
+// +kubebuilder:validation:Enum=Connected;Unreachable;Unauthorized;CredentialsMissing;Conflict
+type RemoteStorageClusterState string
+
+const (
+	// RemoteStorageClusterConnected is a cluster whose management API accepted
+	// the cluster secret.
+	RemoteStorageClusterConnected RemoteStorageClusterState = "Connected"
+	// RemoteStorageClusterUnreachable is a cluster whose management API did not
+	// answer. Its entry is kept, so a transient outage does not remove it.
+	RemoteStorageClusterUnreachable RemoteStorageClusterState = "Unreachable"
+	// RemoteStorageClusterUnauthorized is a cluster whose management API refused
+	// the cluster secret. Its entry is kept.
+	RemoteStorageClusterUnauthorized RemoteStorageClusterState = "Unauthorized"
+	// RemoteStorageClusterCredentialsMissing is a cluster whose Secret or its
+	// cluster_secret key does not exist, or whose CA bundle Secret is missing
+	// or holds no certificate under ca.crt. No new entry is written for it, and
+	// an entry written before is kept.
+	RemoteStorageClusterCredentialsMissing RemoteStorageClusterState = "CredentialsMissing"
+	// RemoteStorageClusterConflict is a cluster ID a local StorageCluster
+	// already manages. The local entry stays.
+	RemoteStorageClusterConflict RemoteStorageClusterState = "Conflict"
+)
+
+// RemoteStorageClusterStatus is the observed state of one remote cluster.
+type RemoteStorageClusterStatus struct {
+	// ClusterID is the cluster this item reports on.
+	ClusterID string `json:"clusterID"`
+
+	// State is the outcome of the last check.
+	State RemoteStorageClusterState `json:"state"`
+
+	// LastProbeTime is when the management API was last asked.
+	// +optional
+	LastProbeTime *metav1.Time `json:"lastProbeTime,omitempty"`
+
+	// Message is the reason for the state, in one sentence.
+	// +optional
+	Message string `json:"message,omitempty"`
 }
 
 // SnapshotSupportOrigin is where the cluster's snapshot support came from, or
@@ -426,7 +492,7 @@ type SimplyblockDriverStatus struct {
 
 	// SnapshotSupport is whether the cluster already had snapshot support or the
 	// operator installed it, which is what says whether other drivers depend on
-	// what this one applied.
+	// what this one applied. Empty while volume snapshots are turned off.
 	// +optional
 	SnapshotSupport SnapshotSupportOrigin `json:"snapshotSupport,omitempty"`
 
@@ -463,6 +529,24 @@ type SimplyblockDriverStatus struct {
 	// from, so a stale status can be told from a current one.
 	// +optional
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+
+	// RemoteClusters reports each remote cluster the CSI secret carries an
+	// entry for on behalf of spec.remoteClusters. It is also the record of
+	// which entries this driver wrote, so an item removed from the spec has its
+	// entry removed.
+	// +listType=map
+	// +listMapKey=clusterID
+	// +optional
+	RemoteClusters []RemoteStorageClusterStatus `json:"remoteClusters,omitempty"`
+
+	// RemoteClustersTotal is the number of listed remote clusters, and
+	// RemoteClustersConnected how many of them are Connected.
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	RemoteClustersTotal int32 `json:"remoteClustersTotal,omitempty"`
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	RemoteClustersConnected int32 `json:"remoteClustersConnected,omitempty"`
 }
 
 // +kubebuilder:object:root=true
@@ -472,6 +556,8 @@ type SimplyblockDriverStatus struct {
 // +kubebuilder:printcolumn:name="Version",type=string,JSONPath=".status.version"
 // +kubebuilder:printcolumn:name="NodesReady",type=integer,JSONPath=".status.nodesReady"
 // +kubebuilder:printcolumn:name="NodesTotal",type=integer,JSONPath=".status.nodesTotal"
+// +kubebuilder:printcolumn:name="RemoteClusters",type=integer,JSONPath=".status.remoteClustersTotal"
+// +kubebuilder:printcolumn:name="Connected",type=integer,JSONPath=".status.remoteClustersConnected"
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=".metadata.creationTimestamp"
 
 // SimplyblockDriver is the deployment of simplyblock's CSI driver: the node

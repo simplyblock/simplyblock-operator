@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The chart's values as the editor offers them, and the checks a set of
 // overrides meets.
 
@@ -71,9 +74,9 @@ func TestAFieldCarriesItsCommentAndItsKind(t *testing.T) {
 }
 
 func TestAFieldCarriesTheSchemasEnum(t *testing.T) {
-	f := field(t, Fields(), "tls.provider")
+	f := field(t, Fields(), "controlCenter.mode")
 	if len(f.Enum) != 2 {
-		t.Errorf("tls.provider is %+v", f)
+		t.Errorf("controlCenter.mode is %+v", f)
 	}
 }
 
@@ -91,9 +94,9 @@ func TestWhatTheSchemaRefusesIsAnError(t *testing.T) {
 	if !severity(found, "error", "notAField") {
 		t.Errorf("an unknown key in the closed discovery section is %+v", found)
 	}
-	found = Check(map[string]any{"tls": map[string]any{"provider": "letsencrypt"}})
-	if !severity(found, "error", "tls") {
-		t.Errorf("a provider outside the enum is %+v", found)
+	found = Check(map[string]any{"controlCenter": map[string]any{"mode": "bogus"}})
+	if !severity(found, "error", "controlCenter") {
+		t.Errorf("a value outside the enum is %+v", found)
 	}
 }
 
@@ -137,7 +140,7 @@ func TestTheFirstValueDoesNotCarryTheFilesHeader(t *testing.T) {
 }
 
 func TestASchemaCombinatorIsNotAFindingOfItsOwn(t *testing.T) {
-	for _, f := range Check(map[string]any{"tls": map[string]any{"provider": "letsencrypt"}}) {
+	for _, f := range Check(map[string]any{"controlCenter": map[string]any{"mode": "bogus"}}) {
 		if strings.Contains(f.Message, "'allOf' failed") || strings.Contains(f.Message, "'anyOf' failed") || strings.Contains(f.Message, "'oneOf' failed") {
 			t.Errorf("a combinator wrapping the real findings is reported: %+v", f)
 		}
@@ -181,18 +184,18 @@ func fieldAt(fields []Field, segments []string) *Field {
 }
 
 func TestAKeyHoldingDotsIsOneSegment(t *testing.T) {
-	segments := []string{"prometheus", "server", "extraArgs", "storage.tsdb.min-block-duration"}
+	segments := []string{"controlCenter", "ingress", "annotations", "nginx.ingress.kubernetes.io/proxy-body-size"}
 	f := fieldAt(Fields(), segments)
-	if f == nil || f.Key != "storage.tsdb.min-block-duration" {
+	if f == nil || f.Key != "nginx.ingress.kubernetes.io/proxy-body-size" {
 		t.Fatalf("no field at %v: %+v", segments, f)
 	}
 
 	overrides := map[string]any{}
-	if err := SetYAML(overrides, segments, `"4h"`); err != nil {
+	if err := SetYAML(overrides, segments, `"8m"`); err != nil {
 		t.Fatal(err)
 	}
-	args := overrides["prometheus"].(map[string]any)["server"].(map[string]any)["extraArgs"].(map[string]any)
-	if args["storage.tsdb.min-block-duration"] != "4h" {
+	args := overrides["controlCenter"].(map[string]any)["ingress"].(map[string]any)["annotations"].(map[string]any)
+	if args["nginx.ingress.kubernetes.io/proxy-body-size"] != "8m" {
 		t.Errorf("the value was set at %v", overrides)
 	}
 }

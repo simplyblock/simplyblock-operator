@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package utils
 
 import (
@@ -63,7 +66,7 @@ var defaultContainerResources = corev1.ResourceRequirements{
 func BuildStorageNodeDaemonSet(
 	sn *simplyblockv1alpha2.StorageCluster,
 	tlsEnabled, tlsMutualEnabled bool,
-	tlsProvider, tlsSecretResourceVersion, image string,
+	tlsSecretResourceVersion, image string,
 ) *appsv1.DaemonSet {
 	wl := storageNodesOf(sn)
 
@@ -141,14 +144,14 @@ func BuildStorageNodeDaemonSet(
 			corev1.EnvVar{Name: "SB_TLS_SERVE", Value: envTrue},
 			corev1.EnvVar{Name: "SB_TLS_CONNECT", Value: "authenticated"},
 			corev1.EnvVar{Name: "SB_TLS_CLIENT_AUTH", Value: "required"},
-			corev1.EnvVar{Name: "SB_TLS_PROVIDER", Value: NormalizeTLSProvider(tlsProvider)},
+			corev1.EnvVar{Name: "SB_TLS_PROVIDER", Value: TLSProviderCertManager},
 		)
 	} else if tlsEnabled {
 		mainEnv = append(mainEnv,
 			corev1.EnvVar{Name: "SB_TLS_SERVE", Value: envTrue},
 			corev1.EnvVar{Name: "SB_TLS_CONNECT", Value: "anonymous"},
 			corev1.EnvVar{Name: "SB_TLS_CLIENT_AUTH", Value: "optional"},
-			corev1.EnvVar{Name: "SB_TLS_PROVIDER", Value: NormalizeTLSProvider(tlsProvider)},
+			corev1.EnvVar{Name: "SB_TLS_PROVIDER", Value: TLSProviderCertManager},
 		)
 	}
 
@@ -287,7 +290,7 @@ func BuildStorageNodeDaemonSet(
 
 	if tlsEnabled {
 		names, _ := WorkloadNamesOf(sn)
-		volumes = append(volumes, buildStorageNodeSetTLSVolume(tlsProvider, names.NodeAPITLSSecret))
+		volumes = append(volumes, buildStorageNodeSetTLSVolume(names.NodeAPITLSSecret))
 
 		tlsMounts := []corev1.VolumeMount{
 			{Name: "tls", MountPath: "/etc/simplyblock/tls", ReadOnly: true},
@@ -476,45 +479,14 @@ func buildStorageNodeAgentLivenessProbe(httpGet *corev1.HTTPGetAction, tlsMutual
 }
 
 // buildStorageNodeSetTLSVolume returns a Volume that exposes tls.crt, tls.key,
-// and ca.crt at /etc/simplyblock/tls. cert-manager already bundles the CA in
-// the Secret, so a plain Secret volume is enough; OpenShift's serving-cert
-// controller emits the CA via a separate ConfigMap, so the two sources are
-// combined through a projected volume.
-func buildStorageNodeSetTLSVolume(tlsProvider, secretName string) corev1.Volume {
-	if IsCertManagerTLSProvider(tlsProvider) {
-		return corev1.Volume{
-			Name: "tls",
-			VolumeSource: corev1.VolumeSource{
-				Secret: &corev1.SecretVolumeSource{
-					SecretName: secretName,
-				},
-			},
-		}
-	}
-
+// and ca.crt at /etc/simplyblock/tls. cert-manager bundles the CA in the
+// Secret, so a plain Secret volume is enough.
+func buildStorageNodeSetTLSVolume(secretName string) corev1.Volume {
 	return corev1.Volume{
 		Name: "tls",
 		VolumeSource: corev1.VolumeSource{
-			Projected: &corev1.ProjectedVolumeSource{
-				Sources: []corev1.VolumeProjection{
-					{
-						Secret: &corev1.SecretProjection{
-							LocalObjectReference: corev1.LocalObjectReference{
-								Name: secretName,
-							},
-						},
-					},
-					{
-						ConfigMap: &corev1.ConfigMapProjection{
-							LocalObjectReference: corev1.LocalObjectReference{
-								Name: "simplyblock-certificate-authority",
-							},
-							Items: []corev1.KeyToPath{
-								{Key: "service-ca.crt", Path: "ca.crt"},
-							},
-						},
-					},
-				},
+			Secret: &corev1.SecretVolumeSource{
+				SecretName: secretName,
 			},
 		},
 	}
@@ -648,13 +620,12 @@ func StorageNodeSetAPIAddress(workerNode, namespace string, names kube.WorkloadN
 
 // BuildStorageNodeService is the headless Service the storage-node API pods'
 // per-pod DNS names hang off, under the cluster's recorded name.
-func BuildStorageNodeService(sn *simplyblockv1alpha2.StorageCluster, tlsEnabled bool, tlsProvider string) *corev1.Service {
+func BuildStorageNodeService(sn *simplyblockv1alpha2.StorageCluster) *corev1.Service {
 	names, _ := WorkloadNamesOf(sn)
 	return &corev1.Service{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:        names.NodeAPIService,
-			Namespace:   sn.Namespace,
-			Annotations: ServingCertServiceAnnotations(tlsEnabled, tlsProvider, names.NodeAPITLSSecret),
+			Name:      names.NodeAPIService,
+			Namespace: sn.Namespace,
 		},
 		Spec: corev1.ServiceSpec{
 			ClusterIP: "None",
@@ -716,13 +687,12 @@ type SpdkProxyEndpoint struct {
 
 // BuildSpdkProxyService is the headless Service the SPDK proxies' per-pod DNS
 // names hang off, under the cluster's recorded name.
-func BuildSpdkProxyService(sn *simplyblockv1alpha2.StorageCluster, tlsEnabled bool, tlsProvider string) *corev1.Service {
+func BuildSpdkProxyService(sn *simplyblockv1alpha2.StorageCluster) *corev1.Service {
 	names, _ := WorkloadNamesOf(sn)
 	return &corev1.Service{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:        names.SpdkProxyService,
-			Namespace:   sn.Namespace,
-			Annotations: ServingCertServiceAnnotations(tlsEnabled, tlsProvider, names.SpdkProxyTLSSecret),
+			Name:      names.SpdkProxyService,
+			Namespace: sn.Namespace,
 		},
 		Spec: corev1.ServiceSpec{
 			ClusterIP: "None",

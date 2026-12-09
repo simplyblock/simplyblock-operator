@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The swap protocol over the wire: what the operator sends reaches the node's
 // Swapper intact, the node's answers come back, and its refusals keep their
 // meaning so the operator can tell a volume that cannot swap from a namespace

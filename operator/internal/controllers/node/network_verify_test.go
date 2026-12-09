@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // How the SPDK pod's network-status annotation is read and compared with the
 // declaration. The annotation is Multus's record of the attach, written once
 // when the attach finishes, so it is the evidence of what the pod holds and

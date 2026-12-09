@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The mds-proxy's listener ports for storage clusters whose nodes are not in
 // this Kubernetes cluster. A managed consumer has no StorageNode objects, so
 // the ports come from the control plane of every cluster the CSI driver is
@@ -17,10 +20,8 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	atlascp "github.com/simplyblock/atlas/controlplane"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	clustercontroller "github.com/simplyblock/simplyblock-operator/internal/controllers/cluster"
-	"github.com/simplyblock/simplyblock-operator/internal/webapi"
 )
 
 const (
@@ -36,18 +37,9 @@ const (
 // simplyblock-csi-secret-v2 lists and this operator does not manage, asked of
 // each cluster's control plane with that cluster's secret.
 func (r *SimplyblockDriverReconciler) remoteListenerPorts(ctx context.Context, namespace string) ([]int32, error) {
-	var secret corev1.Secret
-	key := client.ObjectKey{Namespace: namespace, Name: csiCredentialsSecret}
-	if err := r.Get(ctx, key, &secret); err != nil {
-		return nil, client.IgnoreNotFound(err)
-	}
-	raw, ok := secret.Data[csiCredentialsKey]
-	if !ok || len(raw) == 0 {
-		return nil, nil
-	}
-	var creds clustercontroller.CSICredentials
-	if err := json.Unmarshal(raw, &creds); err != nil {
-		return nil, fmt.Errorf("reading %s: %w", csiCredentialsSecret, err)
+	creds, err := r.readCSICredentials(ctx, namespace)
+	if err != nil {
+		return nil, err
 	}
 
 	var ports []int32
@@ -68,10 +60,31 @@ func (r *SimplyblockDriverReconciler) remoteListenerPorts(ctx context.Context, n
 	return ports, errors.Join(errs...)
 }
 
-// clusterListenerPorts asks one cluster's control plane for its nodes' ports.
+// readCSICredentials reads simplyblock-csi-secret-v2, which is empty when the
+// Secret does not exist yet.
+func (r *SimplyblockDriverReconciler) readCSICredentials(
+	ctx context.Context, namespace string,
+) (clustercontroller.CSICredentials, error) {
+	var creds clustercontroller.CSICredentials
+	var secret corev1.Secret
+	key := client.ObjectKey{Namespace: namespace, Name: csiCredentialsSecret}
+	if err := r.Get(ctx, key, &secret); err != nil {
+		return creds, client.IgnoreNotFound(err)
+	}
+	raw, ok := secret.Data[csiCredentialsKey]
+	if !ok || len(raw) == 0 {
+		return creds, nil
+	}
+	if err := json.Unmarshal(raw, &creds); err != nil {
+		return creds, fmt.Errorf("reading %s: %w", csiCredentialsSecret, err)
+	}
+	return creds, nil
+}
+
+// clusterListenerPorts asks one cluster's control plane for its nodes' ports,
+// over the entry's cluster_ca when it carries one.
 func clusterListenerPorts(ctx context.Context, e clustercontroller.CSIClusterEntry) ([]int32, error) {
-	cfg := webapi.NewClient(e.ClusterEndpoint).AtlasConfig(webapi.WithBearerToken(ctx, e.ClusterSecret))
-	api, err := atlascp.New(cfg)
+	api, err := remoteAPI(ctx, e.ClusterEndpoint, e.ClusterSecret, e.ClusterCA)
 	if err != nil {
 		return nil, fmt.Errorf("control-plane client for cluster %s: %w", e.ClusterID, err)
 	}

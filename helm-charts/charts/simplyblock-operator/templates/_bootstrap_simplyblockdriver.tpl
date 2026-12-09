@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 {{/*
 The CSI driver, as the one object the operator builds it from.
 
@@ -54,6 +57,8 @@ spec:
   enableCSIAddons: {{ .Values.csiaddons.create }}
   # Loads nvme-tcp on Ubuntu workers before the node plugin starts.
   enableNVMeTCPModuleInstall: {{ .Values.driver.enableNVMeTCPModuleInstall | default false }}
+  # Reported to the scheduler by the node plugin; 0 is no limit.
+  maxAttachedVolumesPerWorker: {{ .Values.driver.maxAttachedVolumesPerWorker | default 0 }}
   {{- if .Values.driver.image.repository }}
   image: "{{ .Values.driver.image.repository }}:{{ required "driver.image.tag is required when driver.image.repository is set: the field is a full reference and an untagged one is refused by the schema" .Values.driver.image.tag }}"
   {{- end }}
@@ -94,7 +99,8 @@ spec:
     # The pNFS metadata server, configured by default so a ReadWriteMany volume
     # needs no patch of the driver after the install. An empty object turns it on
     # with the driver's defaults; a bare key would be null and leave it off.
-    {{- if not (or .nodeSelector .tolerations .resources .stateSize $networkSet) }}
+    {{- $standbysSet := not (kindIs "invalid" .standbys) }}
+    {{- if not (or .nodeSelector .tolerations .resources $standbysSet $networkSet) }}
     mds: {}
     {{- else }}
     mds:
@@ -110,8 +116,8 @@ spec:
       resources:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with .stateSize }}
-      stateSize: {{ . | quote }}
+      {{- if $standbysSet }}
+      standbys: {{ .standbys }}
       {{- end }}
       {{- with .dataNetwork }}
       {{- if or .subnet .rangeStart .rangeEnd }}
@@ -127,9 +133,5 @@ spec:
   tls:
     enableTLS: {{ .Values.tls.enabled }}
     enableMutualTLS: {{ .Values.tls.mutual_enabled }}
-    # The chart spells the providers in lower case and this API spells OpenShift
-    # as the product does, so the two are mapped here rather than being assumed
-    # to match.
-    provider: {{ if eq .Values.tls.provider "openshift" }}OpenShift{{ else }}cert-manager{{ end }}
 {{- end }}
 {{- end -}}

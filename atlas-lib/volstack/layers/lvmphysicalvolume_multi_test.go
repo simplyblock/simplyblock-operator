@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the physical-volume layer owes a plan that hands it several devices.
 //
 // A striped volume's plan is members(n) -> lvmPhysicalVolume -> lvmVolumeGroup,

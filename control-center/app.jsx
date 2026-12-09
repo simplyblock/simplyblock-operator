@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Console mode. "full" is the storage control plane console with a DR section;
 // "dr" is the stripped-down DR console deployed next to dr-hub on a hub that
 // has no simplyblock control plane: only the DR section exists, nothing reads

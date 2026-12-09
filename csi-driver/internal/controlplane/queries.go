@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The reads the node-side packages perform against the control plane, each as
 // one method on ClusterClient.
 //
@@ -57,6 +60,9 @@ func (c *ClusterClient) VolumeNodeInfo(ctx context.Context, lvolID string) (*Nod
 	}
 	raw, err := c.API.do(ctx, http.MethodGet, c.API.v2volume(poolID, lvolID), nil)
 	if err != nil {
+		if isHTTPStatus(err, http.StatusNotFound) {
+			err = fmt.Errorf("%w: %w", ErrVolumeNotFound, err)
+		}
 		return nil, fmt.Errorf("failed to fetch node info: %w", err)
 	}
 	var info NodeInfo

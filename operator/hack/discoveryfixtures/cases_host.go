@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The captured-fleet cases: two real fleets, read by the real readers.
 //
 // Every other family in this package states a machine in Go — these disks, this
@@ -35,6 +38,7 @@ import (
 	"github.com/simplyblock/atlas/inventory/transcript"
 	atlasnvme "github.com/simplyblock/atlas/nvme"
 
+	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/nodeprobe"
 )
 
@@ -77,6 +81,42 @@ func capturedFleet(dir string, memory statedMemory) []nodeprobe.Report {
 		name := filepath.Base(path)
 		name = name[:len(name)-len(".json.gz")]
 		reports = append(reports, capturedHost(path, name, fleetAddress(i), memory))
+	}
+	return reports
+}
+
+// withStatedGCPLinks gives each disk of a captured GCP fleet the /dev/disk/by-id
+// links GCP publishes for it, where the capture recorded none.
+//
+// It is stated for the reason the memory is. The block fleet was captured
+// before the walker read /dev/disk, so its transcripts carry no links, and a
+// disk without one has no name a draft can record. GCP names an instance's
+// persistent disks persistent-disk-0 (the boot disk), persistent-disk-1, and on,
+// in attachment order, and its guest environment publishes each as
+// google-<name> and scsi-0Google_PersistentDisk_<name>, a partition with
+// -part<n> appended. The order is the kernel's sda, sdb, sdc, which is what an
+// instance with only persistent disks enumerates.
+func withStatedGCPLinks(reports []nodeprobe.Report) []nodeprobe.Report {
+	for i := range reports {
+		for j := range reports[i].Devices {
+			device := &reports[i].Devices[j]
+			if device.StablePath != "" || device.Vendor != "Google" {
+				continue
+			}
+			disk, part := device.Name, ""
+			if device.Parent != "" {
+				disk, part = device.Parent, "-part"+strings.TrimPrefix(device.Name, device.Parent)
+			}
+			if len(disk) != 3 || !strings.HasPrefix(disk, "sd") {
+				continue
+			}
+			name := fmt.Sprintf("persistent-disk-%d%s", disk[2]-'a', part)
+			device.Links = []string{
+				"/dev/disk/by-id/google-" + name,
+				"/dev/disk/by-id/scsi-0Google_PersistentDisk_" + name,
+			}
+			device.StablePath = device.Links[0]
+		}
 	}
 	return reports
 }
@@ -140,6 +180,9 @@ func capturedHost(path, name, address string, memory statedMemory) nodeprobe.Rep
 		// way, for the same two reasons: there is no kernel holding these disks
 		// here, and the real question is Linux-only. Free is what they were.
 		Exclusive: func(string) error { return nil },
+		// And so is which processes hold a device open: a transcript captures
+		// no processes, and nothing held these disks when it was taken.
+		Openers: func() (map[blockdev.DeviceNumber][]blockdev.Process, error) { return nil, nil },
 		// The addresses a host holds are the kernel's to answer over netlink,
 		// which a transcript does not capture and a fixture must therefore
 		// state. It is the management address of the node object this worker
@@ -166,8 +209,8 @@ func capturedHost(path, name, address string, memory statedMemory) nodeprobe.Rep
 	// fixture carrying one reviewer's scratch directory would be rewritten by
 	// the next reviewer to carry theirs.
 	//
-	// The kernel path is rebuilt from the device's name and the persistent one
-	// rewritten, because the second is a udev link whose own name this does not
+	// The kernel path is rebuilt from the device's name and the links
+	// rewritten, because each is a udev link whose own name this does not
 	// know — it is whatever the captured machine's udev called it.
 	devRoot := transcript.DevRootOf(root)
 	for i := range inventoryOf.Devices {
@@ -176,6 +219,9 @@ func capturedHost(path, name, address string, memory statedMemory) nodeprobe.Rep
 		if device.StablePath != "" {
 			device.StablePath = strings.Replace(
 				device.StablePath, devRoot, blockdev.DefaultDevRoot, 1)
+		}
+		for j, link := range device.Links {
+			device.Links[j] = strings.Replace(link, devRoot, blockdev.DefaultDevRoot, 1)
 		}
 	}
 
@@ -285,7 +331,7 @@ func hostCases() map[string]Case {
 	qemuMemory := statedMemory{TotalBytes: 64 * gb, AvailableBytes: 64 * gb}
 
 	nvmeFleet := capturedFleet("gcp-k3s-nvme", nvmeMemory)
-	blockFleet := capturedFleet("gcp-k3s-block", blockMemory)
+	blockFleet := withStatedGCPLinks(capturedFleet("gcp-k3s-block", blockMemory))
 	qemuFleet := capturedFleet("qemu-nvme-with-optical", qemuMemory)
 
 	return map[string]Case{
@@ -315,7 +361,9 @@ func hostCases() map[string]Case {
 			Note: "The three storage workers of e2e run 35975993533 and the extra worker " +
 				"beside them. Each storage worker has two unpartitioned virtio disks " +
 				"beside a partitioned boot disk and no NVMe at all, which is the fleet " +
-				"the block class exists for.",
+				"the block class exists for. The capture predates the walker reading " +
+				"/dev/disk, so the by-id links GCP publishes are stated; see " +
+				"withStatedGCPLinks.",
 		},
 		"HOST-03": {
 			Family:   "host",
@@ -334,6 +382,24 @@ func hostCases() map[string]Case {
 				"other ground admits it. Beside them are a partitioned virtio boot disk " +
 				"and sixteen nbd devices. Memory is stated rather than captured; see " +
 				"statedMemory.",
+		},
+		"HOST-04": {
+			Family:  "host",
+			Slug:    "a-captured-qemu-worker-filtered-by-slot",
+			Reports: qemuFleet,
+			Nodes:   capturedNodes(qemuFleet),
+			Discover: func() *simplyblockv1alpha2.DiscoverSpec {
+				spec := blockClass()
+				spec.DeviceFilter = &simplyblockv1alpha2.DeviceFilter{
+					BlockAllowList: []string{"/dev/disk/by-path/pci-0000:02:00.0-nvme-1"},
+				}
+				return spec
+			}(),
+			Note: "The QEMU worker of HOST-03 with an allow list naming one of its two " +
+				"NVMe disks by its by-path link, the name an administrator reads off " +
+				"`ls -l /dev/disk/by-path` on a virtual machine. The draft proposes that " +
+				"disk alone and still names it by its by-id link, which ranks above the " +
+				"slot: a slot is recorded only for a disk with no other link.",
 		},
 	}
 }

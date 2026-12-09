@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """RunContext — the shared state a component is handed, and the run's event timeline.
 
 Components get exactly one object, so adding a component never changes a signature

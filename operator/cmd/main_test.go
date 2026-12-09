@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package main
 
 import (
@@ -123,13 +126,7 @@ func TestValidateTLSConfiguration(t *testing.T) {
 		{
 			name:        "tls disabled skips validation",
 			tlsEnabled:  false,
-			tlsProvider: utils.TLSProviderOpenShift,
-		},
-		{
-			name:        "openshift provider accepts openshift api group",
-			tlsEnabled:  true,
-			tlsProvider: utils.TLSProviderOpenShift,
-			groups:      []string{openShiftConfigAPIGroup},
+			tlsProvider: "vault",
 		},
 		{
 			name:        "cert-manager provider accepts cert-manager api group",
@@ -144,17 +141,10 @@ func TestValidateTLSConfiguration(t *testing.T) {
 			wantErr:     `unsupported SB_TLS_PROVIDER "vault"`,
 		},
 		{
-			name:        "openshift provider requires openshift api group",
-			tlsEnabled:  true,
-			tlsProvider: utils.TLSProviderOpenShift,
-			groups:      []string{certManagerAPIGroup},
-			wantErr:     openShiftConfigAPIGroup,
-		},
-		{
 			name:        "cert-manager provider requires cert-manager api group",
 			tlsEnabled:  true,
 			tlsProvider: utils.TLSProviderCertManager,
-			groups:      []string{openShiftConfigAPIGroup},
+			groups:      []string{"some-other-group"},
 			wantErr:     certManagerAPIGroup,
 		},
 	}

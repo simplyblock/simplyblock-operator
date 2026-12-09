@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """LiveEvidence — evidence assembled from a run that just happened.
 
 A thin thing on purpose. Components write their artifacts into the run directory in the

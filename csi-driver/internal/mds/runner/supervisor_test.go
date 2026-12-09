@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package runner
 
 import (
@@ -349,7 +352,7 @@ func TestAGuestThatStaysUnhealthyAfterBootIsKilled(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		q.stop(nil)
-		<-done
+		<-done //nolint:errcheck // the test fails on the line below, so what Run returned does not matter
 		t.Fatal("the guest stayed unhealthy past the deadline and Run kept it running: nothing restarts the pod")
 	}
 	if !q.killed.Load() {
@@ -387,5 +390,61 @@ func TestABriefUnhealthySpellDoesNotKillTheGuest(t *testing.T) {
 	}
 	if q.killed.Load() {
 		t.Error("QEMU was killed for an unhealthy spell shorter than the deadline")
+	}
+}
+
+// A promoting guest reports unhealthy, and a promotion can wait on storage
+// that is failing over. The deadline does not run while one is in flight.
+func TestAGuestBeingPromotedIsNotKilled(t *testing.T) {
+	q := newFakeQEMU()
+	s := supervisor(q)
+	var broken atomic.Bool
+	s.Probe = func(context.Context) error {
+		if broken.Load() {
+			return errors.New("the guest is Promoting")
+		}
+		return nil
+	}
+	s.UnhealthyDeadline = 50 * time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	done := runAsync(ctx, s)
+
+	waitFor(t, "readiness", s.Ready)
+	s.PromoteStarted()
+	broken.Store(true)
+	time.Sleep(300 * time.Millisecond)
+	cancel()
+	if err := result(t, done); err != nil {
+		t.Errorf("Run = %v, want nil: the guest was being promoted", err)
+	}
+}
+
+// Once the promotion ends, the deadline runs again.
+func TestTheDeadlineRunsAgainAfterThePromotion(t *testing.T) {
+	q := newFakeQEMU()
+	s := supervisor(q)
+	var broken atomic.Bool
+	s.Probe = func(context.Context) error {
+		if broken.Load() {
+			return errors.New("nfsd hung")
+		}
+		return nil
+	}
+	s.UnhealthyDeadline = 50 * time.Millisecond
+	done := runAsync(context.Background(), s)
+
+	waitFor(t, "readiness", s.Ready)
+	s.PromoteStarted()
+	s.PromoteEnded()
+	broken.Store(true)
+	select {
+	case err := <-done:
+		if !errors.Is(err, ErrGuestUnhealthy) {
+			t.Errorf("Run = %v, want ErrGuestUnhealthy", err)
+		}
+	case <-time.After(2 * time.Second):
+		q.stop(nil)
+		<-done //nolint:errcheck // the test fails on the line below, so what Run returned does not matter
+		t.Fatal("an unhealthy guest kept running after its promotion ended")
 	}
 }

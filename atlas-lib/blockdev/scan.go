@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Which block devices a host has, and what each one is.
 //
 // The rest of this package resolves a path it was handed. This file enumerates,
@@ -272,6 +275,13 @@ type Disk struct {
 	// whether or not those partitions carry anything.
 	Partitions []string
 
+	// Parent is the kernel name of the disk a partition is on, and is empty
+	// for anything that is not a partition. It is read from where sysfs puts
+	// the partition, inside its disk's directory, because the name does not
+	// say: sda1 and nvme0n1p1 follow two conventions, and a caller that
+	// parsed them would be guessing at a third.
+	Parent string
+
 	// Holders is the kernel names of the devices stacked directly on top of
 	// this one: the device-mapper node of a volume group that took it, the
 	// software-RAID array it is a member of. A device with a holder is a device
@@ -366,10 +376,13 @@ func scanOne(cfg ScanConfig, dir, name string) (Disk, error) {
 		// the host over one disk that was removed.
 		return disk, nil
 	}
+	if disk.Kind == KindPartition {
+		disk.Parent = filepath.Base(filepath.Dir(filepath.Clean(resolved)))
+	}
 	disk.Virtual = sysfs.IsVirtual(resolved)
 	disk.PCIAddress = sysfs.PCIAddressOf(resolved)
 	disk.NUMANode = numaNodeOf(resolved)
-	disk.SubsystemNQN = subsystemNQNOf(resolved)
+	disk.SubsystemNQN = SubsystemNQNOf(resolved)
 	if transport, ok := nvmeSubsystemTransport(resolved); ok {
 		disk.Transport = transport
 	} else {
@@ -568,15 +581,17 @@ func nvmeSubsystemTransport(resolved string) (Transport, bool) {
 	return TransportNVMeFabric, true
 }
 
-// subsystemNQNOf reads the NQN of the NVMe subsystem a namespace belongs to,
+// SubsystemNQNOf reads the NQN of the NVMe subsystem a namespace belongs to,
 // and returns the empty string for a device that is on no NVMe subsystem.
+// resolved is the device's sysfs directory with its symlinks resolved, such as
+// filepath.EvalSymlinks("/sys/block/nvme3n1").
 //
 // One read covers both shapes the kernel presents. A namespace reached through
 // a multipath head sits under its nvme-subsysN directory, and one reached
 // through a single controller sits under that controller: in both, the
 // subsysnqn attribute is in the parent, which is why this reads the parent
 // rather than deciding which shape it is looking at first.
-func subsystemNQNOf(resolved string) string {
+func SubsystemNQNOf(resolved string) string {
 	return sysfs.String(filepath.Dir(filepath.Clean(resolved)), "subsysnqn")
 }
 

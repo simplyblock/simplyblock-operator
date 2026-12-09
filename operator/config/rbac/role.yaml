@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -93,14 +96,6 @@ rules:
   - update
   - watch
 - apiGroups:
-  - admissionregistration.k8s.io
-  resources:
-  - validatingadmissionpolicies
-  - validatingadmissionpolicybindings
-  verbs:
-  - create
-  - get
-- apiGroups:
   - apiextensions.k8s.io
   resources:
   - customresourcedefinitions
@@ -111,6 +106,8 @@ rules:
 - apiGroups:
   - apiextensions.k8s.io
   resourceNames:
+  - alertmanagerconfigs.monitoring.coreos.com
+  - alertmanagers.monitoring.coreos.com
   - certificaterequests.cert-manager.io
   - certificates.cert-manager.io
   - challenges.acme.cert-manager.io
@@ -120,6 +117,14 @@ rules:
   - foundationdbrestores.apps.foundationdb.org
   - issuers.cert-manager.io
   - orders.acme.cert-manager.io
+  - podmonitors.monitoring.coreos.com
+  - probes.monitoring.coreos.com
+  - prometheusagents.monitoring.coreos.com
+  - prometheuses.monitoring.coreos.com
+  - prometheusrules.monitoring.coreos.com
+  - scrapeconfigs.monitoring.coreos.com
+  - servicemonitors.monitoring.coreos.com
+  - thanosrulers.monitoring.coreos.com
   - volumegroupsnapshotclasses.groupsnapshot.storage.k8s.io
   - volumegroupsnapshotcontents.groupsnapshot.storage.k8s.io
   - volumegroupsnapshots.groupsnapshot.storage.k8s.io
@@ -207,6 +212,15 @@ rules:
   - list
   - patch
   - update
+  - watch
+- apiGroups:
+  - cdi.kubevirt.io
+  resources:
+  - storageprofiles
+  verbs:
+  - get
+  - list
+  - patch
   - watch
 - apiGroups:
   - cert-manager.io
@@ -304,6 +318,21 @@ rules:
   - list
   - update
 - apiGroups:
+  - monitoring.coreos.com
+  resources:
+  - podmonitors
+  - prometheuses
+  - prometheusrules
+  - servicemonitors
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
   - operator.openshift.io
   resources:
   - networks
@@ -347,6 +376,13 @@ rules:
   - update
   - watch
 - apiGroups:
+  - replication.storage.openshift.io
+  resources:
+  - volumegroupreplicationcontents
+  - volumegroupreplications
+  verbs:
+  - get
+- apiGroups:
   - snapshot.storage.k8s.io
   resources:
   - volumesnapshotclasses
@@ -361,6 +397,7 @@ rules:
 - apiGroups:
   - snapshot.storage.k8s.io
   resources:
+  - volumesnapshotcontents
   - volumesnapshots
   verbs:
   - get
@@ -446,6 +483,7 @@ rules:
   - controlplaneops/finalizers
   - controlplanes/finalizers
   - nfsexports/finalizers
+  - objectstores/finalizers
   - operatorops/finalizers
   - persistentvolumeops/finalizers
   - replicationops/finalizers
@@ -508,6 +546,7 @@ rules:
   - stretchedclusters/status
   - tasks/status
   - testfailovers/status
+  - volumegroupreplicationops/status
   - volumegroupsnapshotops/status
   - volumemigrations/status
   verbs:
@@ -544,6 +583,7 @@ rules:
   - storagefenceremediationtemplates
   - storagegroupbackups
   - storagenodesets
+  - volumegroupreplicationops
   - volumegroupsnapshotops
   verbs:
   - get

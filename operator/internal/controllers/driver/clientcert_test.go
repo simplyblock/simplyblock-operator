@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests that the driver issues the client certificates its plugins mount for
 // mutual TLS through cert-manager, which only the chart issued before.
 
@@ -31,7 +34,6 @@ func TestMutualTLSThroughCertManagerIssuesBothClientCertificates(t *testing.T) {
 	d := testDriver("simplyblock")
 	d.Spec.TLS = simplyblockv1alpha2.DriverTLS{
 		EnableTLS: ptr.To(true), EnableMutualTLS: ptr.To(true),
-		Provider: simplyblockv1alpha2.DriverTLSProviderCertManager,
 	}
 	n := names(d)
 	got := issuedSecrets(t, d)
@@ -44,9 +46,8 @@ func TestMutualTLSThroughCertManagerIssuesBothClientCertificates(t *testing.T) {
 
 func TestNoClientCertificatesWithoutMutualTLSOrCertManager(t *testing.T) {
 	for name, tls := range map[string]simplyblockv1alpha2.DriverTLS{
-		"TLS off":   {},
-		"one-way":   {EnableTLS: ptr.To(true), EnableMutualTLS: ptr.To(false), Provider: simplyblockv1alpha2.DriverTLSProviderCertManager},
-		"OpenShift": {EnableTLS: ptr.To(true), EnableMutualTLS: ptr.To(true), Provider: simplyblockv1alpha2.DriverTLSProviderOpenShift},
+		"TLS off": {},
+		"one-way": {EnableTLS: ptr.To(true), EnableMutualTLS: ptr.To(false)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := testDriver("simplyblock")

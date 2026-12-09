@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Phase one. §9 states what it is for: make the cluster capable of running the
 // new operator without performing the application-level resource migration, and
 // perform no destructive change to the existing resource topology.

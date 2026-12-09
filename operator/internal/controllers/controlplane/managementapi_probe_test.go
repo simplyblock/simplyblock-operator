@@ -1,9 +1,14 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package controlplane
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	policyv1 "k8s.io/api/policy/v1"
@@ -168,5 +173,111 @@ func TestWebAPIDisruptionBudgetAllowsOnePodAtATime(t *testing.T) {
 	}
 	if got := budget.Spec.Selector.MatchLabels[appLabel]; got != ComponentWebAPI {
 		t.Errorf("the budget selects %q", got)
+	}
+}
+
+// Regression: 2026-12-01-restart-orphaned-by-roll. The management API runs a
+// storage node's shutdown and restart on a thread of its own and waits for it
+// when it stops, for as long as it is told to and the kubelet lets it. Twenty
+// seconds after the preStop sleep ended a restart that takes three quarters of
+// a minute, and left the node in_restart with nothing working on it.
+func TestAStoppingManagementAPIPodHasTimeToFinishANodeRestart(t *testing.T) {
+	spec := webAPIDeployment(aLocalControlPlane(simplyblockv1alpha2.ControlPlaneTLS{})).Spec.Template.Spec
+
+	var told string
+	for _, e := range spec.Containers[0].Env {
+		if e.Name == "SB_OPERATION_WAIT_SECONDS" {
+			told = e.Value
+		}
+	}
+	wait, err := strconv.Atoi(told)
+	if err != nil {
+		t.Fatalf("the management API is told to wait %q for its operations, want a number of seconds", told)
+	}
+	if wait < 240 {
+		t.Errorf("the management API waits %d s for its operations; a node's restart can take minutes", wait)
+	}
+	if spec.TerminationGracePeriodSeconds == nil {
+		t.Fatal("the pod states no grace period, so the kubelet ends the wait after thirty seconds")
+	}
+	// The preStop sleep comes off the grace period first, and the server needs
+	// a moment of its own on either side of the wait. The sleep is read off
+	// the pod as the wait is, so a sleep that grows without the grace period
+	// is seen here.
+	hook := spec.Containers[0].Lifecycle
+	if hook == nil || hook.PreStop == nil || hook.PreStop.Exec == nil {
+		t.Fatal("the management API has no preStop hook to read the sleep from")
+	}
+	command := hook.PreStop.Exec.Command
+	if len(command) != 2 || command[0] != "sleep" {
+		t.Fatalf("preStop runs %q, want a sleep of a number of seconds", strings.Join(command, " "))
+	}
+	sleep, err := strconv.Atoi(command[1])
+	if err != nil {
+		t.Fatalf("preStop sleeps %q, want a number of seconds", command[1])
+	}
+	if left := int(*spec.TerminationGracePeriodSeconds) - sleep - wait; left < 10 {
+		t.Errorf("a grace period of %d s leaves %d s beside the %d s preStop sleep and the %d s wait; "+
+			"the kubelet ends the wait before the management API does",
+			*spec.TerminationGracePeriodSeconds, left, sleep, wait)
+	}
+}
+
+// The server closes its open connections for a bounded time before it waits
+// for its operations, and that time comes off the grace period too. It is
+// handed to the management API, as the wait is, so the pod's grace period is
+// sized from the numbers the API runs with and not from its defaults.
+func TestAStoppingManagementAPIPodIsToldItsConnectionDrain(t *testing.T) {
+	spec := webAPIDeployment(aLocalControlPlane(simplyblockv1alpha2.ControlPlaneTLS{})).Spec.Template.Spec
+
+	seconds := map[string]int{}
+	for _, e := range spec.Containers[0].Env {
+		if e.Name == "SB_OPERATION_WAIT_SECONDS" || e.Name == "SB_CONNECTION_DRAIN_SECONDS" {
+			value, err := strconv.Atoi(e.Value)
+			if err != nil {
+				t.Fatalf("%s is %q, want a number of seconds", e.Name, e.Value)
+			}
+			seconds[e.Name] = value
+		}
+	}
+	drain, told := seconds["SB_CONNECTION_DRAIN_SECONDS"]
+	if !told {
+		t.Fatal("the management API is not told how long to close its connections for")
+	}
+	sleep, err := strconv.Atoi(spec.Containers[0].Lifecycle.PreStop.Exec.Command[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	used := sleep + drain + seconds["SB_OPERATION_WAIT_SECONDS"]
+	if left := int(*spec.TerminationGracePeriodSeconds) - used; left < 5 {
+		t.Errorf("the sleep, the connection drain, and the wait take %d s of a grace period of %d s, "+
+			"which leaves the process %d s to exit", used, *spec.TerminationGracePeriodSeconds, left)
+	}
+}
+
+// A roll of the management API takes a replica's whole grace period per
+// replica where its pods cannot share a host and there is no host to spare:
+// the replacement waits for the pod it replaces, and that pod is finishing the
+// operations it started. The grace period went from thirty seconds to five
+// minutes, and the steps that wait for a roll have to have been sized for it.
+// Restarting is not one of them: it writes the restart stamps and ends.
+func TestTheStepsThatWaitForARollOfTheAPICoverItsGracePeriod(t *testing.T) {
+	spec := webAPIDeployment(aLocalControlPlane(simplyblockv1alpha2.ControlPlaneTLS{})).Spec.Template.Spec
+	if spec.TerminationGracePeriodSeconds == nil {
+		t.Fatal("the pod states no grace period")
+	}
+	grace := time.Duration(*spec.TerminationGracePeriodSeconds) * time.Second
+	if perReplica := webAPIRollBudget(1); perReplica < grace+time.Minute {
+		t.Errorf("a roll is budgeted %s per replica; the pod's grace period alone is %s", perReplica, grace)
+	}
+
+	// What a control plane runs when it states no number of replicas.
+	worst := webAPIRollBudget(apiReplicas(nil))
+	for step, budget := range map[string]time.Duration{
+		"Awaiting": awaitingOpsDeadline, "Verifying": verifyingDeadline,
+	} {
+		if budget < worst {
+			t.Errorf("%s gives a roll %s; the default replicas can take %s to be replaced", step, budget, worst)
+		}
 	}
 }

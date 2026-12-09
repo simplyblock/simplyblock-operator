@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The draft checks, offered to a caller that holds no reconciler: the support
 // tool, which reads a customer's support bundle and wants the verdict the
 // operator would give a ClusterDeploymentConfig against the cluster the bundle

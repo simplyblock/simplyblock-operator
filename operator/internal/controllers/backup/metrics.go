@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The time series the data-protection band exports.
 //
 // They are declared apart from the controllers that fill them for the reason

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The readiness probe, and the endpoint it is aimed at.
 //
 // The probe is a direct GET rather than a value taken off the event stream,
@@ -13,12 +16,15 @@
 package controlplane
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/simplyblock/simplyblock-operator/internal/webapi"
 )
 
 // The two reads design-controlplane.md §8 names.
@@ -69,11 +75,11 @@ func (p *HTTPProber) Ready(ctx context.Context, endpoint string) (bool, string) 
 	case err != nil:
 		return false, err.Error()
 	case status >= 300:
-		// The control plane's own body rather than a sentence about it: a 503
+		// The control plane's own message rather than a sentence about it: a 503
 		// whose body names the FoundationDB error is the whole of what an
 		// administrator needs, and wrapping it loses that.
-		if trimmed := strings.TrimSpace(string(body)); trimmed != "" {
-			return false, fmt.Sprintf("status=%d: %s", status, trimmed)
+		if len(bytes.TrimSpace(body)) > 0 {
+			return false, fmt.Sprintf("status=%d: %s", status, webapi.ErrorDetail(body))
 		}
 		return false, fmt.Sprintf("status=%d", status)
 	default:
@@ -95,7 +101,7 @@ func (p *HTTPProber) Version(ctx context.Context, endpoint string) (string, erro
 	case status == http.StatusNotFound:
 		return "", nil
 	case status >= 300:
-		return "", fmt.Errorf("status=%d: %s", status, strings.TrimSpace(string(body)))
+		return "", fmt.Errorf("status=%d: %s", status, webapi.ErrorDetail(body))
 	}
 	return parseVersion(body), nil
 }

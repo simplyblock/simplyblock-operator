@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a supercluster's members are, read the same way by every controller
 // that acts on them (design-superclusters.md §4, §10.1): the supercluster
 // reconciler rolls them up, and the pool controller creates a backend pool in

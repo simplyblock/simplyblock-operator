@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 #
 # nvmet-lab.sh — force each stale-subsystem/controller defect with the kernel's
 # own NVMe-oF target, presenting the same sysfs identity a real simplyblock

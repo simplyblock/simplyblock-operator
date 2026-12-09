@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The client a read-only stage runs against. §27 states that the plan mutates
 // nothing, including through server-side dry-run writes, and §30.8 asserts that
 // the preflight fails closed against a client that fails the test on any write.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the volume subscription: that a snapshot caches every volume and
 // marks the scope synced, that individual events move the cache, that a
 // disconnect's relist drops what vanished, and that All spans scopes. The last

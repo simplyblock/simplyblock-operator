@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Test Plan: Online Cross-Cluster Migration Through Migration Plans
 
 **Design:** [`designs/design-replication-migration-plans.md`](../designs/design-replication-migration-plans.md)  

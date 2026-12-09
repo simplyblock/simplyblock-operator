@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What each step of each action does, and how it knows it is finished.
 //
 // Every entry here obeys the same two rules, and both come from §7.2:
@@ -24,7 +27,9 @@ package node
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 
 	"github.com/simplyblock/atlas/statemachine"
 
@@ -92,10 +97,9 @@ func (r *StorageNodeOpsReconciler) request(
 			return true, nil
 		}
 		call = func() error {
-			if err := r.API.ShutdownNode(ctx, clusterID, nodeID); err != nil {
-				return fmt.Errorf("shut down node %s: %w", ops.Spec.NodeRef, err)
-			}
-			return nil
+			return answered(r.API.ShutdownNode(ctx, clusterID, nodeID, boolValue(ops.Spec.Force)),
+				ActionDeferred, "the shutdown of node "+ops.Spec.NodeRef,
+				"spec.force shuts the node down past it")
 		}
 
 	case simplyblockv1alpha2.StorageNodeOpsActionRestart:
@@ -118,15 +122,16 @@ func (r *StorageNodeOpsReconciler) request(
 				"shut the node down first, or set spec.force",
 				ops.Spec.NodeRef, reading.Status)
 		}
-		params := RestartParams{
+		params, err := r.withDesiredImages(ctx, ops, RestartParams{
 			Force:          force,
 			ReattachVolume: boolValue(ops.Spec.ReattachVolume),
+		})
+		if err != nil {
+			return false, err
 		}
 		call = func() error {
-			if err := r.API.RestartNode(ctx, clusterID, nodeID, params); err != nil {
-				return fmt.Errorf("restart node %s: %w", ops.Spec.NodeRef, err)
-			}
-			return nil
+			return answered(r.API.RestartNode(ctx, clusterID, nodeID, params),
+				ActionDeferred, "the restart of node "+ops.Spec.NodeRef, "")
 		}
 
 	case simplyblockv1alpha2.StorageNodeOpsActionSuspend:
@@ -134,10 +139,8 @@ func (r *StorageNodeOpsReconciler) request(
 			return true, nil
 		}
 		call = func() error {
-			if err := r.API.Suspend(ctx, clusterID, nodeID); err != nil {
-				return fmt.Errorf("suspend node %s: %w", ops.Spec.NodeRef, err)
-			}
-			return nil
+			return answered(r.API.Suspend(ctx, clusterID, nodeID),
+				ActionDeferred, "the suspension of node "+ops.Spec.NodeRef, "")
 		}
 
 	case simplyblockv1alpha2.StorageNodeOpsActionResume:
@@ -145,10 +148,8 @@ func (r *StorageNodeOpsReconciler) request(
 			return true, nil
 		}
 		call = func() error {
-			if err := r.API.Resume(ctx, clusterID, nodeID); err != nil {
-				return fmt.Errorf("resume node %s: %w", ops.Spec.NodeRef, err)
-			}
-			return nil
+			return answered(r.API.Resume(ctx, clusterID, nodeID),
+				ActionDeferred, "the resumption of node "+ops.Spec.NodeRef, "")
 		}
 
 	default:
@@ -159,6 +160,28 @@ func (r *StorageNodeOpsReconciler) request(
 		return false, err
 	}
 	return true, nil
+}
+
+// answered maps a control-plane answer to the step's outcome. A 409 is a call the
+// control plane cannot run yet: the step holds with held and the reason, plus
+// hint when there is one, and asks again until its deadline. Any other 4xx is
+// final and ends the operation. A 5xx or no answer is retried.
+func answered(err error, held, what, hint string) error {
+	var answer *ControlPlaneError
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &answer) && answer.Status == http.StatusConflict:
+		message := fmt.Sprintf("the control plane deferred %s: %s; it is asked again",
+			what, refusalReason(answer.Body))
+		if hint != "" {
+			message += ", and " + hint
+		}
+		return blockedf(held, "%s", message)
+	case refused(err):
+		return fatalf("the control plane refused %s: %v", what, err)
+	}
+	return fmt.Errorf("%s: %w", what, err)
 }
 
 // await is the completion condition of the four single-step actions, read against

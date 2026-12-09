@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 Related design: [`designs/design-bucket-provisioning.md`](../designs/design-bucket-provisioning.md)
 Harness: `operator/internal/controllers/objectstore` (W-02, W-03, W-08). A new nested controller package rather than the legacy flat `internal/controller` this plan's file-path citations originally named: the repo's newer controller groups (backup, cluster, deployment, volume) had already moved to a `TestMain` + shared `envtest.Environment` + plain `testing.T` convention, and this package follows that rather than the legacy Ginkgo-based one.
 
@@ -81,6 +86,14 @@ Run the full controller reconciliation loop against a real Kubernetes API via `e
 | I-04 | No `NFSExport` ever appears referencing the bound PV (faked CSI controller does not create one) → `Degraded`, event `NoMatchingExport`                                      | Negative | —    |
 | I-05 | `spec.objectStoreRef` names an `ObjectStore` that does not exist → `Degraded`, event `ObjectStoreNotFound`                                                                  | Negative | —    |
 | I-06 | Operator process restarted mid-`Provisioning` (envtest manager stopped and restarted) → resumes from `status` without re-issuing `DeliverBucket` on already-confirmed nodes | Positive | —    |
+
+### Capacity (CRD `capacityBytes`)
+
+| #    | Scenario                                                                                                                                                                                                                              | Type       | Test                                                   |
+|------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------|--------------------------------------------------------|
+| I-14 | `capacityBytes` raised on a `Ready` bucket → PVC requested storage raised to match, bucket stays `Ready`. Regression: 2026-11-23-s3bucket-capacity-never-expands (CI run 45100042373, TC-S3-004: the PVC stayed at its creation size) | Regression | `TestS3BucketCapacityIncreaseExpandsThePVC`            |
+| I-15 | `capacityBytes` lowered → rejected at admission by the CRD's transition rule                                                                                                                                                          | Negative   | `TestS3BucketCapacityDecreaseIsRejected`               |
+| I-16 | `spec.objectStoreRef` names an `ObjectStore` that is being deleted → `Degraded`, `ObjectStoreNotFound`, so a new bucket cannot hold the delete open                                                                                   | Negative   | `TestS3BucketDegradesWhenItsObjectStoreIsBeingDeleted` |
 
 ### Bucket Delivery Reconciliation (§5.3, §7.3)
 
@@ -189,7 +202,7 @@ Run against a live simplyblock cluster with the pNFS path actually deployed (`de
 | Class       | Scenarios                                   | Covered | Not covered |
 |-------------|---------------------------------------------|---------|-------------|
 | Unit        | 20 (U-19 moved to `csi-driver`'s own suite) | 20      | —           |
-| Integration | 13                                          | 11      | I-08, I-11  |
+| Integration | 16                                          | 14      | I-08, I-11  |
 | E2E         | 8 (E-09 obsolete)                           | 0       | E-01 … E-08 |
 | Manual      | 2 (both resolved)                           | 2       | —           |
 

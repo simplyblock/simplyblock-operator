@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Every kind the operator owns children of needs its finalizers granted.
 //
 // OwnerReferencesPermissionEnforcement is an admission plugin OpenShift enables

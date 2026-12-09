@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Dockerfile for the simplyblock-rebalancer NVMe-oF latency benchmark binary.
 #
 # The container is launched in two roles by the operator:
@@ -15,7 +18,7 @@
 # Base image: Red Hat UBI 10 (required for Red Hat container certification).
 # fio is sourced from EPEL / Oracle Linux 10 repos; nvme-cli is in RHEL 10 BaseOS.
 
-FROM --platform=$BUILDPLATFORM golang:1.26 AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27 AS builder
 ARG TARGETOS
 ARG TARGETARCH
 
@@ -55,7 +58,9 @@ RUN if [ "$TARGETPLATFORM" = "linux/arm64" ]; then \
         dnf install -y https://yum.oracle.com/repo/OracleLinux/OL10/baseos/latest/x86_64/getPackage/oraclelinux-release-el10-1.0-17.el10.x86_64.rpm ; \
     fi
 
-RUN dnf update -y --nogpgcheck && \
+# Changes daily in CI, so the package update below is not served from cache forever.
+ARG CACHE_KEY
+RUN echo "cache key: ${CACHE_KEY}" && dnf update -y --nogpgcheck && \
     dnf install -y --nodocs \
         fio \
         nvme-cli \

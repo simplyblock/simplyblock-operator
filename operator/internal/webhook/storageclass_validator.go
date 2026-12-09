@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StorageClass admission webhook: a class assigned to a StoragePool by its
 // labels is refused when it departs from the pool where a class may not
 // (design-storagepool.md §5): it reaches another cluster or pool than its labels

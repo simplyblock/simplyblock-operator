@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Tool registry for scripts/tools.sh. One "<tool>.<field> = <value>" per line;
 # blank lines and lines starting with '#' are ignored. Add a tool here (no
 # script change needed), then run `scripts/tools.sh lock <tool> <version>` to
@@ -22,7 +25,7 @@
 #   {arch}         amd64 | arm64
 
 golangci-lint.backend = binary
-golangci-lint.version = v2.11.4
+golangci-lint.version = v2.15.0
 golangci-lint.kind    = tar.gz
 golangci-lint.url     = https://github.com/golangci/golangci-lint/releases/download/{version}/golangci-lint-{version_nov}-{os}-{arch}.tar.gz
 golangci-lint.inner   = golangci-lint-{version_nov}-{os}-{arch}/golangci-lint

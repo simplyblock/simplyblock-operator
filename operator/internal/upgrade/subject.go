@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a step acts on.
 //
 // Most steps act on an object: a StorageNode to reparent, a claim whose

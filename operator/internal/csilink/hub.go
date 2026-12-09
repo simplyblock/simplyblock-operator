@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package csilink runs the operator's end of the link the CSI driver opens.
 //
 // The CSI node and controller pods dial the operator and hold the connection;
@@ -11,6 +14,7 @@
 package csilink
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -21,6 +25,7 @@ import (
 	"os"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-logr/logr"
@@ -38,9 +43,9 @@ type Config struct {
 	BindAddress string
 
 	// CertFile and KeyFile are the hub's serving certificate. Set, the hub
-	// serves TLS and nothing else, waiting for the files to appear if they are
-	// not there yet. Unset, it serves plaintext, which is what a deployment
-	// with TLS off configures.
+	// serves TLS to peers that dial TLS, waiting for the files to appear if
+	// they are not there yet, and plaintext to peers that dial plaintext unless
+	// ClientCAFile is set. Unset, it serves plaintext only.
 	//
 	// Peers authenticate with bearer tokens either way, so plaintext publishes
 	// them to anything on the path.
@@ -81,6 +86,12 @@ type Config struct {
 	// (design-superclusters.md §7.2). Nil serves none.
 	Register     func(grpc.ServiceRegistrar)
 	Capabilities []string
+
+	// MDSHeartbeat pings the metadata server pods, whose loss starts a
+	// takeover, faster than yamux's keepalive. Zero leaves them on it.
+	MDSHeartbeat link.Heartbeat
+	// OnDisconnect is called with each peer whose session ended.
+	OnDisconnect func(link.PeerID)
 }
 
 // The hub needs to verify peer tokens, and — on clusters whose API server does
@@ -141,6 +152,8 @@ func Setup(mgr ctrl.Manager, cfg Config) (*link.Registry, error) {
 		},
 		Register:     cfg.Register,
 		Capabilities: cfg.Capabilities,
+		Heartbeats:   map[link.PeerKind]link.Heartbeat{link.PeerKindMDS: cfg.MDSHeartbeat},
+		OnDisconnect: cfg.OnDisconnect,
 		Logger:       slog.New(logr.ToSlogHandler(mgr.GetLogger().WithName("csi-link"))),
 	})
 	if err != nil {
@@ -178,11 +191,15 @@ func (r *hubRunnable) Start(ctx context.Context) error {
 // listen serves TLS when a certificate is configured, and plaintext when none
 // is.
 //
-// A configured certificate that cannot be read yet is not a reason to fail or
-// to fall back. It is issued in the cluster and mounted from an optional
-// Secret, so the operator normally starts before it exists. The listener
-// serves TLS from the start, and handshakes fail until the files land. Serving
-// plaintext in that window would hand every peer's token to the network.
+// A configured certificate that cannot be read yet is not a reason to fail. It
+// is issued in the cluster and mounted from an optional Secret, so the operator
+// normally starts before it exists, and TLS handshakes fail until the files
+// land.
+//
+// Without mutual TLS, a peer that dials plaintext is served plaintext as well:
+// the OLM bundle configures the certificate on every install, and a ControlPlane
+// with TLS off issues none and has its peers dial plaintext. The peer chooses,
+// so a peer that dials TLS is never served anything else.
 func listen(cfg Config) (net.Listener, error) {
 	if cfg.CertFile == "" || cfg.KeyFile == "" {
 		if cfg.ClientCAFile != "" {
@@ -214,11 +231,19 @@ func listen(cfg Config) (net.Listener, error) {
 			return mutualConfig(cfg, certs)
 		}
 	}
-	listener, err := tls.Listen("tcp", cfg.BindAddress, serving)
+	if cfg.ClientCAFile != "" {
+		// Mutual TLS is the client certificate check, which plaintext would skip.
+		listener, err := tls.Listen("tcp", cfg.BindAddress, serving)
+		if err != nil {
+			return nil, fmt.Errorf("csi link: listen on %s: %w", cfg.BindAddress, err)
+		}
+		return listener, nil
+	}
+	listener, err := net.Listen("tcp", cfg.BindAddress)
 	if err != nil {
 		return nil, fmt.Errorf("csi link: listen on %s: %w", cfg.BindAddress, err)
 	}
-	return listener, nil
+	return &eitherListener{Listener: listener, tls: serving}, nil
 }
 
 // mutualConfig is the serving configuration for one handshake under mutual
@@ -337,3 +362,103 @@ func (c *certReloader) modTimeOfPair() (time.Time, error) {
 	}
 	return certInfo.ModTime(), nil
 }
+
+// eitherListener accepts connections that are served TLS when the peer opens
+// with a TLS handshake, and plaintext otherwise. Which one is decided on the
+// connection's first use, not in Accept, so a peer that sends nothing holds up
+// only its own connection.
+type eitherListener struct {
+	net.Listener
+	tls *tls.Config
+}
+
+func (l *eitherListener) Accept() (net.Conn, error) {
+	conn, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return &eitherConn{Conn: conn, tls: l.tls}, nil
+}
+
+// tlsHandshakeRecord is the first byte of every TLS connection: the record type
+// of the client's hello.
+const tlsHandshakeRecord = 0x16
+
+// eitherConn is one accepted connection, TLS or plaintext by its first byte.
+type eitherConn struct {
+	net.Conn
+	tls *tls.Config
+
+	once     sync.Once
+	resolved atomic.Bool
+	served   net.Conn
+	err      error
+}
+
+// resolve reads the peer's first byte, without consuming it, and picks the
+// connection that serves the rest.
+func (c *eitherConn) resolve() (net.Conn, error) {
+	c.once.Do(func() {
+		reader := bufio.NewReader(c.Conn)
+		first, err := reader.Peek(1)
+		if err != nil {
+			c.err = err
+			return
+		}
+		peeked := &peekedConn{Conn: c.Conn, reader: reader}
+		if first[0] == tlsHandshakeRecord {
+			c.served = tls.Server(peeked, c.tls)
+			return
+		}
+		c.served = peeked
+	})
+	c.resolved.Store(true)
+	return c.served, c.err
+}
+
+func (c *eitherConn) Read(b []byte) (int, error) {
+	conn, err := c.resolve()
+	if err != nil {
+		return 0, err
+	}
+	return conn.Read(b)
+}
+
+func (c *eitherConn) Write(b []byte) (int, error) {
+	conn, err := c.resolve()
+	if err != nil {
+		return 0, err
+	}
+	return conn.Write(b)
+}
+
+// Close closes the TLS connection when the peer dialed TLS, so the peer is told,
+// and the socket otherwise. Before the first byte has arrived, closing the
+// socket is also what ends a read still waiting for it.
+func (c *eitherConn) Close() error {
+	if c.resolved.Load() && c.served != nil {
+		return c.served.Close()
+	}
+	return c.Conn.Close()
+}
+
+// Handshake completes the TLS handshake of a peer that dialed TLS, and is a
+// no-op for one that dialed plaintext.
+func (c *eitherConn) Handshake() error {
+	conn, err := c.resolve()
+	if err != nil {
+		return err
+	}
+	if tlsConn, ok := conn.(*tls.Conn); ok {
+		return tlsConn.Handshake()
+	}
+	return nil
+}
+
+// peekedConn reads through the buffer the first byte was peeked into.
+type peekedConn struct {
+	net.Conn
+	reader *bufio.Reader
+}
+
+func (c *peekedConn) Read(b []byte) (int, error) { return c.reader.Read(b) }

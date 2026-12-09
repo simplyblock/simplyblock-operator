@@ -1,9 +1,15 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 ---
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.21.0
+    simplyblock.io/advanced-fields: '{"v1alpha2":["spec.nodeIndex","spec.slot","spec.socketId","spec.stretched.remote"]}'
+    simplyblock.io/invisible-fields: '{"v1alpha2":["spec.config.driveSizeRange","spec.config.journalManager","spec.config.pcieAllowList","spec.config.pcieDenyList","spec.config.pcieModel","spec.config.reservedSystemCPU","spec.config.sizing","spec.config.spdkImage","spec.config.spdkImagePullPolicy","spec.config.spdkProxyImage","spec.config.spdkProxyImagePullPolicy","spec.config.spdkSystemMemory","spec.stretched"]}'
+    simplyblock.io/operator-managed-fields: '{"v1alpha2":["spec.config.deviceNames","spec.config.pcieAllowList","spec.nodeIndex","spec.socketId","spec.workerNode"]}'
   name: storagenodes.storage.simplyblock.io
 spec:
   group: storage.simplyblock.io
@@ -16,369 +22,6 @@ spec:
     singular: storagenode
   scope: Namespaced
   versions:
-    - additionalPrinterColumns:
-        - jsonPath: .spec.workerNode
-          name: Worker
-          type: string
-        - jsonPath: .spec.socketId
-          name: Socket
-          type: string
-        - jsonPath: .spec.nodeIndex
-          name: NodeIdx
-          type: integer
-        - jsonPath: .status.failureDomain
-          name: FD
-          priority: 1
-          type: integer
-        - jsonPath: .status.uuid
-          name: UUID
-          type: string
-        - jsonPath: .status.status
-          name: Status
-          type: string
-        - jsonPath: .status.health
-          name: Health
-          type: boolean
-        - jsonPath: .metadata.creationTimestamp
-          name: Age
-          type: date
-      name: v1alpha1
-      schema:
-        openAPIV3Schema:
-          description: |-
-            StorageNode is the Schema for a single backend storage node instance.
-            One StorageNode CR exists per (workerNode, socketIndex) pair and is owned
-            by the parent StorageNodeSet.
-          properties:
-            apiVersion:
-              description: |-
-                APIVersion defines the versioned schema of this representation of an object.
-                Servers should convert recognized schemas to the latest internal value, and
-                may reject unrecognized values.
-                More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
-              type: string
-            kind:
-              description: |-
-                Kind is a string value representing the REST resource this object represents.
-                Servers may infer this from the endpoint the client submits requests to.
-                Cannot be updated.
-                In CamelCase.
-                More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
-              type: string
-            metadata:
-              type: object
-            spec:
-              description: StorageNodeSpec defines the desired state of a StorageNode.
-              properties:
-                nodeIndex:
-                  description: NodeIndex is the per-socket node index (0..nodesPerSocket-1). Immutable.
-                  format: int32
-                  type: integer
-                  x-kubernetes-validations:
-                    - message: field is immutable
-                      rule: self == oldSelf
-                overrides:
-                  description: |-
-                    Overrides holds per-node configuration propagated from
-                    StorageNodeSet.spec.nodeConfigs[workerNode] on every reconcile.
-                  properties:
-                    blkForceFormat:
-                      description: |-
-                        BlkForceFormat overrides whether partitioned lblk devices are force-wiped
-                        (wipefs) to become eligible whole-disk devices on this node.
-                      type: boolean
-                    blkNames:
-                      description: |-
-                        BlkNames overrides the block-device kernel-name selector for this node.
-                        Immutable once set, including unset-to-set (see StorageNodeSetSpec.BlkNames).
-                      items:
-                        type: string
-                      maxItems: 64
-                      type: array
-                      x-kubernetes-validations:
-                        - message: field is immutable
-                          optionalOldSelf: true
-                          rule: '!oldSelf.hasValue() || self == oldSelf.value()'
-                    blkNamesExclude:
-                      description: |-
-                        BlkNamesExclude overrides the kernel-name exclusion selector for this node.
-                        Immutable once set (see BlkNames).
-                      items:
-                        type: string
-                      maxItems: 64
-                      type: array
-                      x-kubernetes-validations:
-                        - message: field is immutable
-                          optionalOldSelf: true
-                          rule: '!oldSelf.hasValue() || self == oldSelf.value()'
-                    blkSerials:
-                      description: |-
-                        BlkSerials overrides the block-device serial/WWN selector for this node.
-                        Immutable once set (see BlkNames).
-                      items:
-                        type: string
-                      maxItems: 64
-                      type: array
-                      x-kubernetes-validations:
-                        - message: field is immutable
-                          optionalOldSelf: true
-                          rule: '!oldSelf.hasValue() || self == oldSelf.value()'
-                    deviceNames:
-                      description: |-
-                        DeviceNames explicitly defines the NVMe namespace names to use on this node
-                        (e.g. ["nvme0n1","nvme1n1"]).
-                      items:
-                        type: string
-                      type: array
-                    driveSizeRange:
-                      description: DriveSizeRange overrides the drive size range filter for this node.
-                      type: string
-                    enableCpuTopology:
-                      description: EnableCpuTopology overrides topology-aware CPU handling for this node.
-                      type: boolean
-                    enableLblk:
-                      description: |-
-                        EnableLblk overrides whether this node uses lblk devices instead of NVMe.
-                        Only meaningful when the cluster's spec.deviceMode is "lblk."
-                      type: boolean
-                    expand:
-                      description: |-
-                        Expand marks this node as a cluster-expansion add. When true the backend
-                        node-add endpoint receives expand=true, triggering rebalancing behaviour
-                        appropriate for in-place cluster growth. Overrides StorageNodeSet.spec.expand.
-                      type: boolean
-                    failureDomain:
-                      description: |-
-                        FailureDomain is the failure-domain group index (≥ 0) for this node.
-                        Required when the parent StorageCluster has enableFailureDomains=true.
-                        Overrides StorageNodeSet.spec.nodeFailureDomains[workerNode] when both are set.
-                      format: int32
-                      minimum: 0
-                      type: integer
-                    journalManager:
-                      description: JournalManagerSpec overrides journal manager tuning for this node.
-                      properties:
-                        count:
-                          description: Count is the number of journal managers to configure.
-                          format: int32
-                          type: integer
-                        percentPerDevice:
-                          description: PercentPerDevice is the journal manager capacity percentage per device.
-                          format: int32
-                          type: integer
-                      type: object
-                    lblkJournalPercent:
-                      description: |-
-                        LblkJournalPercent overrides the lblk journal-partition capacity percentage for
-                        this node.
-                      format: int32
-                      type: integer
-                    pcieAllowList:
-                      description: PcieAllowList overrides the list of PCI addresses allowed for use on this node.
-                      items:
-                        type: string
-                      type: array
-                    pcieDenyList:
-                      description: PcieDenyList overrides the list of PCI addresses excluded from use on this node.
-                      items:
-                        type: string
-                      type: array
-                    pcieModel:
-                      description: PcieModel overrides the PCI model filter for this node.
-                      type: string
-                    reservedSystemCPU:
-                      description: ReservedSystemCPU overrides the CPUs reserved for system workloads on this node.
-                      type: string
-                    skipKubeletConfiguration:
-                      description: |-
-                        SkipKubeletConfiguration overrides whether kubelet configuration changes are
-                        skipped for this node.
-                      type: boolean
-                    spdkImage:
-                      description: SpdkImage overrides the SPDK image for this node (e.g. for phased rollouts).
-                      type: string
-                    spdkProxyImage:
-                      description: SpdkProxyImage overrides the SPDK proxy image for this node.
-                      type: string
-                    spdkSystemMemory:
-                      description: |-
-                        SpdkSystemMemory overrides the SPDK huge-page memory allocation for this node
-                        (e.g. "4G", "512M").
-                      pattern: ^[0-9]+(G|GI|GB|GiB|M|MI|MB|MiB|g|gi|gb|gib|m|mi|mb|mib)?$
-                      type: string
-                    ubuntuHost:
-                      description: UbuntuHost overrides the Ubuntu host OS flag for this node.
-                      type: boolean
-                  type: object
-                  x-kubernetes-validations:
-                    - message: lblk selectors (enableLblk/blkNames/blkNamesExclude/blkSerials) are mutually exclusive with NVMe PCIe selectors (pcieAllowList/pcieDenyList/pcieModel/driveSizeRange/deviceNames)
-                      rule: '!(((has(self.enableLblk) && self.enableLblk) || (has(self.blkNames) && size(self.blkNames) > 0) || (has(self.blkNamesExclude) && size(self.blkNamesExclude) > 0) || (has(self.blkSerials) && size(self.blkSerials) > 0)) && ((has(self.pcieAllowList) && size(self.pcieAllowList) > 0) || (has(self.pcieDenyList) && size(self.pcieDenyList) > 0) || (has(self.pcieModel) && size(self.pcieModel) > 0) || (has(self.driveSizeRange) && size(self.driveSizeRange) > 0) || (has(self.deviceNames) && size(self.deviceNames) > 0)))'
-                socketId:
-                  description: SocketID is the NUMA socket identifier from spec.socketsToUse (e.g. "0", "1"). Immutable.
-                  type: string
-                  x-kubernetes-validations:
-                    - message: field is immutable
-                      rule: self == oldSelf
-                socketIndex:
-                  description: |-
-                    SocketIndex is the global ordinal (socketPosition × nodesPerSocket + nodeIndex).
-                    Used internally by the operator to select the correct backend node from the
-                    RPC-port-sorted list in pollUUIDFromBackend. Immutable.
-                  format: int32
-                  type: integer
-                  x-kubernetes-validations:
-                    - message: field is immutable
-                      rule: self == oldSelf
-                storageNodeSetRef:
-                  description: StorageNodeSetRef is the name of the owning StorageNodeSet. Immutable.
-                  type: string
-                  x-kubernetes-validations:
-                    - message: field is immutable
-                      rule: self == oldSelf
-                workerNode:
-                  description: |-
-                    WorkerNode is the Kubernetes node hostname this StorageNode runs on.
-                    Users may not change it directly — it is re-pointed only by the operator
-                    during a node migration (StorageNodeOps action=migrate). The
-                    StorageNode validating webhook rejects user-driven changes to this field.
-                  type: string
-              required:
-                - storageNodeSetRef
-                - workerNode
-              type: object
-              x-kubernetes-validations:
-                - message: field socketId is immutable once set
-                  rule: '!has(oldSelf.socketId) || has(self.socketId)'
-                - message: field nodeIndex is immutable once set
-                  rule: '!has(oldSelf.nodeIndex) || has(self.nodeIndex)'
-                - message: field socketIndex is immutable once set
-                  rule: '!has(oldSelf.socketIndex) || has(self.socketIndex)'
-            status:
-              description: StorageNodeStatus holds the observed state of a StorageNode.
-              properties:
-                activeOpsRef:
-                  description: |-
-                    ActiveOpsRef is the name of the currently active StorageNodeOps CR targeting
-                    this node. Empty when no operation is in progress. Used for mutual exclusion.
-                  type: string
-                failureDomain:
-                  description: |-
-                    FailureDomain is the effective failure-domain group index for this node
-                    as reported by the backend (≥ 0). Nil when the backend has not assigned one.
-                  format: int32
-                  type: integer
-                health:
-                  description: Health is the backend-reported node health flag.
-                  type: boolean
-                hostname:
-                  description: Hostname is the node hostname as reported by the backend.
-                  type: string
-                latencyMetrics:
-                  description: |-
-                    LatencyMetrics holds the fio-measured baseline NVMe-oF latency for this node,
-                    used by the volume rebalancer to make data-placement decisions.
-                  properties:
-                    baselineMeasuredAt:
-                      description: BaselineMeasuredAt is when the baseline was established.
-                      format: date-time
-                      type: string
-                    baselineP50NS:
-                      description: BaselineP50NS is the p50 write latency (nanoseconds) from the initial empty-cluster benchmark.
-                      format: int64
-                      type: integer
-                    baselineP99NS:
-                      description: BaselineP99NS is the p99 write latency (nanoseconds) from the initial empty-cluster benchmark.
-                      format: int64
-                      type: integer
-                    nodeUUID:
-                      description: NodeUUID is the backend storage node UUID.
-                      type: string
-                  required:
-                    - nodeUUID
-                  type: object
-                ports:
-                  description: Ports groups network connectivity fields (addresses and ports).
-                  properties:
-                    lvol:
-                      description: Lvol is the logical-volume subsystem port.
-                      format: int32
-                      type: integer
-                    management:
-                      description: Management is the management IP address of the node.
-                      type: string
-                    nvmeof:
-                      description: NvmeOf is the NVMe-oF fabric port.
-                      format: int32
-                      type: integer
-                    rpc:
-                      description: Rpc is the RPC/management API port.
-                      format: int32
-                      type: integer
-                  type: object
-                postedAt:
-                  description: |-
-                    PostedAt is the timestamp when the node-add POST was sent.
-                    Used as a provisioning guard against duplicate POSTs.
-                  format: date-time
-                  type: string
-                resources:
-                  description: Resources groups compute and storage resource metrics.
-                  properties:
-                    capacity:
-                      description: |-
-                        Capacity is how much of the node's storage is in use, summed over its
-                        devices. It is a measurement rather than a declaration, so it is absent
-                        until something has measured it, and it lags reality by the interval at
-                        which the control plane's metrics are scraped.
-                      properties:
-                        sampledAt:
-                          description: |-
-                            SampledAt is when the control plane took the reading. It is not when the
-                            object was written, and it may be considerably older if metrics
-                            collection has stopped.
-                          format: date-time
-                          type: string
-                        totalBytes:
-                          description: TotalBytes is the storage the node's devices provide.
-                          format: int64
-                          minimum: 0
-                          type: integer
-                        usedBytes:
-                          description: UsedBytes is what they currently hold.
-                          format: int64
-                          minimum: 0
-                          type: integer
-                      type: object
-                    cpu:
-                      description: CPU is the number of SPDK CPU cores allocated to this node.
-                      format: int32
-                      type: integer
-                    devices:
-                      description: Devices is the device summary (online/total) reported by the backend.
-                      type: string
-                    memory:
-                      description: Memory is the SPDK memory allocation reported by the backend.
-                      type: string
-                    volumes:
-                      description: Volumes is the current number of logical volumes on this node.
-                      format: int32
-                      type: integer
-                  type: object
-                status:
-                  description: Status is the backend-reported node status (e.g. online, suspended, offline).
-                  type: string
-                uptime:
-                  description: Uptime is the node uptime as reported by the backend.
-                  type: string
-                uuid:
-                  description: UUID is the backend storage node UUID. Set once after node-add completes.
-                  type: string
-              type: object
-          type: object
-      served: true
-      storage: false
-      subresources:
-        status: {}
     - additionalPrinterColumns:
         - jsonPath: .spec.clusterRef
           name: Cluster
@@ -403,6 +46,9 @@ spec:
           type: string
         - jsonPath: .status.health
           name: Health
+          type: boolean
+        - jsonPath: .status.imagesCurrent
+          name: Images
           type: boolean
         - jsonPath: .status.uuid
           name: UUID
@@ -493,17 +139,22 @@ spec:
                         as a path under /dev. One list carries both spellings, and every entry is of
                         the class its cluster declares in StorageCluster.spec.deviceClass: a list
                         mixing the two, or naming the class the cluster is not, is rejected by the
-                        StorageNode validating webhook. Set explicitly, it overrides every filter
-                        below. Immutable: it selects which physical devices the node owns.
+                        StorageNode validating webhook. It is where a node states its devices, and
+                        only the operator changes it: a migration adds the drives it bound on the
+                        target host, so they survive a later rebuild of the node, and the
+                        controller folds the deprecated pcieAllowList into it. The webhook
+                        refuses a change from anyone else; an immutability marker would refuse the
+                        migration too.
                       items:
-                        pattern: ^([0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]|/dev/[a-zA-Z0-9._/-]+|[a-zA-Z0-9._-]+)$
+                        pattern: ^([0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]|/dev/[a-zA-Z0-9._:/-]+|[a-zA-Z0-9._-]+)$
                         type: string
                       type: array
-                      x-kubernetes-validations:
-                        - message: field is immutable
-                          rule: self == oldSelf
                     driveSizeRange:
-                      description: DriveSizeRange filters devices by size.
+                      description: |-
+                        DriveSizeRange filters devices by size.
+
+                        Deprecated: removed in the next release. It is still rendered, and the
+                        node reports a Deprecated condition while it is set.
                       type: string
                       x-kubernetes-validations:
                         - message: field is immutable
@@ -569,26 +220,40 @@ spec:
                           rule: self == oldSelf
                     pcieAllowList:
                       description: |-
-                        PcieAllowList selects devices by PCI address. It is the one device field a
-                        migration writes, merging spec.migrate.newSsdPcie into it so devices added
-                        on the target host survive a later rebuild, so it is guarded by the
-                        StorageNode validating webhook rather than by a marker. This and the two
-                        PCI filters below belong to an NVMe cluster: the webhook rejects them on a
-                        cluster whose deviceClass is LogicalBlock, because a logical block device
-                        has no PCI address to match.
+                        PcieAllowList selects devices by PCI address. Each entry is a PCI address
+                        in domain:bus:device.function form, such as 0000:3b:00.0.
+
+                        Deprecated: a node states its devices in deviceNames, and the field is
+                        removed in the next release. The StorageNode controller folds it into
+                        deviceNames and clears it, which is why it is operator-managed rather
+                        than immutable, and until then it is merged into PCI_ALLOWED. A node
+                        migrated on a v26.4.0 beta has its target's drives here.
                       items:
+                        pattern: ^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$
                         type: string
                       type: array
                     pcieDenyList:
-                      description: PcieDenyList excludes devices by PCI address.
+                      description: |-
+                        PcieDenyList excludes devices by PCI address, in the same form as
+                        pcieAllowList. It and the two filters below belong to an NVMe cluster:
+                        the webhook refuses them on a cluster whose deviceClass is LogicalBlock,
+                        because a logical block device has no PCI address to match.
+
+                        Deprecated: removed in the next release. It is still rendered, and the
+                        node reports a Deprecated condition while it is set.
                       items:
+                        pattern: ^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$
                         type: string
                       type: array
                       x-kubernetes-validations:
                         - message: field is immutable
                           rule: self == oldSelf
                     pcieModel:
-                      description: PcieModel filters devices by PCI model string.
+                      description: |-
+                        PcieModel filters devices by PCI model string.
+
+                        Deprecated: removed in the next release. It is still rendered, and the
+                        node reports a Deprecated condition while it is set.
                       type: string
                       x-kubernetes-validations:
                         - message: field is immutable
@@ -640,16 +305,29 @@ spec:
                             floor rather than a limit: the effective allocation is the larger of this
                             value and the minimum the node's device and subsystem count requires.
                           type: string
+                          x-kubernetes-validations:
+                            - message: field is immutable
+                              rule: self == oldSelf
                         vcpuCount:
                           description: |-
-                            VCPUCount is the number of vCPUs allocated to SPDK on this node, as an
-                            explicit core count rather than a percentage.
+                            VCPUCount is the number of vCPUs allocated to SPDK on this node's worker,
+                            as an explicit core count rather than a percentage. It is the cluster's
+                            vcpuCount: a budget for the whole worker, which the control plane divides
+                            evenly across the sockets in use and then between the storage nodes on
+                            each socket. A worker running two storage nodes on one socket with a
+                            vcpuCount of 8 gives each of them 4.
                           format: int32
                           minimum: 4
                           type: integer
+                          x-kubernetes-validations:
+                            - message: field is immutable
+                              rule: self == oldSelf
                       required:
                         - vcpuCount
                       type: object
+                      x-kubernetes-validations:
+                        - message: field minHugePagesSize is immutable once set
+                          rule: '!has(oldSelf.minHugePagesSize) || has(self.minHugePagesSize)'
                     spdkImage:
                       description: |-
                         SpdkImage overrides the SPDK image the control plane starts for this node,
@@ -692,6 +370,11 @@ spec:
                         with, as a size string such as 4G or 512M. It can be raised, because a
                         node whose device count grew legitimately needs more, and who may raise it
                         is decided at admission.
+
+                        Deprecated: the control plane sizes SPDK's memory itself, and the field is
+                        removed in the next release. It is still sent when the node is added, so a
+                        node that had it raised keeps that memory through a rebuild or a
+                        migration, and the node reports a Deprecated condition while it is set.
                       pattern: ^[0-9]+(G|GI|GB|GiB|M|MI|MB|MiB|g|gi|gb|gib|m|mi|mb|mib)?$
                       type: string
                   required:
@@ -700,18 +383,16 @@ spec:
                   x-kubernetes-validations:
                     - message: field journalManager is immutable once set
                       rule: '!has(oldSelf.journalManager) || has(self.journalManager)'
-                    - message: field deviceNames is immutable once set
-                      rule: '!has(oldSelf.deviceNames) || has(self.deviceNames)'
-                    - message: field mgmtInterface is immutable once set
-                      rule: '!has(oldSelf.mgmtInterface) || has(self.mgmtInterface)'
-                    - message: field dataInterfaces is immutable once set
-                      rule: '!has(oldSelf.dataInterfaces) || has(self.dataInterfaces)'
                     - message: field pcieDenyList is immutable once set
                       rule: '!has(oldSelf.pcieDenyList) || has(self.pcieDenyList)'
                     - message: field pcieModel is immutable once set
                       rule: '!has(oldSelf.pcieModel) || has(self.pcieModel)'
                     - message: field driveSizeRange is immutable once set
                       rule: '!has(oldSelf.driveSizeRange) || has(self.driveSizeRange)'
+                    - message: field mgmtInterface is immutable once set
+                      rule: '!has(oldSelf.mgmtInterface) || has(self.mgmtInterface)'
+                    - message: field dataInterfaces is immutable once set
+                      rule: '!has(oldSelf.dataInterfaces) || has(self.dataInterfaces)'
                     - message: field failureDomain is immutable once set
                       rule: '!has(oldSelf.failureDomain) || has(self.failureDomain)'
                     - message: field site is immutable once set
@@ -812,6 +493,80 @@ spec:
                     ActiveOpsRef names the StorageNodeOps currently allowed to touch this node.
                     Empty when none is running.
                   type: string
+                conditions:
+                  description: |-
+                    Conditions are the node's standard conditions. Deprecated is True while
+                    the spec sets a field that is removed in the next release, and names
+                    them.
+                  items:
+                    description: Condition contains details for one aspect of the current state of this API Resource.
+                    properties:
+                      lastTransitionTime:
+                        description: |-
+                          lastTransitionTime is the last time the condition transitioned from one status to another.
+                          This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                        format: date-time
+                        type: string
+                      message:
+                        description: |-
+                          message is a human readable message indicating details about the transition.
+                          This may be an empty string.
+                        maxLength: 32768
+                        type: string
+                      observedGeneration:
+                        description: |-
+                          observedGeneration represents the .metadata.generation that the condition was set based upon.
+                          For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                          with respect to the current state of the instance.
+                        format: int64
+                        minimum: 0
+                        type: integer
+                      reason:
+                        description: |-
+                          reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                          Producers of specific condition types may define expected values and meanings for this field,
+                          and whether the values are considered a guaranteed API.
+                          The value should be a CamelCase string.
+                          This field may not be empty.
+                        maxLength: 1024
+                        minLength: 1
+                        pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                        type: string
+                      status:
+                        description: status of the condition, one of True, False, Unknown.
+                        enum:
+                          - "True"
+                          - "False"
+                          - Unknown
+                        type: string
+                      type:
+                        description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                        maxLength: 316
+                        pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                        type: string
+                    required:
+                      - lastTransitionTime
+                      - message
+                      - reason
+                      - status
+                      - type
+                    type: object
+                  type: array
+                  x-kubernetes-list-map-keys:
+                    - type
+                  x-kubernetes-list-type: map
+                desiredSpdkImage:
+                  description: |-
+                    DesiredSpdkImage is the SPDK image this node should run: its own
+                    spec.config.spdkImage, else its cluster's spec.storageNodes.spdkImage,
+                    else the control plane's default. Every restart the operator requests
+                    carries it.
+                  type: string
+                desiredSpdkProxyImage:
+                  description: |-
+                    DesiredSpdkProxyImage is the SPDK proxy image this node should run,
+                    resolved like DesiredSpdkImage.
+                  type: string
                 failureDomain:
                   description: |-
                     FailureDomain is the failure-domain label the control plane actually
@@ -824,6 +579,12 @@ spec:
                 hostname:
                   description: Hostname is the node hostname as the control plane reports it.
                   type: string
+                imagesCurrent:
+                  description: |-
+                    ImagesCurrent is true when the node runs its desired images and false
+                    when it does not, so a restart is due. Unset when the control plane
+                    reports no images and the answer is unknown.
+                  type: boolean
                 latencyMetrics:
                   description: |-
                     LatencyMetrics holds the fio-measured NVMe-oF baseline the volume
@@ -924,6 +685,9 @@ spec:
                     a node that is still being added reads why its own add is failing.
                   type: string
                 observedGeneration:
+                  description: |-
+                    ObservedGeneration is the generation the rest of this status was computed
+                    from, so a stale status can be told from a current one.
                   format: int64
                   type: integer
                 phase:
@@ -961,8 +725,6 @@ spec:
                   type: object
                 remediation:
                   description: |-
-                    ObservedGeneration is the generation the rest of this status was computed
-                    from, so a stale status can be told from a current one.
                     Remediation is what Kubernetes knows about this node's host, reported
                     for the two-node arbiter as positive fencing evidence.
                   properties:
@@ -1065,6 +827,16 @@ spec:
                       format: int32
                       type: integer
                   type: object
+                spdkImage:
+                  description: |-
+                    SpdkImage is the SPDK image the control plane reports it starts this node
+                    with. Empty when the control plane does not report one.
+                  type: string
+                spdkProxyImage:
+                  description: |-
+                    SpdkProxyImage is the SPDK proxy image the control plane reports for this
+                    node.
+                  type: string
                 status:
                   description: |-
                     Status is the lifecycle the control plane reports: online, suspended,
@@ -1133,13 +905,3 @@ spec:
       storage: true
       subresources:
         status: {}
-  conversion:
-    strategy: Webhook
-    webhook:
-      conversionReviewVersions:
-        - v1
-      clientConfig:
-        service:
-          namespace: simplyblock-operator-system
-          name: simplyblock-operator-conversion-webhook-service
-          path: /convert

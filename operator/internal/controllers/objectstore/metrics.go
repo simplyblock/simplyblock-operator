@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The time series this package exports (design-bucket-provisioning.md §10).
 //
 // Declared apart from the reconciler and the collector that fill them, the

@@ -1,9 +1,13 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 ---
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.21.0
+    simplyblock.io/operator-managed-fields: '{"v1alpha2":["spec.source.local.image"]}'
   name: controlplanes.storage.simplyblock.io
 spec:
   group: storage.simplyblock.io
@@ -16,87 +20,6 @@ spec:
     singular: controlplane
   scope: Namespaced
   versions:
-    - additionalPrinterColumns:
-        - description: Initializing while FDB is not ready; Ready once the control plane is operational
-          jsonPath: .status.phase
-          name: Phase
-          type: string
-        - description: Human-readable status detail
-          jsonPath: .status.message
-          name: Message
-          type: string
-        - jsonPath: .metadata.creationTimestamp
-          name: Age
-          type: date
-      name: v1alpha1
-      schema:
-        openAPIV3Schema:
-          description: |-
-            ControlPlane is a singleton resource (one per namespace, named "simplyblock")
-            that reflects the readiness of the simplyblock control plane. It is created
-            automatically by the Helm chart and should not be created or deleted manually.
-          properties:
-            apiVersion:
-              description: |-
-                APIVersion defines the versioned schema of this representation of an object.
-                Servers should convert recognized schemas to the latest internal value, and
-                may reject unrecognized values.
-                More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
-              type: string
-            kind:
-              description: |-
-                Kind is a string value representing the REST resource this object represents.
-                Servers may infer this from the endpoint the client submits requests to.
-                Cannot be updated.
-                In CamelCase.
-                More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
-              type: string
-            metadata:
-              type: object
-            spec:
-              description: |-
-                ControlPlaneSpec holds configuration for the singleton ControlPlane resource
-                created by the Helm chart.
-              properties:
-                image:
-                  description: |-
-                    Image is the container image used for all simplyblock control-plane and
-                    storage-node workloads (e.g., `quay.io/simplyblock-io/simplyblock:26.2.2`).
-                    StorageNodeSet CRs that omit spec.clusterImage inherit this value.
-                    Any registry is accepted, mirrors included, as long as the value is a
-                    well-formed reference carrying a tag, a digest, or both. Digest pinning
-                    (@sha256:...) is recommended.
-                  pattern: ^($|(([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)*|\[[a-fA-F0-9:]+\])(:[0-9]+)?/)?[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*)*(:[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}(@sha256:[a-f0-9]{64})?|@sha256:[a-f0-9]{64}))$
-                  type: string
-              type: object
-            status:
-              description: |-
-                ControlPlaneStatus reflects the observed readiness of the simplyblock
-                control plane (FDB + management API).
-              properties:
-                lastChecked:
-                  description: LastChecked is the timestamp of the most recent FDB health probe.
-                  format: date-time
-                  type: string
-                message:
-                  description: |-
-                    Message contains a human-readable explanation of the current phase,
-                    for example, the FDB error returned by the health endpoint.
-                  type: string
-                phase:
-                  description: |-
-                    Phase is Initializing while the control plane is not yet healthy,
-                    and Ready once the FDB health check passes.
-                  enum:
-                    - Initializing
-                    - Ready
-                  type: string
-              type: object
-          type: object
-      served: true
-      storage: false
-      subresources:
-        status: {}
     - additionalPrinterColumns:
         - jsonPath: .status.phase
           name: Phase
@@ -202,6 +125,12 @@ spec:
                             Left unset, the service accounts this operator creates carry no such
                             annotation, which is correct off Amazon EKS and on an EKS cluster whose
                             pods authenticate another way.
+
+                            The webhook injects the role when a pod is admitted, so a changed role
+                            reaches only new pods. The control plane's own workloads roll out on
+                            the change. Storage-node pods are not restarted, since a restart
+                            interrupts the data path: each StorageCluster records an EKSRoleChanged
+                            event, and a StorageClusterOps rolling restart applies the new role.
                           pattern: ^arn:aws[a-zA-Z0-9-]*:iam::[0-9]{12}:role/.+$
                           type: string
                         foundationDB:
@@ -355,6 +284,12 @@ spec:
                             Any registry is accepted, mirrors included, as long as the value is a
                             well-formed reference carrying a tag, a digest, or both. Digest pinning
                             (@sha256:...) is recommended.
+
+                            It is set when the ControlPlane is created. Afterward, the operator writes
+                            it: a ControlPlaneOps of action Upgrade, which checks the control plane is
+                            Available and drains before it applies the image, or the chart's
+                            bootstrap apply of a changed image value. An edit by anyone else would
+                            skip that check and that drain, so it is refused.
                           pattern: ^($|(([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)*|\[[a-fA-F0-9:]+\])(:[0-9]+)?/)?[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*)*(:[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}(@sha256:[a-f0-9]{64})?|@sha256:[a-f0-9]{64}))$
                           type: string
                         imagePullPolicy:
@@ -452,6 +387,14 @@ spec:
                                 InstallLocalPathProvisioner installs local-path-provisioner when no
                                 StorageClass uses rancher.io/local-path. Its class is made the default
                                 only when the cluster has no default class. Unset is on.
+                              type: boolean
+                            installPrometheusOperator:
+                              default: true
+                              description: |-
+                                InstallPrometheusOperator installs the prometheus-operator and its CRDs
+                                when monitoring.coreos.com/v1 is not served. The control plane's
+                                Prometheus runs through it. A missing one does not hold the install; the
+                                control plane then runs without Prometheus. Unset is on.
                               type: boolean
                             installSnapshotController:
                               default: true
@@ -556,13 +499,6 @@ spec:
                               default: true
                               description: EnableTLS serves the management API over TLS. Unset is on.
                               type: boolean
-                            provider:
-                              default: cert-manager
-                              description: Provider issues the serving certificate.
-                              enum:
-                                - cert-manager
-                                - OpenShift
-                              type: string
                           type: object
                           x-kubernetes-validations:
                             - message: tls is immutable once the control plane exists
@@ -612,6 +548,9 @@ spec:
                       required:
                         - image
                       type: object
+                      x-kubernetes-validations:
+                        - message: 'spec.source.local.foundationDB.storageClassName is immutable: it is in the claim templates of the control plane''s StatefulSets, which the API server refuses to change, so a new class would fail every later apply'
+                          rule: (has(self.foundationDB) && has(self.foundationDB.storageClassName)) == (has(oldSelf.foundationDB) && has(oldSelf.foundationDB.storageClassName)) && (!(has(self.foundationDB) && has(self.foundationDB.storageClassName)) || self.foundationDB.storageClassName == oldSelf.foundationDB.storageClassName)
                     managed:
                       description: Managed is a control plane that already exists.
                       properties:
@@ -813,14 +752,14 @@ spec:
                   type: object
                   x-kubernetes-validations:
                     - message: unknown step
-                      rule: '!has(self.state) || self.state in [''ApplyingFoundationDB'',''AwaitingFoundationDB'',''BuildingIndices'',''ApplyingDatastore'',''ApplyingAPI'',''AwaitingAPI'',''Installed'']'
+                      rule: '!has(self.state) || self.state in [''ApplyingFoundationDB'',''AwaitingFoundationDB'',''BuildingIndices'',''ApplyingAPI'',''AwaitingAPI'',''Installed'']'
                 storageClassName:
                   description: |-
                     StorageClassName is the StorageClass the operator chose for the control
                     plane's volumes (FoundationDB, the object store, and Prometheus) when
                     spec.source.local.foundationDB.storageClassName names none: on Amazon
                     EKS, a gp3 class of the EBS CSI driver. It is chosen once, before the
-                    database is first applied, and never changed afterwards, because the
+                    database is first applied, and never changed afterward, because the
                     volumes cannot move to another class.
                   type: string
                 version:
@@ -832,13 +771,3 @@ spec:
       storage: true
       subresources:
         status: {}
-  conversion:
-    strategy: Webhook
-    webhook:
-      conversionReviewVersions:
-        - v1
-      clientConfig:
-        service:
-          namespace: simplyblock-operator-system
-          name: simplyblock-operator-conversion-webhook-service
-          path: /convert

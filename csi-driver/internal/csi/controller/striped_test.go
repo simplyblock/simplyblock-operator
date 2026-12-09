@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a striped volume has to guarantee on the controller side: one member per
 // storage node, every operation across every member, and nothing left behind by
 // an operation that could not finish.
@@ -674,8 +677,8 @@ func TestReplicationRefusesAStripedVolume(t *testing.T) {
 	cs := &Server{}
 	id := sanityClusterID + ":" + sanityPoolUUID + ":a1111111-1111-4111-8111-111111111111:s2"
 	_, err := cs.EnableVolumeReplication(context.Background(), &replication.EnableVolumeReplicationRequest{
-		VolumeId:   id,
-		Parameters: map[string]string{replicationPolicyParam: "policy"},
+		ReplicationSource: volumeSource(id),
+		Parameters:        map[string]string{replicationPolicyParam: "policy"},
 	})
 	if status.Code(err) != codes.FailedPrecondition {
 		t.Errorf("EnableVolumeReplication on a striped volume = %v, want FailedPrecondition", err)

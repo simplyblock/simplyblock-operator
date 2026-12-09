@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Staging and unstaging: bringing a volume's stack up on this node, taking it
 // back down, and repairing one whose foundation went away underneath it.
 //
@@ -85,6 +88,9 @@ func (ns *Server) NodeStageVolume(
 			return nil, status.Error(codes.Internal, err.Error())
 		}
 		return &csi.NodeStageVolumeResponse{}, nil
+	}
+	if err := refuseReadOnlyManyFilesystem(req.GetVolumeCapability()); err != nil {
+		return nil, err
 	}
 
 	isStaged, err := ns.mounter.IsMounted(stagingTargetPath)
@@ -367,8 +373,12 @@ func (ns *Server) attachPlan(
 ) (volstack.Plan, error) {
 	// A striped volume attaches a namespace per member (striped.go). It never
 	// takes the dm indirection, which attachShape decides only for the two
-	// shapes that have one.
+	// shapes that have one, so a read-only claim of one is refused here: a
+	// striped volume CreateVolume did not create can still be claimed so.
 	if shape := shapeFor(vc, volCap); isStripedShape(shape) {
+		if err := refuseUnenforcedReadOnly(stackVolume(stagingTargetPath, vc, volCap), shape); err != nil {
+			return nil, err
+		}
 		return ns.stripedAttachPlan(ctx, volumeID, stagingTargetPath, vc, volCap, shape)
 	}
 	connection, hostNQN, err := ns.publishedConnection(ctx, volumeID, vc)
@@ -378,6 +388,9 @@ func (ns *Server) attachPlan(
 	node := ns.stack.node(hostNQN, ns.priorFormat(volumeID, vc))
 	volume := stackVolume(stagingTargetPath, vc, volCap)
 	shape := ns.attachShape(volumeID, shapeFor(vc, volCap))
+	if err := refuseUnenforcedReadOnly(volume, shape); err != nil {
+		return nil, err
+	}
 	return planFor(node, connection, volume, vdoOptions(vc), shape), nil
 }
 
@@ -741,6 +754,16 @@ func (ns *Server) refreshVolumeContext(ctx context.Context, volumeID string, vc 
 		}
 	}
 	vc["poolID"] = spdkVol.PoolRef
+
+	// On a split control plane, a volume of the other site's cluster that was
+	// failed over here is served by its clone on this site, and that site's
+	// control plane may be cut off: resolve through this site's own first.
+	if connInfo := redirectThroughLocalCluster(ctx, spdkVol.ClusterID, spdkVol.VolumeID, volumeID, vc); connInfo != nil {
+		for k, v := range connInfo {
+			vc[k] = v
+		}
+		return
+	}
 
 	sbcClient, clientErr := clusters.Client(ctx, spdkVol.ClusterID, spdkVol.PoolRef)
 	if clientErr != nil {

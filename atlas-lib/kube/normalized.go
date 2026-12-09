@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Reading a volume's handle the way §16.4 says a reader should: the annotation
 // when it is there and agrees, and the field otherwise.
 //

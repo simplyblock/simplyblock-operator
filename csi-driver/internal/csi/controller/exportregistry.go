@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The NFSExport registry, over a dynamic client.
 //
 // Dynamic rather than typed: generating a typed client for one kind the driver

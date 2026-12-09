@@ -1,4 +1,11 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package utils
+
+import (
+	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+)
 
 const (
 	FinalizerStoragePool       = "storage.simplyblock.io/storagepool-finalizer"
@@ -58,6 +65,9 @@ const (
 	ClusterStatusActive    = "active"
 	ClusterStatusSuspended = "suspended"
 	ClusterStatusUnready   = "unready"
+	// ClusterStatusDegraded is a cluster serving I/O with a node or a device
+	// down, which is what a node shut down for maintenance makes of it.
+	ClusterStatusDegraded = "degraded"
 	// ClusterStatusInActivation is a cluster the control plane is activating.
 	// It accepts a second activate on such a cluster and runs both.
 	ClusterStatusInActivation = "in_activation"
@@ -75,7 +85,7 @@ const (
 	NodeStatusOnline      = "online"
 	NodeStatusOffline     = "offline"
 	NodeStatusSuspended   = "suspended"
-	NodeStatusInCreation  = "in_creation"
+	NodeStatusInCreation  = simplyblockv1alpha2.StorageNodeStatusInCreation
 	NodeStatusTimeout     = "timeout"
 	NodeStatusInShutdown  = "in_shutdown"
 	NodeStatusInRestart   = "in_restart"
@@ -166,6 +176,12 @@ const (
 	// LabelMDSClusterID names the cluster a pNFS metadata server pod serves. Only
 	// metadata server pods carry it.
 	LabelMDSClusterID = "storage.simplyblock.io/cluster-id"
+
+	// LabelMaintenanceWorker marks a pod a storage node's maintenance window
+	// holds, with the worker's name as its value. The window's budget selects
+	// by it, and every other budget over a pod the window can hold excludes it,
+	// because the eviction API refuses a pod that two budgets select.
+	LabelMaintenanceWorker = "storage.simplyblock.io/maintenance-worker"
 )
 
 // NodeIsLeaving reports whether a control-plane node status, lowercased, is one

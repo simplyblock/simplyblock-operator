@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the usage reading concludes about who is already using a device.
 //
 // The four sources disagree on purpose, and the tests keep them apart. A mount
@@ -50,7 +53,7 @@ func free(string) error { return nil }
 func TestReadUsageClimbsFromAPartitionToItsDisk(t *testing.T) {
 	cfg, disks := usageHost(t)
 
-	usage, err := ReadUsage(cfg, disks, free)
+	usage, err := ReadUsage(cfg, disks, free, heldByNobody)
 	if err != nil {
 		t.Fatalf("read the usage: %v", err)
 	}
@@ -77,7 +80,7 @@ func TestReadUsageClimbsFromAPartitionToItsDisk(t *testing.T) {
 func TestReadUsageLeavesAFreeDiskWithNothingAgainstIt(t *testing.T) {
 	cfg, disks := usageHost(t)
 
-	usage, err := ReadUsage(cfg, disks, free)
+	usage, err := ReadUsage(cfg, disks, free, heldByNobody)
 	if err != nil {
 		t.Fatalf("read the usage: %v", err)
 	}
@@ -91,7 +94,7 @@ func TestReadUsageLeavesAFreeDiskWithNothingAgainstIt(t *testing.T) {
 func TestReadUsageRecordsAHolderAndASwapArea(t *testing.T) {
 	cfg, disks := usageHost(t)
 
-	usage, err := ReadUsage(cfg, disks, free)
+	usage, err := ReadUsage(cfg, disks, free, heldByNobody)
 	if err != nil {
 		t.Fatalf("read the usage: %v", err)
 	}
@@ -126,7 +129,7 @@ func TestReadUsageReportsWhatTheKernelRefusesToHandOver(t *testing.T) {
 		return nil
 	}
 
-	usage, err := ReadUsage(cfg, disks, held)
+	usage, err := ReadUsage(cfg, disks, held, heldByNobody)
 	if err != nil {
 		t.Fatalf("read the usage: %v", err)
 	}
@@ -158,7 +161,7 @@ func TestReadUsageKeepsAProbeItCouldNotMakeApartFromABusyDevice(t *testing.T) {
 		return nil
 	}
 
-	usage, err := ReadUsage(cfg, disks, broken)
+	usage, err := ReadUsage(cfg, disks, broken, heldByNobody)
 	if err != nil {
 		t.Fatalf("read the usage: %v", err)
 	}
@@ -184,7 +187,7 @@ func TestReadUsageDoesNotProbeADeviceOfZeroSize(t *testing.T) {
 		return nil
 	}
 
-	if _, err := ReadUsage(cfg, disks, record); err != nil {
+	if _, err := ReadUsage(cfg, disks, record, heldByNobody); err != nil {
 		t.Fatalf("read the usage: %v", err)
 	}
 	if probed["/dev/loop0"] {
@@ -218,7 +221,7 @@ func TestReadUsageFindsASwapAreaWhenTheDeviceRootIsMountedElsewhere(t *testing.T
 		t.Fatalf("the device path is %q, and the fixture meant to move the device root", got)
 	}
 
-	usage, err := ReadUsage(cfg, disks, free)
+	usage, err := ReadUsage(cfg, disks, free, heldByNobody)
 	if err != nil {
 		t.Fatalf("read the usage: %v", err)
 	}
@@ -252,7 +255,7 @@ func TestReadUsageReadsTheMountTableItWasPointedAt(t *testing.T) {
 		t.Fatalf("scan the block devices: %v", err)
 	}
 
-	asContainer, err := ReadUsage(container, disks, free)
+	asContainer, err := ReadUsage(container, disks, free, heldByNobody)
 	if err != nil {
 		t.Fatalf("read the usage through the container's own table: %v", err)
 	}
@@ -261,7 +264,7 @@ func TestReadUsageReadsTheMountTableItWasPointedAt(t *testing.T) {
 			"fixture put nothing of the host's in it", mounts)
 	}
 
-	asHost, err := ReadUsage(host, disks, free)
+	asHost, err := ReadUsage(host, disks, free, heldByNobody)
 	if err != nil {
 		t.Fatalf("read the usage through the host's table: %v", err)
 	}
@@ -283,7 +286,7 @@ func TestReadUsageWithoutMountinfoSaysSoRatherThanReportingNothingMounted(t *tes
 	if err != nil {
 		t.Fatalf("scan the block devices: %v", err)
 	}
-	if _, err := ReadUsage(cfg, disks, free); err == nil {
+	if _, err := ReadUsage(cfg, disks, free, heldByNobody); err == nil {
 		t.Error("read the usage without mountinfo; an unreadable mount table is " +
 			"not a host with nothing mounted, and reporting it as one is how a " +
 			"mounted disk gets handed over")

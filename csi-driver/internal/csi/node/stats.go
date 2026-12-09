@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Capacity and health reporting for a staged volume, including the redirect a
 // failed-over volume needs before either can be read.
 package node
@@ -5,6 +8,7 @@ package node
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 
 	"golang.org/x/sys/unix"
@@ -34,18 +38,35 @@ func (ns *Server) NodeGetVolumeStats(
 		return nil, status.Error(codes.InvalidArgument, "volume_path is required")
 	}
 
+	// A stat on the mount can succeed after the NVMe-oF device behind it is
+	// gone, so the stashed device path is checked on its own.
+	if vc, err := lookupVolumeContext(req.GetStagingTargetPath()); err == nil {
+		if devicePath := vc["devicePath"]; devicePath != "" && !pathExists(devicePath) {
+			return abnormalStats("NVMe device %s not found; volume has disconnected", devicePath), nil
+		}
+	}
+
+	// A pNFS export the operator reports unserved is answered before the mount
+	// is touched: stat and statfs block on a hard mount whose server is down.
+	if isNFSPath(volumePath) {
+		if condition := ns.exportCondition(ctx, volID); condition.GetAbnormal() {
+			return &csi.NodeGetVolumeStatsResponse{VolumeCondition: condition}, nil
+		}
+	}
+
 	st, err := os.Stat(volumePath)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, status.Error(codes.NotFound, "volume_path not found")
 		}
-		return nil, status.Errorf(codes.Internal, "stat volume_path %q: %v", volumePath, err)
+		// EIO or ENOTCONN here means the mount is unhealthy.
+		return abnormalStats("stat %q failed: %v", volumePath, err), nil
 	}
 
 	if st.IsDir() {
 		var s unix.Statfs_t
 		if err := unix.Statfs(volumePath, &s); err != nil {
-			return nil, status.Errorf(codes.Internal, "statfs %q: %v", volumePath, err)
+			return abnormalStats("statfs %q failed: %v", volumePath, err), nil
 		}
 
 		// Compute in uint64 (Bsize is int64 on Linux but uint32 on darwin, and the block
@@ -80,12 +101,13 @@ func (ns *Server) NodeGetVolumeStats(
 					Available: availInodes,
 				},
 			},
+			VolumeCondition: &csi.VolumeCondition{},
 		}, nil
 	}
 
 	sizeBytes, err := mount.BlockSizeBytes(volumePath)
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "get block size for %q: %v", volumePath, err)
+		return abnormalStats("get block size for %q failed: %v", volumePath, err), nil
 	}
 
 	return &csi.NodeGetVolumeStatsResponse{
@@ -97,7 +119,16 @@ func (ns *Server) NodeGetVolumeStats(
 				Available: int64(sizeBytes),
 			},
 		},
+		VolumeCondition: &csi.VolumeCondition{},
 	}, nil
+}
+
+// abnormalStats is the answer for a volume whose usage cannot be read: no
+// usage, and a condition kubelet turns into a Pod event.
+func abnormalStats(format string, args ...any) *csi.NodeGetVolumeStatsResponse {
+	return &csi.NodeGetVolumeStatsResponse{
+		VolumeCondition: &csi.VolumeCondition{Abnormal: true, Message: fmt.Sprintf(format, args...)},
+	}
 }
 
 // clusterClientFor resolves a cluster and pool to a control-plane client. A
@@ -191,6 +222,33 @@ func redirectToActiveVolume(
 		return connInfo
 	}
 	klog.Warningf("replication chain for deleted volume %s did not converge within %d hops", volumeID, maxChainHops)
+	return nil
+}
+
+// redirectThroughLocalCluster is the redirect for a volume whose handle names
+// a cluster on another site's control plane (a Peer entry in the secret, or
+// none): on a split control plane, a fail-over clones it on this site, and
+// this site's own control plane records the relationship under the source
+// volume's id. The other site's control plane may be cut off, so it is not
+// asked. Returns nil when the handle's cluster is not on another control
+// plane, or when no cluster of this site holds a relationship for the volume.
+func redirectThroughLocalCluster(
+	ctx context.Context, clusterID, lvolID, volumeID string, vc map[string]string,
+) map[string]string {
+	local, err := clusters.FailoverClusters(clusterID)
+	if err != nil || len(local) == 0 {
+		return nil
+	}
+	for _, cluster := range local {
+		client, err := clusterClientFor(ctx, cluster, "")
+		if err != nil {
+			klog.Warningf("volume %s: no client for this site's cluster %s: %v", volumeID, cluster, err)
+			continue
+		}
+		if connInfo := redirectToActiveVolume(ctx, client, lvolID, volumeID, vc); connInfo != nil {
+			return connInfo
+		}
+	}
 	return nil
 }
 

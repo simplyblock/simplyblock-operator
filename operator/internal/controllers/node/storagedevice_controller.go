@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StorageDevice mirror: it turns what the control plane reports about a
 // storage node's devices into one Kubernetes object per device. Nothing declares
 // a device, so this reconciler owns the whole creation path as well as the
@@ -314,7 +317,9 @@ func (r *StorageDeviceReconciler) announcePhase(
 		r.Recorder.Eventf(sd, nil, corev1.EventTypeWarning, "DeviceDegraded", "DeviceDegraded",
 			"%s", sd.Status.Message)
 	case simplyblockv1alpha2.StorageDevicePhaseUnknown:
-		r.Recorder.Eventf(sd, nil, corev1.EventTypeNormal, "DeviceStateUnknown", "DeviceStateUnknown",
+		// Unobservable is not fine: the device may be serving nothing, and
+		// nobody can tell.
+		r.Recorder.Eventf(sd, nil, corev1.EventTypeWarning, "DeviceStateUnknown", "DeviceStateUnknown",
 			"%s", sd.Status.Message)
 	case simplyblockv1alpha2.StorageDevicePhaseOnline:
 		// A device that was Online the first time anybody looked did not
@@ -398,9 +403,11 @@ func (r *StorageDeviceReconciler) upsert(
 		Hardware:     deviceHardware(dto),
 		ClusterID:    scope[0],
 		NodeID:       scope[1],
-		Site:         node.Spec.Config.Site,
-		Remote:       node.IsRemote(),
-		Message:      deviceMessage(dto),
+		// The index the control plane's distrib events name the device by.
+		ClusterDeviceOrder: dto.ClusterDeviceOrder,
+		Site:               node.Spec.Config.Site,
+		Remote:             node.IsRemote(),
+		Message:            deviceMessage(dto),
 	}
 	// unavailable means serving-and-should-not-be only on a node that serves. A
 	// node that is shut down, restarting, or being removed serves nothing, and
@@ -448,16 +455,23 @@ func (r *StorageDeviceReconciler) upsert(
 		case err != nil:
 			return err
 		default:
-			// The spec and the labels are both the mirror's output, so both are
-			// written back when they drift. A label the mirror does not own is
-			// left where it is: the object is the operator's to describe and
-			// somebody else's to annotate.
-			changed := applyLabels(&sd, labels)
+			// An object whose spec differs from the discovered device was
+			// written by hand under the mirror's name. Its spec cannot be
+			// corrected, since both fields are immutable from creation, and
+			// mirroring the device's status onto it would pair that health with
+			// a different identity: a StorageDeviceOps addresses spec.deviceID.
+			// It is left untouched, and the event says why.
 			if sd.Spec != spec {
-				sd.Spec = spec
-				changed = true
+				r.Recorder.Eventf(&sd, node, corev1.EventTypeWarning, "DeviceSpecMismatch", "Mirror",
+					"device %s is not mirrored: the object names node %q and device %q, the discovered device is node %q and device %q; delete the object to let the mirror recreate it",
+					dto.ID, sd.Spec.NodeRef, sd.Spec.DeviceID, spec.NodeRef, spec.DeviceID)
+				return nil
 			}
-			if changed {
+			// The labels are the mirror's output and are written back when they
+			// drift. A label the mirror does not own is left where it is: the
+			// object is the operator's to describe and somebody else's to
+			// annotate.
+			if applyLabels(&sd, labels) {
 				if err := r.Update(ctx, &sd); err != nil {
 					return err
 				}

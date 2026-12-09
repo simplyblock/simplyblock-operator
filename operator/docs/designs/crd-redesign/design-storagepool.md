@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Design Document: The StoragePool and Its Operations
 
 **Status:** Partially Implemented  
@@ -938,6 +943,10 @@ has open, and on the `StoragePoolOps` for an operation.
 | The operation failed                                     | `Warning` | `OperationFailed`                  | `StoragePoolOps` |
 | The operation was aborted and its unwind finished        | `Normal`  | `OperationAborted`                 | `StoragePoolOps` |
 | A step's deadline expired                                | `Warning` | `StepDeadlineExceeded`             | `StoragePoolOps` |
+| The control plane disabled the pool: no volume can be created in it | `Warning` | `PoolInactive` | `StoragePool` |
+| The control plane enabled the pool again | `Normal`  | `PoolActive` | `StoragePool` |
+| Every node in `spec.allowedNodes` resolves to nothing, so the pool can place no volume | `Warning` | `AllowedNodesUnresolved` | `StoragePool` |
+| `spec.allowedNodes` resolves to a node again | `Normal`  | `AllowedNodesResolved` | `StoragePool` |
 
 **`VolumesStillBound` is the load-bearing one**, because it is the only thing
 that explains a `kubectl delete storagecluster` that does not finish (§6). Without

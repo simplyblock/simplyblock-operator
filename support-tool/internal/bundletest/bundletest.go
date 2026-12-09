@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Support bundles for tests: a fixture directory under testdata packed the way
 // kubectl-simplyblock-bundle packs a collection, so every package's tests read
 // the same archives the tool is given.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The annotation and label keys this product puts on Kubernetes objects, each
 // in every spelling it has ever had.
 //

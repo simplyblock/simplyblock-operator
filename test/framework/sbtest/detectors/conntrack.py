@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Whether NFS flows kept going to the metadata server's old pod after it was replaced.
 
 The node translates a connection to an export's Service address into the MDS pod's address

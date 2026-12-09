@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """sbtest — a component-and-detector framework for large-scale simplyblock test runs.
 
 Two extension points: **components** do the side-effecting work of a run (drive a workload,

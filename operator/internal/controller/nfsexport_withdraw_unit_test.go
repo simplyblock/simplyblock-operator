@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for withdrawing an export's address while its metadata server pod is
 // going away, and for the connection-tracking flush that follows a move
 // (design-pnfs-mds-vm.md §8.1). They run against the fake client, since what is
@@ -16,7 +19,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
-	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
 // fakeFlows records the addresses the reconciler asked the nodes to forget.
@@ -230,7 +232,7 @@ func TestAReplacementWithTheSameAddressForgetsNothingMore(t *testing.T) {
 func TestTheServiceIPIsReadFromTheServiceWhenTheStatusLacksIt(t *testing.T) {
 	r, cl, _, flows := newWithdrawReconciler(t, readyPodHosted(), terminatingMDSPod())
 	svc := &corev1.Service{}
-	key := client.ObjectKey{Namespace: testOperatorNS, Name: utils.MDSServiceName(testMDSPod)}
+	key := client.ObjectKey{Namespace: testOperatorNS, Name: mdsServiceNameOf(testMDSPod)}
 	if err := cl.Get(context.Background(), key, svc); err != nil {
 		t.Fatal(err)
 	}

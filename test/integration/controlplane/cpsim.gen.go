@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 //go:build go1.22
 
 // Package cpsim provides primitives to interact with the openapi HTTP API.
@@ -64,6 +67,48 @@ func (e ArrayParamsJournal) Valid() bool {
 	case Local:
 		return true
 	case Lun:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BackupManifestState.
+const (
+	BackupManifestStateActive   BackupManifestState = "active"
+	BackupManifestStateBroken   BackupManifestState = "broken"
+	BackupManifestStateDeleting BackupManifestState = "deleting"
+)
+
+// Valid indicates whether the value is a known member of the BackupManifestState enum.
+func (e BackupManifestState) Valid() bool {
+	switch e {
+	case BackupManifestStateActive:
+		return true
+	case BackupManifestStateBroken:
+		return true
+	case BackupManifestStateDeleting:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ChainResponseState.
+const (
+	Chained      ChainResponseState = "chained"
+	Declined     ChainResponseState = "declined"
+	Unresolvable ChainResponseState = "unresolvable"
+)
+
+// Valid indicates whether the value is a known member of the ChainResponseState enum.
+func (e ChainResponseState) Valid() bool {
+	switch e {
+	case Chained:
+		return true
+	case Declined:
+		return true
+	case Unresolvable:
 		return true
 	default:
 		return false
@@ -301,6 +346,33 @@ func (e DeviceSmartAssessmentDTOVerdict) Valid() bool {
 	}
 }
 
+// Defines values for EnsureHubResponseState.
+const (
+	EnsureHubResponseStateConverted EnsureHubResponseState = "converted"
+	EnsureHubResponseStateFailed    EnsureHubResponseState = "failed"
+	EnsureHubResponseStateNotLeader EnsureHubResponseState = "not_leader"
+	EnsureHubResponseStateReady     EnsureHubResponseState = "ready"
+	EnsureHubResponseStateUnsettled EnsureHubResponseState = "unsettled"
+)
+
+// Valid indicates whether the value is a known member of the EnsureHubResponseState enum.
+func (e EnsureHubResponseState) Valid() bool {
+	switch e {
+	case EnsureHubResponseStateConverted:
+		return true
+	case EnsureHubResponseStateFailed:
+		return true
+	case EnsureHubResponseStateNotLeader:
+		return true
+	case EnsureHubResponseStateReady:
+		return true
+	case EnsureHubResponseStateUnsettled:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for FDBKeyDescriptorType.
 const (
 	Fdb FDBKeyDescriptorType = "fdb"
@@ -337,21 +409,69 @@ func (e FailoverResultDTOStatus) Valid() bool {
 	}
 }
 
+// Defines values for FinishRequestLink.
+const (
+	FinishRequestLinkNone   FinishRequestLink = "none"
+	FinishRequestLinkSource FinishRequestLink = "source"
+	FinishRequestLinkTarget FinishRequestLink = "target"
+)
+
+// Valid indicates whether the value is a known member of the FinishRequestLink enum.
+func (e FinishRequestLink) Valid() bool {
+	switch e {
+	case FinishRequestLinkNone:
+		return true
+	case FinishRequestLinkSource:
+		return true
+	case FinishRequestLinkTarget:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FinishResponseState.
+const (
+	FinishResponseStateDone    FinishResponseState = "done"
+	FinishResponseStateGone    FinishResponseState = "gone"
+	FinishResponseStatePending FinishResponseState = "pending"
+	FinishResponseStateRestart FinishResponseState = "restart"
+	FinishResponseStateRetry   FinishResponseState = "retry"
+)
+
+// Valid indicates whether the value is a known member of the FinishResponseState enum.
+func (e FinishResponseState) Valid() bool {
+	switch e {
+	case FinishResponseStateDone:
+		return true
+	case FinishResponseStateGone:
+		return true
+	case FinishResponseStatePending:
+		return true
+	case FinishResponseStateRestart:
+		return true
+	case FinishResponseStateRetry:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GroupManifestState.
 const (
-	Broken    GroupManifestState = "broken"
-	Committed GroupManifestState = "committed"
-	Deleting  GroupManifestState = "deleting"
+	GroupManifestStateBroken    GroupManifestState = "broken"
+	GroupManifestStateCommitted GroupManifestState = "committed"
+	GroupManifestStateDeleting  GroupManifestState = "deleting"
 )
 
 // Valid indicates whether the value is a known member of the GroupManifestState enum.
 func (e GroupManifestState) Valid() bool {
 	switch e {
-	case Broken:
+	case GroupManifestStateBroken:
 		return true
-	case Committed:
+	case GroupManifestStateCommitted:
 		return true
-	case Deleting:
+	case GroupManifestStateDeleting:
 		return true
 	default:
 		return false
@@ -367,6 +487,24 @@ const (
 func (e HCPKeyDescriptorType) Valid() bool {
 	switch e {
 	case Hcp:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for HubPathTrtype.
+const (
+	RDMA HubPathTrtype = "RDMA"
+	TCP  HubPathTrtype = "TCP"
+)
+
+// Valid indicates whether the value is a known member of the HubPathTrtype enum.
+func (e HubPathTrtype) Valid() bool {
+	switch e {
+	case RDMA:
+		return true
+	case TCP:
 		return true
 	default:
 		return false
@@ -397,6 +535,30 @@ const (
 func (e KMIPKeyDescriptorType) Valid() bool {
 	switch e {
 	case KMIPKeyDescriptorTypeKmip:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LandingResponseState.
+const (
+	LandingResponseStateCounterpart LandingResponseState = "counterpart"
+	LandingResponseStateExists      LandingResponseState = "exists"
+	LandingResponseStateReady       LandingResponseState = "ready"
+	LandingResponseStateRetry       LandingResponseState = "retry"
+)
+
+// Valid indicates whether the value is a known member of the LandingResponseState enum.
+func (e LandingResponseState) Valid() bool {
+	switch e {
+	case LandingResponseStateCounterpart:
+		return true
+	case LandingResponseStateExists:
+		return true
+	case LandingResponseStateReady:
+		return true
+	case LandingResponseStateRetry:
 		return true
 	default:
 		return false
@@ -436,6 +598,27 @@ func (e ManifestVolumeHaType) Valid() bool {
 	case ManifestVolumeHaTypeHa:
 		return true
 	case ManifestVolumeHaTypeSingle:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PlaceResponseRule.
+const (
+	Capacity  PlaceResponseRule = "capacity"
+	Chain     PlaceResponseRule = "chain"
+	Preferred PlaceResponseRule = "preferred"
+)
+
+// Valid indicates whether the value is a known member of the PlaceResponseRule enum.
+func (e PlaceResponseRule) Valid() bool {
+	switch e {
+	case Capacity:
+		return true
+	case Chain:
+		return true
+	case Preferred:
 		return true
 	default:
 		return false
@@ -875,6 +1058,7 @@ const (
 	GroupBackupCommit     TaskDTOFunctionName = "group_backup_commit"
 	GroupBackupDelete     TaskDTOFunctionName = "group_backup_delete"
 	JcCompResume          TaskDTOFunctionName = "jc_comp_resume"
+	JmRaidReshape         TaskDTOFunctionName = "jm_raid_reshape"
 	LvolBatchMigration    TaskDTOFunctionName = "lvol_batch_migration"
 	LvolMigration         TaskDTOFunctionName = "lvol_migration"
 	LvolSyncDel           TaskDTOFunctionName = "lvol_sync_del"
@@ -886,7 +1070,8 @@ const (
 	PortAllow             TaskDTOFunctionName = "port_allow"
 	ReplicationFinal      TaskDTOFunctionName = "replication_final"
 	S3Backup              TaskDTOFunctionName = "s3_backup"
-	S3BackupMerge         TaskDTOFunctionName = "s3_backup_merge"
+	S3BackupDelete        TaskDTOFunctionName = "s3_backup_delete"
+	S3BackupDeleteChain   TaskDTOFunctionName = "s3_backup_delete_chain"
 	S3BackupRestore       TaskDTOFunctionName = "s3_backup_restore"
 	SnapshotReplication   TaskDTOFunctionName = "snapshot_replication"
 	SyncPromote           TaskDTOFunctionName = "sync_promote"
@@ -919,6 +1104,8 @@ func (e TaskDTOFunctionName) Valid() bool {
 		return true
 	case JcCompResume:
 		return true
+	case JmRaidReshape:
+		return true
 	case LvolBatchMigration:
 		return true
 	case LvolMigration:
@@ -941,7 +1128,9 @@ func (e TaskDTOFunctionName) Valid() bool {
 		return true
 	case S3Backup:
 		return true
-	case S3BackupMerge:
+	case S3BackupDelete:
+		return true
+	case S3BackupDeleteChain:
 		return true
 	case S3BackupRestore:
 		return true
@@ -1258,6 +1447,27 @@ func (e ClustersSubsystemsMigrationsCreateApiV2ClustersClusterIdSubsystemsNqnMig
 	}
 }
 
+// Defines values for ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormat.
+const (
+	ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormatEmpty      ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormat = "empty"
+	ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormatFull       ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormat = "full"
+	ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormatIdentifier ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormat = "identifier"
+)
+
+// Valid indicates whether the value is a known member of the ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormat enum.
+func (e ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormat) Valid() bool {
+	switch e {
+	case ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormatEmpty:
+		return true
+	case ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormatFull:
+		return true
+	case ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormatIdentifier:
+		return true
+	default:
+		return false
+	}
+}
+
 // AlertDTO One condition that currently needs an operator.
 //
 // Deliberately NOT an EventObj. An event is a journal entry -- it happened,
@@ -1475,6 +1685,26 @@ type BackupManifest struct {
 	// on the originating cluster is the whole problem being removed.
 	Source ManifestSource `json:"source"`
 
+	// State Whether a backup manifest's objects can be relied on.
+	//
+	// A manifest is written (and stays) ``active`` for as long as its backup is
+	// restorable from its own objects. A delete marks it ``deleting`` before it
+	// touches any S3 object, and removes the manifest only once the data plane
+	// has confirmed those objects are gone -- the single-backup half of the same
+	// metadata-before-data ordering :class:`GroupManifestState` keeps for group
+	// backups. A reader that is not the one deleting it -- a disaster-recovery
+	// ``discover``/``import`` on another cluster -- must skip a manifest in this
+	// state rather than treat it as restorable, the same rule
+	// ``import_group_backup_from_bucket`` already applies to a non-``COMMITTED``
+	// group manifest. A manifest written before deletes marked it reads as
+	// ``active``, which is what it was.
+	//
+	// ``broken`` is the confirmed-gone state: the data plane (a merge) or the
+	// control plane (a direct delete) has removed this backup's objects, but the
+	// manifest/record cleanup that follows has not finished. Mirrors
+	// ``Backup.STATUS_BROKEN`` and :class:`GroupManifestState`'s own ``broken``.
+	State *BackupManifestState `json:"state,omitempty"`
+
 	// Volume The shape of the volume this backup was taken from.
 	//
 	// Split in two by what is knowable. The identity and size come off the backup
@@ -1496,6 +1726,26 @@ type BackupManifest struct {
 	// never overrides it.
 	Volume ManifestVolume `json:"volume"`
 }
+
+// BackupManifestState Whether a backup manifest's objects can be relied on.
+//
+// A manifest is written (and stays) “active“ for as long as its backup is
+// restorable from its own objects. A delete marks it “deleting“ before it
+// touches any S3 object, and removes the manifest only once the data plane
+// has confirmed those objects are gone -- the single-backup half of the same
+// metadata-before-data ordering :class:`GroupManifestState` keeps for group
+// backups. A reader that is not the one deleting it -- a disaster-recovery
+// “discover“/“import“ on another cluster -- must skip a manifest in this
+// state rather than treat it as restorable, the same rule
+// “import_group_backup_from_bucket“ already applies to a non-“COMMITTED“
+// group manifest. A manifest written before deletes marked it reads as
+// “active“, which is what it was.
+//
+// “broken“ is the confirmed-gone state: the data plane (a merge) or the
+// control plane (a direct delete) has removed this backup's objects, but the
+// manifest/record cleanup that follows has not finished. Mirrors
+// “Backup.STATUS_BROKEN“ and :class:`GroupManifestState`'s own “broken“.
+type BackupManifestState string
 
 // BackupPolicyDTO defines model for BackupPolicyDTO.
 type BackupPolicyDTO struct {
@@ -1532,6 +1782,41 @@ type CapacityStatDTO struct {
 	SizeUtil  int `json:"size_util"`
 }
 
+// ChainCheck Is the copy *successor_id* chained onto the copy *predecessor_id*?
+type ChainCheck struct {
+	PredecessorId string `json:"predecessor_id"`
+	SuccessorId   string `json:"successor_id"`
+}
+
+// ChainRequest Chain the landing volume onto the copy of the snapshot before it, on the
+// leader and its secondary, so the transfer can ship only the delta.
+//
+// Retry key: “chained_on“ is what the source recorded from earlier answers;
+// a member in it is not chained again (add_clone is not idempotent in SPDK).
+type ChainRequest struct {
+	ChainedOn     *[]string `json:"chained_on,omitempty"`
+	LandingLvolId string    `json:"landing_lvol_id"`
+	LeaderNodeId  string    `json:"leader_node_id"`
+	PredecessorId string    `json:"predecessor_id"`
+}
+
+// ChainResponse defines model for ChainResponse.
+type ChainResponse struct {
+	ChainedOn *[]string          `json:"chained_on,omitempty"`
+	Reason    *string            `json:"reason,omitempty"`
+	State     ChainResponseState `json:"state"`
+}
+
+// ChainResponseState defines model for ChainResponse.State.
+type ChainResponseState string
+
+// ChainState defines model for ChainState.
+type ChainState struct {
+	Chained       bool   `json:"chained"`
+	PredecessorId string `json:"predecessor_id"`
+	SuccessorId   string `json:"successor_id"`
+}
+
 // ClusterDTO defines model for ClusterDTO.
 type ClusterDTO struct {
 	ActiveLvolMigrations        *int               `json:"active_lvol_migrations,omitempty"`
@@ -1540,10 +1825,13 @@ type ClusterDTO struct {
 	BackupEnabled               bool               `json:"backup_enabled"`
 	BlockSize                   int                `json:"block_size"`
 	Capacity                    CapacityStatDTO    `json:"capacity"`
+	DefaultSpdkImage            *string            `json:"default_spdk_image,omitempty"`
+	DefaultSpdkProxyImage       *string            `json:"default_spdk_proxy_image,omitempty"`
 	DeviceMode                  string             `json:"device_mode"`
 	DistrNdcs                   int                `json:"distr_ndcs"`
 	DistrNpcs                   int                `json:"distr_npcs"`
 	EnableFailureDomain         bool               `json:"enable_failure_domain"`
+	FlexGeometry                *bool              `json:"flex_geometry,omitempty"`
 	Ha                          bool               `json:"ha"`
 	Id                          openapi_types.UUID `json:"id"`
 	InlineChecksum              bool               `json:"inline_checksum"`
@@ -1558,6 +1846,7 @@ type ClusterDTO struct {
 	MaxFaultTolerance           int                `json:"max_fault_tolerance"`
 	MdJournal                   *bool              `json:"md_journal,omitempty"`
 	MultiAttach                 *bool              `json:"multi_attach,omitempty"`
+	MultiAttachWarmStandby      *bool              `json:"multi_attach_warm_standby,omitempty"`
 	Name                        *string            `json:"name"`
 	NodeAffinity                bool               `json:"node_affinity"`
 	NodeLabelSuffix             string             `json:"node_label_suffix"`
@@ -1565,15 +1854,18 @@ type ClusterDTO struct {
 	PageCopy                    *bool              `json:"page_copy,omitempty"`
 	ProvisionedCapacityCritical int                `json:"provisioned_capacity_critical"`
 	ProvisionedCapacityWarning  int                `json:"provisioned_capacity_warning"`
+	RaidDevices                 *bool              `json:"raid_devices,omitempty"`
 	Secret                      *string            `json:"secret,omitempty"`
 	SnodeApiService             string             `json:"snode_api_service"`
 	SpdkProxyService            string             `json:"spdk_proxy_service"`
 	SpdkProxyTlsSecret          string             `json:"spdk_proxy_tls_secret"`
 	Status                      ClusterDTOStatus   `json:"status"`
+	StretchedControlPlane       *bool              `json:"stretched_control_plane,omitempty"`
 	SyncReplication             *bool              `json:"sync_replication,omitempty"`
 	TlsEnabled                  bool               `json:"tls_enabled"`
 	UtilizationCritical         int                `json:"utilization_critical"`
 	UtilizationWarning          int                `json:"utilization_warning"`
+	WriteProtectionV2           *bool              `json:"write_protection_v2,omitempty"`
 }
 
 // ClusterDTOStatus defines model for ClusterDTO.Status.
@@ -1613,6 +1905,7 @@ type ClusterParams struct {
 	EnableFailureDomain  *bool                    `json:"enable_failure_domain,omitempty"`
 	EnableNodeAffinity   *bool                    `json:"enable_node_affinity,omitempty"`
 	Fabric               *string                  `json:"fabric,omitempty"`
+	FlexGeometry         *bool                    `json:"flex_geometry,omitempty"`
 	Ftt                  *ClusterParamsFtt        `json:"ftt,omitempty"`
 	HaType               *ClusterParamsHaType     `json:"ha_type,omitempty"`
 	HugepagesMem         *int                     `json:"hugepages_mem,omitempty"`
@@ -1628,6 +1921,7 @@ type ClusterParams struct {
 	MaxSubsys              int     `json:"max_subsys"`
 	MdJournal              *bool   `json:"md_journal,omitempty"`
 	MultiAttach            *bool   `json:"multi_attach,omitempty"`
+	MultiAttachWarmStandby *bool   `json:"multi_attach_warm_standby,omitempty"`
 	Name                   *string `json:"name,omitempty"`
 	NodeLabelSuffix        *string `json:"node_label_suffix,omitempty"`
 	NvmfBasePort           *int    `json:"nvmf_base_port,omitempty"`
@@ -1638,11 +1932,14 @@ type ClusterParams struct {
 	QpairCount             *int    `json:"qpair_count,omitempty"`
 	RaidDevices            *bool   `json:"raid_devices,omitempty"`
 	RpcBasePort            *int    `json:"rpc_base_port,omitempty"`
+	Site                   *string `json:"site,omitempty"`
+	SiteApiEndpoint        *string `json:"site_api_endpoint,omitempty"`
 	SnodeApiPort           *int    `json:"snode_api_port,omitempty"`
 	SnodeApiService        *string `json:"snode_api_service,omitempty"`
 	SpdkProxyService       *string `json:"spdk_proxy_service,omitempty"`
 	SpdkProxyTlsSecret     *string `json:"spdk_proxy_tls_secret,omitempty"`
 	SpdkVcpuCount          int     `json:"spdk_vcpu_count"`
+	StretchedControlPlane  *bool   `json:"stretched_control_plane,omitempty"`
 	StrictNodeAntiAffinity *bool   `json:"strict_node_anti_affinity,omitempty"`
 	SyncReplication        *bool   `json:"sync_replication,omitempty"`
 }
@@ -1879,6 +2176,54 @@ type ConsistencyGroupSubsystemMoveVolumeDTO struct {
 	TargetNsid *int    `json:"target_nsid,omitempty"`
 }
 
+// ControlPlaneLeaseDTO defines model for ControlPlaneLeaseDTO.
+type ControlPlaneLeaseDTO struct {
+	Epoch      int    `json:"epoch"`
+	ExpiresAt  string `json:"expires_at"`
+	HolderHost string `json:"holder_host"`
+	HolderSite string `json:"holder_site"`
+	ReleasedBy string `json:"released_by"`
+	State      string `json:"state"`
+	StateSince string `json:"state_since"`
+}
+
+// ControlPlaneStatusDTO defines model for ControlPlaneStatusDTO.
+type ControlPlaneStatusDTO struct {
+	ClusterId             openapi_types.UUID    `json:"cluster_id"`
+	FdbDataState          string                `json:"fdb_data_state"`
+	FdbRegionLagSeconds   *float32              `json:"fdb_region_lag_seconds"`
+	LeaderSite            string                `json:"leader_site"`
+	Lease                 *ControlPlaneLeaseDTO `json:"lease"`
+	LocalSite             string                `json:"local_site"`
+	Mode                  string                `json:"mode"`
+	ModeReason            string                `json:"mode_reason"`
+	Sites                 []SiteReadinessDTO    `json:"sites"`
+	StretchedControlPlane bool                  `json:"stretched_control_plane"`
+}
+
+// DeleteSnapshotResponse defines model for DeleteSnapshotResponse.
+type DeleteSnapshotResponse struct {
+	Deleted bool    `json:"deleted"`
+	Reason  *string `json:"reason,omitempty"`
+}
+
+// DescribeRequest Reads about the target side that the source needs mid-transfer and for retention.
+//
+// Every part is optional, so a caller asks only for what it needs: the transfer
+// status check sends just “landing_lvol_id“ and stays cheap.
+type DescribeRequest struct {
+	ChainChecks   *[]ChainCheck `json:"chain_checks,omitempty"`
+	LandingLvolId *string       `json:"landing_lvol_id,omitempty"`
+	SnapshotIds   *[]string     `json:"snapshot_ids,omitempty"`
+}
+
+// DescribeResponse defines model for DescribeResponse.
+type DescribeResponse struct {
+	Chains         *[]ChainState    `json:"chains,omitempty"`
+	LandingLeaders *[]string        `json:"landing_leaders,omitempty"`
+	Snapshots      *[]SnapshotState `json:"snapshots,omitempty"`
+}
+
 // DeviceDTO defines model for DeviceDTO.
 type DeviceDTO struct {
 	BdevType           *string                 `json:"bdev_type,omitempty"`
@@ -1992,17 +2337,6 @@ type DevicePerformanceAssessmentDTO struct {
 // DevicePerformanceAssessmentDTOVerdict defines model for DevicePerformanceAssessmentDTO.Verdict.
 type DevicePerformanceAssessmentDTOVerdict string
 
-// DeviceResizeDTO defines model for DeviceResizeDTO.
-type DeviceResizeDTO struct {
-	DeviceId      string  `json:"device_id"`
-	NewSize       int     `json:"new_size"`
-	OldSize       int     `json:"old_size"`
-	PlacementSize int     `json:"placement_size"`
-	Resized       bool    `json:"resized"`
-	Uniform       bool    `json:"uniform"`
-	Warning       *string `json:"warning,omitempty"`
-}
-
 // DeviceSmartAssessmentDTO defines model for DeviceSmartAssessmentDTO.
 type DeviceSmartAssessmentDTO struct {
 	CheckedAt *time.Time                      `json:"checked_at,omitempty"`
@@ -2035,6 +2369,24 @@ type DrainVerification struct {
 	Snapshots *[]string `json:"snapshots,omitempty"`
 }
 
+// EnsureHubResponse defines model for EnsureHubResponse.
+type EnsureHubResponse struct {
+	Backoff      *bool                  `json:"backoff,omitempty"`
+	ConvertedOn  *[]string              `json:"converted_on,omitempty"`
+	Hub          *HubAddress            `json:"hub,omitempty"`
+	IoPromotion  *bool                  `json:"io_promotion,omitempty"`
+	LeaderNodeId *string                `json:"leader_node_id,omitempty"`
+	MapId        *int                   `json:"map_id,omitempty"`
+	Members      *string                `json:"members,omitempty"`
+	PageCopy     *bool                  `json:"page_copy,omitempty"`
+	PairOnline   *bool                  `json:"pair_online,omitempty"`
+	Reason       *string                `json:"reason,omitempty"`
+	State        EnsureHubResponseState `json:"state"`
+}
+
+// EnsureHubResponseState defines model for EnsureHubResponse.State.
+type EnsureHubResponseState string
+
 // FDBKeyDescriptor Keys held in the cluster's own FoundationDB, by “LocalKMS“.
 type FDBKeyDescriptor struct {
 	DekPath string                `json:"dek_path"`
@@ -2060,6 +2412,48 @@ type FailoverResultDTO struct {
 
 // FailoverResultDTOStatus defines model for FailoverResultDTO.Status.
 type FailoverResultDTOStatus string
+
+// FinishRequest Make the landing volume the copy of the source snapshot, after its transfer.
+//
+// Retry key: the copy's record id is derived from (“source_cluster_id“,
+// “snapshot.snapshot_id“, “landing_lvol_id“); “chained_on“,
+// “converted_on“ and “merged“ are what earlier answers reported.
+type FinishRequest struct {
+	ChainedOn     *[]string         `json:"chained_on,omitempty"`
+	ConvertedOn   *[]string         `json:"converted_on,omitempty"`
+	CowLanding    *bool             `json:"cow_landing,omitempty"`
+	LandingLvolId string            `json:"landing_lvol_id"`
+	Link          FinishRequestLink `json:"link"`
+	Merged        *bool             `json:"merged,omitempty"`
+	PartialBase   *int              `json:"partial_base,omitempty"`
+	PredecessorId *string           `json:"predecessor_id,omitempty"`
+	SentTo        *string           `json:"sent_to,omitempty"`
+
+	// Snapshot What the copy's record carries over from the source snapshot.
+	Snapshot        SourceSnapshot `json:"snapshot"`
+	SourceClusterId string         `json:"source_cluster_id"`
+}
+
+// FinishRequestLink defines model for FinishRequest.Link.
+type FinishRequestLink string
+
+// FinishResponse defines model for FinishResponse.
+type FinishResponse struct {
+	ChainedOn        *[]string               `json:"chained_on,omitempty"`
+	ConvertedOn      *[]string               `json:"converted_on,omitempty"`
+	CopyId           *string                 `json:"copy_id,omitempty"`
+	LeaderNodeId     *string                 `json:"leader_node_id,omitempty"`
+	MergeFailed      *bool                   `json:"merge_failed,omitempty"`
+	MergeRc          *int                    `json:"merge_rc,omitempty"`
+	Merged           *bool                   `json:"merged,omitempty"`
+	Reason           *string                 `json:"reason,omitempty"`
+	Record           *map[string]interface{} `json:"record,omitempty"`
+	State            FinishResponseState     `json:"state"`
+	WaitingForLeader *bool                   `json:"waiting_for_leader,omitempty"`
+}
+
+// FinishResponseState defines model for FinishResponse.State.
+type FinishResponseState string
 
 // GroupBackupDTO A consistency-group backup: the member backups of one generation as one
 // all-or-nothing unit.
@@ -2211,6 +2605,24 @@ type HTTPValidationError struct {
 	Detail *[]ValidationError `json:"detail,omitempty"`
 }
 
+// HubAddress What the source needs to attach the target's receiving hub over NVMe-oF.
+type HubAddress struct {
+	BdevName       string     `json:"bdev_name"`
+	Nqn            string     `json:"nqn"`
+	Paths          *[]HubPath `json:"paths,omitempty"`
+	Port           int        `json:"port"`
+	RemoteBdevName string     `json:"remote_bdev_name"`
+}
+
+// HubPath One address the source can attach the receiving hub over.
+type HubPath struct {
+	Ip     string        `json:"ip"`
+	Trtype HubPathTrtype `json:"trtype"`
+}
+
+// HubPathTrtype defines model for HubPath.Trtype.
+type HubPathTrtype string
+
 // KMIPKMSSettings A KMIP-speaking key management appliance.
 type KMIPKMSSettings struct {
 	Provider  *KMIPKMSSettingsProvider `json:"provider,omitempty"`
@@ -2230,6 +2642,50 @@ type KMIPKeyDescriptor struct {
 
 // KMIPKeyDescriptorType defines model for KMIPKeyDescriptor.Type.
 type KMIPKeyDescriptorType string
+
+// LandingRequest Make a replicated snapshot's landing volume ready on the target.
+//
+// Retry key: (“source_cluster_id“, “snapshot_id“), with the landing
+// volume named after the snapshot (“REP_<name>“). A repeated request adopts
+// the volume the first one made instead of making a second.
+type LandingRequest struct {
+	CounterpartHint       *string   `json:"counterpart_hint,omitempty"`
+	CreateOnly            *bool     `json:"create_only,omitempty"`
+	DataUuid              *string   `json:"data_uuid,omitempty"`
+	HaType                string    `json:"ha_type"`
+	LandingName           string    `json:"landing_name"`
+	MaxNamespacePerSubsys *int      `json:"max_namespace_per_subsys,omitempty"`
+	NodeHint              *string   `json:"node_hint,omitempty"`
+	PoolHints             *[]string `json:"pool_hints,omitempty"`
+	Size                  int       `json:"size"`
+	SnapshotId            string    `json:"snapshot_id"`
+	SourceBusy            *string   `json:"source_busy,omitempty"`
+	SourceClusterId       string    `json:"source_cluster_id"`
+	SourceLvolId          *string   `json:"source_lvol_id,omitempty"`
+}
+
+// LandingResponse defines model for LandingResponse.
+type LandingResponse struct {
+	Adopted               *bool                `json:"adopted,omitempty"`
+	CounterpartSnapshotId *string              `json:"counterpart_snapshot_id,omitempty"`
+	LvolId                *string              `json:"lvol_id,omitempty"`
+	LvsName               *string              `json:"lvs_name,omitempty"`
+	NodeId                *string              `json:"node_id,omitempty"`
+	PoolId                *string              `json:"pool_id,omitempty"`
+	Reason                *string              `json:"reason,omitempty"`
+	State                 LandingResponseState `json:"state"`
+	TopBdev               *string              `json:"top_bdev,omitempty"`
+	Waiting               *bool                `json:"waiting,omitempty"`
+}
+
+// LandingResponseState defines model for LandingResponse.State.
+type LandingResponseState string
+
+// LeaderSiteParams defines model for LeaderSiteParams.
+type LeaderSiteParams struct {
+	Force *bool  `json:"force,omitempty"`
+	Site  string `json:"site"`
+}
 
 // LocatedManifestsInput Manifests that were read from one location, and that location.
 type LocatedManifestsInput struct {
@@ -2258,7 +2714,18 @@ type ManagementNodeDTO struct {
 	Hostname string             `json:"hostname"`
 	Id       openapi_types.UUID `json:"id"`
 	Ip       string             `json:"ip"`
+	Site     *string            `json:"site,omitempty"`
 	Status   string             `json:"status"`
+}
+
+// ManagementNodeParams A control plane registering itself (docs/stretched-control-plane.md):
+// on Kubernetes the operator calls this from the joining site, where no
+// host exists to run “control-plane add“ on.
+type ManagementNodeParams struct {
+	ApiEndpoint *string `json:"api_endpoint,omitempty"`
+	MgmtIp      *string `json:"mgmt_ip,omitempty"`
+	Mode        *string `json:"mode,omitempty"`
+	Site        *string `json:"site,omitempty"`
 }
 
 // ManifestDataPlane How the objects are encoded, so a later format change is detectable.
@@ -2423,6 +2890,35 @@ type NvmeConnectEntry struct {
 	Transport      string    `json:"transport"`
 	TwoNode        *bool     `json:"two-node,omitempty"`
 }
+
+// PeerInfo What a peer control plane reports about one of its clusters.
+type PeerInfo struct {
+	ApiVersion   int                `json:"api_version"`
+	Capabilities []string           `json:"capabilities"`
+	ClusterId    openapi_types.UUID `json:"cluster_id"`
+}
+
+// PlaceRequest Pick the member a volume's copies land on, when replication starts.
+//
+// The source applies its co-location rules from its own records and names
+// the node a subsystem sibling or a consistency-group member already
+// replicates to (“preferred_node“); the target keeps it when it is online,
+// else takes the member holding the volume's chain, else the least loaded.
+type PlaceRequest struct {
+	DataUuids     *[]string `json:"data_uuids,omitempty"`
+	ExcludeCopyId *string   `json:"exclude_copy_id,omitempty"`
+	PreferredNode *string   `json:"preferred_node,omitempty"`
+	Size          int       `json:"size"`
+}
+
+// PlaceResponse defines model for PlaceResponse.
+type PlaceResponse struct {
+	NodeId string            `json:"node_id"`
+	Rule   PlaceResponseRule `json:"rule"`
+}
+
+// PlaceResponseRule defines model for PlaceResponse.Rule.
+type PlaceResponseRule string
 
 // PlanParams defines model for PlanParams.
 type PlanParams struct {
@@ -2605,6 +3101,7 @@ type ReplicationStatusDTOState string
 type ReplicationTargetDTO struct {
 	ClusterId       openapi_types.UUID         `json:"cluster_id"`
 	Id              openapi_types.UUID         `json:"id"`
+	PeerEndpoint    *string                    `json:"peer_endpoint,omitempty"`
 	Status          ReplicationTargetDTOStatus `json:"status"`
 	TargetClusterId openapi_types.UUID         `json:"target_cluster_id"`
 	TargetName      string                     `json:"target_name"`
@@ -2649,6 +3146,21 @@ type SiteNodeDTO struct {
 // SiteNodeDTOStatus defines model for SiteNodeDTO.Status.
 type SiteNodeDTOStatus string
 
+// SiteReadinessDTO defines model for SiteReadinessDTO.
+type SiteReadinessDTO struct {
+	FailbackReady      bool     `json:"failback_ready"`
+	FdbDataState       string   `json:"fdb_data_state"`
+	FdbLagSeconds      *float32 `json:"fdb_lag_seconds"`
+	HoldsLease         bool     `json:"holds_lease"`
+	MgmtNodesOnline    int      `json:"mgmt_nodes_online"`
+	MgmtNodesTotal     int      `json:"mgmt_nodes_total"`
+	Problems           []string `json:"problems"`
+	Role               string   `json:"role"`
+	Site               string   `json:"site"`
+	StorageNodesOnline int      `json:"storage_nodes_online"`
+	StorageNodesTotal  int      `json:"storage_nodes_total"`
+}
+
 // SiteRecordDTO What the control plane records about one site of a sync-replication
 // cluster (“GET /clusters/{id}/sites/{site}/status“, and the 200 answers
 // of “fence“ / “unfence“): “lost“ when the cluster records it as its
@@ -2681,6 +3193,73 @@ type SnapshotDTO struct {
 	UsedSize    int                `json:"used_size"`
 }
 
+// SnapshotState One replicated copy as the target sees it.
+type SnapshotState struct {
+	CreatedAt         *int    `json:"created_at,omitempty"`
+	Exists            bool    `json:"exists"`
+	GroupId           *string `json:"group_id,omitempty"`
+	GroupSeq          *int    `json:"group_seq,omitempty"`
+	HasDependentClone *bool   `json:"has_dependent_clone,omitempty"`
+	InDeletion        *bool   `json:"in_deletion,omitempty"`
+	LvolId            *string `json:"lvol_id,omitempty"`
+	PoolId            *string `json:"pool_id,omitempty"`
+	Size              *int    `json:"size,omitempty"`
+	SnapshotId        string  `json:"snapshot_id"`
+	UsedSize          *int    `json:"used_size,omitempty"`
+}
+
+// SourceGroup The consistency group a group snapshot belongs to, on the source.
+type SourceGroup struct {
+	GroupName string   `json:"group_name"`
+	Members   []string `json:"members"`
+	PolicyId  *string  `json:"policy_id,omitempty"`
+}
+
+// SourceHostAccess A host allowed on the source volume's subsystem, with its keys.
+type SourceHostAccess struct {
+	DhchapCtrlrKey *string `json:"dhchap_ctrlr_key,omitempty"`
+	DhchapKey      *string `json:"dhchap_key,omitempty"`
+	Nqn            string  `json:"nqn"`
+	Psk            *string `json:"psk,omitempty"`
+}
+
+// SourceOrigin The volume the source volume's lineage started from, when the source is
+// itself a clone that came over by a fail-over or a relocate: the volume a
+// PersistentVolume's handle still names. Its relationship to the source is in
+// the source's control plane only, so a fail-back home records it again on
+// the copy's side, or the home cluster cannot resolve that handle.
+type SourceOrigin struct {
+	ClusterId string  `json:"cluster_id"`
+	GroupId   *string `json:"group_id,omitempty"`
+	LvolId    string  `json:"lvol_id"`
+	LvolName  *string `json:"lvol_name,omitempty"`
+	NodeId    *string `json:"node_id,omitempty"`
+	PoolId    *string `json:"pool_id,omitempty"`
+}
+
+// SourceSnapshot What the copy's record carries over from the source snapshot.
+type SourceSnapshot struct {
+	DataUuid   *string       `json:"data_uuid,omitempty"`
+	Group      *SourceGroup  `json:"group,omitempty"`
+	GroupId    *string       `json:"group_id,omitempty"`
+	GroupSeq   *int          `json:"group_seq,omitempty"`
+	Origin     *SourceOrigin `json:"origin,omitempty"`
+	Size       int           `json:"size"`
+	SnapName   string        `json:"snap_name"`
+	SnapshotId string        `json:"snapshot_id"`
+	UsedSize   *int          `json:"used_size,omitempty"`
+	Volume     *SourceVolume `json:"volume,omitempty"`
+}
+
+// SourceVolume The source volume as it was when the snapshot was taken: the template a
+// fail-over on the copy's side clones the copy as, keeping its name, NQN,
+// namespace and size. The host keys travel in “allowed_hosts“ as secrets,
+// never inside “record“.
+type SourceVolume struct {
+	AllowedHosts *[]SourceHostAccess    `json:"allowed_hosts,omitempty"`
+	Record       map[string]interface{} `json:"record"`
+}
+
 // StorageNodeDTO defines model for StorageNodeDTO.
 type StorageNodeDTO struct {
 	Capacity          CapacityStatDTO         `json:"capacity"`
@@ -2707,7 +3286,10 @@ type StorageNodeDTO struct {
 	SecondaryNodeId   *openapi_types.UUID     `json:"secondary_node_id"`
 	Site              *string                 `json:"site,omitempty"`
 	SnapshotsMax      int                     `json:"snapshots_max"`
+	Socket            *int                    `json:"socket,omitempty"`
+	SpdkImage         *string                 `json:"spdk_image,omitempty"`
 	SpdkMem           int                     `json:"spdk_mem"`
+	SpdkProxyImage    *string                 `json:"spdk_proxy_image,omitempty"`
 	Status            StorageNodeDTOStatus    `json:"status"`
 	TertiaryNodeId    *openapi_types.UUID     `json:"tertiary_node_id,omitempty"`
 	Uptime            *openapi_types.Duration `json:"uptime"`
@@ -2737,6 +3319,7 @@ type StorageNodeParams struct {
 	Namespace           *string              `json:"namespace,omitempty"`
 	Networks            *[]NetworkAttachment `json:"networks,omitempty"`
 	NodeAddress         string               `json:"node_address"`
+	NodeIp              *string              `json:"node_ip,omitempty"`
 	Partitions          *int                 `json:"partitions,omitempty"`
 	PodNetwork          *bool                `json:"pod_network,omitempty"`
 	Site                *string              `json:"site,omitempty"`
@@ -2810,8 +3393,18 @@ type SyncReplicationStatusDTORole string
 // SyncReplicationStatusDTOState defines model for SyncReplicationStatusDTO.State.
 type SyncReplicationStatusDTOState string
 
+// TakeoverParams defines model for TakeoverParams.
+type TakeoverParams struct {
+	ConfirmSiteDown string  `json:"confirm_site_down"`
+	Operator        *string `json:"operator,omitempty"`
+	Site            string  `json:"site"`
+}
+
 // TargetParams defines model for TargetParams.
 type TargetParams struct {
+	PeerCaCert      *string             `json:"peer_ca_cert,omitempty"`
+	PeerEndpoint    *string             `json:"peer_endpoint,omitempty"`
+	PeerSecret      *string             `json:"peer_secret,omitempty"`
 	TargetClusterId openapi_types.UUID  `json:"target_cluster_id"`
 	TargetName      string              `json:"target_name"`
 	TargetPoolId    *openapi_types.UUID `json:"target_pool_id,omitempty"`
@@ -2868,6 +3461,7 @@ type UnresolvedBackupConfig struct {
 
 // UpdatableClusterParameters defines model for UpdatableClusterParameters.
 type UpdatableClusterParameters struct {
+	BackupConfig            *UnresolvedBackupConfig                            `json:"backup_config,omitempty"`
 	LeaderSite              *string                                            `json:"leader_site,omitempty"`
 	Name                    *string                                            `json:"name,omitempty"`
 	TwoNodeArbitration      *bool                                              `json:"two_node_arbitration,omitempty"`
@@ -2926,11 +3520,12 @@ type ValidationError_Loc_Item struct {
 // VaultKMSSettings HashiCorp Vault (or an OpenBao-compatible server): a Transit mount
 // wraps/unwraps DEKs, a KV mount stores the wrapped ciphertext.
 type VaultKMSSettings struct {
-	BaseUrl      string                    `json:"base_url"`
-	CertRole     *string                   `json:"cert_role,omitempty"`
-	KvMount      *string                   `json:"kv_mount,omitempty"`
-	Provider     *VaultKMSSettingsProvider `json:"provider,omitempty"`
-	TransitMount *string                   `json:"transit_mount,omitempty"`
+	BaseUrl             string                    `json:"base_url"`
+	CertRole            *string                   `json:"cert_role,omitempty"`
+	CredentialsCertRole *string                   `json:"credentials_cert_role,omitempty"`
+	KvMount             *string                   `json:"kv_mount,omitempty"`
+	Provider            *VaultKMSSettingsProvider `json:"provider,omitempty"`
+	TransitMount        *string                   `json:"transit_mount,omitempty"`
 }
 
 // VaultKMSSettingsProvider defines model for VaultKMSSettings.Provider.
@@ -3186,6 +3781,8 @@ type UnderscoreRestartParams struct {
 	NewSsdPcie     *[]string `json:"new_ssd_pcie,omitempty"`
 	NodeAddress    *string   `json:"node_address,omitempty"`
 	ReattachVolume *bool     `json:"reattach_volume,omitempty"`
+	SpdkImage      *string   `json:"spdk_image,omitempty"`
+	SpdkProxyImage *string   `json:"spdk_proxy_image,omitempty"`
 }
 
 // UnderscoreRestoreParams defines model for _RestoreParams.
@@ -3321,6 +3918,9 @@ type ClustersConsistencyGroupsListApiV2ClustersClusterIdConsistencyGroupsGetPara
 type ClustersConsistencyGroupsReplicationDemoteApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationDemotePostParams struct {
 	// Site Sync replication: the site the caller acts from
 	Site *string `form:"site,omitempty" json:"site,omitempty"`
+
+	// Superseded The caller says the volume or group was failed over elsewhere: fence it and stop its replication, with no demote cut
+	Superseded *bool `form:"superseded,omitempty" json:"superseded,omitempty"`
 }
 
 // ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPostParams defines parameters for ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPost.
@@ -3572,6 +4172,9 @@ type ClustersStoragePoolsVolumesReplicationCommitApiV2ClustersClusterIdStoragePo
 type ClustersStoragePoolsVolumesReplicationDemoteApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationDemotePostParams struct {
 	// Site Sync replication: the site the caller acts from
 	Site *string `form:"site,omitempty" json:"site,omitempty"`
+
+	// Superseded The caller says the volume or group was failed over elsewhere: fence it and stop its replication, with no demote cut
+	Superseded *bool `form:"superseded,omitempty" json:"superseded,omitempty"`
 }
 
 // ClustersStoragePoolsVolumesReplicationFailoverApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationFailoverPostParams defines parameters for ClustersStoragePoolsVolumesReplicationFailoverApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationFailoverPost.
@@ -3633,10 +4236,34 @@ type ManagementNodesListApiV2ManagementNodesGetParams struct {
 	ClusterId openapi_types.UUID `form:"cluster_id" json:"cluster_id"`
 }
 
+// ManagementNodesCreateApiV2ManagementNodesPostParams defines parameters for ManagementNodesCreateApiV2ManagementNodesPost.
+type ManagementNodesCreateApiV2ManagementNodesPostParams struct {
+	ResponseFormat *ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormat `form:"response-format,omitempty" json:"response-format,omitempty"`
+	ClusterId      openapi_types.UUID                                                 `form:"cluster_id" json:"cluster_id"`
+}
+
+// ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormat defines parameters for ManagementNodesCreateApiV2ManagementNodesPost.
+type ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormat string
+
 // ManagementNodeDetailApiV2ManagementNodesManagementNodeIdGetParams defines parameters for ManagementNodeDetailApiV2ManagementNodesManagementNodeIdGet.
 type ManagementNodeDetailApiV2ManagementNodesManagementNodeIdGetParams struct {
 	ClusterId openapi_types.UUID `form:"cluster_id" json:"cluster_id"`
 }
+
+// PeerChainApiV2PeerClustersClusterIdChainPostJSONRequestBody defines body for PeerChainApiV2PeerClustersClusterIdChainPost for application/json ContentType.
+type PeerChainApiV2PeerClustersClusterIdChainPostJSONRequestBody = ChainRequest
+
+// PeerDescribeApiV2PeerClustersClusterIdDescribePostJSONRequestBody defines body for PeerDescribeApiV2PeerClustersClusterIdDescribePost for application/json ContentType.
+type PeerDescribeApiV2PeerClustersClusterIdDescribePostJSONRequestBody = DescribeRequest
+
+// PeerFinishApiV2PeerClustersClusterIdFinishPostJSONRequestBody defines body for PeerFinishApiV2PeerClustersClusterIdFinishPost for application/json ContentType.
+type PeerFinishApiV2PeerClustersClusterIdFinishPostJSONRequestBody = FinishRequest
+
+// PeerLandingVolumesPrepareApiV2PeerClustersClusterIdLandingVolumesPostJSONRequestBody defines body for PeerLandingVolumesPrepareApiV2PeerClustersClusterIdLandingVolumesPost for application/json ContentType.
+type PeerLandingVolumesPrepareApiV2PeerClustersClusterIdLandingVolumesPostJSONRequestBody = LandingRequest
+
+// PeerPlaceApiV2PeerClustersClusterIdPlacePostJSONRequestBody defines body for PeerPlaceApiV2PeerClustersClusterIdPlacePost for application/json ContentType.
+type PeerPlaceApiV2PeerClustersClusterIdPlacePostJSONRequestBody = PlaceRequest
 
 // ClustersCreateApiV2ClustersPostJSONRequestBody defines body for ClustersCreateApiV2ClustersPost for application/json ContentType.
 type ClustersCreateApiV2ClustersPostJSONRequestBody = ClusterParams
@@ -3730,6 +4357,12 @@ type ClustersConsistencyGroupsSubsystemMovesMoveApiV2ClustersClusterIdConsistenc
 // ClustersConsistencyGroupsSubsystemMovesPrepareApiV2ClustersClusterIdConsistencyGroupsGroupIdSubsystemMovesMoveIdPreparePostJSONRequestBody defines body for ClustersConsistencyGroupsSubsystemMovesPrepareApiV2ClustersClusterIdConsistencyGroupsGroupIdSubsystemMovesMoveIdPreparePost for application/json ContentType.
 type ClustersConsistencyGroupsSubsystemMovesPrepareApiV2ClustersClusterIdConsistencyGroupsGroupIdSubsystemMovesMoveIdPreparePostJSONRequestBody = ClustersConsistencyGroupsSubsystemMovesPrepareApiV2ClustersClusterIdConsistencyGroupsGroupIdSubsystemMovesMoveIdPreparePostJSONBody
 
+// ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostJSONRequestBody defines body for ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePost for application/json ContentType.
+type ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostJSONRequestBody = LeaderSiteParams
+
+// ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostJSONRequestBody defines body for ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPost for application/json ContentType.
+type ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostJSONRequestBody = TakeoverParams
+
 // ClustersMigrationPlansCreateApiV2ClustersClusterIdMigrationPlansPostJSONRequestBody defines body for ClustersMigrationPlansCreateApiV2ClustersClusterIdMigrationPlansPost for application/json ContentType.
 type ClustersMigrationPlansCreateApiV2ClustersClusterIdMigrationPlansPostJSONRequestBody = PlanParams
 
@@ -3798,6 +4431,9 @@ type ClustersSubsystemsMigrationsContinueApiV2ClustersClusterIdSubsystemsNqnMigr
 
 // ClustersUpgradeApiV2ClustersClusterIdUpdatePostJSONRequestBody defines body for ClustersUpgradeApiV2ClustersClusterIdUpdatePost for application/json ContentType.
 type ClustersUpgradeApiV2ClustersClusterIdUpdatePostJSONRequestBody = UnderscoreUpdateParams
+
+// ManagementNodesCreateApiV2ManagementNodesPostJSONRequestBody defines body for ManagementNodesCreateApiV2ManagementNodesPost for application/json ContentType.
+type ManagementNodesCreateApiV2ManagementNodesPostJSONRequestBody = ManagementNodeParams
 
 // AsUnderscoreCreateParams returns the union data inside the RootModelUnionCreateParamsCloneParams as a UnderscoreCreateParams
 func (t RootModelUnionCreateParamsCloneParams) AsUnderscoreCreateParams() (UnderscoreCreateParams, error) {
@@ -4235,12 +4871,42 @@ func (t *ClustersSubsystemsMigrationsDetailApiV2ClustersClusterIdSubsystemsNqnMi
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// FdbDatacentersApiV2MetaFdbDatacentersGet Fdb Datacenters
+	// (GET /api/v2/_meta/fdb-datacenters)
+	FdbDatacentersApiV2MetaFdbDatacentersGet(w http.ResponseWriter, r *http.Request)
 	// HealthApiV2MetaHealthGet Health
 	// (GET /api/v2/_meta/health)
 	HealthApiV2MetaHealthGet(w http.ResponseWriter, r *http.Request)
 	// ReadyApiV2MetaReadyGet Ready
 	// (GET /api/v2/_meta/ready)
 	ReadyApiV2MetaReadyGet(w http.ResponseWriter, r *http.Request)
+	// PeerChainApiV2PeerClustersClusterIdChainPost Peer:Chain
+	// (POST /api/v2/_peer/clusters/{cluster_id}/chain)
+	PeerChainApiV2PeerClustersClusterIdChainPost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID)
+	// PeerDescribeApiV2PeerClustersClusterIdDescribePost Peer:Describe
+	// (POST /api/v2/_peer/clusters/{cluster_id}/describe)
+	PeerDescribeApiV2PeerClustersClusterIdDescribePost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID)
+	// PeerFinishApiV2PeerClustersClusterIdFinishPost Peer:Finish
+	// (POST /api/v2/_peer/clusters/{cluster_id}/finish)
+	PeerFinishApiV2PeerClustersClusterIdFinishPost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID)
+	// PeerInfoApiV2PeerClustersClusterIdInfoGet Peer:Info
+	// (GET /api/v2/_peer/clusters/{cluster_id}/info)
+	PeerInfoApiV2PeerClustersClusterIdInfoGet(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID)
+	// PeerLandingVolumesPrepareApiV2PeerClustersClusterIdLandingVolumesPost Peer:Landing-Volumes:Prepare
+	// (POST /api/v2/_peer/clusters/{cluster_id}/landing-volumes)
+	PeerLandingVolumesPrepareApiV2PeerClustersClusterIdLandingVolumesPost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID)
+	// PeerLandingVolumesDeleteApiV2PeerClustersClusterIdLandingVolumesLvolIdDelete Peer:Landing-Volumes:Delete
+	// (DELETE /api/v2/_peer/clusters/{cluster_id}/landing-volumes/{lvol_id})
+	PeerLandingVolumesDeleteApiV2PeerClustersClusterIdLandingVolumesLvolIdDelete(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, lvolId openapi_types.UUID)
+	// PeerLandingVolumesHubApiV2PeerClustersClusterIdLandingVolumesLvolIdHubPost Peer:Landing-Volumes:Hub
+	// (POST /api/v2/_peer/clusters/{cluster_id}/landing-volumes/{lvol_id}/hub)
+	PeerLandingVolumesHubApiV2PeerClustersClusterIdLandingVolumesLvolIdHubPost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, lvolId openapi_types.UUID)
+	// PeerPlaceApiV2PeerClustersClusterIdPlacePost Peer:Place
+	// (POST /api/v2/_peer/clusters/{cluster_id}/place)
+	PeerPlaceApiV2PeerClustersClusterIdPlacePost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID)
+	// PeerSnapshotsDeleteApiV2PeerClustersClusterIdSnapshotsSnapshotIdDelete Peer:Snapshots:Delete
+	// (DELETE /api/v2/_peer/clusters/{cluster_id}/snapshots/{snapshot_id})
+	PeerSnapshotsDeleteApiV2PeerClustersClusterIdSnapshotsSnapshotIdDelete(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, snapshotId openapi_types.UUID)
 	// ClustersListApiV2ClustersGet Clusters:List
 	// (GET /api/v2/clusters/)
 	ClustersListApiV2ClustersGet(w http.ResponseWriter, r *http.Request, params ClustersListApiV2ClustersGetParams)
@@ -4360,6 +5026,9 @@ type ServerInterface interface {
 	// ClustersBackupsRestoreApiV2ClustersClusterIdBackupsRestorePost Clusters:Backups:Restore
 	// (POST /api/v2/clusters/{cluster_id}/backups/restore)
 	ClustersBackupsRestoreApiV2ClustersClusterIdBackupsRestorePost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID)
+	// ClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDelete Clusters:Backups:Delete-One
+	// (DELETE /api/v2/clusters/{cluster_id}/backups/{backup_id}/)
+	ClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDelete(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, backupId openapi_types.UUID)
 	// ClustersBackupsDetailApiV2ClustersClusterIdBackupsBackupIdGet Clusters:Backups:Detail
 	// (GET /api/v2/clusters/{cluster_id}/backups/{backup_id}/)
 	ClustersBackupsDetailApiV2ClustersClusterIdBackupsBackupIdGet(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, backupId openapi_types.UUID)
@@ -4458,6 +5127,15 @@ type ServerInterface interface {
 	// ClustersConsistencyGroupsSubsystemMovesRollbackApiV2ClustersClusterIdConsistencyGroupsGroupIdSubsystemMovesMoveIdRollbackPost Clusters:Consistency-Groups:Subsystem-Moves:Rollback
 	// (POST /api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/subsystem-moves/{move_id}/rollback)
 	ClustersConsistencyGroupsSubsystemMovesRollbackApiV2ClustersClusterIdConsistencyGroupsGroupIdSubsystemMovesMoveIdRollbackPost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, groupId openapi_types.UUID, moveId string)
+	// ClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGet Clusters:Control-Plane:Status
+	// (GET /api/v2/clusters/{cluster_id}/control-plane/)
+	ClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGet(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID)
+	// ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePost Clusters:Control-Plane:Leader-Site
+	// (POST /api/v2/clusters/{cluster_id}/control-plane/leader-site)
+	ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID)
+	// ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPost Clusters:Control-Plane:Takeover
+	// (POST /api/v2/clusters/{cluster_id}/control-plane/takeover)
+	ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID)
 	// ClustersExpandApiV2ClustersClusterIdExpandPost Clusters:Expand
 	// (POST /api/v2/clusters/{cluster_id}/expand)
 	ClustersExpandApiV2ClustersClusterIdExpandPost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID)
@@ -4518,6 +5196,12 @@ type ServerInterface interface {
 	// ClustersReplicationRelationshipsLatestSnapshotApiV2ClustersClusterIdReplicationRelationshipsLvolIdLatestSnapshotGet Clusters:Replication:Relationships:Latest-Snapshot
 	// (GET /api/v2/clusters/{cluster_id}/replication/relationships/{lvol_id}/latest-snapshot)
 	ClustersReplicationRelationshipsLatestSnapshotApiV2ClustersClusterIdReplicationRelationshipsLvolIdLatestSnapshotGet(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, lvolId openapi_types.UUID)
+	// ClustersReplicationReplicatedGroupsFailoverApiV2ClustersClusterIdReplicationReplicatedGroupsSourceClusterIdGroupIdFailoverPost Clusters:Replication:Replicated-Groups:Failover
+	// (POST /api/v2/clusters/{cluster_id}/replication/replicated-groups/{source_cluster_id}/{group_id}/failover)
+	ClustersReplicationReplicatedGroupsFailoverApiV2ClustersClusterIdReplicationReplicatedGroupsSourceClusterIdGroupIdFailoverPost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, sourceClusterId openapi_types.UUID, groupId openapi_types.UUID)
+	// ClustersReplicationReplicatedGroupsResolutionApiV2ClustersClusterIdReplicationReplicatedGroupsSourceClusterIdGroupIdResolutionGet Clusters:Replication:Replicated-Groups:Resolution
+	// (GET /api/v2/clusters/{cluster_id}/replication/replicated-groups/{source_cluster_id}/{group_id}/resolution)
+	ClustersReplicationReplicatedGroupsResolutionApiV2ClustersClusterIdReplicationReplicatedGroupsSourceClusterIdGroupIdResolutionGet(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, sourceClusterId openapi_types.UUID, groupId openapi_types.UUID)
 	// ClustersReplicationTargetsListApiV2ClustersClusterIdReplicationTargetsGet Clusters:Replication:Targets:List
 	// (GET /api/v2/clusters/{cluster_id}/replication/targets/)
 	ClustersReplicationTargetsListApiV2ClustersClusterIdReplicationTargetsGet(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID)
@@ -4596,9 +5280,6 @@ type ServerInterface interface {
 	// ClustersStorageNodesDevicesResetApiV2ClustersClusterIdStorageNodesStorageNodeIdDevicesDeviceIdResetPost Clusters:Storage Nodes:Devices:Reset
 	// (POST /api/v2/clusters/{cluster_id}/storage-nodes/{storage_node_id}/devices/{device_id}/reset)
 	ClustersStorageNodesDevicesResetApiV2ClustersClusterIdStorageNodesStorageNodeIdDevicesDeviceIdResetPost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, storageNodeId openapi_types.UUID, deviceId openapi_types.UUID)
-	// ClustersStorageNodesDevicesResizeApiV2ClustersClusterIdStorageNodesStorageNodeIdDevicesDeviceIdResizePost Clusters:Storage Nodes:Devices:Resize
-	// (POST /api/v2/clusters/{cluster_id}/storage-nodes/{storage_node_id}/devices/{device_id}/resize)
-	ClustersStorageNodesDevicesResizeApiV2ClustersClusterIdStorageNodesStorageNodeIdDevicesDeviceIdResizePost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, storageNodeId openapi_types.UUID, deviceId openapi_types.UUID)
 	// ClustersStorageNodesDevicesRestartApiV2ClustersClusterIdStorageNodesStorageNodeIdDevicesDeviceIdRestartPost Clusters:Storage Nodes:Devices:Restart
 	// (POST /api/v2/clusters/{cluster_id}/storage-nodes/{storage_node_id}/devices/{device_id}/restart)
 	ClustersStorageNodesDevicesRestartApiV2ClustersClusterIdStorageNodesStorageNodeIdDevicesDeviceIdRestartPost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, storageNodeId openapi_types.UUID, deviceId openapi_types.UUID, params ClustersStorageNodesDevicesRestartApiV2ClustersClusterIdStorageNodesStorageNodeIdDevicesDeviceIdRestartPostParams)
@@ -4797,6 +5478,9 @@ type ServerInterface interface {
 	// ClustersSubsystemsMigrationsContinueApiV2ClustersClusterIdSubsystemsNqnMigrationsMigrationIdContinuePost Clusters:Subsystems:Migrations:Continue
 	// (POST /api/v2/clusters/{cluster_id}/subsystems/{nqn}/migrations/{migration_id}/continue)
 	ClustersSubsystemsMigrationsContinueApiV2ClustersClusterIdSubsystemsNqnMigrationsMigrationIdContinuePost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, nqn string, migrationId openapi_types.UUID)
+	// ClustersSwitchWriteProtectionApiV2ClustersClusterIdSwitchWriteProtectionPost Clusters:Switch-Write-Protection
+	// (POST /api/v2/clusters/{cluster_id}/switch-write-protection)
+	ClustersSwitchWriteProtectionApiV2ClustersClusterIdSwitchWriteProtectionPost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID)
 	// ClustersTasksListApiV2ClustersClusterIdTasksGet Clusters:Tasks:List
 	// (GET /api/v2/clusters/{cluster_id}/tasks/)
 	ClustersTasksListApiV2ClustersClusterIdTasksGet(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, params ClustersTasksListApiV2ClustersClusterIdTasksGetParams)
@@ -4809,6 +5493,9 @@ type ServerInterface interface {
 	// ManagementNodesListApiV2ManagementNodesGet Management Nodes:List
 	// (GET /api/v2/management-nodes/)
 	ManagementNodesListApiV2ManagementNodesGet(w http.ResponseWriter, r *http.Request, params ManagementNodesListApiV2ManagementNodesGetParams)
+	// ManagementNodesCreateApiV2ManagementNodesPost Management Nodes:Create
+	// (POST /api/v2/management-nodes/)
+	ManagementNodesCreateApiV2ManagementNodesPost(w http.ResponseWriter, r *http.Request, params ManagementNodesCreateApiV2ManagementNodesPostParams)
 	// ManagementNodeDetailApiV2ManagementNodesManagementNodeIdGet Management Node:Detail
 	// (GET /api/v2/management-nodes/{management_node_id}/)
 	ManagementNodeDetailApiV2ManagementNodesManagementNodeIdGet(w http.ResponseWriter, r *http.Request, managementNodeId openapi_types.UUID, params ManagementNodeDetailApiV2ManagementNodesManagementNodeIdGetParams)
@@ -4822,6 +5509,20 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// FdbDatacentersApiV2MetaFdbDatacentersGet operation middleware
+func (siw *ServerInterfaceWrapper) FdbDatacentersApiV2MetaFdbDatacentersGet(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.FdbDatacentersApiV2MetaFdbDatacentersGet(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // HealthApiV2MetaHealthGet operation middleware
 func (siw *ServerInterfaceWrapper) HealthApiV2MetaHealthGet(w http.ResponseWriter, r *http.Request) {
@@ -4842,6 +5543,267 @@ func (siw *ServerInterfaceWrapper) ReadyApiV2MetaReadyGet(w http.ResponseWriter,
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ReadyApiV2MetaReadyGet(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PeerChainApiV2PeerClustersClusterIdChainPost operation middleware
+func (siw *ServerInterfaceWrapper) PeerChainApiV2PeerClustersClusterIdChainPost(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "cluster_id" -------------
+	var clusterId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "cluster_id", r.PathValue("cluster_id"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cluster_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PeerChainApiV2PeerClustersClusterIdChainPost(w, r, clusterId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PeerDescribeApiV2PeerClustersClusterIdDescribePost operation middleware
+func (siw *ServerInterfaceWrapper) PeerDescribeApiV2PeerClustersClusterIdDescribePost(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "cluster_id" -------------
+	var clusterId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "cluster_id", r.PathValue("cluster_id"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cluster_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PeerDescribeApiV2PeerClustersClusterIdDescribePost(w, r, clusterId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PeerFinishApiV2PeerClustersClusterIdFinishPost operation middleware
+func (siw *ServerInterfaceWrapper) PeerFinishApiV2PeerClustersClusterIdFinishPost(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "cluster_id" -------------
+	var clusterId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "cluster_id", r.PathValue("cluster_id"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cluster_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PeerFinishApiV2PeerClustersClusterIdFinishPost(w, r, clusterId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PeerInfoApiV2PeerClustersClusterIdInfoGet operation middleware
+func (siw *ServerInterfaceWrapper) PeerInfoApiV2PeerClustersClusterIdInfoGet(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "cluster_id" -------------
+	var clusterId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "cluster_id", r.PathValue("cluster_id"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cluster_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PeerInfoApiV2PeerClustersClusterIdInfoGet(w, r, clusterId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PeerLandingVolumesPrepareApiV2PeerClustersClusterIdLandingVolumesPost operation middleware
+func (siw *ServerInterfaceWrapper) PeerLandingVolumesPrepareApiV2PeerClustersClusterIdLandingVolumesPost(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "cluster_id" -------------
+	var clusterId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "cluster_id", r.PathValue("cluster_id"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cluster_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PeerLandingVolumesPrepareApiV2PeerClustersClusterIdLandingVolumesPost(w, r, clusterId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PeerLandingVolumesDeleteApiV2PeerClustersClusterIdLandingVolumesLvolIdDelete operation middleware
+func (siw *ServerInterfaceWrapper) PeerLandingVolumesDeleteApiV2PeerClustersClusterIdLandingVolumesLvolIdDelete(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "cluster_id" -------------
+	var clusterId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "cluster_id", r.PathValue("cluster_id"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cluster_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "lvol_id" -------------
+	var lvolId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "lvol_id", r.PathValue("lvol_id"), &lvolId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "lvol_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PeerLandingVolumesDeleteApiV2PeerClustersClusterIdLandingVolumesLvolIdDelete(w, r, clusterId, lvolId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PeerLandingVolumesHubApiV2PeerClustersClusterIdLandingVolumesLvolIdHubPost operation middleware
+func (siw *ServerInterfaceWrapper) PeerLandingVolumesHubApiV2PeerClustersClusterIdLandingVolumesLvolIdHubPost(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "cluster_id" -------------
+	var clusterId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "cluster_id", r.PathValue("cluster_id"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cluster_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "lvol_id" -------------
+	var lvolId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "lvol_id", r.PathValue("lvol_id"), &lvolId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "lvol_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PeerLandingVolumesHubApiV2PeerClustersClusterIdLandingVolumesLvolIdHubPost(w, r, clusterId, lvolId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PeerPlaceApiV2PeerClustersClusterIdPlacePost operation middleware
+func (siw *ServerInterfaceWrapper) PeerPlaceApiV2PeerClustersClusterIdPlacePost(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "cluster_id" -------------
+	var clusterId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "cluster_id", r.PathValue("cluster_id"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cluster_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PeerPlaceApiV2PeerClustersClusterIdPlacePost(w, r, clusterId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PeerSnapshotsDeleteApiV2PeerClustersClusterIdSnapshotsSnapshotIdDelete operation middleware
+func (siw *ServerInterfaceWrapper) PeerSnapshotsDeleteApiV2PeerClustersClusterIdSnapshotsSnapshotIdDelete(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "cluster_id" -------------
+	var clusterId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "cluster_id", r.PathValue("cluster_id"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cluster_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "snapshot_id" -------------
+	var snapshotId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "snapshot_id", r.PathValue("snapshot_id"), &snapshotId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "snapshot_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PeerSnapshotsDeleteApiV2PeerClustersClusterIdSnapshotsSnapshotIdDelete(w, r, clusterId, snapshotId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -6182,6 +7144,41 @@ func (siw *ServerInterfaceWrapper) ClustersBackupsRestoreApiV2ClustersClusterIdB
 	handler.ServeHTTP(w, r)
 }
 
+// ClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDelete operation middleware
+func (siw *ServerInterfaceWrapper) ClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDelete(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "cluster_id" -------------
+	var clusterId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "cluster_id", r.PathValue("cluster_id"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cluster_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "backup_id" -------------
+	var backupId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "backup_id", r.PathValue("backup_id"), &backupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "backup_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDelete(w, r, clusterId, backupId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ClustersBackupsDetailApiV2ClustersClusterIdBackupsBackupIdGet operation middleware
 func (siw *ServerInterfaceWrapper) ClustersBackupsDetailApiV2ClustersClusterIdBackupsBackupIdGet(w http.ResponseWriter, r *http.Request) {
 
@@ -6810,6 +7807,19 @@ func (siw *ServerInterfaceWrapper) ClustersConsistencyGroupsReplicationDemoteApi
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "site"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "site", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "superseded" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "superseded", r.URL.Query(), &params.Superseded, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "superseded"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "superseded", Err: err})
 		}
 		return
 	}
@@ -7465,6 +8475,84 @@ func (siw *ServerInterfaceWrapper) ClustersConsistencyGroupsSubsystemMovesRollba
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ClustersConsistencyGroupsSubsystemMovesRollbackApiV2ClustersClusterIdConsistencyGroupsGroupIdSubsystemMovesMoveIdRollbackPost(w, r, clusterId, groupId, moveId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGet operation middleware
+func (siw *ServerInterfaceWrapper) ClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGet(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "cluster_id" -------------
+	var clusterId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "cluster_id", r.PathValue("cluster_id"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cluster_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGet(w, r, clusterId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePost operation middleware
+func (siw *ServerInterfaceWrapper) ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePost(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "cluster_id" -------------
+	var clusterId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "cluster_id", r.PathValue("cluster_id"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cluster_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePost(w, r, clusterId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPost operation middleware
+func (siw *ServerInterfaceWrapper) ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPost(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "cluster_id" -------------
+	var clusterId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "cluster_id", r.PathValue("cluster_id"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cluster_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPost(w, r, clusterId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -8176,6 +9264,94 @@ func (siw *ServerInterfaceWrapper) ClustersReplicationRelationshipsLatestSnapsho
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ClustersReplicationRelationshipsLatestSnapshotApiV2ClustersClusterIdReplicationRelationshipsLvolIdLatestSnapshotGet(w, r, clusterId, lvolId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ClustersReplicationReplicatedGroupsFailoverApiV2ClustersClusterIdReplicationReplicatedGroupsSourceClusterIdGroupIdFailoverPost operation middleware
+func (siw *ServerInterfaceWrapper) ClustersReplicationReplicatedGroupsFailoverApiV2ClustersClusterIdReplicationReplicatedGroupsSourceClusterIdGroupIdFailoverPost(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "cluster_id" -------------
+	var clusterId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "cluster_id", r.PathValue("cluster_id"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cluster_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "source_cluster_id" -------------
+	var sourceClusterId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "source_cluster_id", r.PathValue("source_cluster_id"), &sourceClusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "source_cluster_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "group_id" -------------
+	var groupId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "group_id", r.PathValue("group_id"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ClustersReplicationReplicatedGroupsFailoverApiV2ClustersClusterIdReplicationReplicatedGroupsSourceClusterIdGroupIdFailoverPost(w, r, clusterId, sourceClusterId, groupId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ClustersReplicationReplicatedGroupsResolutionApiV2ClustersClusterIdReplicationReplicatedGroupsSourceClusterIdGroupIdResolutionGet operation middleware
+func (siw *ServerInterfaceWrapper) ClustersReplicationReplicatedGroupsResolutionApiV2ClustersClusterIdReplicationReplicatedGroupsSourceClusterIdGroupIdResolutionGet(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "cluster_id" -------------
+	var clusterId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "cluster_id", r.PathValue("cluster_id"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cluster_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "source_cluster_id" -------------
+	var sourceClusterId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "source_cluster_id", r.PathValue("source_cluster_id"), &sourceClusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "source_cluster_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "group_id" -------------
+	var groupId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "group_id", r.PathValue("group_id"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ClustersReplicationReplicatedGroupsResolutionApiV2ClustersClusterIdReplicationReplicatedGroupsSourceClusterIdGroupIdResolutionGet(w, r, clusterId, sourceClusterId, groupId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9340,50 +10516,6 @@ func (siw *ServerInterfaceWrapper) ClustersStorageNodesDevicesResetApiV2Clusters
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ClustersStorageNodesDevicesResetApiV2ClustersClusterIdStorageNodesStorageNodeIdDevicesDeviceIdResetPost(w, r, clusterId, storageNodeId, deviceId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ClustersStorageNodesDevicesResizeApiV2ClustersClusterIdStorageNodesStorageNodeIdDevicesDeviceIdResizePost operation middleware
-func (siw *ServerInterfaceWrapper) ClustersStorageNodesDevicesResizeApiV2ClustersClusterIdStorageNodesStorageNodeIdDevicesDeviceIdResizePost(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "cluster_id" -------------
-	var clusterId openapi_types.UUID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "cluster_id", r.PathValue("cluster_id"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cluster_id", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "storage_node_id" -------------
-	var storageNodeId openapi_types.UUID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "storage_node_id", r.PathValue("storage_node_id"), &storageNodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "storage_node_id", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "device_id" -------------
-	var deviceId openapi_types.UUID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "device_id", r.PathValue("device_id"), &deviceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "device_id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ClustersStorageNodesDevicesResizeApiV2ClustersClusterIdStorageNodesStorageNodeIdDevicesDeviceIdResizePost(w, r, clusterId, storageNodeId, deviceId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -11603,6 +12735,19 @@ func (siw *ServerInterfaceWrapper) ClustersStoragePoolsVolumesReplicationDemoteA
 		return
 	}
 
+	// ------------- Optional query parameter "superseded" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "superseded", r.URL.Query(), &params.Superseded, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "superseded"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "superseded", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ClustersStoragePoolsVolumesReplicationDemoteApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationDemotePost(w, r, clusterId, poolId, volumeId, params)
 	}))
@@ -12478,6 +13623,32 @@ func (siw *ServerInterfaceWrapper) ClustersSubsystemsMigrationsContinueApiV2Clus
 	handler.ServeHTTP(w, r)
 }
 
+// ClustersSwitchWriteProtectionApiV2ClustersClusterIdSwitchWriteProtectionPost operation middleware
+func (siw *ServerInterfaceWrapper) ClustersSwitchWriteProtectionApiV2ClustersClusterIdSwitchWriteProtectionPost(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "cluster_id" -------------
+	var clusterId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "cluster_id", r.PathValue("cluster_id"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cluster_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ClustersSwitchWriteProtectionApiV2ClustersClusterIdSwitchWriteProtectionPost(w, r, clusterId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ClustersTasksListApiV2ClustersClusterIdTasksGet operation middleware
 func (siw *ServerInterfaceWrapper) ClustersTasksListApiV2ClustersClusterIdTasksGet(w http.ResponseWriter, r *http.Request) {
 
@@ -12621,6 +13792,52 @@ func (siw *ServerInterfaceWrapper) ManagementNodesListApiV2ManagementNodesGet(w 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ManagementNodesListApiV2ManagementNodesGet(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ManagementNodesCreateApiV2ManagementNodesPost operation middleware
+func (siw *ServerInterfaceWrapper) ManagementNodesCreateApiV2ManagementNodesPost(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ManagementNodesCreateApiV2ManagementNodesPostParams
+
+	// ------------- Optional query parameter "response-format" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "response-format", r.URL.Query(), &params.ResponseFormat, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "response-format"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "response-format", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "cluster_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "cluster_id", r.URL.Query(), &params.ClusterId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cluster_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cluster_id", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ManagementNodesCreateApiV2ManagementNodesPost(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -12792,8 +14009,18 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 		ErrorHandlerFunc:   options.ErrorHandlerFunc,
 	}
 
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/_meta/fdb-datacenters", wrapper.FdbDatacentersApiV2MetaFdbDatacentersGet)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/_meta/health", wrapper.HealthApiV2MetaHealthGet)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/_meta/ready", wrapper.ReadyApiV2MetaReadyGet)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/_peer/clusters/{cluster_id}/chain", wrapper.PeerChainApiV2PeerClustersClusterIdChainPost)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/_peer/clusters/{cluster_id}/describe", wrapper.PeerDescribeApiV2PeerClustersClusterIdDescribePost)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/_peer/clusters/{cluster_id}/finish", wrapper.PeerFinishApiV2PeerClustersClusterIdFinishPost)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/_peer/clusters/{cluster_id}/info", wrapper.PeerInfoApiV2PeerClustersClusterIdInfoGet)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/_peer/clusters/{cluster_id}/landing-volumes", wrapper.PeerLandingVolumesPrepareApiV2PeerClustersClusterIdLandingVolumesPost)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v2/_peer/clusters/{cluster_id}/landing-volumes/{lvol_id}", wrapper.PeerLandingVolumesDeleteApiV2PeerClustersClusterIdLandingVolumesLvolIdDelete)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/_peer/clusters/{cluster_id}/landing-volumes/{lvol_id}/hub", wrapper.PeerLandingVolumesHubApiV2PeerClustersClusterIdLandingVolumesLvolIdHubPost)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/_peer/clusters/{cluster_id}/place", wrapper.PeerPlaceApiV2PeerClustersClusterIdPlacePost)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v2/_peer/clusters/{cluster_id}/snapshots/{snapshot_id}", wrapper.PeerSnapshotsDeleteApiV2PeerClustersClusterIdSnapshotsSnapshotIdDelete)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{$}", wrapper.ClustersListApiV2ClustersGet)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{$}", wrapper.ClustersCreateApiV2ClustersPost)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/{$}", wrapper.ClustersDeleteApiV2ClustersClusterIdDelete)
@@ -12815,6 +14042,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/backup-config", wrapper.ClustersBackupConfigGetApiV2ClustersClusterIdBackupConfigGet)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/backups/{$}", wrapper.ClustersBackupsListApiV2ClustersClusterIdBackupsGet)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/backups/{$}", wrapper.ClustersBackupsCreateApiV2ClustersClusterIdBackupsPost)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/backups/{backup_id}/{$}", wrapper.ClustersBackupsDeleteOneApiV2ClustersClusterIdBackupsBackupIdDelete)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/backups/{backup_id}/{$}", wrapper.ClustersBackupsDetailApiV2ClustersClusterIdBackupsBackupIdGet)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/backups/{volume_id}", wrapper.ClustersBackupsDeleteApiV2ClustersClusterIdBackupsVolumeIdDelete)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/backups/backup-policies/{$}", wrapper.ClustersBackupPoliciesListApiV2ClustersClusterIdBackupsBackupPoliciesGet)
@@ -12865,6 +14093,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/subsystem-moves/{move_id}/move", wrapper.ClustersConsistencyGroupsSubsystemMovesMoveApiV2ClustersClusterIdConsistencyGroupsGroupIdSubsystemMovesMoveIdMovePost)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/subsystem-moves/{move_id}/prepare", wrapper.ClustersConsistencyGroupsSubsystemMovesPrepareApiV2ClustersClusterIdConsistencyGroupsGroupIdSubsystemMovesMoveIdPreparePost)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/subsystem-moves/{move_id}/rollback", wrapper.ClustersConsistencyGroupsSubsystemMovesRollbackApiV2ClustersClusterIdConsistencyGroupsGroupIdSubsystemMovesMoveIdRollbackPost)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/control-plane/{$}", wrapper.ClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGet)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/control-plane/leader-site", wrapper.ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePost)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/control-plane/takeover", wrapper.ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPost)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/expand", wrapper.ClustersExpandApiV2ClustersClusterIdExpandPost)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/grow-devices", wrapper.ClustersGrowDevicesApiV2ClustersClusterIdGrowDevicesPost)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/iostats", wrapper.ClustersIostatsApiV2ClustersClusterIdIostatsGet)
@@ -12885,6 +14116,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/replication/policies/{policy_id}/latest-generation", wrapper.ClustersReplicationPoliciesLatestGenerationApiV2ClustersClusterIdReplicationPoliciesPolicyIdLatestGenerationGet)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/replication/relationships/{lvol_id}", wrapper.ClustersReplicationRelationshipsDetailApiV2ClustersClusterIdReplicationRelationshipsLvolIdGet)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/replication/relationships/{lvol_id}/latest-snapshot", wrapper.ClustersReplicationRelationshipsLatestSnapshotApiV2ClustersClusterIdReplicationRelationshipsLvolIdLatestSnapshotGet)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/replication/replicated-groups/{source_cluster_id}/{group_id}/failover", wrapper.ClustersReplicationReplicatedGroupsFailoverApiV2ClustersClusterIdReplicationReplicatedGroupsSourceClusterIdGroupIdFailoverPost)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/replication/replicated-groups/{source_cluster_id}/{group_id}/resolution", wrapper.ClustersReplicationReplicatedGroupsResolutionApiV2ClustersClusterIdReplicationReplicatedGroupsSourceClusterIdGroupIdResolutionGet)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/replication/targets/{$}", wrapper.ClustersReplicationTargetsListApiV2ClustersClusterIdReplicationTargetsGet)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/replication/targets/{$}", wrapper.ClustersReplicationTargetsCreateApiV2ClustersClusterIdReplicationTargetsPost)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/replication/targets/{target_id}/{$}", wrapper.ClustersReplicationTargetsDeleteApiV2ClustersClusterIdReplicationTargetsTargetIdDelete)
@@ -12911,7 +14144,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/storage-nodes/{storage_node_id}/devices/{device_id}/remove", wrapper.ClustersStorageNodesDevicesRemoveApiV2ClustersClusterIdStorageNodesStorageNodeIdDevicesDeviceIdRemovePost)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/storage-nodes/{storage_node_id}/devices/{device_id}/replace", wrapper.ClustersStorageNodesDevicesReplaceApiV2ClustersClusterIdStorageNodesStorageNodeIdDevicesDeviceIdReplacePost)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/storage-nodes/{storage_node_id}/devices/{device_id}/reset", wrapper.ClustersStorageNodesDevicesResetApiV2ClustersClusterIdStorageNodesStorageNodeIdDevicesDeviceIdResetPost)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/storage-nodes/{storage_node_id}/devices/{device_id}/resize", wrapper.ClustersStorageNodesDevicesResizeApiV2ClustersClusterIdStorageNodesStorageNodeIdDevicesDeviceIdResizePost)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/storage-nodes/{storage_node_id}/devices/{device_id}/restart", wrapper.ClustersStorageNodesDevicesRestartApiV2ClustersClusterIdStorageNodesStorageNodeIdDevicesDeviceIdRestartPost)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/storage-nodes/{storage_node_id}/iostats", wrapper.ClustersStorageNodesIostatsApiV2ClustersClusterIdStorageNodesStorageNodeIdIostatsGet)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/storage-nodes/{storage_node_id}/migrate-devices", wrapper.ClustersStorageNodesMigrateDevicesProgressApiV2ClustersClusterIdStorageNodesStorageNodeIdMigrateDevicesGet)
@@ -12978,10 +14210,12 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/subsystems/{nqn}/migrations/{migration_id}/{$}", wrapper.ClustersSubsystemsMigrationsDetailApiV2ClustersClusterIdSubsystemsNqnMigrationsMigrationIdGet)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/subsystems/{nqn}/migrations/{migration_id}/cleanup-target", wrapper.ClustersSubsystemsMigrationsCleanupTargetApiV2ClustersClusterIdSubsystemsNqnMigrationsMigrationIdCleanupTargetPost)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/subsystems/{nqn}/migrations/{migration_id}/continue", wrapper.ClustersSubsystemsMigrationsContinueApiV2ClustersClusterIdSubsystemsNqnMigrationsMigrationIdContinuePost)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/switch-write-protection", wrapper.ClustersSwitchWriteProtectionApiV2ClustersClusterIdSwitchWriteProtectionPost)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/tasks/{$}", wrapper.ClustersTasksListApiV2ClustersClusterIdTasksGet)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/tasks/{task_id}/{$}", wrapper.ClustersTasksDetailApiV2ClustersClusterIdTasksTaskIdGet)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/update", wrapper.ClustersUpgradeApiV2ClustersClusterIdUpdatePost)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/management-nodes/{$}", wrapper.ManagementNodesListApiV2ManagementNodesGet)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/management-nodes/{$}", wrapper.ManagementNodesCreateApiV2ManagementNodesPost)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/management-nodes/{management_node_id}/{$}", wrapper.ManagementNodeDetailApiV2ManagementNodesManagementNodeIdGet)
 
 	return m

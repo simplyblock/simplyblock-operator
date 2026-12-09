@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The add-on images, for air-gapped installs: every one is pinned by digest in
 // the embedded manifests, listed in related-images.yaml for mirroring, and
 // rewritten to a mirror registry when one is configured.
@@ -41,7 +44,7 @@ var pinnedImage = regexp.MustCompile(`(?:image: "?|-image=)([^"\s]+@sha256:[0-9a
 func Images() []string {
 	var out []string
 	for _, p := range All() {
-		raw, err := manifests.ReadFile(p.file)
+		raw, err := readManifest(p.file)
 		if err != nil {
 			panic(err) // the embedded set is fixed at build time
 		}

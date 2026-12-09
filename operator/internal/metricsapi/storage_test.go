@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the LogicalVolumeMetrics REST storage: the join from a cached
 // control-plane volume to the claim that names it, what happens to a volume
 // that has no claim, and the selector and table behavior kubectl depends on.

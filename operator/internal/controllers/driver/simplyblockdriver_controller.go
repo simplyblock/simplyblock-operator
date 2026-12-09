@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The reconciler that turns a SimplyblockDriver into a running CSI driver.
 //
 // It applies the deployment's eighteen objects, keeps the two ownership
@@ -13,12 +16,16 @@ import (
 	"context"
 	stderrors "errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	storagev1 "k8s.io/api/storage/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -32,8 +39,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
+	"github.com/simplyblock/atlas/lvol"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/controlplane"
+	"github.com/simplyblock/simplyblock-operator/internal/mdsstate"
 )
 
 const (
@@ -63,6 +72,9 @@ const (
 	reasonAdoptionRefused   = "AdoptionRefused"
 	reasonNoImage           = "NoImage"
 	reasonSnapshotsEnabled  = "SnapshotsEnabled"
+	// reasonSnapshotClassRemoved records the class pruned when snapshots
+	// are turned off.
+	reasonSnapshotClassRemoved = "SnapshotClassRemoved"
 	// The same reasons the export reconciler records for the same update.
 	reasonMDSUpdated          = "MDSUpdated"
 	reasonMDSResourcesInvalid = "MDSResourcesInvalid"
@@ -73,6 +85,12 @@ const (
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=simplyblockdrivers/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=simplyblockdrivers/finalizers,verbs=update
 // +kubebuilder:rbac:groups=apps,resources=daemonsets;statefulsets,verbs=get;list;watch;create;update;patch;delete
+// The metadata server's coordinator reads the exports of a storage cluster to
+// name its volumes and the pods of the StatefulSet to tell whether a standby is
+// ready. It writes only the StatefulSet's replicas, annotations, and finalizer,
+// which the statefulsets rule above already allows (update and patch).
+// +kubebuilder:rbac:groups=storage.simplyblock.io,resources=nfsexports,verbs=get;list;watch
+// +kubebuilder:rbac:groups="",resources=pods,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=serviceaccounts;configmaps,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=clusterroles;clusterrolebindings,verbs=get;list;watch;create;update;patch;delete;escalate;bind
 // rbac-justified: rbac.go's csiAddonsRole/csiAddonsRoleBinding are a
@@ -108,6 +126,15 @@ type SimplyblockDriverReconciler struct {
 	// SiteLink, when set, has the CSI controller join this site's site link,
 	// which the operator runs on a member of a stretched cluster.
 	SiteLink *SiteLinkConfig
+
+	// MDSState runs the metadata server's state volume, allowed hosts, and
+	// scale for each storage cluster. Nil leaves them to nobody, which is the
+	// state of an operator that has no control-plane client wired for it.
+	MDSState *mdsstate.Coordinator
+
+	// OnHosts receives each pass's allowed-hosts result, which the takeover
+	// reads to hold a promotion for a volume whose hosts are not all allowed.
+	OnHosts func(mdsstate.HostResult)
 }
 
 func (r *SimplyblockDriverReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
@@ -153,6 +180,12 @@ func (r *SimplyblockDriverReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		if err := r.Update(ctx, &d); err != nil {
 			return ctrl.Result{}, err
 		}
+	}
+
+	// Remote clusters do not depend on the plugins, so they are written before
+	// anything that can hold the deployment back.
+	if err := r.reconcileRemoteClusters(ctx, &d); err != nil {
+		return ctrl.Result{}, err
 	}
 
 	// Adoption refuses on the one thing the spec cannot change. The counts are
@@ -212,9 +245,16 @@ func (r *SimplyblockDriverReconciler) Reconcile(ctx context.Context, req ctrl.Re
 	if err != nil {
 		return ctrl.Result{}, err
 	}
+	if err := r.pruneCSIAddons(ctx, effective); err != nil {
+		return ctrl.Result{}, err
+	}
+	if err := r.pruneSnapshotClass(ctx, effective); err != nil {
+		return ctrl.Result{}, err
+	}
 	logger.V(1).Info("applied the driver deployment", "driver", names(&d).csiDriver, "adopted", met)
 
-	if err := r.refreshMDS(ctx, &d); err != nil {
+	mdsRetry, err := r.refreshMDS(ctx, &d)
+	if err != nil {
 		return ctrl.Result{}, err
 	}
 
@@ -247,7 +287,16 @@ func (r *SimplyblockDriverReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		return ctrl.Result{}, err
 	}
 
-	return ctrl.Result{RequeueAfter: driverResyncInterval}, nil
+	return ctrl.Result{RequeueAfter: soonest(driverResyncInterval, mdsRetry)}, nil
+}
+
+// soonest is the shorter of the resync interval and a retry, where zero means
+// no retry was asked for.
+func soonest(resync, wait time.Duration) time.Duration {
+	if wait > 0 && wait < resync {
+		return wait
+	}
+	return resync
 }
 
 // refreshMDS brings every metadata server StatefulSet of this driver to the
@@ -256,16 +305,21 @@ func (r *SimplyblockDriverReconciler) Reconcile(ctx context.Context, req ctrl.Re
 // which on a cluster nothing is provisioning on is the next workload's first
 // volume. It never creates one: that is the export's. Resources the runner
 // would refuse leave the running guest as it is, and say why.
-func (r *SimplyblockDriverReconciler) refreshMDS(ctx context.Context, d *simplyblockv1alpha2.SimplyblockDriver) error {
+//
+// It then runs the coordinator for each StatefulSet, and returns the shortest
+// retry any of them asked for.
+func (r *SimplyblockDriverReconciler) refreshMDS(
+	ctx context.Context, d *simplyblockv1alpha2.SimplyblockDriver,
+) (time.Duration, error) {
 	if d.Spec.PNFS.MDS == nil {
-		return nil
+		return 0, nil
 	}
 	var list appsv1.StatefulSetList
 	if err := r.List(ctx, &list, client.InNamespace(d.Namespace), client.HasLabels{MDSClusterLabel}); err != nil {
-		return fmt.Errorf("listing the metadata server StatefulSets: %w", err)
+		return 0, fmt.Errorf("listing the metadata server StatefulSets: %w", err)
 	}
 	if len(list.Items) == 0 {
-		return nil
+		return 0, nil
 	}
 	data, err := EnsureMDSDataNetwork(ctx, r.Client, d)
 	var fallback *MDSDataNetworkFallback
@@ -273,26 +327,108 @@ func (r *SimplyblockDriverReconciler) refreshMDS(ctx context.Context, d *simplyb
 	case stderrors.As(err, &fallback):
 		r.event(d, corev1.EventTypeWarning, fallback.Reason, fallback.Message)
 	case err != nil:
-		return err
+		return 0, err
 	}
+	var wait time.Duration
 	for i := range list.Items {
 		sts := &list.Items[i]
+		if !sts.DeletionTimestamp.IsZero() {
+			if err := r.finalizeMDS(ctx, sts); err != nil {
+				r.event(d, corev1.EventTypeWarning, mdsstate.ReasonStateUnavailable,
+					fmt.Sprintf("cannot delete the state volume of %s: %v", sts.Name, err))
+				wait = shorter(wait, mdsRetryInterval)
+			}
+			continue
+		}
 		if problem := MDSResourcesProblem(d.Spec.PNFS.MDS); problem != "" {
 			r.event(d, corev1.EventTypeWarning, reasonMDSResourcesInvalid,
 				fmt.Sprintf("cannot update the metadata server StatefulSet %s: %s", sts.Name, problem))
-			return nil
+			return wait, nil
 		}
 		updated, err := UpdateMDS(ctx, r.Client, d, sts, data)
 		if err != nil {
-			return err
+			return wait, err
 		}
 		if updated {
 			r.event(d, corev1.EventTypeNormal, reasonMDSUpdated,
 				fmt.Sprintf("updated the metadata server StatefulSet %s to this release's pod template, "+
 					"which restarts its guest", sts.Name))
 		}
+		again, err := r.coordinateMDS(ctx, d, sts)
+		if err != nil {
+			return wait, err
+		}
+		wait = shorter(wait, again)
 	}
-	return nil
+	return wait, nil
+}
+
+// mdsRetryInterval is how long a refused state volume deletion waits.
+const mdsRetryInterval = 30 * time.Second
+
+// shorter is the smaller of two retries, where zero means none.
+func shorter(a, b time.Duration) time.Duration {
+	if a == 0 || (b != 0 && b < a) {
+		return b
+	}
+	return a
+}
+
+// finalizeMDS releases a deleted StatefulSet's state volume.
+func (r *SimplyblockDriverReconciler) finalizeMDS(ctx context.Context, sts *appsv1.StatefulSet) error {
+	if r.MDSState == nil {
+		return nil
+	}
+	return r.MDSState.Finalize(ctx, sts, sts.Labels[MDSClusterLabel])
+}
+
+// coordinateMDS runs the state volume, allowed hosts, and scale for one
+// StatefulSet, with the storage cluster's exports and the StatefulSet's pods.
+func (r *SimplyblockDriverReconciler) coordinateMDS(
+	ctx context.Context, d *simplyblockv1alpha2.SimplyblockDriver, sts *appsv1.StatefulSet,
+) (time.Duration, error) {
+	if r.MDSState == nil {
+		return 0, nil
+	}
+	clusterID := sts.Labels[MDSClusterLabel]
+	exports, err := r.clusterExports(ctx, clusterID)
+	if err != nil {
+		return 0, err
+	}
+	coordinator := *r.MDSState
+	coordinator.Events = func(eventType, reason, message string) { r.event(d, eventType, reason, message) }
+	res, err := coordinator.Reconcile(ctx, mdsstate.Input{
+		StatefulSet: sts, ClusterID: clusterID, Standbys: MDSStandbys(d.Spec.PNFS.MDS),
+		Exports: exports,
+	})
+	if r.OnHosts != nil {
+		r.OnHosts(res.Hosts)
+	}
+	return res.RequeueAfter, err
+}
+
+// clusterExports are the volume handles of the storage cluster's exports, the
+// oldest export first, since the first one's pool holds the state volume.
+func (r *SimplyblockDriverReconciler) clusterExports(ctx context.Context, clusterID string) ([]lvol.VolumeHandle, error) {
+	var list simplyblockv1alpha2.NFSExportList
+	if err := r.List(ctx, &list); err != nil {
+		return nil, fmt.Errorf("listing the NFS exports: %w", err)
+	}
+	items := slices.DeleteFunc(slices.Clone(list.Items), func(e simplyblockv1alpha2.NFSExport) bool {
+		h, ok := lvol.ParseHandle(lvol.VolumeHandle(e.Spec.VolumeRef))
+		return !ok || h.ClusterID != clusterID || !e.DeletionTimestamp.IsZero()
+	})
+	slices.SortFunc(items, func(a, b simplyblockv1alpha2.NFSExport) int {
+		if c := a.CreationTimestamp.Compare(b.CreationTimestamp.Time); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Namespace+"/"+a.Name, b.Namespace+"/"+b.Name)
+	})
+	out := make([]lvol.VolumeHandle, 0, len(items))
+	for _, e := range items {
+		out = append(out, lvol.VolumeHandle(e.Spec.VolumeRef))
+	}
+	return out, nil
 }
 
 // observe reads the two workloads and the registration back, which is what §4.2
@@ -372,7 +508,12 @@ func (r *SimplyblockDriverReconciler) desired(
 		objects = append(objects, csiAddonsRole(d), csiAddonsRoleBinding(d), csiAddonsAuthDelegatorBinding(d))
 	}
 	objects = append(objects, clientCertificates(d)...)
-	objects = append(objects, nodeDaemonSet(d, image), withSiteLink(controllerStatefulSet(d, image), r.SiteLink), csiDriver(d))
+	groupVersion, err := r.groupSnapshotAPIVersion(ctx)
+	if err != nil {
+		return nil, err
+	}
+	controller := withGroupSnapshotAPI(withSiteLink(controllerStatefulSet(d, image), r.SiteLink), d, groupVersion)
+	objects = append(objects, nodeDaemonSet(d, image), controller, csiDriver(d))
 
 	// The class is this deployment's and is applied wherever the kinds exist,
 	// but only where they exist: a cluster serving no snapshot API has no kind
@@ -547,7 +688,8 @@ func (r *SimplyblockDriverReconciler) recordOrigin(
 // when it changes.
 //
 // Missing is revised to Detected once the cluster serves the API, so the field
-// tells an administrator that the fix worked.
+// tells an administrator that the fix worked. Turning volume snapshots off
+// clears it: the class goes with the toggle, so no origin is left to report.
 func (r *SimplyblockDriverReconciler) recordSnapshotSupport(
 	ctx context.Context, d *simplyblockv1alpha2.SimplyblockDriver,
 ) error {
@@ -555,8 +697,13 @@ func (r *SimplyblockDriverReconciler) recordSnapshotSupport(
 	if err != nil {
 		return err
 	}
-	if origin == "" || origin == d.Status.SnapshotSupport {
+	if origin == d.Status.SnapshotSupport {
 		return nil
+	}
+	if origin == "" {
+		return r.writeStatus(ctx, d, func(status *simplyblockv1alpha2.SimplyblockDriverStatus) {
+			status.SnapshotSupport = ""
+		})
 	}
 
 	if origin == simplyblockv1alpha2.SnapshotSupportOriginMissing {
@@ -630,6 +777,10 @@ func (r *SimplyblockDriverReconciler) finalize(ctx context.Context, d *simplyblo
 		return r.Update(ctx, d)
 	}
 
+	if err := r.removeRemoteEntries(ctx, d); err != nil {
+		return err
+	}
+
 	for _, obj := range r.ownedClusterScoped(d) {
 		if err := r.Get(ctx, client.ObjectKeyFromObject(obj), obj); err != nil {
 			if errors.IsNotFound(err) {
@@ -652,10 +803,77 @@ func (r *SimplyblockDriverReconciler) finalize(ctx context.Context, d *simplyblo
 	return r.Update(ctx, d)
 }
 
+// pruneCSIAddons removes the csi-addons Role and bindings once the sidecar is
+// turned off. desired stops applying them, but an apply never deletes, and left
+// behind they grant the controller's account permissions for a sidecar that no
+// longer runs. Only objects this deployment controls, or labeled as its own for
+// the cluster-scoped binding, are removed.
+func (r *SimplyblockDriverReconciler) pruneCSIAddons(ctx context.Context, d *simplyblockv1alpha2.SimplyblockDriver) error {
+	if csiAddonsEnabled(d) {
+		return nil
+	}
+	n := names(d)
+	if err := r.deleteOwned(ctx, d, &rbacv1.RoleBinding{}, n.roleBinding(csiAddonsComponent)); err != nil {
+		return err
+	}
+	if err := r.deleteOwned(ctx, d, &rbacv1.Role{}, n.csiAddonsRole); err != nil {
+		return err
+	}
+	binding := &rbacv1.ClusterRoleBinding{}
+	key := client.ObjectKey{Name: n.clusterRoleBinding("csi-addons-auth-delegator")}
+	if err := r.Get(ctx, key, binding); err != nil {
+		if errors.IsNotFound(err) {
+			return nil
+		}
+		return fmt.Errorf("read ClusterRoleBinding %s: %w", key.Name, err)
+	}
+	if !mayDelete(binding) {
+		return nil
+	}
+	if err := r.Delete(ctx, binding); err != nil && !errors.IsNotFound(err) {
+		return fmt.Errorf("delete ClusterRoleBinding %s: %w", key.Name, err)
+	}
+	return nil
+}
+
+// pruneSnapshotClass removes the snapshot class once snapshots are turned off.
+// desired stops applying it, but an apply never deletes, and left behind it
+// keeps taking new VolumeSnapshots for a deployment that no longer offers them.
+// Existing snapshots do not need it: their content carries the driver and the
+// deletion policy itself. The class is cluster-scoped, so only one labeled as
+// this deployment's own is removed, and a cluster serving no snapshot API has
+// none to remove.
+func (r *SimplyblockDriverReconciler) pruneSnapshotClass(
+	ctx context.Context, d *simplyblockv1alpha2.SimplyblockDriver,
+) error {
+	if snapshotsEnabled(d) {
+		return nil
+	}
+	class := &unstructured.Unstructured{}
+	class.SetGroupVersionKind(volumeSnapshotClassGVK)
+	name := names(d).snapshotClass
+	if err := r.Get(ctx, client.ObjectKey{Name: name}, class); err != nil {
+		if errors.IsNotFound(err) || meta.IsNoMatchError(err) {
+			return nil
+		}
+		return fmt.Errorf("read VolumeSnapshotClass %s: %w", name, err)
+	}
+	if !mayDelete(class) {
+		return nil
+	}
+	if err := r.Delete(ctx, class); err != nil && !errors.IsNotFound(err) {
+		return fmt.Errorf("delete VolumeSnapshotClass %s: %w", name, err)
+	}
+	r.event(d, corev1.EventTypeNormal, reasonSnapshotClassRemoved,
+		fmt.Sprintf("removed %s with volume snapshots turned off; existing snapshots are kept", name))
+	return nil
+}
+
 // ownedClusterScoped is everything the finalizer has to consider: the
-// cluster-scoped half of the object set, and the snapshot class whether or not
-// the toggle currently asks for it. A class applied while snapshots were
-// enabled is one nothing else would ever remove.
+// cluster-scoped half of the object set, and the snapshot class and the
+// csi-addons auth-delegator binding whether or not their toggles currently ask
+// for them. A class applied while snapshots were enabled, or a binding applied
+// while csi-addons was on, is one nothing else would ever remove.
 //
 // It is built here rather than filtered out of desired, because the two answer
 // different questions. desired is what to apply now, and on a cluster serving no
@@ -673,7 +891,7 @@ func (r *SimplyblockDriverReconciler) ownedClusterScoped(
 	for _, crb := range clusterRoleBindings(d) {
 		out = append(out, crb)
 	}
-	return append(out, csiDriver(d), volumeSnapshotClass(d))
+	return append(out, csiDriver(d), volumeSnapshotClass(d), csiAddonsAuthDelegatorBinding(d))
 }
 
 // deploymentHolder is the object that owns the deployment: the oldest in the
@@ -762,6 +980,8 @@ func (r *SimplyblockDriverReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		// A driver that states no TLS follows the control plane's, so the control
 		// plane appearing re-reconciles the drivers beside it.
 		Watches(&simplyblockv1alpha2.ControlPlane{}, handler.EnqueueRequestsFromMapFunc(r.driversInNamespace)).
+		// A rotated cluster secret is written into its entry on the next pass.
+		Watches(&corev1.Secret{}, handler.EnqueueRequestsFromMapFunc(r.driversReferencingSecret)).
 		Named("simplyblockdriver").
 		Complete(r)
 }
@@ -776,6 +996,26 @@ func (r *SimplyblockDriverReconciler) driversWithMDS(ctx context.Context, _ clie
 	var requests []reconcile.Request
 	for _, d := range drivers.Items {
 		if d.Spec.PNFS.MDS != nil {
+			requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&d)})
+		}
+	}
+	return requests
+}
+
+// driversReferencingSecret maps a Secret event to the drivers whose
+// spec.remoteClusters name it, for credentials or a CA bundle.
+func (r *SimplyblockDriverReconciler) driversReferencingSecret(ctx context.Context, obj client.Object) []reconcile.Request {
+	var drivers simplyblockv1alpha2.SimplyblockDriverList
+	if err := r.List(ctx, &drivers, client.InNamespace(obj.GetNamespace())); err != nil {
+		log.FromContext(ctx).Error(err, "listing drivers for a Secret event")
+		return nil
+	}
+	var requests []reconcile.Request
+	for _, d := range drivers.Items {
+		if slices.ContainsFunc(d.Spec.RemoteClusters, func(rc simplyblockv1alpha2.RemoteStorageCluster) bool {
+			return rc.CredentialsSecretRef.Name == obj.GetName() ||
+				(rc.CABundleSecretRef != nil && rc.CABundleSecretRef.Name == obj.GetName())
+		}) {
 			requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&d)})
 		}
 	}

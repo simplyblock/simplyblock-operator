@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The events the data-protection band emits, in one place because the object an
 // event goes on is a decision about the whole band rather than about one
 // controller.

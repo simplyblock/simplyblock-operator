@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """fio as a building block: the command line, the container script, and the evidence.
 
 Every workload component drives fio the same way and leaves the same evidence behind, so the

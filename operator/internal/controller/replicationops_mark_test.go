@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Unit tests for markMigratedVolumes: a --delete-source migration records on
 // each finished volume's PersistentVolume where its data lives now, so the CSI
 // driver deletes that volume with the claim.

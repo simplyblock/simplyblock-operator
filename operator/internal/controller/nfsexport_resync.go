@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Reassembling an export after its metadata server pod restarted
 // (design-pnfs-mds-vm.md §7.5).
 //
@@ -18,14 +21,14 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
-	"github.com/simplyblock/simplyblock-operator/internal/controllers/driver"
-	"github.com/simplyblock/simplyblock-operator/internal/utils"
+	"github.com/simplyblock/simplyblock-operator/internal/mdsfailover"
 )
 
 // resyncAfterRestart reassembles a Ready export whose metadata server pod is
@@ -42,6 +45,11 @@ func (r *NFSExportReconciler) resyncAfterRestart(
 	switch err := r.Get(ctx, client.ObjectKey{Namespace: r.OperatorNamespace, Name: name}, &pod); {
 	case apierrors.IsNotFound(err):
 		// The StatefulSet brings it back, and its event wakes this export.
+		if err := r.setMDSReady(ctx, export, metav1.ConditionFalse,
+			simplyblockv1alpha2.NFSExportReasonMDSUnreachable,
+			fmt.Sprintf("metadata server pod %s is gone", name)); err != nil {
+			return ctrl.Result{}, true, err
+		}
 		if err := r.withdrawAddress(ctx, export); err != nil {
 			return ctrl.Result{}, true, err
 		}
@@ -52,6 +60,11 @@ func (r *NFSExportReconciler) resyncAfterRestart(
 	if !pod.DeletionTimestamp.IsZero() {
 		// Going away: its address stops taking connections now, not when the
 		// replacement has one.
+		if err := r.setMDSReady(ctx, export, metav1.ConditionFalse,
+			simplyblockv1alpha2.NFSExportReasonMDSUnreachable,
+			fmt.Sprintf("metadata server pod %s is terminating", name)); err != nil {
+			return ctrl.Result{}, true, err
+		}
 		if err := r.withdrawAddress(ctx, export); err != nil {
 			return ctrl.Result{}, true, err
 		}
@@ -72,9 +85,19 @@ func (r *NFSExportReconciler) resyncAfterRestart(
 	host := mdsHost(export)
 	if r.Assembler == nil || !r.Assembler.HasSession(host) {
 		// The restarted guest has not linked yet, which it does once healthy.
+		if err := r.setMDSReady(ctx, export, metav1.ConditionFalse,
+			simplyblockv1alpha2.NFSExportReasonMDSUnreachable,
+			fmt.Sprintf("waiting for the restarted metadata server %s", host)); err != nil {
+			return ctrl.Result{}, true, err
+		}
 		return ctrl.Result{RequeueAfter: nfsExportNoSessionRequeue}, true, nil
 	}
 	if err := r.Assembler.CreateExport(ctx, r.exportHost(ctx, export, host), export); err != nil {
+		msg := fmt.Sprintf("reassembling the export on the restarted %s: %v", host, err)
+		if serr := r.setMDSReady(ctx, export, metav1.ConditionFalse,
+			simplyblockv1alpha2.NFSExportReasonHealthCheckFailed, msg); serr != nil {
+			return ctrl.Result{}, true, serr
+		}
 		return ctrl.Result{}, true, fmt.Errorf("reassembling export on %s: %w", host, err)
 	}
 	if err := r.writeStatus(ctx, export, func(s *simplyblockv1alpha2.NFSExportStatus) {
@@ -143,14 +166,7 @@ func (r *NFSExportReconciler) assemblingInstance(ctx context.Context, export *si
 // with no mounts and no exports. The container's ID is new every time it
 // starts. A pod with no running runner yet is named by its UID alone, which
 // matches no assembled instance, so the export is reassembled once it runs.
-func mdsInstance(pod *corev1.Pod) string {
-	for _, c := range pod.Status.ContainerStatuses {
-		if c.Name == driver.MDSContainerName && c.ContainerID != "" {
-			return string(pod.UID) + "/" + c.ContainerID
-		}
-	}
-	return string(pod.UID)
-}
+func mdsInstance(pod *corev1.Pod) string { return mdsfailover.Instance(pod) }
 
 // exportsBoundToPod maps a metadata server pod to the exports bound to it.
 // Exports are few, so they are listed rather than indexed.
@@ -233,7 +249,7 @@ func (r *NFSExportReconciler) exportServiceIP(ctx context.Context, export *simpl
 		return ""
 	}
 	var svc corev1.Service
-	key := client.ObjectKey{Namespace: r.OperatorNamespace, Name: utils.MDSServiceName(export.Status.MDSPodName)}
+	key := client.ObjectKey{Namespace: r.OperatorNamespace, Name: mdsServiceNameOf(export.Status.MDSPodName)}
 	if err := r.Get(ctx, key, &svc); err != nil {
 		return ""
 	}

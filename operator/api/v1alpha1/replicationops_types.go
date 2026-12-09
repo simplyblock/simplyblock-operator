@@ -1,18 +1,5 @@
-/*
-Copyright 2025.
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-    http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
-*/
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
 
 package v1alpha1
 
@@ -147,10 +134,13 @@ type ReplicationOpsForecast struct {
 	NotConvergingLVS []string `json:"notConvergingLVS,omitempty"`
 }
 
-// ReplicationOpsSpec defines the desired state of a ReplicationOps.
+// ReplicationOpsSpec defines the desired state of a ReplicationOps. A
+// ReplicationOps is a request, and its spec cannot change once it is created:
+// to ask for something else, delete it and create a new one.
+// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="the spec of a ReplicationOps is immutable: delete it and create a new one"
 // +kubebuilder:validation:XValidation:rule="self.action != 'snapshot' || self.scope != 'volume'",message="snapshot takes a consistency-group generation of a policy: use scope policy or target"
 type ReplicationOpsSpec struct {
-	// Action is the operation to perform. Immutable.
+	// Action is the operation to perform.
 	// failover is unplanned: it promotes the target's copy, and the source may be
 	// down. failback restores the source as primary after a failover. migration is
 	// a planned online cutover to the target cluster with both clusters up: every
@@ -166,7 +156,7 @@ type ReplicationOpsSpec struct {
 	// +kubebuilder:validation:Required
 	Action string `json:"action"`
 
-	// Scope controls which volumes are affected. Immutable.
+	// Scope controls which volumes are affected.
 	// target: all volumes across every policy that uses the named ReplicationPair.
 	// policy: all volumes managed by the named ReplicationPolicy CR.
 	// volume: a single ReplicationSlot (planned or unplanned per-volume operation).
@@ -181,7 +171,7 @@ type ReplicationOpsSpec struct {
 	// a ReplicationPair name for scope=target,
 	// a ReplicationPolicy name for scope=policy,
 	// a ReplicationSlot name for scope=volume,
-	// or a StorageCluster name (or the cluster's UUID) for scope=cluster. Immutable.
+	// or a StorageCluster name (or the cluster's UUID) for scope=cluster.
 	// +kubebuilder:validation:Required
 	Ref string `json:"ref"`
 
@@ -201,7 +191,6 @@ type ReplicationOpsSpec struct {
 	// already follows a different policy is reported as skipped, never
 	// re-enrolled.
 	// +optional
-	// +k8s:immutable
 	PolicyRef string `json:"policyRef,omitempty"`
 
 	// DryRun asks for the migration plan and its forecast only: which
@@ -210,7 +199,6 @@ type ReplicationOpsSpec struct {
 	// cut over, and the operation succeeds once the forecast is in status.
 	// Allowed for action=migration only.
 	// +optional
-	// +k8s:immutable
 	DryRun bool `json:"dryRun,omitempty"`
 }
 

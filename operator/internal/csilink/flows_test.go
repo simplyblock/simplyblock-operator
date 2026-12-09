@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for asking the node plugins to forget the flows translated to a
 // replaced metadata server pod. The peers and the remote call are fakes: what
 // is checked is who is asked, for what, and how often.

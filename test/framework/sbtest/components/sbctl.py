@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """A thin `sbctl` client — the control plane's own view of the cluster.
 
 Kubernetes objects say what was *asked for*; sbctl says what the storage cluster actually

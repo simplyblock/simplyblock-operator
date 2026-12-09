@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the control plane's volumes on Amazon EKS: before the database
 // exists, the operator brings the EBS CSI driver and a gp3 class of it and
 // records the class; a stated class, another distribution, or a database that
@@ -33,7 +36,7 @@ func plainNode(name string) *corev1.Node {
 }
 
 func wantedNames(cp *simplyblockv1alpha2.ControlPlane, chooseEBSClass bool) []string {
-	wanted := wantedPrerequisites(cp, chooseEBSClass)
+	wanted := wantedPrerequisites(cp, chooseEBSClass, false)
 	names := make([]string, 0, len(wanted))
 	for _, w := range wanted {
 		names = append(names, w.Name)

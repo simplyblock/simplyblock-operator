@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StorageSiteDeployment controller carries a managed site's storage
 // deployment request from the hub to the site and projects the site's answer
 // back.
@@ -114,8 +117,12 @@ func (r *StorageSiteDeploymentReconciler) Reconcile(ctx context.Context, req ctr
 		return r.reconcileDeletion(ctx, &sd)
 	}
 	if !controllerutil.ContainsFinalizer(&sd, finalizerStorageSiteDeployment) {
+		// A patch, not an Update: a typed Update re-serializes the spec through
+		// omitempty, and an explicitly empty discover block would then read as
+		// a new discovery to the immutability rule.
+		base := client.MergeFromWithOptions(sd.DeepCopy(), client.MergeFromWithOptimisticLock{})
 		controllerutil.AddFinalizer(&sd, finalizerStorageSiteDeployment)
-		if err := r.Update(ctx, &sd); err != nil {
+		if err := r.Patch(ctx, &sd, base); err != nil {
 			return ctrl.Result{}, err
 		}
 		return ctrl.Result{Requeue: true}, nil
@@ -554,8 +561,9 @@ func (r *StorageSiteDeploymentReconciler) reconcileDeletion(ctx context.Context,
 			return ctrl.Result{}, err
 		}
 	}
+	base := client.MergeFromWithOptions(sd.DeepCopy(), client.MergeFromWithOptimisticLock{})
 	controllerutil.RemoveFinalizer(sd, finalizerStorageSiteDeployment)
-	return ctrl.Result{}, r.Update(ctx, sd)
+	return ctrl.Result{}, r.Patch(ctx, sd, base)
 }
 
 // workDelivery reads the work's status: whether every manifest is applied,

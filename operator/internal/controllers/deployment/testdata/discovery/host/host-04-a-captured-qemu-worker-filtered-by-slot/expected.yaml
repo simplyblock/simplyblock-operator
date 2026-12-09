@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
+metadata:
+  labels:
+    storage.simplyblock.io/nodeprobe-run: discover-host-04
+  name: discovered-discover-host-04
+spec:
+  cluster:
+    enableMetadataJournal: false
+    minHugePagesSize: null
+    name: discovered-discover-host-04-cluster
+    stripe:
+      dataChunks: 1
+      parityChunks: 0
+  hostOS: null
+  nodeSets:
+  - groups:
+    - devices:
+        block:
+        - /dev/disk/by-id/nvme-eui.34333930547013130025384300000001
+      name: group-1-block-1x1.74T
+      workers:
+      - worker-1
+    name: discovered

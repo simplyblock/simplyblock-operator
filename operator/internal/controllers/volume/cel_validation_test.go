@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Validation of the CEL rules compiled into the PersistentVolumeOps CRD schema,
 // run against a real apiserver.
 //

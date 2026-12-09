@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package deployment reconciles the two kinds a simplyblock deployment is
 // described and produced by: ClusterDeploymentConfig, the reviewable document,
 // and OperatorOps, whose discovery action writes one.

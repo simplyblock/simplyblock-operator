@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 <!-- Every rule the discovery generator applies between a fleet's probe reports and the
      ClusterDeploymentConfig a reviewer approves: the precedence between them, the exact
      condition each turns on, and where each rule came from. Written for validation, because
@@ -205,10 +210,16 @@ Parsing rather than matching a prefix is what makes it specific. A subsystem of
 this product that is not a logical volume does not read as one, and a namespace
 another product exported falls through to the class rule.
 
-**3. Available**: admits a device the probe found free. One waiver, and it is
-narrow: with `enablePartitionedDevices`, a device whose **only** ground is a
-partition table is admitted. A device also mounted, held, or unreadable is not.
-`GROUNDED`, and the narrowness is enforced on the probe's side too.
+**3. Available**: admits a device the probe found free. There are three
+waivers, and each is narrow. With `enablePartitionedDevices`, a device whose
+**only** ground is a partition table is admitted. A device also mounted, held,
+or unreadable is not. `GROUNDED`, and the narrowness is enforced on the probe's
+side too. A logical block device run with `blockDeviceUnit: Partitions` admits a
+partition whose only ground is being one and that the probe read as blank,
+released, or simplyblock's own; it takes no disk for its table, and
+`enablePartitionedDevices` has no effect on it. A logical block device run of
+whole disks, which is `blockDeviceUnit: Disks` or the unit left unset, admits a
+disk whose partitions are all what a previous simplyblock deployment left.
 
 The refusal quotes the ground *names* joined by commas, not the details. A
 device marked unavailable with no grounds at all, which is inconsistent data the

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Every name the SimplyblockDriver's deployment uses, derived in one place.
 //
 // The derivation is `<object name>-csi-<component>`, and the chart writes the same
@@ -60,10 +63,10 @@ type objectNames struct {
 	snapshotClass          string
 
 	// controllerClientSecret and nodeClientSecret name each plugin's TLS
-	// client certificate, mounted by tls.go's tlsVolume and never applied by
-	// this controller: cert-manager mode has this chart's
-	// controlplane_certificates.yaml write it, and OpenShift mode has an
-	// administrator provision it, the same as before spec.tls existed.
+	// client certificate, mounted by tls.go's tlsVolume. clientCertificates in
+	// tls.go issues them through cert-manager; this chart's own
+	// controlplane_certificates.yaml writes the same Secrets for an install the
+	// chart still manages.
 	controllerClientSecret string
 	nodeClientSecret       string
 
@@ -71,6 +74,18 @@ type objectNames struct {
 	// every PersistentVolume records in spec.csi.driver, so it is the cluster's
 	// to know and not this object's to pick.
 	csiDriver string
+
+	// csiAddonsRole names the one namespaced Role the deployment applies. The
+	// suffix matches clusterRole's, because the two are different kinds and
+	// share no namespace.
+	csiAddonsRole string
+}
+
+// ControllerServiceAccountName is the service account the CSI controller of d
+// runs as, in d's namespace. The operator-managed-fields webhook admits it as
+// the `csi` writer.
+func ControllerServiceAccountName(d *simplyblockv1alpha2.SimplyblockDriver) string {
+	return names(d).controllerServiceAccount
 }
 
 func names(d *simplyblockv1alpha2.SimplyblockDriver) objectNames {
@@ -91,6 +106,7 @@ func names(d *simplyblockv1alpha2.SimplyblockDriver) objectNames {
 		controllerClientSecret:   p + "controller-client-tls",
 		nodeClientSecret:         p + "node-client-tls",
 		csiDriver:                driverName(d),
+		csiAddonsRole:            p + csiAddonsComponent + "-role",
 	}
 }
 
@@ -102,13 +118,8 @@ func (n objectNames) clusterRoleBinding(component string) string {
 	return n.prefix + component + "-binding"
 }
 
-// role and roleBinding name the namespaced counterparts. Only csiAddonsComponent
-// uses these today; the suffixes match clusterRole/clusterRoleBinding because
-// the two are different Kinds and do not share a namespace with each other.
-func (n objectNames) role(component string) string {
-	return n.prefix + component + "-role"
-}
-
+// roleBinding names a namespaced binding; the suffix matches
+// clusterRoleBinding's, because the two are different kinds.
 func (n objectNames) roleBinding(component string) string {
 	return n.prefix + component + "-binding"
 }

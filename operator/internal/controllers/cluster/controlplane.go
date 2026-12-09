@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The control-plane surface this package needs, and the HTTP client that
 // satisfies it.
 //
@@ -78,11 +81,17 @@ type ControlPlane interface {
 	// against.
 	StorageNodes(ctx context.Context, clusterID string) ([]utils.NodeStatusResponse, error)
 	ShutdownNode(ctx context.Context, clusterID, nodeID string) error
-	RestartNode(ctx context.Context, clusterID, nodeID string) error
+	RestartNode(ctx context.Context, clusterID, nodeID string, images NodeImages) error
 
 	// SetLeaderSite records site as the cluster's leader on the cluster record
 	// of a stretched cluster. Setting the value it already has is a success.
 	SetLeaderSite(ctx context.Context, clusterID, site string) error
+
+	// SetClusterBackupConfig sets the cluster's backup location. The control
+	// plane accepts this only once per cluster, refused (*atlascp.StatusError,
+	// status 400) once it already has one -- a repeat call is expected to
+	// refuse this way and is not an error a caller needs to guard against.
+	SetClusterBackupConfig(ctx context.Context, clusterID string, backup atlascp.ClusterBackup) error
 
 	// Reachability has the control plane probe the given management addresses
 	// once, with the storage-node monitor's own check. ErrReachabilityUnsupported
@@ -117,6 +126,16 @@ type ControlPlane interface {
 	// array and the cluster's devices onto them. A LUN that already has the
 	// size is left alone, so a failed call is simply repeated.
 	GrowLUNs(ctx context.Context, clusterID string, sizeBytes int64) (atlascp.LUNGrowth, error)
+
+	// GrowDevices grows every lblk data device of the cluster by the same
+	// factor, the smallest growth of their block devices. It is synchronous and
+	// safe to repeat: without new growth nothing changes.
+	GrowDevices(ctx context.Context, clusterID string) (atlascp.ClusterDeviceGrowth, error)
+
+	// SwitchWriteProtection moves the cluster's distribs from v1 to v2 write
+	// protection. It is idempotent, and a 409 means the switch did not
+	// complete and the cluster stays on v1, which is worth asking again.
+	SwitchWriteProtection(ctx context.Context, clusterID string) error
 
 	// Endpoint is the base URL this call would currently reach the control
 	// plane at, resolved the same way every other call resolves it (§3.3).
@@ -211,6 +230,16 @@ func (c *httpControlPlane) GrowLUNs(
 	return api.GrowLUNs(ctx, clusterID, sizeBytes)
 }
 
+func (c *httpControlPlane) SetClusterBackupConfig(
+	ctx context.Context, clusterID string, backup atlascp.ClusterBackup,
+) error {
+	api, err := c.atlasFor(ctx)
+	if err != nil {
+		return err
+	}
+	return api.SetClusterBackupConfig(ctx, clusterID, backup)
+}
+
 func (c *httpControlPlane) Clusters(ctx context.Context) ([]atlascp.Cluster, error) {
 	api, err := c.atlasFor(c.adminContext(ctx))
 	if err != nil {
@@ -271,6 +300,49 @@ func (c *httpControlPlane) Expand(ctx context.Context, clusterID string) error {
 	return c.post(ctx, fmt.Sprintf("/api/v2/clusters/%s/expand", clusterID), nil)
 }
 
+func (c *httpControlPlane) SwitchWriteProtection(ctx context.Context, clusterID string) error {
+	return c.post(ctx, fmt.Sprintf("/api/v2/clusters/%s/switch-write-protection", clusterID), nil)
+}
+
+func (c *httpControlPlane) GrowDevices(
+	ctx context.Context, clusterID string,
+) (atlascp.ClusterDeviceGrowth, error) {
+	body, err := c.call(ctx, http.MethodPost,
+		fmt.Sprintf("/api/v2/clusters/%s/grow-devices", clusterID), nil)
+	if err != nil {
+		return atlascp.ClusterDeviceGrowth{}, err
+	}
+	var wire struct {
+		Grown   bool    `json:"grown"`
+		Factor  float64 `json:"factor"`
+		Devices []struct {
+			DeviceID      string `json:"device_id"`
+			OldSize       int64  `json:"old_size"`
+			NewSize       int64  `json:"new_size"`
+			BackendSize   int64  `json:"backend_size"`
+			UnusedSize    int64  `json:"unused_size"`
+			PlacementSize int64  `json:"placement_size"`
+		} `json:"devices"`
+		Errors map[string]string `json:"errors"`
+		Reason string            `json:"reason"`
+		Shrunk []string          `json:"shrunk"`
+	}
+	if err := json.Unmarshal(body, &wire); err != nil {
+		return atlascp.ClusterDeviceGrowth{}, fmt.Errorf("decode the device growth of cluster %s: %w",
+			clusterID, err)
+	}
+	out := atlascp.ClusterDeviceGrowth{
+		Grown: wire.Grown, Factor: wire.Factor, Errors: wire.Errors, Reason: wire.Reason, Shrunk: wire.Shrunk,
+	}
+	for _, d := range wire.Devices {
+		out.Devices = append(out.Devices, atlascp.DeviceGrowth{
+			DeviceID: d.DeviceID, OldSize: d.OldSize, NewSize: d.NewSize,
+			BackendSize: d.BackendSize, UnusedSize: d.UnusedSize, PlacementSize: d.PlacementSize,
+		})
+	}
+	return out, nil
+}
+
 func (c *httpControlPlane) Shutdown(ctx context.Context, clusterID string) error {
 	return c.post(ctx, fmt.Sprintf("/api/v2/clusters/%s/shutdown", clusterID), nil)
 }
@@ -299,13 +371,24 @@ func (c *httpControlPlane) ShutdownNode(ctx context.Context, clusterID, nodeID s
 		fmt.Sprintf("/api/v2/clusters/%s/storage-nodes/%s/shutdown", clusterID, nodeID), nil)
 }
 
+// NodeImages are the images a restart starts a node on. An empty one keeps the
+// image the control plane last started the node with.
+type NodeImages struct {
+	SpdkImage      string `json:"spdk_image,omitempty"`
+	SpdkProxyImage string `json:"spdk_proxy_image,omitempty"`
+}
+
 // RestartNode forces the restart, which is what the walk means by it: the node
 // was shut down by the step before, and a restart that declined because the
-// node is not running would leave the walk holding forever.
-func (c *httpControlPlane) RestartNode(ctx context.Context, clusterID, nodeID string) error {
+// node is not running would leave the walk holding forever. It carries the
+// node's desired images, which is what moves the node onto them.
+func (c *httpControlPlane) RestartNode(ctx context.Context, clusterID, nodeID string, images NodeImages) error {
 	return c.post(ctx,
 		fmt.Sprintf("/api/v2/clusters/%s/storage-nodes/%s/restart", clusterID, nodeID),
-		map[string]bool{"force": true})
+		struct {
+			Force bool `json:"force"`
+			NodeImages
+		}{Force: true, NodeImages: images})
 }
 
 func (c *httpControlPlane) SetLeaderSite(ctx context.Context, clusterID, site string) error {
@@ -423,14 +506,15 @@ func (c *httpControlPlane) call(
 
 // ControlPlaneError is a request the control plane refused. It carries the
 // status and the whole body, because the body is where the control plane says
-// why.
+// why. Error carries only the control plane's message from it, through
+// webapi.ErrorDetail, because the text reaches events and status.
 type ControlPlaneError struct {
 	Status int
 	Body   string
 }
 
 func (e *ControlPlaneError) Error() string {
-	return fmt.Sprintf("the control plane answered %d: %s", e.Status, e.Body)
+	return fmt.Sprintf("the control plane answered %d: %s", e.Status, webapi.ErrorDetail([]byte(e.Body)))
 }
 
 // clientFor is the client this call goes out on.

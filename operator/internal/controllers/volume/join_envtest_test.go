@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The JoinConsistencyGroup against a real apiserver: every status write the
 // flip makes is validated by the CRD's schema and CEL rules, which a fake
 // client never checks, and the lock and the child migration are real objects.

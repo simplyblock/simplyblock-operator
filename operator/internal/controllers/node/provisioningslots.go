@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The node-add slot: taking one, releasing it, and reaping the ones nobody will.
 //
 // A node add reboots its host, so the cluster caps how many may be outstanding at
@@ -269,6 +272,9 @@ func describeSlots(slots []simplyblockv1alpha2.ProvisioningSlot) string {
 // node that came up and went unreachable has still had its add, and holding the
 // cluster's only slot for it would stop the fleet for a node nothing is working
 // on.
+//
+// The reading is StorageNode.AddFinished, which the hold on the task runner
+// shares (StorageNode.AddInFlight), so the slot and the hold describe one add.
 func addFinished(node *simplyblockv1alpha2.StorageNode) bool {
-	return node.Status.UUID != "" && node.Status.Status != nodeStatusInCreation
+	return node.AddFinished()
 }

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Pure construction of an ObjectStore's owned objects: the gateway
 // Deployment, its ClusterIP Service, the TLS volume that wires the Service's
 // serving certificate into the gateway container (design-objectstore.md §4,
@@ -10,6 +13,7 @@
 package objectstore
 
 import (
+	"fmt"
 	"path"
 	"strconv"
 
@@ -22,7 +26,6 @@ import (
 	"github.com/simplyblock/atlas/bucketdelivery"
 	"github.com/simplyblock/atlas/ptr"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
-	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
 const (
@@ -35,13 +38,6 @@ const (
 	// so an operator who knows one knows all of them.
 	tlsVolumeName = "tls"
 	tlsMountPath  = "/etc/simplyblock/tls"
-
-	// certificateAuthorityConfigMap is the OpenShift CA bundle
-	// buildStorageNodeSetTLSVolume projects alongside the serving-cert
-	// Secret. Named here rather than imported: it is internal to that
-	// function's package-private constant, so this file states the string
-	// its own doc comment already promises.
-	certificateAuthorityConfigMap = "simplyblock-certificate-authority"
 
 	// bucketMountVolumeName and bucketMountPath are the shared hostPath
 	// every gateway pod mounts HostToContainer
@@ -77,6 +73,8 @@ const (
 	gatewayBucketStorageClassEnv  = "GATEWAY_BUCKET_STORAGE_CLASS"
 	gatewayBucketCapacityBytesEnv = "GATEWAY_BUCKET_CAPACITY_BYTES"
 	gatewayRegionEnv              = "GATEWAY_REGION"
+	// gatewayPortEnv is the address the gateway's S3 API binds, in the form :<port>.
+	gatewayPortEnv = "VGW_PORT"
 
 	// The env vars naming the serving certificate and key the gateway
 	// serves, and re-reads when the TLS Secret is rotated.
@@ -216,6 +214,7 @@ func buildDeployment(store *simplyblockv1alpha2.ObjectStore) *appsv1.Deployment 
 									Value: strconv.FormatInt(store.Spec.Buckets.CapacityBytes, 10),
 								},
 								{Name: gatewayRegionEnv, Value: store.Spec.Region},
+								{Name: gatewayPortEnv, Value: fmt.Sprintf(":%d", store.Spec.Port)},
 								{Name: gatewayTLSCertFileEnv, Value: tlsMountPath + "/tls.crt"},
 								{Name: gatewayTLSKeyFileEnv, Value: tlsMountPath + "/tls.key"},
 							},
@@ -242,35 +241,13 @@ func buildDeployment(store *simplyblockv1alpha2.ObjectStore) *appsv1.Deployment 
 }
 
 // buildGatewayTLSVolume mirrors buildStorageNodeSetTLSVolume's own shape
-// (internal/utils/storage_node_workload.go): a plain Secret volume for
-// cert-manager, since cert-manager already bundles the CA into the Secret it
-// writes, and a projected volume combining the Secret with OpenShift's
-// separate CA ConfigMap otherwise.
+// (internal/utils/storage_node_workload.go): a plain Secret volume, since
+// cert-manager already bundles the CA into the Secret it writes.
 func buildGatewayTLSVolume(store *simplyblockv1alpha2.ObjectStore) corev1.Volume {
-	secretName := tlsSecretName(store.Name)
-	if utils.IsCertManagerTLSProvider(store.Spec.TLSProvider) {
-		return corev1.Volume{
-			Name: tlsVolumeName,
-			VolumeSource: corev1.VolumeSource{
-				Secret: &corev1.SecretVolumeSource{SecretName: secretName},
-			},
-		}
-	}
-
 	return corev1.Volume{
 		Name: tlsVolumeName,
 		VolumeSource: corev1.VolumeSource{
-			Projected: &corev1.ProjectedVolumeSource{
-				Sources: []corev1.VolumeProjection{
-					{Secret: &corev1.SecretProjection{LocalObjectReference: corev1.LocalObjectReference{Name: secretName}}},
-					{
-						ConfigMap: &corev1.ConfigMapProjection{
-							LocalObjectReference: corev1.LocalObjectReference{Name: certificateAuthorityConfigMap},
-							Items:                []corev1.KeyToPath{{Key: "service-ca.crt", Path: "ca.crt"}},
-						},
-					},
-				},
-			},
+			Secret: &corev1.SecretVolumeSource{SecretName: tlsSecretName(store.Name)},
 		},
 	}
 }
@@ -299,16 +276,13 @@ func buildGatewayBucketMountVolume(store *simplyblockv1alpha2.ObjectStore) corev
 }
 
 // buildService is the ClusterIP Service design §5 describes: one port,
-// spec.port, selecting the Deployment's own pod label, carrying whichever of
-// the two TLS annotations/objects spec.tlsProvider selects.
+// spec.port, selecting the Deployment's own pod label. Its serving
+// certificate is the cert-manager Certificate applyCertificate creates.
 func buildService(store *simplyblockv1alpha2.ObjectStore) *corev1.Service {
-	secretName := tlsSecretName(store.Name)
 	return &corev1.Service{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      store.Name,
 			Namespace: store.Namespace,
-			Annotations: utils.ServingCertServiceAnnotations(
-				true, store.Spec.TLSProvider, secretName),
 		},
 		Spec: corev1.ServiceSpec{
 			Type:     corev1.ServiceTypeClusterIP,

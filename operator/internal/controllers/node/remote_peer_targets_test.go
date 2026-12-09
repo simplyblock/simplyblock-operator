@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // A drain on one site of a stretched cluster moves volumes within that site.
 // The control plane's node list carries both sites' nodes, so the drain's
 // target choice must leave the peer site's nodes out.

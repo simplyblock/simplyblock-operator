@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The storage listener ports the proxy may dial on other nodes, as the operator
 // writes them: one file of ports separated by whitespace, mounted from a
 // ConfigMap.

@@ -1,18 +1,5 @@
-/*
-Copyright 2025.
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-    http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
-*/
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
 
 package controller
 
@@ -225,7 +212,7 @@ func (r *ReplicationPolicyReconciler) reconcileDelete(
 		body, status, err := apiClient.Do(ctx, http.MethodDelete, endpoint, nil)
 		if err != nil || (status >= 300 && status != http.StatusNotFound) {
 			if err == nil {
-				err = fmt.Errorf("status %d: %s", status, string(body))
+				err = fmt.Errorf("status %d: %s", status, webapi.ErrorDetail(body))
 			}
 			log.Error(err, "failed to delete backend ReplicationPolicy", "id", policy.Status.BackendPolicyID)
 			return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
@@ -253,7 +240,7 @@ func (r *ReplicationPolicyReconciler) ensureBackendPolicy(
 	body, status, err := apiClient.Do(ctx, http.MethodGet, listEndpoint, nil)
 	if err != nil || status >= 300 {
 		if err == nil {
-			err = fmt.Errorf("status %d: %s", status, string(body))
+			err = fmt.Errorf("status %d: %s", status, webapi.ErrorDetail(body))
 		}
 		return "", fmt.Errorf("list replication policies: %w", err)
 	}
@@ -282,7 +269,7 @@ func (r *ReplicationPolicyReconciler) ensureBackendPolicy(
 	body, status, err = apiClient.Do(ctx, http.MethodPost, listEndpoint, reqBody)
 	if err != nil || status >= 300 {
 		if err == nil {
-			err = fmt.Errorf("status %d: %s", status, string(body))
+			err = fmt.Errorf("status %d: %s", status, webapi.ErrorDetail(body))
 		}
 		return "", fmt.Errorf("create replication policy: %w", err)
 	}
@@ -291,7 +278,7 @@ func (r *ReplicationPolicyReconciler) ensureBackendPolicy(
 		return "", fmt.Errorf("unmarshal create-policy response: %w", err)
 	}
 	if created.ID == "" {
-		return "", fmt.Errorf("create replication policy: empty id in response: %s", string(body))
+		return "", fmt.Errorf("create replication policy: empty id in response: %s", webapi.ErrorDetail(body))
 	}
 	return created.ID, nil
 }

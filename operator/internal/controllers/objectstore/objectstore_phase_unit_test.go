@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The ObjectStore phase-transition table (design-objectstore.md §6), proved
 // against a fake client: no cluster, one reconcile pass per assertion.
 // Deployment.status and the cert-manager Certificate's status.conditions are
@@ -21,7 +24,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
-	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
 func testStore(mutate ...func(*simplyblockv1alpha2.ObjectStore)) *simplyblockv1alpha2.ObjectStore {
@@ -97,9 +99,8 @@ func TestFreshObjectStoreRestoresToPending(t *testing.T) {
 	}
 }
 
-// U-02: the first reconcile creates the Deployment, the Service, and (the
-// default provider, OpenShift) nothing else, and enters Provisioning since
-// the fresh Deployment is not Available yet.
+// U-02: the first reconcile creates the Deployment and the Service, and
+// enters Provisioning since the fresh Deployment is not Available yet.
 func TestFirstReconcileCreatesObjectsAndEntersProvisioning(t *testing.T) {
 	store := testStore()
 	cli := newTestClient(t, store)
@@ -124,7 +125,6 @@ func TestFirstReconcileCreatesObjectsAndEntersProvisioning(t *testing.T) {
 func TestProvisioningReachesReadyOnceBothConditionsAreMet(t *testing.T) {
 	store := testStore(func(o *simplyblockv1alpha2.ObjectStore) {
 		o.Status.Phase = osPhaseProvisioning
-		o.Spec.TLSProvider = utils.TLSProviderCertManager
 	})
 	cli := newTestClient(t, store, availableDeployment(store, true, 1), readyCertificate(store, true))
 
@@ -143,7 +143,6 @@ func TestProvisioningReachesReadyOnceBothConditionsAreMet(t *testing.T) {
 func TestProvisioningStaysWhileCertificateIsNotReady(t *testing.T) {
 	store := testStore(func(o *simplyblockv1alpha2.ObjectStore) {
 		o.Status.Phase = osPhaseProvisioning
-		o.Spec.TLSProvider = utils.TLSProviderCertManager
 	})
 	cli := newTestClient(t, store, availableDeployment(store, true, 1), readyCertificate(store, false))
 
@@ -183,7 +182,6 @@ func TestProvisioningDeadlinePassedWithNoReadyCertificateDegrades(t *testing.T) 
 	store := testStore(func(o *simplyblockv1alpha2.ObjectStore) {
 		o.Status.Phase = osPhaseProvisioning
 		o.Status.PhaseDeadline = &past
-		o.Spec.TLSProvider = utils.TLSProviderCertManager
 	})
 	cli := newTestClient(t, store, availableDeployment(store, true, 1), readyCertificate(store, false))
 

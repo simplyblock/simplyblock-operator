@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the nfsd watchdog, the agent's view of the guest's own NFS server.
 // They run against a /proc tree written to a temporary directory, so they need
 // neither a guest nor nfsd: the watchdog only ever reads files.

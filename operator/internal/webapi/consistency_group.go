@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Consistency-group reads the admission webhooks need: resolve a group by name
 // and list its current members (design §9.4, §10). Both are cluster-scoped.
 package webapi
@@ -40,7 +43,7 @@ func (c *Client) GetConsistencyGroupByName(
 		return nil, fmt.Errorf("get consistency group %q: %w", name, err)
 	}
 	if statusCode >= 300 {
-		return nil, fmt.Errorf("get consistency group %q: status %d: %s", name, statusCode, string(body))
+		return nil, fmt.Errorf("get consistency group %q: status %d: %s", name, statusCode, ErrorDetail(body))
 	}
 	var groups []ConsistencyGroupInfo
 	if err := json.Unmarshal(body, &groups); err != nil {
@@ -65,7 +68,7 @@ func (c *Client) GetConsistencyGroupMembers(
 		return nil, fmt.Errorf("list group %q members: %w", groupUUID, err)
 	}
 	if statusCode >= 300 {
-		return nil, fmt.Errorf("list group %q members: status %d: %s", groupUUID, statusCode, string(body))
+		return nil, fmt.Errorf("list group %q members: status %d: %s", groupUUID, statusCode, ErrorDetail(body))
 	}
 	var members []ConsistencyGroupMember
 	if err := json.Unmarshal(body, &members); err != nil {

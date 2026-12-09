@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The gates a node passes before it is added, and what the add carries.
 //
 // Adding a backend node is not idempotent and the call adds every socket of a
@@ -158,7 +161,7 @@ func TestTheAddCarriesWhatTheNodeSaysAboutItself(t *testing.T) {
 	node := anUnprovisionedNode(stepPosting)
 	node.Spec.Config.SpdkImage = "example.test/spdk:v1"
 	node.Spec.Config.SpdkProxyImage = "example.test/spdk-proxy:v1"
-	node.Spec.Config.SpdkSystemMemory = "4g"
+	node.Spec.Config.SpdkSystemMemory = "4g" //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
 	node.Spec.Config.JournalManager = &simplyblockv1alpha2.JournalManagerSpec{
 		PercentPerDevice: ptr.To(int32(5)), Count: ptr.To(int32(2)),
 	}

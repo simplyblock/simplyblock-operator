@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package controller
 
 import (
@@ -80,10 +83,11 @@ func TestDemoteAndDisableOfAReapedChainMemberSucceed(t *testing.T) {
 		"target_nqn":     "nqn.test", "target_ns_id": 1,
 	}
 	ctx := context.Background()
-	if _, err := cs.DemoteVolume(ctx, &replication.DemoteVolumeRequest{VolumeId: testReplVolID}); err != nil {
+	demote := &replication.DemoteVolumeRequest{ReplicationSource: replicationSourceFor()}
+	if _, err := cs.DemoteVolume(ctx, demote); err != nil {
 		t.Fatalf("demote of a reaped chain member: %v", err)
 	}
-	disable := &replication.DisableVolumeReplicationRequest{VolumeId: testReplVolID}
+	disable := &replication.DisableVolumeReplicationRequest{ReplicationSource: replicationSourceFor()}
 	if _, err := cs.DisableVolumeReplication(ctx, disable); err != nil {
 		t.Fatalf("disable of a reaped chain member: %v", err)
 	}

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for what the mirror publishes about a device beyond its identity: the
 // labels that make the kind usable in an incident, the message that says why the
 // phase is what it is, the events it announces a change with, and the Unknown
@@ -22,6 +25,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 
+	"github.com/simplyblock/atlas/ptr"
 	simplyblockv1alpha1 "github.com/simplyblock/simplyblock-operator/api/v1alpha1"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/testsupport"
@@ -270,8 +274,10 @@ func TestAnUnreachableNodesDevicesBecomeUnknownAndAreKept(t *testing.T) {
 	if !strings.Contains(sd.Status.Message, sdNodeCR) {
 		t.Errorf("the message must name the node that cannot be seen: %q", sd.Status.Message)
 	}
-	if !announced(r.Recorder.(*events.FakeRecorder), "DeviceStateUnknown") {
-		t.Error("no DeviceStateUnknown event")
+	// A device whose state cannot be observed is a Warning: it may be serving
+	// nothing, and nobody can tell.
+	if !announced(r.Recorder.(*events.FakeRecorder), "Warning DeviceStateUnknown") {
+		t.Error("no DeviceStateUnknown Warning")
 	}
 }
 
@@ -696,5 +702,27 @@ func TestOnlyANodeStatusChangeWakesItsDevices(t *testing.T) {
 	}
 	if updated(online, touched) {
 		t.Error("a node whose control-plane status did not move woke its devices")
+	}
+}
+
+// The device's cluster-wide order is published, because it is what the control
+// plane's distrib events name a device by (storage_id).
+func TestTheMirrorPublishesTheDevicesClusterOrder(t *testing.T) {
+	cache := sdOnlineCache()
+	for id, dto := range cache.devices {
+		dto.ClusterDeviceOrder = ptr.To(int32(7))
+		cache.devices[id] = dto
+	}
+	r := sdReconciler(t, cache, sdNodeWithStatus(utils.NodeStatusOnline), sdNodeSet())
+
+	if _, err := r.Reconcile(context.Background(), sdReq()); err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+	sd, err := getSD(t, r.Client)
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	if sd.Status.ClusterDeviceOrder == nil || *sd.Status.ClusterDeviceOrder != 7 {
+		t.Errorf("clusterDeviceOrder = %v, want 7", sd.Status.ClusterDeviceOrder)
 	}
 }

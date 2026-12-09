@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Which spelling of a device an allow or deny list is matched against.
 //
 // Every spelling the device answers to, and not just the one the draft writes.
@@ -107,5 +110,32 @@ func TestTheISCSIRuleMatchesEitherSpelling(t *testing.T) {
 		if admitted, reason := rule.Admit(nodeprobe.Report{}, lun); !admitted {
 			t.Errorf("the allow list %v did not take the LUN it names: %s", allow, reason)
 		}
+	}
+}
+
+// A filter entry may name a block device by any /dev/disk link it has. A VM's
+// virtio disk without a serial has only a by-path link, and the administrator
+// reads that name off `ls -l /dev/disk/by-path`.
+func TestAFilterMatchesADeviceByItsSlotLink(t *testing.T) {
+	const byPath = "/dev/disk/by-path/virtio-pci-0000:08:00.0"
+
+	device := namedBlockDisk("")
+	device.Name, device.Path = "vdb", "/dev/vdb"
+	device.Transport = string(blockdev.TransportVirtio)
+	device.Links = []string{byPath}
+
+	allow := AllowDenyRule{Class: ClassBlock, Allow: []string{byPath}}
+	if admitted, reason := allow.Admit(nodeprobe.Report{}, device); !admitted {
+		t.Errorf("the allow list did not admit the disk it names by its slot: %s", reason)
+	}
+
+	deny := AllowDenyRule{Class: ClassBlock, Deny: []string{byPath}}
+	if admitted, _ := deny.Admit(nodeprobe.Report{}, device); admitted {
+		t.Error("the deny list did not deny the disk it names by its slot")
+	}
+
+	other := AllowDenyRule{Class: ClassBlock, Allow: []string{"/dev/disk/by-path/virtio-pci-0000:09:00.0"}}
+	if admitted, _ := other.Admit(nodeprobe.Report{}, device); admitted {
+		t.Error("an allow list naming another slot admitted this disk")
 	}
 }

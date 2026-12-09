@@ -1,18 +1,5 @@
-/*
-Copyright 2025.
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-    http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
-*/
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
 
 package controller
 
@@ -292,7 +279,7 @@ func (r *ReplicationOpsReconciler) reconcileTargetFailover(
 	body, status, err := apiClient.Do(ctx, http.MethodPost, endpoint, nil)
 	if err != nil || status >= 300 {
 		if err == nil {
-			err = fmt.Errorf("status %d: %s", status, string(body))
+			err = fmt.Errorf("status %d: %s", status, webapi.ErrorDetail(body))
 		}
 		log.Error(err, "POST target failover failed")
 		return r.failOps(ctx, ops, fmt.Sprintf("target failover failed: %v", err))
@@ -388,7 +375,7 @@ func (r *ReplicationOpsReconciler) reconcileFailover(
 		body, status, err := apiClient.Do(ctx, http.MethodPost, endpoint, nil)
 		if err != nil || status >= 300 {
 			if err == nil {
-				err = fmt.Errorf("status %d: %s", status, string(body))
+				err = fmt.Errorf("status %d: %s", status, webapi.ErrorDetail(body))
 			}
 			log.Error(err, "POST policy failover failed")
 			return r.failOps(ctx, ops, fmt.Sprintf("policy failover failed: %v", err))
@@ -421,7 +408,7 @@ func (r *ReplicationOpsReconciler) reconcileFailover(
 		body, status, err := apiClient.Do(ctx, http.MethodPost, endpoint, nil)
 		if err != nil || status >= 300 {
 			if err == nil {
-				err = fmt.Errorf("status %d: %s", status, string(body))
+				err = fmt.Errorf("status %d: %s", status, webapi.ErrorDetail(body))
 			}
 			log.Error(err, "POST replication/failover failed", "slot", slot.Name)
 			return r.failOps(ctx, ops, fmt.Sprintf("volume failover failed: %v", err))
@@ -557,7 +544,7 @@ func (r *ReplicationOpsReconciler) reconcileFailback(
 		body, status, fbErr := apiClient.Do(ctx, http.MethodPost, fbEndpoint, fbBody)
 		if fbErr != nil || status >= 300 {
 			if fbErr == nil {
-				fbErr = fmt.Errorf("status %d: %s", status, string(body))
+				fbErr = fmt.Errorf("status %d: %s", status, webapi.ErrorDetail(body))
 			}
 			log.Error(fbErr, "replication/failback failed", "slot", slot.Name)
 			anyFailed = true

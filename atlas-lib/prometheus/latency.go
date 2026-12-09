@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Node write latency, which the rebalancer's placement decisions are made
 // against. It is separated from the capacity and I/O families because its source
 // is different: these samples come from the probe sidecar the rebalancer

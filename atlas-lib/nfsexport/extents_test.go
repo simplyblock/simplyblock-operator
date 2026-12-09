@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The diagnostic reader of a file's extents may only look at a regular file
 // directly inside an export: every way out of that is refused.
 

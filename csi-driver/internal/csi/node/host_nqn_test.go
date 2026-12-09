@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the node plugin publishes as its kernel host NQN, which the control plane
 // revokes on the peer when it fences this node's host on a two-node cluster.
 

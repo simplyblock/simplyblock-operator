@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 """Host NVMe observation: ANA and I/O sampling, and an end-of-run fabric snapshot.
 
 Both read the host's sysfs through a pod that already has it — the CSI node plugin — rather

@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Test Plan: Fleet Management on Open Cluster Management
 
 **Related design:** [`designs/design-management-hub.md`](../designs/design-management-hub.md)  

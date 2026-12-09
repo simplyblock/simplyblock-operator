@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StorageCluster reconciler: four paths, which are creation, adoption,
 // steady-state synchronization, and deletion.
 //
@@ -41,6 +44,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/source"
 
 	atlascp "github.com/simplyblock/atlas/controlplane"
+	"github.com/simplyblock/atlas/errs"
 	atlasnet "github.com/simplyblock/atlas/net"
 	"github.com/simplyblock/atlas/ptr"
 	"github.com/simplyblock/atlas/statemachine"
@@ -48,6 +52,7 @@ import (
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/cpinformer"
 	"github.com/simplyblock/simplyblock-operator/internal/cpinformer/subscriptions"
+	"github.com/simplyblock/simplyblock-operator/internal/problems"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
 	"github.com/simplyblock/simplyblock-operator/internal/webapi"
 )
@@ -129,6 +134,10 @@ type StorageClusterReconciler struct {
 	// stream's and for the same reason: a task belongs to a cluster and the
 	// cluster is the only object that knows when one exists.
 	TaskScopes *cpinformer.ScopeSet
+
+	// EventLogScopes, if set, streams this cluster's control-plane event log
+	// for the event bridge, opened and closed with the other streams.
+	EventLogScopes *cpinformer.ScopeSet
 
 	// BackupScopes are the data-protection band's streams, which are per
 	// cluster for the same reason the node stream is. They are a slice because
@@ -224,6 +233,14 @@ type CSIClusterEntry struct {
 	// set for a sync cluster that is one site of a stretched cluster, so a node
 	// plugin knows its site without reading its Node.
 	Site string `json:"site,omitempty"`
+	// Peer marks an entry a ReplicationPair registered for its target cluster
+	// on another control plane (ReplicationPair.spec.peer): ClusterEndpoint is
+	// that control plane's. This site's control plane does not list the
+	// cluster, so the prune of unlisted entries keeps it; the pair removes it.
+	Peer bool `json:"peer,omitempty"`
+	// ClusterCA is the PEM CA bundle a remote cluster's endpoint is verified
+	// against, in place of the driver's TLS settings. Empty is those settings.
+	ClusterCA string `json:"cluster_ca,omitempty"`
 }
 
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=storageclusters,verbs=get;list;watch;create;update;patch;delete
@@ -491,7 +508,7 @@ func (r *StorageClusterReconciler) postCluster(
 				r.Recorder.Eventf(cluster, nil, corev1.EventTypeWarning,
 					ClusterCreationFailed, ClusterCreationFailed,
 					"The control plane refused the cluster (status=%d): %s",
-					refusal.StatusCode, refusal.Body)
+					refusal.StatusCode, atlascp.ErrorDetail([]byte(refusal.Body)))
 			} else {
 				r.Recorder.Eventf(cluster, nil, corev1.EventTypeWarning,
 					ClusterCreationFailed, ClusterCreationFailed,
@@ -711,8 +728,7 @@ func (r *StorageClusterReconciler) persist(
 		status.ErasureCodingScheme = fmt.Sprintf("%dx%d", found.NDCS, found.NPCS)
 		status.Configured = true
 		status.MaxFaultTolerance = &ftt
-		status.MaxConcurrentWorkerRestarts = effectiveConcurrentRestarts(
-			cluster.Spec.MaxConcurrentWorkerRestarts, &ftt)
+		status.MaxConcurrentWorkerRestarts = statedWorkerCap(cluster.Spec.MaxConcurrentWorkerRestarts)
 		// The adoption record carries no rebalancing flag: it is the creation
 		// snapshot, and the steady-state pass rewrites the phase from the
 		// stream on the pass that follows.
@@ -824,17 +840,22 @@ func (r *StorageClusterReconciler) sync(
 		return ctrl.Result{RequeueAfter: clusterResync}, nil
 	}
 	r.recordLeaderSite(readCtx, cluster, reading)
+	r.recordBackupConfig(readCtx, cluster)
 	before := cluster.Status.Stretched.DeepCopy()
+	previousStatus := cluster.Status.Status
 
 	ftt := int32(reading.MaxFaultTolerance) //nolint:gosec // a fault tolerance is a small count
+	now := metav1.Now()
+	var floorChange problems.Change
+	var openProblems []simplyblockv1alpha2.OpenProblem
+	nodeProblems := r.problemSources(ctx, cluster)
 	err = r.writeStatus(ctx, cluster, func(status *simplyblockv1alpha2.StorageClusterStatus) {
 		status.Status = reading.Status
 		status.NQN = reading.NQN
 		status.Rebalancing = ptr.To(reading.Rebalancing)
 		status.ErasureCodingScheme = fmt.Sprintf("%dx%d", reading.NDCS, reading.NPCS)
 		status.MaxFaultTolerance = &ftt
-		status.MaxConcurrentWorkerRestarts = effectiveConcurrentRestarts(
-			cluster.Spec.MaxConcurrentWorkerRestarts, &ftt)
+		status.MaxConcurrentWorkerRestarts = statedWorkerCap(cluster.Spec.MaxConcurrentWorkerRestarts)
 		status.Phase = phaseFor(reading.Status, reading.Rebalancing, reading.Shrinking)
 		status.Tasks = tasks
 		status.Stretched = stretched
@@ -842,13 +863,64 @@ func (r *StorageClusterReconciler) sync(
 			status.ServiceClasses = serviceClasses
 		}
 		status.Array = array
+		status.WriteProtection = writeProtectionOf(reading.WriteProtectionV2)
+		status.DefaultSpdkImage = reading.DefaultSpdkImage
+		status.DefaultSpdkProxyImage = reading.DefaultSpdkProxyImage
+		// The write may be retried on a conflict, and the last attempt's
+		// changes are the ones written.
+		floorChange = setFloorProblem(status, cluster.Generation, reading, now)
+		openProblems = rollUpProblems(status, cluster.Name, nodeProblems)
 	})
 	if err != nil {
 		return ctrl.Result{}, err
 	}
+	problems.Announce(r.Recorder, cluster, floorChange)
+	observeProblems(cluster, openProblems)
 	r.announceStretched(cluster, before, stretched)
+	r.announceStatus(cluster, previousStatus, ftt)
 	r.observePhase(cluster)
 	return ctrl.Result{RequeueAfter: clusterResync}, nil
+}
+
+// announceStatus records the control plane's word for the cluster changing,
+// once: a Warning when it now serves less than before, a Normal when it is
+// back to active from one of those. The word, not the phase, is followed,
+// because a rebalance or a shrink stands in the phase for a degraded or
+// read-only cluster. Statuses on the way up (creation, activation, expansion)
+// are the creation machine's to report.
+func (r *StorageClusterReconciler) announceStatus(
+	cluster *simplyblockv1alpha2.StorageCluster, previous string, ftt int32,
+) {
+	current := lower(cluster.Status.Status)
+	previous = lower(previous)
+	if current == previous || r.Recorder == nil {
+		return
+	}
+	subject := fmt.Sprintf("cluster %s (uuid %s)", cluster.Name, cluster.Status.UUID)
+	warn := func(reason, what string) {
+		r.Recorder.Eventf(cluster, nil, corev1.EventTypeWarning, reason, actionSyncStatus,
+			"%s %s: the control plane reports it %q, max fault tolerance %d (was %q)",
+			subject, what, cluster.Status.Status, ftt, previous)
+	}
+	switch phaseFor(current, false, false) {
+	case simplyblockv1alpha2.StorageClusterPhaseDegraded:
+		if current == clusterStatusReadOnly {
+			warn(ClusterReadOnly, "is read-only and its volumes take no writes")
+		} else {
+			warn(ClusterDegraded, "is degraded")
+		}
+	case simplyblockv1alpha2.StorageClusterPhaseSuspended:
+		warn(ClusterSuspended, "is suspended and serves no I/O")
+	case simplyblockv1alpha2.StorageClusterPhaseUnavailable:
+		warn(ClusterUnavailable, "is in a state this operator cannot vouch for")
+	case simplyblockv1alpha2.StorageClusterPhaseOnline:
+		switch phaseFor(previous, false, false) {
+		case simplyblockv1alpha2.StorageClusterPhaseDegraded, simplyblockv1alpha2.StorageClusterPhaseSuspended,
+			simplyblockv1alpha2.StorageClusterPhaseUnavailable:
+			r.Recorder.Eventf(cluster, nil, corev1.EventTypeNormal, ClusterRecovered, actionSyncStatus,
+				"%s is active again, max fault tolerance %d (was %q)", subject, ftt, previous)
+		}
+	}
 }
 
 // reading is what the control plane currently says about one cluster, from the
@@ -893,7 +965,25 @@ func (r *StorageClusterReconciler) reading(
 		LostSite:          response.LostSite,
 		LostSiteState:     response.LostSiteState,
 		LeaderSite:        response.LeaderSite,
+
+		WriteProtectionV2:     response.WriteProtectionV2,
+		DefaultSpdkImage:      response.DefaultSpdkImage,
+		DefaultSpdkProxyImage: response.DefaultSpdkProxyImage,
 	}, nil
+}
+
+// writeProtectionOf is the generation the control plane reported, or empty when
+// it reported none: a control plane that predates the field has said nothing
+// about it, which is not the same as having said v1.
+func writeProtectionOf(v2 *bool) simplyblockv1alpha2.WriteProtectionVersion {
+	switch {
+	case v2 == nil:
+		return ""
+	case *v2:
+		return simplyblockv1alpha2.WriteProtectionV2
+	default:
+		return simplyblockv1alpha2.WriteProtectionV1
+	}
 }
 
 // readTasks is the window status.tasks publishes: the running and pending
@@ -982,8 +1072,11 @@ func (r *StorageClusterReconciler) emitTaskOutcome(
 		detail = ": " + outcome.Result
 	}
 
+	// A cancel is a decision, often that the task is no longer needed (a
+	// restart canceled because the node came back), not a failure: Normal, as
+	// the cancel operation reports it too. A task that gave up is the Warning.
 	if outcome.Canceled {
-		r.Recorder.Eventf(cluster, nil, corev1.EventTypeWarning,
+		r.Recorder.Eventf(cluster, nil, corev1.EventTypeNormal,
 			TaskCanceled, TaskCanceled,
 			"Task %s (%s) was canceled after %d retries%s",
 			previous.ID, previous.Type, retries, detail)
@@ -1080,6 +1173,7 @@ func (r *StorageClusterReconciler) teardown(
 	}
 
 	clusterPhaseState.DeletePartialMatch(map[string]string{"cluster": cluster.Name})
+	problemOpen.DeletePartialMatch(map[string]string{"namespace": cluster.Namespace, "cluster": cluster.Name})
 	operationActiveState.DeleteLabelValues(cluster.Name)
 
 	// Both spellings are removed. The rename is the one change in this
@@ -1251,6 +1345,45 @@ func (r *StorageClusterReconciler) backupConfig(
 	}, nil
 }
 
+// recordBackupConfig sends spec.backup to the control plane. Whether that is
+// still necessary is not tracked anywhere of this reconciler's own: spec.backup
+// is settable once, so its presence already says everything there is to say --
+// set, or not -- and a cluster that had it sent already (at creation, or by an
+// earlier pass of this one) answers with errs.ErrAlreadyExists, which is the
+// ordinary outcome of every such pass and carries nothing to report.
+//
+// The StorageCluster validating webhook refuses a content change to an
+// already-configured spec.backup before it ever reaches here, so a 400 past
+// that point is a genuine refusal -- an invalid location or credentials, not
+// a change the webhook let through -- and is reported rather than swallowed.
+func (r *StorageClusterReconciler) recordBackupConfig(
+	ctx context.Context, cluster *simplyblockv1alpha2.StorageCluster,
+) {
+	if cluster.Spec.Backup == nil {
+		return
+	}
+	backup, err := r.backupConfig(ctx, cluster)
+	if err != nil {
+		r.Recorder.Eventf(cluster, nil, corev1.EventTypeWarning,
+			BackupCredentialsError, BackupCredentialsError,
+			"The backup credentials could not be resolved: %v", err)
+		return
+	}
+	if backup == nil {
+		return
+	}
+	if err := r.API.SetClusterBackupConfig(ctx, cluster.Status.UUID, *backup); err != nil {
+		if errors.Is(err, errs.ErrAlreadyExists) {
+			return
+		}
+		r.Recorder.Eventf(cluster, nil, corev1.EventTypeWarning, BackupConfigRefused, BackupConfigRefused,
+			"the backup location was refused: %s", err)
+		return
+	}
+	r.Recorder.Eventf(cluster, nil, corev1.EventTypeNormal, BackupConfigured, BackupConfigured,
+		"the cluster's backup location is now configured")
+}
+
 // kmsConfig is the key store's endpoint. The regrouping under spec.kms is
 // Kubernetes-side only: the control plane keeps a discriminated kms_settings
 // (provider: vault | kmip), and this is where the two meet. spec.kms itself
@@ -1312,13 +1445,15 @@ func clusterSecretName(cluster *simplyblockv1alpha2.StorageCluster) string {
 func (r *StorageClusterReconciler) clusterSecret(
 	ctx context.Context, cluster *simplyblockv1alpha2.StorageCluster,
 ) (string, error) {
-	return readClusterSecret(ctx, r.Client, cluster)
+	return ReadClusterSecret(ctx, r.Client, cluster)
 }
 
-// readClusterSecret reads the secret a cluster's control-plane reads
-// authenticate with. A supercluster reads each member's capacity with it, so
-// it is a function of the client rather than of this reconciler.
-func readClusterSecret(
+// ReadClusterSecret reads the secret a cluster's control-plane reads
+// authenticate with. A supercluster reads each member's capacity with it, and
+// the StorageCluster validating webhook reads whether a cluster already has a
+// backup configuration with it, so it is a function of the client rather than
+// of this reconciler.
+func ReadClusterSecret(
 	ctx context.Context, r client.Reader, cluster *simplyblockv1alpha2.StorageCluster,
 ) (string, error) {
 	var secret corev1.Secret
@@ -1367,14 +1502,35 @@ func (r *StorageClusterReconciler) upsertCSICredentials(
 			Local:           true,
 			Sync:            ptr.BoolFromOrFalse(cluster.Spec.EnableSyncReplication),
 			Site:            cluster.StretchedSite(),
-		}, peers, err == nil)
+		}, peers, err == nil, remoteClusterIDs(ctx, r.Client, r.Namespace))
 	})
+}
+
+// remoteClusterIDs is every cluster ID the SimplyblockDrivers in namespace
+// declare in spec.remoteClusters. Their entries belong to the driver, so a peer
+// prune leaves them. A failed read returns nil, and the prune then skips
+// nothing it would not have skipped before remote clusters existed.
+func remoteClusterIDs(ctx context.Context, c client.Reader, namespace string) map[string]bool {
+	var drivers simplyblockv1alpha2.SimplyblockDriverList
+	if err := c.List(ctx, &drivers, client.InNamespace(namespace)); err != nil {
+		logf.FromContext(ctx).Info("the SimplyblockDrivers could not be read; remote cluster entries "+
+			"are not protected from this sync's peer prune", "error", err.Error())
+		return nil
+	}
+	ids := map[string]bool{}
+	for _, d := range drivers.Items {
+		for _, rc := range d.Spec.RemoteClusters {
+			ids[rc.ClusterID] = true
+		}
+	}
+	return ids
 }
 
 // mergeCSICredentials writes own into creds and, when the control plane's
 // cluster list was read, one non-local entry per other cluster of that
-// list, pruning non-local entries the list no longer has.
-func mergeCSICredentials(creds *CSICredentials, own CSIClusterEntry, peers []atlascp.Cluster, listed bool) {
+// list, pruning non-local entries the list no longer has. Entries of clusters
+// in remote are a SimplyblockDriver's, and are neither rewritten nor pruned.
+func mergeCSICredentials(creds *CSICredentials, own CSIClusterEntry, peers []atlascp.Cluster, listed bool, remote map[string]bool) {
 	replaced := false
 	for i := range creds.Clusters {
 		if creds.Clusters[i].ClusterID == own.ClusterID {
@@ -1391,7 +1547,7 @@ func mergeCSICredentials(creds *CSICredentials, own CSIClusterEntry, peers []atl
 	known := map[string]bool{}
 	for _, p := range peers {
 		known[p.ID] = true
-		if p.ID == own.ClusterID {
+		if p.ID == own.ClusterID || remote[p.ID] {
 			continue
 		}
 		entry := CSIClusterEntry{ClusterID: p.ID, ClusterEndpoint: own.ClusterEndpoint, ClusterSecret: p.Secret}
@@ -1415,7 +1571,7 @@ func mergeCSICredentials(creds *CSICredentials, own CSIClusterEntry, peers []atl
 	}
 	kept := creds.Clusters[:0]
 	for _, e := range creds.Clusters {
-		if e.Local || known[e.ClusterID] {
+		if e.Local || e.Peer || known[e.ClusterID] || remote[e.ClusterID] {
 			kept = append(kept, e)
 		}
 	}
@@ -1437,17 +1593,28 @@ func (r *StorageClusterReconciler) removeCSICredentials(
 	})
 }
 
-// editCSICredentials applies one change to the aggregate Secret. It retries on
-// conflict because every cluster in the deployment writes the same object.
+// editCSICredentials applies one change to the aggregate Secret.
 func (r *StorageClusterReconciler) editCSICredentials(
 	ctx context.Context, edit func(*CSICredentials),
+) error {
+	return EditCSICredentials(ctx, r.Client, r.Namespace, edit)
+}
+
+// EditCSICredentials applies one change to the aggregate Secret in namespace,
+// creating it when absent. Every writer of the Secret goes through it: the
+// StorageCluster reconciler for local and peer entries, the SimplyblockDriver
+// reconciler for remote ones, and a ReplicationPair for the entry of a peer on
+// another control plane. It retries on conflict because they all write the
+// same object.
+func EditCSICredentials(
+	ctx context.Context, c client.Client, namespace string, edit func(*CSICredentials),
 ) error {
 	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{
 			Name:      csiCredentialsSecret,
-			Namespace: r.Namespace,
+			Namespace: namespace,
 		}}
-		_, err := controllerutil.CreateOrUpdate(ctx, r.Client, secret, func() error {
+		_, err := controllerutil.CreateOrUpdate(ctx, c, secret, func() error {
 			var creds CSICredentials
 			if data, ok := secret.Data["secret.json"]; ok {
 				_ = json.Unmarshal(data, &creds)
@@ -1477,6 +1644,9 @@ func (r *StorageClusterReconciler) openStreams(cluster *simplyblockv1alpha2.Stor
 	if r.TaskScopes != nil {
 		r.TaskScopes.Add(cpinformer.Scope{cluster.Status.UUID})
 	}
+	if r.EventLogScopes != nil {
+		r.EventLogScopes.Add(cpinformer.Scope{cluster.Status.UUID})
+	}
 	for _, registrar := range r.BackupRegistrars {
 		registrar.RegisterCluster(cluster.Status.UUID, client.ObjectKeyFromObject(cluster))
 	}
@@ -1495,6 +1665,9 @@ func (r *StorageClusterReconciler) closeStreams(clusterUUID string) {
 	}
 	if r.TaskScopes != nil {
 		r.TaskScopes.Remove(cpinformer.Scope{clusterUUID})
+	}
+	if r.EventLogScopes != nil {
+		r.EventLogScopes.Remove(cpinformer.Scope{clusterUUID})
 	}
 	for _, scopes := range r.BackupScopes {
 		scopes.Remove(cpinformer.Scope{clusterUUID})
@@ -1679,7 +1852,7 @@ func phaseFor(status string, rebalancing, shrinking bool) simplyblockv1alpha2.St
 			return simplyblockv1alpha2.StorageClusterPhaseRebalancing
 		}
 		return simplyblockv1alpha2.StorageClusterPhaseOnline
-	case "degraded", "read_only":
+	case "degraded", clusterStatusReadOnly:
 		if shrinking {
 			return simplyblockv1alpha2.StorageClusterPhaseShrinking
 		}

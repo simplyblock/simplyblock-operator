@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StoragePool reconciler: one tenancy unit within a StorageCluster, carried
 // from a spec somebody applied to a pool the control plane has created.
 //
@@ -181,7 +184,7 @@ func parsePoolResponse(data []byte) (poolDTO, error) {
 		return legacy.toDTO(), nil
 	default:
 		return poolDTO{}, fmt.Errorf(
-			"the pool response carries neither an id nor a uuid: %s", string(data))
+			"the pool response carries neither an id nor a uuid: %s", webapi.ErrorDetail(data))
 	}
 }
 
@@ -415,7 +418,7 @@ func (r *StoragePoolReconciler) reconcileCreate(
 			"status", status, "response", string(body))
 		r.event(p, corev1.EventTypeWarning, PoolCreationFailed,
 			"the control plane refused to create pool %q (status %d): %s",
-			p.Name, status, string(body))
+			p.Name, status, webapi.ErrorDetail(body))
 		return ctrl.Result{RequeueAfter: requeueBackend}, nil
 	}
 
@@ -674,7 +677,7 @@ func (r *StoragePoolReconciler) callHost(
 	body, status, err := api.Do(ctx, method, endpoint, poolHostParams{HostNQN: host})
 	if err != nil || status >= 300 {
 		if err == nil {
-			err = fmt.Errorf("unexpected status %d: %s", status, string(body))
+			err = fmt.Errorf("unexpected status %d: %s", status, webapi.ErrorDetail(body))
 		}
 		return fmt.Errorf("%s host %s: %w", strings.ToLower(method), host, err)
 	}
@@ -753,7 +756,7 @@ func (r *StoragePoolReconciler) syncStatus(
 	// nothing, which is not the same as a pool that named no nodes at all.
 	if len(p.Spec.AllowedNodes) > 0 && len(resolved) == 0 {
 		p.Status.Phase = simplyblockv1alpha2.StoragePoolPhasePending
-		p.Status.Message = "every node in spec.allowedNodes resolves to nothing, so the pool can place no volume"
+		p.Status.Message = msgNoAllowedNode
 	}
 
 	if equality(base.Status, p.Status) {
@@ -762,7 +765,44 @@ func (r *StoragePoolReconciler) syncStatus(
 	if err := r.Status().Patch(ctx, p, client.MergeFrom(base)); err != nil {
 		return ctrl.Result{}, err
 	}
+	r.announceStatus(p, base.Status)
 	return ctrl.Result{}, nil
+}
+
+// announceStatus records, once and after the status is written, a change in
+// whether volumes can be made in the pool: the control plane disabling it or
+// enabling it again, and its allowed nodes ceasing to resolve to any node or
+// resolving again.
+func (r *StoragePoolReconciler) announceStatus(
+	p *simplyblockv1alpha2.StoragePool, before simplyblockv1alpha2.StoragePoolStatus,
+) {
+	if r.Recorder == nil {
+		return
+	}
+	subject := fmt.Sprintf("pool %s (uuid %s)", p.Name, p.Status.UUID)
+	wasInactive := before.Status == poolStatusInactive
+	isInactive := p.Status.Status == poolStatusInactive
+	switch {
+	case isInactive && !wasInactive:
+		r.Recorder.Eventf(p, nil, corev1.EventTypeWarning, PoolInactive, actionSyncStatus,
+			"%s is disabled in the control plane: no volume can be created in it until it is enabled", subject)
+	case wasInactive && !isInactive:
+		r.Recorder.Eventf(p, nil, corev1.EventTypeNormal, PoolActive, actionSyncStatus,
+			"%s is enabled in the control plane again (status %q)", subject, p.Status.Status)
+	}
+
+	wasUnplaceable := before.Phase == simplyblockv1alpha2.StoragePoolPhasePending && before.Message == msgNoAllowedNode
+	isUnplaceable := p.Status.Phase == simplyblockv1alpha2.StoragePoolPhasePending && p.Status.Message == msgNoAllowedNode
+	switch {
+	case isUnplaceable && !wasUnplaceable:
+		r.Recorder.Eventf(p, nil, corev1.EventTypeWarning, AllowedNodesUnresolved, actionSyncStatus,
+			"%s can place no volume: none of spec.allowedNodes (%s) resolves to a node", subject,
+			strings.Join(p.Spec.AllowedNodes, ", "))
+	case wasUnplaceable && !isUnplaceable:
+		r.Recorder.Eventf(p, nil, corev1.EventTypeNormal, AllowedNodesResolved, actionSyncStatus,
+			"%s can place volumes again: spec.allowedNodes resolves to %s", subject,
+			strings.Join(p.Status.AllowedNodes, ", "))
+	}
 }
 
 // applyLimits sends spec.limits to the control plane when the pool's generation
@@ -796,7 +836,7 @@ func (r *StoragePoolReconciler) applyLimits(
 	body, status, err := api.Do(ctx, http.MethodPut, endpoint, params)
 	if err != nil || status >= 300 {
 		if err == nil {
-			err = fmt.Errorf("unexpected status %d: %s", status, string(body))
+			err = fmt.Errorf("unexpected status %d: %s", status, webapi.ErrorDetail(body))
 		}
 		return fmt.Errorf("update pool %s: %w", p.Name, err)
 	}
@@ -813,7 +853,7 @@ func (r *StoragePoolReconciler) readPool(
 	body, status, err := api.Do(ctx, http.MethodGet, endpoint, nil)
 	if err != nil || status >= 300 {
 		if err == nil {
-			err = fmt.Errorf("unexpected status %d: %s", status, string(body))
+			err = fmt.Errorf("unexpected status %d: %s", status, webapi.ErrorDetail(body))
 		}
 		return poolDTO{}, fmt.Errorf("read pool %s: %w", poolUUID, err)
 	}

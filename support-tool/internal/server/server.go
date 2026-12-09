@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The HTTP side of the support tool: the page, and the JSON API the page calls
 // to upload a bundle, read its analysis, and build a ClusterDeploymentConfig.
 //
@@ -154,11 +157,7 @@ func (s *Server) build(w http.ResponseWriter, r *http.Request) {
 	}
 	view := analysis.ViewOf(cdc)
 	view.Findings = analysis.CheckCDC(b, cdc)
-	// A document has no field for a forced journal: forcing it is accepting
-	// the tie, so the warning is the editor's to drop.
-	if !req.Cluster.ForceJournalDevice {
-		view.Findings = append(view.Findings, analysis.JournalTies(b, cdc)...)
-	}
+	view.Findings = append(view.Findings, analysis.JournalTies(b, cdc)...)
 	reply(w, view)
 }
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package atlas is the root of the simplyblock shared library used by the
 // Kubernetes operator and the CSI driver.
 //
@@ -13,6 +16,9 @@
 //
 //	nvme            Discover and look up local NVMe controllers and namespaces.
 //	nvmeof          Connect and disconnect NVMe-oF (TCP) targets.
+//	nvmepr          Register, acquire, and preempt a namespace's persistent
+//	                reservation, and read who is registered under which host;
+//	                nvmepr/test is an in-memory namespace for tests.
 //	nqn             Build and parse NVMe Qualified Names.
 //	blockdev        What a Linux block device is, and what it carries: the
 //	                reading a formatting decision rests on, plus the scan that

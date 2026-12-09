@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Whether StoragePoolReconciler reaches the control plane the ControlPlane
 // object resolves to, and authenticates as its cluster once that cluster's
 // secret is known -- rather than always the hardcoded in-cluster Service

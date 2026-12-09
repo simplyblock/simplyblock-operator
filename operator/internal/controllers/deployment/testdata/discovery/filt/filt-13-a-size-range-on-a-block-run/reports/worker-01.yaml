@@ -1,8 +1,11 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 apiVersion: v1
 data:
   report.json: |-
     {
-      "version": 12,
+      "version": 14,
       "node": "worker-01",
       "probedAt": "2026-09-18T09:00:00Z",
       "cpu": {
@@ -118,6 +121,10 @@ data:
         {
           "name": "sda",
           "path": "/dev/sda",
+          "stablePath": "/dev/disk/by-id/virtio-sda",
+          "links": [
+            "/dev/disk/by-id/virtio-sda"
+          ],
           "sizeBytes": 549755813888,
           "kind": "Disk",
           "transport": "Virtio",
@@ -128,6 +135,10 @@ data:
         {
           "name": "sdb",
           "path": "/dev/sdb",
+          "stablePath": "/dev/disk/by-id/virtio-sdb",
+          "links": [
+            "/dev/disk/by-id/virtio-sdb"
+          ],
           "sizeBytes": 2199023255552,
           "kind": "Disk",
           "transport": "Virtio",
@@ -138,6 +149,10 @@ data:
         {
           "name": "sdc",
           "path": "/dev/sdc",
+          "stablePath": "/dev/disk/by-id/virtio-sdc",
+          "links": [
+            "/dev/disk/by-id/virtio-sdc"
+          ],
           "sizeBytes": 2199023255552,
           "kind": "Disk",
           "transport": "Virtio",
@@ -148,6 +163,10 @@ data:
         {
           "name": "vdb",
           "path": "/dev/vdb",
+          "stablePath": "/dev/disk/by-id/virtio-vdb",
+          "links": [
+            "/dev/disk/by-id/virtio-vdb"
+          ],
           "sizeBytes": 4398046511104,
           "kind": "Disk",
           "transport": "Virtio",
@@ -158,6 +177,10 @@ data:
         {
           "name": "vdc",
           "path": "/dev/vdc",
+          "stablePath": "/dev/disk/by-id/virtio-vdc",
+          "links": [
+            "/dev/disk/by-id/virtio-vdc"
+          ],
           "sizeBytes": 4398046511104,
           "kind": "Disk",
           "transport": "Virtio",
@@ -168,6 +191,10 @@ data:
         {
           "name": "vdd",
           "path": "/dev/vdd",
+          "stablePath": "/dev/disk/by-id/virtio-vdd",
+          "links": [
+            "/dev/disk/by-id/virtio-vdd"
+          ],
           "sizeBytes": 4398046511104,
           "kind": "Disk",
           "transport": "Virtio",

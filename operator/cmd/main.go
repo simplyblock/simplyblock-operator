@@ -1,18 +1,5 @@
-/*
-Copyright 2025.
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-    http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
-*/
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
 
 package main
 
@@ -32,6 +19,7 @@ import (
 
 	"github.com/simplyblock/atlas/controlplane"
 	"github.com/simplyblock/atlas/freeze/freezerpc"
+	atlaskube "github.com/simplyblock/atlas/kube"
 	"github.com/simplyblock/atlas/link"
 	"github.com/simplyblock/atlas/placement/placementrpc"
 	atlasprom "github.com/simplyblock/atlas/prometheus"
@@ -67,7 +55,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
-	volumegroupsnapshotv1beta1 "github.com/kubernetes-csi/external-snapshotter/client/v8/apis/volumegroupsnapshot/v1beta1"
 	snapshotv1 "github.com/kubernetes-csi/external-snapshotter/client/v8/apis/volumesnapshot/v1"
 	workv1 "open-cluster-management.io/api/work/v1"
 
@@ -81,14 +68,18 @@ import (
 	controlplanecontroller "github.com/simplyblock/simplyblock-operator/internal/controllers/controlplane"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/deployment"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/driver"
+	"github.com/simplyblock/simplyblock-operator/internal/controllers/eventbridge"
 	nodecontroller "github.com/simplyblock/simplyblock-operator/internal/controllers/node"
 	objectstorecontrollers "github.com/simplyblock/simplyblock-operator/internal/controllers/objectstore"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/pool"
+	replicationcontrollers "github.com/simplyblock/simplyblock-operator/internal/controllers/replication"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/twonode"
 	twonodecp "github.com/simplyblock/simplyblock-operator/internal/controllers/twonode/cpadapter"
+	"github.com/simplyblock/simplyblock-operator/internal/controllers/virtualization"
 	volumecontrollers "github.com/simplyblock/simplyblock-operator/internal/controllers/volume"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/vrgfollow"
 	"github.com/simplyblock/simplyblock-operator/internal/csilink"
+	"github.com/simplyblock/simplyblock-operator/internal/mdsstate"
 	"github.com/simplyblock/simplyblock-operator/internal/placement"
 	"github.com/simplyblock/simplyblock-operator/internal/switchover"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
@@ -104,8 +95,13 @@ var (
 )
 
 const (
+	// eventLogQueue is how many batches of control-plane log entries wait for
+	// the event bridge before one is dropped and reported as a gap.
+	eventLogQueue       = 1000
+	certManagerAPIGroup = "cert-manager.io"
+	// openShiftConfigAPIGroup detects an OpenShift cluster for the NUMA device
+	// plugin's SELinux type, unrelated to the control plane's TLS provider.
 	openShiftConfigAPIGroup = "config.openshift.io"
-	certManagerAPIGroup     = "cert-manager.io"
 	// ocmWorkGroupVersion is OCM's work API group/version, and ocmManifestWorkResource
 	// the ManifestWork resource within it. ManifestWork is served only on the hub;
 	// a managed cluster serves the SAME group/version for AppliedManifestWork (the
@@ -155,12 +151,14 @@ func init() {
 	utilruntime.Must(apiextensionsv1.AddToScheme(scheme))
 	utilruntime.Must(simplyblockv1alpha1.AddToScheme(scheme))
 	// v1alpha2 is the shape every controller reads for the kinds that have one.
-	// v1alpha1 stays registered because it is still the storage version and still
-	// served (design-property-renames.md §3.8).
+	// v1alpha1 stays registered for the kinds that exist only at v1alpha1; the
+	// installed CRDs of the kinds that moved do not serve it
+	// (design-property-renames.md §3.2).
 	utilruntime.Must(simplyblockv1alpha2.AddToScheme(scheme))
-	// external-snapshotter VolumeGroupSnapshot: the operator serves a validating
-	// webhook on it (design §9.4) but does not own the CRD.
-	utilruntime.Must(volumegroupsnapshotv1beta1.AddToScheme(scheme))
+	// external-snapshotter VolumeGroupSnapshot is deliberately not registered:
+	// a cluster serves it at v1beta1, v1beta2, or v1, and a typed read pins one.
+	// The operator reads it through internal/groupsnapshot instead, at the
+	// version served (GitHub #978).
 	// external-snapshotter VolumeSnapshot: the VolumeGroupSnapshotOps restore
 	// enumerates a group snapshot's member snapshots (design §7.4).
 	utilruntime.Must(snapshotv1.AddToScheme(scheme))
@@ -192,22 +190,14 @@ func validateTLSConfiguration(discoveryClient serverGroupsGetter, providerSet bo
 		return fmt.Errorf("unsupported SB_TLS_PROVIDER %q", tlsProvider)
 	}
 
-	requiredGroup := openShiftConfigAPIGroup
-	switch utils.NormalizeTLSProvider(tlsProvider) {
-	case utils.TLSProviderCertManager:
-		requiredGroup = certManagerAPIGroup
-	case utils.TLSProviderOpenShift:
-		requiredGroup = openShiftConfigAPIGroup
-	}
-
-	served, err := serverHasGroup(discoveryClient, requiredGroup)
+	served, err := serverHasGroup(discoveryClient, certManagerAPIGroup)
 	if err != nil {
 		return err
 	}
 	if served {
 		return nil
 	}
-	return fmt.Errorf("SB_TLS_PROVIDER=%q requires API group %q", tlsProvider, requiredGroup)
+	return fmt.Errorf("SB_TLS_PROVIDER=%q requires API group %q", tlsProvider, certManagerAPIGroup)
 }
 
 // nolint:gocyclo
@@ -269,6 +259,11 @@ func main() {
 		"The fleet agent's namespace, where it publishes the CA it serves with.")
 	flag.StringVar(&siteLinkTokenPath, "site-link-token-path", "/var/run/secrets/simplyblock/site-link/token",
 		"The projected ServiceAccount token, with the site link's audience, the agent verifies.")
+	var hubWorkAgentUsername string
+	flag.StringVar(&hubWorkAgentUsername, "hub-work-agent-username",
+		"system:serviceaccount:open-cluster-management-agent:klusterlet-work-sa",
+		"The username the hub's ManifestWorks are applied under on this cluster, the \"hub\" writer "+
+			"a +simplyblock:operatorManaged:writers=hub field admits besides the operator.")
 	flag.StringVar(&csiLinkClientCAFile, "csi-link-client-ca-file", "",
 		"The CA bundle that verifies the CSI peers' client certificates. Set, the link requires "+
 			"mutual TLS, admitting only the CSI node and controller client certificates.")
@@ -335,6 +330,13 @@ func main() {
 		os.Exit(1)
 	}
 	operatorNamespace := strings.TrimSpace(string(nsBytes))
+	// The operator-managed-fields validator admits the operator by its exact
+	// username, because other workloads share its namespace.
+	operatorUsername, err := internalwebhook.ServiceAccountUsername(internalwebhook.ServiceAccountTokenPath)
+	if err != nil {
+		setupLog.Error(err, "unable to determine the operator's service-account username")
+		os.Exit(1)
+	}
 
 	if latencyPercentile != "p50" && latencyPercentile != "p99" {
 		setupLog.Error(nil, "invalid --latency-percentile (must be \"p50\" or \"p99\")",
@@ -481,6 +483,9 @@ func main() {
 		setupLog.Error(err, "unable to build the placement service")
 		os.Exit(1)
 	}
+	// The metadata server's takeover, declared here so the hub can wake it when
+	// a guest's link ends. It is set further down, before the hub accepts.
+	var mdsFailover *controller.MDSFailoverReconciler
 	// A striped volume's freeze (atlas-lib/freeze/freezerpc) is relayed from
 	// the CSI controller to the node that stages the volume: the controller has
 	// no link to a node, and both link to here. The registry the relay reaches
@@ -520,6 +525,12 @@ func main() {
 				freezeRelay.Register(r)
 			},
 			Capabilities: append(placementrpc.Capabilities(), freezerpc.Capabilities()...),
+			MDSHeartbeat: link.Heartbeat{Interval: time.Second, Misses: 3},
+			OnDisconnect: func(id link.PeerID) {
+				if mdsFailover != nil {
+					mdsFailover.NotifyLinkLost(id)
+				}
+			},
 		})
 		if err != nil {
 			setupLog.Error(err, "unable to set up the CSI link")
@@ -597,6 +608,24 @@ func main() {
 		}
 	}
 
+	// PersistentVolumes by CSI volume handle, for the aggregated metrics API's
+	// join and the event bridge's volume mapping. The key function is
+	// atlas-lib's, shared with the CSI driver's client-go indexer, so every
+	// reader resolves a handle the same way, and only simplyblock-provisioned
+	// volumes are keyed at all. It is registered once, here, because a field
+	// index registered twice is an error.
+	if err := mgr.GetFieldIndexer().IndexField(context.Background(), &corev1.PersistentVolume{},
+		atlaskube.IndexPVByVolumeHandle, func(object client.Object) []string {
+			pv, ok := object.(*corev1.PersistentVolume)
+			if !ok {
+				return nil
+			}
+			return atlaskube.VolumeHandleKeys(pv)
+		}); err != nil {
+		setupLog.Error(err, "unable to index PersistentVolumes by volume handle")
+		os.Exit(1)
+	}
+
 	cpSubscriptions := cpinformer.NewSubscriptionManager(streamCfg, ctrl.Log.WithName("cpinformer"), cpinformer.LeaderOnly)
 	deviceSubscription := subscriptions.NewDeviceSubscription()
 	deviceScopes := cpSubscriptions.AddSubscription(deviceSubscription)
@@ -623,6 +652,19 @@ func main() {
 	backupScopes := cpSubscriptions.AddSubscription(backupSubscription)
 	backupPolicySubscription := subscriptions.NewBackupPolicySubscription()
 	backupPolicyScopes := cpSubscriptions.AddSubscription(backupPolicySubscription)
+	// Each cluster's event log, scoped per cluster like the node stream, feeds
+	// the event bridge, which records the entries worth it as events on the
+	// objects they are about (design-control-plane-event-bridge.md).
+	eventLogSubscription := subscriptions.NewEventLogSubscription(eventLogQueue)
+	eventLogScopes := cpSubscriptions.AddSubscription(eventLogSubscription)
+	if err := mgr.Add(&eventbridge.Bridge{
+		Client:   mgr.GetClient(),
+		Source:   eventLogSubscription,
+		Backfill: eventbridge.NewBackfill(webapi.NewClient(streamCfg.Endpoint)),
+	}); err != nil {
+		setupLog.Error(err, "unable to add the control-plane event bridge")
+		os.Exit(1)
+	}
 	// How full a node is exists only in the metrics the control plane exports,
 	// so it comes from Prometheus rather than from the API or the stream. An
 	// endpoint that cannot be reached leaves the capacity absent from the
@@ -642,9 +684,24 @@ func main() {
 		Recorder:          mgr.GetEventRecorder("nfsexport-controller"),
 		OperatorNamespace: operatorNamespace,
 	}
+	// The metadata server's takeover. It needs the link to reach each guest, so
+	// it exists only with the link on; without it the driver coordinator still
+	// runs, with no switchover hook, and holds a scale-down.
+	mdsHosts := &controller.MDSHostGate{}
 	if csiPeers != nil {
 		nfsExportReconciler.Assembler = controller.NewLinkAssembler(csiPeers)
 		nfsExportReconciler.Flows = csilink.NewFlows(csilink.RegistryNodePeers(csiPeers))
+		mdsGuests := csilink.NewMDSGuests(csiPeers)
+		nfsExportReconciler.Serving = controller.NewMDSServingGate(mgr.GetClient(), operatorNamespace, mdsGuests)
+		mdsFailover = &controller.MDSFailoverReconciler{
+			Client:            mgr.GetClient(),
+			Recorder:          mgr.GetEventRecorder("mds-failover"),
+			Guests:            mdsGuests,
+			LeaseReader:       mgr.GetAPIReader(),
+			Exports:           nfsExportReconciler,
+			OperatorNamespace: operatorNamespace,
+			Hosts:             mdsHosts,
+		}
 	}
 	if err := nfsExportReconciler.SetupWithManager(ctrlMgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "NFSExport")
@@ -679,6 +736,12 @@ func main() {
 	if err := mgr.Add(&objectstorecontrollers.Collector{Client: mgr.GetClient()}); err != nil {
 		setupLog.Error(err, "unable to add the S3Bucket/ObjectStore collector")
 		os.Exit(1)
+	}
+	if mdsFailover != nil {
+		if err := mdsFailover.SetupWithManager(ctrlMgr); err != nil {
+			setupLog.Error(err, "unable to create controller", "controller", "MDSFailover")
+			os.Exit(1)
+		}
 	}
 	if err := (&nodecontroller.StorageDeviceReconciler{
 		Client:   mgr.GetClient(),
@@ -866,18 +929,24 @@ func main() {
 		peerSite = siteLink
 	}
 
+	// Shared with the StorageCluster validating webhook below, which asks it
+	// the same question sync() does -- does this cluster already have a
+	// backup configuration -- rather than building a second client.
+	clusterControlPlane := clustercontroller.NewControlPlane(controlPlaneEndpoint, controlPlaneCredential)
+
 	if err := (&clustercontroller.StorageClusterReconciler{
-		SiteLink:     siteLinkProber,
-		Client:       mgr.GetClient(),
-		Scheme:       mgr.GetScheme(),
-		Recorder:     mgr.GetEventRecorder("storagecluster-controller"),
-		API:          clustercontroller.NewControlPlane(controlPlaneEndpoint, controlPlaneCredential),
-		Namespace:    operatorNamespace,
-		Clusters:     clusterSubscription,
-		Tasks:        taskSubscription,
-		NodeScopes:   nodeScopes,
-		TaskScopes:   taskScopes,
-		BackupScopes: []*cpinformer.ScopeSet{backupScopes, backupPolicyScopes},
+		SiteLink:       siteLinkProber,
+		Client:         mgr.GetClient(),
+		Scheme:         mgr.GetScheme(),
+		Recorder:       mgr.GetEventRecorder("storagecluster-controller"),
+		API:            clusterControlPlane,
+		Namespace:      operatorNamespace,
+		Clusters:       clusterSubscription,
+		Tasks:          taskSubscription,
+		NodeScopes:     nodeScopes,
+		TaskScopes:     taskScopes,
+		EventLogScopes: eventLogScopes,
+		BackupScopes:   []*cpinformer.ScopeSet{backupScopes, backupPolicyScopes},
 		// Every subscription that names a StorageCluster needs the same
 		// mapping, and this reconciler is the only party that knows both the
 		// backend id and the object it was adopted as.
@@ -1081,6 +1150,7 @@ func main() {
 		Recorder: mgr.GetEventRecorder("storagenode-controller"),
 		API:      nodecontroller.NewControlPlane(controlPlaneEndpoint),
 		Nodes:    nodeSubscription,
+		Clusters: clusterSubscription,
 		Registries: []nodecontroller.NodeObjectRegistry{
 			deviceSubscription, nodeSubscription,
 		},
@@ -1219,12 +1289,24 @@ func main() {
 	if siteLinkEnabled {
 		driverSiteLink = &driver.SiteLinkConfig{Address: siteLinkAddr, AgentNamespace: siteLinkNamespace}
 	}
+	// The metadata server's state volume and allowed hosts go through the
+	// control plane of the volume's cluster: a remote cluster's own endpoint,
+	// or the local one the data-protection band writes through.
+	mdsStateCoordinator := &mdsstate.Coordinator{
+		Client: mgr.GetClient(),
+		APIFor: driver.StateVolumeAPI(mgr.GetClient(), backupAPI),
+	}
+	if mdsFailover != nil {
+		mdsStateCoordinator.Switchover = mdsFailover
+	}
 	if err := (&driver.SimplyblockDriverReconciler{
 		Client:    mgr.GetClient(),
 		Scheme:    mgr.GetScheme(),
 		Recorder:  mgr.GetEventRecorder("simplyblockdriver-controller"),
 		Snapshots: &driver.DiscoveredSnapshotAPI{Discovery: operatorOpsDiscovery},
 		SiteLink:  driverSiteLink,
+		MDSState:  mdsStateCoordinator,
+		OnHosts:   mdsHosts.Update,
 	}).SetupWithManager(ctrlMgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "SimplyblockDriver")
 		os.Exit(1)
@@ -1316,6 +1398,7 @@ func main() {
 		Client:           mgr.GetClient(),
 		Scheme:           mgr.GetScheme(),
 		EndpointResolver: controlPlaneEndpoint,
+		CSINamespace:     operatorNamespace,
 	}).SetupWithManager(ctrlMgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "ReplicationPair")
 		os.Exit(1)
@@ -1323,9 +1406,10 @@ func main() {
 	// Two-node arbitration (sbcli docs/design/two-node-arbitration.md §9): follows the
 	// arbiter's record and taints the Kubernetes node of a fenced storage node.
 	if err := (&twonode.ArbitrationReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
-		API:    &twonodecp.Adapter{Reader: mgr.GetClient(), EndpointResolver: controlPlaneEndpoint},
+		Client:   mgr.GetClient(),
+		Scheme:   mgr.GetScheme(),
+		API:      &twonodecp.Adapter{Reader: mgr.GetClient(), EndpointResolver: controlPlaneEndpoint},
+		Recorder: mgr.GetEventRecorder("twonode-arbitration"),
 	}).SetupWithManager(ctrlMgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "TwoNodeArbitration")
 		os.Exit(1)
@@ -1333,9 +1417,10 @@ func main() {
 	// NodeHealthCheck's external remediation for a storage-fenced node (sbcli
 	// docs/design/two-node-kubernetes-fencing.md §1): the out-of-service taint.
 	if err := (&twonode.RemediationReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
-		API:    &twonodecp.Adapter{Reader: mgr.GetClient(), EndpointResolver: controlPlaneEndpoint},
+		Client:   mgr.GetClient(),
+		Scheme:   mgr.GetScheme(),
+		API:      &twonodecp.Adapter{Reader: mgr.GetClient(), EndpointResolver: controlPlaneEndpoint},
+		Recorder: mgr.GetEventRecorder("storage-fence-remediation"),
 	}).SetupWithManager(ctrlMgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "StorageFenceRemediation")
 		os.Exit(1)
@@ -1362,6 +1447,32 @@ func main() {
 		Recorder: mgr.GetEventRecorder("volumegroupsnapshotops-controller"),
 	}).SetupWithManager(ctrlMgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "VolumeGroupSnapshotOps")
+		os.Exit(1)
+	}
+	// The Fence action of a VolumeGroupReplicationOps (design-
+	// volumegroupreplicationops.md) reaches this site's control plane the way the
+	// switchover does, and reads the csi-addons objects uncached, so it starts
+	// whether or not they are served.
+	fenceBackend := &switchover.Backend{
+		Endpoint:   controlplanecontroller.NewEndpointResolver(mgr.GetClient(), operatorNamespace),
+		Credential: controlplanecontroller.NewCredentialResolver(mgr.GetClient(), operatorNamespace),
+	}
+	if cfg, err := webapi.ControlPlaneConfig(); err == nil {
+		fenceBackend.Transport = cfg.Transport
+	}
+	if err := (&replicationcontrollers.VolumeGroupReplicationOpsReconciler{
+		Client:    mgr.GetClient(),
+		APIReader: mgr.GetAPIReader(),
+		Recorder:  mgr.GetEventRecorder("volumegroupreplicationops-controller"),
+		ControlPlane: func(ctx context.Context) (replicationcontrollers.GroupFencer, error) {
+			c, err := fenceBackend.Client(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return c, nil
+		},
+	}).SetupWithManager(ctrlMgr); err != nil {
+		setupLog.Error(err, "unable to create controller", "controller", "VolumeGroupReplicationOps")
 		os.Exit(1)
 	}
 	// The TestFailover controller watches OCM ManifestWork, which only the hub
@@ -1454,6 +1565,35 @@ func main() {
 		os.Exit(1)
 	}
 
+	// CDI's StorageProfiles of simplyblock's classes, which nothing else fills
+	// and without which a VM's disk is not claimed ReadWriteMany.
+	registerStorageProfiles := func() error {
+		if err := (&virtualization.StorageProfileReconciler{
+			Client:   mgr.GetClient(),
+			Scheme:   mgr.GetScheme(),
+			Recorder: mgr.GetEventRecorder("storageprofile-controller"),
+		}).SetupWithManager(ctrlMgr); err != nil {
+			return fmt.Errorf("controller StorageProfile: %w", err)
+		}
+		return nil
+	}
+	hasCDI, err := serverHasResource(workDiscovery, cdiGroupVersion, cdiStorageProfileResource)
+	if err != nil {
+		setupLog.Error(err, "unable to determine whether CDI's StorageProfile is served")
+		os.Exit(1)
+	}
+	if hasCDI {
+		if err := registerStorageProfiles(); err != nil {
+			setupLog.Error(err, "unable to create controller")
+			os.Exit(1)
+		}
+	} else if err := mgr.Add(&cdiLateStart{
+		log: setupLog, disc: workDiscovery, register: registerStorageProfiles,
+	}); err != nil {
+		setupLog.Error(err, "unable to add the CDI StorageProfile watcher")
+		os.Exit(1)
+	}
+
 	// +kubebuilder:scaffold:builder
 
 	// Provision the admission webhooks' serving certificate at runtime (self-signed
@@ -1483,6 +1623,15 @@ func main() {
 			}})
 		setupLog.Info("registered storagenode validating webhook")
 
+		mgr.GetWebhookServer().Register("/validate-operator-managed-fields",
+			&webhook.Admission{Handler: &internalwebhook.OperatorManagedValidator{
+				Scheme:           mgr.GetScheme(),
+				OperatorUsername: operatorUsername,
+				Writers:          map[string][]string{"hub": {hubWorkAgentUsername}},
+				ResolveWriter:    csiControllerWriter(mgr.GetClient()),
+			}})
+		setupLog.Info("registered operator-managed-fields validating webhook", "operator", operatorUsername)
+
 		mgr.GetWebhookServer().Register("/validate-storage-simplyblock-io-v1alpha1-replicationops",
 			&webhook.Admission{Handler: &internalwebhook.ReplicationOpsValidator{Client: mgr.GetClient()}})
 		setupLog.Info("registered replicationops validating webhook")
@@ -1500,8 +1649,9 @@ func main() {
 
 		mgr.GetWebhookServer().Register("/validate-storage-simplyblock-io-v1alpha2-storagecluster",
 			&webhook.Admission{Handler: &internalwebhook.StorageClusterValidator{
-				Client:  mgr.GetClient(),
-				Decoder: admission.NewDecoder(mgr.GetScheme()),
+				Client:       mgr.GetClient(),
+				Decoder:      admission.NewDecoder(mgr.GetScheme()),
+				ControlPlane: clusterControlPlane,
 			}})
 		setupLog.Info("registered storagecluster validating webhook")
 
@@ -1591,6 +1741,8 @@ func main() {
 			}})
 		setupLog.Info("registered simplyblock-volume-placement mutating webhook")
 
+		// The path still names v1beta1, which every installed webhook
+		// configuration points at; the handler serves all three versions.
 		mgr.GetWebhookServer().Register("/validate-groupsnapshot-storage-k8s-io-v1beta1-volumegroupsnapshot",
 			&webhook.Admission{Handler: &internalwebhook.VolumeGroupSnapshotValidator{
 				Client:    mgr.GetClient(),
@@ -1658,7 +1810,8 @@ func (leaderOnly) NeedLeaderElection() bool { return true }
 
 // newSwitchoverServer builds the operator's SwitchoverService. A move that had
 // to be forced, because the site the volume was served from is not online, is
-// announced on this namespace's StorageCluster as SyncPeerSiteOffline.
+// announced on this site's stretched StorageCluster as SyncForcedPromote once
+// the backend has taken it, and one it turned down as SyncForcedPromoteFailed.
 func newSwitchoverServer(mgr ctrl.Manager, namespace string) *atlasswitchover.Server {
 	backend := &switchover.Backend{
 		Endpoint:   controlplanecontroller.NewEndpointResolver(mgr.GetClient(), namespace),
@@ -1668,16 +1821,34 @@ func newSwitchoverServer(mgr ctrl.Manager, namespace string) *atlasswitchover.Se
 		backend.Transport = cfg.Transport
 	}
 	server := atlasswitchover.New(backend, slog.Default().With("component", "switchover"))
-	recorder := mgr.GetEventRecorder("switchover")
-	server.OnForced = func(volume, from, to string) {
-		var clusters simplyblockv1alpha2.StorageClusterList
-		if err := mgr.GetClient().List(context.Background(), &clusters, client.InNamespace(namespace)); err != nil {
-			return
-		}
-		for i := range clusters.Items {
-			recorder.Eventf(&clusters.Items[i], nil, corev1.EventTypeWarning, "SyncPeerSiteOffline", "SyncPeerSiteOffline",
-				"volume %s was promoted on site %s by force: site %s, which served it, is not online", volume, to, from)
-		}
+	forced := &vrgfollow.ForcedPromotions{
+		Client:    mgr.GetClient(),
+		Recorder:  mgr.GetEventRecorder("switchover"),
+		Namespace: namespace,
 	}
+	server.OnForced = forced.Promoted
+	server.OnForcedFailed = forced.Failed
 	return server
+}
+
+// csiControllerWriter resolves the `csi` writer of the operator-managed-fields
+// webhook: the CSI controller's service account of every SimplyblockDriver. It
+// is resolved per request because the account is named after the driver.
+func csiControllerWriter(reader client.Reader) func(context.Context, string) ([]string, error) {
+	return func(ctx context.Context, writer string) ([]string, error) {
+		if writer != "csi" {
+			return nil, nil
+		}
+		var drivers simplyblockv1alpha2.SimplyblockDriverList
+		if err := reader.List(ctx, &drivers); err != nil {
+			return nil, err
+		}
+		usernames := make([]string, 0, len(drivers.Items))
+		for i := range drivers.Items {
+			d := &drivers.Items[i]
+			usernames = append(usernames,
+				"system:serviceaccount:"+d.Namespace+":"+driver.ControllerServiceAccountName(d))
+		}
+		return usernames, nil
+	}
 }

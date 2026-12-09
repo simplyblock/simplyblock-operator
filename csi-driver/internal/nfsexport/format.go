@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The on-disk format an export's filesystem is made with.
 //
 // This image is newer than the hosts it runs on, so mkfs.xfs here defaults

@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 <!-- A proposal for the CSI driver's Go package layout: what the internal/ tree
      actually contains, why it does not divide along any concern, and the
      package split that fixes it. It lives in csi-driver/docs/ because it

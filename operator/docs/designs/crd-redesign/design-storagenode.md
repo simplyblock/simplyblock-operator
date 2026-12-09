@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Design Document: The StorageNode and Its Operations
 
 **Status:** Implemented  
@@ -501,7 +506,10 @@ per-node so that an image rollout can be phased, which is the whole reason they
 are not on the cluster, and the memory figure is what a node whose device count
 grew legitimately needs to raise. All of them take effect on the node's next
 configuration generation, which is a restart-shaped change rather than a
-declarative one.
+declarative one. `config.spdkSystemMemory` is deprecated: the control plane sizes
+SPDK's memory itself, and the field is removed in the next release. Until then it
+is still sent when the node is added, and the node reports a `Deprecated`
+condition while it is set.
 
 The two pull policies are the fields of the set the operator records and does not
 yet spend. The control plane starts the SPDK pod, and its `spdk_process_start`
@@ -1481,6 +1489,54 @@ layout. The operation holds rather than fails, emits `ClusterNotReady`, and is
 admitted when the cluster is ready. It applies to the two actions that move data,
 `Migrate` and `HostMaintenance`, and to no others.
 
+**A maintenance window is admitted to a cluster its own failure domain degraded.**
+On a cluster where a failure domain is the unit of unavailability (§10), a window
+is admitted to a `degraded` cluster when a node of the window's own failure
+domain is not `online`, no node of another domain is, and no device of another
+domain is out. The first worker of a domain to be shut down is what degrades the
+cluster, and a gate that held the second worker's window on that reading made
+the maintenance of a failure domain one worker at a time. A cluster that is
+rebalancing still holds the window, and so does one degraded by a node of
+another domain.
+
+A cluster is degraded by more than nodes being down. With every node `online`
+nothing ties the reading to the window's own domain, and the window is held.
+Only a node the control plane has registered counts either way, and a node
+being removed, which serves until its removal takes it down, is no reason in
+the window's own domain and still an obstacle in another. A
+device of another domain that is `unavailable` or `failed`, or whose status is
+not reported, is a chunk already missing
+from stripes the window's node holds a chunk of, and holds the window too. A
+`removed` device is one of these: the host lost it, and its chunks are missing
+until it comes back or is failed and migrated. A device that is
+`failed_and_migrated` or `new` holds no chunk and does not hold the window.
+Neither does one that is `read_only` or `cannot_allocate`: it takes no new
+writes and still serves the chunks it holds, and the control plane counts it as
+online when it decides whether the cluster is degraded. A
+journal still replicating shows in neither the nodes nor the devices, and the
+control plane's refusal of the shutdown is what covers that case.
+
+The window's own unit is the exception to the held window. The host with a
+device out, or with the node that failed, is the one that has to be drained for
+the repair, and its node holds one chunk of a stripe at most, the chunk already
+missing. Its window is admitted to the degraded cluster when its own unit is
+impaired, by a device that is out or by a node that is down, the window's own
+node included, and nothing of any other unit is, neither a device nor a node.
+The unit is the failure domain where a domain is the unit and the worker
+everywhere else, so this holds on a cluster counted by worker too.
+
+Two statuses are not read as a node that is down. A node that is `in_creation`
+has a record in the control plane and holds no chunk yet, so it does not
+account for a degraded cluster. A node that is `removed_failed` stays so for
+good after a removal the control plane gave up on, and what it still costs the
+cluster is in its devices: one that is out holds a window, and with every one
+failed and migrated the node holds none, at the cluster gate and at `Holding`.
+
+The stripe and the fault tolerance that decide the unit are the control plane's
+own reading of the cluster where it has delivered one that states them, which
+is where the rolling restart reads them, and the `StorageCluster` status
+otherwise. Both ask the same function, `utils.FailureDomainIsTheUnit`.
+
 **The gate is an admission check, asked once and never of an admitted
 operation.** A held operation stays `Pending` and holds nothing: it has not taken
 the node's lock, so an operation queued on the same node is not queued behind a
@@ -1588,7 +1644,8 @@ replaces released the node's lock while the node was restarting.
 | `Suspend`  | `POST /storage-nodes/{node}/suspend`  | `status == suspended`                       |
 | `Resume`   | `POST /storage-nodes/{node}/resume`   | `status == online`                          |
 
-`Restart` passes `reattachVolume` and `force` through when they are set. The
+`Restart` passes `reattachVolume` and `force` through when they are set, and
+`Shutdown` passes `force` as the shutdown's query parameter. The
 completion condition is evaluated against the streamed storage-node object (§4.4).
 
 Each call is skipped when the node is already at or past the state the call
@@ -1607,6 +1664,17 @@ node as a finished restart. Refusing first is what makes the operation say what
 it needs, which is the node shut down first or `spec.force` set. `Migrate` is
 different, and forces by default, because a relocation always restarts a node
 that is online (§9).
+
+**Every action reads the control plane's answer the same way.** A 409 is a call
+the control plane cannot run yet, with the reason: a resource floor, a peer
+restarting or shutting down, a migration or restart task, a node in the wrong
+state for a suspend or resume. The step holds with `ActionDeferred`, says the
+reason, and asks again until its deadline; a held `Shutdown` also says that
+`spec.force` shuts the node down past it. Any other 4xx is the control plane's
+decision and ends the operation. A 5xx or no answer is retried. The removal's
+own shutdown is read the same way and holds with `RemovalDeferred`. A step that
+outlives its deadline keeps its last message in the failure, so the reason it
+held on survives into the final status.
 
 The endpoint column keeps the control plane's own lowercase paths, and the
 completion column the control plane's own status strings. A URL segment and a
@@ -1686,9 +1754,21 @@ more than one host, and none may drop below two. A worker that keeps another sto
 node of the cluster stays in its domain. The control plane's own admission, which
 also covers fault-tolerance headroom, replica relocation, and active tasks, is asked
 through `GET /storage-nodes/{node}/removal-admission`, which changes nothing. A
-control plane that does not offer it answers 404, and the admission then runs inside
-`prepare-removal` only. A refusal from either holds `Validating` with
-`RemovalNotAdmitted` and the reason, with nothing done to the node.
+refusal from either holds `Validating` with `RemovalNotAdmitted` and the reason,
+with nothing done to the node.
+
+**A control plane without the read-only check is a risk taken, and said.** The
+control plane serves no `removal-admission` today and answers 404, so its
+admission runs inside `prepare-removal` only, after the shutdown. No other call
+asks it without acting: `prepare-removal` on a running node admits it, marks it
+`pending_removal`, and shuts it down forced inside one request, which is the
+shutdown the next paragraph moves out of it. Part of the admission is still asked
+first: the graceful shutdown does not take down a node the cluster's fault
+tolerance cannot spare, and holds on active tasks, and the failure-domain balance is the operator's
+own. Replica relocation is not, and a refusal on it leaves the node offline with
+the operation `Failed`. `Validating` therefore finishes, and raises
+`RemovalAdmissionUnchecked` before the shutdown, naming what was not checked and
+that a `Restart` operation brings the node back after a refusal.
 
 **`Validating` holds rather than fails.** It has a deadline like every other step,
 but a blocked drain is a correct outcome waiting on a human, so the deadline is
@@ -2029,14 +2109,61 @@ The shutdown call is skipped when the node is already `in_shutdown` as well as
 refusal the step reads as an error spends the window's budget backing off against
 its own progress.
 
-**`Holding` is the concurrency gate, and it is a cluster-wide count.** How many
-workers may be in maintenance at once is
-`StorageCluster.status.maxConcurrentWorkerRestarts`, which is
-`min(spec.maxConcurrentWorkerRestarts, status.maxFaultTolerance)` computed by the
-cluster ([`design-storagecluster.md`](design-storagecluster.md) §3.3). Counting
+**`Holding` is the concurrency gate, and it is a cluster-wide count.** It applies
+two limits apart and the stricter decides. What the storage can afford is
+`StorageCluster.status.maxFaultTolerance`, counted in units: failure domains
+where a domain is the unit, and workers everywhere else. What the owner allows is
+`StorageCluster.spec.maxConcurrentWorkerRestarts`, counted in workers on every
+cluster and absent unless stated
+([`design-storagecluster.md`](design-storagecluster.md) §3.1). Counting
 operations rather than nodes is what makes the gate correct across a multi-socket
 worker: two nodes on one host go into maintenance together, and the pair is one
 worker's worth of unavailability.
+
+**A failure domain is counted as one unit where a whole one may be down at
+once.** That is a cluster with `enableFailureDomains` set, whose every node
+declares a failure domain, and whose remaining failure domains keep the control
+plane's floor. The control plane refuses a planned shutdown that leaves fewer
+failure domains with an online node than a stripe has chunks. A failure domain
+is therefore the unit only when the failure domains that remain keep that floor:
+`domains - tolerance >= ndcs + npcs`, where `tolerance` is the number of units
+the storage can afford down at once (`status.maxFaultTolerance`, read as 1 when
+unknown). Otherwise, the unit stays the worker. 1+1 on three failure domains at a
+tolerance of 1 is counted by domain, 2+1 on three by worker, and 2+2 at a
+tolerance of 2 takes six. Only
+the nodes the control plane has registered are counted: a node still being
+provisioned holds no chunk, and its domain is not one the stripes are spread
+over. Every
+worker of one domain being down then costs a stripe what one worker being down
+costs it, so the workers of a domain are admitted together and the limit counts
+domains: at a fault tolerance of one, one whole failure domain may be in
+maintenance at once. With exactly `ndcs + npcs` domains the control plane
+refuses the shutdown of the last node of a domain while the others of the domain
+are down, and with fewer a domain holds several chunks of a stripe: on both the
+count stays by worker. How many workers of the domain are
+cordoned at once is what the drain decides, a MachineConfigPool's
+`maxUnavailable` for example. `spec.maxConcurrentWorkerRestarts`, where the
+cluster states one, caps the workers in maintenance inside a domain too: a
+worker cordoned beyond it holds at `Holding` until one of the others is back.
+
+The workers of a domain still go down one after another, because the control
+plane takes one node through a shutdown at a time. A window waits at `Holding`
+while another window of the cluster is at `ShuttingDown`, whatever unit it is
+in, and while any other node of the cluster is `in_shutdown` or `in_restart`. `ShuttingDown` sends no
+shutdown in that state either, and the wait is taken at `Holding` first because
+`ShuttingDown` has the budget of one shutdown: a window that spent it waiting
+for a peer to restart failed, and its worker went to the drain with the node
+still up.
+
+**A unit that is down by itself takes a slot too.** The cluster gate looks at
+the rest of the cluster once, when the window is admitted, and a window can then
+wait at `Holding` for hours. A node of another unit that fails during that wait,
+or a device of another unit that goes out, is a chunk already missing from the
+stripes the window's node holds a chunk of. `Holding` therefore counts the units
+in maintenance together with the units that have a registered node not `online`
+or a device out, each unit once, against the same limit. A window whose own node
+is already `offline` is not held by this: it costs the cluster nothing more, and
+it is how the host gets the maintenance that brings the node back.
 
 **The PodDisruptionBudget is the throttle, and it runs backward from the usual
 one.** A per-node PDB with no disruption allowed is created *before* the shutdown,
@@ -2175,22 +2302,22 @@ block node operations directly is §16, Q5.
 
 ## 12. Backend API Requirements
 
-| Method   | Endpoint                                                             | Notes                                                                                                      |
-|----------|----------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------|
-| `POST`   | `/api/v2/clusters/{cluster}/storage-nodes`                           | Adds every socket of one worker at once, and is not idempotent, which is why §4.2 claims first             |
-| `GET`    | `/api/v2/clusters/{cluster}/storage-nodes/?watch=true`               | The node stream every status write and completion check reads (§4.4). Scoped per cluster                   |
-| `DELETE` | `/api/v2/clusters/{cluster}/storage-nodes/{node}?force_remove=false` | The drain's last step. 404 is success, since a node already gone is a node removed                         |
-| `POST`   | `/api/v2/clusters/{cluster}/storage-nodes/{node}/suspend`            | Used by `Suspend`. Must tolerate a repeat, because a step recorded without its call re-issues it           |
-| `POST`   | `/api/v2/clusters/{cluster}/storage-nodes/{node}/resume`             | Used by `Resume`                                                                                           |
-| `GET`    | `/api/v2/clusters/{cluster}/storage-nodes/{node}/removal-admission`  | The removal's admission without starting it, asked by `Validating`. Absent on an older control plane (404) |
-| `POST`   | `/api/v2/clusters/{cluster}/storage-nodes/{node}/prepare-removal`    | The removal's first step on a node already down: admits it and rebuilds its devices (§8.2)                 |
-| `GET`    | `/api/v2/clusters/{cluster}/storage-nodes/{node}/prepare-removal`    | The device rebuild's progress, read by `MigratingDevices`                                                  |
-| `POST`   | `/api/v2/clusters/{cluster}/storage-nodes/{node}/verify-drained`     | Whether the node still holds a volume or a snapshot, which closes `Verifying` (§8.2)                       |
-| `POST`   | `/api/v2/clusters/{cluster}/storage-nodes/{node}/shutdown`           | Used by `Shutdown`, `HostMaintenance`, and `Remove`                                                        |
-| `POST`   | `/api/v2/clusters/{cluster}/storage-nodes/{node}/restart`            | Takes `node_address`, `force`, `reattach_volume`, and `new_ssd_pcie`. Used by three actions                |
-| `POST`   | `/api/v2/clusters/{cluster}/storage-nodes/{node}/promote`            | The migration's last control-plane call, and the one that cannot be undone (§9)                            |
-| `GET`    | `/api/v2/clusters/{cluster}/storage-pools/{pool}/volumes/`           | Lists a node's volumes for the drain's classification and verification (§8)                                |
-| `DELETE` | `/api/v2/clusters/{cluster}/storage-pools/{pool}/volumes/{vol}/`     | Deletes system volumes during verification. 404 is success                                                 |
+| Method   | Endpoint                                                             | Notes                                                                                                                                                     |
+|----------|----------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `POST`   | `/api/v2/clusters/{cluster}/storage-nodes`                           | Adds every socket of one worker at once, and is not idempotent, which is why §4.2 claims first                                                            |
+| `GET`    | `/api/v2/clusters/{cluster}/storage-nodes/?watch=true`               | The node stream every status write and completion check reads (§4.4). Scoped per cluster                                                                  |
+| `DELETE` | `/api/v2/clusters/{cluster}/storage-nodes/{node}?force_remove=false` | The drain's last step. 404 is success, since a node already gone is a node removed                                                                        |
+| `POST`   | `/api/v2/clusters/{cluster}/storage-nodes/{node}/suspend`            | Used by `Suspend`. Must tolerate a repeat, because a step recorded without its call re-issues it                                                          |
+| `POST`   | `/api/v2/clusters/{cluster}/storage-nodes/{node}/resume`             | Used by `Resume`                                                                                                                                          |
+| `GET`    | `/api/v2/clusters/{cluster}/storage-nodes/{node}/removal-admission`  | The removal's admission without starting it, asked by `Validating`. Not served by the control plane today (404), which raises `RemovalAdmissionUnchecked` |
+| `POST`   | `/api/v2/clusters/{cluster}/storage-nodes/{node}/prepare-removal`    | The removal's first step on a node already down: admits it and rebuilds its devices (§8.2)                                                                |
+| `GET`    | `/api/v2/clusters/{cluster}/storage-nodes/{node}/prepare-removal`    | The device rebuild's progress, read by `MigratingDevices`                                                                                                 |
+| `POST`   | `/api/v2/clusters/{cluster}/storage-nodes/{node}/verify-drained`     | Whether the node still holds a volume or a snapshot, which closes `Verifying` (§8.2)                                                                      |
+| `POST`   | `/api/v2/clusters/{cluster}/storage-nodes/{node}/shutdown`           | Used by `Shutdown`, `HostMaintenance`, and `Remove`                                                                                                       |
+| `POST`   | `/api/v2/clusters/{cluster}/storage-nodes/{node}/restart`            | Takes `node_address`, `force`, `reattach_volume`, and `new_ssd_pcie`. Used by three actions                                                               |
+| `POST`   | `/api/v2/clusters/{cluster}/storage-nodes/{node}/promote`            | The migration's last control-plane call, and the one that cannot be undone (§9)                                                                           |
+| `GET`    | `/api/v2/clusters/{cluster}/storage-pools/{pool}/volumes/`           | Lists a node's volumes for the drain's classification and verification (§8)                                                                               |
+| `DELETE` | `/api/v2/clusters/{cluster}/storage-pools/{pool}/volumes/{vol}/`     | Deletes system volumes during verification. 404 is success                                                                                                |
 
 **The `?watch=true` row is a Server-Sent-Events subscription rather than a request
 that returns**, and it arrives with the control plane's SSE work rather than with
@@ -2234,33 +2361,43 @@ operation as its audit record. An operation's events are mirrored onto its targe
 node as well, because the node is where someone investigating a stuck cluster
 starts and the operation's name is not something they know yet.
 
-| Event                                                           | Type      | Reason                 | On               |
-|-----------------------------------------------------------------|-----------|------------------------|------------------|
-| Provisioning is held because the cluster has no UUID yet        | `Normal`  | `ClusterNotReady`      | `StorageNode`    |
-| Provisioning is held because no fault group is declared         | `Warning` | `FailureDomainMissing` | `StorageNode`    |
-| Provisioning is held because the worker's API does not answer   | `Warning` | `HostUnreachable`      | `StorageNode`    |
-| Provisioning is held because no node-add slot is free           | `Normal`  | `AwaitingSlot`         | `StorageNode`    |
-| The worker is not Ready or is cordoned, so the step is held     | `Warning` | `WorkerAway`           | `StorageNode`    |
-| The worker came back and provisioning starts again              | `Normal`  | `WorkerReturned`       | `StorageNode`    |
-| The node was adopted rather than added                          | `Normal`  | `NodeAdopted`          | `StorageNode`    |
-| The node came online                                            | `Normal`  | `NodeOnline`           | `StorageNode`    |
-| The node's pod reported a scheduling failure                    | `Warning` | `PodSchedulingFailed`  | `StorageNode`    |
-| The operation is waiting for another to release the node's lock | `Normal`  | `OperationQueued`      | `StorageNodeOps` |
-| The operation is holding because the cluster is not ready       | `Warning` | `ClusterNotReady`      | `StorageNodeOps` |
-| The operation acquired the lock and started                     | `Normal`  | `OperationStarted`     | `StorageNodeOps` |
-| The operation finished successfully                             | `Normal`  | `OperationSucceeded`   | `StorageNodeOps` |
-| The operation failed                                            | `Warning` | `OperationFailed`      | `StorageNodeOps` |
-| The operation was canceled                                      | `Normal`  | `OperationAborted`     | `StorageNodeOps` |
-| `spec.abort` arrived at a step that cannot be stopped           | `Warning` | `AbortRefused`         | `StorageNodeOps` |
-| A step's deadline expired                                       | `Warning` | `StepDeadlineExceeded` | `StorageNodeOps` |
-| A drain is blocked by pinned volumes                            | `Warning` | `DrainBlocked`         | `StorageNodeOps` |
-| A drain is blocked by unmanaged volumes                         | `Warning` | `DrainBlocked`         | `StorageNodeOps` |
-| A drain has no online peer to migrate to                        | `Warning` | `NoMigrationTarget`    | `StorageNodeOps` |
-| A volume migration failed and is being retried                  | `Warning` | `MigrationRetried`     | `StorageNodeOps` |
-| A removal call or its shutdown was refused for now              | `Warning` | `RemovalDeferred`      | `StorageNodeOps` |
-| The removal's admission refused the node while it still serves  | `Warning` | `RemovalNotAdmitted`   | `StorageNodeOps` |
-| Every volume has been migrated off the node                     | `Normal`  | `DrainCompleted`       | `StorageNodeOps` |
-| The maintenance window is holding for another worker            | `Normal`  | `MaintenanceQueued`    | `StorageNodeOps` |
+The phase-change events (`NodeOnline` to `BackendNodeMissing`) are raised once, when the phase read from the control plane changes, under the `SyncStatus` action, and name the node, its worker, the control plane's own status and the phase the node had before.
+
+| Event                                                           | Type      | Reason                      | On               |
+|-----------------------------------------------------------------|-----------|-----------------------------|------------------|
+| Provisioning is held because the cluster has no UUID yet        | `Normal`  | `ClusterNotReady`           | `StorageNode`    |
+| Provisioning is held because no fault group is declared         | `Warning` | `FailureDomainMissing`      | `StorageNode`    |
+| Provisioning is held because the worker's API does not answer   | `Warning` | `HostUnreachable`           | `StorageNode`    |
+| Provisioning is held because no node-add slot is free           | `Normal`  | `AwaitingSlot`              | `StorageNode`    |
+| The worker is not Ready or is cordoned, so the step is held     | `Warning` | `WorkerAway`                | `StorageNode`    |
+| The worker came back and provisioning starts again              | `Normal`  | `WorkerReturned`            | `StorageNode`    |
+| The node was adopted rather than added                          | `Normal`  | `NodeAdopted`               | `StorageNode`    |
+| The node came online, or came back from Degraded, Offline or Failed (the message names which) | `Normal`  | `NodeOnline` | `StorageNode`    |
+| The control plane reports fewer devices online than the node has | `Warning` | `NodeDegraded` | `StorageNode`    |
+| The control plane reports the node offline, suspended or shutting down | `Warning` | `NodeOffline` | `StorageNode`    |
+| The control plane reports the node unreachable, timed out, or in a state the operator does not know | `Warning` | `NodeFailed` | `StorageNode`    |
+| The control plane is restarting the node | `Normal`  | `NodeRestarting` | `StorageNode`    |
+| The control plane is removing the node, or has removed it | `Normal`  | `NodeRemoving`, `NodeRemoved` | `StorageNode`    |
+| The control plane no longer reports the node, and the object goes back to provisioning | `Warning` | `BackendNodeMissing` | `StorageNode`    |
+| The node's pod reported a scheduling failure                    | `Warning` | `PodSchedulingFailed`       | `StorageNode`    |
+| The operation is waiting for another to release the node's lock | `Normal`  | `OperationQueued`           | `StorageNodeOps` |
+| The operation is holding because the cluster is not ready       | `Warning` | `ClusterNotReady`           | `StorageNodeOps` |
+| The operation acquired the lock and started                     | `Normal`  | `OperationStarted`          | `StorageNodeOps` |
+| The operation finished successfully                             | `Normal`  | `OperationSucceeded`        | `StorageNodeOps` |
+| The operation failed                                            | `Warning` | `OperationFailed`           | `StorageNodeOps` |
+| The operation was canceled                                      | `Normal`  | `OperationAborted`          | `StorageNodeOps` |
+| `spec.abort` arrived at a step that cannot be stopped           | `Warning` | `AbortRefused`              | `StorageNodeOps` |
+| A step's deadline expired                                       | `Warning` | `StepDeadlineExceeded`      | `StorageNodeOps` |
+| A drain is blocked by pinned volumes                            | `Warning` | `DrainBlocked`              | `StorageNodeOps` |
+| A drain is blocked by unmanaged volumes                         | `Warning` | `DrainBlocked`              | `StorageNodeOps` |
+| A drain has no online peer to migrate to                        | `Warning` | `NoMigrationTarget`         | `StorageNodeOps` |
+| A volume migration failed and is being retried                  | `Warning` | `MigrationRetried`          | `StorageNodeOps` |
+| A removal call or its shutdown was refused for now              | `Warning` | `RemovalDeferred`           | `StorageNodeOps` |
+| An action's call was answered 409 and is asked again            | `Warning` | `ActionDeferred`            | `StorageNodeOps` |
+| The removal's admission refused the node while it still serves  | `Warning` | `RemovalNotAdmitted`        | `StorageNodeOps` |
+| The control plane offers no read-only admission check           | `Warning` | `RemovalAdmissionUnchecked` | `StorageNodeOps` |
+| Every volume has been migrated off the node                     | `Normal`  | `DrainCompleted`            | `StorageNodeOps` |
+| The maintenance window is holding for another worker            | `Normal`  | `MaintenanceQueued`         | `StorageNodeOps` |
 
 **`OperationSucceeded` is one reason for all seven actions rather than one each.**
 The action is already in `spec.action` and on a print column, so encoding it in
@@ -2655,6 +2792,9 @@ type StorageNodeConfig struct {
 	// with ("4G", "512M"). It carries no immutability marker, because a node
 	// whose device count grew legitimately needs it raised, and the webhook that
 	// guards spec.config is what decides who may raise it.
+	//
+	// Deprecated: the control plane sizes SPDK's memory itself; removed in the
+	// next release.
 	// +kubebuilder:validation:Pattern=`^[0-9]+(G|GI|GB|GiB|M|MI|MB|MiB|g|gi|gb|gib|m|mi|mb|mib)?$`
 	// +optional
 	SpdkSystemMemory string `json:"spdkSystemMemory,omitempty"`

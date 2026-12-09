@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Host-side macvlan sibling for the storage network, one NodeNetworkConfigurationPolicy
 # per worker (kubernetes-nmstate). A pod's macvlan interface cannot be reached from its
 # own parent, so the worker's address moves from eth1 onto a second macvlan interface

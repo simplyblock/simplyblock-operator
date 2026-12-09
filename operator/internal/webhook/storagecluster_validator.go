@@ -1,5 +1,10 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The StorageCluster guard: a validating webhook that enforces what a
-// supercluster and its members may be (design-superclusters.md §4.2, §4.4).
+// supercluster and its members may be (design-superclusters.md §4.2, §4.4),
+// and, on update, refuses a content change to an already-configured
+// spec.backup.
 //
 // It once also refused a second cluster in a namespace, because every cluster's
 // workload carried constant names. Every cluster now records names of its own
@@ -8,7 +13,12 @@
 //
 // The supercluster rules sit here rather than in CEL where they need to read
 // another object (a member's supercluster, a supercluster's members) or to
-// enumerate the keys a spec carries, which CEL cannot do.
+// enumerate the keys a spec carries, which CEL cannot do. The backup rule
+// joins them for the same reason, reaching further still: whether the control
+// plane already holds spec.backup is not a fact about another Kubernetes
+// object CEL could in principle be taught to read, but about the control
+// plane's own record, which only an HTTP call can answer (see
+// admitBackupConfigChange).
 
 package webhook
 
@@ -17,6 +27,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"reflect"
 	"sort"
 	"strings"
 
@@ -25,7 +36,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
+	atlascp "github.com/simplyblock/atlas/controlplane"
+
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	clustercontroller "github.com/simplyblock/simplyblock-operator/internal/controllers/cluster"
+	"github.com/simplyblock/simplyblock-operator/internal/webapi"
 )
 
 // +kubebuilder:webhook:path=/validate-storage-simplyblock-io-v1alpha2-storagecluster,mutating=false,failurePolicy=fail,sideEffects=None,groups=storage.simplyblock.io,resources=storageclusters,verbs=create;update,versions=v1alpha2,name=vstoragecluster.simplyblock.io,admissionReviewVersions=v1
@@ -44,6 +59,20 @@ import (
 type StorageClusterValidator struct {
 	Client  client.Client
 	Decoder admission.Decoder
+
+	// ControlPlane answers whether a cluster already has a backup
+	// configuration -- the one fact admitBackupConfigChange needs, and the
+	// reason this guard reaches outside the cluster at all. The same shared
+	// instance the StorageCluster reconciler uses, authenticated per cluster
+	// the same way: a bearer token attached to the context, not a client
+	// built per request (see admitBackupConfigChange).
+	ControlPlane BackupConfigReader
+}
+
+// BackupConfigReader is the one control-plane read admitBackupConfigChange
+// needs. The reconciler's shared ControlPlane instance already satisfies it.
+type BackupConfigReader interface {
+	Cluster(ctx context.Context, clusterID string) (atlascp.Cluster, error)
 }
 
 // superclusterSpecFields are the spec fields a supercluster may carry with a
@@ -79,8 +108,13 @@ func (v *StorageClusterValidator) Handle(
 	if cluster.Spec.Supercluster != nil {
 		return v.admitSupercluster(req)
 	}
-	if req.Operation == admissionv1.Create && cluster.Spec.SuperclusterRef != "" {
-		return v.admitMembership(ctx, &cluster)
+	switch req.Operation {
+	case admissionv1.Create:
+		if cluster.Spec.SuperclusterRef != "" {
+			return v.admitMembership(ctx, &cluster)
+		}
+	case admissionv1.Update:
+		return v.admitBackupConfigChange(ctx, req, &cluster)
 	}
 	return admission.Allowed("")
 }
@@ -156,6 +190,59 @@ func (v *StorageClusterValidator) admitSupercluster(req admission.Request) admis
 			"A supercluster may carry only spec.supercluster, spec.warningThreshold, and "+
 			"spec.criticalThreshold; sizing and node settings belong on each member",
 		name, strings.Join(refused, ", ")))
+}
+
+// admitBackupConfigChange refuses a content change to an already-configured
+// spec.backup. spec.backup cannot be cleared once set -- a CEL rule on
+// StorageClusterSpec, a fact about the object's own fields that needs no
+// external read. Whether a *content* change (bucket, region, credentials)
+// would still be accepted is a different question: the control plane settles
+// it once, at the first successful PUT, and nothing about that acceptance is
+// recorded on the CR, so answering it needs the control plane's own record --
+// exactly the kind of fact CEL cannot reach.
+func (v *StorageClusterValidator) admitBackupConfigChange(
+	ctx context.Context, req admission.Request, newCluster *simplyblockv1alpha2.StorageCluster,
+) admission.Response {
+	if len(req.OldObject.Raw) == 0 {
+		return admission.Allowed("")
+	}
+	var oldCluster simplyblockv1alpha2.StorageCluster
+	if err := json.Unmarshal(req.OldObject.Raw, &oldCluster); err != nil {
+		return admission.Errored(http.StatusBadRequest, err)
+	}
+
+	// Setting spec.backup from none, and every edit that leaves it untouched,
+	// need no external read at all -- only a change to its content does.
+	if oldCluster.Spec.Backup == nil || reflect.DeepEqual(oldCluster.Spec.Backup, newCluster.Spec.Backup) {
+		return admission.Allowed("")
+	}
+	// A cluster with no backend record yet has nothing for the control plane
+	// to have accepted; the CEL no-clear rule is the only guard that applies
+	// before creation produces a UUID.
+	if oldCluster.Status.UUID == "" {
+		return admission.Allowed("")
+	}
+
+	// Mirrors StorageClusterReconciler.sync(): a cluster's own recorded secret
+	// authenticates the read as that cluster, since the control plane this
+	// cluster belongs to may be on a different Kubernetes cluster where this
+	// operator's own identity means nothing. An unreadable secret falls back
+	// to the operator's own ambient credentials, same as sync() does.
+	readCtx := ctx
+	if secret, err := clustercontroller.ReadClusterSecret(ctx, v.Client, &oldCluster); err == nil && secret != "" {
+		readCtx = webapi.WithBearerToken(ctx, secret)
+	}
+
+	reading, err := v.ControlPlane.Cluster(readCtx, oldCluster.Status.UUID)
+	if err != nil {
+		return admission.Errored(http.StatusInternalServerError, err)
+	}
+	if reading.BackupConfigured {
+		return admission.Denied(
+			"spec.backup cannot be changed: the control plane already holds a backup configuration " +
+				"for this cluster")
+	}
+	return admission.Allowed("")
 }
 
 // admitDelete refuses the deletion of a supercluster while a member names it.

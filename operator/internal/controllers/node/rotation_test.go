@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What makes the storage-node pods restart when their certificate changes.
 //
 // The serving certificate is mounted from a Secret, and a mounted Secret is
@@ -57,7 +60,7 @@ func templateRevision(t *testing.T, apiClient client.Client) string {
 func TestARotatedCertificateRollsTheStoragePods(t *testing.T) {
 	secret := aServingSecret()
 	r := aWorkloadReconciler(t, aSizedCluster(), secret)
-	r.TLS = servingTLS(controlplane.TLSSettings{Enabled: true, Provider: "cert-manager"})
+	r.TLS = servingTLS(controlplane.TLSSettings{Enabled: true})
 
 	if err := r.reconcileDaemonSet(context.Background(), aSizedCluster()); err != nil {
 		t.Fatalf("writing the workload: %v", err)
@@ -138,7 +141,7 @@ func TestTheWorkloadFollowsTheControlPlaneAsItChanges(t *testing.T) {
 		t.Fatalf("the template records certificate revision %q before TLS was asked for", revision)
 	}
 
-	current = controlplane.TLSSettings{Enabled: true, Provider: "cert-manager"}
+	current = controlplane.TLSSettings{Enabled: true}
 	if err := r.reconcileDaemonSet(context.Background(), aSizedCluster()); err != nil {
 		t.Fatalf("writing the workload: %v", err)
 	}

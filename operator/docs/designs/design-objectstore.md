@@ -1,8 +1,13 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Design Document: S3 Gateway Provisioning (`ObjectStore`)
 
 **Status:** Draft  
 **Author:** Max Schettler  
-**Date:** 2026-10-14  
+**Date:** 2026-10-14 (last updated 2026-12-08)  
 **Issue:** none yet — no GitHub issue has been filed for this design  
 **Test Plan:** [`tests/test-plan-objectstore.md`](../tests/test-plan-objectstore.md)
 
@@ -51,7 +56,7 @@ The gateway itself needs nothing from the control plane (`sbcli`) or from `atlas
 
 - Represent one S3 gateway's workload as Kubernetes desired state (`ObjectStore`), reconciled the same way every other operator-managed workload converges.
 - Make an `ObjectStore`'s gateway pods findable by name alone: the Deployment, the Service, and the pod label are all derived from `metadata.name`, so `design-bucket-provisioning.md`'s `S3BucketReconciler` needs no field read off `ObjectStore` to locate them (resolves that design's Open Question 2).
-- Reuse the existing dual-provider (OpenShift serving-cert annotation, cert-manager `Certificate`) TLS primitive rather than adding a third way to issue a server certificate.
+- Reuse the existing cert-manager `Certificate` primitive rather than adding another way to issue a server certificate.
 - Pass the gateway's own credentials and IAM configuration through opaquely (`spec.envFrom`), so this CRD does not have to change if the gateway repository's Vault integration changes.
 - Converge a replica count or placement change, and survive an operator restart mid-provisioning, without manual intervention.
 
@@ -156,17 +161,9 @@ Resources corev1.ResourceRequirements `json:"resources,omitempty"`
 // §2 Non-Goals). This operator reads none of it.
 // +optional
 EnvFrom []corev1.EnvFromSource `json:"envFrom,omitempty"`
-
-// TLS configures the Service's serving certificate, reusing
-// utils.BuildServiceServingCertificate / utils.ServingCertServiceAnnotations
-// (operator/internal/utils/tls.go), the same primitive the webapi Service,
-// the storage-node-set API, the SPDK proxy, and the webhook server already
-// use. Always issued: an S3 gateway is assumed to always serve over TLS.
-// +kubebuilder:validation:Enum=OpenShift;cert-manager
-// +kubebuilder:default=OpenShift
-// +optional
-TLSProvider string `json:"tlsProvider,omitempty"`
 ```
+
+The Service's serving certificate is always issued: an S3 gateway is assumed to always serve over TLS, through `utils.BuildServiceServingCertificate` (operator/internal/utils/tls.go), the same primitive `operator/internal/webhook/certmanager.go` and `operator/internal/controllers/node/workload_controller.go` already use for their own Services. There is no field for it: cert-manager is the only issuer, so there is nothing for `ObjectStore` to select (§5).
 
 `ImagePullPolicy` reuses `SimplyblockDriverSpec`'s own enum and default (`Always`, matching the rationale there: a moving tag rebuilt in place must not be cached stale by `IfNotPresent`). Carried here for the same reason, not repeated as prose.
 
@@ -184,7 +181,7 @@ type ObjectStorePhase string
 ReadyReplicas int32 `json:"readyReplicas,omitempty"`
 ```
 
-The whole type is in Appendix A. No finalizer: the Deployment, the Service, and the `Certificate` (or the OpenShift serving-cert annotation, which needs none) are all owned via `ownerReferences` and garbage-collected by Kubernetes on delete, and nothing outside this design's own objects needs cleanup. Deleting an `ObjectStore` while an `S3Bucket` still names it in `spec.objectStoreRef` is not blocked: `design-bucket-provisioning.md` §6 already tolerates a gateway Deployment disappearing out from under existing buckets ("Mount-holders... existing deliveries are left in place... until the `S3Bucket` itself is deleted"), so an `ObjectStore`'s own deletion needs no stronger guarantee than that design already assumes.
+The whole type is in Appendix A. The Deployment, the Service, and the `Certificate` are all owned via `ownerReferences` and garbage-collected by Kubernetes on delete. Deleting an `ObjectStore` while an `S3Bucket` still names it in `spec.objectStoreRef` is blocked by the finalizer `storage.simplyblock.io/objectstore-buckets`. The delete request itself succeeds and sets `deletionTimestamp`, but the finalizer stays until no `S3Bucket` in the namespace references the `ObjectStore`. Until then the owned objects are not garbage-collected, so the gateway keeps serving the remaining buckets, and the condition `BucketsRemaining` `True` names them. The reconciler watches `S3Bucket` objects and maps each to the `ObjectStore` it references, so the last bucket's deletion releases the finalizer within one reconcile. A bucket left without a gateway is not a supported state: an `S3Bucket` reports `Ready` while nothing serves it, which no status field can make honest short of re-deriving gateway presence on every bucket.
 
 A CR as it exists once `Ready`:
 
@@ -218,7 +215,7 @@ status:
 
 ## 5. TLS and Service Exposure
 
-The `Service` this design creates is `ClusterIP`, named identically to the `ObjectStore`, selecting pods labeled `storage.simplyblock.io/objectstore=<name>`, and carrying exactly one port, `spec.port`. Its serving certificate is issued by `utils.BuildServiceServingCertificate(namespace, name, secretName)`, the identical call `operator/internal/webhook/certmanager.go` and `operator/internal/controllers/node/workload_controller.go` already make for their own Services, branching on `spec.tlsProvider` the same way `utils.NormalizeTLSProvider`/`TLSProviderSupported` already do. The resulting Secret is mounted into the gateway container at `/etc/simplyblock/tls`, and `GATEWAY_TLS_CERT_FILE` and `GATEWAY_TLS_KEY_FILE` point the gateway at its `tls.crt` and `tls.key`. The gateway re-reads both files when the provider rotates the Secret, so a renewed certificate is served without restarting the pod. `spec.port` is the only thing that varies between an `ObjectStore` and any other TLS-terminating Service in this operator.
+The `Service` this design creates is `ClusterIP`, named identically to the `ObjectStore`, selecting pods labeled `storage.simplyblock.io/objectstore=<name>`, and carrying exactly one port, `spec.port`. Its serving certificate is issued by a cert-manager `Certificate`, built by `utils.BuildServiceServingCertificate(namespace, name, secretName)`, the identical call `operator/internal/webhook/certmanager.go` and `operator/internal/controllers/node/workload_controller.go` already make for their own Services. The resulting Secret is mounted into the gateway container at `/etc/simplyblock/tls`, and `GATEWAY_TLS_CERT_FILE` and `GATEWAY_TLS_KEY_FILE` point the gateway at its `tls.crt` and `tls.key`. The gateway re-reads both files when cert-manager rotates the Secret, so a renewed certificate is served without restarting the pod. `spec.port` is the only thing that varies between an `ObjectStore` and any other TLS-terminating Service in this operator.
 
 Reaching this Service from outside the cluster is not this design's concern (§2 Non-Goals): it is an ordinary `ClusterIP` Service, fronted the same way any other one in the cluster is.
 
@@ -234,27 +231,47 @@ Reaching this Service from outside the cluster is not this design's concern (§2
     │  Deployment, Service, Certificate created
     ▼
   Provisioning     ← waiting on the Deployment to report Available and the
-    │                certificate to report Ready
+    │                Certificate to report Ready
     │  both satisfied
     ▼
   Ready            ← status.conditions all True
     │  spec changed (replicas, image, placement): reconciles in place,
-    │  stays Ready or returns to Provisioning, never Pending
+    │  stays Ready through the rollout, never Pending
     ▼
-  (re-enters Provisioning only via Degraded, never directly from Ready)
+  Provisioning     ← the Deployment is no longer Available, with a fresh
+                     deadline
+  Degraded         ← from Ready: the Deployment's rollout exceeded its
+                     progress deadline (DeploymentProgressing False), the
+                     pods already running still serving
+
+  Degraded         ← reached by refusing to act; not retried on a timer
+    │  a Secret/ConfigMap named in spec.envFrom is created or changes,
+    │  the owned Certificate reports Ready, or, for a Deployment cause,
+    │  the Deployment is Available again with no rollout stuck
+    ▼
+  Provisioning     (fresh phaseDeadline)
 
   deletion requested at any phase
     │
     ▼
-  owned objects garbage-collected; no finalizer, no Deleting phase
+  finalizer held while any S3Bucket references this ObjectStore
+    │  (phase unchanged, BucketsRemaining True, gateway keeps serving)
+    │  last referencing S3Bucket deleted
+    ▼
+  finalizer removed, owned objects garbage-collected; no Deleting phase
 ```
 
-| Condition                                                                                                                  | Phase        | Result                                                                                                                                     |
-|----------------------------------------------------------------------------------------------------------------------------|--------------|--------------------------------------------------------------------------------------------------------------------------------------------|
-| The gateway image cannot be pulled, or the Deployment's pods crash-loop                                                    | Provisioning | Stays `Provisioning` past its deadline, then `Degraded`, `DeploymentAvailable` `False` with the pod's own reason                           |
-| The TLS provider cannot issue a certificate (cert-manager `Issuer` missing, OpenShift serving-cert controller not running) | Provisioning | `Degraded`, `CertificateReady` `False` naming the cause                                                                                    |
-| Operator restarts mid-`Provisioning`                                                                                       | Provisioning | Resumes from `status`: re-reads the Deployment, Service, and Certificate rather than restarting from `Pending`                             |
-| `spec.replicas` lowered while gateway pods are serving traffic                                                             | Ready        | Ordinary `Deployment` rolling scale-down. This design adds no draining beyond what the gateway's own readiness probe already gives kubelet |
+| Condition                                                                                                                                     | Phase        | Result                                                                                                                                                                                                                            |
+|-----------------------------------------------------------------------------------------------------------------------------------------------|--------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| The gateway image cannot be pulled, or the Deployment's pods crash-loop                                                                       | Provisioning | Stays `Provisioning` past its deadline, then `Degraded`, `DeploymentAvailable` `False` with the pod's own reason                                                                                                                  |
+| cert-manager cannot issue a certificate (`Issuer`/`ClusterIssuer` missing)                                                                    | Provisioning | `Degraded`, `CertificateReady` `False` naming the cause                                                                                                                                                                           |
+| Operator restarts mid-`Provisioning`                                                                                                          | Provisioning | Resumes from `status`: re-reads the Deployment, Service, and Certificate rather than restarting from `Pending`                                                                                                                    |
+| The cause of a `Degraded` is fixed (missing `envFrom` reference created, `Issuer` created so the `Certificate` turns Ready)                   | Degraded     | Returns to `Provisioning` with a fresh deadline, noticed by the watch on the `envFrom` reference or a once-a-minute read of the `Certificate`                                                                                     |
+| The cause of a `Degraded` on the Deployment clears by itself (a node comes back, a registry outage ends)                                      | Degraded     | Returns to `Provisioning` with a fresh deadline once the Deployment is `Available` with no rollout stuck, noticed by the watch on the owned Deployment                                                                            |
+| `ObjectStore` deleted while `S3Bucket`s still reference it                                                                                    | Any          | Finalizer held, phase unchanged, `BucketsRemaining` `True` naming the buckets, gateway keeps serving until the last one is deleted                                                                                                |
+| `spec.replicas` lowered while gateway pods are serving traffic                                                                                | Ready        | Ordinary `Deployment` rolling scale-down. This design adds no draining beyond what the gateway's own readiness probe already gives kubelet                                                                                        |
+| The Deployment is no longer `Available`                                                                                                       | Ready        | Back to `Provisioning` with a fresh deadline, `DeploymentAvailable` `False`, event `DeploymentUnavailable`; the deadline degrades it if the pods do not return                                                                    |
+| A rollout makes no progress within the Deployment's `progressDeadlineSeconds` (an edited image that cannot be pulled, new pods crash-looping) | Ready        | `Degraded`, `DeploymentProgressing` `False` reason `ProgressDeadlineExceeded`, while the old pods keep serving. Read only once the Deployment controller observed the current spec. A spec edit returns it to `Provisioning` (§6) |
 
 ---
 
@@ -276,16 +293,17 @@ One `ObjectStore` reconciles independently of another. Nothing here is cluster-w
 
 ### 7.4 Interaction with Existing Controllers
 
-Creates and owns `Deployment`, `Service`, and `Certificate` (or sets the OpenShift serving-cert annotation, which needs no object of its own). Writes nothing outside objects it owns. `design-bucket-provisioning.md`'s `S3BucketReconciler` reads this design's Deployment and its pods (by the documented label), but never writes to anything this design owns.
+Creates and owns `Deployment`, `Service`, and `Certificate`. Writes nothing outside objects it owns. `design-bucket-provisioning.md`'s `S3BucketReconciler` reads this design's Deployment and its pods (by the documented label), but never writes to anything this design owns.
 
 ### 7.5 RBAC
 
-| Resource                              | Verbs                                    | Why                                                           |
-|---------------------------------------|------------------------------------------|---------------------------------------------------------------|
-| `objectstores`, `objectstores/status` | get, list, watch, update, patch          | Primary reconciled kind                                       |
-| `deployments.apps`                    | get, list, watch, create, update, delete | The gateway workload                                          |
-| `services`                            | get, list, watch, create, update, delete | The gateway's `ClusterIP` Service                             |
-| `certificates.cert-manager.io`        | get, list, watch, create, update, delete | The Service's serving certificate, cert-manager provider only |
+| Resource                              | Verbs                                    | Why                                                                                                        |
+|---------------------------------------|------------------------------------------|------------------------------------------------------------------------------------------------------------|
+| `objectstores`, `objectstores/status` | get, list, watch, update, patch          | Primary reconciled kind                                                                                    |
+| `deployments.apps`                    | get, list, watch, create, update, delete | The gateway workload                                                                                       |
+| `services`                            | get, list, watch, create, update, delete | The gateway's `ClusterIP` Service                                                                          |
+| `certificates.cert-manager.io`        | get, list, watch, create, update         | The Service's serving certificate                                                                          |
+| `secrets`, `configmaps`               | get, list, watch                         | Watched for `spec.envFrom` references, to recover a `Degraded` `ObjectStore` once a missing one is created |
 
 ---
 
@@ -297,12 +315,12 @@ None. This design calls no `sbcli` endpoint: the gateway binary's own interactio
 
 ## 9. Failure Modes and Fallback
 
-| Failure                                                                                     | Detection                                               | Behavior                                                                                                                                                    |
-|---------------------------------------------------------------------------------------------|---------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `spec.image` does not exist or cannot be pulled                                             | Pod `ImagePullBackOff`                                  | `Degraded`, `DeploymentAvailable` `False`, event naming the image                                                                                           |
-| `spec.tlsProvider: cert-manager` with no matching `Issuer`/`ClusterIssuer` in the namespace | `Certificate` stays `False`                             | `Degraded`, `CertificateReady` `False`, event naming the missing issuer                                                                                     |
-| `spec.envFrom` names a `Secret`/`ConfigMap` that does not exist                             | Pod stays `CreateContainerConfigError`                  | `Degraded`, `DeploymentAvailable` `False`, event naming the missing reference                                                                               |
-| A gateway pod crashes under live S3 traffic                                                 | `Deployment`'s own `Pod` restart, `readyReplicas` drops | Ordinary Kubernetes pod restart. `S3Bucket`'s own mount delivery (`design-bucket-provisioning.md` §5) is unaffected, since it targets the node, not the pod |
+| Failure                                                         | Detection                                               | Behavior                                                                                                                                                    |
+|-----------------------------------------------------------------|---------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `spec.image` does not exist or cannot be pulled                 | Pod `ImagePullBackOff`                                  | `Degraded`, `DeploymentAvailable` `False`, event naming the image                                                                                           |
+| No matching `Issuer`/`ClusterIssuer` in the namespace           | `Certificate` stays `False`                             | `Degraded`, `CertificateReady` `False`, event naming the missing issuer                                                                                     |
+| `spec.envFrom` names a `Secret`/`ConfigMap` that does not exist | Pod stays `CreateContainerConfigError`                  | `Degraded`, `DeploymentAvailable` `False`, event naming the missing reference. Creating the reference returns the `ObjectStore` to `Provisioning` (§6)      |
+| A gateway pod crashes under live S3 traffic                     | `Deployment`'s own `Pod` restart, `readyReplicas` drops | Ordinary Kubernetes pod restart. `S3Bucket`'s own mount delivery (`design-bucket-provisioning.md` §5) is unaffected, since it targets the node, not the pod |
 
 ---
 
@@ -333,9 +351,9 @@ Target: the `ObjectStore` object, the audit record a deployer watches, which out
 
 Full scenario matrix, coverage status, and hand-off test concepts: [`tests/test-plan-objectstore.md`](../tests/test-plan-objectstore.md)
 
-- **Unit:** the `ObjectStorePhase` transition table against every input combination in §6's failure table, and the Deployment/Service/Certificate construction functions against a fake client, independent of a real cert-manager or OpenShift installation.
+- **Unit:** the `ObjectStorePhase` transition table against every input combination in §6's failure table, and the Deployment/Service/Certificate construction functions against a fake client, independent of a real cert-manager installation.
 - **Integration:** the full reconcile loop against `envtest`, with cert-manager's CRDs installed and a fake Deployment controller (`envtest` does not run kubelet, so `Deployment.status.availableReplicas` is set by the test, not by real pods). Proves the `ObjectStore` state machine, object ownership, and RBAC.
-- **E2E:** a live cluster, both TLS providers, proving the one thing integration tests cannot: that a real `Certificate` is issued and actually lands in the Secret the gateway pod mounts, and that the pod serves TLS with it.
+- **E2E:** a live cluster, proving the one thing integration tests cannot: that a real `Certificate` is issued and actually lands in the Secret the gateway pod mounts, and that the pod serves TLS with it.
 
 ---
 
@@ -437,15 +455,6 @@ type ObjectStoreSpec struct {
 	// +optional
 	EnvFrom []corev1.EnvFromSource `json:"envFrom,omitempty"`
 
-	// TLSProvider selects how the Service's serving certificate is issued,
-	// reusing utils.BuildServiceServingCertificate /
-	// utils.ServingCertServiceAnnotations (operator/internal/utils/tls.go).
-	// Always issued: an S3 gateway is assumed to always serve over TLS.
-	// +kubebuilder:validation:Enum=OpenShift;cert-manager
-	// +kubebuilder:default=OpenShift
-	// +optional
-	TLSProvider string `json:"tlsProvider,omitempty"`
-
 	// Buckets is what every S3Bucket the gateway creates for an S3
 	// CreateBucket request is provisioned with: the request itself carries
 	// no size or storage class.
@@ -482,7 +491,7 @@ type ObjectStoreStatus struct {
 
 	// Conditions carries why an ObjectStore is Degraded, which a phase
 	// alone cannot express. Expected types: DeploymentAvailable,
-	// CertificateReady.
+	// DeploymentProgressing, CertificateReady.
 	// +optional
 	// +patchStrategy=merge
 	// +listType=map

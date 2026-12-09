@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for what a Selector matches. They need no conntrack table: the
 // matching is plain Go, and the Linux file only adapts it to netlink.
 

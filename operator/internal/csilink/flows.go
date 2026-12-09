@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Asking every CSI node plugin to forget the NFS flows translated to a
 // metadata server address that is gone (design-pnfs-mds-vm.md §8.1).
 //

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # The support tool's build: one binary that serves the page and the API on the
 # support agent's own machine. Nothing here reaches a cluster or an install
 # path, so the targets are build, run, and the checks.

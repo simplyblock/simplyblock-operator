@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The control-plane adapter's leader-site write and address probe, against the
 // routes as the control plane serves them (design-stretched-sync-replication-
 // ramen.md §5.4, §11.1).

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Where a replicated volume lives now, as opposed to where its PersistentVolume
 // says it was provisioned.
 //
@@ -49,7 +52,7 @@ func relationshipLookup(apiClient *webapi.Client) controlplane.RelationshipLooku
 			return controlplane.Relationship{}, fmt.Errorf("relationship of %s: %w", h, errs.ErrNotFound)
 		}
 		if status >= 300 {
-			return controlplane.Relationship{}, fmt.Errorf("status %d: %s", status, string(body))
+			return controlplane.Relationship{}, fmt.Errorf("status %d: %s", status, webapi.ErrorDetail(body))
 		}
 		var rel relationshipResponse
 		if err := json.Unmarshal(body, &rel); err != nil {

@@ -1,20 +1,37 @@
-// Tests that a managed control plane runs its own Prometheus: the server and the
-// Thanos sidecar that ships its blocks to the object store, the account the
-// management API trusts for scrapes, and the scrape configuration.
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
+// Tests that a managed control plane runs its Prometheus through the
+// prometheus-operator, scraping what the install runs, and that an upgrade
+// copies the old Prometheus's data before replacing it.
 
 package controlplane
 
 import (
+	"context"
+	"encoding/json"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
+	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
-	rbacv1 "k8s.io/api/rbac/v1"
+	policyv1 "k8s.io/api/policy/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+
+	"github.com/simplyblock/atlas/ptr"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 )
@@ -31,111 +48,107 @@ func findTyped[T client.Object](t *testing.T, objects []client.Object, name stri
 	return zero
 }
 
-// The install runs Prometheus under the Service name every control-plane
-// container is told to push to, with the Thanos sidecar beside it.
-func TestTheInstallRunsPrometheusWhereTheControlPlanePushes(t *testing.T) {
-	objects := managementAPIObjects(localControlPlane())
+func findUnstructured(t *testing.T, objects []client.Object, kind, name string) *unstructured.Unstructured {
+	t.Helper()
+	for _, obj := range objects {
+		if u, ok := obj.(*unstructured.Unstructured); ok && u.GetKind() == kind && u.GetName() == name {
+			return u
+		}
+	}
+	t.Fatalf("no %s %s in the install", kind, name)
+	return nil
+}
 
+// Prometheus runs through the prometheus-operator: a Prometheus resource under
+// the account the management API trusts, and one monitor per scrape job.
+func TestTheInstallRunsPrometheusThroughThePrometheusOperator(t *testing.T) {
+	objects := managementAPIObjects(monitoredControlPlane())
+	for _, obj := range objects {
+		if _, ok := obj.(*appsv1.StatefulSet); ok && obj.GetName() == ComponentPrometheus {
+			t.Error("the install still carries its own Prometheus StatefulSet")
+		}
+	}
+
+	prom := findUnstructured(t, objects, "Prometheus", "simplyblock")
+	if sa, _, _ := unstructured.NestedString(prom.Object, "spec", "serviceAccountName"); sa != prometheusServiceAccount {
+		t.Errorf("Prometheus runs as %q, want %q", sa, prometheusServiceAccount)
+	}
+	if r, _, _ := unstructured.NestedString(prom.Object, "spec", "retention"); r != "90d" {
+		t.Errorf("retention = %q, want 90d, the history the Thanos compactor kept", r)
+	}
+	if _, found, _ := unstructured.NestedMap(prom.Object, "spec", "thanos"); found {
+		t.Error("Prometheus still runs a Thanos sidecar, which has no object store to upload to")
+	}
 	svc := findTyped[*corev1.Service](t, objects, prometheusHost)
-	ports := map[int32]bool{}
-	for _, p := range svc.Spec.Ports {
-		ports[p.Port] = true
-	}
-	for _, want := range []int32{9090, 10901, 10902} {
-		if !ports[want] {
-			t.Errorf("Service %s does not publish port %d", prometheusHost, want)
+	podLabels, _, _ := unstructured.NestedStringMap(prom.Object, "spec", "podMetadata", "labels")
+	for k, v := range svc.Spec.Selector {
+		if podLabels[k] != v {
+			t.Errorf("Service %s selects %s=%s, which the Prometheus pods do not carry", prometheusHost, k, v)
 		}
 	}
 
-	sts := findTyped[*appsv1.StatefulSet](t, objects, ComponentPrometheus)
-	spec := sts.Spec.Template.Spec
-	if spec.ServiceAccountName != prometheusServiceAccount {
-		t.Errorf("Prometheus runs as %q, want %q, the account the management API trusts for scrapes",
-			spec.ServiceAccountName, prometheusServiceAccount)
-	}
-	names := map[string]corev1.Container{}
-	for _, c := range spec.Containers {
-		names[c.Name] = c
-	}
-	if _, ok := names["prometheus"]; !ok {
-		t.Error("no prometheus container")
-	}
-	sidecar, ok := names["thanos-sidecar"]
-	if !ok {
-		t.Fatal("no thanos-sidecar container: the object store would never receive a block")
-	}
-	if !strings.Contains(strings.Join(sidecar.Args, " "), "--objstore.config-file=") {
-		t.Errorf("sidecar args %v name no object store configuration", sidecar.Args)
-	}
-	mountsObjstore := false
-	for _, v := range spec.Volumes {
-		if v.ConfigMap != nil && v.ConfigMap.Name == objectStoreConfigName {
-			mountsObjstore = true
+	for _, obj := range objects {
+		if obj.GetObjectKind().GroupVersionKind().Kind == "ScrapeConfig" {
+			t.Error("the install applies a ScrapeConfig, a v1alpha1 kind OpenShift does not serve")
 		}
 	}
-	if !mountsObjstore {
-		t.Errorf("Prometheus does not mount ConfigMap %s", objectStoreConfigName)
+	job, mounted := scrapeJob(t, objects)
+	if !strings.Contains(job, "targets: ['simplyblock-webappapi:5000']") {
+		t.Errorf("the job does not target the management API Service once:\n%s", job)
 	}
-	if len(sts.Spec.VolumeClaimTemplates) != 1 || sts.Spec.VolumeClaimTemplates[0].Name != prometheusDataVolume {
-		t.Errorf("claim templates = %v, want one named %s", sts.Spec.VolumeClaimTemplates, prometheusDataVolume)
+	if !strings.Contains(job, "credentials_file: /etc/prometheus/secrets/"+prometheusTokenSecret+"/token") ||
+		!slices.Contains(mounted, prometheusTokenSecret) {
+		t.Errorf("the job does not read the mounted %s (mounted %v):\n%s", prometheusTokenSecret, mounted, job)
+	}
+	secret := findTyped[*corev1.Secret](t, objects, prometheusTokenSecret)
+	if secret.Type != corev1.SecretTypeServiceAccountToken ||
+		secret.Annotations[corev1.ServiceAccountNameKey] != prometheusServiceAccount {
+		t.Errorf("token Secret %s is %s for %q, want a token of %s",
+			prometheusTokenSecret, secret.Type, secret.Annotations[corev1.ServiceAccountNameKey], prometheusServiceAccount)
+	}
+	findUnstructured(t, objects, "ServiceMonitor", ComponentFDBExporter)
+	findUnstructured(t, objects, "PodMonitor", "simplyblock-rebalancer-probe")
+}
+
+// scrapeJob is the management API job the Prometheus resource reads from its
+// additional scrape configuration, and the Secrets it mounts.
+func scrapeJob(t *testing.T, objects []client.Object) (string, []string) {
+	t.Helper()
+	prom := findUnstructured(t, objects, "Prometheus", prometheusName)
+	ref, _, _ := unstructured.NestedStringMap(prom.Object, "spec", "additionalScrapeConfigs")
+	if ref["name"] == "" {
+		t.Fatal("the Prometheus resource names no additional scrape configuration")
+	}
+	mounted, _, _ := unstructured.NestedStringSlice(prom.Object, "spec", "secrets")
+	return findTyped[*corev1.Secret](t, objects, ref["name"]).StringData[ref["key"]], mounted
+}
+
+// The data directory is the volume itself: a local-path volume is not mounted
+// by subPath. A subPath is made by the kubelet where the kubelet sees the
+// volume, and on Talos the kubelet does not see /var/local-path-provisioner.
+func TestPrometheusMountsItsVolumeWithoutASubPath(t *testing.T) {
+	prom := findUnstructured(t, managementAPIObjects(localControlPlane()), "Prometheus", "simplyblock")
+
+	if off, _, _ := unstructured.NestedBool(prom.Object, "spec", "storage", "disableMountSubPath"); !off {
+		t.Error("the volume is mounted by the prometheus-operator's subdirectory")
+	}
+	if _, found, _ := unstructured.NestedMap(prom.Object, "spec", "storage", "volumeClaimTemplate", "spec"); !found {
+		t.Error("the claim is gone from the storage spec")
+	}
+	if inits, found, _ := unstructured.NestedSlice(prom.Object, "spec", "initContainers"); found {
+		t.Errorf("init containers = %v, want none", inits)
 	}
 }
 
-// Prometheus scrapes the management API, the database exporter, and the
-// rebalancer probes, and its account can discover the probe pods.
-func TestPrometheusScrapesWhatTheInstallRuns(t *testing.T) {
-	objects := managementAPIObjects(localControlPlane())
-
-	cm := findTyped[*corev1.ConfigMap](t, objects, prometheusConfigName)
-	config := cm.Data["prometheus.yml"]
-	for _, want := range []string{
-		"simplyblock-webappapi:5000", "/api/v2/metrics",
-		"simplyblock-fdb-exporter:9444", "simplyblock_rebalancer_probe",
-		"credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token",
-	} {
-		if !strings.Contains(config, want) {
-			t.Errorf("prometheus.yml has no %q:\n%s", want, config)
-		}
+// The copy of an upgrade lands where the data directory is.
+func TestTheUpgradeCopyWritesToTheTopOfTheNewVolume(t *testing.T) {
+	job := prometheusCopyJobObject(localControlPlane())
+	script := job.Spec.Template.Spec.Containers[0].Command[2]
+	if strings.Contains(script, "prometheus-db") {
+		t.Errorf("the copy still writes into the subdirectory: %s", script)
 	}
-
-	role := findTyped[*rbacv1.Role](t, objects, prometheusServiceAccount)
-	listsPods := false
-	for _, rule := range role.Rules {
-		for _, r := range rule.Resources {
-			if r == "pods" && strings.Contains(strings.Join(rule.Verbs, ","), "list") {
-				listsPods = true
-			}
-		}
-	}
-	if !listsPods {
-		t.Error("Prometheus's Role cannot list pods, so pod discovery finds no rebalancer probe")
-	}
-	findTyped[*rbacv1.RoleBinding](t, objects, prometheusServiceAccount)
-	findTyped[*corev1.ServiceAccount](t, objects, prometheusServiceAccount)
-}
-
-// A management API that serves TLS is scraped over HTTPS against the CA, and
-// with a client certificate when it demands one.
-func TestPrometheusScrapesOverTLSWhenTheAPIServesIt(t *testing.T) {
-	cp := localControlPlane()
-	if !cp.Spec.Source.Local.ServesTLS() || !cp.Spec.Source.Local.RequiresClientCertificate() {
-		t.Fatal("the default control plane is expected to serve mutual TLS")
-	}
-	config := findTyped[*corev1.ConfigMap](t, managementAPIObjects(cp), prometheusConfigName).Data["prometheus.yml"]
-	for _, want := range []string{"scheme: https", "ca_file: ", "cert_file: ", "server_name: simplyblock-webappapi"} {
-		if !strings.Contains(config, want) {
-			t.Errorf("prometheus.yml has no %q with TLS on:\n%s", want, config)
-		}
-	}
-
-	off := false
-	cp.Spec.Source.Local.TLS = simplyblockv1alpha2.ControlPlaneTLS{EnableTLS: &off}
-	if cp.Spec.Source.Local.ServesTLS() {
-		t.Fatal("the plaintext fixture still serves TLS")
-	}
-	plain := findTyped[*corev1.ConfigMap](t, managementAPIObjects(cp), prometheusConfigName).Data["prometheus.yml"]
-	if strings.Contains(plain, "scheme: https") {
-		t.Errorf("a plaintext management API is scraped over https:\n%s", plain)
+	if !strings.Contains(script, "cp -R /old/. /new/") {
+		t.Errorf("the copy does not write to the top of the volume: %s", script)
 	}
 }
 
@@ -159,26 +172,13 @@ func TestPrometheusImagesAreListedForMirroring(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, ref := range []string{prometheusImage, thanosImage} {
+	for _, ref := range []string{prometheusImage} {
 		if !strings.Contains(ref, "@sha256:") {
 			t.Errorf("%s is not pinned by digest", ref)
 		}
 		if !strings.Contains(string(raw), ref) {
 			t.Errorf("%s is missing from related-images.yaml", ref)
 		}
-	}
-}
-
-// Thanos Query reaches each replica's sidecar by its stable DNS name, which
-// needs the StatefulSet governed by a headless Service of the chart's name.
-func TestPrometheusReplicasHaveTheNamesThanosQueryDials(t *testing.T) {
-	objects := managementAPIObjects(localControlPlane())
-	headless := findTyped[*corev1.Service](t, objects, prometheusHeadlessService)
-	if headless.Spec.ClusterIP != corev1.ClusterIPNone {
-		t.Errorf("%s has clusterIP %q, want None", prometheusHeadlessService, headless.Spec.ClusterIP)
-	}
-	if sts := findTyped[*appsv1.StatefulSet](t, objects, ComponentPrometheus); sts.Spec.ServiceName != prometheusHeadlessService {
-		t.Errorf("StatefulSet serviceName = %q, want %q", sts.Spec.ServiceName, prometheusHeadlessService)
 	}
 }
 
@@ -193,18 +193,10 @@ func TestPrometheusPresentsItsOwnClientCertificate(t *testing.T) {
 	}
 	objects := managementAPIObjects(cp)
 
-	spec := findTyped[*appsv1.StatefulSet](t, objects, ComponentPrometheus).Spec.Template.Spec
-	mountsClient := false
-	for _, v := range spec.Volumes {
-		if v.Secret != nil && v.Secret.SecretName == ServingCertSecret {
-			t.Errorf("Prometheus mounts the serving Secret %s in volume %s", ServingCertSecret, v.Name)
-		}
-		if v.Secret != nil && v.Secret.SecretName == prometheusClientSecret {
-			mountsClient = true
-		}
-	}
-	if !mountsClient {
-		t.Errorf("Prometheus does not mount its client Secret %s", prometheusClientSecret)
+	job, mounted := scrapeJob(t, objects)
+	if !strings.Contains(job, "cert_file: /etc/prometheus/secrets/"+prometheusClientSecret+"/tls.crt") ||
+		!slices.Contains(mounted, prometheusClientSecret) {
+		t.Errorf("Prometheus does not present its own %s (mounted %v):\n%s", prometheusClientSecret, mounted, job)
 	}
 
 	var cert *unstructured.Unstructured
@@ -227,18 +219,232 @@ func TestPrometheusPresentsItsOwnClientCertificate(t *testing.T) {
 }
 
 // Without mutual TLS there is nothing to present, so no client Certificate is
-// issued. The OpenShift service CA signs serving certificates only, so that
-// provider keeps the shared volume until #863 settles it.
-func TestPrometheusClientCertificateOnlyUnderCertManagerMutualTLS(t *testing.T) {
+// issued.
+func TestPrometheusClientCertificateOnlyUnderMutualTLS(t *testing.T) {
 	off := false
 	for name, tls := range map[string]simplyblockv1alpha2.ControlPlaneTLS{
 		"no mutual TLS": {EnableMutualTLS: &off},
-		"OpenShift":     {Provider: simplyblockv1alpha2.ControlPlaneTLSOpenShift},
 	} {
 		for _, obj := range managementAPIObjects(aLocalControlPlane(tls)) {
 			if obj.GetName() == prometheusClientCertificate {
 				t.Errorf("%s: the install carries %T %s", name, obj, prometheusClientCertificate)
 			}
 		}
+	}
+}
+
+// monitoringClient serves the prometheus-operator kinds, as a cluster with the
+// prometheus-operator installed does.
+func monitoringClient(t *testing.T, objects ...client.Object) client.Client {
+	t.Helper()
+	mapper := meta.NewDefaultRESTMapper(nil)
+	for _, gvk := range []schema.GroupVersionKind{prometheusGVK, serviceMonitorGVK, podMonitorGVK} {
+		mapper.Add(gvk, meta.RESTScopeNamespace)
+	}
+	return fake.NewClientBuilder().WithScheme(testScheme(t)).WithRESTMapper(mapper).WithObjects(objects...).Build()
+}
+
+func prometheusApplied(t *testing.T, c client.Client) bool {
+	t.Helper()
+	u := &unstructured.Unstructured{}
+	u.SetGroupVersionKind(prometheusGVK)
+	return c.Get(context.Background(), client.ObjectKey{Namespace: testNamespace, Name: "simplyblock"}, u) == nil
+}
+
+// An upgrade stops the old Prometheus, copies its volume into the one the new
+// Prometheus claims, and starts the new one only once the copy succeeded.
+func TestAnUpgradeCopiesTheOldPrometheusBeforeReplacingIt(t *testing.T) {
+	ctx := context.Background()
+	cp := localControlPlane()
+	oldClaim := &corev1.PersistentVolumeClaim{
+		ObjectMeta: metav1.ObjectMeta{Name: "storage-volume-simplyblock-prometheus-0", Namespace: testNamespace},
+		Spec: corev1.PersistentVolumeClaimSpec{
+			StorageClassName: ptr.To("local-path"),
+			Resources: corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{
+				corev1.ResourceStorage: resource.MustParse("20Gi"),
+			}},
+		},
+	}
+	oldPod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "simplyblock-prometheus-0", Namespace: testNamespace}}
+	oldSet := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: ComponentPrometheus, Namespace: testNamespace}}
+	c := monitoringClient(t, cp, oldClaim, oldPod, oldSet)
+	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+	apply := func() {
+		t.Helper()
+		if err := r.applyEverything(ctx, cp, tasksHold{}); err != nil {
+			t.Fatalf("apply: %v", err)
+		}
+	}
+
+	apply()
+	if err := c.Get(ctx, client.ObjectKeyFromObject(oldSet), &appsv1.StatefulSet{}); !apierrors.IsNotFound(err) {
+		t.Errorf("the old StatefulSet is still there (%v), so the old Prometheus keeps writing", err)
+	}
+	var newClaim corev1.PersistentVolumeClaim
+	if err := c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: "prometheus-simplyblock-db-prometheus-simplyblock-0"}, &newClaim); err != nil {
+		t.Fatalf("the new Prometheus's claim was not created: %v", err)
+	}
+	if newClaim.Spec.StorageClassName == nil || *newClaim.Spec.StorageClassName != "local-path" {
+		t.Errorf("the new claim's class is %v, want the old claim's", newClaim.Spec.StorageClassName)
+	}
+	job := &batchv1.Job{}
+	jobKey := client.ObjectKey{Namespace: testNamespace, Name: "simplyblock-prometheus-copy"}
+	if err := c.Get(ctx, jobKey, job); err == nil {
+		t.Error("the copy started while the old Prometheus pod still runs")
+	}
+
+	if err := c.Delete(ctx, oldPod); err != nil {
+		t.Fatal(err)
+	}
+	apply()
+	if err := c.Get(ctx, jobKey, job); err != nil {
+		t.Fatalf("no copy Job once the old pod is gone: %v", err)
+	}
+	if prometheusApplied(t, c) {
+		t.Error("the new Prometheus started before the copy finished")
+	}
+
+	job.Status.Succeeded = 1
+	if err := c.Status().Update(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	apply()
+	if !prometheusApplied(t, c) {
+		t.Error("the new Prometheus was not started after the copy succeeded")
+	}
+	if err := c.Get(ctx, client.ObjectKeyFromObject(oldClaim), &corev1.PersistentVolumeClaim{}); err != nil {
+		t.Errorf("the old claim was removed: %v", err)
+	}
+}
+
+// An upgrade removes the object store, its claim included: nothing reads it
+// once Prometheus keeps its own history.
+func TestAnUpgradeRemovesTheObjectStore(t *testing.T) {
+	ctx := context.Background()
+	cp := localControlPlane()
+	named := func(name string) metav1.ObjectMeta { return metav1.ObjectMeta{Name: name, Namespace: testNamespace} }
+	leftovers := []client.Object{
+		&appsv1.StatefulSet{ObjectMeta: named("simplyblock-minio")},
+		&corev1.Service{ObjectMeta: named("simplyblock-minio")},
+		&corev1.ConfigMap{ObjectMeta: named("simplyblock-objstore-config")},
+		&corev1.PersistentVolumeClaim{ObjectMeta: named("minio-data-simplyblock-minio-0")},
+	}
+	c := monitoringClient(t, append([]client.Object{cp}, leftovers...)...)
+	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+
+	if err := r.applyEverything(ctx, cp, tasksHold{}); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	for _, obj := range leftovers {
+		if err := c.Get(ctx, client.ObjectKeyFromObject(obj), obj); !apierrors.IsNotFound(err) {
+			t.Errorf("%T %s is still there (%v)", obj, obj.GetName(), err)
+		}
+	}
+}
+
+// openShiftMonitoringClient serves what an OpenShift cluster serves: the
+// prometheus-operator kinds its own monitoring stack installs, which do not
+// include ScrapeConfig, and cert-manager's Certificate. The fake client applies
+// any kind it is given, so the apply of a custom kind the mapper does not serve
+// is refused here the way the API server refuses it. refusedKind is refused as a webhook
+// would refuse it, and nothing is refused that way when it is empty.
+func openShiftMonitoringClient(t *testing.T, refusedKind string, objects ...client.Object) client.Client {
+	t.Helper()
+	mapper := meta.NewDefaultRESTMapper(nil)
+	for _, gvk := range []schema.GroupVersionKind{
+		prometheusGVK, serviceMonitorGVK, podMonitorGVK,
+		{Group: "cert-manager.io", Version: "v1", Kind: "Certificate"},
+	} {
+		mapper.Add(gvk, meta.RESTScopeNamespace)
+	}
+	scheme := testScheme(t)
+	base := fake.NewClientBuilder().WithScheme(scheme).WithRESTMapper(mapper).WithObjects(objects...).Build()
+	return interceptor.NewClient(base, interceptor.Funcs{
+		Apply: func(ctx context.Context, c client.WithWatch, obj runtime.ApplyConfiguration, opts ...client.ApplyOption) error {
+			raw, err := json.Marshal(obj)
+			if err != nil {
+				return err
+			}
+			var u unstructured.Unstructured
+			if err := u.UnmarshalJSON(raw); err != nil {
+				return err
+			}
+			gvk := u.GroupVersionKind()
+			if _, err := mapper.RESTMapping(gvk.GroupKind(), gvk.Version); err != nil && !scheme.Recognizes(gvk) {
+				return err
+			}
+			if refusedKind != "" && gvk.Kind == refusedKind {
+				return fmt.Errorf("admission webhook denied the request")
+			}
+			return c.Apply(ctx, obj, opts...)
+		},
+	})
+}
+
+func servingCertificateApplied(t *testing.T, c client.Client) bool {
+	t.Helper()
+	u := &unstructured.Unstructured{}
+	u.SetGroupVersionKind(schema.GroupVersionKind{Group: "cert-manager.io", Version: "v1", Kind: "Certificate"})
+	return c.Get(context.Background(), client.ObjectKey{Namespace: testNamespace, Name: ComponentWebAPI}, u) == nil
+}
+
+// Regression: 2026-11-27-ocp-scrapeconfig-crd. OpenShift serves the Prometheus
+// kind and not ScrapeConfig, and the install applied every prometheus-operator
+// object once Prometheus was served. The ScrapeConfig's apply failed on every
+// pass, the ApplyingAPI step never finished, and the management API's serving
+// Certificate behind it was never created, so no control-plane pod started.
+func TestAKindTheClusterDoesNotServeIsLeftOutOfTheInstall(t *testing.T) {
+	cp := monitoredControlPlane()
+	c := openShiftMonitoringClient(t, "", cp)
+	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+
+	if err := r.applyEverything(context.Background(), cp, tasksHold{}); err != nil {
+		t.Fatalf("apply on a cluster without ScrapeConfig: %v", err)
+	}
+	if !servingCertificateApplied(t, c) {
+		t.Error("the management API's serving Certificate was not applied")
+	}
+	monitor := &unstructured.Unstructured{}
+	monitor.SetGroupVersionKind(serviceMonitorGVK)
+	key := client.ObjectKey{Namespace: testNamespace, Name: "simplyblock-fdb-exporter"}
+	if err := c.Get(context.Background(), key, monitor); err != nil {
+		t.Errorf("the ServiceMonitor, whose kind is served, was not applied: %v", err)
+	}
+}
+
+// Regression: 2026-11-27-ocp-scrapeconfig-crd. The serving Certificate was the
+// last object of the step, so any monitoring object the API server refused kept
+// the management API from starting. Monitoring is optional and the API is not.
+func TestARefusedMonitoringObjectDoesNotHoldBackTheServingCertificate(t *testing.T) {
+	cp := monitoredControlPlane()
+	c := openShiftMonitoringClient(t, "ServiceMonitor", cp)
+	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+
+	if err := r.applyEverything(context.Background(), cp, tasksHold{}); err == nil {
+		t.Error("the refused ServiceMonitor was not reported")
+	}
+	if !servingCertificateApplied(t, c) {
+		t.Error("a refused ServiceMonitor kept the serving Certificate from being applied")
+	}
+}
+
+// Prometheus runs two replicas on different hosts, whatever spec.replicas
+// says, and a drain takes one at a time.
+func TestPrometheusRunsAReplicaPerHost(t *testing.T) {
+	cp := localControlPlane()
+	cp.Spec.Source.Local.Replicas = ptr.To(int32(1))
+	objects := managementAPIObjects(cp)
+	prom := findUnstructured(t, objects, "Prometheus", prometheusName)
+	if got, _, _ := unstructured.NestedInt64(prom.Object, "spec", "replicas"); got != 2 {
+		t.Errorf("replicas = %d, want 2", got)
+	}
+	terms, _, _ := unstructured.NestedSlice(prom.Object,
+		"spec", "affinity", "podAntiAffinity", "requiredDuringSchedulingIgnoredDuringExecution")
+	if len(terms) != 1 || terms[0].(map[string]any)["topologyKey"] != "kubernetes.io/hostname" {
+		t.Errorf("replicas are not required on different hosts: %v", terms)
+	}
+	pdb := findTyped[*policyv1.PodDisruptionBudget](t, objects, ComponentPrometheus)
+	if pdb.Spec.MaxUnavailable.IntValue() != 1 || pdb.Spec.Selector.MatchLabels[appLabel] != ComponentPrometheus {
+		t.Errorf("budget = %+v, want one Prometheus pod at a time", pdb.Spec)
 	}
 }

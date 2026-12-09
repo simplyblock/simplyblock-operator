@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The per-cluster migration slot: one PersistentVolumeOps per storage cluster
 // leaves Pending at a time, and every other one waits there.
 //

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The reasons this package emits events under.
 //
 // They are collected here rather than declared beside the code that raises them
@@ -58,12 +61,21 @@ const (
 	// added, which is the difference between a migration and a mistake.
 	NodeAdopted = "NodeAdopted"
 
-	// NodeOnline says the node came up and is carrying its share.
+	// NodeOnline says the node came up and is carrying its share, or came back
+	// from Degraded, Offline or Failed, which the message names.
 	NodeOnline = "NodeOnline"
+
+	// ImageOutOfDate says the node runs images other than its desired ones,
+	// so its next restart moves it.
+	ImageOutOfDate = "ImageOutOfDate"
 
 	// PodSchedulingFailed says the node's storage pod cannot be placed, which is
 	// the one Kubernetes-side failure a node's own status cannot show.
 	PodSchedulingFailed = "PodSchedulingFailed"
+
+	// DeprecatedFields says the node sets a field that is removed in the next
+	// release. It is raised once, when the Deprecated condition turns True.
+	DeprecatedFields = "DeprecatedFields"
 
 	// The storage network reasons, raised on the StorageNode. Each one holds the
 	// node in Pending or takes it out of service for a named cause, because the
@@ -124,11 +136,21 @@ const (
 	// on the node, and the operation asks again rather than failing.
 	RemovalDeferred = "RemovalDeferred"
 
+	// ActionDeferred says the control plane answered an action's call with 409,
+	// a call it cannot run yet, and the operation asks again until its deadline.
+	ActionDeferred = "ActionDeferred"
+
 	// RemovalNotAdmitted says the removal's admission refused the node while it
 	// still serves: a failure-domain balance the removal would break, or the
 	// control plane's own refusal. The drain holds in Validating, where nothing
 	// has been done, until the condition changes or somebody decides.
 	RemovalNotAdmitted = "RemovalNotAdmitted"
+
+	// RemovalAdmissionUnchecked says the control plane offers no read-only
+	// removal admission, so the drain shuts the node down before the admission
+	// runs. A refusal in prepare-removal then leaves the node offline, which the
+	// warning says before the shutdown rather than after it.
+	RemovalAdmissionUnchecked = "RemovalAdmissionUnchecked"
 
 	// DrainCompleted says every volume has been migrated off the node.
 	DrainCompleted = "DrainCompleted"
@@ -142,4 +164,21 @@ const (
 	// delete leaves the worker undrainable by anything until somebody removes
 	// it, with nothing but this event saying so.
 	MaintenanceMarkersLeft = "MaintenanceMarkersLeft"
+)
+
+// Phase change reasons, raised on the StorageNode once, when the phase the
+// control plane's report reads as changes, under the SyncStatus action. The
+// Warnings are a node that carries less than before; the rest is progress.
+const (
+	// actionSyncStatus is the operation these report: reading the node's state
+	// from the control plane.
+	actionSyncStatus = "SyncStatus"
+
+	NodeDegraded       = "NodeDegraded"
+	NodeOffline        = "NodeOffline"
+	NodeFailed         = "NodeFailed"
+	NodeRestarting     = "NodeRestarting"
+	NodeRemoving       = "NodeRemoving"
+	NodeRemoved        = "NodeRemoved"
+	BackendNodeMissing = "BackendNodeMissing"
 )

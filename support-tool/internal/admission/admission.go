@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the API server's admission says about a document, without an API
 // server: the OpenAPI schema and the CEL rules of the operator's own CRDs,
 // evaluated by the API server's own validators.

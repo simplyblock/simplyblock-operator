@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # FAIL-10
 
 **Mutation.** A worker whose only disks are partitions, `enablePartitionedDevices` unset

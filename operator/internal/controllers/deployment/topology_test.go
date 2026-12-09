@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The topology rules approval holds every document to (design-superclusters.md
 // §5.7): a node set stays within one region, and with failure domains enabled
 // every node set of a region holds every domain the region has.

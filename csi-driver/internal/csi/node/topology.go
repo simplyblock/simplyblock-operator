@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What this node reports about itself, and the topology the controller service
 // uses to decide where a volume can be placed.
 package node
@@ -19,7 +22,8 @@ func (ns *Server) NodeGetInfo(ctx context.Context, req *csi.NodeGetInfoRequest) 
 	topology := ns.buildAccessibleTopology(ctx)
 
 	response := &csi.NodeGetInfoResponse{
-		NodeId: ns.Driver.GetNodeID(),
+		NodeId:            ns.Driver.GetNodeID(),
+		MaxVolumesPerNode: ns.maxAttachedVolumes,
 	}
 
 	if len(topology) > 0 {
@@ -103,4 +107,11 @@ func (ns *Server) buildAccessibleTopology(ctx context.Context) map[string]string
 	}
 
 	return segments
+}
+
+// LimitAttachedVolumes sets how many simplyblock volumes this worker may have
+// attached at a time, which NodeGetInfo reports to the scheduler. Zero or less
+// is no limit, the default.
+func (ns *Server) LimitAttachedVolumes(n int64) {
+	ns.maxAttachedVolumes = max(n, 0)
 }

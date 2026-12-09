@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # The stock kubernetes-csi-addons controller-manager (design
 # design-csi-addons-replication.md §4.1, prerequisite P0-5): it discovers
 # driver endpoints through CSIAddonsNode objects and reconciles

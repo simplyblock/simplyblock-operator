@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The erasure-coding schemes simplyblock supports, and how many storage nodes
 // each one needs before a cluster may be built with it.
 //

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The tests of the cluster-file stamp: that a coordinator move reaches the
 // workloads holding a connection to the old coordinators without a third-party
 // reloader, and that nothing else rolls them.
@@ -20,7 +23,9 @@ import (
 // and not the constant that happens to hold it.
 const stampAnnotation = "storage.simplyblock.io/cluster-file-hash"
 
-// clusterFileWorkloads are the Deployments that mount the cluster file.
+// clusterFileWorkloads are the Deployments that mount the cluster file. The
+// exporter is among them only with monitoring enabled, so the tests that walk
+// this list run a monitoredControlPlane.
 var clusterFileWorkloads = []string{
 	ComponentWebAPI, ComponentTasks, ComponentMonitoring, ComponentAdminControl, ComponentFDBExporter,
 }
@@ -45,11 +50,11 @@ func stampOf(t *testing.T, c client.Client, name string) string {
 // were rolled by a third-party controller with cluster-wide Secret read and
 // workload patch rights. The operator rolls them itself, by the file's hash.
 func TestEveryWorkloadMountingTheClusterFileCarriesItsHash(t *testing.T) {
-	cp := localControlPlane()
+	cp := monitoredControlPlane()
 	c := newClient(t, cp, clusterFileConfigMap("sb:abc@10.0.0.1:4500"))
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
 
-	if err := r.applyEverything(context.Background(), cp); err != nil {
+	if err := r.applyEverything(context.Background(), cp, tasksHold{}); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
 
@@ -69,7 +74,7 @@ func TestAChangedClusterFileChangesTheStampAndAnUnchangedOneDoesNot(t *testing.T
 	c := newClient(t, cp, cm)
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
 
-	if err := r.applyEverything(ctx, cp); err != nil {
+	if err := r.applyEverything(ctx, cp, tasksHold{}); err != nil {
 		t.Fatalf("first apply: %v", err)
 	}
 	first := stampOf(t, c, ComponentWebAPI)
@@ -77,7 +82,7 @@ func TestAChangedClusterFileChangesTheStampAndAnUnchangedOneDoesNot(t *testing.T
 		t.Fatal("the first apply stamped nothing")
 	}
 
-	if err := r.applyEverything(ctx, cp); err != nil {
+	if err := r.applyEverything(ctx, cp, tasksHold{}); err != nil {
 		t.Fatalf("second apply: %v", err)
 	}
 	if got := stampOf(t, c, ComponentWebAPI); got != first {
@@ -88,7 +93,7 @@ func TestAChangedClusterFileChangesTheStampAndAnUnchangedOneDoesNot(t *testing.T
 	if err := c.Update(ctx, cm); err != nil {
 		t.Fatalf("move the coordinator: %v", err)
 	}
-	if err := r.applyEverything(ctx, cp); err != nil {
+	if err := r.applyEverything(ctx, cp, tasksHold{}); err != nil {
 		t.Fatalf("third apply: %v", err)
 	}
 	if got := stampOf(t, c, ComponentWebAPI); got == first {
@@ -100,11 +105,11 @@ func TestAChangedClusterFileChangesTheStampAndAnUnchangedOneDoesNot(t *testing.T
 // install that waits for it would deadlock on the step that applies the workloads
 // the database's clients are among.
 func TestAMissingClusterFileIsNotAnErrorAndStampsNothing(t *testing.T) {
-	cp := localControlPlane()
+	cp := monitoredControlPlane()
 	c := newClient(t, cp)
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
 
-	if err := r.applyEverything(context.Background(), cp); err != nil {
+	if err := r.applyEverything(context.Background(), cp, tasksHold{}); err != nil {
 		t.Fatalf("apply without the file: %v", err)
 	}
 	for _, name := range clusterFileWorkloads {
@@ -119,12 +124,12 @@ func TestAMissingClusterFileIsNotAnErrorAndStampsNothing(t *testing.T) {
 // and the file's return rolled them all again.
 func TestAFileThatVanishesLeavesTheStampItsWorkloadsCarry(t *testing.T) {
 	ctx := context.Background()
-	cp := localControlPlane()
+	cp := monitoredControlPlane()
 	cm := clusterFileConfigMap("sb:abc@10.0.0.1:4500")
 	c := newClient(t, cp, cm)
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
 
-	if err := r.applyEverything(ctx, cp); err != nil {
+	if err := r.applyEverything(ctx, cp, tasksHold{}); err != nil {
 		t.Fatalf("first apply: %v", err)
 	}
 	stamped := stampOf(t, c, ComponentWebAPI)
@@ -135,7 +140,7 @@ func TestAFileThatVanishesLeavesTheStampItsWorkloadsCarry(t *testing.T) {
 	if err := c.Delete(ctx, cm); err != nil {
 		t.Fatalf("delete the file: %v", err)
 	}
-	if err := r.applyEverything(ctx, cp); err != nil {
+	if err := r.applyEverything(ctx, cp, tasksHold{}); err != nil {
 		t.Fatalf("apply without the file: %v", err)
 	}
 	for _, name := range clusterFileWorkloads {
@@ -149,7 +154,7 @@ func TestAFileThatVanishesLeavesTheStampItsWorkloadsCarry(t *testing.T) {
 	if err := c.Create(ctx, back); err != nil {
 		t.Fatalf("recreate the file: %v", err)
 	}
-	if err := r.applyEverything(ctx, cp); err != nil {
+	if err := r.applyEverything(ctx, cp, tasksHold{}); err != nil {
 		t.Fatalf("apply with the file back: %v", err)
 	}
 	if got := stampOf(t, c, ComponentWebAPI); got != stamped {
@@ -164,7 +169,7 @@ func TestNoWorkloadCarriesAReloaderAnnotation(t *testing.T) {
 	c := newClient(t, cp, clusterFileConfigMap("sb:abc@10.0.0.1:4500"))
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
 
-	if err := r.applyEverything(context.Background(), cp); err != nil {
+	if err := r.applyEverything(context.Background(), cp, tasksHold{}); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
 

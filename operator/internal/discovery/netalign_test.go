@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests of which workers the management-network comparison keeps: the ones the
 // cluster already reaches on the interface chosen, whatever subnet each is on,
 // and the ones a ranking chose only where they share a network with the rest.

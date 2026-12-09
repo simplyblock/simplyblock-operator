@@ -2,6 +2,10 @@
 name: rbac-hardening
 description: Grant and audit Kubernetes permissions in this repository under least privilege: the kubebuilder RBAC markers that generate the manager's ClusterRole, the roles the operator builds in Go and applies to what it deploys, the charts' hand-written roles and bindings, and the privileged security contexts of the storage node and CSI plugins. Covers the escalation primitives that are cluster-admin in effect, what privilege this product genuinely requires and why, and the justification a reviewed grant carries. Use when adding or widening a permission, adding an RBAC marker, writing a chart role or binding, setting a security context, or running a privilege or security audit.
 ---
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
 
 # RBAC and privilege hardening
 

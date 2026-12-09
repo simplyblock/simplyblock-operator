@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The pieces every workload built from the control plane's own image shares.
 //
 // Three of the four workloads in the management API step are the same thing with
@@ -65,6 +68,15 @@ func serviceResources() corev1.ResourceRequirements {
 			corev1.ResourceCPU:    resource.MustParse("300m"),
 			corev1.ResourceMemory: resource.MustParse("1Gi"),
 		},
+	}
+}
+
+// pingSecurityContext lets any group ping without sudo or CAP_NET_RAW. Despite
+// its name, the sysctl covers ICMPv6 as well. OpenShift's CRI-O and containerd
+// 2.0+ set it by default. containerd 1.x and upstream CRI-O do not.
+func pingSecurityContext() *corev1.PodSecurityContext {
+	return &corev1.PodSecurityContext{
+		Sysctls: []corev1.Sysctl{{Name: "net.ipv4.ping_group_range", Value: "0 2147483647"}},
 	}
 }
 
@@ -167,9 +179,9 @@ type service struct {
 	// the image's working directory.
 	module string
 
-	// command, when set, replaces "python3 <module>": for a service the image
-	// ships as a binary rather than a Python module (the two-node event
-	// collector).
+	// command, when set, replaces "python3 <module>": for a service that is not
+	// shipped as a Python module by every image the operator meets (the two-node
+	// event collector, a binary up to 26.4.0-beta6).
 	command []string
 
 	// extraEnv is what this one service needs that the shared set does not

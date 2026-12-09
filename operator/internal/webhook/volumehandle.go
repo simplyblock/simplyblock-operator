@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // volumehandle.go resolves a PersistentVolume to its simplyblock volume
 // handle for admission checks. The handle grammar and the PV ownership check
 // live in atlas (kube.NormalizedVolumeHandleFromPV, which applies §16.4's rule

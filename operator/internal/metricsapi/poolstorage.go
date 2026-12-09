@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The REST storage behind metrics.simplyblock.io/v1alpha2 storagepoolmetrics,
 // and the `kubectl get spm` columns that go with it.
 //

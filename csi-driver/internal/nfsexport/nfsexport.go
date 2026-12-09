@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package nfsexport wires atlas/nfsexport to the pieces the CSI driver owns.
 //
 // Its assembler runs in the metadata server's guest (cmd/mds-agent), the one

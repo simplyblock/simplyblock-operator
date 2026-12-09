@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What a node on the pod network reports: the address of the Service in front
 // of its SPDK pod, attached once the pod runs behind it, and no probe or
 // attachment on the way there.

@@ -1,8 +1,11 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 apiVersion: v1
 data:
   report.json: |-
     {
-      "version": 12,
+      "version": 14,
       "node": "worker-01",
       "probedAt": "2026-09-18T09:00:00Z",
       "cpu": {
@@ -124,6 +127,10 @@ data:
         {
           "name": "nvme0n1",
           "path": "/dev/nvme0n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00007e0000001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00007e0000001"
+          ],
           "pciAddress": "0000:7e:00.0",
           "sizeBytes": 3298534883328,
           "kind": "Disk",
@@ -136,6 +143,10 @@ data:
         {
           "name": "nvme1n1",
           "path": "/dev/nvme1n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00007e0010001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00007e0010001"
+          ],
           "pciAddress": "0000:7e:00.1",
           "sizeBytes": 3298534883328,
           "kind": "Disk",
@@ -148,6 +159,10 @@ data:
         {
           "name": "nvme2n1",
           "path": "/dev/nvme2n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00007e0020001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00007e0020001"
+          ],
           "pciAddress": "0000:7e:00.2",
           "sizeBytes": 3298534883328,
           "kind": "Disk",
@@ -160,6 +175,10 @@ data:
         {
           "name": "nvme3n1",
           "path": "/dev/nvme3n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00007e0030001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00007e0030001"
+          ],
           "pciAddress": "0000:7e:00.3",
           "sizeBytes": 3298534883328,
           "kind": "Disk",
@@ -172,6 +191,10 @@ data:
         {
           "name": "nvme4n1",
           "path": "/dev/nvme4n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00007e0040001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00007e0040001"
+          ],
           "pciAddress": "0000:7e:00.4",
           "sizeBytes": 3298534883328,
           "kind": "Disk",
@@ -184,6 +207,10 @@ data:
         {
           "name": "nvme5n1",
           "path": "/dev/nvme5n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00007e0050001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00007e0050001"
+          ],
           "pciAddress": "0000:7e:00.5",
           "sizeBytes": 3298534883328,
           "kind": "Disk",
@@ -196,6 +223,10 @@ data:
         {
           "name": "nvme6n1",
           "path": "/dev/nvme6n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00007e0060001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00007e0060001"
+          ],
           "pciAddress": "0000:7e:00.6",
           "sizeBytes": 3298534883328,
           "kind": "Disk",
@@ -208,6 +239,10 @@ data:
         {
           "name": "nvme7n1",
           "path": "/dev/nvme7n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00007e0070001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00007e0070001"
+          ],
           "pciAddress": "0000:7e:00.7",
           "sizeBytes": 3298534883328,
           "kind": "Disk",
@@ -220,6 +255,10 @@ data:
         {
           "name": "nvme8n1",
           "path": "/dev/nvme8n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00007e0080001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00007e0080001"
+          ],
           "pciAddress": "0000:7e:00.8",
           "sizeBytes": 3298534883328,
           "kind": "Disk",
@@ -232,6 +271,10 @@ data:
         {
           "name": "nvme9n1",
           "path": "/dev/nvme9n1",
+          "stablePath": "/dev/disk/by-id/nvme-eui.00007e0090001",
+          "links": [
+            "/dev/disk/by-id/nvme-eui.00007e0090001"
+          ],
           "pciAddress": "0000:7e:00.9",
           "sizeBytes": 3298534883328,
           "kind": "Disk",

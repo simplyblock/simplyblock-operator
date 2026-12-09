@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package controller
 
 import (
@@ -17,7 +20,7 @@ func TestPromoteVolumeForced(t *testing.T) {
 	cs := newReplicationTestServer(t, mock)
 
 	_, err := cs.PromoteVolume(context.Background(), &replication.PromoteVolumeRequest{
-		VolumeId: testReplVolID, Force: true,
+		ReplicationSource: replicationSourceFor(), Force: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -57,7 +60,7 @@ func TestPromoteVolumeResolvesToTargetWhenGivenTheSourceSideOfARelationship(t *t
 	}
 
 	_, err := cs.PromoteVolume(context.Background(), &replication.PromoteVolumeRequest{
-		VolumeId: testReplVolID, Force: true,
+		ReplicationSource: replicationSourceFor(), Force: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -88,7 +91,7 @@ func TestPromoteVolumeAlreadyNamingTheTargetIsUnchanged(t *testing.T) {
 	}
 
 	_, err := cs.PromoteVolume(context.Background(), &replication.PromoteVolumeRequest{
-		VolumeId: testReplVolID, Force: true,
+		ReplicationSource: replicationSourceFor(), Force: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -108,7 +111,7 @@ func TestPromoteVolumeWithNoRelationshipYetUsesTheGivenHandle(t *testing.T) {
 	cs := newReplicationTestServer(t, mock)
 
 	_, err := cs.PromoteVolume(context.Background(), &replication.PromoteVolumeRequest{
-		VolumeId: testReplVolID, Force: true,
+		ReplicationSource: replicationSourceFor(), Force: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -124,7 +127,7 @@ func TestPromoteVolumePlannedSendsThePlannedFlag(t *testing.T) {
 	cs := newReplicationTestServer(t, mock)
 
 	_, err := cs.PromoteVolume(context.Background(), &replication.PromoteVolumeRequest{
-		VolumeId: testReplVolID, Force: false,
+		ReplicationSource: replicationSourceFor(), Force: false,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -147,7 +150,7 @@ func TestPromoteVolumePlannedWhileDemoteConvergingIsAborted(t *testing.T) {
 	mock.failoverStatus = http.StatusConflict
 
 	_, err := cs.PromoteVolume(context.Background(), &replication.PromoteVolumeRequest{
-		VolumeId: testReplVolID, Force: false,
+		ReplicationSource: replicationSourceFor(), Force: false,
 	})
 	st, _ := status.FromError(err)
 	if st.Code() != codes.Aborted {
@@ -165,7 +168,7 @@ func TestPromoteVolumePlannedWithNoDemoteIsFailedPrecondition(t *testing.T) {
 	mock.failoverStatus = http.StatusPreconditionFailed
 
 	_, err := cs.PromoteVolume(context.Background(), &replication.PromoteVolumeRequest{
-		VolumeId: testReplVolID, Force: false,
+		ReplicationSource: replicationSourceFor(), Force: false,
 	})
 	st, _ := status.FromError(err)
 	if st.Code() != codes.FailedPrecondition {
@@ -220,7 +223,7 @@ func TestDemoteVolumeResolvesToTargetWhenGivenTheSourceSideOfARelationship(t *te
 	}
 
 	_, err := cs.DemoteVolume(context.Background(), &replication.DemoteVolumeRequest{
-		VolumeId: testReplVolID,
+		ReplicationSource: replicationSourceFor(),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -237,7 +240,7 @@ func TestDemoteVolumeDone(t *testing.T) {
 	cs := newReplicationTestServer(t, mock)
 
 	_, err := cs.DemoteVolume(context.Background(), &replication.DemoteVolumeRequest{
-		VolumeId: testReplVolID,
+		ReplicationSource: replicationSourceFor(),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -255,7 +258,7 @@ func TestDemoteVolumeNotYetDoneIsAborted(t *testing.T) {
 	mock.demoteStatus = http.StatusAccepted
 
 	_, err := cs.DemoteVolume(context.Background(), &replication.DemoteVolumeRequest{
-		VolumeId: testReplVolID,
+		ReplicationSource: replicationSourceFor(),
 	})
 	st, _ := status.FromError(err)
 	if st.Code() != codes.Aborted {
@@ -270,7 +273,7 @@ func TestDemoteVolumeBackendFailureIsUnavailable(t *testing.T) {
 	mock.demoteStatus = http.StatusInternalServerError
 
 	_, err := cs.DemoteVolume(context.Background(), &replication.DemoteVolumeRequest{
-		VolumeId: testReplVolID,
+		ReplicationSource: replicationSourceFor(),
 	})
 	if err == nil {
 		t.Fatal("want an error on a genuine backend failure")
@@ -296,7 +299,7 @@ func TestResyncVolume(t *testing.T) {
 	cs := newReplicationTestServer(t, mock)
 
 	_, err := cs.ResyncVolume(context.Background(), &replication.ResyncVolumeRequest{
-		VolumeId: testReplVolID,
+		ReplicationSource: replicationSourceFor(),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -322,8 +325,8 @@ func TestResyncVolumeSendsTheSourceClusterParameter(t *testing.T) {
 	cs := newReplicationTestServer(t, mock)
 
 	_, err := cs.ResyncVolume(context.Background(), &replication.ResyncVolumeRequest{
-		VolumeId:   testReplVolID,
-		Parameters: map[string]string{sourceClusterIDParam: sanityClusterID},
+		ReplicationSource: replicationSourceFor(),
+		Parameters:        map[string]string{sourceClusterIDParam: sanityClusterID},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -345,7 +348,7 @@ func TestResyncVolumeReadyReflectsLag(t *testing.T) {
 	}
 
 	resp, err := cs.ResyncVolume(context.Background(), &replication.ResyncVolumeRequest{
-		VolumeId: testReplVolID,
+		ReplicationSource: replicationSourceFor(),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -367,7 +370,7 @@ func TestResyncVolumeNotReadyWhileLagExceedsBudget(t *testing.T) {
 	}
 
 	resp, err := cs.ResyncVolume(context.Background(), &replication.ResyncVolumeRequest{
-		VolumeId: testReplVolID,
+		ReplicationSource: replicationSourceFor(),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -414,7 +417,7 @@ func TestResyncVolumeResolvesToTargetWhenGivenTheSourceSideOfARelationship(t *te
 	delete(mock.volumes, testReplVolumeID)
 
 	resp, err := cs.ResyncVolume(context.Background(), &replication.ResyncVolumeRequest{
-		VolumeId: testReplVolID,
+		ReplicationSource: replicationSourceFor(),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -460,7 +463,7 @@ func TestGetVolumeReplicationInfoResolvesToTargetWhenGivenTheSourceSideOfARelati
 	delete(mock.volumes, testReplVolumeID)
 
 	resp, err := cs.GetVolumeReplicationInfo(context.Background(), &replication.GetVolumeReplicationInfoRequest{
-		VolumeId: testReplVolID,
+		ReplicationSource: replicationSourceFor(),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -519,7 +522,7 @@ func TestPromoteVolumeResolvesAcrossAChainedRelationshipToTheActiveVolume(t *tes
 	delete(mock.volumes, testReplVolumeID)
 
 	_, err := cs.PromoteVolume(context.Background(), &replication.PromoteVolumeRequest{
-		VolumeId: testReplVolID, Force: true,
+		ReplicationSource: replicationSourceFor(), Force: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -561,9 +564,9 @@ func TestPromoteVolumeDoesNotAttachThePolicyItWasHanded(t *testing.T) {
 	delete(mock.volumes, testReplVolumeID)
 
 	_, err := cs.PromoteVolume(context.Background(), &replication.PromoteVolumeRequest{
-		VolumeId:   testReplVolID,
-		Force:      true,
-		Parameters: map[string]string{replicationPolicyParam: testReplPolicyID},
+		ReplicationSource: replicationSourceFor(),
+		Force:             true,
+		Parameters:        map[string]string{replicationPolicyParam: testReplPolicyID},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -580,7 +583,7 @@ func TestResyncVolumeBackendFailureIsUnavailable(t *testing.T) {
 	mock.failbackStatus = http.StatusInternalServerError
 
 	_, err := cs.ResyncVolume(context.Background(), &replication.ResyncVolumeRequest{
-		VolumeId: testReplVolID,
+		ReplicationSource: replicationSourceFor(),
 	})
 	if err == nil {
 		t.Fatal("want an error on a genuine backend failure")

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // What the expansion does, and the two things it refuses to do.
 //
 // The cases that matter most are §6's: a config creates or adds and never
@@ -695,6 +698,24 @@ func TestTheGroupsReservedCPUsReachEveryNodeOfIt(t *testing.T) {
 
 	if got := node.Spec.Config.ReservedSystemCPU; got != "0-3" {
 		t.Errorf("the node holds back %q, want the group's %q", got, "0-3")
+	}
+}
+
+// A group's deprecated spdkSystemMemory still reaches every node of it for the
+// release it is kept: a node whose memory was raised for a larger device set
+// would otherwise come back with the control plane's default after a rebuild.
+func TestTheGroupsSPDKMemoryReachesEveryNodeOfIt(t *testing.T) {
+	config := aDocument(func(c *simplyblockv1alpha2.ClusterDeploymentConfig) {
+		c.Spec.NodeSets[0].Groups[0].SpdkSystemMemory = "8G" //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
+	})
+	cluster := aCluster(nil)
+	r := reconcilerFor(t)
+
+	node := r.buildNode(config, cluster,
+		config.Spec.NodeSets[0], config.Spec.NodeSets[0].Groups[0], "worker-1", 0)
+
+	if got := node.Spec.Config.SpdkSystemMemory; got != "8G" { //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
+		t.Errorf("the node starts SPDK with %q, want the group's %q", got, "8G")
 	}
 }
 

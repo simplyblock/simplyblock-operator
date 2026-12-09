@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Validation of the CEL rules compiled into the StorageCluster CRD schema, run
 // against a real apiserver. It lives here rather than under internal/webhook
 // because there is no webhook involved: the rules are enforced by the apiserver
@@ -217,6 +220,49 @@ func TestStorageClusterKMSIsImmutableOnceSet(t *testing.T) {
 			}
 			if !strings.Contains(err.Error(), "kms is immutable once set") {
 				t.Fatalf("rejected for the wrong reason: %v", err)
+			}
+		})
+	}
+}
+
+// A Vault endpoint uses HTTPS: the control plane takes no other scheme, so an
+// HTTP endpoint is refused at admission with a message saying so.
+//
+// Regression: 2026-11-26-vault-http-endpoint-admitted — the CRD admitted
+// http://, which the control plane refuses with a 422 when the operator creates
+// the cluster, after the document was approved.
+func TestAVaultEndpointMustUseHTTPS(t *testing.T) {
+	apiClient := apiServer(t)
+	ctx := context.Background()
+
+	for endpoint, wantDenied := range map[string]bool{
+		"https://vault.example.com:8200":  false,
+		"http://vault.example.com:8200":   true,
+		"HTTP://vault.example.com:8200":   true,
+		"http://vault.example.com/v1/sys": true,
+	} {
+		t.Run(endpoint, func(t *testing.T) {
+			cluster := &simplyblockv1alpha2.StorageCluster{
+				ObjectMeta: metav1.ObjectMeta{GenerateName: "vault-", Namespace: "default"},
+				Spec: simplyblockv1alpha2.StorageClusterSpec{
+					MaxSubsystemCount: ptr.To(int32(10)),
+					VCPUCount:         ptr.To(int32(6)),
+					KMS: &simplyblockv1alpha2.KMSSpec{
+						Vault: &simplyblockv1alpha2.VaultKMS{Endpoint: endpoint},
+					},
+				},
+			}
+			err := apiClient.Create(ctx, cluster)
+			if err == nil {
+				t.Cleanup(func() { _ = apiClient.Delete(ctx, cluster) })
+			}
+			switch {
+			case wantDenied && err == nil:
+				t.Fatal("the endpoint was admitted")
+			case wantDenied && !strings.Contains(err.Error(), "must use https"):
+				t.Fatalf("refused for the wrong reason: %v", err)
+			case !wantDenied && err != nil:
+				t.Fatalf("the endpoint was refused: %v", err)
 			}
 		})
 	}
@@ -549,7 +595,7 @@ func TestStorageClusterClusterModeRules(t *testing.T) {
 	if err := apiClient.Create(context.Background(), same); err != nil {
 		t.Fatalf("creating a single-node cluster: %v", err)
 	}
-	same.Spec.MaxSubsystemCount = ptr.To(int32(12))
+	same.Spec.MaxConcurrentWorkerRestarts = ptr.To(int32(2))
 	if err := apiClient.Update(context.Background(), same); err != nil {
 		t.Errorf("an unrelated update of a single-node cluster was refused: %v", err)
 	}
@@ -595,7 +641,7 @@ func TestStorageClusterRaidDevicesIsImmutable(t *testing.T) {
 		t.Errorf("raidDevices was turned off after creation")
 	}
 	declared.Spec.RaidDevices = ptr.To(true)
-	declared.Spec.MaxSubsystemCount = ptr.To(int32(12))
+	declared.Spec.MaxConcurrentWorkerRestarts = ptr.To(int32(2))
 	if err := apiClient.Update(context.Background(), declared); err != nil {
 		t.Errorf("an unrelated update of a cluster with raidDevices was refused: %v", err)
 	}
@@ -640,6 +686,72 @@ func TestStorageClusterMetadataJournalDefaultsOn(t *testing.T) {
 			}
 			if *got != tc.want {
 				t.Errorf("enableMetadataJournal = %v, want %v", *got, tc.want)
+			}
+		})
+	}
+}
+
+// The settings a StorageCluster freezes inside the block types it shares with
+// a ClusterDeploymentConfig's template. The rules live on the StorageCluster
+// rather than on the shared types, so that a draft nobody approved yet stays
+// editable; this pins that the StorageCluster still refuses every one of them.
+// It passed before the rules moved, which is its point: it guards the move.
+func TestTheSharedBlocksStayFrozenOnAStorageCluster(t *testing.T) {
+	apiClient := apiServer(t)
+	ctx := context.Background()
+
+	withOpenShift := func() *simplyblockv1alpha2.StorageCluster {
+		c := clusterWithBackup(nil)
+		c.Spec.StorageNodes = &simplyblockv1alpha2.StorageNodesSpec{
+			OpenShift: &simplyblockv1alpha2.OpenShiftSpec{MachineConfigPool: "infra"},
+		}
+		return c
+	}
+	withPodNetwork := func() *simplyblockv1alpha2.StorageCluster {
+		c := clusterWithBackup(nil)
+		c.Spec.StorageNodes = &simplyblockv1alpha2.StorageNodesSpec{
+			Network: &simplyblockv1alpha2.StorageNetworkSpec{PodNetwork: true},
+		}
+		return c
+	}
+	withStretched := func() *simplyblockv1alpha2.StorageCluster {
+		return stretchedCluster(leaderWithPeer(siteB), ptr.To(true))
+	}
+
+	for _, tc := range []struct {
+		name   string
+		create func() *simplyblockv1alpha2.StorageCluster
+		mutate func(*simplyblockv1alpha2.StorageClusterSpec)
+		denied bool
+	}{
+		{name: "moving the storage nodes off the pod network", create: withPodNetwork, denied: true,
+			mutate: func(s *simplyblockv1alpha2.StorageClusterSpec) {
+				s.StorageNodes.Network = &simplyblockv1alpha2.StorageNetworkSpec{SpdkOnHostNetwork: true}
+			}},
+		{name: "changing the machine config pool", create: withOpenShift, denied: true,
+			mutate: func(s *simplyblockv1alpha2.StorageClusterSpec) {
+				s.StorageNodes.OpenShift.MachineConfigPool = "storage"
+			}},
+		{name: "removing the machine config pool", create: withOpenShift, denied: true,
+			mutate: func(s *simplyblockv1alpha2.StorageClusterSpec) { s.StorageNodes.OpenShift.MachineConfigPool = "" }},
+		{name: "changing the site", create: withStretched, denied: true,
+			mutate: func(s *simplyblockv1alpha2.StorageClusterSpec) { s.Stretched.Site = "c" }},
+		{name: "changing the peer site", create: withStretched, denied: true,
+			mutate: func(s *simplyblockv1alpha2.StorageClusterSpec) { s.Stretched.PeerSite = "c" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cluster := tc.create()
+			if err := apiClient.Create(ctx, cluster); err != nil {
+				t.Fatalf("create: %v", err)
+			}
+			cleanup(t, apiClient, cluster)
+			tc.mutate(&cluster.Spec)
+			err := apiClient.Update(ctx, cluster)
+			switch {
+			case tc.denied:
+				expectDenied(t, err, "immutable")
+			case err != nil:
+				t.Fatalf("update refused, want it admitted: %v", err)
 			}
 		})
 	}

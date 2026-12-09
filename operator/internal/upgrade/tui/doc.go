@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package tui is the terminal rendering of an upgrade run: a progress bar for
 // the steps a stage holds, a spinner for the rule in flight, and the findings
 // and actions printed above them as they happen.

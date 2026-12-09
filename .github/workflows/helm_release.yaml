@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 name: "Helm: Release"
 
 # Packages the simplyblock-operator Helm chart and uploads it as the
@@ -42,6 +45,7 @@ jobs:
         if: inputs.version != ''
         run: |
           make -C operator yq
+          set -a; . ./release-images.env; set +a
           helm-charts/scripts/stamp-release-version.sh \
             helm-charts/charts/simplyblock-operator "${{ inputs.version }}"
 
