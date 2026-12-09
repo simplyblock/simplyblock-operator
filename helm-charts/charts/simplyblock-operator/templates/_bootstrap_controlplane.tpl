@@ -27,7 +27,7 @@ the new kind.
 apiVersion: storage.simplyblock.io/v1alpha2
 kind: ControlPlane
 metadata:
-  name: simplyblock
+  name: {{ .Values.controlplane.name }}
   namespace: {{ .Release.Namespace }}
   annotations:
     # Helm must not delete this object, and the reason is the database behind it.
@@ -61,7 +61,7 @@ spec:
       */}}
       {{- $live := dict }}
       {{- if and .Values.upgrade.enabled .Release.IsUpgrade }}
-      {{- $live = lookup "storage.simplyblock.io/v1alpha2" "ControlPlane" .Release.Namespace "simplyblock" }}
+      {{- $live = lookup "storage.simplyblock.io/v1alpha2" "ControlPlane" .Release.Namespace .Values.controlplane.name }}
       {{- end }}
       {{- $liveImage := dig "spec" "source" "local" "image" "" ($live | default dict) }}
       image: {{ $liveImage | default (printf "%s:%s" .Values.image.simplyblock.repository .Values.image.simplyblock.tag) | quote }}
