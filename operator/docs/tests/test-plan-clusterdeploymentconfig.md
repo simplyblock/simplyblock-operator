@@ -459,6 +459,21 @@ File: `operator/internal/controllers/deployment/clusterdeploymentconfig_expand_t
 `U-149` is the row that keeps the cap where it belongs. A per-node copy could only
 repeat the cluster's value, and design §3.1 leaves it out for that reason.
 
+### The Draft's vcpuCount (design §8)
+
+File: `operator/internal/discovery/template_vcpu_test.go`
+
+| #     | Scenario                                                                                                                                                                           | Type       | Test                                              |
+|-------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------|---------------------------------------------------|
+| U-539 | The draft's vcpuCount is the budget of the whole worker: two nodes on a socket, or nodes on two sockets, each get their share (regression 2026-11-26-discovery-vcpucount-per-node) | Regression | `TestTheDraftVCPUCountIsABudgetForTheWholeWorker` |
+| U-540 | One storage node per worker gets 10% of its socket, at least 5, within the spare CPUs, and never below the API's 4                                                                 | Boundary   | `TestTheDraftVCPUCountIsAShareOfTheSocket`        |
+| U-541 | A stated vcpuCount is kept as stated                                                                                                                                               | Positive   | `TestAStatedVCPUCountIsKept`                      |
+
+`U-539` follows the control plane's reading of the field. sbcli divides the
+figure across the sockets a worker's storage nodes use and then between the
+nodes on each socket, so a draft that proposed one node's share left a worker
+of two nodes with half of what the draft meant each to have.
+
 ### Deployment Images (design §3.1)
 
 File: `operator/internal/controllers/deployment/images_test.go`
