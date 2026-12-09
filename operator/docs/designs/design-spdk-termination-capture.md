@@ -2,8 +2,10 @@
 
 **Status:** Phases 1 to 4 implemented (simplyblock/ultra#255,
 simplyblock/sbcli#1787, and the operator side in this PR), not yet built or
-live-tested. Phase 5: the backtrace of a hung process and the structured abort
-reason implemented; collecting the records into the support bundle open (§13)
+live-tested. Phase 5: the backtrace of a hung process implemented
+(simplyblock/sbcli#1787); the structured abort reason written and checked
+locally, not yet proposed to the SPDK fork and ultra; collecting the records into
+the support bundle open (§13)
 **Author:** geoffrey1330
 **Date:** 2026-12-09
 **Origin:** [`event-audit.md`](../event-audit.md), deferred from
@@ -558,7 +560,7 @@ SNodeAPI only finds the core (§7.1).
 | 2 | Capture before delete, kill reasons, tail and evidence on the host; Docker mode in the same layout; `events` list in the storage-node role and the host's core directories mounted read-only on SNodeAPI (implemented) | sbcli, operator |
 | 3 | Classifier (run by the agent), `SpdkTermination`, collection by the health-check service, `snode_spdk_terminated`, `StorageNodeDTO.last_spdk_termination`, API and CLI (implemented) | sbcli |
 | 4 | `status.lastTermination`, the core analysis Job and its events (implemented; the bridge needed no new rule) | operator |
-| 5 | Backtrace before killing a hung process (implemented); structured abort reason in the fork and the JC (implemented, the fork's change lands first); support bundle collects tails and analyses (open, §13) | sbcli, simplyblock/spdk, ultra, operator |
+| 5 | Backtrace before killing a hung process (implemented); structured abort reason in the fork and the JC (written, not yet proposed; the fork's change lands first); support bundle collects tails and analyses (open, §13) | sbcli, simplyblock/spdk, ultra, operator |
 
 Phases 1 to 3 are useful on their own. The record exists before the operator
 shows it.
