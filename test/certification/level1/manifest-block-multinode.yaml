@@ -27,6 +27,15 @@ DriverInfo:
     Max: 100Gi
   SupportedFsType:
     "": {}
+  # Every worker's CSINode carries this key (the node plugin reports the
+  # Node's zone), and the controller places volumes by it. A single-zone
+  # cluster runs the AllowedTopologies tests and skips the conflict tests,
+  # which need two zones.
+  TopologyKeys:
+    - topology.kubernetes.io/zone
+  # Mount options in the StorageClass are passed to the mount of every volume.
+  SupportedMountOption:
+    noatime: {}
   Capabilities:
     persistence: true
     block: true
@@ -45,7 +54,7 @@ DriverInfo:
     volumeLimits: false
     # run.sh decides: on where groupsnapshot.storage.k8s.io/v1 is served.
     groupSnapshot: ${GROUP_SNAPSHOT}
-    topology: false
+    topology: true
     capacity: false
     fsGroup: false
     volumeMountGroup: false

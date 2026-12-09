@@ -220,11 +220,12 @@ print("the TestDriver manifests, and `run-info.txt`; `clusterversion.yaml` is th
 # asks for an explanation of every test that does not apply.
 WHY = [
     (r'volume type "PreprovisionedPV"|volume type "InlineVolume"',
-     "Test patterns for in-tree volume plugins; a CSI driver tested through a TestDriver manifest provides dynamic provisioning"),
-    (r'volume type "CSIInlineVolume"', "CSI ephemeral inline volumes are not supported; generic ephemeral volumes are, and are tested"),
+     "Not run for any external driver: the suite's TestDriver manifest harness runs dynamically provisioned and ephemeral patterns only (test/e2e/storage/external)"),
+    (r'volume type "CSIInlineVolume"',
+     "CSI ephemeral inline volumes are not offered: their parameters come from the pod spec, outside StorageClass policy and claim quotas; generic ephemeral volumes are supported and tested"),
     (r"doesn't support ntfs|doesn't support extN", "Filesystems the driver does not serve; ext4 and xfs are declared and tested"),
     (r"VolumeAttributesClass|volume modify stress", "No ControllerModifyVolume: a volume's QoS is set at creation"),
-    (r"does not support topology", "Volumes are reachable from every worker over NVMe/TCP; no topology constraint is declared"),
+    (r"does not support topology", "Topology was not declared in this run's manifest; the driver reports the zone and places volumes by it, and later manifests declare it"),
     (r"doesn't support RWX", "ReadWriteMany is declared in the block-multinode profile (raw block); filesystem ReadWriteMany is served only by a pNFS class, not under test"),
     (r"does not support ROX", "ReadOnlyMany is declared in the block-multinode profile (raw block); for a filesystem it is refused (see the product documentation)"),
     (r"SELinuxMount", "seLinuxMount is not enabled on the CSIDriver; volumes are relabeled by the container runtime"),
@@ -232,7 +233,7 @@ WHY = [
     (r"storage capacity", "No GetCapacity: storage capacity tracking is not implemented"),
     (r"group snapshots", "OpenShift 4.22 serves no groupsnapshot.storage.k8s.io API; group snapshots are optional from 4.23"),
     (r"performance test options", "Performance tests belong to the enterprise-grade performance tier (Level 3)"),
-    (r"mount option", "No mount options are declared for the class"),
+    (r"mount option", "Mount options were not declared in this run's manifest; the driver passes them to the mount, and later manifests declare them"),
 ]
 
 def skips(run):
