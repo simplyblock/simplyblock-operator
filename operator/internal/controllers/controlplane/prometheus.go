@@ -72,7 +72,7 @@ const (
 )
 
 // prometheusObjects is the account, its token and discovery grant, the
-// monitors, the Prometheus resource, and its Service.
+// monitors, the Prometheus resource, its Service, and its alert rules.
 func prometheusObjects(cp *simplyblockv1alpha2.ControlPlane) []client.Object {
 	ns := cp.Namespace
 	objects := []client.Object{
@@ -87,6 +87,7 @@ func prometheusObjects(cp *simplyblockv1alpha2.ControlPlane) []client.Object {
 		prometheusResource(cp),
 		prometheusService(ns),
 		prometheusDisruptionBudget(ns),
+		problemRules(ns),
 	}
 	if cp.Spec.Source.Local.MonitoringEnabled() {
 		objects = append(objects, fdbExporterMonitor(ns))
@@ -244,6 +245,7 @@ func prometheusResource(cp *simplyblockv1alpha2.ControlPlane) *unstructured.Unst
 		"retentionSize":          prometheusRetentionSize,
 		"serviceMonitorSelector": selector,
 		"podMonitorSelector":     selector,
+		"ruleSelector":           selector,
 		"resources":              resources("100m", "512Mi", "500m", "1Gi"),
 		"storage": map[string]any{
 			// Marked deprecated in the prometheus-operator's CRD (v0.95.2:

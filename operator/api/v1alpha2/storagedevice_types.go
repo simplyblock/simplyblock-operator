@@ -373,6 +373,11 @@ type StorageDeviceStatus struct {
 	// +optional
 	NodeID string `json:"nodeID,omitempty"`
 
+	// ClusterDeviceOrder is the device's cluster-wide index, which the control
+	// plane's distrib events name a device by (storage_id).
+	// +optional
+	ClusterDeviceOrder *int32 `json:"clusterDeviceOrder,omitempty"`
+
 	// Site is the sync-replication site of the device's node, copied from the
 	// node; empty off a sync cluster.
 	// +optional

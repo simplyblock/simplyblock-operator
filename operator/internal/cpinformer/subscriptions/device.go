@@ -45,6 +45,9 @@ type DeviceDTO struct {
 	IOError        bool              `json:"io_error"`
 	Size           int64             `json:"size"`
 	Capacity       DeviceCapacityDTO `json:"capacity"`
+	// ClusterDeviceOrder is the device's cluster-wide index, nil when the
+	// control plane has not assigned one.
+	ClusterDeviceOrder *int32 `json:"cluster_device_order"`
 }
 
 // DeviceSubscription streams a storage node's devices (one stream per node),

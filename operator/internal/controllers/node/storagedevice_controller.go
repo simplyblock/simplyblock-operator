@@ -317,7 +317,9 @@ func (r *StorageDeviceReconciler) announcePhase(
 		r.Recorder.Eventf(sd, nil, corev1.EventTypeWarning, "DeviceDegraded", "DeviceDegraded",
 			"%s", sd.Status.Message)
 	case simplyblockv1alpha2.StorageDevicePhaseUnknown:
-		r.Recorder.Eventf(sd, nil, corev1.EventTypeNormal, "DeviceStateUnknown", "DeviceStateUnknown",
+		// Unobservable is not fine: the device may be serving nothing, and
+		// nobody can tell.
+		r.Recorder.Eventf(sd, nil, corev1.EventTypeWarning, "DeviceStateUnknown", "DeviceStateUnknown",
 			"%s", sd.Status.Message)
 	case simplyblockv1alpha2.StorageDevicePhaseOnline:
 		// A device that was Online the first time anybody looked did not
@@ -401,9 +403,11 @@ func (r *StorageDeviceReconciler) upsert(
 		Hardware:     deviceHardware(dto),
 		ClusterID:    scope[0],
 		NodeID:       scope[1],
-		Site:         node.Spec.Config.Site,
-		Remote:       node.IsRemote(),
-		Message:      deviceMessage(dto),
+		// The index the control plane's distrib events name the device by.
+		ClusterDeviceOrder: dto.ClusterDeviceOrder,
+		Site:               node.Spec.Config.Site,
+		Remote:             node.IsRemote(),
+		Message:            deviceMessage(dto),
 	}
 	// unavailable means serving-and-should-not-be only on a node that serves. A
 	// node that is shut down, restarting, or being removed serves nothing, and

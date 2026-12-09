@@ -35,6 +35,7 @@ import (
 	"unicode/utf8"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -55,6 +56,7 @@ import (
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/cpinformer"
+	"github.com/simplyblock/simplyblock-operator/internal/problems"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
@@ -96,6 +98,11 @@ type StorageNodeReconciler struct {
 	// and which adoption matches against. It is optional: a deployment without the
 	// control-plane informer falls back to reading the control plane directly.
 	Nodes NodeCache
+
+	// Clusters is the cluster stream's cache, read for the cluster-wide state
+	// a node's conditions come from: the fence loops keeping its client ports
+	// fenced. Optional: without it those conditions are left as they are.
+	Clusters ClusterReading
 
 	// Registries are told which Kubernetes object a backend node id belongs to,
 	// once this reconcile has resolved one. The control plane knows nothing of
@@ -1067,24 +1074,36 @@ func (r *StorageNodeReconciler) syncStatus(
 		// The stored UUID no longer exists. The cluster may have been reset and
 		// its nodes recreated, so the object goes back to provisioning rather than
 		// reporting a node that is not there.
-		return ctrl.Result{RequeueAfter: nodeAdvance},
-			r.writeStatus(ctx, node, func(status *simplyblockv1alpha2.StorageNodeStatus) {
-				status.UUID = ""
-				status.Status = ""
-				status.Health = false
-				status.Phase = simplyblockv1alpha2.StorageNodePhasePending
-				status.Message = "the control plane no longer reports this node"
-			})
+		forgotten := node.Status.UUID
+		if err := r.writeStatus(ctx, node, func(status *simplyblockv1alpha2.StorageNodeStatus) {
+			status.UUID = ""
+			status.Status = ""
+			status.Health = false
+			status.Phase = simplyblockv1alpha2.StorageNodePhasePending
+			status.Message = "the control plane no longer reports this node"
+		}); err != nil {
+			return ctrl.Result{}, err
+		}
+		r.emitStatus(node, corev1.EventTypeWarning, BackendNodeMissing, fmt.Sprintf(
+			"control plane cluster %s no longer reports node %s (worker %s); the object goes back to provisioning",
+			cluster.Status.UUID, forgotten, node.Spec.WorkerNode))
+		return ctrl.Result{RequeueAfter: nodeAdvance}, nil
 	}
 
-	wasOnline := node.Status.Phase == simplyblockv1alpha2.StorageNodePhaseOnline
+	previous, previousStatus := node.Status.Phase, node.Status.Status
 	sample, sampled := r.capacitySample(ctx, cluster.Status.UUID, node.Status.UUID)
 
 	outOfDate := false
+	now := metav1.Now()
+	loops := r.fenceLoops(cluster.Status.UUID)
+	var fenceChange problems.Change
 	err = r.writeStatus(ctx, node, func(status *simplyblockv1alpha2.StorageNodeStatus) {
 		applyReading(status, reading)
 		outOfDate = applyImages(status, node, cluster, reading)
 		status.Phase = phaseOf(reading)
+		// The write may be retried on a conflict; the last attempt's change is
+		// the one written.
+		fenceChange = setFenceLoopProblem(status, node.Generation, loops, node.Status.UUID, now.Time)
 		// A node on a network is not online until the CSI node plugins reach its
 		// listener: a volume cannot attach to one they cannot reach.
 		if status.Phase == simplyblockv1alpha2.StorageNodePhaseOnline && r.networkGateHolds(node, cluster) {
@@ -1102,10 +1121,13 @@ func (r *StorageNodeReconciler) syncStatus(
 		return ctrl.Result{}, err
 	}
 
-	if err := r.syncNetwork(ctx, node, cluster); err != nil {
-		return ctrl.Result{RequeueAfter: nodeRetry}, err
-	}
-
+	// Everything the write just changed is announced here, before anything else
+	// can fail the pass: the next pass reads the written status as its previous
+	// one, finds nothing changed and announces nothing, so an announcement
+	// skipped now is lost for good. The network sync below is the likely failure,
+	// and it fails when the SPDK pod is gone, the very moment of an Offline or a
+	// Failed.
+	problems.Announce(r.Recorder, node, fenceChange)
 	observeImages(node)
 	if outOfDate {
 		r.emit(node, corev1.EventTypeNormal, ImageOutOfDate,
@@ -1113,11 +1135,12 @@ func (r *StorageNodeReconciler) syncStatus(
 				node.Status.UUID, node.Status.SpdkImage, node.Status.SpdkProxyImage,
 				node.Status.DesiredSpdkImage, node.Status.DesiredSpdkProxyImage))
 	}
-	if !wasOnline && node.Status.Phase == simplyblockv1alpha2.StorageNodePhaseOnline {
-		r.emit(node, corev1.EventTypeNormal, NodeOnline,
-			fmt.Sprintf("Node %s is online and carrying its share", node.Status.UUID))
-	}
+	r.announcePhase(node, previous, previousStatus, reading)
 	r.observePhase(node)
+
+	if err := r.syncNetwork(ctx, node, cluster); err != nil {
+		return ctrl.Result{RequeueAfter: nodeRetry}, err
+	}
 
 	// The node-add slot goes back here rather than when the UUID arrived. This
 	// is the first pass on which the control plane has said the creation is
@@ -1203,6 +1226,72 @@ func keptPort(reported int32, previous *int32) *int32 {
 		return ptr.To(reported)
 	}
 	return previous
+}
+
+// announcePhase records the node's phase changing, once: a Warning when the
+// node now carries less than before, a Normal when it is back or moving on
+// as planned. Each names the node, its worker and what the control plane
+// reports, in its own spelling, and where the node was.
+func (r *StorageNodeReconciler) announcePhase(
+	node *simplyblockv1alpha2.StorageNode, previous simplyblockv1alpha2.StorageNodePhase, previousStatus string,
+	reading NodeReading,
+) {
+	current := node.Status.Phase
+	if current == previous {
+		return
+	}
+	subject := fmt.Sprintf("node %s on worker %s", node.Status.UUID, node.Spec.WorkerNode)
+	was := previous
+	if was == "" {
+		was = "new"
+	}
+	switch current {
+	case simplyblockv1alpha2.StorageNodePhaseOnline:
+		switch previous {
+		case simplyblockv1alpha2.StorageNodePhaseDegraded, simplyblockv1alpha2.StorageNodePhaseOffline,
+			simplyblockv1alpha2.StorageNodePhaseFailed:
+			r.emitStatus(node, corev1.EventTypeNormal, NodeOnline,
+				fmt.Sprintf("%s is online again (was %s)", subject, was))
+		case simplyblockv1alpha2.StorageNodePhaseProvisioning:
+			// A restart passes through Provisioning, not Offline; what the
+			// control plane said last tells it from a node's first start.
+			if previousStatus == nodeStatusInRestart {
+				r.emitStatus(node, corev1.EventTypeNormal, NodeOnline,
+					fmt.Sprintf("%s is online again after a restart", subject))
+			} else {
+				r.emitStatus(node, corev1.EventTypeNormal, NodeOnline,
+					fmt.Sprintf("Node %s is online and carrying its share", node.Status.UUID))
+			}
+		default:
+			r.emitStatus(node, corev1.EventTypeNormal, NodeOnline,
+				fmt.Sprintf("Node %s is online and carrying its share", node.Status.UUID))
+		}
+	case simplyblockv1alpha2.StorageNodePhaseDegraded:
+		health := reading.Resources()
+		r.emitStatus(node, corev1.EventTypeWarning, NodeDegraded, fmt.Sprintf(
+			"%s is degraded: %d of %d devices online (control plane status %q, was %s)",
+			subject, health.online, health.total, reading.Status, was))
+	case simplyblockv1alpha2.StorageNodePhaseOffline:
+		r.emitStatus(node, corev1.EventTypeWarning, NodeOffline, fmt.Sprintf(
+			"%s is offline: the control plane reports it %q (was %s)", subject, reading.Status, was))
+	case simplyblockv1alpha2.StorageNodePhaseFailed:
+		r.emitStatus(node, corev1.EventTypeWarning, NodeFailed, fmt.Sprintf(
+			"%s has failed: the control plane reports it %q, so it cannot vouch for it (was %s)",
+			subject, reading.Status, was))
+	case simplyblockv1alpha2.StorageNodePhaseProvisioning:
+		// Provisioning is also a node the network gate holds back; only the
+		// control plane's restart is news here.
+		if reading.Status == nodeStatusInRestart {
+			r.emitStatus(node, corev1.EventTypeNormal, NodeRestarting,
+				fmt.Sprintf("%s is restarting (was %s)", subject, was))
+		}
+	case simplyblockv1alpha2.StorageNodePhaseRemoving:
+		r.emitStatus(node, corev1.EventTypeNormal, NodeRemoving, fmt.Sprintf(
+			"%s is being removed: the control plane reports it %q", subject, reading.Status))
+	case simplyblockv1alpha2.StorageNodePhaseRemoved:
+		r.emitStatus(node, corev1.EventTypeNormal, NodeRemoved,
+			fmt.Sprintf("%s has been removed from the control plane", subject))
+	}
 }
 
 // phaseOf is the operator's reading of the lifecycle the control plane reports.
@@ -1921,6 +2010,17 @@ func (r *StorageNodeReconciler) emit(
 	r.Recorder.Eventf(node, nil, eventType, reason, reason, "%s", message)
 }
 
+// emitStatus records a change of what the control plane reports for the node,
+// under the SyncStatus action.
+func (r *StorageNodeReconciler) emitStatus(
+	node *simplyblockv1alpha2.StorageNode, eventType, reason, message string,
+) {
+	if r.Recorder == nil {
+		return
+	}
+	r.Recorder.Eventf(node, nil, eventType, reason, actionSyncStatus, "%s", message)
+}
+
 // observePhase publishes the node's phase as a gauge, so a node stuck in
 // Provisioning is alertable rather than merely visible.
 func (r *StorageNodeReconciler) observePhase(node *simplyblockv1alpha2.StorageNode) {
@@ -1959,7 +2059,7 @@ func equalNodeStatus(a, b simplyblockv1alpha2.StorageNodeStatus) bool {
 		return false
 	}
 	return equalResources(a.Resources, b.Resources) && equalPorts(a.Ports, b.Ports) &&
-		equalNetworkStatus(a.Network, b.Network)
+		equalNetworkStatus(a.Network, b.Network) && equality.Semantic.DeepEqual(a.Conditions, b.Conditions)
 }
 
 func equalResources(a, b *simplyblockv1alpha2.StorageNodeResources) bool {

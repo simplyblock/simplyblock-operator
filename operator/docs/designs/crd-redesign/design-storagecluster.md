@@ -1630,6 +1630,11 @@ administrator has open. An event about an operation goes on the
 | A backend task was canceled                              | `Normal`  | `TaskCanceled`           | `StorageCluster`    |
 | The walk advanced to the next node                       | `Normal`  | `NodeRestarted`          | `StorageClusterOps` |
 | The walk passed over a node that left the cluster        | `Normal`  | `NodeSkipped`            | `StorageClusterOps` |
+| The control plane reports the cluster degraded (raised once, on the change of its status, even while a rebalance or shrink stands in the phase) | `Warning` | `ClusterDegraded` | `StorageCluster` |
+| The control plane reports the cluster read-only: its volumes take no writes | `Warning` | `ClusterReadOnly` | `StorageCluster` |
+| The control plane reports the cluster suspended | `Warning` | `ClusterSuspended` | `StorageCluster` |
+| The control plane reports a status the operator has no reading for | `Warning` | `ClusterUnavailable` | `StorageCluster` |
+| The cluster is active again after one of the four above | `Normal`  | `ClusterRecovered` | `StorageCluster` |
 
 `ClusterCreationFailed` carries the HTTP status and the full response body, so the
 cause is visible in `kubectl describe` without reading controller logs.

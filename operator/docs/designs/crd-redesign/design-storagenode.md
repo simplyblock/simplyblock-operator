@@ -2361,6 +2361,8 @@ operation as its audit record. An operation's events are mirrored onto its targe
 node as well, because the node is where someone investigating a stuck cluster
 starts and the operation's name is not something they know yet.
 
+The phase-change events (`NodeOnline` to `BackendNodeMissing`) are raised once, when the phase read from the control plane changes, under the `SyncStatus` action, and name the node, its worker, the control plane's own status and the phase the node had before.
+
 | Event                                                           | Type      | Reason                      | On               |
 |-----------------------------------------------------------------|-----------|-----------------------------|------------------|
 | Provisioning is held because the cluster has no UUID yet        | `Normal`  | `ClusterNotReady`           | `StorageNode`    |
@@ -2370,7 +2372,13 @@ starts and the operation's name is not something they know yet.
 | The worker is not Ready or is cordoned, so the step is held     | `Warning` | `WorkerAway`                | `StorageNode`    |
 | The worker came back and provisioning starts again              | `Normal`  | `WorkerReturned`            | `StorageNode`    |
 | The node was adopted rather than added                          | `Normal`  | `NodeAdopted`               | `StorageNode`    |
-| The node came online                                            | `Normal`  | `NodeOnline`                | `StorageNode`    |
+| The node came online, or came back from Degraded, Offline or Failed (the message names which) | `Normal`  | `NodeOnline` | `StorageNode`    |
+| The control plane reports fewer devices online than the node has | `Warning` | `NodeDegraded` | `StorageNode`    |
+| The control plane reports the node offline, suspended or shutting down | `Warning` | `NodeOffline` | `StorageNode`    |
+| The control plane reports the node unreachable, timed out, or in a state the operator does not know | `Warning` | `NodeFailed` | `StorageNode`    |
+| The control plane is restarting the node | `Normal`  | `NodeRestarting` | `StorageNode`    |
+| The control plane is removing the node, or has removed it | `Normal`  | `NodeRemoving`, `NodeRemoved` | `StorageNode`    |
+| The control plane no longer reports the node, and the object goes back to provisioning | `Warning` | `BackendNodeMissing` | `StorageNode`    |
 | The node's pod reported a scheduling failure                    | `Warning` | `PodSchedulingFailed`       | `StorageNode`    |
 | The operation is waiting for another to release the node's lock | `Normal`  | `OperationQueued`           | `StorageNodeOps` |
 | The operation is holding because the cluster is not ready       | `Warning` | `ClusterNotReady`           | `StorageNodeOps` |

@@ -140,6 +140,12 @@ spec:
                       minimum: 0
                       type: integer
                   type: object
+                clusterDeviceOrder:
+                  description: |-
+                    ClusterDeviceOrder is the device's cluster-wide index, which the control
+                    plane's distrib events name a device by (storage_id).
+                  format: int32
+                  type: integer
                 clusterID:
                   description: |-
                     ClusterID and NodeID are the backend ids of the stream this device was

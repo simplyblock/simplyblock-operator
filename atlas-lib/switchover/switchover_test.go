@@ -11,6 +11,7 @@ package switchover
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -147,6 +148,52 @@ func TestALostSiteEscalatesToAForcedPromoteWhenAllowed(t *testing.T) {
 	}
 	if len(b2.promoted) != 1 {
 		t.Errorf("promotes %v without allow_forced; want the planned one only", b2.promoted)
+	}
+}
+
+// A forced promote is announced only once the backend has taken it. One the
+// backend turns down is reported as failed, with why, and never as a promotion
+// that did not happen.
+func TestAForcedPromoteIsAnnouncedOnlyWhenTheBackendTakesIt(t *testing.T) {
+	for name, forcedErr := range map[string]error{
+		"refused":     &controlplane.SyncRefusedError{Message: "replica not in sync"},
+		"unavailable": errors.New("connection refused"),
+		"offline":     controlplane.ErrSyncPeerSiteOffline,
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := &fakeBackend{ledFrom: "site-a", promoteErr: map[bool]error{
+				true: controlplane.ErrSyncPeerSiteOffline, false: forcedErr}}
+			s := New(b, nil)
+			var forced, failed string
+			s.OnForced = func(volume, from, to string) { forced = from + "->" + to }
+			s.OnForcedFailed = func(volume, from, to string, err error) {
+				failed = from + "->" + to + ": " + err.Error()
+			}
+			_, _ = s.Move(context.Background(), &sitev1.MoveRequest{Volume: vol, ToSite: "site-b", AllowForced: true})
+			if forced != "" {
+				t.Errorf("announced a forced promotion %q the backend did not take", forced)
+			}
+			if want := "site-a->site-b: " + forcedErr.Error(); failed != want {
+				t.Errorf("failure reported as %q, want %q", failed, want)
+			}
+		})
+	}
+}
+
+// A forced promote the backend takes and is still running is announced: it has
+// been accepted, and a later Move finds the volume already led from the target
+// and does not escalate again.
+func TestAForcedPromoteStillRunningIsAnnounced(t *testing.T) {
+	b := &fakeBackend{ledFrom: "site-a", inProgress: true,
+		promoteErr: map[bool]error{true: controlplane.ErrSyncPeerSiteOffline}}
+	s := New(b, nil)
+	var forced string
+	s.OnForced = func(volume, from, to string) { forced = from + "->" + to }
+	if resp := move(t, s, true); resp.GetState() != sitev1.MoveResponse_STATE_IN_PROGRESS {
+		t.Fatalf("state %s, want IN_PROGRESS", resp.GetState())
+	}
+	if forced != "site-a->site-b" {
+		t.Errorf("reported %q, want site-a->site-b", forced)
 	}
 }
 

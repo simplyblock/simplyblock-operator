@@ -19,6 +19,7 @@ import (
 
 	"github.com/simplyblock/atlas/controlplane"
 	"github.com/simplyblock/atlas/freeze/freezerpc"
+	atlaskube "github.com/simplyblock/atlas/kube"
 	"github.com/simplyblock/atlas/link"
 	"github.com/simplyblock/atlas/placement/placementrpc"
 	atlasprom "github.com/simplyblock/atlas/prometheus"
@@ -67,6 +68,7 @@ import (
 	controlplanecontroller "github.com/simplyblock/simplyblock-operator/internal/controllers/controlplane"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/deployment"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/driver"
+	"github.com/simplyblock/simplyblock-operator/internal/controllers/eventbridge"
 	nodecontroller "github.com/simplyblock/simplyblock-operator/internal/controllers/node"
 	objectstorecontrollers "github.com/simplyblock/simplyblock-operator/internal/controllers/objectstore"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/pool"
@@ -93,6 +95,9 @@ var (
 )
 
 const (
+	// eventLogQueue is how many batches of control-plane log entries wait for
+	// the event bridge before one is dropped and reported as a gap.
+	eventLogQueue       = 1000
 	certManagerAPIGroup = "cert-manager.io"
 	// openShiftConfigAPIGroup detects an OpenShift cluster for the NUMA device
 	// plugin's SELinux type, unrelated to the control plane's TLS provider.
@@ -603,6 +608,24 @@ func main() {
 		}
 	}
 
+	// PersistentVolumes by CSI volume handle, for the aggregated metrics API's
+	// join and the event bridge's volume mapping. The key function is
+	// atlas-lib's, shared with the CSI driver's client-go indexer, so every
+	// reader resolves a handle the same way, and only simplyblock-provisioned
+	// volumes are keyed at all. It is registered once, here, because a field
+	// index registered twice is an error.
+	if err := mgr.GetFieldIndexer().IndexField(context.Background(), &corev1.PersistentVolume{},
+		atlaskube.IndexPVByVolumeHandle, func(object client.Object) []string {
+			pv, ok := object.(*corev1.PersistentVolume)
+			if !ok {
+				return nil
+			}
+			return atlaskube.VolumeHandleKeys(pv)
+		}); err != nil {
+		setupLog.Error(err, "unable to index PersistentVolumes by volume handle")
+		os.Exit(1)
+	}
+
 	cpSubscriptions := cpinformer.NewSubscriptionManager(streamCfg, ctrl.Log.WithName("cpinformer"), cpinformer.LeaderOnly)
 	deviceSubscription := subscriptions.NewDeviceSubscription()
 	deviceScopes := cpSubscriptions.AddSubscription(deviceSubscription)
@@ -629,6 +652,19 @@ func main() {
 	backupScopes := cpSubscriptions.AddSubscription(backupSubscription)
 	backupPolicySubscription := subscriptions.NewBackupPolicySubscription()
 	backupPolicyScopes := cpSubscriptions.AddSubscription(backupPolicySubscription)
+	// Each cluster's event log, scoped per cluster like the node stream, feeds
+	// the event bridge, which records the entries worth it as events on the
+	// objects they are about (design-control-plane-event-bridge.md).
+	eventLogSubscription := subscriptions.NewEventLogSubscription(eventLogQueue)
+	eventLogScopes := cpSubscriptions.AddSubscription(eventLogSubscription)
+	if err := mgr.Add(&eventbridge.Bridge{
+		Client:   mgr.GetClient(),
+		Source:   eventLogSubscription,
+		Backfill: eventbridge.NewBackfill(webapi.NewClient(streamCfg.Endpoint)),
+	}); err != nil {
+		setupLog.Error(err, "unable to add the control-plane event bridge")
+		os.Exit(1)
+	}
 	// How full a node is exists only in the metrics the control plane exports,
 	// so it comes from Prometheus rather than from the API or the stream. An
 	// endpoint that cannot be reached leaves the capacity absent from the
@@ -899,17 +935,18 @@ func main() {
 	clusterControlPlane := clustercontroller.NewControlPlane(controlPlaneEndpoint, controlPlaneCredential)
 
 	if err := (&clustercontroller.StorageClusterReconciler{
-		SiteLink:     siteLinkProber,
-		Client:       mgr.GetClient(),
-		Scheme:       mgr.GetScheme(),
-		Recorder:     mgr.GetEventRecorder("storagecluster-controller"),
-		API:          clusterControlPlane,
-		Namespace:    operatorNamespace,
-		Clusters:     clusterSubscription,
-		Tasks:        taskSubscription,
-		NodeScopes:   nodeScopes,
-		TaskScopes:   taskScopes,
-		BackupScopes: []*cpinformer.ScopeSet{backupScopes, backupPolicyScopes},
+		SiteLink:       siteLinkProber,
+		Client:         mgr.GetClient(),
+		Scheme:         mgr.GetScheme(),
+		Recorder:       mgr.GetEventRecorder("storagecluster-controller"),
+		API:            clusterControlPlane,
+		Namespace:      operatorNamespace,
+		Clusters:       clusterSubscription,
+		Tasks:          taskSubscription,
+		NodeScopes:     nodeScopes,
+		TaskScopes:     taskScopes,
+		EventLogScopes: eventLogScopes,
+		BackupScopes:   []*cpinformer.ScopeSet{backupScopes, backupPolicyScopes},
 		// Every subscription that names a StorageCluster needs the same
 		// mapping, and this reconciler is the only party that knows both the
 		// backend id and the object it was adopted as.
@@ -1113,6 +1150,7 @@ func main() {
 		Recorder: mgr.GetEventRecorder("storagenode-controller"),
 		API:      nodecontroller.NewControlPlane(controlPlaneEndpoint),
 		Nodes:    nodeSubscription,
+		Clusters: clusterSubscription,
 		Registries: []nodecontroller.NodeObjectRegistry{
 			deviceSubscription, nodeSubscription,
 		},
@@ -1368,9 +1406,10 @@ func main() {
 	// Two-node arbitration (sbcli docs/design/two-node-arbitration.md §9): follows the
 	// arbiter's record and taints the Kubernetes node of a fenced storage node.
 	if err := (&twonode.ArbitrationReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
-		API:    &twonodecp.Adapter{Reader: mgr.GetClient(), EndpointResolver: controlPlaneEndpoint},
+		Client:   mgr.GetClient(),
+		Scheme:   mgr.GetScheme(),
+		API:      &twonodecp.Adapter{Reader: mgr.GetClient(), EndpointResolver: controlPlaneEndpoint},
+		Recorder: mgr.GetEventRecorder("twonode-arbitration"),
 	}).SetupWithManager(ctrlMgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "TwoNodeArbitration")
 		os.Exit(1)
@@ -1378,9 +1417,10 @@ func main() {
 	// NodeHealthCheck's external remediation for a storage-fenced node (sbcli
 	// docs/design/two-node-kubernetes-fencing.md §1): the out-of-service taint.
 	if err := (&twonode.RemediationReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
-		API:    &twonodecp.Adapter{Reader: mgr.GetClient(), EndpointResolver: controlPlaneEndpoint},
+		Client:   mgr.GetClient(),
+		Scheme:   mgr.GetScheme(),
+		API:      &twonodecp.Adapter{Reader: mgr.GetClient(), EndpointResolver: controlPlaneEndpoint},
+		Recorder: mgr.GetEventRecorder("storage-fence-remediation"),
 	}).SetupWithManager(ctrlMgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "StorageFenceRemediation")
 		os.Exit(1)
@@ -1770,7 +1810,8 @@ func (leaderOnly) NeedLeaderElection() bool { return true }
 
 // newSwitchoverServer builds the operator's SwitchoverService. A move that had
 // to be forced, because the site the volume was served from is not online, is
-// announced on this namespace's StorageCluster as SyncPeerSiteOffline.
+// announced on this site's stretched StorageCluster as SyncForcedPromote once
+// the backend has taken it, and one it turned down as SyncForcedPromoteFailed.
 func newSwitchoverServer(mgr ctrl.Manager, namespace string) *atlasswitchover.Server {
 	backend := &switchover.Backend{
 		Endpoint:   controlplanecontroller.NewEndpointResolver(mgr.GetClient(), namespace),
@@ -1780,17 +1821,13 @@ func newSwitchoverServer(mgr ctrl.Manager, namespace string) *atlasswitchover.Se
 		backend.Transport = cfg.Transport
 	}
 	server := atlasswitchover.New(backend, slog.Default().With("component", "switchover"))
-	recorder := mgr.GetEventRecorder("switchover")
-	server.OnForced = func(volume, from, to string) {
-		var clusters simplyblockv1alpha2.StorageClusterList
-		if err := mgr.GetClient().List(context.Background(), &clusters, client.InNamespace(namespace)); err != nil {
-			return
-		}
-		for i := range clusters.Items {
-			recorder.Eventf(&clusters.Items[i], nil, corev1.EventTypeWarning, "SyncPeerSiteOffline", "SyncPeerSiteOffline",
-				"volume %s was promoted on site %s by force: site %s, which served it, is not online", volume, to, from)
-		}
+	forced := &vrgfollow.ForcedPromotions{
+		Client:    mgr.GetClient(),
+		Recorder:  mgr.GetEventRecorder("switchover"),
+		Namespace: namespace,
 	}
+	server.OnForced = forced.Promoted
+	server.OnForcedFailed = forced.Failed
 	return server
 }
 
