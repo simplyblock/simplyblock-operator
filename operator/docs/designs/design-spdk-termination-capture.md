@@ -2,7 +2,8 @@
 
 **Status:** Phases 1 to 4 implemented (simplyblock/ultra#255,
 simplyblock/sbcli#1787, and the operator side in this PR), not yet built or
-live-tested; phase 5 proposed
+live-tested. Phase 5: the backtrace of a hung process and the structured abort
+reason implemented; collecting the records into the support bundle open (§13)
 **Author:** geoffrey1330
 **Date:** 2026-12-09
 **Origin:** [`event-audit.md`](../event-audit.md), deferred from
@@ -250,13 +251,31 @@ and the default leaves shared hugetlb out of the core, which keeps cores small.
 
 ### 6.2 A structured abort reason (later)
 
-Classification from the lines in §3.1 works on every image in the field. Later,
-`spdk_abort_node` in the fork can take a reason and print one line in a fixed
-form before aborting, for example
-`SB_ABORT category=jc cause=jcerr detail="jm_vuid=3 n_safe_jms=1"`, and write the
-same to `/dev/termination-log`. The classifier prefers that line when present.
-This needs a signature change in the fork and its callers in `ultra`, so it is
-phase 5.
+Classification from the lines in §3.1 works on every image in the field. Where
+the cause is known at the abort, it is now said outright: the SPDK fork gains
+`spdk_abort_node_reason(category, cause, fmt, ...)`, which logs one line of a
+fixed form and then aborts as `spdk_abort_node()` does, for example
+
+```
+SB_ABORT category=jc cause=jcerr detail="jm_vuid=3 n_safe_jms=1"
+```
+
+The detail is cut to 255 bytes, with double quotes and newlines replaced, so the
+line stays one line. The JC's five abort sites in `ultra` call it with the cause
+they already log (`jcerr`, `thread_hang`, `network_outage`,
+`prolonged_network_outage`, and `ha_stall` from the two-node stall). The
+classifier prefers the line when present (rule 4); a category it does not know
+reads as `self_abort`.
+
+Two things are deliberately left out. The lvstore's failover abort keeps
+`spdk_abort_node()`: it does not know which failed IO led there, and a line of
+its own would override the distrib lines rule 5 reads that cause from. And the
+line is not written to `/dev/termination-log`: a message there replaces the
+kubelet's fallback, the last 80 log lines (§7.1), which carry the line and the
+evidence before it.
+
+`ultra` builds against the fork's branch, so the fork's change has to land
+before `ultra`'s.
 
 ### 6.3 The image
 
@@ -324,11 +343,20 @@ as context.
 ### 7.3 A backtrace before killing a hung process (later)
 
 A process killed for a hung RPC is alive at the moment of the kill, and that is
-the only moment its stacks can be read. Before `rpc_hang` deletes the pod,
-SNodeAPI can exec into `spdk-container` and run
-`gdb -p <pid> -batch -nx -ex "thread apply all bt"` with a 20 s limit, as the
-`ultra` hang watchdog does (`testing/jc_hang_watchdog.py:128-134`), and save the
-output next to the tail. Phase 5.
+the only moment its stacks can be read. Before a kill with reason `rpc_hang`
+deletes a pod whose SPDK still runs (or, in Docker mode, before its SIGKILL),
+the agent runs gdb inside `spdk-container`, where gdb and the binary's symbols
+are, as the `ultra` hang watchdog does:
+`timeout 15 gdb -p <pid> -batch -nx -ex "info threads" -ex "thread apply all bt"`,
+the output cut at 4 MB. It goes into the record as `backtrace.txt`, the record
+counts its threads, and the control plane's record and event point at it. A
+backtrace that cannot be read is noted as missing evidence; the kill goes on. No
+other kill waits for one.
+
+The 15 s come before the delete, so the monitor's hang kill now uses the kill's
+own client timeouts (`kill_client_kwargs`), whose read timeout covers the
+backtrace and the agent's 30 s wait for the pod. It used a 20 s read timeout,
+which already fell short of that wait.
 
 ## 8. Classification and the Record (control plane)
 
@@ -530,7 +558,7 @@ SNodeAPI only finds the core (§7.1).
 | 2 | Capture before delete, kill reasons, tail and evidence on the host; Docker mode in the same layout; `events` list in the storage-node role and the host's core directories mounted read-only on SNodeAPI (implemented) | sbcli, operator |
 | 3 | Classifier (run by the agent), `SpdkTermination`, collection by the health-check service, `snode_spdk_terminated`, `StorageNodeDTO.last_spdk_termination`, API and CLI (implemented) | sbcli |
 | 4 | `status.lastTermination`, the core analysis Job and its events (implemented; the bridge needed no new rule) | operator |
-| 5 | Backtrace before killing a hung process; structured abort reason in the fork; support bundle collects tails and analyses | sbcli, simplyblock/spdk, ultra, operator |
+| 5 | Backtrace before killing a hung process (implemented); structured abort reason in the fork and the JC (implemented, the fork's change lands first); support bundle collects tails and analyses (open, §13) | sbcli, simplyblock/spdk, ultra, operator |
 
 Phases 1 to 3 are useful on their own. The record exists before the operator
 shows it.
@@ -554,5 +582,13 @@ shows it.
 4. **Exhaustion lines in the fork.** List the SPDK and DPDK messages for mempool,
    iobuf and hugepage exhaustion, at startup and at runtime, and add them to the
    signs.
-5. **Retention.** 20 ends per node on the host and in FDB, cores left to the
+5. **The support bundle.** Each node's latest end is already in the bundle, in the
+   StorageNode YAML. The records on the workers (log tails, backtraces, gdb
+   output) are not. Reading them from a customer's cluster takes `kubectl exec`
+   into each storage-node agent, which the bundle script's rule "the bundle only
+   reads" does not allow today and which needs `pods/exec`. Either the rule makes
+   room for this one read-only `tar`, or the agent serves the records over the
+   API server's pod proxy (`kubectl get --raw`, which stays within `get`), or the
+   bundle leaves them on the worker.
+6. **Retention.** 20 ends per node on the host and in FDB, cores left to the
    host's own cleanup. Is that the right default, and who prunes `/var/crash`?
