@@ -215,12 +215,16 @@ storage MachineConfig on the way, one at a time, so the step takes most of an
 hour. Before approving, it sets the draft's `maxSubsystemCount` to
 `MAX_SUBSYSTEM_COUNT` (default 128): every volume takes one NVMe-oF subsystem on
 its storage node, the Level 1 LUN stress test creates 260 volumes, and the
-draft's 30 per node stopped it at 90 on three nodes. It also sets the draft's
-`vcpuCount`, the vCPUs SPDK gets on each worker, to `SPDK_CPU_PERCENT` (default
-10) of the smallest worker's capacity, 12 on a `c6id.metal`. With the draft's
-own 6, Level 3's latency test reached about 35,000 IOPS per worker at a p99 of
-80 ms, against Red Hat's 3 ms. Both values are fixed when the cluster is
-created. `APPROVE_DRAFT=false` stops at the draft for a review instead.
+draft's 30 per node stopped it at 90 on three nodes. The draft also proposes
+one storage node per worker, on NUMA socket 0 with that socket's drives, and 6
+vCPUs for SPDK. The step runs one storage node on every socket in
+`STORAGE_SOCKETS` (default `all`) instead, each with the drives local to its
+socket as the discovery run's node probe reports record them, and
+`VCPUS_PER_STORAGE_NODE` (default 12) vCPUs each. On a `c6id.metal` that is two
+nodes per worker with two drives each, where the draft used half the drives.
+With the draft's layout, Level 3's latency test reached about 35,000 IOPS per
+worker at a p99 of 80 ms, against Red Hat's 3 ms. All of it is fixed when the
+cluster is created. `APPROVE_DRAFT=false` stops at the draft for a review instead.
 
 `uninstall-simplyblock` removes simplyblock, its storage cluster, and its
 volumes with the chart's cleanup script, so that `install-simplyblock` can build

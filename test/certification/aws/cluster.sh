@@ -70,9 +70,11 @@
 #   STORAGE_WAIT            seconds to wait for the storage cluster to go active (default 7200)
 #   MAX_SUBSYSTEM_COUNT     NVMe-oF subsystems, so volumes, per storage node, set in the draft
 #                           (default 128: the 260 volumes of the LUN stress test on three nodes)
-#   SPDK_CPU_PERCENT        share of each worker's vCPUs given to SPDK, set in the draft as
-#                           vcpuCount (default 10: 12 of a c6id.metal's 128; the draft's own
-#                           6 held Level 3's latency test to about 35,000 IOPS per node)
+#   STORAGE_SOCKETS         the NUMA sockets that run a storage node, one each, comma-separated,
+#                           or all (default all: on a c6id.metal two nodes per worker, each
+#                           with its socket's two drives; the draft proposes socket 0 alone)
+#   VCPUS_PER_STORAGE_NODE  vCPUs SPDK gets per storage node (default 12; the draft's 6 per
+#                           worker held Level 3's latency test to about 35,000 IOPS per worker)
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -94,7 +96,8 @@ VIRT_CHANNEL="${VIRT_CHANNEL:-stable}"
 APPROVE_DRAFT="${APPROVE_DRAFT:-true}"
 STORAGE_WAIT="${STORAGE_WAIT:-7200}"
 MAX_SUBSYSTEM_COUNT="${MAX_SUBSYSTEM_COUNT:-128}"
-SPDK_CPU_PERCENT="${SPDK_CPU_PERCENT:-10}"
+STORAGE_SOCKETS="${STORAGE_SOCKETS:-all}"
+VCPUS_PER_STORAGE_NODE="${VCPUS_PER_STORAGE_NODE:-12}"
 INSTALL_METHOD="${INSTALL_METHOD:-olm}"
 OLM_SOURCE="${OLM_SOURCE:-certified-operators}"
 OLM_PACKAGE=simplyblock-operator
@@ -707,13 +710,76 @@ install_from_chart() {
     --set controlplane.observability.enabled=false
 }
 
+# Prints the JSON Patch that gives the draft one storage node per socket in
+# STORAGE_SOCKETS on every worker, each with the drives local to its socket and
+# VCPUS_PER_STORAGE_NODE vCPUs. The drives and the sockets come from the
+# discovery run's node probe reports, which record every drive's PCI address
+# and NUMA node. A group lists the drives its workers have in common: the
+# backend hands each socket's node the listed drives local to it.
+storage_layout_patch() {
+  local draft="$1"
+  {
+    oc_ get -n simplyblock "$draft" -o json
+    oc_ get configmaps -n simplyblock -l storage.simplyblock.io/component=nodeprobe -o json
+  } | STORAGE_SOCKETS="$STORAGE_SOCKETS" VCPUS_PER_STORAGE_NODE="$VCPUS_PER_STORAGE_NODE" python3 -I -c '
+import json, os, sys
+
+decoder = json.JSONDecoder()
+text = sys.stdin.read()
+draft, end = decoder.raw_decode(text)
+probes, _ = decoder.raw_decode(text[end:].lstrip())
+
+# The newest report per worker; a worker probed by several runs has several.
+reports = {}
+for cm in probes["items"]:
+    report = json.loads(cm["data"]["report.json"])
+    if report["probedAt"] > reports.get(report["node"], {}).get("probedAt", ""):
+        reports[report["node"]] = report
+
+wanted = os.environ["STORAGE_SOCKETS"]
+per_node = int(os.environ["VCPUS_PER_STORAGE_NODE"])
+ops, sockets = [], None
+for s, nodeset in enumerate(draft["spec"]["nodeSets"]):
+    for g, group in enumerate(nodeset["groups"]):
+        common = None
+        for worker in group["workers"]:
+            report = reports.get(worker)
+            if report is None:
+                sys.exit(f"no node probe report for {worker}")
+            numa = [n["node"] for n in report["cpu"]["numaNodes"]]
+            chosen = numa if wanted == "all" else [int(x) for x in wanted.split(",")]
+            if sockets is None:
+                sockets = chosen
+            elif sockets != chosen:
+                sys.exit(f"{worker} has NUMA nodes {numa}, other workers {sockets}")
+            drives = {d["pciAddress"] for d in report["devices"]
+                      if d.get("kind") == "Disk" and d.get("available") and d.get("pciAddress")
+                      and d.get("numaNode") in chosen}
+            common = drives if common is None else common & drives
+        if not common:
+            sys.exit("group %s has no available drive on sockets %s" % (group["name"], sockets))
+        ops.append({"op": "replace", "path": f"/spec/nodeSets/{s}/groups/{g}/devices",
+                    "value": {"nvme": sorted(common)}})
+ops += [
+    {"op": "add", "path": "/spec/cluster/socketsToUse", "value": [str(n) for n in sockets]},
+    {"op": "add", "path": "/spec/cluster/nodesPerSocket", "value": 1},
+    {"op": "add", "path": "/spec/cluster/vcpuCount", "value": per_node * len(sockets)},
+]
+summary = ["%s/%s: %s" % (o["path"].split("/")[3], o["path"].split("/")[5], o["value"]["nvme"])
+           for o in ops if o["path"].endswith("/devices")]
+print("storage layout: sockets %s, %d vCPUs each; %s" % (sockets, per_node, "; ".join(summary)),
+      file=sys.stderr)
+print(json.dumps(ops))
+'
+}
+
 # The storage cluster a standalone install builds: the chart's discovery run
 # writes a draft ClusterDeploymentConfig, approving it creates the cluster and
 # one storage node per worker, and the cluster is activated once every node is
 # online. On OpenShift every worker reboots into the storage MachineConfig on
 # the way, one at a time, so this takes most of an hour.
 build_storage_cluster() {
-  local draft cluster phase step active vcpus
+  local draft cluster phase step active layout
   # A rerun of the step, to upgrade the chart, finds the cluster built.
   active="$(oc_ get storagecluster -n simplyblock \
     -o jsonpath='{range .items[?(@.status.status=="active")]}{.metadata.name}{"\n"}{end}' 2>/dev/null)"
@@ -739,16 +805,13 @@ build_storage_cluster() {
     fi
     # The draft proposes 30 subsystems per storage node, one per volume, and the
     # Level 1 LUN stress test alone puts 260 volumes on the cluster. It also
-    # proposes 6 vCPUs for SPDK per worker. Both are fixed when the cluster is
-    # created, so they are set in the draft. The vCPU budget is a share of the
-    # smallest worker's capacity, and never below the API's floor of 4.
-    vcpus="$(oc_ get nodes -l node-role.kubernetes.io/worker \
-      -o jsonpath='{range .items[*]}{.status.capacity.cpu}{"\n"}{end}' | sort -n | head -1)"
-    vcpus=$((vcpus * SPDK_CPU_PERCENT / 100))
-    ((vcpus >= 4)) || vcpus=4
-    echo "approving with $vcpus vCPUs for SPDK per worker and $MAX_SUBSYSTEM_COUNT subsystems per node"
+    # proposes one storage node per worker, on socket 0 with that socket's
+    # drives, and 6 vCPUs for SPDK. All of it is fixed when the cluster is
+    # created, so it is set in the draft before the approval.
+    layout="$(storage_layout_patch "$draft")"
+    oc_ patch -n simplyblock "$draft" --type json -p "$layout" >/dev/null
     oc_ patch -n simplyblock "$draft" --type merge \
-      -p "{\"spec\":{\"approved\":true,\"cluster\":{\"maxSubsystemCount\":$MAX_SUBSYSTEM_COUNT,\"vcpuCount\":$vcpus}}}" >/dev/null
+      -p "{\"spec\":{\"approved\":true,\"cluster\":{\"maxSubsystemCount\":$MAX_SUBSYSTEM_COUNT}}}" >/dev/null
   fi
   # The draft creates the storage cluster once the control plane answers, and
   # a control plane installed together with it first builds the database's
