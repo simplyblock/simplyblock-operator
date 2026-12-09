@@ -703,6 +703,13 @@ type StorageNodeStatus struct {
 	// +optional
 	Remediation *NodeRemediationStatus `json:"remediation,omitempty"`
 
+	// LastTermination is the latest end of this node's SPDK process, as the
+	// node agent recorded and classified it: what ended it, the core it left,
+	// and the analysis of that core. The control plane keeps the history
+	// (sbctl sn list-spdk-terminations).
+	// +optional
+	LastTermination *StorageNodeTermination `json:"lastTermination,omitempty"`
+
 	// Conditions are the node's standard conditions. Deprecated is True while
 	// the spec sets a field that is removed in the next release, and names
 	// them.
@@ -715,6 +722,99 @@ type StorageNodeStatus struct {
 	// from, so a stale status can be told from a current one.
 	// +optional
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+}
+
+// StorageNodeTermination is one end of a node's SPDK process
+// (design-spdk-termination-capture.md §9.1).
+type StorageNodeTermination struct {
+	// ID is the control plane's id of this end.
+	ID string `json:"id"`
+
+	// EndedAt is when the process ended, as the control plane recorded it.
+	// +optional
+	EndedAt string `json:"endedAt,omitempty"`
+
+	// Category is what ended it, in the control plane's words: self_abort_jc,
+	// self_abort_lvstore, self_abort, seg_fault, fatal_signal,
+	// killed_by_snodeapi, killed_by_kubernetes, killed_by_docker, exited or
+	// unknown.
+	Category string `json:"category"`
+
+	// Cause narrows the category: jcerr, thread_hang, unrecoverable_stripe,
+	// oom, rpc_hang and the like.
+	Cause string `json:"cause"`
+
+	// Detail is what the control plane knows beyond the cause, such as the
+	// deadline a restart missed.
+	// +optional
+	Detail string `json:"detail,omitempty"`
+
+	// Planned is true for an end asked for on purpose: shutdown, removal,
+	// cluster delete.
+	// +optional
+	Planned bool `json:"planned,omitempty"`
+
+	// KillReason is why the control plane asked for a kill, when it did.
+	// +optional
+	KillReason string `json:"killReason,omitempty"`
+
+	// ExitCode is the container's exit code, absent when it was not read.
+	// +optional
+	ExitCode *int32 `json:"exitCode,omitempty"`
+
+	// ImageDigest is the image the process ran, as the container runtime
+	// reported it: the one whose symbols match a core.
+	// +optional
+	ImageDigest string `json:"imageDigest,omitempty"`
+
+	// Core is the core the process left, as the node agent found it.
+	// +optional
+	Core string `json:"core,omitempty"`
+
+	// CoreAnalysis is what gdb made of the core, for an end that crashed.
+	// +optional
+	CoreAnalysis *StorageNodeCoreAnalysis `json:"coreAnalysis,omitempty"`
+}
+
+// The states of a core analysis.
+const (
+	CoreAnalysisPending  = "Pending"
+	CoreAnalysisAnalyzed = "Analyzed"
+	CoreAnalysisFailed   = "Failed"
+)
+
+// StorageNodeCoreAnalysis is the result of the Job that ran gdb over a crashed
+// SPDK's core, from the image that crashed (design-spdk-termination-capture.md
+// §9.3).
+type StorageNodeCoreAnalysis struct {
+	// State is Pending while the Job runs, then Analyzed or Failed.
+	// +kubebuilder:validation:Enum=Pending;Analyzed;Failed
+	State string `json:"state"`
+
+	// Job is the analysis Job's name.
+	// +optional
+	Job string `json:"job,omitempty"`
+
+	// Image is the image the Job ran gdb from.
+	// +optional
+	Image string `json:"image,omitempty"`
+
+	// Signal is the signal the process died of, as gdb read it from the core.
+	// +optional
+	Signal string `json:"signal,omitempty"`
+
+	// Frames are the faulting thread's top frames, innermost first.
+	// +kubebuilder:validation:MaxItems=20
+	// +optional
+	Frames []string `json:"frames,omitempty"`
+
+	// Output is where the full gdb output is on the worker.
+	// +optional
+	Output string `json:"output,omitempty"`
+
+	// Message says why an analysis failed.
+	// +optional
+	Message string `json:"message,omitempty"`
 }
 
 // v1alpha2 is the storage version in the manifests this repository ships, which

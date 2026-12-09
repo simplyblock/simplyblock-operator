@@ -1,8 +1,8 @@
 # Design Document: Why the SPDK Process Ended
 
-**Status:** Phases 1 to 3 implemented (simplyblock/ultra#255,
-simplyblock/sbcli#1787, and the storage-node role and mounts in this PR), not yet
-built or live-tested; phases 4 and 5 proposed
+**Status:** Phases 1 to 4 implemented (simplyblock/ultra#255,
+simplyblock/sbcli#1787, and the operator side in this PR), not yet built or
+live-tested; phase 5 proposed
 **Author:** geoffrey1330
 **Date:** 2026-12-09
 **Origin:** [`event-audit.md`](../event-audit.md), deferred from
@@ -415,48 +415,71 @@ node's lasting state (offline, restarting) already has its own conditions.
 
 ### 9.1 Status
 
-`StorageNode.status.lastTermination` mirrors `StorageNodeDTO.last_spdk_termination`: time,
-category, cause, detail, exit code or signal, image digest, kill reason, and the
-core analysis once it exists (§9.3). It is the latest end only. The history is
-in the control plane.
+`StorageNode.status.lastTermination` mirrors `StorageNodeDTO.last_spdk_termination`,
+read from the node's reading (list or stream): `id`, `endedAt`, `category`,
+`cause`, `detail`, `planned`, `killReason`, `exitCode`, `imageDigest`, `core`,
+and the core analysis once it exists (§9.3). It is the latest end only; the
+history is in the control plane. A new end replaces it and starts without an
+analysis; the same end keeps its own. A reading without an end (an older
+control plane) leaves it as it is.
 
 ### 9.2 Event
 
-The bridge forwards `snode_spdk_terminated` as a Warning `SpdkTerminated` on the
-StorageNode, with the control plane's message. A planned end (`shutdown`,
-`removal`, `cluster_delete`) is Normal.
+The bridge's existing rules already place it, so it needs no rule of its own: a
+`snode_spdk_terminated` entry at Warning or Error (a requested kill, or anything
+the process did to itself or Kubernetes did to it) becomes a Warning
+`ControlPlaneSnodeSpdkTerminated` on the StorageNode, with the control plane's
+message. A planned end is logged at Info and, like a plain status change, is not
+forwarded: the shutdown or removal that caused it is the news.
 
 ### 9.3 Core analysis Job
 
-When `lastTermination` is a `seg_fault` or a `fatal_signal` and names a core,
-the node controller creates one Job for that end. The name derives from the
-record ID, so a retried reconcile finds it rather than creating a second one.
+When `lastTermination` is a `seg_fault` or a `fatal_signal`, or a `self_abort`
+whose cause the control plane could not place (`other`), and names a core, the
+node controller creates one Job for that end (`internal/controllers/node/coreanalysis.go`).
+The name derives from the node and the end's id, so a retried reconcile finds it
+rather than creating a second one. The controller moves the analysis one step per
+pass (create, then read the result once the Job has finished); synced nodes are
+reconciled every 30 s, so it needs no watch on Jobs. A Job that cannot be created
+now is tried again on the next pass and never fails the node's sync.
 
 - **Image:** the digest the crashed container ran
-  (`lastTermination.imageDigest`), not `status.spdkImage`. Tags such as
+  (`lastTermination.imageDigest`, `<repository>@sha256:…`, a
+  `docker-pullable://` prefix dropped), not `status.spdkImage`. Tags such as
   `main-latest` move under `imagePullPolicy: Always`, and symbols only match the
-  exact build that crashed. The repository comes from the node's resolved SPDK
-  image (`images.go:55-68`), with the digest pinned.
+  exact build that crashed. When the runtime reported only a local image id
+  (`sha256:…`, which cannot be pulled), the node's current SPDK image is used and
+  the analysis says its symbols match only if the image has not changed since.
 - **Placement:** `nodeName` is the node's worker, with the cluster's storage-node
   tolerations, as the nodeprobe Job does (`nodeprobe/job.go:197`).
-- **Access:** hostPath `/var/crash` and `/var/lib/systemd/coredump` read-only,
-  and `/var/simplyblock/spdk-terminations/<id>` read-write for the output. It
-  runs as root (`runAsUser: 0`), because the image's user is `simplyblock` and
-  cores are root-owned. It does not need privileged mode.
-- **Work:** decompress if `.zst`, then
-  `gdb -batch -nx /root/spdk/ultra/build_bdts/bdts <core> -ex "info sharedlibrary" -ex "info threads" -ex "thread apply all bt" -ex "bt full"`.
-  The full output goes to the host directory. A summary (signal, faulting
-  thread, top 20 frames of that thread) goes to the termination message, which
-  is capped at 4 KiB. It is read back from `State.Terminated.Message`, as the
-  rebalancer baseline does (`storagenode_latency_controller.go:434-439`).
-- **Bounds:** `activeDeadlineSeconds: 600`, `backoffLimit: 1`,
-  `ttlSecondsAfterFinished: 3600`, owner reference to the StorageNode, modest CPU
-  and memory requests. No Job runs while the node's worker is cordoned for
-  maintenance.
+- **Access:** the core's own directory on the worker, read-only. The agent's
+  path is mapped back to the worker's: `/host/var/crash` → `/var/crash`,
+  `/host/var/lib/systemd/coredump` → `/var/lib/systemd/coredump`,
+  `/etc/simplyblock` → `/var/simplyblock`; any other path, or one with `..`, is
+  refused. `/var/simplyblock/spdk-terminations` read-write for the output, and an
+  emptyDir to decompress into. It runs as root (`runAsUser: 0`), because the
+  image's user is `simplyblock` and cores are root-owned. It does not need
+  privileged mode.
+- **Work:** decompress if `.zst` (an image without `zstd`, from before
+  simplyblock/ultra#255, fails saying so), then
+  `gdb -batch -nx bdts <core> -ex "info sharedlibrary" -ex "info threads" -ex "thread apply all bt" -ex "bt full"`
+  into `/var/simplyblock/spdk-terminations/<id>/core-analysis.txt` on the worker,
+  beside the end's log. A second `gdb … -ex "bt 20"` writes the summary to the
+  termination message (4 KiB at most): the `Program terminated with signal …`
+  line and the faulting thread's frames. It exits non-zero when gdb read no
+  stack. The summary is read back from `State.Terminated.Message`, as the
+  rebalancer baseline does.
+- **Bounds:** `activeDeadlineSeconds: 600`, `backoffLimit: 0` (the core does not
+  change, so neither would a second reading), `ttlSecondsAfterFinished: 3600`,
+  owner reference to the StorageNode, 100m CPU and 512Mi requested, 2Gi memory
+  limit.
 - **Result:** `status.lastTermination.coreAnalysis`: `state` (`Pending`,
-  `Analyzed`, `CoreMissing`, `CoreTruncated`, `Failed`), the summary frames, and
-  the host path of the full output. Announced once as `SpdkCoreAnalyzed`
-  (Normal) or `SpdkCoreAnalysisFailed` (Warning).
+  `Analyzed`, `Failed`), the Job and image, the `signal`, up to 20 `frames`,
+  the `output` path, and a `message` for a failure or an inexact image.
+  `Analyzed` needs a successful Job and at least one frame. A Job gone before it
+  finished is `Failed`. Announced once as `SpdkCoreAnalyzed` (Normal: the
+  signal, the top three frames, where the full output is) or
+  `SpdkCoreAnalysisFailed` (Warning: why).
 
 The Job belongs in the operator, not SNodeAPI, because it needs the image the
 CR records and it creates a Kubernetes object outside the SPDK pod's lifetime.
@@ -506,7 +529,7 @@ SNodeAPI only finds the core (§7.1).
 | 1 | Launcher keeps the exit status, `ulimit -c`, logs `core_pattern`, drops `coredumpctl`; `zstd` in the image; `terminationMessagePolicy: FallbackToLogsOnError` on the pod (implemented) | ultra, sbcli |
 | 2 | Capture before delete, kill reasons, tail and evidence on the host; Docker mode in the same layout; `events` list in the storage-node role and the host's core directories mounted read-only on SNodeAPI (implemented) | sbcli, operator |
 | 3 | Classifier (run by the agent), `SpdkTermination`, collection by the health-check service, `snode_spdk_terminated`, `StorageNodeDTO.last_spdk_termination`, API and CLI (implemented) | sbcli |
-| 4 | `status.lastTermination`, the bridge rule, the core analysis Job | operator |
+| 4 | `status.lastTermination`, the core analysis Job and its events (implemented; the bridge needed no new rule) | operator |
 | 5 | Backtrace before killing a hung process; structured abort reason in the fork; support bundle collects tails and analyses | sbcli, simplyblock/spdk, ultra, operator |
 
 Phases 1 to 3 are useful on their own. The record exists before the operator

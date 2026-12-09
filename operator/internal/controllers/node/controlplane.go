@@ -32,6 +32,7 @@ import (
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/controlplane"
+	"github.com/simplyblock/simplyblock-operator/internal/cpinformer/subscriptions"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
 	"github.com/simplyblock/simplyblock-operator/internal/webapi"
 )
@@ -90,6 +91,10 @@ type NodeReading struct {
 	// that does not report them, which says nothing about what the node runs.
 	SpdkImage      string `json:"spdk_image"`
 	SpdkProxyImage string `json:"spdk_proxy_image"`
+
+	// LastSpdkTermination is the latest end of the node's SPDK process, nil when
+	// none was recorded or the control plane does not report it.
+	LastSpdkTermination *subscriptions.SpdkTermination `json:"last_spdk_termination,omitempty"`
 }
 
 // The lifecycle values the control plane reports, in its own spelling. They are

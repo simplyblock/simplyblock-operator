@@ -58,6 +58,29 @@ type NodeDTO struct {
 	// node with, empty from a control plane that does not report them.
 	SpdkImage      string `json:"spdk_image"`
 	SpdkProxyImage string `json:"spdk_proxy_image"`
+	// LastSpdkTermination is the latest end of the node's SPDK process, nil when
+	// none was recorded or the control plane does not report it.
+	LastSpdkTermination *SpdkTermination `json:"last_spdk_termination,omitempty"`
+}
+
+// SpdkTermination is one end of a node's SPDK process as the control plane
+// recorded and classified it (design-spdk-termination-capture.md §8.2).
+type SpdkTermination struct {
+	ID         string `json:"id"`
+	EndedAt    string `json:"ended_at"`
+	Category   string `json:"category"`
+	Cause      string `json:"cause"`
+	Detail     string `json:"detail"`
+	Planned    bool   `json:"planned"`
+	KillReason string `json:"kill_reason"`
+	// ExitCode is -1 when the container's exit code was not read.
+	ExitCode int32 `json:"exit_code"`
+	// ImageID is the image the process ran, as the runtime reported it:
+	// "<repository>@sha256:<digest>" from containerd, possibly with a
+	// "docker-pullable://" prefix, or a bare "sha256:<id>".
+	ImageID string `json:"image_id"`
+	// Core is the core file the node agent found, as the agent sees it.
+	Core string `json:"core"`
 }
 
 // NodeSubscription streams a cluster's storage nodes, decodes them into an

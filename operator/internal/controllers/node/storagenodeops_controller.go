@@ -1056,6 +1056,8 @@ func readingFromDTO(dto subscriptions.NodeDTO) NodeReading {
 
 		SpdkImage:      dto.SpdkImage,
 		SpdkProxyImage: dto.SpdkProxyImage,
+
+		LastSpdkTermination: dto.LastSpdkTermination,
 	}
 }
 

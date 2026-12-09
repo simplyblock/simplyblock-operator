@@ -36,6 +36,11 @@ func TestWhichEntriesAreForwardedAndAsWhat(t *testing.T) {
 		{"a node added, by code", entry{Level: "Info", Event: "OBJ_CREATED", ObjectKind: "StorageNode", Code: "snode_add"}, corev1.EventTypeNormal},
 		{"a device removed, by code", entry{Level: "Info", Event: "OBJ_DELETED", ObjectKind: "NVMeDevice", Code: "device_delete"}, corev1.EventTypeNormal},
 		{"a pool removed, by code", entry{Level: "Info", Event: "OBJ_DELETED", ObjectKind: "Pool", Code: "pool_remove"}, corev1.EventTypeNormal},
+		// An end of SPDK is a happening, one per end (design-spdk-termination-capture.md
+		// §9.2): a crash or a requested kill is forwarded, a planned end is not news.
+		{"SPDK crashed", entry{Level: "Error", Event: "STATUS_CHANGE", ObjectKind: "StorageNode", Code: "snode_spdk_terminated"}, corev1.EventTypeWarning},
+		{"SPDK killed for a hung RPC", entry{Level: "Warning", Event: "STATUS_CHANGE", ObjectKind: "StorageNode", Code: "snode_spdk_terminated"}, corev1.EventTypeWarning},
+		{"SPDK stopped by a shutdown", entry{Level: "Info", Event: "STATUS_CHANGE", ObjectKind: "StorageNode", Code: "snode_spdk_terminated"}, ""},
 		// The operator reports these itself from its own reading (§6.2).
 		{"a node's plain status change", entry{Level: "Info", Event: "STATUS_CHANGE", ObjectKind: "StorageNode"}, ""},
 		{"a cluster's plain status change", entry{Level: "Info", Event: "STATUS_CHANGE", ObjectKind: "Cluster"}, ""},

@@ -146,6 +146,8 @@ type NodeCapacitySource interface {
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=storageclusters,verbs=get;list;watch
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=storageclusters/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch
+// +kubebuilder:rbac:groups=batch,resources=jobs,verbs=get;list;watch;create;delete
+// +kubebuilder:rbac:groups="",resources=pods,verbs=get;list;watch
 
 // SetupWithManager registers the controller.
 //
@@ -1137,6 +1139,7 @@ func (r *StorageNodeReconciler) syncStatus(
 	}
 	r.announcePhase(node, previous, previousStatus, reading)
 	r.observePhase(node)
+	r.syncCoreAnalysis(ctx, node, cluster)
 
 	if err := r.syncNetwork(ctx, node, cluster); err != nil {
 		return ctrl.Result{RequeueAfter: nodeRetry}, err
@@ -1186,6 +1189,7 @@ func applyReading(status *simplyblockv1alpha2.StorageNodeStatus, reading NodeRea
 		}
 	}
 	status.Ports = portsFrom(status.Ports, reading)
+	setLastTermination(status, reading.LastSpdkTermination)
 }
 
 // portsFrom is what the node listens on, with a reading that states nothing
@@ -2059,7 +2063,8 @@ func equalNodeStatus(a, b simplyblockv1alpha2.StorageNodeStatus) bool {
 		return false
 	}
 	return equalResources(a.Resources, b.Resources) && equalPorts(a.Ports, b.Ports) &&
-		equalNetworkStatus(a.Network, b.Network) && equality.Semantic.DeepEqual(a.Conditions, b.Conditions)
+		equalNetworkStatus(a.Network, b.Network) && equality.Semantic.DeepEqual(a.Conditions, b.Conditions) &&
+		equality.Semantic.DeepEqual(a.LastTermination, b.LastTermination)
 }
 
 func equalResources(a, b *simplyblockv1alpha2.StorageNodeResources) bool {

@@ -950,6 +950,95 @@ spec:
                     when it does not, so a restart is due. Unset when the control plane
                     reports no images and the answer is unknown.
                   type: boolean
+                lastTermination:
+                  description: |-
+                    LastTermination is the latest end of this node's SPDK process, as the
+                    node agent recorded and classified it: what ended it, the core it left,
+                    and the analysis of that core. The control plane keeps the history
+                    (sbctl sn list-spdk-terminations).
+                  properties:
+                    category:
+                      description: |-
+                        Category is what ended it, in the control plane's words: self_abort_jc,
+                        self_abort_lvstore, self_abort, seg_fault, fatal_signal,
+                        killed_by_snodeapi, killed_by_kubernetes, killed_by_docker, exited or
+                        unknown.
+                      type: string
+                    cause:
+                      description: |-
+                        Cause narrows the category: jcerr, thread_hang, unrecoverable_stripe,
+                        oom, rpc_hang and the like.
+                      type: string
+                    core:
+                      description: Core is the core the process left, as the node agent found it.
+                      type: string
+                    coreAnalysis:
+                      description: CoreAnalysis is what gdb made of the core, for an end that crashed.
+                      properties:
+                        frames:
+                          description: Frames are the faulting thread's top frames, innermost first.
+                          items:
+                            type: string
+                          maxItems: 20
+                          type: array
+                        image:
+                          description: Image is the image the Job ran gdb from.
+                          type: string
+                        job:
+                          description: Job is the analysis Job's name.
+                          type: string
+                        message:
+                          description: Message says why an analysis failed.
+                          type: string
+                        output:
+                          description: Output is where the full gdb output is on the worker.
+                          type: string
+                        signal:
+                          description: Signal is the signal the process died of, as gdb read it from the core.
+                          type: string
+                        state:
+                          description: State is Pending while the Job runs, then Analyzed or Failed.
+                          enum:
+                            - Pending
+                            - Analyzed
+                            - Failed
+                          type: string
+                      required:
+                        - state
+                      type: object
+                    detail:
+                      description: |-
+                        Detail is what the control plane knows beyond the cause, such as the
+                        deadline a restart missed.
+                      type: string
+                    endedAt:
+                      description: EndedAt is when the process ended, as the control plane recorded it.
+                      type: string
+                    exitCode:
+                      description: ExitCode is the container's exit code, absent when it was not read.
+                      format: int32
+                      type: integer
+                    id:
+                      description: ID is the control plane's id of this end.
+                      type: string
+                    imageDigest:
+                      description: |-
+                        ImageDigest is the image the process ran, as the container runtime
+                        reported it: the one whose symbols match a core.
+                      type: string
+                    killReason:
+                      description: KillReason is why the control plane asked for a kill, when it did.
+                      type: string
+                    planned:
+                      description: |-
+                        Planned is true for an end asked for on purpose: shutdown, removal,
+                        cluster delete.
+                      type: boolean
+                  required:
+                    - category
+                    - cause
+                    - id
+                  type: object
                 latencyMetrics:
                   description: |-
                     LatencyMetrics holds the fio-measured NVMe-oF baseline the volume

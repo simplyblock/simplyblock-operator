@@ -64,6 +64,15 @@ const (
 	// so its next restart moves it.
 	ImageOutOfDate = "ImageOutOfDate"
 
+	// SpdkCoreAnalyzed says what the core of a crashed SPDK shows: the signal
+	// and the faulting thread's top frames, read with gdb from the image that
+	// crashed.
+	SpdkCoreAnalyzed = "SpdkCoreAnalyzed"
+
+	// SpdkCoreAnalysisFailed says the core of a crashed SPDK could not be read,
+	// and why: no image, no zstd in it, or no stack in the core.
+	SpdkCoreAnalysisFailed = "SpdkCoreAnalysisFailed"
+
 	// PodSchedulingFailed says the node's storage pod cannot be placed, which is
 	// the one Kubernetes-side failure a node's own status cannot show.
 	PodSchedulingFailed = "PodSchedulingFailed"
