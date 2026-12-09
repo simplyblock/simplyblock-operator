@@ -649,7 +649,6 @@ func taskServices() []service {
 		{name: "tasks-runner-lvol-migration", module: "simplyblock_core/services/tasks_runner_lvol_migration.py"},
 		{name: "tasks-runner-batch-migration", module: "simplyblock_core/services/tasks_runner_batch_migration.py"},
 		{name: "tasks-runner-failed-migration", module: "simplyblock_core/services/tasks_runner_failed_migration.py"},
-		{name: "tasks-runner-cluster-status", module: "simplyblock_core/services/tasks_cluster_status.py"},
 		{name: "tasks-runner-new-device-migration", module: "simplyblock_core/services/tasks_runner_new_dev_migration.py"},
 		{name: "tasks-runner-port-allow", module: "simplyblock_core/services/tasks_runner_port_allow.py"},
 		{name: "tasks-runner-jc-comp-resume", module: "simplyblock_core/services/tasks_runner_jc_comp.py"},
