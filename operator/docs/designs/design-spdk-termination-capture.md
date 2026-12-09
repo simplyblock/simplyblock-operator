@@ -1,0 +1,504 @@
+# Design Document: Why the SPDK Process Ended
+
+**Status:** Phase 1 implemented (ultra `spdk-launcher-keeps-exit-status`, sbcli
+`spdk-termination-message`), not yet built or live-tested; phases 2-5 proposed
+**Author:** geoffrey1330
+**Date:** 2026-12-09
+**Origin:** [`event-audit.md`](../event-audit.md), deferred from
+[`design-control-plane-event-bridge.md`](design-control-plane-event-bridge.md)
+**Touches:** ultra (launcher, image), sbcli (SNodeAPI, control plane), operator
+
+---
+
+## Table of Contents
+
+1. [Background](#1-background)
+2. [Goals and Non-Goals](#2-goals-and-non-goals)
+3. [How the Process Ends, and What Each End Leaves](#3-how-the-process-ends-and-what-each-end-leaves)
+4. [What Is Lost Today](#4-what-is-lost-today)
+5. [Architecture](#5-architecture)
+6. [Data Plane Changes (ultra)](#6-data-plane-changes-ultra)
+7. [Capture (SNodeAPI)](#7-capture-snodeapi)
+8. [Classification and the Record (control plane)](#8-classification-and-the-record-control-plane)
+9. [The Operator: Status, Event, Core Analysis](#9-the-operator-status-event-core-analysis)
+10. [Alternatives Considered](#10-alternatives-considered)
+11. [Testing](#11-testing)
+12. [Implementation Phases](#12-implementation-phases)
+13. [Open Questions](#13-open-questions)
+
+---
+
+## 1. Background
+
+When the SPDK process of a storage node ends, the node goes offline and the
+auto-restart brings it back. What nobody can say afterwards is why it ended.
+The pod that held the answer is deleted by the restart, together with its
+container status and its log, and the only trace left is a status change with
+no reason.
+
+Support needs that reason, sorted by the blueprint already used to triage SPDK
+issues:
+
+```
+SELF-ABORT
+   FAILED-IO ABORT BY LVSTORE
+      UNRECOVERABLE STRIPE
+      UNABLE TO PLACE DATA
+      JCERR
+      TIMEOUT
+      OTHER
+   ABORT BY JC ITSELF
+      JCERR (heartbeat, ...)
+SEG-FAULT
+   STACK TRACE
+KILLED BY SNODEAPI
+   HANGING RPC?
+   RESTART ISSUE (TIMEOUTS IN PORT BLOCK PHASE, WORKER ISSUE, ...)
+KILLED BY KUBERNETES (OOM)
+   KUBERNETES EVENT (OOM, CPU)
+```
+
+Memory exhaustion and buffer-pool exhaustion are part of the same triage. Most
+of them do not end the process (§3.4), so they are reported as signs found
+before the end, not as a way it ended.
+
+## 2. Goals and Non-Goals
+
+### Goals
+
+- Every end of an SPDK process leaves a record: how it ended, when, on which
+  image, the evidence the verdict rests on, and the last few thousand log lines.
+- The record sorts the end into the blueprint above, from evidence the process
+  and Kubernetes already produce. No SPDK change is needed for the first
+  version (§6.2 makes it sharper later).
+- A kill by SNodeAPI says which control-plane decision asked for it.
+- A segfault gets a stack trace. The operator runs a Job from the exact image
+  that crashed, which carries the matching binary and symbols, and runs gdb
+  over the core.
+- The record is visible where people look: on the StorageNode (status and
+  event), through the control-plane API and CLI, and in the support bundle.
+
+### Non-Goals
+
+- Preventing crashes or changing the restart policy.
+- Shipping full SPDK logs. Graylog stays where it is deployed; this design keeps
+  the tail around the end, which is what triage needs.
+- Changing the host's `kernel.core_pattern`. It is host-wide, and a customer's
+  host may already route cores elsewhere (§6.3, §13).
+
+## 3. How the Process Ends, and What Each End Leaves
+
+All line references are to `ultra` main (68143402) unless they name the SPDK
+fork (`simplyblock/spdk`, branch `new_md_journal`, which the image builds from:
+`docker/Dockerfile:139-151`).
+
+### 3.1 Self-abort
+
+Every deliberate abort ends in `abort()`, so the process dies of **SIGABRT**
+and the kernel writes a core. There are two entry points, and each prints a
+fixed line just before the abort. The line before that names the cause.
+
+**Abort by the JC.** The JC calls `spdk_abort_node()` (SPDK fork
+`lib/lvol/lvol.c:4179`), which logs
+`Failed to recover the state of remote bdevs due to distrib-level functionality.`
+then `Forcing application shutdown via abort.` and aborts. What comes before it
+says why:
+
+| Cause | Line before the abort | Where |
+|---|---|---|
+| JCERR | `JC on jm_vuid= %d goes into error mode(JCERR) ...` then `JC will abort the node` | `alg_journal.cpp:9392`, `:9417` |
+| JC thread hang (> 4 s) | `JC thread was hanging, dt= %.3f ms` then `JC aborts the node` | `alg_journal.cpp:2140-2141` |
+| Two-node stall (> lease TTL) | `HA node stalled for %llu ms (> lease TTL %u ms): aborting` | `alg_two_node_ha.cpp:253` |
+| Network outage (JMs lost) | `JC aborts the node due to network outage` | `alg_journal.cpp:2410` |
+| Prolonged outage (> 60 s) | `JC aborts the node due to prolonged network outage dt=%.3f ms` | `alg_journal.cpp:2417` |
+
+**Failed-IO abort by the lvstore.** A failover update of the lvstore that fails
+with `-ENOTCONN`, or fails while the failover timeout has fired, logs
+`Cannot update lvolstore on failover ...rc = %d`, then
+`Failed to update lvolstore during failover due to distrib-level functionality.`
+and `Forcing application shutdown via abort.` (SPDK fork `lib/lvol/lvol.c:3270-3277`).
+The distrib lines logged before it say what the failed IO hit:
+
+| Cause | Earlier distrib line | Where |
+|---|---|---|
+| Unrecoverable stripe | `DISTRIBD Unable to recover stripe vuid=...` / `DISTRIBD Unable to read stripe vuid=...` | `alg_io_split_parity2.cpp:425`, `:285`; `alg_io_split.cpp:3220` |
+| Unable to place data | `Failed to find available location vuid=...` / `DISTRIBD write cannot be placed: devices out of space` | `alg_io_split.cpp:2124`, `:1842` |
+| JCERR | the JCERR line above, IO failed with `err_jc__vuid_is_stopped_on_error` | `alg_journal.cpp:9384-9392` |
+| Timeout | `rc` other than `-107` (the failover timeout had fired) | SPDK fork `lvol.c:3275` |
+| Other | none of the above | |
+
+### 3.2 Segfault and other fatal signals
+
+There is no signal handler in either tree, so SIGSEGV (and SIGBUS, SIGILL,
+SIGFPE) takes the default action: the process dies and the kernel writes a
+core. Nothing about the fault reaches the log. The stack is only in the core.
+That is why the core is analysed (§9.3).
+
+The binary keeps its symbols. `bdts` is built `CMAKE_BUILD_TYPE=Debug`
+(`docker/Dockerfile:189`, `-g -O2`), and the runtime stage never strips. gdb is
+in the runtime image (`docker/Dockerfile:247`). The SPDK libraries are built
+without `--enable-debug`, so their asserts are compiled out.
+
+### 3.3 Killed from outside
+
+- **By SNodeAPI.** Kubernetes mode deletes the pod with the default grace
+  period (sbcli `kubernetes.py:1872-1919`). SPDK has a SIGTERM handler that
+  logs `SPDK received shutdown signal — force exiting!` and calls `_exit(1)`
+  (`main.cpp:52-55`), but under Kubernetes it likely never runs: PID 1 of the
+  container is the `sh -c` wrapper of the pod template, a shell that ignores
+  SIGTERM as PID 1. The process is then SIGKILLed when the 30 s grace period
+  ends (exit 137 without `OOMKilled`), which is why `_remove_spdk_pod` waits
+  10 × 3 s. To be confirmed live. Docker mode sends SIGKILL directly. Either
+  way the exit status says little; the reason for the kill exists only in the
+  caller (§7.2).
+- **By Kubernetes.** The container status says `OOMKilled` (exit 137) for the
+  cgroup OOM killer. An eviction shows on the pod as `status.reason: Evicted`.
+  The pod's Events add `OOMKilling`, `Evicted`, `Killing` and similar. A CPU
+  limit throttles rather than kills, so "CPU" shows up as node-pressure eviction
+  or as a hang the control plane then kills (§3.3, first bullet), never as its
+  own end.
+
+### 3.4 Exhaustion: signs, not ends
+
+None of these end the process (`ultra` side). They are worth reporting next to
+whatever did end it:
+
+| Sign | Line | Where |
+|---|---|---|
+| Recovery buffer allocation failing | `DISTRIBD recovery buffer allocation of ... failed (... in a row ...)` | `alg_io_split.cpp:306` |
+| DMA allocation failing | `ERR spdk_zmalloc(DMA) nb=...` (stderr) | `make_rba.h:34` |
+| bdev_io pool exhausted | `No memory, start to queue io for ptnonexcl.` | `ptnonexcl.c:288`, `:375` |
+| State allocation failing | `DISTRIBD task_create_state_impl failed: nomem ...` | `bdev_distrib_impl.cpp:5519` |
+
+The SPDK and DPDK messages for mempool, iobuf and hugepage exhaustion live in
+the fork and are still to be listed (§13). An allocation failure at startup
+surfaces as a non-zero return of `spdk_app_start` (`main.cpp:132`), which is a
+fourth way to end: the process never came up.
+
+## 4. What Is Lost Today
+
+- **The pod.** It is a bare Pod with `restartPolicy: Never`
+  (`storage_deploy_spdk.yaml.j2:27`). A process that dies leaves the pod
+  `Failed`, with its container status and log still readable. The next
+  `spdk_process_start` deletes it (`kubernetes.py:1529-1536`), and so does every
+  kill. With it go the exit code, the signal, `OOMKilled`, the termination
+  message and the log. Nothing reads any of them first.
+- **The exit status.** The launcher does not `exec` bdts and ends with its
+  core-moving block (`scripts/run_distr_with_ssd.sh`), so the container's exit
+  code is that block's, not the process's.
+- **The core.** Where it lands is the host's `core_pattern`. A plain path is
+  resolved inside the container, so the launcher moving `/tmp/core.*` to
+  `/etc/simplyblock` (the host's `/var/simplyblock`) does keep it. On systemd
+  hosts the pattern pipes to systemd-coredump, which stores the core in the
+  host's `/var/lib/systemd/coredump`, zstd-compressed. That directory is mounted
+  only in Docker mode, and the launcher's `coredumpctl dump` cannot work in
+  either mode: the container does not see the host's journal. Nobody looks at
+  the host's directory under Kubernetes. CI found cores truncated at 1 GiB on some
+  hosts (sbcli `e2e/scripts/analyze_core_dumps_k8s.sh:25-50`).
+- **The reason for a kill.** `spdk_process_kill` takes only the RPC port and the
+  cluster. Callers log their reason, at best, and the status change records
+  `caused_by="restart_cleanup"` or nothing (sbcli survey, 2026-12-09).
+- **Docker mode keeps more.** `_preserve_exited_spdk_logs` writes the last 30000
+  lines plus `ExitCode`, `OOMKilled` and timestamps to
+  `/etc/simplyblock/spdk-crash-logs` (`docker.py:104-132`). This design keeps
+  that and gives both modes the same record.
+
+## 5. Architecture
+
+```
+ SPDK pod (spdk-container)          SNodeAPI (DaemonSet)            control plane              operator
+ ─────────────────────────          ────────────────────            ─────────────              ────────
+ bdts ends ──► exit status,  ──┐
+               termination msg │    before any pod delete:
+ kernel ──► core on the host   └──► read container status,   ──►  classify, store     ──►  status.lastTermination
+                                    pod events, log tail;          SpdkTermination,          event SpdkTerminated
+ caller decides to kill ─────────►  kill reason from caller;       event                     segfault: Job from
+                                    tail to host disk;             snode_spdk_terminated     the crashed image,
+                                    locate the core                                          gdb over the core
+```
+
+One rule shapes it: **evidence is read before the pod is deleted, and every
+delete goes through one place.** SNodeAPI is that place for both the kill and
+the delete-before-start, so capture lives there (§7). Classification lives in
+the control plane, next to the events and the record, and serves Docker mode
+too (§8). The operator owns what only Kubernetes can do from outside the node:
+showing the record on the CR and running the core-analysis Job (§9).
+
+## 6. Data Plane Changes (ultra)
+
+### 6.1 The launcher
+
+In `scripts/run_distr_with_ssd.sh`:
+
+1. Keep bdts's exit status: `rc=$?` right after it, and `exit $rc` at the end, so
+   the container ends with the process's status (134 for SIGABRT, 139 for
+   SIGSEGV).
+2. `ulimit -c unlimited` before starting bdts, so a core is written whatever the
+   container runtime's default.
+3. Drop `coredumpctl dump`, which cannot see the host's journal (§4). Keep the
+   two moves: `/tmp/core.*` saves a core written inside the container, and
+   Docker mode mounts `/var/lib/systemd/coredump`.
+4. Log the effective `core_pattern` and core limit at start, so the record can
+   say where to look and a missing core is explained.
+
+`coredump_filter` stays at the kernel default. DPDK maps its hugepages shared,
+and the default leaves shared hugetlb out of the core, which keeps cores small.
+
+### 6.2 A structured abort reason (later)
+
+Classification from the lines in §3.1 works on every image in the field. Later,
+`spdk_abort_node` in the fork can take a reason and print one line in a fixed
+form before aborting, for example
+`SB_ABORT category=jc cause=jcerr detail="jm_vuid=3 n_safe_jms=1"`, and write the
+same to `/dev/termination-log`. The classifier prefers that line when present.
+This needs a signature change in the fork and its callers in `ultra`, so it is
+phase 5.
+
+### 6.3 The image
+
+Add `zstd` to the runtime packages (`docker/Dockerfile:246`). systemd-coredump
+stores cores zstd-compressed, and the analysis Job (§9.3) runs from this image.
+
+## 7. Capture (SNodeAPI)
+
+### 7.1 Before every delete
+
+`_remove_spdk_pod` (sbcli `kubernetes.py:1872`) is the one place a pod is
+deleted, for the kill and for the delete-before-start. Before deleting, it
+reads:
+
+- **The container status** of `spdk-container`: `state.terminated` (`exitCode`,
+  `signal`, `reason`, `message`, `startedAt`, `finishedAt`), or `running` if the
+  process is still up, plus `imageID`, the digest of the image that ran.
+- **The pod**: `status.reason` and `status.message` (`Evicted`), `status.phase`.
+- **The pod's Events**, by `involvedObject`: `OOMKilling`, `Evicted`, `Killing`,
+  `BackOff`, `Unhealthy`.
+- **The log tail** of `spdk-container`: the last 5000 lines. While the pod
+  exists, the kubelet still serves a terminated container's log.
+- **The core**: a file under the host's `/var/crash` or
+  `/var/lib/systemd/coredump` named for bdts or one of its threads (`reactor_*`),
+  written between `startedAt` and `finishedAt` + 60 s.
+
+The SNodeAPI role already grants `pods` and `pods/log` (operator
+`storage_node_workload.go:530-583`). It needs `list` on `events` added for the
+pod's Events. The pod template sets
+`terminationMessagePolicy: FallbackToLogsOnError`
+(`storage_deploy_spdk.yaml.j2`), so even without the tail the container status
+carries the last 80 lines of a process that failed, which is where the abort
+lines are.
+
+The tail and a JSON of the raw evidence go to the host, under
+`/var/simplyblock/spdk-terminations/<id>/` (the DaemonSet mounts
+`/var/simplyblock`), keeping the last 20 ends per node. The evidence goes to the
+control plane (§8). The delete proceeds whatever the capture managed: a capture
+failure is logged and recorded as missing evidence, never a blocked restart.
+Each read has a short timeout, so a capture adds at most a few seconds to a
+restart.
+
+Docker mode's `_preserve_exited_spdk_logs` writes the same layout and sends the
+same evidence.
+
+### 7.2 The reason for a kill
+
+`spdk_process_kill`, `spdk_process_cleanup` and `spdk_process_start` (when it
+deletes an existing pod) take two optional parameters, `reason` and `detail`,
+and older control planes keep working without them. Each caller passes its own:
+
+| `reason` | Caller (sbcli) |
+|---|---|
+| `rpc_hang` | `storage_node_monitor.py:3054` `_abort_hung_spdk` (RPC hung ≥ 60 s while SPDK runs) |
+| `restart_cleanup` | `tasks_runner_restart.py:131` `_ensure_spdk_killed` |
+| `restart_abort` | `storage_node_ops.py:10895` `_abort_restart`, `:15508` `_abort_and_unblock`, `:18456` the port-fence abort, `tasks_runner_port_allow.py:623`. `detail` carries the cause, for example `port fence held 8.2s at block, over the 7.5s deadline` |
+| `pre_restart` | `storage_node_ops.py:10431`, the kill before every restart |
+| `add_node_abort` | `storage_node_ops.py:4483` `_abort_started_spdk` |
+| `shutdown`, `removal`, `cluster_delete` | `storage_node_ops.py:12115`, `:9494`, `:6044` |
+
+A kill of a process that had already ended is not a kill. If the container
+status says `terminated`, that verdict stands and the kill reason is kept only
+as context.
+
+### 7.3 A backtrace before killing a hung process (later)
+
+A process killed for a hung RPC is alive at the moment of the kill, and that is
+the only moment its stacks can be read. Before `rpc_hang` deletes the pod,
+SNodeAPI can exec into `spdk-container` and run
+`gdb -p <pid> -batch -nx -ex "thread apply all bt"` with a 20 s limit, as the
+`ultra` hang watchdog does (`testing/jc_hang_watchdog.py:128-134`), and save the
+output next to the tail. Phase 5.
+
+## 8. Classification and the Record (control plane)
+
+### 8.1 The classifier
+
+A pure function in sbcli, `simplyblock_core/spdk_termination.py`, from the
+evidence to a verdict: `category`, `cause`, the evidence lines it matched, and
+the exhaustion signs it saw. Rules apply in order, first match wins:
+
+| # | Evidence | Category / cause |
+|---|---|---|
+| 1 | container `reason: OOMKilled`, or an `OOMKilling` event | `killed_by_kubernetes` / `oom` |
+| 2 | pod `reason: Evicted` | `killed_by_kubernetes` / `evicted` (message names the pressure) |
+| 3 | container still running when SNodeAPI deleted it (it then ends 137, or 1 with the SIGTERM line) | `killed_by_snodeapi` / the caller's `reason` (`rpc_hang`, `restart_abort`, ...) |
+| 4 | `SB_ABORT ...` line (§6.2) | as the line says |
+| 5 | `Failed to update lvolstore during failover` | `self_abort_lvstore` / from earlier lines: `unrecoverable_stripe`, `unable_to_place`, `jcerr`, then `timeout` if `rc` ≠ -107, else `other` |
+| 6 | `Failed to recover the state of remote bdevs` | `self_abort_jc` / from earlier lines: `jcerr`, `thread_hang`, `ha_stall`, `network_outage`, `prolonged_network_outage`, else `other` |
+| 7 | signal 6 / exit 134 without the lines above | `self_abort` / `other` |
+| 8 | signal 11 / exit 139 | `seg_fault` (stack from §9.3) |
+| 9 | signal 7, 4, 8 | `fatal_signal` / `sigbus`, `sigill`, `sigfpe` (core analysed as for a segfault) |
+| 10 | non-zero exit before the node came up | `startup_failure` |
+| 11 | anything else | `unknown`, with the missing evidence named |
+
+Kubernetes verdicts come first because they explain the others: an OOM kill
+ends in SIGKILL, and an eviction sends the SIGTERM of rule 3.
+
+### 8.2 The record and the event
+
+A new model, `SpdkTermination`, keyed by cluster, node and time, kept for the
+last 20 ends per node:
+
+```
+uuid, cluster_id, node_id, ended_at, started_at,
+image, image_id (digest), exit_code, signal,
+category, cause, detail,
+kill_reason, kill_detail,
+k8s_reason, k8s_message, k8s_events[],
+evidence_lines[] (at most 50), signs[] (exhaustion lines, counted),
+log_ref (host path of the tail), core {path, size, truncated}
+```
+
+The tail stays on the host. FDB values cap at 100 KB, and the matched lines are
+what triage reads.
+
+A new event, `snode_spdk_terminated`, on the node, with a stable code. For
+example: `SPDK on node 1f2e… ended: self-abort by the JC, JCERR (jm_vuid=3,
+n_safe_jms=1); core at /var/crash/core.reactor_2.4711`. Per the event-bridge
+rules this is a one-off happening, so it is an event, not a condition. The
+node's lasting state (offline, restarting) already has its own conditions.
+
+### 8.3 Reading it
+
+- `GET /api/v2/clusters/{c}/storage-nodes/{n}/terminations`, latest first.
+  `NodeDTO` gains `last_termination` (the latest record, without the tail).
+- `sbctl sn list-terminations <node>` and `sbctl sn get-termination <id>`.
+- SNodeAPI serves the tail and the core analysis for the support bundle:
+  `GET /snode/spdk_terminations/<id>/log`.
+
+## 9. The Operator: Status, Event, Core Analysis
+
+### 9.1 Status
+
+`StorageNode.status.lastTermination` mirrors `NodeDTO.last_termination`: time,
+category, cause, detail, exit code or signal, image digest, kill reason, and the
+core analysis once it exists (§9.3). It is the latest end only. The history is
+in the control plane.
+
+### 9.2 Event
+
+The bridge forwards `snode_spdk_terminated` as a Warning `SpdkTerminated` on the
+StorageNode, with the control plane's message. A planned end (`shutdown`,
+`removal`, `cluster_delete`) is Normal.
+
+### 9.3 Core analysis Job
+
+When `lastTermination` is a `seg_fault` or a `fatal_signal` and names a core,
+the node controller creates one Job for that end. The name derives from the
+record ID, so a retried reconcile finds it rather than creating a second one.
+
+- **Image:** the digest the crashed container ran
+  (`lastTermination.imageDigest`), not `status.spdkImage`. Tags such as
+  `main-latest` move under `imagePullPolicy: Always`, and symbols only match the
+  exact build that crashed. The repository comes from the node's resolved SPDK
+  image (`images.go:55-68`), with the digest pinned.
+- **Placement:** `nodeName` is the node's worker, with the cluster's storage-node
+  tolerations, as the nodeprobe Job does (`nodeprobe/job.go:197`).
+- **Access:** hostPath `/var/crash` and `/var/lib/systemd/coredump` read-only,
+  and `/var/simplyblock/spdk-terminations/<id>` read-write for the output. It
+  runs as root (`runAsUser: 0`), because the image's user is `simplyblock` and
+  cores are root-owned. It does not need privileged mode.
+- **Work:** decompress if `.zst`, then
+  `gdb -batch -nx /root/spdk/ultra/build_bdts/bdts <core> -ex "info sharedlibrary" -ex "info threads" -ex "thread apply all bt" -ex "bt full"`.
+  The full output goes to the host directory. A summary (signal, faulting
+  thread, top 20 frames of that thread) goes to the termination message, which
+  is capped at 4 KiB. It is read back from `State.Terminated.Message`, as the
+  rebalancer baseline does (`storagenode_latency_controller.go:434-439`).
+- **Bounds:** `activeDeadlineSeconds: 600`, `backoffLimit: 1`,
+  `ttlSecondsAfterFinished: 3600`, owner reference to the StorageNode, modest CPU
+  and memory requests. No Job runs while the node's worker is cordoned for
+  maintenance.
+- **Result:** `status.lastTermination.coreAnalysis`: `state` (`Pending`,
+  `Analyzed`, `CoreMissing`, `CoreTruncated`, `Failed`), the summary frames, and
+  the host path of the full output. Announced once as `SpdkCoreAnalyzed`
+  (Normal) or `SpdkCoreAnalysisFailed` (Warning).
+
+The Job belongs in the operator, not SNodeAPI, because it needs the image the
+CR records and it creates a Kubernetes object outside the SPDK pod's lifetime.
+SNodeAPI only finds the core (§7.1).
+
+## 10. Alternatives Considered
+
+- **Keep the pod and let Kubernetes restart the container** (`restartPolicy:
+  OnFailure`). This keeps `lastState` and `--previous` logs for free, but the
+  control plane's restart sequence (port block, LVS recreation, peer reconnects)
+  depends on starting a fresh pod, and an in-place container restart would
+  bypass it. Rejected.
+- **Capture in the operator from its Pod watch.** The workload controller
+  already watches SPDK pods (`workload_controller.go:129-131`). But the pod can
+  be deleted between two events, and the kill reason is only in sbcli. Kept as
+  a fallback for deletes outside SNodeAPI (§13).
+- **Run bdts under gdb**, as `run_distr_auto_restart.sh` does. It gives a stack
+  for every end, but gdb in the data path adds signal-handling overhead and
+  changes timing. Rejected for production; the core gives the same stack after
+  the fact.
+- **Set `core_pattern` from the launcher.** The pod is privileged and could, but
+  the setting is host-wide and may override what a customer configured.
+  Rejected; the record says where the core went instead (§6.1).
+
+## 11. Testing
+
+- **Classifier:** table tests in sbcli over log tails captured from real ends,
+  one fixture per row of §8.1, plus the Docker crash-log format. Each fixture
+  goes in with the run it came from.
+- **Capture:** SNodeAPI unit tests with a fake Kubernetes client: a terminated
+  container, a running one (kill), an evicted pod, a missing log, a capture that
+  times out (the delete still happens).
+- **Kill reasons:** each caller in §7.2 passes its reason (a test per caller,
+  asserting the parameter).
+- **Operator:** the Job builder (image digest pinned, nodeName, mounts, bounds),
+  one Job per record across reconciles, the summary read back, and status and
+  events announced once (as in the PR #1042 tests).
+- **Live:** on a lab, end SPDK each way: `kill -ABRT`, `kill -SEGV`, an OOM via a
+  low memory limit, a hung RPC (SIGSTOP the process), a JM network cut for the
+  JC network-outage abort. Check each record, event and status, and that the
+  segfault's Job names the faulting frame.
+
+## 12. Implementation Phases
+
+| Phase | What | Repo |
+|---|---|---|
+| 1 | Launcher keeps the exit status, `ulimit -c`, logs `core_pattern`, drops `coredumpctl`; `zstd` in the image; `terminationMessagePolicy: FallbackToLogsOnError` on the pod (implemented) | ultra, sbcli |
+| 2 | Capture before delete, kill reasons, tail and evidence on the host; Docker mode in the same layout; `events` list in the storage-node role | sbcli, operator |
+| 3 | Classifier, `SpdkTermination`, `snode_spdk_terminated`, `NodeDTO.last_termination`, API and CLI | sbcli |
+| 4 | `status.lastTermination`, the bridge rule, the core analysis Job | operator |
+| 5 | Backtrace before killing a hung process; structured abort reason in the fork; support bundle collects tails and analyses | sbcli, simplyblock/spdk, ultra, operator |
+
+Phases 1 to 3 are useful on their own. The record exists before the operator
+shows it.
+
+## 13. Open Questions
+
+1. **Core size and truncation.** Do cores on lab hosts land complete with the
+   default `coredump_filter`? CI saw 1 GiB truncation where systemd-coredump's
+   `ExternalSizeMax` is low. `install_deps.sh:69` raises `ProcessSizeMax` to
+   10G; `ExternalSizeMax` may need the same. To be measured on the first live
+   run.
+2. **Analyse SIGABRT cores too?** A self-abort's cause is in the log, but the
+   stack helps for `self_abort/other`. Proposed: analyse those, not the
+   classified ones.
+3. **Deletes outside SNodeAPI.** A node reboot or a manual `kubectl delete`
+   skips the capture. Should the operator's Pod watch record what it can as a
+   fallback?
+4. **Exhaustion lines in the fork.** List the SPDK and DPDK messages for mempool,
+   iobuf and hugepage exhaustion, at startup and at runtime, and add them to the
+   signs.
+5. **Retention.** 20 ends per node on the host and in FDB, cores left to the
+   host's own cleanup. Is that the right default, and who prunes `/var/crash`?
