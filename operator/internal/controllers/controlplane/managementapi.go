@@ -347,7 +347,6 @@ func webAPIDeployment(cp *simplyblockv1alpha2.ControlPlane) *appsv1.Deployment {
 		logLevelEnv(),
 		{Name: "LVOL_NVMF_PORT_START", Value: lvolNVMfPortStart},
 		{Name: "ENABLE_MONITORING", Value: strconv.FormatBool(managed.MonitoringEnabled())},
-		namespaceEnv(),
 		{Name: "FLASK_DEBUG", Value: "False"},
 		{Name: "FLASK_ENV", Value: "production"},
 		// The operator's own account is the one caller the control plane has to
@@ -376,7 +375,7 @@ func webAPIDeployment(cp *simplyblockv1alpha2.ControlPlane) *appsv1.Deployment {
 			},
 		})
 	}
-	env = append(env, prometheusEnv()...)
+	env = append(env, controlPlaneEnv()...)
 	env = append(env, monitoringSecretEnv(managed)...)
 	env = append(env, tlsEnv(managed)...)
 
@@ -722,10 +721,9 @@ func adminControlDeployment(cp *simplyblockv1alpha2.ControlPlane) *appsv1.Deploy
 	//nolint:prealloc // the literal is the declaration; the append below is the shared set
 	env := []corev1.EnvVar{
 		{Name: "LVOL_NVMF_PORT_START", Value: lvolNVMfPortStart},
-		namespaceEnv(),
 		logLevelEnv(),
 	}
-	env = append(env, prometheusEnv()...)
+	env = append(env, controlPlaneEnv()...)
 	env = append(env, monitoringSecretEnv(managed)...)
 	env = append(env, tlsEnv(managed)...)
 
