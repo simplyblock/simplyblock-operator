@@ -194,6 +194,8 @@ fi
   fi
   echo "LUN stress:     $(sed -n 's/^  PodsTotal: //p' "$RUN_DIR/ocp-manifest.yaml") pods${LUN_STRESS_PODS:+ (lowered: rehearsal, not a submission)}"
 } | tee "$RUN_DIR/run-info.txt"
+# A submission carries the cluster's version object beside the results.
+oc get clusterversion -o yaml >"$RUN_DIR/clusterversion.yaml"
 
 LOG_PID=""
 KEEP_NAMESPACE=""

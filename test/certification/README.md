@@ -142,6 +142,33 @@ Results land in `results/level3/` in the harness's layout:
 `certification-results-level3.tar.gz` from the package step. A step's earlier
 output is kept beside the new one with a timestamp.
 
+## Submission packages
+
+A submission is made per worker operating system: RHCOS 9 and RHCOS 10, each
+with Level 1 (both profiles) and Level 2 from one cluster. Collect the run
+directories under `results/<os>/`, in any subdirectory, and build the
+packages:
+
+```sh
+make submission           # or ./package-submission.sh /path/to/results
+```
+
+For each `<os>`, `results/submission/<os>/` holds `level1/main/` and
+`level1/block-multinode/` with `results.txt` (the openshift-tests output), the
+JUnit results, the TestDriver manifests, and `run-info.txt` (which carries the
+tests image), `level1/clusterversion.yaml`, and `level2/` with the checkup's
+result ConfigMap `storage-checkup-config.yaml`, the cluster and OpenShift
+Virtualization versions, and the checkup's log. `SUMMARY.md` states what ran on
+what and the counts. `results/submission/simplyblock-<os>-level1.tar.gz` and
+`-level2.tar.gz` are the archives to upload.
+
+The script takes the newest run of each kind and refuses a set that is not one
+to submit: a rehearsal, a LUN stress test below 260 pods, a run that did not
+exit 0, a checkup that did not succeed, or Level 1 and Level 2 runs whose
+OpenShift version, worker image, or simplyblock release differ. Runs made
+before the Level 1 runner recorded the cluster's version object take it from the
+Level 2 run on the same cluster.
+
 ## A cluster on AWS
 
 `aws/cluster.sh` creates a cluster the three levels can run on: OpenShift
