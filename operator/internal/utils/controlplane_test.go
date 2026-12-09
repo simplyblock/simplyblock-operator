@@ -47,7 +47,7 @@ func TestFindControlPlane(t *testing.T) {
 		"the only one":            {[]client.Object{aControlPlane("production", time.Hour, false)}, "production"},
 		"the oldest of several":   {[]client.Object{aControlPlane("a", time.Minute, false), aControlPlane("b", time.Hour, false)}, "b"},
 		"the name breaks a tie":   {[]client.Object{aControlPlane("b", time.Hour, false), aControlPlane("a", time.Hour, false)}, "a"},
-		"the installed one first": {[]client.Object{aControlPlane("leftover", 24 * time.Hour, false), aControlPlane("simplyblock", time.Hour, true)}, "simplyblock"},
+		"the installed one first": {[]client.Object{aControlPlane("leftover", 24*time.Hour, false), aControlPlane("simplyblock", time.Hour, true)}, "simplyblock"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, err := findIn(t, tc.objects...)
