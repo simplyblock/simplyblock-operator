@@ -277,6 +277,12 @@ cleanup() {
   if [[ -z "${KEEP_NAMESPACE:-}" ]]; then
     oc delete namespace "$NAMESPACE" --ignore-not-found --wait=false >/dev/null || true
   fi
+  # The harness removes its workloads' namespaces when a test ends, so any
+  # left are from a run that was interrupted: VMs, claims, and snapshots on
+  # the class under test, which would hold up the next run and an uninstall.
+  # kube-burner labels them, and the harness names them storage-cert-.
+  oc get namespaces -l kube-burner.io/job -o name 2>/dev/null | grep '^namespace/storage-cert-' |
+    xargs -r oc delete --wait=false >/dev/null 2>&1 || true
   rm -rf "$INPUTS"
 }
 trap cleanup EXIT
