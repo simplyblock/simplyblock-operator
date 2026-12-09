@@ -52,13 +52,8 @@ spec:
   image: simplyblock/gateway:s3
   port: 9000
   replicas: 1
-  # cert-manager, not the OpenShift default: the OpenShift provider issues
-  # nothing of its own and relies on the service-ca-operator honoring an
-  # annotation, which a plain Kubernetes cluster has nobody to do. Selecting
-  # cert-manager here makes the operator create a Certificate against the
-  # ClusterIssuer simplyblock-certificate-authority-issuer, which must
-  # already exist.
-  tlsProvider: cert-manager
+  # The operator creates a Certificate against the ClusterIssuer
+  # simplyblock-certificate-authority-issuer, which must already exist.
   envFrom:
   - secretRef:
       name: objectstore-sample-credentials
