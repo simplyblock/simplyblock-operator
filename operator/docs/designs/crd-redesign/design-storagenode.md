@@ -1644,7 +1644,8 @@ replaces released the node's lock while the node was restarting.
 | `Suspend`  | `POST /storage-nodes/{node}/suspend`  | `status == suspended`                       |
 | `Resume`   | `POST /storage-nodes/{node}/resume`   | `status == online`                          |
 
-`Restart` passes `reattachVolume` and `force` through when they are set. The
+`Restart` passes `reattachVolume` and `force` through when they are set, and
+`Shutdown` passes `force` as the shutdown's query parameter. The
 completion condition is evaluated against the streamed storage-node object (§4.4).
 
 Each call is skipped when the node is already at or past the state the call
@@ -1663,6 +1664,17 @@ node as a finished restart. Refusing first is what makes the operation say what
 it needs, which is the node shut down first or `spec.force` set. `Migrate` is
 different, and forces by default, because a relocation always restarts a node
 that is online (§9).
+
+**Every action reads the control plane's answer the same way.** A 409 is a call
+the control plane cannot run yet, with the reason: a resource floor, a peer
+restarting or shutting down, a migration or restart task, a node in the wrong
+state for a suspend or resume. The step holds with `ActionDeferred`, says the
+reason, and asks again until its deadline; a held `Shutdown` also says that
+`spec.force` shuts the node down past it. Any other 4xx is the control plane's
+decision and ends the operation. A 5xx or no answer is retried. The removal's
+own shutdown is read the same way and holds with `RemovalDeferred`. A step that
+outlives its deadline keeps its last message in the failure, so the reason it
+held on survives into the final status.
 
 The endpoint column keeps the control plane's own lowercase paths, and the
 completion column the control plane's own status strings. A URL segment and a
@@ -2373,6 +2385,7 @@ starts and the operation's name is not something they know yet.
 | A drain has no online peer to migrate to                        | `Warning` | `NoMigrationTarget`         | `StorageNodeOps` |
 | A volume migration failed and is being retried                  | `Warning` | `MigrationRetried`          | `StorageNodeOps` |
 | A removal call or its shutdown was refused for now              | `Warning` | `RemovalDeferred`           | `StorageNodeOps` |
+| An action's call was answered 409 and is asked again            | `Warning` | `ActionDeferred`            | `StorageNodeOps` |
 | The removal's admission refused the node while it still serves  | `Warning` | `RemovalNotAdmitted`        | `StorageNodeOps` |
 | The control plane offers no read-only admission check           | `Warning` | `RemovalAdmissionUnchecked` | `StorageNodeOps` |
 | Every volume has been migrated off the node                     | `Normal`  | `DrainCompleted`            | `StorageNodeOps` |

@@ -130,6 +130,10 @@ const (
 	// on the node, and the operation asks again rather than failing.
 	RemovalDeferred = "RemovalDeferred"
 
+	// ActionDeferred says the control plane answered an action's call with 409,
+	// a call it cannot run yet, and the operation asks again until its deadline.
+	ActionDeferred = "ActionDeferred"
+
 	// RemovalNotAdmitted says the removal's admission refused the node while it
 	// still serves: a failure-domain balance the removal would break, or the
 	// control plane's own refusal. The drain holds in Validating, where nothing

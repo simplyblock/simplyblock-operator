@@ -384,8 +384,12 @@ func (r *StorageNodeOpsReconciler) advance(
 			WithLabelValues(r.clusterLabel(ctx, ops), string(ops.Spec.Action), string(current)).Inc()
 		r.emit(ctx, ops, corev1.EventTypeWarning, StepDeadlineExceeded,
 			fmt.Sprintf("Step %s outlived its deadline", current))
-		return r.fail(ctx, ops,
-			fmt.Sprintf("step %s outlived its deadline", current))
+		// The last pass's message is kept: it is the reason the step was held on.
+		message := fmt.Sprintf("step %s outlived its deadline", current)
+		if last := ops.Status.Message; last != "" {
+			message += "; last: " + last
+		}
+		return r.fail(ctx, ops, message)
 	}
 
 	done, err := r.perform(ctx, ops, machine)

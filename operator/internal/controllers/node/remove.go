@@ -324,7 +324,7 @@ func (r *StorageNodeOpsReconciler) workerKeepsANode(
 // Only a node still running is shut down: one already offline is not shut down
 // again, one in_shutdown is under a shutdown already, and one in a removal status
 // is past this step. A 409 is a shutdown the control plane cannot run yet, and
-// the step holds on it (shutdownDeferral). Any other 4xx is a refusal that
+// the step holds on it (answered). Any other 4xx is a refusal that
 // changed nothing, with the node still serving, so the operation fails. A
 // timeout or a 5xx is retried, and the next pass reads the node.
 //
@@ -345,17 +345,8 @@ func (r *StorageNodeOpsReconciler) drainShutDown(
 	}
 
 	claimed, err := r.once(ctx, ops, func() error {
-		if err := r.API.ShutdownNode(ctx, clusterID, nodeID, false); err != nil {
-			if deferral := shutdownDeferral(ops, err); deferral != nil {
-				return deferral
-			}
-			if refused(err) {
-				return fatalf("the control plane refused to shut node %s down for its removal: %v",
-					ops.Spec.NodeRef, err)
-			}
-			return fmt.Errorf("shut node %s down: %w", ops.Spec.NodeRef, err)
-		}
-		return nil
+		return answered(r.API.ShutdownNode(ctx, clusterID, nodeID, false),
+			RemovalDeferred, "the shutdown of node "+ops.Spec.NodeRef+" for its removal", "")
 	})
 	return claimed && err == nil, err
 }
@@ -612,21 +603,6 @@ func (r *StorageNodeOpsReconciler) clusterBusy(clusterID string) string {
 		return "is rebalancing"
 	}
 	return ""
-}
-
-// shutdownDeferral reads the answer to the removal's shutdown and returns the
-// hold to report when the control plane answered 409, which is how it says a
-// graceful shutdown's precondition is not met yet, and nil otherwise. Every
-// such precondition clears by itself, the node is still serving while the step
-// waits, and the claim's lease sends the shutdown again at most once a minute.
-func shutdownDeferral(ops *simplyblockv1alpha2.StorageNodeOps, err error) error {
-	var answer *ControlPlaneError
-	if !errors.As(err, &answer) || answer.Status != http.StatusConflict {
-		return nil
-	}
-	return blockedf(RemovalDeferred,
-		"the control plane deferred the shutdown of node %s for its removal: %s; it is asked again",
-		ops.Spec.NodeRef, refusalReason(answer.Body))
 }
 
 // refused reports whether the control plane answered with a 4xx, which is its
