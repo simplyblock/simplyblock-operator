@@ -18,8 +18,15 @@
 # is not a submission run stops the packaging: a rehearsal, a lowered LUN stress
 # count, a failed exit, or Level 1 and Level 2 from different clusters.
 #
+# Red Hat's procedure runs the suite from registry.redhat.io/openshift4/
+# ose-tests-rhel9:v<minor> and asks for that image's identity. The runner takes
+# the tests image from the cluster's release payload instead, which is the same
+# image: with PULL_SECRET_FILE set, tests-image.txt shows Red Hat's tag resolving
+# to the digest the run used.
+#
 # Usage:
-#   ./package-submission.sh [results dir]     (default: results/ next to this script)
+#   [PULL_SECRET_FILE=...] ./package-submission.sh [results dir]
+#                                             (default: results/ next to this script)
 #
 # Output: <results>/submission/<os>/{level1,level2}/, SUMMARY.md beside them,
 # and <results>/submission/simplyblock-<os>-level{1,2}.tar.gz.
@@ -91,6 +98,7 @@ package_os() {
     cp "$run/run-info.txt" "$run/manifest.yaml" "$run/ocp-manifest.yaml" "$dest/level1/$profile/"
     [[ -f "$run/tests.txt" ]] && cp "$run/tests.txt" "$dest/level1/$profile/"
   done
+  tests_image "$main" >"$dest/level1/tests-image.txt"
   # The Level 1 runner records the version object since 2026-12-09; earlier
   # runs take it from the Level 2 run on the same cluster, checked above.
   if [[ -f "$main/clusterversion.yaml" ]]; then
@@ -104,6 +112,35 @@ package_os() {
   tar -czf "$OUT/simplyblock-$os-level1.tar.gz" -C "$dest" level1 SUMMARY.md
   tar -czf "$OUT/simplyblock-$os-level2.tar.gz" -C "$dest" level2 SUMMARY.md
   echo "$os: $dest, $OUT/simplyblock-$os-level1.tar.gz, $OUT/simplyblock-$os-level2.tar.gz"
+}
+
+# tests_image prints the identity of the tests image a Level 1 run used, and
+# with PULL_SECRET_FILE the digest Red Hat's ose-tests-rhel9 tag for the
+# cluster's minor version resolves to, which is the image Red Hat's procedure
+# runs.
+tests_image() {
+  local run="$1" image minor redhat oc
+  image="$(field "$run" 'tests image')"
+  minor="$(field "$run" OpenShift | cut -d. -f1,2)"
+  redhat="registry.redhat.io/openshift4/ose-tests-rhel9:v$minor"
+  echo "tests image of the run (the cluster's release payload): $image"
+  oc="$(command -v oc || ls "$SCRIPT_DIR"/aws/bin/*/oc 2>/dev/null | head -n 1 || true)"
+  if [[ -z "${PULL_SECRET_FILE:-}" || -z "$oc" ]]; then
+    echo "$redhat: not resolved (run with PULL_SECRET_FILE to compare)"
+    return 0
+  fi
+  echo
+  echo "\$ oc image info --filter-by-os=linux/amd64 $redhat"
+  "$oc" image info --filter-by-os=linux/amd64 -a "$PULL_SECRET_FILE" "$redhat" 2>&1 |
+    grep -E '^(Name|Digest|Media Type|Created|OS|Arch)|io.openshift.build.commit.id|version=' || true
+  if [[ "$("$oc" image info --filter-by-os=linux/amd64 -a "$PULL_SECRET_FILE" "$redhat" -o json 2>/dev/null |
+    python3 -I -c 'import json, sys; print(json.load(sys.stdin)["digest"])' 2>/dev/null)" == "${image##*@}" ]]; then
+    echo
+    echo "$redhat is the image the run used (digest ${image##*@})."
+  else
+    echo
+    echo "$redhat does not resolve to the run's digest ${image##*@}."
+  fi
 }
 
 # summarize writes the summary a reviewer reads first: what ran on what, and
@@ -178,6 +215,56 @@ print("The JUnit counts include openshift-tests' own checks beside the storage t
 print("they are higher than the summary openshift-tests prints for the storage tests alone.")
 print("Each profile's directory holds `results.txt` (the openshift-tests output), the JUnit results,")
 print("the TestDriver manifests, and `run-info.txt`; `clusterversion.yaml` is the cluster's version object.")
+
+# Why the suite skipped what it skipped, from the JUnit skip messages. Red Hat
+# asks for an explanation of every test that does not apply.
+WHY = [
+    (r'volume type "PreprovisionedPV"|volume type "InlineVolume"',
+     "Test patterns for in-tree volume plugins; a CSI driver tested through a TestDriver manifest provides dynamic provisioning"),
+    (r'volume type "CSIInlineVolume"', "CSI ephemeral inline volumes are not supported; generic ephemeral volumes are, and are tested"),
+    (r"doesn't support ntfs|doesn't support extN", "Filesystems the driver does not serve; ext4 and xfs are declared and tested"),
+    (r"VolumeAttributesClass|volume modify stress", "No ControllerModifyVolume: a volume's QoS is set at creation"),
+    (r"does not support topology", "Volumes are reachable from every worker over NVMe/TCP; no topology constraint is declared"),
+    (r"doesn't support RWX", "ReadWriteMany is declared in the block-multinode profile (raw block); filesystem ReadWriteMany is served only by a pNFS class, not under test"),
+    (r"does not support ROX", "ReadOnlyMany is declared in the block-multinode profile (raw block); for a filesystem it is refused (see the product documentation)"),
+    (r"SELinuxMount", "seLinuxMount is not enabled on the CSIDriver; volumes are relabeled by the container runtime"),
+    (r"volume limits|volumeLimits", "NodeGetInfo reports no per-node volume limit"),
+    (r"storage capacity", "No GetCapacity: storage capacity tracking is not implemented"),
+    (r"group snapshots", "OpenShift 4.22 serves no groupsnapshot.storage.k8s.io API; group snapshots are optional from 4.23"),
+    (r"performance test options", "Performance tests belong to the enterprise-grade performance tier (Level 3)"),
+    (r"mount option", "No mount options are declared for the class"),
+]
+
+def skips(run):
+    suite = ET.parse(glob.glob(f"{run}/junit/junit_e2e_*.xml")[0]).getroot()
+    reasons = {}
+    for case in suite.iter("testcase"):
+        skip = case.find("skipped")
+        if skip is None:
+            continue
+        msg = re.sub(r"\s+", " ", (skip.get("message") or skip.text or "")).strip()
+        msg = re.sub(r"^skip \[[^\]]+\]: ", "", msg)
+        why = next((w for pattern, w in WHY if re.search(pattern, msg)),
+                   "Not applicable to the test pattern (the suite's own condition)")
+        reasons.setdefault(why, [0, msg])[0] += 1
+    return reasons
+
+print("\n### Skipped tests\n")
+print("Undeclared capabilities are skipped rather than failed. Every skip, grouped by reason:\n")
+print("| Profile | Tests | Reason | Example skip message |")
+print("|---|---|---|---|")
+for profile, run in (("main", main), ("block-multinode", multi)):
+    for why, (n, msg) in sorted(skips(run).items(), key=lambda kv: -kv[1][0]):
+        print(f"| {profile} | {n} | {why} | {msg[:120].replace('|', '/')} |")
+
+print("\n### Environment notes\n")
+print("- Storage protocol: NVMe/TCP, the only one the driver serves. Architecture: x86_64.")
+print("- The tests image is the cluster's release payload `tests` image; `tests-image.txt` relates it to")
+print("  `registry.redhat.io/openshift4/ose-tests-rhel9`, which Red Hat's procedure runs.")
+thp = m.get("THP", "")
+if thp.startswith("off"):
+    print("- Transparent huge pages are off on the workers, the workaround for a RHEL 9 kernel defect in")
+    print("  hardened usercopy (reported to Red Hat); RHCOS 10 workers run with the kernel default.")
 
 c = checkup(level2)
 print("\n## Level 2: OpenShift Virtualization CSI Certified\n")

@@ -150,7 +150,7 @@ directories under `results/<os>/`, in any subdirectory, and build the
 packages:
 
 ```sh
-make submission           # or ./package-submission.sh /path/to/results
+make submission PULL_SECRET_FILE=/abs/path/pull-secret.json
 ```
 
 For each `<os>`, `results/submission/<os>/` holds `level1/main/` and
@@ -158,9 +158,20 @@ For each `<os>`, `results/submission/<os>/` holds `level1/main/` and
 JUnit results, the TestDriver manifests, and `run-info.txt` (which carries the
 tests image), `level1/clusterversion.yaml`, and `level2/` with the checkup's
 result ConfigMap `storage-checkup-config.yaml`, the cluster and OpenShift
-Virtualization versions, and the checkup's log. `SUMMARY.md` states what ran on
-what and the counts. `results/submission/simplyblock-<os>-level1.tar.gz` and
-`-level2.tar.gz` are the archives to upload.
+Virtualization versions, and the checkup's log. `level1/tests-image.txt` relates
+the tests image the run took from the release payload to
+`registry.redhat.io/openshift4/ose-tests-rhel9:v<minor>`, the image Red Hat's
+procedure runs and asks the identity of; the two have one digest, and
+`PULL_SECRET_FILE` lets the script show it. `SUMMARY.md` states what ran on
+what, the counts, and the reason for every skipped test, since Red Hat asks for
+an explanation of each test that does not apply.
+
+`results/submission/simplyblock-<os>-level1.tar.gz` and `-level2.tar.gz` are
+the archives to upload. They go to the Red Hat Certification portal: the
+product's certification case, found by its case number, then the Summary tab,
+Files, Upload (Red Hat's "Submit CSI test results"). A functional certification
+covers one OpenShift minor version and one simplyblock version, and every
+combination of architecture and protocol needs its own results.
 
 The script takes the newest run of each kind and refuses a set that is not one
 to submit: a rehearsal, a LUN stress test below 260 pods, a run that did not
