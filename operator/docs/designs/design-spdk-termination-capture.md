@@ -2,10 +2,9 @@
 
 **Status:** Phases 1 to 4 implemented (simplyblock/ultra#255,
 simplyblock/sbcli#1787, and the operator side in this PR), not yet built or
-live-tested. Phase 5: the backtrace of a hung process implemented
-(simplyblock/sbcli#1787); the structured abort reason written and checked
-locally, not yet proposed to the SPDK fork and ultra; collecting the records into
-the support bundle open (§13)
+live-tested. Phase 5: the backtrace of a hung process (simplyblock/sbcli#1787)
+and the structured abort reason (simplyblock/ultra#255) implemented; collecting
+the records into the support bundle open (§13)
 **Author:** geoffrey1330
 **Date:** 2026-12-09
 **Origin:** [`event-audit.md`](../event-audit.md), deferred from
@@ -254,30 +253,31 @@ and the default leaves shared hugetlb out of the core, which keeps cores small.
 ### 6.2 A structured abort reason (later)
 
 Classification from the lines in §3.1 works on every image in the field. Where
-the cause is known at the abort, it is now said outright: the SPDK fork gains
-`spdk_abort_node_reason(category, cause, fmt, ...)`, which logs one line of a
-fixed form and then aborts as `spdk_abort_node()` does, for example
+the cause is known at the abort, it is now said outright: `ultra`'s
+`jc_abort_node(cause, fmt, ...)` (`bdev_distrib/parts/alg_abort_reason.hpp`,
+header-only) logs one line of a fixed form and then calls the SPDK fork's
+existing `spdk_abort_node()`, for example
 
 ```
 SB_ABORT category=jc cause=jcerr detail="jm_vuid=3 n_safe_jms=1"
 ```
 
 The detail is cut to 255 bytes, with double quotes and newlines replaced, so the
-line stays one line. The JC's five abort sites in `ultra` call it with the cause
+line stays one line. The JC's five abort sites call it with the cause
 they already log (`jcerr`, `thread_hang`, `network_outage`,
 `prolonged_network_outage`, and `ha_stall` from the two-node stall). The
 classifier prefers the line when present (rule 4); a category it does not know
 reads as `self_abort`.
 
 Two things are deliberately left out. The lvstore's failover abort keeps
-`spdk_abort_node()`: it does not know which failed IO led there, and a line of
+`spdk_abort_node()` alone: it does not know which failed IO led there, and a line of
 its own would override the distrib lines rule 5 reads that cause from. And the
 line is not written to `/dev/termination-log`: a message there replaces the
 kubelet's fallback, the last 80 log lines (§7.1), which carry the line and the
 evidence before it.
 
-`ultra` builds against the fork's branch, so the fork's change has to land
-before `ultra`'s.
+Nothing in the SPDK fork changes: the line is printed from `ultra`, through the
+fork's existing logger and abort.
 
 ### 6.3 The image
 
@@ -560,7 +560,7 @@ SNodeAPI only finds the core (§7.1).
 | 2 | Capture before delete, kill reasons, tail and evidence on the host; Docker mode in the same layout; `events` list in the storage-node role and the host's core directories mounted read-only on SNodeAPI (implemented) | sbcli, operator |
 | 3 | Classifier (run by the agent), `SpdkTermination`, collection by the health-check service, `snode_spdk_terminated`, `StorageNodeDTO.last_spdk_termination`, API and CLI (implemented) | sbcli |
 | 4 | `status.lastTermination`, the core analysis Job and its events (implemented; the bridge needed no new rule) | operator |
-| 5 | Backtrace before killing a hung process (implemented); structured abort reason in the fork and the JC (written, not yet proposed; the fork's change lands first); support bundle collects tails and analyses (open, §13) | sbcli, simplyblock/spdk, ultra, operator |
+| 5 | Backtrace before killing a hung process (implemented); structured abort reason from the JC (implemented in simplyblock/ultra#255, no fork change); support bundle collects tails and analyses (open, §13) | sbcli, simplyblock/spdk, ultra, operator |
 
 Phases 1 to 3 are useful on their own. The record exists before the operator
 shows it.
