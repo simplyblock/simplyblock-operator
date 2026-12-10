@@ -72,6 +72,7 @@ import (
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/deployment"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/driver"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/eventbridge"
+	imagelistcontroller "github.com/simplyblock/simplyblock-operator/internal/controllers/imagelist"
 	nodecontroller "github.com/simplyblock/simplyblock-operator/internal/controllers/node"
 	objectstorecontrollers "github.com/simplyblock/simplyblock-operator/internal/controllers/objectstore"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/pool"
@@ -521,6 +522,17 @@ func main() {
 	if imageResolver.UnsealedRelease() {
 		setupLog.Info("WARNING: this release reads the base image list instead of the sealed one, "+
 			"so images named by tag are pulled by tag", "list", os.Getenv("SB_IMAGE_LIST"))
+	}
+	// ImageListReconciler records the images in use in simplyblock-images
+	// and reports the overrides it ignores (design-image-list.md §8).
+	if err := (&imagelistcontroller.Reconciler{
+		Client:    mgr.GetClient(),
+		Images:    imageResolver,
+		Namespace: operatorNamespace,
+		Recorder:  mgr.GetEventRecorder("imagelist-controller"),
+	}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "unable to create controller", "controller", "ImageList")
+		os.Exit(1)
 	}
 
 	// SwitchoverService (design-stretched-sync-replication-ramen.md §9.3): the

@@ -145,10 +145,22 @@ func (r *Resolver) Inspect(ctx context.Context, c client.Reader, q Query) (Resol
 	return out, nil
 }
 
-// Defaults resolves every entry deployed on the cluster's distribution, with
-// the installation's overrides and no object: what the release deploys here.
+// Defaults resolves every entry deployed on the cluster's distribution with
+// no override and no object: what the release itself deploys here, as
+// defaults.yaml records it (§8.1).
 func (r *Resolver) Defaults(ctx context.Context) (map[Name]Resolution, error) {
-	return r.installation(ctx, nil, nil)
+	out := map[Name]Resolution{}
+	for _, name := range slices.Sorted(mapKeys(r.list.Images)) {
+		if !r.list.Images[name].DeployedOn(r.env.Distribution) {
+			continue
+		}
+		res, err := r.record(ctx, name, nil, func(o *resolveOptions) { o.releaseOnly = true })
+		if err != nil {
+			return nil, err
+		}
+		out[name] = res
+	}
+	return out, nil
 }
 
 // installation is the installation's resolution of every entry deployed on

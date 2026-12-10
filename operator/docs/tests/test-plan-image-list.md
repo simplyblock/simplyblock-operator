@@ -278,8 +278,8 @@ File: `operator/internal/images/compare_test.go` and `spec_test.go`
 
 | #         | Scenario                                                                                                             | Type     | Test                                                                                         |
 |-----------|----------------------------------------------------------------------------------------------------------------------|----------|----------------------------------------------------------------------------------------------|
-| U-117     | The comparison reports an entry as moved when its digest differs, and not when only the reference's form differs     | Boundary | —                                                                                            |
-| U-118     | The comparison reports an entry present only in the new release as added, and one present only in the old as removed | Positive | —                                                                                            |
+| U-117     | The comparison reports an entry as moved when its digest differs, and not when only the reference's form differs     | Boundary | `TestTheComparisonOfTwoReleasesDefaults`                                                     |
+| U-118     | The comparison reports an entry present only in the new release as added, and one present only in the old as removed | Positive | `TestTheComparisonOfTwoReleasesDefaults`                                                     |
 | ~~U-119~~ | Superseded by U-165: `+simplyblock:image=-` exempts a field                                                          | Boundary | —                                                                                            |
 | U-120     | `writtenBy` in a per-cluster key changes no resolution, and in `overrides.yaml` it is ignored                        | Negative | `TestTheInstallationsKeyDecidesBeforeADocumentsKey`, `TestWrittenByInOverridesYAMLIsIgnored` |
 
@@ -425,16 +425,20 @@ the chart rendered with `helm template`.
 The ConfigMap reconciler and one deploying controller (`SimplyblockDriver`) run
 against `envtest`, with a resolver built from fixture files.
 
+The reconciler's tests are in
+`operator/internal/controllers/imagelist/imagelist_controller_test.go` and
+`setup_test.go`.
+
 ### ConfigMap Lifecycle (design §8.1, §8.2)
 
-| #    | Scenario                                                                                                                                                   | Type     | Test |
-|------|------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
-| I-01 | No ConfigMaps: the operator creates `simplyblock-images` with `resolved.yaml` resolved, and creates no `simplyblock-image-overrides`                       | Positive | —    |
-| I-02 | An existing `simplyblock-image-overrides`: the operator writes `resolved.yaml` into `simplyblock-images` and leaves the overrides ConfigMap byte-identical | Negative | —    |
-| I-03 | `simplyblock-images` is deleted: it is recreated, and a document's key returns at the document's next reconcile                                            | Positive | —    |
-| I-04 | `resolved.yaml` or `defaults.yaml` is edited: it is rewritten, with an `ImageResolutionRestored` event                                                     | Negative | —    |
-| I-05 | The operator runs in a custom namespace: both ConfigMaps are read there and `simplyblock-images` is created there, and those in `simplyblock` are ignored  | Positive | —    |
-| I-06 | A served group version appears: `resolved.yaml` follows within one cache window                                                                            | Positive | —    |
+| #    | Scenario                                                                                                                                                   | Type     | Test                                                                                                           |
+|------|------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|----------------------------------------------------------------------------------------------------------------|
+| I-01 | No ConfigMaps: the operator creates `simplyblock-images` with `resolved.yaml` resolved, and creates no `simplyblock-image-overrides`                       | Positive | `TestTheOperatorCreatesItsConfigMapAndNotTheOverrides`, `TestTheReconcilerRunsAtStartupAndFollowsTheOverrides` |
+| I-02 | An existing `simplyblock-image-overrides`: the operator writes `resolved.yaml` into `simplyblock-images` and leaves the overrides ConfigMap byte-identical | Negative | `TestTheInstallationsConfigMapIsLeftAsWritten`                                                                 |
+| I-03 | `simplyblock-images` is deleted: it is recreated, and a document's key returns at the document's next reconcile                                            | Positive | —                                                                                                              |
+| I-04 | `resolved.yaml` or `defaults.yaml` is edited: it is rewritten, with an `ImageResolutionRestored` event                                                     | Negative | `TestAnEditedRecordIsRestored`                                                                                 |
+| I-05 | The operator runs in a custom namespace: both ConfigMaps are read there and `simplyblock-images` is created there, and those in `simplyblock` are ignored  | Positive | `TestOnlyTheOperatorsNamespaceIsRead`                                                                          |
+| I-06 | A served group version appears: `resolved.yaml` follows within one cache window                                                                            | Positive | —                                                                                                              |
 
 ### Changes and Rollouts (design §8.5)
 
@@ -451,20 +455,20 @@ against `envtest`, with a resolver built from fixture files.
 
 ### Startup (design §11)
 
-| #    | Scenario                                                                                                                          | Type     | Test |
-|------|-----------------------------------------------------------------------------------------------------------------------------------|----------|------|
-| I-13 | A release version whose image carries the base file starts, pulls images named by tag by their tag, and emits `ImageListUnsealed` | Negative | —    |
-| I-14 | A sealed file that does not parse stops the operator at startup                                                                   | Negative | —    |
-| I-15 | A development version whose image carries the base file starts without the warning                                                | Boundary | —    |
+| #    | Scenario                                                                                                                          | Type     | Test                                                                                    |
+|------|-----------------------------------------------------------------------------------------------------------------------------------|----------|-----------------------------------------------------------------------------------------|
+| I-13 | A release version whose image carries the base file starts, pulls images named by tag by their tag, and emits `ImageListUnsealed` | Negative | `TestAReleaseOnTheBaseFileWarns`, `TestPlaceholdersInTheBaseFileFollowTheOperatorImage` |
+| I-14 | A sealed file that does not parse stops the operator at startup                                                                   | Negative | —                                                                                       |
+| I-15 | A development version whose image carries the base file starts without the warning                                                | Boundary | —                                                                                       |
 
 ### Metrics (design §12)
 
-| #    | Scenario                                                                                                  | Type     | Test |
-|------|-----------------------------------------------------------------------------------------------------------|----------|------|
-| I-16 | `simplyblock_images_info` carries one series per deployed entry, with `from` set correctly                | Positive | —    |
-| I-17 | `simplyblock_images_overrides_ignored_count` counts the ignored overrides, and returns to zero when fixed | Positive | —    |
-| I-18 | `simplyblock_images_sealed_state` reads 1 with a sealed file and 0 without                                | Positive | —    |
-| I-19 | `simplyblock_images_pending_state` reads 1 for a pending `rollout: Upgrade` entry and 0 otherwise         | Positive | —    |
+| #    | Scenario                                                                                                  | Type     | Test                                  |
+|------|-----------------------------------------------------------------------------------------------------------|----------|---------------------------------------|
+| I-16 | `simplyblock_images_info` carries one series per deployed entry, with `from` set correctly                | Positive | `TestTheImagesInfoMetric`             |
+| I-17 | `simplyblock_images_overrides_ignored_count` counts the ignored overrides, and returns to zero when fixed | Positive | `TestIgnoredOverridesAreReportedOnce` |
+| I-18 | `simplyblock_images_sealed_state` reads 1 with a sealed file and 0 without                                | Positive | —                                     |
+| I-19 | `simplyblock_images_pending_state` reads 1 for a pending `rollout: Upgrade` entry and 0 otherwise         | Positive | —                                     |
 
 ### Per-Cluster Overrides (design §8.5, §8.7, §9.2)
 
@@ -478,30 +482,30 @@ against `envtest`, with a resolver built from fixture files.
 
 ### Rejection in `simplyblock-images` (design §8.1, §8.4)
 
-| #    | Scenario                                                                                                                                                                                  | Type     | Test |
-|------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
-| I-25 | On OpenShift, `resolved.yaml` records the snapshot controller as `rejected: true` with the rejecting alternative in `from`, and `simplyblock_images_info` carries an empty `image` for it | Positive | —    |
-| I-26 | Adding an override for the snapshot controller on OpenShift leaves `resolved.yaml` unchanged, emits `ImageOverrideIgnored`, and creates no Deployment                                     | Negative | —    |
+| #    | Scenario                                                                                                                                                                                  | Type     | Test                                  |
+|------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|---------------------------------------|
+| I-25 | On OpenShift, `resolved.yaml` records the snapshot controller as `rejected: true` with the rejecting alternative in `from`, and `simplyblock_images_info` carries an empty `image` for it | Positive | —                                     |
+| I-26 | Adding an override for the snapshot controller on OpenShift leaves `resolved.yaml` unchanged, emits `ImageOverrideIgnored`, and creates no Deployment                                     | Negative | `TestIgnoredOverridesAreReportedOnce` |
 
 ### Spec Images in `simplyblock-images` (design §6.4, §8.1, §9.2)
 
-| #    | Scenario                                                                                                                                                                             | Type     | Test |
-|------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
-| I-29 | Setting `spec.sidecarImages.provisioner` on the `SimplyblockDriver` adds it under `objects` in `resolved.yaml` with `from: Spec`, and the controller StatefulSet runs the same image | Positive | —    |
-| I-30 | Clearing the field removes the object from `objects`, and deleting the object does too                                                                                               | Negative | —    |
-| I-31 | Restarting the operator writes `resolved.yaml` byte-identical, with no reconcile of the deploying controllers in between                                                             | Boundary | —    |
-| I-32 | Two `SimplyblockDriver` objects of one name in two namespaces are recorded under two keys                                                                                            | Negative | —    |
+| #    | Scenario                                                                                                                                                                             | Type     | Test                                 |
+|------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|--------------------------------------|
+| I-29 | Setting `spec.sidecarImages.provisioner` on the `SimplyblockDriver` adds it under `objects` in `resolved.yaml` with `from: Spec`, and the controller StatefulSet runs the same image | Positive | `TestSpecImagesAreRecordedPerObject` |
+| I-30 | Clearing the field removes the object from `objects`, and deleting the object does too                                                                                               | Negative | `TestSpecImagesAreRecordedPerObject` |
+| I-31 | Restarting the operator writes `resolved.yaml` byte-identical, with no reconcile of the deploying controllers in between                                                             | Boundary | `TestARestartRewritesNothing`        |
+| I-32 | Two `SimplyblockDriver` objects of one name in two namespaces are recorded under two keys                                                                                            | Negative | `TestSpecImagesAreRecordedPerObject` |
 
 ### Upgrade Comparison (design §8.3)
 
-| #    | Scenario                                                                                                                                                                                              | Type     | Test |
-|------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
-| I-33 | `defaults.yaml` from release A, operator of release B moving `csi-provisioner`: the controller StatefulSet rolls, `ImageDefaultChanged` names both images, and `defaults.yaml` then carries release B | Positive | —    |
-| I-34 | Release B moving `ultra`: nothing restarts, the entry is pending, and `ImageDefaultChanged` says it waits for the upgrade operation                                                                   | Positive | —    |
-| I-35 | Release B moving `csi-provisioner` while `overrides.yaml` overrides it: no workload changes, and `ImageDefaultChanged` says the default moved under the override                                      | Negative | —    |
-| I-36 | A restart on the same release emits no `ImageDefaultChanged` and leaves `defaults.yaml` byte-identical                                                                                                | Negative | —    |
-| I-37 | A failed write of `defaults.yaml` after the comparison: the next start repeats it, and the moved workload rolls once                                                                                  | Boundary | —    |
-| I-38 | No `defaults.yaml` (a first install, or an upgrade into Phase 3): no comparison, no `ImageDefaultChanged`, and the key is written                                                                     | Boundary | —    |
+| #    | Scenario                                                                                                                                                                                              | Type     | Test                             |
+|------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|----------------------------------|
+| I-33 | `defaults.yaml` from release A, operator of release B moving `csi-provisioner`: the controller StatefulSet rolls, `ImageDefaultChanged` names both images, and `defaults.yaml` then carries release B | Positive | —                                |
+| I-34 | Release B moving `ultra`: nothing restarts, the entry is pending, and `ImageDefaultChanged` says it waits for the upgrade operation                                                                   | Positive | —                                |
+| I-35 | Release B moving `csi-provisioner` while `overrides.yaml` overrides it: no workload changes, and `ImageDefaultChanged` says the default moved under the override                                      | Negative | —                                |
+| I-36 | A restart on the same release emits no `ImageDefaultChanged` and leaves `defaults.yaml` byte-identical                                                                                                | Negative | `TestARestartRewritesNothing`    |
+| I-37 | A failed write of `defaults.yaml` after the comparison: the next start repeats it, and the moved workload rolls once                                                                                  | Boundary | —                                |
+| I-38 | No `defaults.yaml` (a first install, or an upgrade into Phase 3): no comparison, no `ImageDefaultChanged`, and the key is written                                                                     | Boundary | `TestAFirstStartComparesNothing` |
 
 ### Deployment Documents (design §8.8)
 
@@ -522,7 +526,7 @@ File: `operator/internal/controllers/deployment/expansion_images_test.go`, again
 
 | #    | Scenario                                                                                                                                                                                 | Type     | Test                                                                                         |
 |------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|----------------------------------------------------------------------------------------------|
-| I-47 | Upgrading into Phase 3 with `SB_NUMA_PLUGIN_IMAGE` set: the created `simplyblock-image-overrides` names that image in `overrides.yaml`, and the NUMA plugin keeps running it             | Positive | —                                                                                            |
+| I-47 | Upgrading into Phase 3 with `SB_NUMA_PLUGIN_IMAGE` set: the created `simplyblock-image-overrides` names that image in `overrides.yaml`, and the NUMA plugin keeps running it             | Positive | `TestTheEnvironmentVariablesMoveIntoTheOverridesConfigMap`                                   |
 | I-48 | A `rollout: Auto` entry in the middle of its rollout is never recorded as pending                                                                                                        | Negative | —                                                                                            |
 | I-49 | Release B moves `ultra`, cluster `a` has a key for it and cluster `b` has none: `b` becomes pending, `a` is unchanged, and one `ImageDefaultChanged` names both clusters and their cases | Positive | —                                                                                            |
 | I-50 | The operator's write of `resolved.yaml` or `defaults.yaml` enqueues no object of a deploying controller (enqueue count zero)                                                             | Negative | —                                                                                            |
@@ -631,26 +635,26 @@ Live clusters, installed from a release candidate.
 
 ## 7. Coverage Summary
 
-| Class       | Scenarios | Covered | Not covered                                                                                               |
-|-------------|-----------|---------|-----------------------------------------------------------------------------------------------------------|
-| Unit        | 184       | 147     | U-31, U-39, U-81, U-92, U-95, U-101, U-102, U-117, U-118, U-127, U-134, U-137, U-139, U-173, U-183, U-184 |
-| Integration | 61        | 1       | I-01 … I-51, I-53 … I-61                                                                                  |
-| Pipeline    | 12        | 0       | P-01 … P-12                                                                                               |
-| E2E         | 8         | 0       | E-01 … E-08                                                                                               |
-| Manual      | 1         | 0       | M-01                                                                                                      |
+| Class       | Scenarios | Covered | Not covered                                                                                                      |
+|-------------|-----------|---------|------------------------------------------------------------------------------------------------------------------|
+| Unit        | 184       | 149     | U-31, U-39, U-81, U-92, U-95, U-101, U-102, U-127, U-134, U-137, U-139, U-173, U-183, U-184                      |
+| Integration | 61        | 16      | I-03, I-06 … I-12, I-14, I-15, I-18 … I-25, I-27, I-28, I-33 … I-35, I-37, I-39 … I-46, I-48 … I-51, I-53 … I-61 |
+| Pipeline    | 12        | 0       | P-01 … P-12                                                                                                      |
+| E2E         | 8         | 0       | E-01 … E-08                                                                                                      |
+| Manual      | 1         | 0       | M-01                                                                                                             |
 
 ---
 
 ## 8. What Is Not Yet Covered
 
-| #                                                                                                         | Gap                                                   | Reason                                                                                                                                                                                 |
-|-----------------------------------------------------------------------------------------------------------|-------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| U-31, U-39, U-81, U-92, U-95, U-101, U-102, U-117, U-118, U-127, U-134, U-137, U-139, U-173, U-183, U-184 | Every unit scenario not yet implemented               | Phases 1 to 3 hold them: the seal and publication (Phase 2), the image ConfigMaps, per-cluster keys, and the upgrade comparison (Phase 3), and the cases that need a live upgrade path |
-| I-01 … I-51, I-53 … I-61                                                                                  | Every integration scenario not yet implemented        | The image ConfigMaps and their reconciler come with Phase 3, and the startup tests need the manager run                                                                                |
-| P-01 … P-12                                                                                               | Every pipeline scenario                               | The seal job does not exist. Needs a workflow test harness with a local registry                                                                                                       |
-| E-01 … E-08                                                                                               | Every end-to-end scenario                             | Needs a release candidate and air-gapped lab clusters                                                                                                                                  |
-| M-01                                                                                                      | Helm upgrade beside the operator's ConfigMap          | Needs a Helm installation on a lab cluster                                                                                                                                             |
-| —                                                                                                         | Signing and signature verification (design Phase 4)   | Blocked by the unified release workflow. Scenarios follow with it                                                                                                                      |
-| —                                                                                                         | Talos and EKS end to end                              | Their resolution differs only in which alternatives match, which U-11 enumerates                                                                                                       |
-| —                                                                                                         | A served version removed while the operator runs      | Removing a CRD version a workload depends on is outside what the design handles                                                                                                        |
-| —                                                                                                         | Air-gapped vanilla cluster without the mirror rewrite | Needs a cluster-wide registry redirect (containerd mirror) in the lab                                                                                                                  |
+| #                                                                                                                | Gap                                                   | Reason                                                                                                                                                                                 |                                                                                                                |
+|------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------|
+| U-31, U-39, U-81, U-92, U-95, U-101, U-102, U-127, U-134, U-137, U-139, U-173, U-183, U-184                      | Every unit scenario not yet implemented               | Phases 1 to 3 hold them: the seal and publication (Phase 2), the image ConfigMaps, per-cluster keys, and the upgrade comparison (Phase 3), and the cases that need a live upgrade path |                                                                                                                |
+| I-03, I-06 … I-12, I-14, I-15, I-18 … I-25, I-27, I-28, I-33 … I-35, I-37, I-39 … I-46, I-48 … I-51, I-53 … I-61 | Every integration scenario not yet implemented        | The image ConfigMaps and their reconciler come with Phase 3, and the startup tests need the manager run                                                                                | `TestTheOperatorCreatesItsConfigMapAndNotTheOverrides`, `TestTheReconcilerRunsAtStartupAndFollowsTheOverrides` |
+| P-01 … P-12                                                                                                      | Every pipeline scenario                               | The seal job does not exist. Needs a workflow test harness with a local registry                                                                                                       |                                                                                                                |
+| E-01 … E-08                                                                                                      | Every end-to-end scenario                             | Needs a release candidate and air-gapped lab clusters                                                                                                                                  |                                                                                                                |
+| M-01                                                                                                             | Helm upgrade beside the operator's ConfigMap          | Needs a Helm installation on a lab cluster                                                                                                                                             |                                                                                                                |
+| —                                                                                                                | Signing and signature verification (design Phase 4)   | Blocked by the unified release workflow. Scenarios follow with it                                                                                                                      |                                                                                                                |
+| —                                                                                                                | Talos and EKS end to end                              | Their resolution differs only in which alternatives match, which U-11 enumerates                                                                                                       |                                                                                                                |
+| —                                                                                                                | A served version removed while the operator runs      | Removing a CRD version a workload depends on is outside what the design handles                                                                                                        |                                                                                                                |
+| —                                                                                                                | Air-gapped vanilla cluster without the mirror rewrite | Needs a cluster-wide registry redirect (containerd mirror) in the lab                                                                                                                  |                                                                                                                |

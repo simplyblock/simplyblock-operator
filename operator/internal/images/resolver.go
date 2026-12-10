@@ -157,6 +157,7 @@ type Resolver struct {
 	// simplyblock-image-overrides does not exist, and envSet the override set
 	// they make without an OverrideReader.
 	envOverrides map[Name]Reference
+	envRaw       map[Name]string
 	envSet       *overrideSet
 
 	// source reads the image ConfigMaps, and parsed caches the last set it
@@ -202,6 +203,7 @@ func NewResolver(cfg Config) (*Resolver, error) {
 		operatorImage: cfg.OperatorImage,
 		newest:        cfg.Newest,
 		envOverrides:  map[Name]Reference{},
+		envRaw:        map[Name]string{},
 		source:        cfg.Overrides,
 	}
 	if spec, ok := list.Channels[channel]; ok && spec.Mirror != nil && !*spec.Mirror && r.mirror != "" {
@@ -218,6 +220,7 @@ func NewResolver(cfg Config) (*Resolver, error) {
 			continue
 		}
 		r.envOverrides[name] = ref
+		r.envRaw[name] = image
 	}
 	r.envSet = parseOverrides(list, OverrideData{}, r.envOverrides)
 	return r, nil
@@ -296,9 +299,12 @@ func (r *Resolver) resolve(ctx context.Context, name Name, extra map[Name]Refere
 		return asWritten(image, Resolution{From: SourceSpec, Rollout: rollout}), nil
 	}
 
-	set, err := r.overrides(ctx)
-	if err != nil {
-		return Resolution{}, fmt.Errorf("image %s: read the overrides: %w", name, err)
+	set := &overrideSet{}
+	if !o.releaseOnly {
+		var err error
+		if set, err = r.overrides(ctx); err != nil {
+			return Resolution{}, fmt.Errorf("image %s: read the overrides: %w", name, err)
+		}
 	}
 	// A StorageCluster's keys, the installation's before a document's (§8.7).
 	if o.cluster != nil {

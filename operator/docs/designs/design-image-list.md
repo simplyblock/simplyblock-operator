@@ -1648,7 +1648,7 @@ expansion records it in the key.
 | Resolver             | `operator/internal/images/resolver.go`                                  |
 | Generated names      | `operator/internal/images/names.go`                                     |
 | Generated spec table | `operator/internal/images/zz_generated.spec.go`, from the field markers |
-| ConfigMap reconciler | `operator/internal/controllers/images/imagelist_controller.go`          |
+| ConfigMap reconciler | `operator/internal/controllers/imagelist/imagelist_controller.go`       |
 | Seal tool            | `operator/cmd/simplyblock-seal-images`, `internal/images/seal`          |
 | Served-API questions | `atlas-lib/kube/served` (§7)                                            |
 | Inspection command   | `operator/cmd/images.go`, the `images` subcommand of `/manager` (§6.6)  |
