@@ -80,7 +80,7 @@ spec:
     provisioner: registry.example.com/csi-provisioner:v9
 `
 	args := []string{"--object-file", "-", "--override", "csi-attacher=registry.example.com/csi-attacher:v9"}
-	q, err := resolveQuery(args, strings.NewReader(manifest))
+	q, _, err := resolveQuery(args, strings.NewReader(manifest))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ items:
 ---
 # another
 `
-	q, err := resolveQuery([]string{"--object-file", "-"}, strings.NewReader(manifest))
+	q, _, err := resolveQuery([]string{"--object-file", "-"}, strings.NewReader(manifest))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ items:
 func TestImagesResolveFillsTheNamespaceAndReadsStandardInputOnce(t *testing.T) {
 	manifest := "apiVersion: storage.simplyblock.io/v1alpha2\nkind: SimplyblockDriver\nmetadata: {name: a}\n"
 	args := []string{"--namespace", "simplyblock", "--object-file", "-"}
-	q, err := resolveQuery(args, strings.NewReader(manifest))
+	q, _, err := resolveQuery(args, strings.NewReader(manifest))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,17 @@ func TestImagesResolveFillsTheNamespaceAndReadsStandardInputOnce(t *testing.T) {
 		t.Errorf("objects = %v, want one in simplyblock", q.Objects)
 	}
 	twice := []string{"--object-file", "-", "--object-file", "-"}
-	if _, err := resolveQuery(twice, strings.NewReader(manifest)); err == nil {
+	if _, _, err := resolveQuery(twice, strings.NewReader(manifest)); err == nil {
 		t.Error("standard input was accepted twice")
+	}
+}
+
+func TestImagesResolveTakesTheOperatorNamespace(t *testing.T) {
+	_, ns, err := resolveQuery([]string{"--operator-namespace", "storage-system"}, strings.NewReader(""))
+	if err != nil || ns != "storage-system" {
+		t.Errorf("namespace = %q, %v", ns, err)
+	}
+	if _, ns, _ := resolveQuery(nil, strings.NewReader("")); ns == "" {
+		t.Error("no namespace without the flag")
 	}
 }

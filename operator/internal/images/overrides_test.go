@@ -8,6 +8,7 @@ package images
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -172,6 +173,9 @@ func TestAClusterKeyNamingAnInstallationEntryIsIgnored(t *testing.T) { // U-88
 	if !reasons[IssueInstallationEntry] || !reasons[IssueUnknownKey] {
 		t.Errorf("issues = %v, want the installation entry and the unknown key", reasons)
 	}
+	if res := resolveWith(t, r, CSIProvisioner); res.From != SourceDefault {
+		t.Errorf("csi-provisioner = %+v, want the installation's resolution", res)
+	}
 }
 
 func TestTheInstallationsKeyDecidesBeforeADocumentsKey(t *testing.T) { // U-120, I-54 (resolver half)
@@ -319,5 +323,120 @@ func TestTheConfigMapReader(t *testing.T) {
 	fallback := &ConfigMapOverrides{Reader: notStarted{}, Fallback: c, Namespace: "simplyblock"}
 	if data, err := fallback.Read(t.Context()); err != nil || !data.OverridesPresent {
 		t.Errorf("before the cache starts: %+v, %v", data, err)
+	}
+}
+
+// An override bypasses every alternative, the channel's and the served
+// group version's.
+func TestAnOverrideBypassesEveryAlternative(t *testing.T) { // U-27
+	override := "registry.example.com/x:v9@" + digestA
+	r := withOverrides(t, Config{
+		Channel: "OpenShiftCertified", Distribution: inventory.DistributionOpenShift,
+		Newest: serving("groupsnapshot.storage.k8s.io/v1beta2").newest,
+	}, map[string]string{
+		OverridesKey: overridesYAML("  csi-provisioner: "+override, "  csi-snapshotter: "+override),
+	}, nil)
+	for _, name := range []Name{CSIProvisioner, CSISnapshotter} {
+		if res := resolveWith(t, r, name); res.From != SourceOverride || res.Image != override {
+			t.Errorf("%s = %+v, want the override over its matching alternative", name, res)
+		}
+	}
+}
+
+// A query override stands in for overrides.yaml, so a cluster's key still
+// decides for its cluster (§6.6, §8.7).
+func TestAQueryOverrideRanksBelowAClustersKey(t *testing.T) {
+	r := withOverrides(t, Config{}, map[string]string{
+		"storage.production-overrides.yaml": overridesYAML("  ultra: quay.io/simplyblock-io/ultra:prod@" + digestB),
+	}, nil)
+	got, err := r.Inspect(t.Context(), liveClient(t, aCluster(production, "")), Query{
+		Overrides: map[Name]string{Name(Ultra): "quay.io/simplyblock-io/ultra:query@" + digestA},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res := got.Clusters["storage/production"][Name(Ultra)]; res.Digest != digestB {
+		t.Errorf("production = %+v, want its key over the query's override", got.Clusters["storage/production"])
+	}
+}
+
+// Clusters lists what a cluster's keys change, and a cluster's own spec image
+// only under objects.
+func TestClustersListsKeysNotSpecImages(t *testing.T) { // U-91
+	r := withOverrides(t, Config{}, map[string]string{}, nil)
+	all, err := r.All(t.Context(), liveClient(t, aCluster(production, "quay.io/simplyblock-io/ultra:own@"+digestA)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := all.Clusters["storage/production"]; ok {
+		t.Errorf("clusters lists a spec image: %v", all.Clusters)
+	}
+	if _, ok := all.Objects["StorageCluster/storage/production"]; !ok {
+		t.Error("the cluster's spec image is not under objects")
+	}
+}
+
+func TestUnknownFieldsInAKeyAreReported(t *testing.T) {
+	r := withOverrides(t, Config{}, map[string]string{
+		OverridesKey: "csi-provisioner: registry.example.com/x:v1@" + digestA + "\n",
+	}, nil)
+	if issues := r.OverrideIssues(t.Context()); len(issues) != 1 || issues[0].Reason != IssueInvalidKey {
+		t.Errorf("issues = %+v, want the key reported", issues)
+	}
+}
+
+// failingOverrides is a reader that cannot read the ConfigMaps.
+type failingOverrides struct{}
+
+func (failingOverrides) Read(context.Context) (OverrideData, error) {
+	return OverrideData{}, errors.New("forbidden")
+}
+
+func TestAFailedReadIsReportedAsOne(t *testing.T) {
+	r := newResolver(t, Config{Overrides: failingOverrides{}})
+	issues := r.OverrideIssues(t.Context())
+	if len(issues) != 1 || issues[0].Reason != IssueReadFailed || strings.Contains(issues[0].String(), "YAML") {
+		t.Errorf("issues = %+v", issues)
+	}
+}
+
+func TestEnvironmentIssuesAreReportedOnlyWhileTheVariablesAreRead(t *testing.T) { // U-130
+	env := map[Name]string{NUMAPlugin: "Not A Reference"}
+	read := withOverrides(t, Config{EnvOverrides: env}, nil, nil)
+	if all, _ := read.All(t.Context(), liveClient(t)); len(all.Ignored) != 1 {
+		t.Errorf("without the ConfigMap: ignored = %v, want the variable's error", all.Ignored)
+	}
+	unread := withOverrides(t, Config{EnvOverrides: env}, map[string]string{}, nil)
+	if all, _ := unread.All(t.Context(), liveClient(t)); len(all.Ignored) != 0 {
+		t.Errorf("with the ConfigMap: ignored = %v, want nothing from the unread variable", all.Ignored)
+	}
+}
+
+func TestMisnamedKeysAreReported(t *testing.T) { // U-86
+	r := withOverrides(t, Config{}, map[string]string{
+		"x-overrides.yaml":  overridesYAML("  ultra: registry.example.com/u:v1@" + digestA),
+		"a.-overrides.yaml": overridesYAML("  ultra: registry.example.com/u:v1@" + digestA),
+	}, nil)
+	n := 0
+	for _, i := range r.OverrideIssues(t.Context()) {
+		if i.Reason == IssueUnknownKey {
+			n++
+		}
+	}
+	if n != 2 {
+		t.Errorf("%d unknown keys reported, want both", n)
+	}
+}
+
+func TestWrittenByInOverridesYAMLIsIgnored(t *testing.T) { // U-120
+	r := withOverrides(t, Config{}, map[string]string{
+		OverridesKey: "writtenBy: ClusterDeploymentConfig/storage/production\n" +
+			overridesYAML("  csi-provisioner: registry.example.com/x:v9@"+digestA),
+	}, nil)
+	if res := resolveWith(t, r, CSIProvisioner); res.From != SourceOverride {
+		t.Errorf("%+v, want the override applied", res)
+	}
+	if issues := r.OverrideIssues(t.Context()); len(issues) != 0 {
+		t.Errorf("writtenBy was reported: %v", issues)
 	}
 }

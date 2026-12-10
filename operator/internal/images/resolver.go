@@ -296,9 +296,6 @@ func (r *Resolver) resolve(ctx context.Context, name Name, extra map[Name]Refere
 		return asWritten(image, Resolution{From: SourceSpec, Rollout: rollout}), nil
 	}
 
-	if ref, ok := extra[name]; ok {
-		return r.finish(ref, Resolution{From: SourceOverride, Rollout: rollout}, mirrors(entry, nil)), nil
-	}
 	set, err := r.overrides(ctx)
 	if err != nil {
 		return Resolution{}, fmt.Errorf("image %s: read the overrides: %w", name, err)
@@ -310,6 +307,10 @@ func (r *Resolver) resolve(ctx context.Context, name Name, extra map[Name]Refere
 				return r.finish(ref, Resolution{From: SourceClusterOverride, Rollout: rollout}, mirrors(entry, nil)), nil
 			}
 		}
+	}
+	// A query's override stands in for overrides.yaml (§6.6).
+	if ref, ok := extra[name]; ok {
+		return r.finish(ref, Resolution{From: SourceOverride, Rollout: rollout}, mirrors(entry, nil)), nil
 	}
 	if ref, ok := set.installation[name]; ok {
 		return r.finish(ref, Resolution{From: SourceOverride, Rollout: rollout}, mirrors(entry, nil)), nil

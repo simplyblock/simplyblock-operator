@@ -85,6 +85,9 @@ const (
 	// IssueUnknownKey is a key of simplyblock-image-overrides that is neither
 	// overrides.yaml nor a per-cluster key.
 	IssueUnknownKey IssueReason = "UnknownKey"
+	// IssueReadFailed is a failure to read the ConfigMaps at all: no override
+	// applies until a read succeeds.
+	IssueReadFailed IssueReason = "ReadFailed"
 )
 
 // OverrideIssue is one override that is ignored, or applied with a warning.
@@ -120,6 +123,8 @@ func (i OverrideIssue) String() string {
 		return what + " names an entry every cluster shares, which a cluster's key cannot override"
 	case IssueUnknownKey:
 		return what + " is neither " + OverridesKey + " nor <namespace>.<cluster>" + clusterKeySuffix
+	case IssueReadFailed:
+		return "the image ConfigMaps cannot be read, so no override applies: " + i.Detail
 	}
 	return what + ": " + string(i.Reason)
 }
@@ -161,6 +166,10 @@ type overrideSet struct {
 	clusters     map[client.ObjectKey]map[Name]Reference
 	documents    map[client.ObjectKey]map[Name]Reference
 	issues       []OverrideIssue
+	// envRead reports whether the environment variables stand in for
+	// overrides.yaml, which they do while simplyblock-image-overrides does
+	// not exist.
+	envRead bool
 }
 
 // parseOverrides validates the data of both ConfigMaps against the list. env
@@ -174,6 +183,7 @@ func parseOverrides(list *List, data OverrideData, env map[Name]Reference) *over
 	}
 	if !data.OverridesPresent {
 		maps.Copy(set.installation, env)
+		set.envRead = true
 	}
 	for _, key := range slices.Sorted(maps.Keys(data.Overrides)) {
 		if key == OverridesKey {
@@ -203,7 +213,7 @@ func parseOverrides(list *List, data OverrideData, env map[Name]Reference) *over
 // applies with a warning.
 func (set *overrideSet) parse(list *List, key, raw string, perCluster bool) map[Name]Reference {
 	var file overrideFile
-	if err := yaml.Unmarshal([]byte(raw), &file); err != nil {
+	if err := yaml.UnmarshalStrict([]byte(raw), &file); err != nil {
 		set.issues = append(set.issues, OverrideIssue{Key: key, Reason: IssueInvalidKey, Detail: err.Error()})
 		return nil
 	}
@@ -312,7 +322,7 @@ func (r *Resolver) overrides(ctx context.Context) (*overrideSet, error) {
 func (r *Resolver) OverrideIssues(ctx context.Context) []OverrideIssue {
 	set, err := r.overrides(ctx)
 	if err != nil {
-		return []OverrideIssue{{Key: OverridesConfigMap, Reason: IssueInvalidKey, Detail: err.Error()}}
+		return []OverrideIssue{{Key: OverridesConfigMap, Reason: IssueReadFailed, Detail: err.Error()}}
 	}
 	return slices.Clone(set.issues)
 }
