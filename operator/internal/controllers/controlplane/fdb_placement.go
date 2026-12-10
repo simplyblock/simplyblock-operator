@@ -35,8 +35,6 @@ import (
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -107,14 +105,9 @@ func decideFDBSpread(
 // liveFDBSpread is the rule the applied cluster carries. A cluster not created
 // yet carries none.
 func liveFDBSpread(ctx context.Context, c client.Reader, namespace string) (fdbSpread, error) {
-	obj := &unstructured.Unstructured{}
-	obj.SetGroupVersionKind(fdbClusterGVK)
-	key := client.ObjectKey{Namespace: namespace, Name: ComponentFDBCluster}
-	if err := c.Get(ctx, key, obj); err != nil {
-		if errors.IsNotFound(err) || meta.IsNoMatchError(err) {
-			return fdbSpread{}, nil
-		}
-		return fdbSpread{}, fmt.Errorf("read FoundationDBCluster %s: %w", ComponentFDBCluster, err)
+	obj, err := liveFoundationDBCluster(ctx, c, namespace)
+	if err != nil || obj == nil {
+		return fdbSpread{}, err
 	}
 	isRequired := func(class string) bool {
 		_, found, _ := unstructured.NestedSlice(obj.Object, "spec", "processes", class,
