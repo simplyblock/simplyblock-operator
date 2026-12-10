@@ -9,6 +9,7 @@ package node
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -284,7 +285,11 @@ func TestTheCoreIsFoundWhereTheAgentSawIt(t *testing.T) {
 }
 
 func TestGdbsSummaryIsReadIntoASignalAndFrames(t *testing.T) {
-	signal, frames := parseCoreAnalysis(gdbSummary + strings.Repeat("#9  0x1 in deep () at x.c:1\n", 40))
+	var deep strings.Builder
+	for i := 3; i < 43; i++ {
+		fmt.Fprintf(&deep, "#%d  0x1 in deep () at x.c:%d\n", i, i)
+	}
+	signal, frames := parseCoreAnalysis(gdbSummary + deep.String())
 	if signal != "SIGSEGV" || len(frames) != maxCoreFrames {
 		t.Errorf("signal %q, %d frames; want SIGSEGV and %d", signal, len(frames), maxCoreFrames)
 	}
@@ -434,5 +439,18 @@ func TestAReadingThatWentBackToAnOlderEndDoesNotReplaceTheNewer(t *testing.T) {
 	}
 	if n := len(analysisJobs(t, c)); n != 1 {
 		t.Errorf("%d analysis Jobs, want only the newer end's", n)
+	}
+}
+
+func TestTheFrameGdbPrintsOnLoadingTheCoreIsNotKeptTwice(t *testing.T) {
+	// Live on cluster_81: gdb prints the current frame when it loads the core,
+	// then bt prints it again as #0.
+	message := "Program terminated with signal SIGSEGV, Segmentation fault.\n" +
+		"#0  0x0000000000743b92 in __rdtsc () at ia32intrin.h:114\n" +
+		"#0  0x0000000000743b92 in __rdtsc () at ia32intrin.h:114\n" +
+		"#1  rte_rdtsc () at rte_cycles.h:50\n"
+	signal, frames := parseCoreAnalysis(message)
+	if signal != "SIGSEGV" || len(frames) != 2 || !strings.HasPrefix(frames[1], "#1") {
+		t.Errorf("signal %q frames %q, want SIGSEGV and #0, #1 once each", signal, frames)
 	}
 }

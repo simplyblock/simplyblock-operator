@@ -295,6 +295,10 @@ func parseCoreAnalysis(message string) (signal string, frames []string) {
 			if len(line) > maxFrameChars {
 				line = line[:maxFrameChars]
 			}
+			// gdb prints the current frame on loading the core, and bt again.
+			if n := len(frames); n > 0 && frames[n-1] == line {
+				continue
+			}
 			frames = append(frames, line)
 		}
 	}
