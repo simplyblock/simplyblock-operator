@@ -69,20 +69,18 @@ func (r *Resolver) Inspect(ctx context.Context, c client.Reader, q Query) (Resol
 	extra, ignored := r.queryOverrides(q.Overrides)
 	out.Ignored = append(out.Ignored, ignored...)
 
-	for _, name := range slices.Sorted(mapKeys(r.list.Images)) {
-		if !r.list.Images[name].DeployedOn(r.env.Distribution) {
-			continue
-		}
-		res, err := r.record(ctx, name, extra)
-		if err != nil {
-			return Resolutions{}, err
-		}
+	installation, err := r.installation(ctx, extra)
+	if err != nil {
+		return Resolutions{}, err
+	}
+	for name, res := range installation {
 		if _, overridden := q.Overrides[name]; overridden && res.Rejected {
 			out.Ignored = append(out.Ignored, fmt.Sprintf(
 				"the override of %s names an entry the list rejects on this cluster", name))
 		}
-		out.Images[name] = res
 	}
+	slices.Sort(out.Ignored)
+	out.Images = installation
 
 	objects, err := r.objects(ctx, c, q.Objects)
 	if err != nil {
@@ -116,6 +114,29 @@ func (r *Resolver) Inspect(ctx context.Context, c client.Reader, q Query) (Resol
 		if only != nil {
 			out.Objects[q.Object] = only
 		}
+	}
+	return out, nil
+}
+
+// Defaults resolves every entry deployed on the cluster's distribution, with
+// the installation's overrides and no object: what the release deploys here.
+func (r *Resolver) Defaults(ctx context.Context) (map[Name]Resolution, error) {
+	return r.installation(ctx, nil)
+}
+
+// installation is the installation's resolution of every entry deployed on
+// the cluster's distribution, with extra overrides above its own.
+func (r *Resolver) installation(ctx context.Context, extra map[Name]Reference) (map[Name]Resolution, error) {
+	out := map[Name]Resolution{}
+	for _, name := range slices.Sorted(mapKeys(r.list.Images)) {
+		if !r.list.Images[name].DeployedOn(r.env.Distribution) {
+			continue
+		}
+		res, err := r.record(ctx, name, extra)
+		if err != nil {
+			return nil, err
+		}
+		out[name] = res
 	}
 	return out, nil
 }
