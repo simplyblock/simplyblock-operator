@@ -167,46 +167,46 @@ File: `operator/internal/images/publish_test.go`
 File: `atlas-lib/kube/served/served_test.go`, against the fake discovery client
 and a static RESTMapper.
 
-| #    | Scenario                                                                                                                                    | Type     | Test |
-|------|---------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
-| U-58 | `Groups` lists every group the server registers, and `GroupServed` reports true for one of them and false for an absent one                 | Positive | —    |
-| U-59 | `GroupServed` returns the discovery error of an unreachable server rather than false                                                        | Negative | —    |
-| U-60 | `GroupVersionServed` reports true for a served group version, and false without an error on a NotFound                                      | Positive | —    |
-| U-61 | `GroupVersionServed` returns an error other than NotFound (a 503), wrapped with the group version, rather than false                        | Negative | —    |
-| U-62 | `ResourceServed` reports true when the group version lists the resource                                                                     | Positive | —    |
-| U-63 | `ResourceServed` reports false for `manifestworks` on a server whose `work.open-cluster-management.io/v1` lists only `appliedmanifestworks` | Negative | —    |
-| U-64 | `ResourceServed` reports false without an error when the group version is not served                                                        | Negative | —    |
-| U-65 | `NewestVersion` over `v1`, `v1beta2`, `v1beta1` returns `v1` when the server serves `v1beta2` and `v1`                                      | Positive | —    |
-| U-66 | `NewestVersion` returns the empty string without an error when the server serves none of the versions                                       | Boundary | —    |
-| U-67 | `NewestVersion` returns the error of the first version rather than an older served version (`v1` fails with a 503, `v1beta2` served)        | Negative | —    |
-| U-68 | `NewestVersion` with no versions returns the empty string, and the fake discovery client records no call                                    | Boundary | —    |
-| U-69 | `KindServed` reports true for a kind the mapper maps at its version, and false without an error on a NoMatch                                | Positive | —    |
-| U-70 | `KindServed` returns a mapper error other than NoMatch                                                                                      | Negative | —    |
-| U-71 | `KindMapping` returns the mapping of the first served version, carrying its version and its scope                                           | Positive | —    |
-| U-72 | `KindMapping` returns nil without an error when the mapper maps none of the versions                                                        | Negative | —    |
-| U-73 | Every discovery function returns the error of a canceled context, and the fake discovery client records no call                             | Negative | —    |
+| #    | Scenario                                                                                                                                    | Type     | Test                                                    |
+|------|---------------------------------------------------------------------------------------------------------------------------------------------|----------|---------------------------------------------------------|
+| U-58 | `Groups` lists every group the server registers, and `GroupServed` reports true for one of them and false for an absent one                 | Positive | `TestGroupsAndGroupServed`                              |
+| U-59 | `GroupServed` returns the discovery error of an unreachable server rather than false                                                        | Negative | `TestGroupServedReturnsTheDiscoveryError`               |
+| U-60 | `GroupVersionServed` reports true for a served group version, and false without an error on a NotFound                                      | Positive | `TestGroupVersionServed`                                |
+| U-61 | `GroupVersionServed` returns an error other than NotFound (a 503), wrapped with the group version, rather than false                        | Negative | `TestGroupVersionServedReturnsAnErrorOtherThanNotFound` |
+| U-62 | `ResourceServed` reports true when the group version lists the resource                                                                     | Positive | `TestResourceServed`                                    |
+| U-63 | `ResourceServed` reports false for `manifestworks` on a server whose `work.open-cluster-management.io/v1` lists only `appliedmanifestworks` | Negative | `TestResourceServed`                                    |
+| U-64 | `ResourceServed` reports false without an error when the group version is not served                                                        | Negative | `TestResourceServed`                                    |
+| U-65 | `NewestVersion` over `v1`, `v1beta2`, `v1beta1` returns `v1` when the server serves `v1beta2` and `v1`                                      | Positive | `TestNewestVersion`                                     |
+| U-66 | `NewestVersion` returns the empty string without an error when the server serves none of the versions                                       | Boundary | `TestNewestVersionServingNone`                          |
+| U-67 | `NewestVersion` returns the error of the first version rather than an older served version (`v1` fails with a 503, `v1beta2` served)        | Negative | `TestNewestVersionStopsAtTheFirstError`                 |
+| U-68 | `NewestVersion` with no versions returns the empty string, and the fake discovery client records no call                                    | Boundary | `TestNewestVersionWithNoVersions`                       |
+| U-69 | `KindServed` reports true for a kind the mapper maps at its version, and false without an error on a NoMatch                                | Positive | `TestKindServed`                                        |
+| U-70 | `KindServed` returns a mapper error other than NoMatch                                                                                      | Negative | `TestKindServedReturnsAMapperError`                     |
+| U-71 | `KindMapping` returns the mapping of the first served version, carrying its version and its scope                                           | Positive | `TestKindMapping`                                       |
+| U-72 | `KindMapping` returns nil without an error when the mapper maps none of the versions                                                        | Negative | `TestKindMappingServingNone`                            |
+| U-73 | Every discovery function returns the error of a canceled context, and the fake discovery client records no call                             | Negative | `TestACanceledContextIsReturnedWithoutACall`            |
 
 ### Served-API Cache (design §7.3)
 
 File: `atlas-lib/kube/served/cache_test.go`, with an injected clock.
 
-| #    | Scenario                                                                                                                                                                              | Type     | Test |
-|------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
-| U-74 | A second question within the TTL is answered without a discovery call                                                                                                                 | Positive | —    |
-| U-75 | A question exactly at the TTL is asked again                                                                                                                                          | Boundary | —    |
-| U-76 | An error is not cached, and the next question asks again                                                                                                                              | Negative | —    |
-| U-77 | Two different questions are cached under separate keys: `GroupVersionServed` for `snapshot.storage.k8s.io/v1` answers nothing about `NewestVersion` of `groupsnapshot.storage.k8s.io` | Negative | —    |
-| U-78 | Concurrent questions under the race detector return one answer per key and make one discovery call per TTL window                                                                     | Positive | —    |
+| #    | Scenario                                                                                                                                                                              | Type     | Test                                       |
+|------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|--------------------------------------------|
+| U-74 | A second question within the TTL is answered without a discovery call                                                                                                                 | Positive | `TestCacheAnswersWithinTheTTLWithoutACall` |
+| U-75 | A question exactly at the TTL is asked again                                                                                                                                          | Boundary | `TestCacheAsksAgainAtTheTTL`               |
+| U-76 | An error is not cached, and the next question asks again                                                                                                                              | Negative | `TestCacheDoesNotCacheAnError`             |
+| U-77 | Two different questions are cached under separate keys: `GroupVersionServed` for `snapshot.storage.k8s.io/v1` answers nothing about `NewestVersion` of `groupsnapshot.storage.k8s.io` | Negative | `TestCacheKeysEveryQuestionApart`          |
+| U-78 | Concurrent questions under the race detector return one answer per key and make one discovery call per TTL window                                                                     | Positive | `TestCacheUnderConcurrentQuestions`        |
 
 ### Callers After the Move (design §7.4)
 
 File: the existing test file of each call site, and `atlas-lib/kube/served/scan_test.go`.
 
-| #    | Scenario                                                                                                                                                            | Type       | Test |
-|------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------|------|
-| U-79 | The existing tests of every call site in design §7.4 pass unchanged after the move                                                                                  | Regression | —    |
-| U-80 | No package in the operator or in atlas-lib outside `kube/served` calls `ServerGroups` or `ServerResourcesForGroupVersion` (a source scan)                           | Negative   | —    |
-| U-81 | The resolver's `apiVersion` matcher and the driver's group snapshot version read one shared `served.Cache`, so a question both ask is one discovery call per window | Positive   | —    |
+| #    | Scenario                                                                                                                                                            | Type       | Test                                                                                                                                             |
+|------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------|--------------------------------------------------------------------------------------------------------------------------------------------------|
+| U-79 | The existing tests of every call site in design §7.4 pass unchanged after the move                                                                                  | Regression | `TestServerHasManifestWork`, `TestServerHasGroup`, `TestTheNewestServedGroupSnapshotVersionIsReported`, `TestTheAnswerIsCachedAndThenAskedAgain` |
+| U-80 | No package in the operator or in atlas-lib outside `kube/served` calls `ServerGroups` or `ServerResourcesForGroupVersion` (a source scan)                           | Negative   | `TestNoDiscoveryQuestionOutsideThisPackage`                                                                                                      |
+| U-81 | The resolver's `apiVersion` matcher and the driver's group snapshot version read one shared `served.Cache`, so a question both ask is one discovery call per window | Positive   | —                                                                                                                                                |
 
 ### Per-Cluster Overrides (design §6.1, §6.3, §6.4, §8.7)
 
@@ -630,26 +630,26 @@ Live clusters, installed from a release candidate.
 
 ## 7. Coverage Summary
 
-| Class       | Scenarios | Covered | Not covered  |
-|-------------|-----------|---------|--------------|
-| Unit        | 184       | 0       | U-01 … U-184 |
-| Integration | 61        | 0       | I-01 … I-61  |
-| Pipeline    | 12        | 0       | P-01 … P-12  |
-| E2E         | 8         | 0       | E-01 … E-08  |
-| Manual      | 1         | 0       | M-01         |
+| Class       | Scenarios | Covered | Not covered               |
+|-------------|-----------|---------|---------------------------|
+| Unit        | 184       | 23      | U-01 … U-57, U-81 … U-184 |
+| Integration | 61        | 0       | I-01 … I-61               |
+| Pipeline    | 12        | 0       | P-01 … P-12               |
+| E2E         | 8         | 0       | E-01 … E-08               |
+| Manual      | 1         | 0       | M-01                      |
 
 ---
 
 ## 8. What Is Not Yet Covered
 
-| #            | Gap                                                   | Reason                                                                           |
-|--------------|-------------------------------------------------------|----------------------------------------------------------------------------------|
-| U-01 … U-184 | Every unit scenario                                   | The design is a draft. Nothing is implemented                                    |
-| I-01 … I-61  | Every integration scenario                            | The design is a draft. Nothing is implemented                                    |
-| P-01 … P-12  | Every pipeline scenario                               | The seal job does not exist. Needs a workflow test harness with a local registry |
-| E-01 … E-08  | Every end-to-end scenario                             | Needs a release candidate and air-gapped lab clusters                            |
-| M-01         | Helm upgrade beside the operator's ConfigMap          | Needs a Helm installation on a lab cluster                                       |
-| —            | Signing and signature verification (design Phase 4)   | Blocked by the unified release workflow. Scenarios follow with it                |
-| —            | Talos and EKS end to end                              | Their resolution differs only in which alternatives match, which U-11 enumerates |
-| —            | A served version removed while the operator runs      | Removing a CRD version a workload depends on is outside what the design handles  |
-| —            | Air-gapped vanilla cluster without the mirror rewrite | Needs a cluster-wide registry redirect (containerd mirror) in the lab            |
+| #                         | Gap                                                   | Reason                                                                           |
+|---------------------------|-------------------------------------------------------|----------------------------------------------------------------------------------|
+| U-01 … U-57, U-81 … U-184 | Every unit scenario outside the served-API package    | Phases 1 to 3 are not implemented yet                                            |
+| I-01 … I-61               | Every integration scenario                            | The design is a draft. Nothing is implemented                                    |
+| P-01 … P-12               | Every pipeline scenario                               | The seal job does not exist. Needs a workflow test harness with a local registry |
+| E-01 … E-08               | Every end-to-end scenario                             | Needs a release candidate and air-gapped lab clusters                            |
+| M-01                      | Helm upgrade beside the operator's ConfigMap          | Needs a Helm installation on a lab cluster                                       |
+| —                         | Signing and signature verification (design Phase 4)   | Blocked by the unified release workflow. Scenarios follow with it                |
+| —                         | Talos and EKS end to end                              | Their resolution differs only in which alternatives match, which U-11 enumerates |
+| —                         | A served version removed while the operator runs      | Removing a CRD version a workload depends on is outside what the design handles  |
+| —                         | Air-gapped vanilla cluster without the mirror rewrite | Needs a cluster-wide registry redirect (containerd mirror) in the lab            |
