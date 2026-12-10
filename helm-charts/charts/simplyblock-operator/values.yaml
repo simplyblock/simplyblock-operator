@@ -631,7 +631,15 @@ driver:
   # the static cluster secret.
   enableServiceAccountAuth: false
 
-  # Overrides for the seven CSI sidecars, as full `repository:tag` references.
+  # Changed block tracking for backup tools: the external-snapshot-metadata
+  # sidecar on the controller plugin, its Service, serving certificate, and
+  # RBAC, and the SnapshotMetadataService object backup tools look it up by.
+  # Needs cert-manager and the cbt.storage.k8s.io CRD from
+  # kubernetes-csi/external-snapshot-metadata.
+  # -- Serves the Kubernetes SnapshotMetadata API (changed block tracking) for backup tools.
+  enableSnapshotMetadata: false
+
+  # Overrides for the eight CSI sidecars, as full `repository:tag` references.
   # Empty takes the version this operator release ships, which is the
   # combination it was tested against. Every default, csiAddons included,
   # is pulled from quay.io/simplyblock-io.
@@ -651,6 +659,8 @@ driver:
     nodeDriverRegistrar: ""
     # -- CSI-Addons sidecar image.
     csiAddons: ""
+    # -- external-snapshot-metadata sidecar image, used when `enableSnapshotMetadata` is `true`.
+    snapshotMetadata: ""
 
   # pNFS: ReadWriteMany volumes served by an NFS metadata server, whose clients
   # read and write the volume's NVMe-oF namespace directly.

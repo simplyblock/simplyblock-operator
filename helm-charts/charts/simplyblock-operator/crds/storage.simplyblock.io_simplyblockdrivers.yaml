@@ -244,6 +244,17 @@ spec:
                   SB_K8S_ADMIN_SERVICE_ACCOUNTS for it to work, which is why this is a
                   deployment-wide switch rather than a per-plugin one.
                 type: boolean
+              enableSnapshotMetadata:
+                default: false
+                description: |-
+                  EnableSnapshotMetadata adds changed block tracking: the
+                  external-snapshot-metadata sidecar on the controller plugin, the Service
+                  and serving certificate it is reached through, the permissions it needs,
+                  a ClusterRole backup tools are bound to, and the SnapshotMetadataService
+                  object that tells them where it is. It needs cert-manager and the
+                  cbt.storage.k8s.io CRD; without the CRD the sidecar runs but nothing can
+                  find it, and the driver says so in an event.
+                type: boolean
               enableVolumeSnapshots:
                 default: true
                 description: |-
@@ -639,7 +650,7 @@ spec:
                 x-kubernetes-list-type: map
               sidecarImages:
                 description: |-
-                  SidecarImages overrides the seven CSI sidecars, one field each. Unset
+                  SidecarImages overrides the eight CSI sidecars, one field each. Unset
                   takes the version this operator release ships.
                 properties:
                   attacher:
@@ -677,6 +688,15 @@ spec:
                     type: string
                   resizer:
                     description: Resizer is csi-resizer, on the controller plugin.
+                    pattern: ^($|(([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)*|\[[a-fA-F0-9:]+\])(:[0-9]+)?/)?[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*)*(:[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}(@sha256:[a-f0-9]{64})?|@sha256:[a-f0-9]{64}))$
+                    type: string
+                  snapshotMetadata:
+                    description: |-
+                      SnapshotMetadata is external-snapshot-metadata, on the controller
+                      plugin, present when enableSnapshotMetadata is set. It serves the
+                      Kubernetes SnapshotMetadata API that backup tools read changed blocks
+                      from, and forwards each request to the plugin's CSI SnapshotMetadata
+                      service.
                     pattern: ^($|(([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)*|\[[a-fA-F0-9:]+\])(:[0-9]+)?/)?[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*)*(:[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}(@sha256:[a-f0-9]{64})?|@sha256:[a-f0-9]{64}))$
                     type: string
                   snapshotter:

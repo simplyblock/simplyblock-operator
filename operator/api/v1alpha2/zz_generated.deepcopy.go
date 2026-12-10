@@ -3710,6 +3710,11 @@ func (in *SimplyblockDriverSpec) DeepCopyInto(out *SimplyblockDriverSpec) {
 		*out = new(bool)
 		**out = **in
 	}
+	if in.EnableSnapshotMetadata != nil {
+		in, out := &in.EnableSnapshotMetadata, &out.EnableSnapshotMetadata
+		*out = new(bool)
+		**out = **in
+	}
 	if in.EnableNVMeTCPModuleInstall != nil {
 		in, out := &in.EnableNVMeTCPModuleInstall, &out.EnableNVMeTCPModuleInstall
 		*out = new(bool)
