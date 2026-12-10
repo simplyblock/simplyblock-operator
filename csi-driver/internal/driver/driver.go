@@ -122,6 +122,9 @@ func Run(conf *config.Config) {
 		// The controller serves the GroupController service (VolumeGroupSnapshot,
 		// design §9); advertise it so the csi-snapshotter routes group snapshots here.
 		cd.EnableGroupController()
+		// And the SnapshotMetadata service (changed block tracking), which the
+		// external-snapshot-metadata sidecar checks for before it serves.
+		cd.EnableSnapshotMetadata()
 	}
 
 	ids = identity.New(cd)
@@ -250,6 +253,12 @@ func Run(conf *config.Config) {
 			return clusters.ReplicationClient(context.Background(), clusterID)
 		}, soleSyncCluster)
 		register = append(register, func(gs *grpc.Server) { fences.Register(gs) })
+		// The CSI SnapshotMetadata service: GetMetadataAllocated and
+		// GetMetadataDelta for the external-snapshot-metadata sidecar.
+		snapshotMetadata := controller.NewSnapshotMetadataServer()
+		register = append(register, func(gs *grpc.Server) {
+			csi.RegisterSnapshotMetadataServer(gs, snapshotMetadata)
+		})
 	}
 
 	s := csicommon.NewNonBlockingGRPCServer()
