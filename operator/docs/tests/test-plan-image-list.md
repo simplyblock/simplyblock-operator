@@ -384,7 +384,7 @@ File: `operator/internal/images/list_test.go` and `match_test.go`
 | U-169 | With a fixture second channel declaring its own registry, an entry with a repository for it passes completeness, and one resolving to `registry.connect.redhat.com` under it fails | Negative | —    |
 | U-170 | An alternative naming `channel: Upstream` matches an installation without `SB_IMAGE_CHANNEL` and none under `OpenShiftCertified`                                                   | Boundary | —    |
 
-### The FoundationDB Image and the SPDK Chain (design §4.4, §5.4, §8.7)
+### The FoundationDB Image, the SPDK Chain, and Channel Mirroring (design §4.3, §4.4, §5.4, §8.7, §11)
 
 File: `operator/internal/controllers/controlplane/foundationdb_test.go`,
 `operator/internal/images/list_test.go`, and `resolver_test.go`
@@ -395,6 +395,9 @@ File: `operator/internal/controllers/controlplane/foundationdb_test.go`,
 | U-172 | The validation fails when the tag of `fdb-kubernetes-monitor` differs from the FoundationDB version the control plane writes                                                                                                                                                                                          | Negative | —    |
 | U-173 | `ultra` resolves to the list's image when `status.defaultSpdkImage` names another, and to a per-cluster key above both                                                                                                                                                                                                | Boundary | —    |
 | U-174 | With a resolution without a digest (a base-file image named by tag, or an override without a digest), the `imageConfigs` entry has the bare repository as `baseImage` and the image's tag as `tag`, and `Image()` is `repo:<tag>`                                                                                     | Boundary | —    |
+| U-175 | With `SB_IMAGE_MIRROR_REGISTRY` set under `OpenShiftCertified`, no image is rewritten: a Red Hat sidecar alternative, an image `repositories` moved, an override, and a per-cluster key all have `Image` equal to `Unmirrored`                                                                                        | Negative | —    |
+| U-176 | With `SB_IMAGE_MIRROR_REGISTRY` set on `Upstream`, the same entries are rewritten                                                                                                                                                                                                                                     | Positive | —    |
+| U-177 | `SB_IMAGE_MIRROR_REGISTRY` set under a channel with `mirror: false` starts the operator with an `ImageMirrorIgnored` warning, and a channel without `mirror` rewrites as `Upstream` does                                                                                                                              | Boundary | —    |
 
 ---
 
@@ -602,7 +605,7 @@ Live clusters, installed from a release candidate.
 
 | Class       | Scenarios | Covered | Not covered  |
 |-------------|-----------|---------|--------------|
-| Unit        | 174       | 0       | U-01 … U-174 |
+| Unit        | 177       | 0       | U-01 … U-177 |
 | Integration | 58        | 0       | I-01 … I-58  |
 | Pipeline    | 12        | 0       | P-01 … P-12  |
 | E2E         | 8         | 0       | E-01 … E-08  |
@@ -614,7 +617,7 @@ Live clusters, installed from a release candidate.
 
 | #            | Gap                                                   | Reason                                                                           |
 |--------------|-------------------------------------------------------|----------------------------------------------------------------------------------|
-| U-01 … U-174 | Every unit scenario                                   | The design is a draft. Nothing is implemented                                    |
+| U-01 … U-177 | Every unit scenario                                   | The design is a draft. Nothing is implemented                                    |
 | I-01 … I-58  | Every integration scenario                            | The design is a draft. Nothing is implemented                                    |
 | P-01 … P-12  | Every pipeline scenario                               | The seal job does not exist. Needs a workflow test harness with a local registry |
 | E-01 … E-08  | Every end-to-end scenario                             | Needs a release candidate and air-gapped lab clusters                            |

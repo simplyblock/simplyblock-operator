@@ -299,13 +299,13 @@ version: 1
 channels:
   OpenShiftCertified:
     registries: [registry.connect.redhat.com, registry.redhat.io]
+    mirror: false
 images:
   csi-provisioner:
     image: quay.io/simplyblock-io/csi-provisioner:v5.1.0@sha256:…
     alternatives:
       - channel: OpenShiftCertified
         image: registry.redhat.io/openshift4/ose-csi-external-provisioner-rhel9@sha256:a98c…
-        mirror: false
 
   csi-snapshotter:
     image: quay.io/simplyblock-io/csi-snapshotter:v8.2.0@sha256:…
@@ -317,7 +317,6 @@ images:
       - channel: OpenShiftCertified
         apiVersion: groupsnapshot.storage.k8s.io/v1beta2
         image: registry.redhat.io/openshift4/ose-csi-external-snapshotter-rhel9@sha256:…
-        mirror: false
     repositories:
       OpenShiftCertified: registry.connect.redhat.com/simplyblock/csi-snapshotter
 
@@ -362,7 +361,7 @@ installation from no catalog, with the registries its installations pull from
 | `image`        | image reference                  | required       | The default image: `repo:tag@digest`, or `repo:tag`, which the seal resolves to a digest (§5.1)                                 |
 | `alternatives` | list                             | empty          | Images that replace `image` where their matchers hold (§4.3)                                                                    |
 | `rollout`      | `Auto`, `Upgrade`                | `Auto`         | `Upgrade` keeps a change to this entry from restarting anything until the upgrade operation moves it (§8.5)                     |
-| `mirror`       | boolean                          | `true`         | Whether `SB_IMAGE_MIRROR_REGISTRY` rewrites the image. Also settable per alternative                                            |
+| `mirror`       | boolean                          | `true`         | Whether `SB_IMAGE_MIRROR_REGISTRY` rewrites the image. Also settable per alternative, and per channel (§4.3)                    |
 | `environment`  | distribution                     | unset          | The entry is deployed only on this environment. A deployment condition, not an alternative                                      |
 | `repositories` | map of channel to repository     | empty          | Under a channel it names, the repository every release image of the entry is pulled from, with its digest kept (§4.3)           |
 | `scope`        | `Installation`, `StorageCluster` | `Installation` | `StorageCluster` marks an entry whose workloads belong to one `StorageCluster`, which a per-cluster override can replace (§8.7) |
@@ -491,6 +490,16 @@ installation by Helm keep the upstream sidecars, which need no Red Hat
 credential. The rejection of the snapshot controller stays an `environment:
 OpenShift` alternative, because the platform runs its own however the operator
 was installed.
+
+A channel declared with `mirror: false` turns the mirror rewrite of §6.1 off for
+every image resolved under it: release images, the images `repositories` moves,
+overrides, and per-cluster keys. `OpenShiftCertified` is declared so. Every
+image under it is on one of its registries (§4.4), which are the registries
+`oc-mirror` copies and its `ImageDigestMirrorSet` redirects, so CRI-O already
+pulls them from the mirror, and a name the operator rewrote would match no
+mirror set. `SB_IMAGE_MIRROR_REGISTRY` set under such a channel is ignored, with
+a warning at startup (§11). `Upstream` is not declared, and its images are
+rewritten whenever the variable is set.
 
 #### Rejection
 
@@ -728,7 +737,8 @@ func (r *Resolver) All(ctx context.Context) (Resolutions, error)
 5. Otherwise, take the matched image. Where the entry's `repositories` name the
    installation's channel, move it to that repository with its digest, unless a
    `channel` alternative chose it. Then rewrite it to the mirror registry unless
-   the entry or the chosen alternative says `mirror: false`.
+   the installation's channel, the entry, or the chosen alternative says
+   `mirror: false`.
 
 ### 6.2 The Resolution
 
@@ -1529,7 +1539,7 @@ No new rules. The operator's ClusterRole already grants `create`, `get`, `list`,
 | `images.overrides`                     | Chart values                            | `{}`                           | Rendered into `overrides.yaml` (§8.6)                                                                                 |
 | `<namespace>.<cluster>-overrides.yaml` | `simplyblock-image-overrides` ConfigMap | absent                         | Image overrides for one `StorageCluster`, by entry name. Reconfigurable at runtime (§8.7)                             |
 | `images.clusterOverrides`              | Chart values                            | `{}`                           | Keyed by `<namespace>/<cluster>`, each rendered into that cluster's key (§8.6)                                        |
-| `SB_IMAGE_MIRROR_REGISTRY`             | Operator environment                    | unset                          | Mirror registry the resolver rewrites to (§6.1)                                                                       |
+| `SB_IMAGE_MIRROR_REGISTRY`             | Operator environment                    | unset                          | Mirror registry the resolver rewrites to (§6.1). Ignored under a channel declared with `mirror: false` (§4.3)         |
 | `SB_IMAGE_CHANNEL`                     | Operator environment                    | `Upstream`                     | `OpenShiftCertified` in the certified bundle's CSV, unset everywhere else (§4.3)                                      |
 | `SB_IMAGE_LIST`                        | Operator environment                    | `/etc/simplyblock/images.yaml` | Path of the image list: the sealed file, or the base file. `make run` sets it to `images.yaml` at the repository root |
 
@@ -1543,23 +1553,24 @@ installation sets explicitly become overrides on the way (§14).
 
 ## 11. Failure Modes and Fallback
 
-| Failure                                                                  | Detection                                             | Behavior                                                                                                                                     |
-|--------------------------------------------------------------------------|-------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------|
-| A release image carries the base file instead of the sealed file         | Startup, release version and no `release` in the file | The operator logs and reports it and resolves from the base file. Images named by tag are pulled by tag                                      |
-| No file at `SB_IMAGE_LIST`                                               | Startup                                               | The operator exits, because an image without its list is a broken build                                                                      |
-| The sealed file does not parse                                           | Startup                                               | The operator exits, because a release image with a broken list is a broken release                                                           |
-| `SB_IMAGE_CHANNEL` names a channel the file does not declare             | Startup                                               | The operator exits, because the bundle that set it is broken, and resolving without the channel would deploy images the bundle does not list |
-| Served API versions cannot be read                                       | `Resolve` returns the error                           | The reconcile fails and requeues. No image is guessed                                                                                        |
-| `overrides.yaml` is invalid                                              | Parsing per entry (§8.4)                              | The invalid entry is ignored, with an event. The release default applies                                                                     |
-| `simplyblock-images` is deleted                                          | Watch                                                 | Recreated, and each document key is rewritten at its document's next reconcile (§8.2)                                                        |
-| `simplyblock-image-overrides` is deleted                                 | Watch                                                 | No override applies. The release defaults return (§8.2)                                                                                      |
-| `defaults.yaml` or `resolved.yaml` is edited                             | Watch                                                 | Reverted                                                                                                                                     |
-| An override names a `rollout: Upgrade` entry                             | Resolution                                            | Recorded as pending (§8.5). Nothing restarts                                                                                                 |
-| A caller does not check `ErrRejected`                                    | `Resolve` returns it                                  | The reconcile fails and requeues with the error in its condition. The component is not deployed (§6.5)                                       |
-| A deployment document's images differ from a cluster key it does not own | Expansion (§8.8)                                      | Nothing written, with an event on the document and the conflict in its status. The key applies                                               |
-| The operator crashes during the upgrade comparison                       | Next startup (§8.3)                                   | The comparison repeats. Only events can be lost                                                                                              |
-| A per-cluster key names no existing `StorageCluster`                     | Watch of the ConfigMaps and of `StorageCluster`       | Kept and unused, with an event. Applies when the cluster exists (§8.7)                                                                       |
-| A per-cluster key names an `Installation` entry                          | Parsing per entry (§8.4)                              | Ignored, with an event. The installation's resolution applies                                                                                |
+| Failure                                                                         | Detection                                             | Behavior                                                                                                                                     |
+|---------------------------------------------------------------------------------|-------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------|
+| A release image carries the base file instead of the sealed file                | Startup, release version and no `release` in the file | The operator logs and reports it and resolves from the base file. Images named by tag are pulled by tag                                      |
+| No file at `SB_IMAGE_LIST`                                                      | Startup                                               | The operator exits, because an image without its list is a broken build                                                                      |
+| The sealed file does not parse                                                  | Startup                                               | The operator exits, because a release image with a broken list is a broken release                                                           |
+| `SB_IMAGE_CHANNEL` names a channel the file does not declare                    | Startup                                               | The operator exits, because the bundle that set it is broken, and resolving without the channel would deploy images the bundle does not list |
+| `SB_IMAGE_MIRROR_REGISTRY` is set under a channel declared with `mirror: false` | Startup                                               | The variable is ignored, with a log line and an `ImageMirrorIgnored` warning event. The node's mirror set serves the images (§4.3)           |
+| Served API versions cannot be read                                              | `Resolve` returns the error                           | The reconcile fails and requeues. No image is guessed                                                                                        |
+| `overrides.yaml` is invalid                                                     | Parsing per entry (§8.4)                              | The invalid entry is ignored, with an event. The release default applies                                                                     |
+| `simplyblock-images` is deleted                                                 | Watch                                                 | Recreated, and each document key is rewritten at its document's next reconcile (§8.2)                                                        |
+| `simplyblock-image-overrides` is deleted                                        | Watch                                                 | No override applies. The release defaults return (§8.2)                                                                                      |
+| `defaults.yaml` or `resolved.yaml` is edited                                    | Watch                                                 | Reverted                                                                                                                                     |
+| An override names a `rollout: Upgrade` entry                                    | Resolution                                            | Recorded as pending (§8.5). Nothing restarts                                                                                                 |
+| A caller does not check `ErrRejected`                                           | `Resolve` returns it                                  | The reconcile fails and requeues with the error in its condition. The component is not deployed (§6.5)                                       |
+| A deployment document's images differ from a cluster key it does not own        | Expansion (§8.8)                                      | Nothing written, with an event on the document and the conflict in its status. The key applies                                               |
+| The operator crashes during the upgrade comparison                              | Next startup (§8.3)                                   | The comparison repeats. Only events can be lost                                                                                              |
+| A per-cluster key names no existing `StorageCluster`                            | Watch of the ConfigMaps and of `StorageCluster`       | Kept and unused, with an event. Applies when the cluster exists (§8.7)                                                                       |
+| A per-cluster key names an `Installation` entry                                 | Parsing per entry (§8.4)                              | Ignored, with an event. The installation's resolution applies                                                                                |
 
 ---
 
@@ -1591,6 +1602,7 @@ release runs: an override, a served group version, or a spec image.
 | `defaults.yaml` or `resolved.yaml` was edited and has been rewritten                                                                                                                  | Normal  | ImageResolutionRestored |
 | An operator upgrade moved an entry's default, naming the old and new image and whether the workloads roll, wait for the upgrade operation, or keep an override                        | Normal  | ImageDefaultChanged     |
 | A deployment document's images conflict with a cluster key another owner wrote                                                                                                        | Warning | ImageOverrideConflict   |
+| `SB_IMAGE_MIRROR_REGISTRY` is set under a channel declared with `mirror: false`, and is ignored                                                                                       | Warning | ImageMirrorIgnored      |
 | The first start of Phase 3 kept a node or cluster image field that differs from the deployment document, or moved nothing because the nodes disagree                                  | Warning | ImageFieldKept          |
 
 ### Prometheus Metrics
@@ -1712,7 +1724,7 @@ unchanged and nothing restarts.
 |-----|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|
 | 1   | ~~**`ultra` and `spdk-proxy` against the control plane's default**~~ **Resolved.** The list's entry joins the chain above the control plane's default, which then no longer decides (§8.7).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Resolved |
 | 2   | ~~**One ConfigMap or two**~~ **Resolved.** Two ConfigMaps: `simplyblock-images`, written by the operator, and `simplyblock-image-overrides`, written by the installation (§8.1).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Resolved |
-| 3   | **The mirror rewrite under a channel:** a disconnected OpenShift cluster maps `registry.connect.redhat.com` and `registry.redhat.io` through an `ImageDigestMirrorSet` that `oc-mirror` writes, so the `channel` alternatives of §4.1 carry `mirror: false`, and the images `repositories` moves need it under the channel too. Whether a declared channel turns the mirror rewrite off for every entry, or each entry states it, is open.                                                                                                                                                                                                                                                                                                                                                                         | —        |
+| 3   | ~~**The mirror rewrite under a channel**~~ **Resolved.** The channel declares it: `OpenShiftCertified` carries `mirror: false`, so no image resolved under it is rewritten, and the node's `ImageDigestMirrorSet` serves them (§4.3)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Resolved |
 | 4   | ~~**The `nodeAgent` and `talosctl` slots of a deployment document**~~ **Resolved.** The expansion writes them into the cluster's key with the SPDK slots (§8.8).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Resolved |
 | 5   | ~~**Nodes a deployment document created before Phase 3**~~ **Resolved.** Phase 3 moves the node fields into the cluster's key once, and keeps a field that differs from the document (§14).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Resolved |
 | 6   | ~~**Digests on the certified registry**~~ **Resolved.** The publish keeps the digest, verified on the 26.4.0-beta7 images (§5.1).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Resolved |
@@ -1799,6 +1811,11 @@ type ChannelSpec struct {
 	// every image from, and an installation on ChannelUpstream none from
 	// (§4.4).
 	Registries []string `json:"registries"`
+
+	// Mirror is whether SB_IMAGE_MIRROR_REGISTRY rewrites the images
+	// resolved under this channel. Nil is true. False leaves mirroring to the
+	// node, as an ImageDigestMirrorSet does (§4.3).
+	Mirror *bool `json:"mirror,omitempty"`
 }
 
 // Entry is one component's image and its alternatives.
