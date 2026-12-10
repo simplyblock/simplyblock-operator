@@ -1,0 +1,135 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
+# Seals the image list of a release (design-image-list.md §5.2) after every
+# image build: resolves every tag of images.yaml to its digest, checks every
+# image, builds the released operator image as the build image plus the sealed
+# file, and publishes the sealed file and images.txt as release assets. The
+# OLM bundle and the chart wait on this job, so both name the sealed operator
+# image.
+
+name: "Images: Seal"
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "Release tag (e.g. v1.2.3)"
+        required: true
+        type: string
+
+jobs:
+  seal:
+    name: Seal the image list
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # the release assets
+    steps:
+      # The release's own tag: the sealed file is the base file of the release.
+      - name: Checkout repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          ref: ${{ inputs.version }}
+
+      - name: Set up Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: operator/go.mod
+
+      # The seal reads every registry the list names. Docker Hub, ECR Public,
+      # and Quay.io are where the operator image is pushed as well.
+      - name: Log in to container registries
+        id: login
+        uses: ./.github/actions/registry-login
+        with:
+          dockerhub: "true"
+          dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
+          dockerhub-password: ${{ secrets.DOCKERHUB_TOKEN }}
+          ecr: "true"
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          quay: "true"
+          quay-username: ${{ secrets.QUAY_USERNAME }}
+          quay-password: ${{ secrets.QUAY_PASSWORD }}
+          internal-username: ${{ secrets.INTERNAL_USERNAME }}
+          internal-password: ${{ secrets.INTERNAL_PASSWORD }}
+
+      # The certified channel's sidecars are Red Hat's builds, which
+      # registry.redhat.io serves only to a logged-in client.
+      - name: Log in to registry.redhat.io
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: registry.redhat.io
+          username: ${{ secrets.REDHAT_REGISTRY_USERNAME }}
+          password: ${{ secrets.REDHAT_REGISTRY_PASSWORD }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Compute image tag
+        id: image_tag
+        uses: ./.github/actions/image-tag
+        with:
+          version: ${{ inputs.version }}
+
+      # Stops the release on a tag that does not resolve, a digest the registry
+      # lacks, or an image that is not a manifest list for `linux/amd64` and
+      # `linux/arm64`.
+      - name: Seal the image list
+        working-directory: operator
+        env:
+          TAG: ${{ steps.image_tag.outputs.tag }}
+        run: |
+          mkdir -p ../sealed
+          go run ./cmd/simplyblock-seal-images \
+            --base ../images.yaml --release "$TAG" \
+            --sealed ../sealed/images.yaml --mirror-list ../sealed/images.txt
+
+      - name: Build and push the released operator image
+        id: operator
+        env:
+          TAG: ${{ steps.image_tag.outputs.tag }}
+          ECR: ${{ steps.login.outputs.ecr-registry }}
+        run: |
+          .github/scripts/seal-operator-image.sh sealed "$TAG" \
+            quay.io/simplyblock-io/simplyblock-operator \
+            docker.io/simplyblock/simplyblock-operator \
+            "$ECR/simply-block/simplyblock-operator" \
+            registry.simplyblock.ai/simplyblock/simplyblock-operator
+
+      # The released operator image exists only now, so images.txt gains it
+      # after the seal.
+      - name: Add the operator image to images.txt
+        env:
+          DIGEST: ${{ steps.operator.outputs.digest }}
+        run: |
+          echo "quay.io/simplyblock-io/simplyblock-operator@${DIGEST}" >> sealed/images.txt
+          sort -u -o sealed/images.txt sealed/images.txt
+
+      # The release asset and the file in the image are one file.
+      - name: Check the released image carries the sealed file
+        env:
+          IMAGE: quay.io/simplyblock-io/simplyblock-operator@${{ steps.operator.outputs.digest }}
+        run: |
+          for platform in linux/amd64 linux/arm64; do
+            docker pull -q --platform "$platform" "$IMAGE" >/dev/null
+            id="$(docker create --platform "$platform" "$IMAGE")"
+            docker cp "$id:/etc/simplyblock/images.yaml" "in-image.yaml"
+            docker rm "$id" >/dev/null
+            cmp sealed/images.yaml in-image.yaml
+          done
+
+      - name: Attach the sealed file and images.txt to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.version }}
+        run: gh release upload "$TAG" sealed/images.yaml sealed/images.txt --clobber
+
+      - name: Upload the sealed file for the bundle and the chart
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: image-list
+          path: |
+            sealed/images.yaml
+            sealed/images.txt
+          retention-days: 90
