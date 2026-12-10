@@ -492,7 +492,6 @@ func main() {
 	// does not parse, or a channel it does not declare, is a broken build or
 	// bundle, and the operator stops (design-image-list.md §11).
 	imageResolver, err := images.NewResolver(imageConfigFromEnv(distribution, servedAPIs.NewestVersion))
-
 	if err != nil {
 		setupLog.Error(err, "unable to read the image list")
 		os.Exit(1)

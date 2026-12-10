@@ -28,6 +28,7 @@ import (
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -147,8 +148,18 @@ func resolveQuery(args []string, stdin io.Reader) (images.Query, error) {
 	fs.Var(&objectFiles, "object-file",
 		"a manifest of objects layered over the live ones, - for standard input (repeatable)")
 	object := fs.String("object", "", "<Kind>/<namespace>/<name>: print only the images that object's spec sets")
+	namespace := fs.String("namespace", "", "the namespace of an object from --object-file that names none")
 	if err := fs.Parse(args); err != nil {
 		return images.Query{}, err
+	}
+	stdinReads := 0
+	for _, f := range objectFiles {
+		if f == "-" {
+			stdinReads++
+		}
+	}
+	if stdinReads > 1 {
+		return images.Query{}, fmt.Errorf("--object-file - reads standard input, which can be read once")
 	}
 	q := images.Query{Overrides: map[images.Name]string{}, Object: *object}
 	for _, o := range overrides {
@@ -166,6 +177,11 @@ func resolveQuery(args []string, stdin io.Reader) (images.Query, error) {
 		objs, err := decodeObjects(raw)
 		if err != nil {
 			return images.Query{}, fmt.Errorf("%s: %w", path, err)
+		}
+		for _, obj := range objs {
+			if obj.GetNamespace() == "" {
+				obj.SetNamespace(*namespace)
+			}
 		}
 		q.Objects = append(q.Objects, objs...)
 	}
@@ -221,7 +237,9 @@ func imagesResolve(ctx context.Context, args []string, stdin io.Reader, stdout i
 	return printYAML(stdout, resolutions)
 }
 
-// decodeObjects decodes every document of a manifest into its typed object.
+// decodeObjects decodes every document of a manifest into its typed objects.
+// A document holding nothing but comments is skipped, and a list, kubectl's
+// v1 List or a kind's own, contributes its items.
 func decodeObjects(raw []byte) ([]client.Object, error) {
 	scheme := runtime.NewScheme()
 	if err := simplyblockv1alpha2.AddToScheme(scheme); err != nil {
@@ -238,19 +256,61 @@ func decodeObjects(raw []byte) ([]client.Object, error) {
 		if err != nil {
 			return nil, err
 		}
-		if len(bytes.TrimSpace(doc)) == 0 {
-			continue
-		}
-		obj, _, err := decoder.Decode(doc, nil, nil)
+		objs, err := decodeDocument(decoder, doc)
 		if err != nil {
 			return nil, err
 		}
-		cobj, ok := obj.(client.Object)
-		if !ok {
-			return nil, fmt.Errorf("%T is not an object", obj)
-		}
-		out = append(out, cobj)
+		out = append(out, objs...)
 	}
+}
+
+// decodeDocument decodes one document into the objects it holds.
+func decodeDocument(decoder runtime.Decoder, doc []byte) ([]client.Object, error) {
+	var generic map[string]any
+	if err := yaml.Unmarshal(doc, &generic); err != nil {
+		return nil, err
+	}
+	if len(generic) == 0 {
+		return nil, nil
+	}
+	if generic["kind"] == "List" && generic["apiVersion"] == "v1" {
+		items, _ := generic["items"].([]any)
+		var out []client.Object
+		for _, item := range items {
+			raw, err := yaml.Marshal(item)
+			if err != nil {
+				return nil, err
+			}
+			objs, err := decodeDocument(decoder, raw)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, objs...)
+		}
+		return out, nil
+	}
+	obj, _, err := decoder.Decode(doc, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	if meta.IsListType(obj) {
+		items, err := meta.ExtractList(obj)
+		if err != nil {
+			return nil, err
+		}
+		var out []client.Object
+		for _, item := range items {
+			if cobj, ok := item.(client.Object); ok {
+				out = append(out, cobj)
+			}
+		}
+		return out, nil
+	}
+	cobj, ok := obj.(client.Object)
+	if !ok {
+		return nil, fmt.Errorf("%T is not an object", obj)
+	}
+	return []client.Object{cobj}, nil
 }
 
 func readInput(path string, stdin io.Reader) ([]byte, error) {

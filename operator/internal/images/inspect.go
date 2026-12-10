@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"k8s.io/apimachinery/pkg/api/meta"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -69,12 +70,22 @@ func (r *Resolver) Inspect(ctx context.Context, c client.Reader, q Query) (Resol
 	extra, ignored := r.queryOverrides(q.Overrides)
 	out.Ignored = append(out.Ignored, ignored...)
 
-	installation, err := r.installation(ctx, extra)
+	objects, err := r.objects(ctx, c, q.Objects)
 	if err != nil {
 		return Resolutions{}, err
 	}
-	for name, res := range installation {
-		if _, overridden := q.Overrides[name]; overridden && res.Rejected {
+
+	installation, err := r.installation(ctx, extra, controlPlaneOf(objects))
+	if err != nil {
+		return Resolutions{}, err
+	}
+	for _, name := range slices.Sorted(mapKeys(extra)) {
+		res, deployed := installation[name]
+		switch {
+		case !deployed:
+			out.Ignored = append(out.Ignored, fmt.Sprintf(
+				"the override of %s names an entry not deployed on %s", name, r.env.Distribution))
+		case res.Rejected:
 			out.Ignored = append(out.Ignored, fmt.Sprintf(
 				"the override of %s names an entry the list rejects on this cluster", name))
 		}
@@ -82,10 +93,6 @@ func (r *Resolver) Inspect(ctx context.Context, c client.Reader, q Query) (Resol
 	slices.Sort(out.Ignored)
 	out.Images = installation
 
-	objects, err := r.objects(ctx, c, q.Objects)
-	if err != nil {
-		return Resolutions{}, err
-	}
 	for _, key := range slices.Sorted(mapKeys(objects)) {
 		obj := objects[key]
 		source, _ := SpecSourceOf(obj)
@@ -121,18 +128,26 @@ func (r *Resolver) Inspect(ctx context.Context, c client.Reader, q Query) (Resol
 // Defaults resolves every entry deployed on the cluster's distribution, with
 // the installation's overrides and no object: what the release deploys here.
 func (r *Resolver) Defaults(ctx context.Context) (map[Name]Resolution, error) {
-	return r.installation(ctx, nil)
+	return r.installation(ctx, nil, nil)
 }
 
 // installation is the installation's resolution of every entry deployed on
-// the cluster's distribution, with extra overrides above its own.
-func (r *Resolver) installation(ctx context.Context, extra map[Name]Reference) (map[Name]Resolution, error) {
+// the cluster's distribution, with extra overrides above its own. Where a
+// control plane is given, node-agent is resolved with it as its default, as
+// the node controller resolves it.
+func (r *Resolver) installation(
+	ctx context.Context, extra map[Name]Reference, controlPlane client.Object,
+) (map[Name]Resolution, error) {
 	out := map[Name]Resolution{}
 	for _, name := range slices.Sorted(mapKeys(r.list.Images)) {
 		if !r.list.Images[name].DeployedOn(r.env.Distribution) {
 			continue
 		}
-		res, err := r.record(ctx, name, extra)
+		var opts []Option
+		if name == Name(NodeAgent) && controlPlane != nil {
+			opts = append(opts, DefaultFrom(controlPlane))
+		}
+		res, err := r.record(ctx, name, extra, opts...)
 		if err != nil {
 			return nil, err
 		}
@@ -199,6 +214,9 @@ func (r *Resolver) objects(ctx context.Context, c client.Reader, layered []clien
 		}
 	}
 	for _, obj := range layered {
+		if obj.GetNamespace() == "" {
+			return nil, fmt.Errorf("query object %s names no namespace", obj.GetName())
+		}
 		gk, ok := groupKind(obj)
 		if _, declared := specSources[gk]; !ok || !declared {
 			return nil, fmt.Errorf("%T declares no image fields, so it cannot be a query object", obj)
@@ -206,6 +224,22 @@ func (r *Resolver) objects(ctx context.Context, c client.Reader, layered []clien
 		out[objectKey(gk.Kind, obj)] = obj
 	}
 	return out, nil
+}
+
+// controlPlaneOf is the one ControlPlane among objects, the installation's
+// singleton, or nil where there is none or several.
+func controlPlaneOf(objects map[string]client.Object) client.Object {
+	var found client.Object
+	for key, obj := range objects {
+		if !strings.HasPrefix(key, "ControlPlane/") {
+			continue
+		}
+		if found != nil {
+			return nil
+		}
+		found = obj
+	}
+	return found
 }
 
 // objectKey names an object as resolved.yaml keys it.

@@ -8,6 +8,7 @@ package images
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -182,5 +183,56 @@ func TestTheQueryNarrowsTheResult(t *testing.T) { // U-137
 	none, err := r.Inspect(t.Context(), c, Query{Object: "SimplyblockDriver/missing/driver"})
 	if err != nil || len(none.Objects) != 0 || len(none.Images) != 0 {
 		t.Errorf("an unknown object: %+v, %v", none, err)
+	}
+}
+
+// node-agent is recorded as the node controller resolves it: with the
+// control plane's image as its default (DefaultFrom), not the list's.
+func TestTheRecordOfNodeAgentFollowsTheControlPlane(t *testing.T) {
+	r := baseResolver(t, Config{})
+	cp := &v1alpha2.ControlPlane{ObjectMeta: metav1.ObjectMeta{Namespace: "simplyblock", Name: "simplyblock"}}
+	cp.Spec.Source.Local = &v1alpha2.LocalControlPlane{Image: "registry.example.com/simplyblock:9.9.9"}
+	all, err := r.All(t.Context(), liveClient(t, cp))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res := all.Images[Name(NodeAgent)]; res.Image != "registry.example.com/simplyblock:9.9.9" || res.From != SourceControlPlane {
+		t.Errorf("node-agent = %+v, want the control plane's image", res)
+	}
+}
+
+// A query object names its namespace: one without would sit beside the live
+// object it was meant to replace.
+func TestAQueryObjectWithoutANamespaceIsRefused(t *testing.T) {
+	r := baseResolver(t, Config{})
+	if _, err := r.Inspect(t.Context(), liveClient(t), Query{Objects: []client.Object{
+		pinnedDriver("", "simplyblock", "registry.example.com/csi-provisioner:v10"),
+	}}); err == nil {
+		t.Error("a query object without a namespace was accepted")
+	}
+}
+
+// An override of an entry not deployed on this distribution is reported as
+// ignored, and one that fails twice is reported once.
+func TestEveryIgnoredOverrideIsReportedOnce(t *testing.T) {
+	r := baseResolver(t, Config{Distribution: inventory.DistributionOpenShift})
+	got, err := r.Inspect(t.Context(), liveClient(t), Query{Overrides: map[Name]string{
+		EBSCSIDriver:       "registry.example.com/ebs:v1",
+		SnapshotController: "Not A Reference",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := func(name Name) int {
+		n := 0
+		for _, i := range got.Ignored {
+			if strings.Contains(i, string(name)) {
+				n++
+			}
+		}
+		return n
+	}
+	if count(EBSCSIDriver) != 1 || count(SnapshotController) != 1 {
+		t.Errorf("ignored = %v, want the EKS-only entry and the reference that does not parse, once each", got.Ignored)
 	}
 }

@@ -110,3 +110,43 @@ func emptyReader(t *testing.T) client.Reader {
 	}
 	return fake.NewClientBuilder().WithScheme(scheme).Build()
 }
+
+func TestImagesResolveReadsListsAndSkipsCommentDocuments(t *testing.T) {
+	manifest := `# a comment-only document
+---
+apiVersion: v1
+kind: List
+items:
+  - apiVersion: storage.simplyblock.io/v1alpha2
+    kind: SimplyblockDriver
+    metadata: {name: a, namespace: simplyblock}
+  - apiVersion: storage.simplyblock.io/v1alpha2
+    kind: SimplyblockDriver
+    metadata: {name: b, namespace: simplyblock}
+---
+# another
+`
+	q, err := resolveQuery([]string{"--object-file", "-"}, strings.NewReader(manifest))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(q.Objects) != 2 {
+		t.Errorf("objects = %d, want the two items of the list", len(q.Objects))
+	}
+}
+
+func TestImagesResolveFillsTheNamespaceAndReadsStandardInputOnce(t *testing.T) {
+	manifest := "apiVersion: storage.simplyblock.io/v1alpha2\nkind: SimplyblockDriver\nmetadata: {name: a}\n"
+	args := []string{"--namespace", "simplyblock", "--object-file", "-"}
+	q, err := resolveQuery(args, strings.NewReader(manifest))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(q.Objects) != 1 || q.Objects[0].GetNamespace() != "simplyblock" {
+		t.Errorf("objects = %v, want one in simplyblock", q.Objects)
+	}
+	twice := []string{"--object-file", "-", "--object-file", "-"}
+	if _, err := resolveQuery(twice, strings.NewReader(manifest)); err == nil {
+		t.Error("standard input was accepted twice")
+	}
+}
