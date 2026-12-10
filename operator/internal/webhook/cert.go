@@ -82,6 +82,9 @@ func SetupWebhookCertificate(mgr ctrl.Manager, namespace, tlsProvider string) (c
 		return nil, fmt.Errorf("pre-create webhook cert secret: %w", err)
 	}
 
+	// The rotator signals its own channel. certReadiness closes ready, on that
+	// signal or sooner (see certReadiness for why sooner matters).
+	rotatorReady := make(chan struct{})
 	if err := rotator.AddRotator(mgr, &rotator.CertRotator{
 		SecretKey:              types.NamespacedName{Namespace: namespace, Name: utils.WebhookServerCertSecret},
 		CertDir:                utils.WebhookCertDir,
@@ -89,12 +92,22 @@ func SetupWebhookCertificate(mgr ctrl.Manager, namespace, tlsProvider string) (c
 		CAOrganization:         "simplyblock.io",
 		DNSName:                dnsName,
 		ExtraDNSNames:          []string{dnsName + "." + utils.ClusterDNSDomain()},
-		IsReady:                ready,
+		IsReady:                rotatorReady,
 		Webhooks:               webhooks,
 		RestartOnSecretRefresh: false,
 		RequireLeaderElection:  true,
 	}); err != nil {
 		return nil, fmt.Errorf("add webhook cert rotator: %w", err)
+	}
+	if err := mgr.Add(&certReadiness{
+		reader:       mgr.GetAPIReader(),
+		namespace:    namespace,
+		certDir:      utils.WebhookCertDir,
+		interval:     certReadinessInterval,
+		rotatorReady: rotatorReady,
+		ready:        ready,
+	}); err != nil {
+		return nil, fmt.Errorf("add webhook cert readiness: %w", err)
 	}
 	return ready, nil
 }
