@@ -388,3 +388,11 @@ func dedupe(evidence []Evidence) []Evidence {
 	})
 	return slices.Compact(evidence)
 }
+
+// Distributions returns every Distribution value: DistributionVanilla, then
+// the others in the order a conclusion is drawn in. A caller that enumerates
+// the distributions, such as the image list's check for ties, reads them here
+// so that a value added to this package is enumerated too.
+func Distributions() []Distribution {
+	return append([]Distribution{DistributionVanilla}, precedence...)
+}
