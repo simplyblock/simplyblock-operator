@@ -375,7 +375,6 @@ spec.approved`.
 #grid((1.2fr, 2.6fr, 2.2fr), ([Rejection], [What the customer sees], [How to resolve]),
   [Unknown worker \ `WorkerNotFound`], [`<worker> is not a node of this Kubernetes cluster`], [A worker was renamed or removed after discovery, or the draft was edited. Fix the worker names, or run discovery again.],
   [Worker listed twice \ `WorkerNotFound`], [`<worker> appears in more than one group ...`], [Each worker may appear in one group only.],
-  [Different network interfaces \ `WorkerNotFound`], [`the groups name different management interfaces (<names>) ...` (or data interfaces)], [All workers of one cluster must use the same interface names. Rename the interfaces on the hosts, or split the workers into separate clusters.],
   [No management interface \ `NoManagementInterface`], [`group(s) <names> name no management interface ...`], [Set the management interface in the group.],
   [Group without disks \ `DeviceNotFound`], [`group <name> names no devices ...`], [Add disks or remove the group.],
   [Failure domain missing \ `DeviceNotFound`], [`the cluster has failure domains enabled and group <name> declares none ...`], [Label the workers with their failure domain, or set it in the group.],
