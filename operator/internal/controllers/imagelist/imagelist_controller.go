@@ -46,6 +46,7 @@ const (
 	ReasonResolutionRestored = "ImageResolutionRestored"
 	ReasonDefaultChanged     = "ImageDefaultChanged"
 	ReasonMirrorIgnored      = "ImageMirrorIgnored"
+	ReasonChangePending      = "ImageChangePending"
 )
 
 // RequeueAfter is the served-API cache window, after which a group version an
@@ -75,6 +76,9 @@ type Reconciler struct {
 	// reported are the override reports already emitted, so each is
 	// reported once while it lasts.
 	reported map[string]bool
+	// pending are the entries pending at the last pass, so one becoming
+	// pending is reported once.
+	pending map[pendingKey]bool
 }
 
 // defaultsRecord is the content of defaults.yaml.
@@ -126,6 +130,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.Result
 	if err != nil {
 		return ctrl.Result{}, err
 	}
+	observedClusters, err := r.observe(ctx)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	pending := markPending(&all, observedClusters)
 	resolvedDoc := resolvedRecord{
 		Release: r.Images.Release(), Images: all.Images, Clusters: all.Clusters, Objects: all.Objects,
 	}
@@ -153,6 +162,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.Result
 	if err := r.reportOverrides(ctx, cm, all, issues); err != nil {
 		return ctrl.Result{}, err
 	}
+	r.reportPending(cm, all, pending)
 	recordMetrics(all)
 
 	if first {
@@ -429,6 +439,25 @@ func (r *Reconciler) reportOverrides(
 	}
 	r.reported = current
 	return nil
+}
+
+// reportPending reports each entry that became pending since the last pass:
+// its image changed and waits for the upgrade operation (§8.5).
+func (r *Reconciler) reportPending(cm *corev1.ConfigMap, all images.Resolutions, pending []pendingKey) {
+	current := map[pendingKey]bool{}
+	for _, key := range pending {
+		current[key] = true
+		if r.pending[key] {
+			continue
+		}
+		res, where := all.Images[key.name], "the installation"
+		if key.cluster != "" {
+			res, where = all.Clusters[key.cluster][key.name], "StorageCluster "+key.cluster
+		}
+		r.event(cm, corev1.EventTypeNormal, ReasonChangePending,
+			"%s for %s is %s, which waits for the upgrade operation: nothing restarts before it", key.name, where, res.Image)
+	}
+	r.pending = current
 }
 
 // regarding is the ConfigMap an event about an override lands on: the one

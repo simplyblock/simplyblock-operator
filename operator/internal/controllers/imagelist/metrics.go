@@ -25,6 +25,12 @@ var (
 		Help: "One series per image in use, naming the image and where it came from.",
 	}, []string{"name", "cluster", "object", "image", "from"})
 
+	// pendingState is simplyblock_images_pending_state.
+	pendingState = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "simplyblock_images_pending_state",
+		Help: "1 while a rollout: Upgrade entry waits for the upgrade operation, per cluster for a per-cluster override.",
+	}, []string{"name", "cluster"})
+
 	// overridesIgnored is simplyblock_images_overrides_ignored_count.
 	overridesIgnored = prometheus.NewGauge(prometheus.GaugeOpts{
 		Name: "simplyblock_images_overrides_ignored_count",
@@ -33,17 +39,25 @@ var (
 )
 
 func init() {
-	metrics.Registry.MustRegister(imagesInfo, overridesIgnored)
+	metrics.Registry.MustRegister(imagesInfo, overridesIgnored, pendingState)
 }
 
-// recordMetrics replaces every series of simplyblock_images_info with the
-// images all records.
+// recordMetrics replaces every series of simplyblock_images_info and of
+// simplyblock_images_pending_state with the images all records.
 func recordMetrics(all images.Resolutions) {
 	imagesInfo.Reset()
+	pendingState.Reset()
 	set := func(entries map[images.Name]images.Resolution, cluster, object string) {
 		for _, name := range slices.Sorted(maps.Keys(entries)) {
 			res := entries[name]
 			imagesInfo.WithLabelValues(string(name), cluster, object, res.Image, string(res.From)).Set(1)
+			if res.Rollout == images.RolloutUpgrade && object == "" {
+				value := 0.0
+				if res.Pending {
+					value = 1
+				}
+				pendingState.WithLabelValues(string(name), cluster).Set(value)
+			}
 		}
 	}
 	set(all.Images, "", "")

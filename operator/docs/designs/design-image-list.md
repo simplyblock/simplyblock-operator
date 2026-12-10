@@ -1505,10 +1505,12 @@ image the next upgrade operation moves the storage plane onto
 `ImageListReconciler` sets `pending` on an entry of `rollout: Upgrade` whose
 resolution is not the same image (`SameImage`, §6.2) as the one its workloads
 run. For `ultra` and `spdk-proxy` that is `StorageNode.status.spdkImage` and
-`spdkProxyImage`, which the control plane reports. For `simplyblock` and
-`node-agent` it is the image the pod templates of their Deployments and
-DaemonSet request, counted only once the rollout of that template is complete:
-every replica updated, ready, and available. The image ID a container runtime
+`spdkProxyImage`, which the control plane reports, of the nodes that state no
+image of their own. For `node-agent` it is the images the pods of the cluster's
+storage-node DaemonSet run, as each pod's spec names them. For `simplyblock` it
+is the image the pod templates of the control plane's Deployments request,
+counted only once the rollout of that template is complete: every replica
+updated, ready, and available. The image ID a container runtime
 reports for a running pod is not read, because it may name a platform manifest
 or an image configuration rather than the manifest list the release pins. The
 comparison is by digest where both sides carry one, and by reference otherwise,
@@ -1518,6 +1520,16 @@ difference there is a rollout in progress, which its workload's status reports.
 A controller deploying an entry of `rollout: Upgrade` reads `Rollout` from the
 resolution and never rolls on a changed `Image`: it records the image as the
 desired one, and the upgrade operation applies it.
+
+For `ultra` the record is each node's `status.desiredSpdkImage`, which every
+restart carries. For `node-agent` it is the storage-node DaemonSet's pod
+template: the DaemonSet updates on delete, so a pod takes a new template only
+when it is recreated, which the upgrade operation's `RollingRestart` with
+`refreshSNodeAPI` does between each node's shutdown and its restart
+([`design-release-upgrade.md`](design-release-upgrade.md) §5). A certificate
+rotation still changes the template, and the storage-node controller replaces
+the pods on the previous certificate itself, one at a time, each taking the
+template's node agent image with it.
 
 `simplyblock`, `ultra`, `spdk-proxy`, and `node-agent` carry `rollout: Upgrade`.
 A per-cluster override of `ultra`, `spdk-proxy`, or `node-agent` is pending for

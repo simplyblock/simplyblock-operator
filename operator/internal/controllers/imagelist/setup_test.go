@@ -108,3 +108,22 @@ func eventually(t *testing.T, cond func() bool) {
 		time.Sleep(100 * time.Millisecond)
 	}
 }
+
+func TestTheStorageNodeWatchPassesAChangedReportedImage(t *testing.T) {
+	p := reportedImageChanges()
+	before := &simplyblockv1alpha2.StorageNode{}
+	before.Status.SpdkImage = "a"
+	other := before.DeepCopy()
+	other.Status.Health = true
+	moved := before.DeepCopy()
+	moved.Status.SpdkImage = "b"
+	if p.Update(event.UpdateEvent{ObjectOld: before, ObjectNew: other}) {
+		t.Error("a change of another status field passed")
+	}
+	if !p.Update(event.UpdateEvent{ObjectOld: before, ObjectNew: moved}) {
+		t.Error("a changed SPDK image did not pass")
+	}
+	if !p.Create(event.CreateEvent{Object: before}) || !p.Delete(event.DeleteEvent{Object: before}) {
+		t.Error("a node created or deleted did not pass")
+	}
+}

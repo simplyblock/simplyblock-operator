@@ -371,6 +371,12 @@ A node's desired SPDK image is the first that is set of:
 2. `StorageCluster.spec.storageNodes.spdkImage`
 3. `StorageCluster.status.defaultSpdkImage`, the control plane's default (P0-3)
 
+The image list places its `ultra` entry, with the per-cluster keys and
+`overrides.yaml` above it, between the second source and the third
+([`design-image-list.md`](design-image-list.md) §8.7). The list always holds an
+`ultra` image, so the control plane's default decides only where no image list
+is in use.
+
 The SPDK proxy image resolves the same way from the proxy fields. The third
 source is what makes an upgrade need no image handling at all for a cluster that
 states no image: upgrading the control plane changes its default, the nodes'
