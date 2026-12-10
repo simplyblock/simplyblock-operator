@@ -286,6 +286,11 @@ func TestSnapshotMetadataServiceObjectCarriesTheCA(t *testing.T) {
 			t.Errorf("spec.%s = %q, want %q", field, got, want)
 		}
 	}
+	// The control plane computes a delta from the base snapshot itself, so a
+	// backup tool that deletes it gets a full backup every time.
+	if got, found, _ := unstructured.NestedBool(sms.Object, "spec", "requireBaseSnapshotForDelta"); !found || !got {
+		t.Errorf("spec.requireBaseSnapshotForDelta = %v (set: %v), want true", got, found)
+	}
 	if !mayDelete(sms) {
 		t.Error("the object does not carry this controller's label, so nothing would remove it")
 	}
