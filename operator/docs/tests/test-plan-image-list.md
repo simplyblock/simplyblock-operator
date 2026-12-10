@@ -1,6 +1,6 @@
 <!--
-  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
-  SPDX-License-Identifier: Apache-2.0
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH SPDX-License-Identifier:
+  Apache-2.0
 -->
 
 # Test Plan: The Image List
@@ -9,8 +9,8 @@ Related design: [`designs/design-image-list.md`](../designs/design-image-list.md
 
 Scope: the operator's image list, its resolver, the served-API package of
 atlas-lib it asks, the seal tool, the `simplyblock-images` ConfigMap, and the
-release pipeline steps of this repository. Registries are dependencies, faked at the boundary with a local
-registry or fixture manifests.
+release pipeline steps of this repository. Registries are dependencies, faked at
+the boundary with a local registry or fixture manifests.
 
 Scenario IDs are permanent: `U-` unit (no cluster: pure functions, fake
 `client.Client`, fixture files), `I-` integration (reconcile loop against
