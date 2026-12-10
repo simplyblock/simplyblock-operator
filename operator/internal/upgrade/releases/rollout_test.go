@@ -391,6 +391,7 @@ func TestTheUpgradeRoleCoversWhatTheRolloutWrites(t *testing.T) {
 		{"services", "update"}, {"services", "delete"},
 		{"endpointslices", "update"}, {"endpointslices", "delete"},
 		{"controlplaneops", "create"}, {"controlplaneops", "delete"},
+		{"configmaps", "get"}, // resolved.yaml of simplyblock-images, which the storage-plane gate reads
 	} {
 		if verbs := upgradeRoleVerbs(t, c.resource); !strings.Contains(verbs, `"`+c.verb+`"`) {
 			t.Errorf("the upgrade role grants [%s] on %s, want %s among them", verbs, c.resource, c.verb)
@@ -401,7 +402,12 @@ func TestTheUpgradeRoleCoversWhatTheRolloutWrites(t *testing.T) {
 // resolvedImages is simplyblock-images with resolved.yaml naming ultra for the
 // installation, and for the cluster prod when prodUltra is set.
 func resolvedImages(installationUltra, prodUltra string) *corev1.ConfigMap {
-	resolved := "images:\n  ultra:\n    image: " + installationUltra + "\n"
+	return resolvedImagesOf("v26.4.0-beta7", installationUltra, prodUltra)
+}
+
+// resolvedImagesOf is resolvedImages as the given release's operator wrote it.
+func resolvedImagesOf(release, installationUltra, prodUltra string) *corev1.ConfigMap {
+	resolved := "release: " + release + "\nimages:\n  ultra:\n    image: " + installationUltra + "\n"
 	if prodUltra != "" {
 		resolved += "clusters:\n  " + ns + "/prod:\n    ultra:\n      image: " + prodUltra + "\n"
 	}
@@ -434,5 +440,20 @@ func TestTheStoragePlaneWaitsForTheListsUltra(t *testing.T) {
 	}
 	if ok, _, err := clusterSettled(t.Context(), scopeWith(t, cluster, node, resolvedImages(listed, keyed)), target, o, "prod"); err != nil || ok {
 		t.Errorf("settled = %v, %v; want it waiting for the cluster's own ultra", ok, err)
+	}
+}
+
+// resolved.yaml from the previous release's operator does not decide: the gate
+// waits until the target release's operator has recorded its images.
+func TestTheStoragePlaneWaitsForTheTargetReleasesRecord(t *testing.T) {
+	target := MustVersion("26.4.0-beta7")
+	cluster := aCluster("prod", simplyblockv1alpha2.StorageClusterPhaseOnline)
+	node := aNode("n1", "prod", simplyblockv1alpha2.StorageNodePhaseOnline)
+	listed := "quay.io/simplyblock-io/ultra:26.4.0@sha256:" + strings.Repeat("a", 64)
+	node.Status.DesiredSpdkImage = listed
+	old := resolvedImagesOf("v26.4.0-beta6", listed, "")
+	ok, why, err := clusterSettled(t.Context(), scopeWith(t, cluster, node, old), target, fastOptions(), "prod")
+	if err != nil || ok || !strings.Contains(why, "26.4.0-beta6") {
+		t.Errorf("settled = %v, %q, %v; want it waiting for the target release's record", ok, why, err)
 	}
 }

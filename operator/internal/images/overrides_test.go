@@ -440,3 +440,18 @@ func TestWrittenByInOverridesYAMLIsIgnored(t *testing.T) { // U-120
 		t.Errorf("writtenBy was reported: %v", issues)
 	}
 }
+
+// node-agent per cluster takes the control plane's image as the installation's
+// does, so a cluster is listed only where its keys change the agent.
+func TestTheClusterViewOfTheNodeAgentFollowsTheControlPlane(t *testing.T) {
+	r := baseResolver(t, Config{})
+	cp := &v1alpha2.ControlPlane{ObjectMeta: metav1.ObjectMeta{Namespace: "simplyblock", Name: "simplyblock"}}
+	cp.Spec.Source.Local = &v1alpha2.LocalControlPlane{Image: "registry.example.com/simplyblock:9.9.9"}
+	all, err := r.All(t.Context(), liveClient(t, cp, aCluster(production, "")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res, ok := all.Clusters["storage/production"][Name(NodeAgent)]; ok {
+		t.Errorf("production lists node-agent %+v, which only the control plane decides", res)
+	}
+}

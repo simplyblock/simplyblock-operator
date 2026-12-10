@@ -527,7 +527,7 @@ File: `operator/internal/controllers/deployment/expansion_images_test.go`, again
 | #    | Scenario                                                                                                                                                                                 | Type     | Test                                                                                         |
 |------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|----------------------------------------------------------------------------------------------|
 | I-47 | Upgrading into Phase 3 with `SB_NUMA_PLUGIN_IMAGE` set: the created `simplyblock-image-overrides` names that image in `overrides.yaml`, and the NUMA plugin keeps running it             | Positive | `TestTheEnvironmentVariablesMoveIntoTheOverridesConfigMap`                                   |
-| I-48 | A `rollout: Auto` entry in the middle of its rollout is never recorded as pending                                                                                                        | Negative | `TestAnAutoEntryIsNeverPending`                                                              |
+| I-48 | A `rollout: Auto` entry in the middle of its rollout is never recorded as pending                                                                                                        | Negative | `TestAnAutoEntryIsNeverPending`, `TestTheNodeAgentIsNeverPending`                            |
 | I-49 | Release B moves `ultra`, cluster `a` has a key for it and cluster `b` has none: `b` becomes pending, `a` is unchanged, and one `ImageDefaultChanged` names both clusters and their cases | Positive | —                                                                                            |
 | I-50 | The operator's write of `resolved.yaml` or `defaults.yaml` enqueues no object of a deploying controller (enqueue count zero)                                                             | Negative | —                                                                                            |
 | I-51 | `images resolve` with no flags, run against the cluster, prints `resolved.yaml` as `simplyblock-images` holds it                                                                         | Positive | —                                                                                            |
@@ -547,11 +547,11 @@ File: `operator/internal/controllers/deployment/expansion_images_test.go`, again
 
 ### Override ConfigMap Events, Rollout Convergence, and Moved References (design §6.2, §8.5, §9.2)
 
-| #    | Scenario                                                                                                                                                                                      | Type     | Test                                       |
-|------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|--------------------------------------------|
-| I-59 | Creating `simplyblock-image-overrides` with an override for `csi-provisioner` where none existed enqueues the driver and updates its StatefulSet, and deleting it returns the release default | Positive | —                                          |
-| I-60 | A `node-agent` pod whose runtime `imageID` names a platform manifest does not keep the entry pending once the DaemonSet's rollout of the resolved image is complete                           | Boundary | `TestANodeAgentPodOnAnotherImageIsPending` |
-| I-61 | An override moved from `quay.io/x@sha256:a` to `mirror.example.com/x@sha256:a` rolls the workload and emits `ImageChanged`                                                                    | Positive | —                                          |
+| #        | Scenario                                                                                                                                                                                      | Type     | Test |
+|----------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| I-59     | Creating `simplyblock-image-overrides` with an override for `csi-provisioner` where none existed enqueues the driver and updates its StatefulSet, and deleting it returns the release default | Positive | —    |
+| ~~I-60~~ | Withdrawn: `node-agent` is not recorded as pending, since its DaemonSet rolls a new image itself (design §8.5)                                                                                | Boundary | —    |
+| I-61     | An override moved from `quay.io/x@sha256:a` to `mirror.example.com/x@sha256:a` rolls the workload and emits `ImageChanged`                                                                    | Positive | —    |
 
 ---
 
@@ -638,7 +638,7 @@ Live clusters, installed from a release candidate.
 | Class       | Scenarios | Covered | Not covered                                                                                                                               |
 |-------------|-----------|---------|-------------------------------------------------------------------------------------------------------------------------------------------|
 | Unit        | 184       | 150     | U-31, U-39, U-81, U-92, U-95, U-101, U-102, U-127, U-134, U-137, U-139, U-184                                                             |
-| Integration | 61        | 22      | I-03, I-06 … I-08, I-10 … I-12, I-14, I-15, I-18, I-21 … I-25, I-27, I-29, I-33 … I-35, I-37, I-39 … I-46, I-49 … I-51, I-54 … I-59, I-61 |
+| Integration | 61        | 21      | I-03, I-06 … I-08, I-10 … I-12, I-14, I-15, I-18, I-21 … I-25, I-27, I-29, I-33 … I-35, I-37, I-39 … I-46, I-49 … I-51, I-54 … I-59, I-61 |
 | Pipeline    | 12        | 0       | P-01 … P-12                                                                                                                               |
 | E2E         | 8         | 0       | E-01 … E-08                                                                                                                               |
 | Manual      | 1         | 0       | M-01                                                                                                                                      |

@@ -102,7 +102,7 @@ func (r *Resolver) Inspect(ctx context.Context, c client.Reader, q Query) (Resol
 	slices.Sort(out.Ignored)
 	out.Images = installation
 
-	clusters, err := r.clusterResolutions(ctx, extra, objects, installation)
+	clusters, err := r.clusterResolutions(ctx, extra, objects, installation, controlPlaneOf(objects))
 	if err != nil {
 		return Resolutions{}, err
 	}
@@ -259,7 +259,8 @@ func (r *Resolver) objects(ctx context.Context, c client.Reader, layered []clien
 // entries whose image differs from the installation's. A cluster's own spec
 // image is recorded under objects.
 func (r *Resolver) clusterResolutions(
-	ctx context.Context, extra map[Name]Reference, objects map[string]client.Object, installation map[Name]Resolution,
+	ctx context.Context, extra map[Name]Reference, objects map[string]client.Object,
+	installation map[Name]Resolution, controlPlane client.Object,
 ) (map[string]map[Name]Resolution, error) {
 	out := map[string]map[Name]Resolution{}
 	for _, key := range slices.Sorted(mapKeys(objects)) {
@@ -273,8 +274,14 @@ func (r *Resolver) clusterResolutions(
 			if e.Scope != ScopeStorageCluster || !e.DeployedOn(r.env.Distribution) {
 				continue
 			}
-			// The cluster's keys alone: a spec image is under objects.
-			res, err := r.resolve(ctx, name, extra, inCluster(cluster))
+			// The cluster's keys alone: a spec image is under objects. The
+			// node agent takes the control plane's image below the keys, as
+			// the node controller resolves it.
+			opts := []Option{inCluster(cluster)}
+			if name == Name(NodeAgent) && controlPlane != nil {
+				opts = append(opts, DefaultFrom(controlPlane))
+			}
+			res, err := r.resolve(ctx, name, extra, opts...)
 			if errors.Is(err, ErrRejected) {
 				continue
 			}

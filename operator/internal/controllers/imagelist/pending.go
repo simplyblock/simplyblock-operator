@@ -2,12 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Which rollout: Upgrade entries wait for the upgrade operation
-// (design-image-list.md §8.5). An entry of rollout: Upgrade is pending where
-// its resolution is not the image its workloads run: for ultra, the SPDK image
-// the cluster's storage nodes report; for node-agent, the images the pods of
-// the cluster's storage-node DaemonSet run. A runtime's image ID is not read,
-// since it may name a platform manifest rather than the manifest list the
-// release pins: a pod's spec names the reference it was started from.
+// (design-image-list.md §8.5). ultra is pending where the cluster's storage
+// nodes report another SPDK image than its resolution. node-agent is not: its
+// DaemonSet rolls a new image itself, so a difference there is a rollout in
+// progress, as for an entry of rollout: Auto.
 
 package imagelist
 
@@ -17,12 +15,7 @@ import (
 	"fmt"
 	"slices"
 
-	appsv1 "k8s.io/api/apps/v1"
-	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-
-	atlaskube "github.com/simplyblock/atlas/kube"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/images"
@@ -35,9 +28,6 @@ type observed struct {
 	// nodeSpdk are the SPDK images its storage nodes report, of the nodes
 	// that follow the cluster's resolution rather than a field of their own.
 	nodeSpdk []string
-	// agentPods are, per pod of its storage-node DaemonSet, the images of the
-	// pod's containers.
-	agentPods [][]string
 }
 
 // pendingKey is one pending entry, for the installation where cluster is
@@ -73,11 +63,6 @@ func markPending(all *images.Resolutions, clusters []observed) []pendingKey {
 				return reported != "" && !res.SameImage(resolutionOf(reported))
 			})
 		})
-		check(images.Name(images.NodeAgent), func(res images.Resolution) bool {
-			return !slices.ContainsFunc(obs.agentPods, func(pod []string) bool {
-				return !slices.ContainsFunc(pod, func(image string) bool { return res.SameImage(resolutionOf(image)) })
-			})
-		})
 	}
 
 	out := make([]pendingKey, 0, len(set))
@@ -109,13 +94,10 @@ func resolutionOf(image string) images.Resolution {
 	return res
 }
 
-// observe reads what every StorageCluster's workloads run: the SPDK image each
-// of its nodes reports, of the nodes without an image of their own, and the
-// images of its storage-node pods.
+// observe reads the SPDK image each StorageCluster's nodes report, of the nodes
+// without an image of their own.
 //
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=storageclusters;storagenodes,verbs=get;list;watch
-// +kubebuilder:rbac:groups=apps,resources=daemonsets,verbs=get;list;watch
-// +kubebuilder:rbac:groups="",resources=pods,verbs=get;list;watch
 func (r *Reconciler) observe(ctx context.Context) ([]observed, error) {
 	var clusters simplyblockv1alpha2.StorageClusterList
 	if err := r.List(ctx, &clusters); err != nil {
@@ -136,42 +118,7 @@ func (r *Reconciler) observe(ctx context.Context) ([]observed, error) {
 				obs.nodeSpdk = append(obs.nodeSpdk, node.Status.SpdkImage)
 			}
 		}
-		pods, err := r.agentPods(ctx, cluster)
-		if err != nil {
-			return nil, err
-		}
-		obs.agentPods = pods
 		out = append(out, obs)
-	}
-	return out, nil
-}
-
-// agentPods lists, per pod of a cluster's storage-node DaemonSet, the images
-// of the pod's containers, its init containers included.
-func (r *Reconciler) agentPods(ctx context.Context, cluster *simplyblockv1alpha2.StorageCluster) ([][]string, error) {
-	var ds appsv1.DaemonSet
-	key := client.ObjectKey{Namespace: cluster.Namespace, Name: atlaskube.StorageNodeSetDaemonSetName(cluster.Name)}
-	if err := r.Get(ctx, key, &ds); err != nil {
-		if apierrors.IsNotFound(err) {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("read DaemonSet %s: %w", key, err)
-	}
-	if ds.Spec.Selector == nil {
-		return nil, nil
-	}
-	var pods corev1.PodList
-	if err := r.List(ctx, &pods, client.InNamespace(cluster.Namespace),
-		client.MatchingLabels(ds.Spec.Selector.MatchLabels)); err != nil {
-		return nil, fmt.Errorf("list the pods of DaemonSet %s: %w", key, err)
-	}
-	out := make([][]string, 0, len(pods.Items))
-	for i := range pods.Items {
-		var running []string
-		for _, c := range append(slices.Clone(pods.Items[i].Spec.InitContainers), pods.Items[i].Spec.Containers...) {
-			running = append(running, c.Image)
-		}
-		out = append(out, running)
 	}
 	return out, nil
 }

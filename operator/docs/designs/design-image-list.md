@@ -1506,11 +1506,10 @@ image the next upgrade operation moves the storage plane onto
 resolution is not the same image (`SameImage`, §6.2) as the one its workloads
 run. For `ultra` and `spdk-proxy` that is `StorageNode.status.spdkImage` and
 `spdkProxyImage`, which the control plane reports, of the nodes that state no
-image of their own. For `node-agent` it is the images the pods of the cluster's
-storage-node DaemonSet run, as each pod's spec names them. For `simplyblock` it
-is the image the pod templates of the control plane's Deployments request,
-counted only once the rollout of that template is complete: every replica
-updated, ready, and available. The image ID a container runtime
+image of their own. For `simplyblock` it is the image the pod templates of the
+control plane's Deployments request, counted only once the rollout of that
+template is complete: every replica updated, ready, and available. The image
+ID a container runtime
 reports for a running pod is not read, because it may name a platform manifest
 or an image configuration rather than the manifest list the release pins. The
 comparison is by digest where both sides carry one, and by reference otherwise,
@@ -1522,14 +1521,11 @@ resolution and never rolls on a changed `Image`: it records the image as the
 desired one, and the upgrade operation applies it.
 
 For `ultra` the record is each node's `status.desiredSpdkImage`, which every
-restart carries. For `node-agent` it is the storage-node DaemonSet's pod
-template: the DaemonSet updates on delete, so a pod takes a new template only
-when it is recreated, which the upgrade operation's `RollingRestart` with
-`refreshSNodeAPI` does between each node's shutdown and its restart
-([`design-release-upgrade.md`](design-release-upgrade.md) §5). A certificate
-rotation still changes the template, and the storage-node controller replaces
-the pods on the previous certificate itself, one at a time, each taking the
-template's node agent image with it.
+restart carries. `node-agent` is the exception: the storage-node DaemonSet
+rolls a new image itself, one pod at a time, as it rolls every other change of
+its template, so the node agent is never recorded as pending. Applying a new
+agent image in the upgrade operation's walk instead is open (§15, question
+13).
 
 `simplyblock`, `ultra`, `spdk-proxy`, and `node-agent` carry `rollout: Upgrade`.
 A per-cluster override of `ultra`, `spdk-proxy`, or `node-agent` is pending for
@@ -1957,6 +1953,7 @@ and the seal job's output with one identity:
 | 10  | ~~**`tag@digest` in `relatedImages`**~~ **Resolved.** `pullByTag` is removed. The FoundationDB image, the only one pulled by tag, is pulled by digest: `baseImage` ends in `@sha256` and `tag` holds the digest's hex part (§5.4).                                                                                                                                                                                                                     | Resolved |
 | 11  | **Default images of `spdk-proxy` and `talosctl`.** Neither has an operator-side default today. Which images the list names for them, and where they are built or re-hosted, is undecided, so they have no entry and their fields are exempt (§4.2).                                                                                                                                                                                                    | Open     |
 | 12  | **Third-party images an OpenShift installation runs.** Besides the FoundationDB images, the certified channel names thirteen third-party images. OpenShift brings its own monitoring and may install cert-manager from the catalog, and `local-path-provisioner` and `busybox` may not run there at all. Which of the thirteen are rebuilt and certified, and which are dropped from the channel or come from a catalog operator, is undecided (§5.5). | Open     |
+| 13  | **The node agent in the upgrade walk.** The storage-node DaemonSet rolls a new `node-agent` image as soon as it resolves, although the entry is `rollout: Upgrade`. Applying it between each node's shutdown and restart instead needs the walk to plan nodes whose agent is out of date, which `selection: OutOfDate` does not, and every other template change to keep rolling ([`design-release-upgrade.md`](design-release-upgrade.md) §5.4).      | Open     |
 
 ---
 

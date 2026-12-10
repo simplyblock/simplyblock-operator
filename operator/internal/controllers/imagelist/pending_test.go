@@ -77,22 +77,19 @@ func TestAClusterKeysPendingIsRecordedForThatClusterAlone(t *testing.T) { // I-2
 	}
 }
 
-func TestANodeAgentPodOnAnotherImageIsPending(t *testing.T) { // I-60
+// The storage-node DaemonSet rolls a new node agent image itself, so the
+// node agent is never recorded as waiting for the upgrade operation.
+func TestTheNodeAgentIsNeverPending(t *testing.T) {
 	all := resolutions()
-	markPending(&all, []observed{{cluster: "storage/a", agentPods: [][]string{{agentNew}, {agentOld, "busybox"}}}})
-	if !all.Images[images.Name(images.NodeAgent)].Pending {
-		t.Error("node-agent is not pending with a pod on the old image")
-	}
-	all = resolutions()
-	markPending(&all, []observed{{cluster: "storage/a", agentPods: [][]string{{agentNew}, {"busybox", agentNew}}}})
+	markPending(&all, []observed{{cluster: "storage/a", nodeSpdk: []string{ultraNew}}})
 	if all.Images[images.Name(images.NodeAgent)].Pending {
-		t.Error("node-agent is pending although every pod runs it")
+		t.Error("node-agent is pending while its DaemonSet rolls")
 	}
 }
 
 func TestAnAutoEntryIsNeverPending(t *testing.T) { // I-48
 	all := resolutions()
-	markPending(&all, []observed{{cluster: "storage/a", nodeSpdk: []string{ultraNew}, agentPods: [][]string{{agentNew}}}})
+	markPending(&all, []observed{{cluster: "storage/a", nodeSpdk: []string{ultraNew}}})
 	if all.Images[images.CSIProvisioner].Pending {
 		t.Error("a rollout: Auto entry is pending")
 	}
@@ -143,7 +140,7 @@ func pendingWorld(t *testing.T, reported string) client.Client {
 	return fake.NewClientBuilder().WithScheme(scheme).WithObjects(cluster, follows, pinned, ds, pod, overrides).Build()
 }
 
-func TestTheReconcilerObservesTheNodesAndTheAgentPods(t *testing.T) {
+func TestTheReconcilerObservesTheNodes(t *testing.T) {
 	r := &Reconciler{Client: pendingWorld(t, ultraOld)}
 	got, err := r.observe(t.Context())
 	if err != nil {
@@ -154,9 +151,6 @@ func TestTheReconcilerObservesTheNodesAndTheAgentPods(t *testing.T) {
 	}
 	if len(got[0].nodeSpdk) != 1 || got[0].nodeSpdk[0] != ultraOld {
 		t.Errorf("nodeSpdk = %v, want the one node that follows the cluster", got[0].nodeSpdk)
-	}
-	if len(got[0].agentPods) != 1 || len(got[0].agentPods[0]) != 2 {
-		t.Errorf("agentPods = %v, want one pod with its init and main containers", got[0].agentPods)
 	}
 }
 
@@ -182,16 +176,16 @@ func TestAPendingEntryIsRecordedReportedAndCounted(t *testing.T) { // I-09, I-19
 	if ultra := resolved.Images[images.Name(images.Ultra)]; ultra.From != images.SourceOverride || ultra.Image != ultraNew {
 		t.Errorf("resolved ultra = %+v, want the override", ultra)
 	}
-	if !resolved.Images[images.Name(images.Ultra)].Pending || !resolved.Images[images.Name(images.NodeAgent)].Pending {
-		t.Errorf("resolved ultra = %+v, node-agent = %+v, want both pending",
+	if !resolved.Images[images.Name(images.Ultra)].Pending || resolved.Images[images.Name(images.NodeAgent)].Pending {
+		t.Errorf("resolved ultra = %+v, node-agent = %+v, want ultra alone pending",
 			resolved.Images[images.Name(images.Ultra)], resolved.Images[images.Name(images.NodeAgent)])
 	}
 	var got []string
 	for len(recorder.Events) > 0 {
 		got = append(got, <-recorder.Events)
 	}
-	if countReason(got, "ImageChangePending") != 2 {
-		t.Errorf("events = %v, want ImageChangePending for each", got)
+	if countReason(got, "ImageChangePending") != 1 {
+		t.Errorf("events = %v, want ImageChangePending for ultra", got)
 	}
 	if v := testutil.ToFloat64(pendingState.WithLabelValues(string(images.Ultra), "")); v != 1 {
 		t.Errorf("simplyblock_images_pending_state for ultra = %v, want 1", v)
