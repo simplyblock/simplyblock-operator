@@ -1155,14 +1155,16 @@ func main() {
 	// registers, and a run without this client concludes it from the nodes
 	// alone rather than failing.
 	operatorOpsDiscovery, err := discovery.NewDiscoveryClientForConfig(cfg)
-	// servedAPIs is the one cache of served-API answers every reconciler asks,
-	// so one question is one discovery request per window for the operator.
-	// Without a client it refuses every question rather than answering one.
-	servedAPIs := &served.Cache{TTL: served.DefaultTTL}
 	if err != nil {
 		setupLog.Error(err, "unable to build a discovery client; "+
 			"a discovery run will read the distribution from the nodes alone")
-	} else {
+	}
+	// servedAPIs is the cache of served-API answers the reconcilers share, so
+	// one question is one discovery request per window for all of them. The
+	// driver's snapshot questions go to it. Without a client it refuses every
+	// question rather than answering one.
+	servedAPIs := &served.Cache{TTL: served.DefaultTTL}
+	if err == nil {
 		servedAPIs.Discovery = operatorOpsDiscovery
 	}
 

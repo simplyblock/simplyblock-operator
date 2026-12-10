@@ -151,7 +151,7 @@ func get(ctx context.Context, c client.Client, kind string, key client.ObjectKey
 	gk := schema.GroupKind{Group: Group, Kind: kind}
 	mapping, err := served.KindMapping(c.RESTMapper(), gk, Versions...)
 	if err != nil {
-		return fmt.Errorf("resolve the served version of %s: %w", gk, err)
+		return err
 	}
 	if mapping == nil {
 		return apierrors.NewNotFound(schema.GroupResource{Group: Group, Resource: kind}, key.Name)

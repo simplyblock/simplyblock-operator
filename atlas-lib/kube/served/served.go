@@ -95,8 +95,14 @@ func NewestVersion(ctx context.Context, d ResourceLister, group string, versions
 
 // KindServed reports whether the mapper maps the kind at its version.
 func KindServed(m meta.RESTMapper, gvk schema.GroupVersionKind) (bool, error) {
-	mapping, err := KindMapping(m, gvk.GroupKind(), gvk.Version)
-	return mapping != nil, err
+	_, err := m.RESTMapping(gvk.GroupKind(), gvk.Version)
+	switch {
+	case meta.IsNoMatchError(err):
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("look up %s: %w", gvk, err)
+	}
+	return true, nil
 }
 
 // KindMapping returns the mapping of the kind at the first of versions the
