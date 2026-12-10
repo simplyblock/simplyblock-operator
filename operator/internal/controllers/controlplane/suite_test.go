@@ -12,6 +12,7 @@
 package controlplane
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"sync"
@@ -23,6 +24,7 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/images/imagestest"
 )
 
 var (
@@ -34,6 +36,9 @@ var (
 
 // TestMain stops the shared apiserver once, after every test that used it.
 func TestMain(m *testing.M) {
+	if err := SetImageResolver(context.Background(), imagestest.MustResolver()); err != nil {
+		panic(err)
+	}
 	code := m.Run()
 	if sharedEnv != nil {
 		_ = sharedEnv.Stop()

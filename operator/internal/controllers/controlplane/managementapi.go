@@ -38,14 +38,9 @@ import (
 
 	"github.com/simplyblock/atlas/ptr"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/images"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
-
-// fdbExporterImage turns FoundationDB's machine-readable status into Prometheus
-// metrics. It is upstream's exporter mirrored to simplyblock's registry, named
-// with its registry like every other control-plane image, and pinned for the
-// same reason the database's images are.
-const fdbExporterImage = "quay.io/simplyblock-io/foundationdb-exporter:3.1.0"
 
 // managementAPIObjects is everything the ApplyingAPI step writes, in the order it
 // depends on itself: the account and the configuration, then the roles that name
@@ -807,7 +802,7 @@ func fdbExporterDeployment(cp *simplyblockv1alpha2.ControlPlane) *appsv1.Deploym
 		}, peerVolumeIf(peerTLS)...),
 		Containers: []corev1.Container{{
 			Name:  "exporter",
-			Image: fdbExporterImage,
+			Image: image(images.FoundationDBExporter),
 			Env: append([]corev1.EnvVar{
 				{Name: "FDB_CLUSTER_FILE", Value: clusterFilePath},
 			}, peerEnvIf(peerTLS)...),

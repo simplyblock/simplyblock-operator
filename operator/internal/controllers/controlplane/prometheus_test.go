@@ -11,7 +11,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -164,22 +163,6 @@ func TestPrometheusIsANonEssentialComponent(t *testing.T) {
 		}
 	}
 	t.Error("Prometheus is not in the component table")
-}
-
-// Both images are pinned and listed for mirroring.
-func TestPrometheusImagesAreListedForMirroring(t *testing.T) {
-	raw, err := os.ReadFile("../../prerequisites/related-images.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, ref := range []string{prometheusImage} {
-		if !strings.Contains(ref, "@sha256:") {
-			t.Errorf("%s is not pinned by digest", ref)
-		}
-		if !strings.Contains(string(raw), ref) {
-			t.Errorf("%s is missing from related-images.yaml", ref)
-		}
-	}
 }
 
 // Regression: 2026-11-10-prometheus-borrowed-identity. Under mutual TLS every

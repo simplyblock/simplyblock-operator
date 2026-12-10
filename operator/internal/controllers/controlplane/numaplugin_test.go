@@ -22,6 +22,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/images"
 )
 
 // reconciledManaged reconciles a remote control plane, which installs nothing
@@ -34,8 +35,11 @@ func reconciledManaged(t *testing.T, image string) (client.Client, *simplyblockv
 		Data:       map[string][]byte{"token": []byte("a-bearer-token")},
 	}
 	c := newClient(t, cp, secret)
+	if image != "" {
+		withResolver(t, func(c *images.Config) { c.EnvOverrides = map[images.Name]string{images.NUMAPlugin: image} })
+	}
 	r := &ControlPlaneReconciler{
-		Client: c, Scheme: testScheme(t), Prober: &stubProber{ready: true}, NUMAPluginImage: image,
+		Client: c, Scheme: testScheme(t), Prober: &stubProber{ready: true},
 	}
 	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(cp)}); err != nil {
 		t.Fatalf("Reconcile: %v", err)

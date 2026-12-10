@@ -35,6 +35,24 @@ func NothingServed(context.Context, string, ...string) (string, error) { return 
 // serving nothing, with OperatorImage, after edit adjusts the configuration.
 func Resolver(t testing.TB, edit ...func(*images.Config)) *images.Resolver {
 	t.Helper()
+	r, err := newResolver(edit...)
+	if err != nil {
+		t.Fatalf("build the image resolver: %v", err)
+	}
+	return r
+}
+
+// MustResolver is Resolver for a TestMain, which has no testing.TB. It panics
+// on an error, which only a broken base file causes.
+func MustResolver(edit ...func(*images.Config)) *images.Resolver {
+	r, err := newResolver(edit...)
+	if err != nil {
+		panic(err)
+	}
+	return r
+}
+
+func newResolver(edit ...func(*images.Config)) (*images.Resolver, error) {
 	cfg := images.Config{
 		ListPath:      BaseFile(),
 		Distribution:  inventory.DistributionVanilla,
@@ -44,9 +62,5 @@ func Resolver(t testing.TB, edit ...func(*images.Config)) *images.Resolver {
 	for _, e := range edit {
 		e(&cfg)
 	}
-	r, err := images.NewResolver(cfg)
-	if err != nil {
-		t.Fatalf("build the image resolver: %v", err)
-	}
-	return r
+	return images.NewResolver(cfg)
 }

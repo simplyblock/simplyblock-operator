@@ -41,6 +41,7 @@ import (
 
 	"github.com/simplyblock/atlas/statemachine"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/images"
 )
 
 const (
@@ -75,13 +76,12 @@ type ControlPlaneReconciler struct {
 	// phase branches can be exercised without an HTTP server.
 	Prober Prober
 
-	// ImageMirrorRegistry is the registry every image this install deploys is
-	// pulled from on an air-gapped cluster. Empty keeps the upstream registries.
+	// ImageMirrorRegistry is the registry the prerequisites' images are pulled
+	// from on an air-gapped cluster. Empty keeps the upstream registries.
 	ImageMirrorRegistry string
 
-	// NUMAPluginImage is the NUMA device plugin's image. Empty keeps the image
-	// the embedded manifest names.
-	NUMAPluginImage string
+	// Images resolves the images the install deploys (images.yaml).
+	Images *images.Resolver
 
 	// Now, when set, is the clock the tasks hold is measured against. Nil is
 	// time.Now; a test sets it to move time without waiting.
@@ -847,7 +847,9 @@ func errorsAs[T error](err error, target *T) bool {
 // stamps status.lastChecked, and an unfiltered watch turns that write into
 // another reconcile, which probes and stamps again.
 func (r *ControlPlaneReconciler) SetupWithManager(mgr ctrl.Manager) error {
-	SetImageMirrorRegistry(r.ImageMirrorRegistry)
+	if err := SetImageResolver(context.Background(), r.Images); err != nil {
+		return err
+	}
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&simplyblockv1alpha2.ControlPlane{},
 			builder.WithPredicates(predicate.GenerationChangedPredicate{})).

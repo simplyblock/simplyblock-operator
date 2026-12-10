@@ -49,6 +49,7 @@ import (
 
 	"github.com/simplyblock/atlas/ptr"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/images"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
@@ -81,8 +82,6 @@ var fdbBackupGVK = schema.GroupVersionKind{
 // than the deployment's. Moving FoundationDB forward is a release of this
 // operator.
 const (
-	fdbOperatorImage = "quay.io/simplyblock-io/fdb-kubernetes-operator:v2.13.0@sha256:880d19f6d15198c54b5b03073768d1f8231430c7bbcb4fcb7247eece8e0b7687"
-	fdbMonitorImage  = "quay.io/simplyblock-io/fdb-kubernetes-monitor:7.3.63@sha256:348929437e4203dcf38f7788b85b86723c4250c2a5981213a73b8c6fe238fcd2"
 	fdbVersionString = "7.3.63"
 )
 
@@ -268,7 +267,7 @@ func fdbOperatorDeployment(cp *simplyblockv1alpha2.ControlPlane) *appsv1.Deploym
 		}, peerVolumeIf(peerTLS)...),
 		InitContainers: []corev1.Container{{
 			Name:  "foundationdb-kubernetes-init-7-3",
-			Image: image(fdbMonitorImage),
+			Image: image(images.FDBKubernetesMonitor),
 			Args: []string{
 				"--copy-library", "7.3",
 				"--copy-binary", "fdbcli",
@@ -283,7 +282,7 @@ func fdbOperatorDeployment(cp *simplyblockv1alpha2.ControlPlane) *appsv1.Deploym
 		}},
 		Containers: []corev1.Container{{
 			Name:    "manager",
-			Image:   image(fdbOperatorImage),
+			Image:   image(images.FDBKubernetesOperator),
 			Command: []string{"/manager"},
 			Args: []string{
 				"--health-probe-bind-address=:9443",
@@ -591,7 +590,7 @@ func redundancyMode(processes int64) string {
 // which is the form mainContainer.imageConfigs takes: the FoundationDB operator
 // appends the version it is running, so this one image is pulled by tag.
 func fdbMonitorImageRepository() string {
-	ref, _, _ := strings.Cut(image(fdbMonitorImage), "@")
+	ref, _, _ := strings.Cut(image(images.FDBKubernetesMonitor), "@")
 	if i := strings.LastIndex(ref, ":"); i > strings.LastIndex(ref, "/") {
 		ref = ref[:i]
 	}

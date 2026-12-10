@@ -43,6 +43,7 @@ import (
 
 	"github.com/simplyblock/atlas/ptr"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/images"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
@@ -164,7 +165,7 @@ func fdbCommandJob(
 		Tolerations:   append(foundationDBTolerations(cp), cordonToleration()),
 		Containers: []corev1.Container{{
 			Name:            "fdbcli",
-			Image:           image(fdbMonitorImage),
+			Image:           image(images.FDBKubernetesMonitor),
 			ImagePullPolicy: corev1.PullIfNotPresent,
 			Command:         []string{"/bin/sh", "-c", fdbcliScript, "fdbcli"},
 			Args:            []string{exec},
@@ -246,7 +247,7 @@ func sentinelJob(
 					Tolerations:   append(foundationDBTolerations(cp), cordonToleration()),
 					Containers: []corev1.Container{{
 						Name:            "sentinel",
-						Image:           image(fdbMonitorImage),
+						Image:           image(images.FDBKubernetesMonitor),
 						ImagePullPolicy: corev1.PullIfNotPresent,
 						Command:         []string{"sleep", "infinity"},
 						Resources: corev1.ResourceRequirements{
