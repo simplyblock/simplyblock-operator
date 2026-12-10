@@ -812,9 +812,6 @@ func TestTheSharedBlocksStayFrozenOnAStorageCluster(t *testing.T) {
 		}
 		return c
 	}
-	withStretched := func() *simplyblockv1alpha2.StorageCluster {
-		return stretchedCluster(leaderWithPeer(siteB), ptr.To(true))
-	}
 
 	for _, tc := range []struct {
 		name   string
@@ -832,10 +829,6 @@ func TestTheSharedBlocksStayFrozenOnAStorageCluster(t *testing.T) {
 			}},
 		{name: "removing the machine config pool", create: withOpenShift, denied: true,
 			mutate: func(s *simplyblockv1alpha2.StorageClusterSpec) { s.StorageNodes.OpenShift.MachineConfigPool = "" }},
-		{name: "changing the site", create: withStretched, denied: true,
-			mutate: func(s *simplyblockv1alpha2.StorageClusterSpec) { s.Stretched.Site = "c" }},
-		{name: "changing the peer site", create: withStretched, denied: true,
-			mutate: func(s *simplyblockv1alpha2.StorageClusterSpec) { s.Stretched.PeerSite = "c" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cluster := tc.create()
@@ -853,4 +846,19 @@ func TestTheSharedBlocksStayFrozenOnAStorageCluster(t *testing.T) {
 			}
 		})
 	}
+}
+
+func expectDenied(t *testing.T, err error, message string) {
+	t.Helper()
+	if err == nil {
+		t.Fatalf("expected the apiserver to refuse the write (%q), but it was accepted", message)
+	}
+	if !strings.Contains(err.Error(), message) {
+		t.Fatalf("refused for the wrong reason, want %q: %v", message, err)
+	}
+}
+
+func cleanup(t *testing.T, c client.Client, obj client.Object) {
+	t.Helper()
+	t.Cleanup(func() { _ = c.Delete(context.Background(), obj) })
 }

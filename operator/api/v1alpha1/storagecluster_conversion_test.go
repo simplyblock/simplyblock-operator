@@ -747,47 +747,24 @@ func TestAnUndeclaredBaselineValuePassesThrough(t *testing.T) {
 	}
 }
 
-// Regression: 2026-10-22-sync-site-dropped-through-v1alpha1. Synchronous
-// replication, and a stretched cluster's site, peer, and role, are hub fields
-// this version has no home for. A cluster read once at v1alpha1 and written
-// back would lose them: enableSyncReplication and stretched are immutable or
-// fixed at creation on the hub, so the write would be refused, and a follower
-// that lost its role would run the create path against a cluster its leader
-// already created.
-func TestStorageClusterStretchedSurvivesTheTripDown(t *testing.T) {
-	hub := &v1alpha2.StorageCluster{
-		ObjectMeta: metav1.ObjectMeta{Name: "c", Namespace: "sb"},
-		Spec: v1alpha2.StorageClusterSpec{
-			EnableSyncReplication: ptr.To(true),
-			Stretched: &v1alpha2.StretchedSpec{
-				Site: "b", PeerSite: "a", Role: v1alpha2.StretchedRoleFollower,
-			},
-		},
-		Status: v1alpha2.StorageClusterStatus{
-			Stretched: &v1alpha2.StretchedStatus{
-				Role: v1alpha2.StretchedRoleFollower, LostSite: "a", SiteRecord: "fencing",
-				PeerNodes: 3, PeerNodesOnline: 2,
-			},
-		},
-	}
-
-	var stored StorageCluster
-	if err := stored.ConvertFrom(hub); err != nil {
-		t.Fatalf("ConvertFrom: %v", err)
-	}
-	var back v1alpha2.StorageCluster
-	if err := stored.ConvertTo(&back); err != nil {
+// An object an operator with the old synchronous replication converted down
+// carries its notes on enableSyncReplication and the stretched blocks. The hub
+// has no such fields any more, so converting up drops the notes rather than
+// carry them on a v1alpha2 object nothing reads them from.
+func TestStorageClusterRetiredSyncNotesAreDroppedOnTheWayUp(t *testing.T) {
+	stored := StorageCluster{ObjectMeta: metav1.ObjectMeta{Name: "c", Namespace: "sb", Annotations: map[string]string{
+		"storage.simplyblock.io/conversion-spec.enableSyncReplication": "true",
+		"storage.simplyblock.io/conversion-spec.stretched":             `{"site":"b","peerSite":"a","role":"Follower"}`,
+		"storage.simplyblock.io/conversion-status.stretched":           `{"role":"Follower"}`,
+	}}}
+	var hub v1alpha2.StorageCluster
+	if err := stored.ConvertTo(&hub); err != nil {
 		t.Fatalf("ConvertTo: %v", err)
 	}
-
-	if diff := cmp.Diff(hub.Spec.EnableSyncReplication, back.Spec.EnableSyncReplication); diff != "" {
-		t.Errorf("spec.enableSyncReplication did not survive (-want +got):\n%s", diff)
-	}
-	if diff := cmp.Diff(hub.Spec.Stretched, back.Spec.Stretched); diff != "" {
-		t.Errorf("spec.stretched did not survive (-want +got):\n%s", diff)
-	}
-	if diff := cmp.Diff(hub.Status.Stretched, back.Status.Stretched); diff != "" {
-		t.Errorf("status.stretched did not survive (-want +got):\n%s", diff)
+	for _, key := range retiredClusterKeys {
+		if v, kept := hub.Annotations[key]; kept {
+			t.Errorf("the hub object carries %s = %q", key, v)
+		}
 	}
 }
 

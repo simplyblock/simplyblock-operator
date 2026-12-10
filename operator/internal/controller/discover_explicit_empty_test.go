@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
-// A StorageSiteDeployment or StretchedCluster written with explicit empties in
+// A StorageSiteDeployment written with explicit empties in
 // its discover block (workers: [], nodeSelector: {}) must take the
 // controller's finalizer write. The block's immutability rule compares it as
 // stored, and a typed update re-serializes the spec through omitempty, which
@@ -89,28 +89,5 @@ func TestASiteDeploymentWithAnExplicitlyEmptyDiscoverTakesItsFinalizer(t *testin
 	}
 	if len(got.Finalizers) == 0 {
 		t.Error("the StorageSiteDeployment carries no finalizer")
-	}
-}
-
-func TestAStretchedClusterWithAnExplicitlyEmptySiteDiscoverTakesItsFinalizer(t *testing.T) {
-	c, scheme := discoverEnvClient(t)
-	key := createUnstructured(t, c, "StretchedCluster", map[string]any{
-		"clusterName": "stretched",
-		"sites": []any{
-			map[string]any{"cluster": "site-a", "site": "a", "role": "Leader", "discover": explicitEmpties()},
-			map[string]any{"cluster": "site-b", "site": "b", "role": "Follower", "discover": explicitEmpties()},
-		},
-	})
-
-	r := &StretchedClusterReconciler{Client: c, Scheme: scheme}
-	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: key}); err != nil {
-		t.Fatalf("the finalizer write was refused: %v", err)
-	}
-	var got simplyblockv1alpha2.StretchedCluster
-	if err := c.Get(context.Background(), key, &got); err != nil {
-		t.Fatal(err)
-	}
-	if len(got.Finalizers) == 0 {
-		t.Error("the StretchedCluster carries no finalizer")
 	}
 }

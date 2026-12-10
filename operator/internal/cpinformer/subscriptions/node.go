@@ -44,8 +44,6 @@ type NodeDTO struct {
 	LvolPort      int32  `json:"lvol_subsys_port"`
 	NVMeOFPort    int32  `json:"nvmf_port"`
 	FailureDomain int    `json:"failure_domain"`
-	// Site is the node's sync-replication site, empty off a sync cluster.
-	Site string `json:"site"`
 	// Socket is the NUMA socket the node runs on, nil from a control plane that
 	// does not report it. It is what tells a multi-socket worker's nodes apart.
 	Socket *int32 `json:"socket,omitempty"`

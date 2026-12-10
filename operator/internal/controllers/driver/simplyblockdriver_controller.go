@@ -123,10 +123,6 @@ type SimplyblockDriverReconciler struct {
 	// status.snapshotSupport records (§4.1).
 	Snapshots SnapshotAPI
 
-	// SiteLink, when set, has the CSI controller join this site's site link,
-	// which the operator runs on a member of a stretched cluster.
-	SiteLink *SiteLinkConfig
-
 	// MDSState runs the metadata server's state volume, allowed hosts, and
 	// scale for each storage cluster. Nil leaves them to nobody, which is the
 	// state of an operator that has no control-plane client wired for it.
@@ -512,7 +508,7 @@ func (r *SimplyblockDriverReconciler) desired(
 	if err != nil {
 		return nil, err
 	}
-	controller := withGroupSnapshotAPI(withSiteLink(controllerStatefulSet(d, image), r.SiteLink), d, groupVersion)
+	controller := withGroupSnapshotAPI(controllerStatefulSet(d, image), d, groupVersion)
 	objects = append(objects, nodeDaemonSet(d, image), controller, csiDriver(d))
 
 	// The class is this deployment's and is applied wherever the kinds exist,

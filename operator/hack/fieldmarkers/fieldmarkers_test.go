@@ -30,7 +30,7 @@ func TestCollectManagedFieldsCarrySegmentsAndWriters(t *testing.T) {
 			{Path: "spec.inherited", Segments: []string{"spec", "inherited"}},
 			{Path: "spec.owner", Segments: []string{"spec", "owner"}},
 			{Path: "spec.parts.serial", Segments: []string{"spec", "parts", "serial"}},
-			{Path: "spec.steward", Segments: []string{"spec", "steward"}, Writers: []string{"hub"}},
+			{Path: "spec.steward", Segments: []string{"spec", "steward"}, Writers: []string{"csi"}},
 			{Path: "spec.tree.label", Segments: []string{"spec", "tree", "label"}},
 			{Path: "status.phase", Segments: []string{"status", "phase"}},
 		}},
@@ -48,7 +48,7 @@ func TestCollectRefusesAnUnknownWriter(t *testing.T) {
 }
 
 func TestCollectRefusesArgumentsOnOtherMarkers(t *testing.T) {
-	if _, err := parseMarker("invisible:writers=hub"); err == nil {
+	if _, err := parseMarker("invisible:writers=csi"); err == nil {
 		t.Fatal("parseMarker accepted arguments on +simplyblock:invisible")
 	}
 }
@@ -60,7 +60,7 @@ func TestRenderWebhookRegistersEachKindAndSkipsStatus(t *testing.T) {
 	managed := Managed{
 		"fixture.simplyblock.io/Widget": {"v1beta1": {
 			{Path: "spec.owner", Segments: []string{"spec", "owner"}},
-			{Path: "spec.steward", Segments: []string{"spec", "steward"}, Writers: []string{"hub"}},
+			{Path: "spec.steward", Segments: []string{"spec", "steward"}, Writers: []string{"csi"}},
 			{Path: "status.phase", Segments: []string{"status", "phase"}},
 		}},
 		"fixture.simplyblock.io/Statusonly": {"v1beta1": {
@@ -90,7 +90,7 @@ func TestRenderWebhookRegistersEachKindAndSkipsStatus(t *testing.T) {
 			"versions=v1beta1,name=vmanaged-widgets.fixture.simplyblock.io,admissionReviewVersions=v1",
 		`{Group: "fixture.simplyblock.io", Version: "v1beta1", Kind: "Widget"}: {`,
 		`{Path: "spec.owner", Segments: []string{"spec", "owner"}},`,
-		`{Path: "spec.steward", Segments: []string{"spec", "steward"}, Writers: []string{"hub"}},`,
+		`{Path: "spec.steward", Segments: []string{"spec", "steward"}, Writers: []string{"csi"}},`,
 	} {
 		if !strings.Contains(src, want) {
 			t.Errorf("rendered file lacks %q\n%s", want, src)

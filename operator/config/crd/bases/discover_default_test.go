@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
-// A StorageSiteDeployment or StretchedCluster written in YAML without its
+// A StorageSiteDeployment written in YAML without its
 // discover block must still take the controller's typed updates. The Go type
 // holds discover as a plain struct, so every typed write sends discover: {},
 // and the immutability rule must not read that as a new discovery.
@@ -51,16 +51,4 @@ func TestSiteDeploymentWithoutDiscoverTakesATypedUpdate(t *testing.T) {
 	d := &simplyblockv1alpha2.StorageSiteDeployment{}
 	createWithoutDiscover(t, "StorageSiteDeployment", map[string]any{"cluster": "site-a"}, d)
 	addFinalizer(t, d)
-}
-
-func TestStretchedClusterWithoutDiscoverTakesATypedUpdate(t *testing.T) {
-	c := &simplyblockv1alpha2.StretchedCluster{}
-	createWithoutDiscover(t, "StretchedCluster", map[string]any{
-		"clusterName": "stretched",
-		"sites": []any{
-			map[string]any{"cluster": "site-a", "site": "a", "role": "Leader"},
-			map[string]any{"cluster": "site-b", "site": "b", "role": "Follower"},
-		},
-	}, c)
-	addFinalizer(t, c)
 }

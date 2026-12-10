@@ -10,7 +10,7 @@
 // spec.volumeDefaults is a default a class may override, and an override is
 // information. Two things are not: the cluster and pool the class reaches,
 // which is where its volumes are provisioned, and the stripe, which the pool's
-// admission checks (its node count, a stretched cluster) were made for. A
+// admission check (its node count) was made for. A
 // class departing from either is a disagreement.
 
 package pool

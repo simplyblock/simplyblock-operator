@@ -23,6 +23,7 @@ import (
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/tools/events"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
@@ -604,4 +605,57 @@ func TestALateActivationIsNotObservedAsAnExpansion(t *testing.T) {
 	if count := testutil.CollectAndCount(expansionDurationSeconds); count != 0 {
 		t.Errorf("a late activation recorded %d expansion durations; it would count the time spent Failed", count)
 	}
+}
+
+func raisedOps(t *testing.T, c client.Client) int {
+	t.Helper()
+	var ops simplyblockv1alpha2.StorageClusterOpsList
+	if err := c.List(context.Background(), &ops); err != nil {
+		t.Fatalf("listing the operations: %v", err)
+	}
+	return len(ops.Items)
+}
+
+func emitted(r *ClusterDeploymentConfigReconciler, reason string) bool {
+	recorder, ok := r.Recorder.(*events.FakeRecorder)
+	if !ok {
+		return false
+	}
+	for {
+		select {
+		case e := <-recorder.Events:
+			if strings.Contains(e, reason) {
+				return true
+			}
+		default:
+			return false
+		}
+	}
+}
+
+// withActivatingStep puts the document on the Activating step with the given
+// deadline, as a pass that entered the step earlier left it.
+func withActivatingStep(t *testing.T, r *ClusterDeploymentConfigReconciler, config *simplyblockv1alpha2.ClusterDeploymentConfig, deadline time.Time) *simplyblockv1alpha2.ClusterDeploymentConfig {
+	t.Helper()
+	ctx := context.Background()
+	var fresh simplyblockv1alpha2.ClusterDeploymentConfig
+	if err := r.Get(ctx, client.ObjectKeyFromObject(config), &fresh); err != nil {
+		t.Fatalf("reading the document: %v", err)
+	}
+	when := metav1.NewTime(deadline)
+	fresh.Status.Phase = simplyblockv1alpha2.ClusterDeploymentConfigPhaseExpanding
+	fresh.Status.Step = statemachine.KubeSnapshot{State: string(stepActivating), Deadline: &when}
+	if err := r.Status().Update(ctx, &fresh); err != nil {
+		t.Fatalf("writing the step: %v", err)
+	}
+	return &fresh
+}
+
+func reread(t *testing.T, r *ClusterDeploymentConfigReconciler, config *simplyblockv1alpha2.ClusterDeploymentConfig) *simplyblockv1alpha2.ClusterDeploymentConfig {
+	t.Helper()
+	var fresh simplyblockv1alpha2.ClusterDeploymentConfig
+	if err := r.Get(context.Background(), client.ObjectKeyFromObject(config), &fresh); err != nil {
+		t.Fatalf("reading the document: %v", err)
+	}
+	return &fresh
 }

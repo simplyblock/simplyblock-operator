@@ -41,8 +41,8 @@ type WidgetSpec struct {
 	// +simplyblock:operatorManaged
 	Owner string `json:"owner,omitempty"`
 
-	// Steward is written by the operator and by the hub's work agent.
-	// +simplyblock:operatorManaged:writers=hub
+	// Steward is written by the operator and by the CSI controller.
+	// +simplyblock:operatorManaged:writers=csi
 	Steward string `json:"steward,omitempty"`
 
 	// Bookkeeping is the operator's own.

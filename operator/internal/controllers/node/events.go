@@ -29,13 +29,8 @@ const (
 	// controller, and the event is the only thing that distinguishes them.
 	ClusterNotReady      = "ClusterNotReady"
 	FailureDomainMissing = "FailureDomainMissing"
-	SiteMissing          = "SiteMissing"
-	// RemoteNodeAdded and RemoteNodeRemoved are a stretched cluster's other-site
-	// node appearing in, or leaving, this site's listing.
-	RemoteNodeAdded   = "RemoteNodeAdded"
-	RemoteNodeRemoved = "RemoteNodeRemoved"
-	HostUnreachable   = "HostUnreachable"
-	AwaitingSlot      = "AwaitingSlot"
+	HostUnreachable      = "HostUnreachable"
+	AwaitingSlot         = "AwaitingSlot"
 
 	// AwaitingArray is a node of a multi-attach cluster held before its add,
 	// because adding it creates its LUN on the cluster's storage array and the

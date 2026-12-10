@@ -14,6 +14,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+
+	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 )
 
 // workerAt is the Kubernetes worker of the fleet's node i, and the
@@ -50,7 +52,7 @@ func TestAPodOlderThanTheWalkIsDeleted(t *testing.T) {
 	worker, pod := workerAt(0, started.Add(-72*time.Hour), true)
 	r := newOpsReconciler(t, rollingAPI(newRollingFleet(nodeA)), &recorder{}, newTestCluster(), ops, worker, pod)
 
-	if done, err := r.refreshPod(context.Background(), ops, testClusterUUID, newRollingFleet(nodeA).nodes(), nodeA); err != nil || done {
+	if done, err := r.refreshPod(context.Background(), ops, newRollingFleet(nodeA).nodes(), nodeA); err != nil || done {
 		t.Fatalf("refreshPod = %v, %v; want the old pod deleted and the step still running", done, err)
 	}
 	if podExists(t, r, pod.Name) {
@@ -70,13 +72,13 @@ func TestAReplacementPodIsTheRefreshAndIsNotDeleted(t *testing.T) {
 	r := newOpsReconciler(t, rollingAPI(newRollingFleet(nodeA)), &recorder{}, newTestCluster(), ops, worker, pod)
 	nodes := newRollingFleet(nodeA).nodes()
 
-	if done, err := r.refreshPod(context.Background(), ops, testClusterUUID, nodes, nodeA); err != nil || !done {
+	if done, err := r.refreshPod(context.Background(), ops, nodes, nodeA); err != nil || !done {
 		t.Fatalf("refreshPod = %v, %v; want the replacement counted as the refresh", done, err)
 	}
 	if !podExists(t, r, pod.Name) {
 		t.Fatal("the replacement pod was deleted")
 	}
-	if done, err := r.awaitPod(context.Background(), ops, testClusterUUID, nodes, nodeA); err != nil || done {
+	if done, err := r.awaitPod(context.Background(), ops, nodes, nodeA); err != nil || done {
 		t.Errorf("awaitPod = %v, %v; want held until the replacement is Ready", done, err)
 	}
 }
@@ -88,7 +90,12 @@ func TestTheOldPodIsNotTakenForItsReplacement(t *testing.T) {
 	worker, pod := workerAt(0, started.Add(-time.Hour), true)
 	r := newOpsReconciler(t, rollingAPI(newRollingFleet(nodeA)), &recorder{}, newTestCluster(), ops, worker, pod)
 
-	if done, err := r.awaitPod(context.Background(), ops, testClusterUUID, newRollingFleet(nodeA).nodes(), nodeA); err != nil || done {
+	if done, err := r.awaitPod(context.Background(), ops, newRollingFleet(nodeA).nodes(), nodeA); err != nil || done {
 		t.Errorf("awaitPod = %v, %v; want held: the Ready pod predates the walk", done, err)
 	}
+}
+
+func refreshingOps(created time.Time) *simplyblockv1alpha2.StorageClusterOps {
+	return newTestOps(simplyblockv1alpha2.StorageClusterOpsActionRollingRestart,
+		func(o *simplyblockv1alpha2.StorageClusterOps) { o.CreationTimestamp = metav1.NewTime(created) })
 }

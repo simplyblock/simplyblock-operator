@@ -86,6 +86,16 @@ const (
 	annoV1Alpha1MetricsBackend = "storage.simplyblock.io/v1alpha1-volumeAutoPlacement.metricsBackend"
 )
 
+// retiredClusterKeys are the annotations an operator with the old synchronous
+// replication stashed enableSyncReplication and the stretched blocks under. The
+// hub has no such fields any more, so converting up drops them rather than
+// leave a note about a field nothing reads.
+var retiredClusterKeys = []string{
+	"storage.simplyblock.io/conversion-spec.enableSyncReplication",
+	"storage.simplyblock.io/conversion-spec.stretched",
+	"storage.simplyblock.io/conversion-status.stretched",
+}
+
 // The annotations holding the hub fields this version cannot express. The key
 // names the field's path in the hub, so that reading the metadata of a stored
 // object says which field each value belongs to without consulting this file.
@@ -93,9 +103,7 @@ const (
 	annoClusterBackupBucket = "storage.simplyblock.io/conversion-spec.backup.bucket"
 	annoClusterBackupRegion = "storage.simplyblock.io/conversion-spec.backup.region"
 	annoClusterDeviceClass  = "storage.simplyblock.io/conversion-spec.deviceClass"
-	annoClusterSync         = "storage.simplyblock.io/conversion-spec.enableSyncReplication"
 	annoClusterFlexGeometry = "storage.simplyblock.io/conversion-spec.flexGeometry"
-	annoClusterStretched    = "storage.simplyblock.io/conversion-spec.stretched"
 
 	// The service classes have no counterpart in this version.
 	annoClusterServiceClasses       = "storage.simplyblock.io/conversion-spec.serviceClasses"
@@ -104,12 +112,11 @@ const (
 	// The realignment switch needs no key here. Both versions default it to on
 	// and the hub states that default by negation, so the pair round-trips
 	// through negate alone and there is nothing the stored shape cannot say.
-	annoClusterStatusPhase     = "storage.simplyblock.io/conversion-status.phase"
-	annoClusterStatusStep      = "storage.simplyblock.io/conversion-status.step"
-	annoClusterStatusTasks     = "storage.simplyblock.io/conversion-status.tasks"
-	annoClusterStatusMessage   = "storage.simplyblock.io/conversion-status.message"
-	annoClusterStatusObserved  = "storage.simplyblock.io/conversion-status.observedGeneration"
-	annoClusterStatusStretched = "storage.simplyblock.io/conversion-status.stretched"
+	annoClusterStatusPhase    = "storage.simplyblock.io/conversion-status.phase"
+	annoClusterStatusStep     = "storage.simplyblock.io/conversion-status.step"
+	annoClusterStatusTasks    = "storage.simplyblock.io/conversion-status.tasks"
+	annoClusterStatusMessage  = "storage.simplyblock.io/conversion-status.message"
+	annoClusterStatusObserved = "storage.simplyblock.io/conversion-status.observedGeneration"
 
 	// The failure-domain mapping has no v1alpha1 field, and losing it would
 	// let a later deployment give a label another index than its nodes run
@@ -456,10 +463,7 @@ func stashClusterHubOnly(meta *metav1.ObjectMeta, src *v1alpha2.StorageCluster) 
 		value any
 	}{
 		{annoClusterDeviceClass, deviceClass},
-		{annoClusterSync, src.Spec.EnableSyncReplication},
 		{annoClusterFlexGeometry, src.Spec.FlexGeometry},
-		{annoClusterStretched, src.Spec.Stretched},
-		{annoClusterStatusStretched, src.Status.Stretched},
 		{annoClusterServiceClasses, src.Spec.ServiceClasses},
 		{annoClusterStatusServiceClasses, src.Status.ServiceClasses},
 		{annoClusterStatusPhase, string(src.Status.Phase)},
@@ -537,6 +541,7 @@ func restoreClusterHubOnly(meta *metav1.ObjectMeta, dst *v1alpha2.StorageCluster
 		deviceClass = string(v1alpha2.StorageClusterDeviceClassNVMe)
 	}
 	dst.Spec.DeviceClass = v1alpha2.StorageClusterDeviceClass(deviceClass)
+	clear(meta, retiredClusterKeys...)
 	if err := unstash(meta, annoClusterStatusPhase, &phase); err != nil {
 		return err
 	}
@@ -557,10 +562,7 @@ func restoreClusterHubOnly(meta *metav1.ObjectMeta, dst *v1alpha2.StorageCluster
 		key    string
 		target any
 	}{
-		{annoClusterSync, &dst.Spec.EnableSyncReplication},
 		{annoClusterFlexGeometry, &dst.Spec.FlexGeometry},
-		{annoClusterStretched, &dst.Spec.Stretched},
-		{annoClusterStatusStretched, &dst.Status.Stretched},
 		{annoClusterServiceClasses, &dst.Spec.ServiceClasses},
 		{annoClusterStatusServiceClasses, &dst.Status.ServiceClasses},
 		{annoClusterStatusTasks, &dst.Status.Tasks},
