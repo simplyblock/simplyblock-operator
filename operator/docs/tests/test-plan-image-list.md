@@ -82,7 +82,7 @@ File: `operator/internal/images/match_test.go`
 | U-18 | Only an `apiVersion` alternative matches: its image applies                                               | Positive | —    |
 | U-19 | An alternative naming both matchers beats an alternative naming one when both match                       | Positive | —    |
 | U-20 | An alternative naming both matchers where only one holds does not match                                   | Negative | —    |
-| U-21 | The snapshotter of design §4.3 resolves to the image its table states, for all six rows                   | Positive | —    |
+| U-21 | The snapshotter of design §4.3 resolves to the image its table states, for all seven rows                 | Positive | —    |
 | U-22 | An `apiVersion` alternative on a cluster that serves a different version of the same group does not match | Negative | —    |
 | U-23 | An entry with a top-level `environment` is not deployed on another distribution (`All` omits it)          | Negative | —    |
 
@@ -213,19 +213,19 @@ File: the existing test file of each call site, and `atlas-lib/kube/served/scan_
 File: `operator/internal/images/resolver_test.go`, except U-92, which renders
 the chart with `helm template`.
 
-| #    | Scenario                                                                                                                                                                                                      | Type     | Test |
-|------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
-| U-82 | `ResolveForCluster` returns the image of the cluster's key over the image in `overrides.yaml`                                                                                                                 | Positive | —    |
-| U-83 | `ResolveForCluster` for a cluster without a key returns the image in `overrides.yaml`, and the sealed file's without one                                                                                      | Positive | —    |
-| U-84 | A key for `storage/production` leaves the resolution of `storage/staging` unchanged                                                                                                                           | Negative | —    |
-| U-85 | Two clusters named `production` in the namespaces `a` and `b` resolve independently, each from its own key                                                                                                    | Negative | —    |
-| U-86 | The key `a.b.c-overrides.yaml` parses as namespace `a` and cluster `b.c`, and `x-overrides.yaml`, which has no dot, and `a.-overrides.yaml`, which has an empty name, are ignored with `ImageOverrideIgnored` | Boundary | —    |
-| U-87 | The key `a.x-overrides-overrides.yaml` parses as cluster `x-overrides`                                                                                                                                        | Boundary | —    |
-| U-88 | A cluster key naming `csi-provisioner`, an `Installation` entry, is ignored with `ImageOverrideIgnored`, and the installation's image applies                                                                 | Negative | —    |
-| U-89 | A `StorageCluster`'s own `spec.storageNodes.spdkImage` wins over its cluster key (`ResolveForCluster` with `For(cluster)`)                                                                                    | Positive | —    |
-| U-90 | `names.go` declares `ultra`, `spdk-proxy`, `node-agent`, `talosctl`, and `rebalancer` as `ClusterScoped` and every other entry as `Name`, and `Name(images.Ultra)` keys the `SpecSource` table                | Positive | —    |
-| U-91 | `All` lists a cluster under `clusters` only for the entries its key changes, and omits a cluster whose key repeats the installation's images                                                                  | Boundary | —    |
-| U-92 | `images.clusterOverrides` keyed by `storage/production` renders the key `storage.production-overrides.yaml` with the same entries                                                                             | Positive | —    |
+| #    | Scenario                                                                                                                                                                                                                                                | Type     | Test |
+|------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| U-82 | `ResolveForCluster` returns the image of the cluster's key over the image in `overrides.yaml`                                                                                                                                                           | Positive | —    |
+| U-83 | `ResolveForCluster` for a cluster without a key returns the image in `overrides.yaml`, and the sealed file's without one                                                                                                                                | Positive | —    |
+| U-84 | A key for `storage/production` leaves the resolution of `storage/staging` unchanged                                                                                                                                                                     | Negative | —    |
+| U-85 | Two clusters named `production` in the namespaces `a` and `b` resolve independently, each from its own key                                                                                                                                              | Negative | —    |
+| U-86 | The key `a.b.c-overrides.yaml` parses as namespace `a` and cluster `b.c`, and `x-overrides.yaml`, which has no dot, and `a.-overrides.yaml`, which has an empty name, are ignored with `ImageOverrideIgnored`                                           | Boundary | —    |
+| U-87 | The key `a.x-overrides-overrides.yaml` parses as cluster `x-overrides`                                                                                                                                                                                  | Boundary | —    |
+| U-88 | A cluster key naming `csi-provisioner`, an `Installation` entry, is ignored with `ImageOverrideIgnored`, and the installation's image applies                                                                                                           | Negative | —    |
+| U-89 | A `StorageCluster`'s own `spec.storageNodes.spdkImage` wins over its cluster key (`ResolveForCluster` with `For(cluster)`)                                                                                                                              | Positive | —    |
+| U-90 | `names.go` declares `ultra`, `node-agent`, and `rebalancer` as `ClusterScoped`, and `spdk-proxy` and `talosctl` once they have entries (design §15, question 11), and every other entry as `Name`, and `Name(images.Ultra)` keys the `SpecSource` table | Positive | —    |
+| U-91 | `All` lists a cluster under `clusters` only for the entries its key changes, and omits a cluster whose key repeats the installation's images                                                                                                            | Boundary | —    |
+| U-92 | `images.clusterOverrides` keyed by `storage/production` renders the key `storage.production-overrides.yaml` with the same entries                                                                                                                       | Positive | —    |
 
 ### Rejection (design §4.3, §4.4, §6.1, §6.2, §6.5)
 
@@ -287,25 +287,25 @@ File: `operator/internal/images/compare_test.go` and `spec_test.go`
 
 File: `operator/internal/images/spec_test.go` and `list_test.go`
 
-| #         | Scenario                                                                                                                                                                                                                                                             | Type     | Test |
-|-----------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
-| U-121     | Each field of the design §6.4 table resolves its entry with `From: Spec`, one row per field                                                                                                                                                                          | Positive | —    |
-| ~~U-122~~ | Superseded by U-167: `objectstore-gateway` has a default (design §4.2)                                                                                                                                                                                               | Positive | —    |
-| ~~U-123~~ | Obsolete: no entry is of `source: spec` (design §4.2)                                                                                                                                                                                                                | Negative | —    |
-| ~~U-124~~ | Obsolete: no entry is of `source: spec` (design §4.2)                                                                                                                                                                                                                | Boundary | —    |
-| U-125     | `node-agent` with `For(cluster), For(controlPlane)` returns the cluster's `spec.storageNodes.image`, else the local control plane's image, else the managed control plane's `storageNodeImage`, and only under a managed control plane without one the cluster's key | Positive | —    |
-| U-126     | A key for `node-agent` under a local control plane changes no resolution                                                                                                                                                                                             | Negative | —    |
-| U-127     | `rebalancer` and `talosctl` resolve per cluster: a key for one cluster leaves the other's resolution unchanged                                                                                                                                                       | Negative | —    |
+| #         | Scenario                                                                                                                                                                                                                                                                                                  | Type     | Test |
+|-----------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| U-121     | Each field of the design §6.4 table resolves its entry with `From: Spec`, one row per field                                                                                                                                                                                                               | Positive | —    |
+| ~~U-122~~ | Superseded by U-167: `objectstore-gateway` has a default (design §4.2)                                                                                                                                                                                                                                    | Positive | —    |
+| ~~U-123~~ | Obsolete: no entry is of `source: spec` (design §4.2)                                                                                                                                                                                                                                                     | Negative | —    |
+| ~~U-124~~ | Obsolete: no entry is of `source: spec` (design §4.2)                                                                                                                                                                                                                                                     | Boundary | —    |
+| U-125     | `node-agent` with `For(cluster)` and `DefaultFrom(controlPlane)` returns the cluster's `spec.storageNodes.image`, else the cluster's keys, else `overrides.yaml`, else the local control plane's image or the managed control plane's `storageNodeImage` with `From: ControlPlane`, else the list's entry | Positive | —    |
+| U-126     | A key for `node-agent` under a local control plane decides over the control plane's image                                                                                                                                                                                                                 | Negative | —    |
+| U-127     | `rebalancer` and `talosctl` resolve per cluster: a key for one cluster leaves the other's resolution unchanged                                                                                                                                                                                            | Negative | —    |
 
 ### Environment Variables Before Phase 3 (design §14)
 
 File: `operator/internal/images/resolver_test.go`
 
-| #     | Scenario                                                                                                  | Type     | Test |
-|-------|-----------------------------------------------------------------------------------------------------------|----------|------|
-| U-128 | `SB_NODEPROBE_IMAGE` set: `Resolve` returns it with `From: Override`, and a spec image still wins over it | Positive | —    |
-| U-129 | The variable unset or empty: the release's image applies                                                  | Boundary | —    |
-| U-130 | With `simplyblock-image-overrides` present, the variable is not read: `overrides.yaml` decides alone      | Negative | —    |
+| #     | Scenario                                                                                                    | Type     | Test |
+|-------|-------------------------------------------------------------------------------------------------------------|----------|------|
+| U-128 | `SB_NUMA_PLUGIN_IMAGE` set: `Resolve` returns it with `From: Override`, and a spec image still wins over it | Positive | —    |
+| U-129 | The variable unset or empty: the release's image applies                                                    | Boundary | —    |
+| U-130 | With `simplyblock-image-overrides` present, the variable is not read: `overrides.yaml` decides alone        | Negative | —    |
 
 ### Inspection (design §6.6)
 
@@ -340,7 +340,7 @@ File: `operator/internal/images/match_test.go`, `list_test.go`, and
 | U-147 | An image a `channel` alternative chose is not moved by `repositories`                                                                                                    | Boundary | —    |
 | U-148 | The completeness check fails on a fixture entry deployed under `OpenShiftCertified` with neither a `channel` alternative nor `repositories`, and passes a rejected entry | Negative | —    |
 | U-149 | The completeness check fails on a fixture entry that resolves to `registry.redhat.io` on `Upstream`                                                                      | Negative | —    |
-| U-150 | The tie check enumerates `Upstream` and every declared channel on every distribution, eighty combinations for the snapshotter                                            | Boundary | —    |
+| U-150 | The tie check enumerates `Upstream` and every declared channel on every distribution, fifty-four combinations for the snapshotter                                        | Boundary | —    |
 | U-151 | `SB_IMAGE_CHANNEL` unset or empty is `Upstream`, and a value the file does not declare stops the operator at startup                                                     | Boundary | —    |
 | U-152 | `images list --environment OpenShift --channel OpenShiftCertified` prints only images on the two Red Hat registries                                                      | Positive | —    |
 
@@ -389,15 +389,33 @@ File: `operator/internal/images/list_test.go` and `match_test.go`
 File: `operator/internal/controllers/controlplane/foundationdb_test.go`,
 `operator/internal/images/list_test.go`, and `resolver_test.go`
 
-| #     | Scenario                                                                                                                                                                                                                                                                                                              | Type     | Test |
-|-------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
-| U-171 | The `FoundationDBCluster` the control plane writes carries an `imageConfigs` entry with the mirrored repository plus `@sha256` as `baseImage`, the database version as `version`, and the digest's hex part as `tag`, whose `Image()` is `repo@sha256:<hex>`, followed by one with the bare repository as `baseImage` | Positive | —    |
-| U-172 | The validation fails when the tag of `fdb-kubernetes-monitor` differs from the FoundationDB version the control plane writes                                                                                                                                                                                          | Negative | —    |
-| U-173 | `ultra` resolves to the list's image when `status.defaultSpdkImage` names another, and to a per-cluster key above both                                                                                                                                                                                                | Boundary | —    |
-| U-174 | With a resolution without a digest (a base-file image named by tag, or an override without a digest), the `imageConfigs` entry has the bare repository as `baseImage` and the image's tag as `tag`, and `Image()` is `repo:<tag>`                                                                                     | Boundary | —    |
-| U-175 | With `SB_IMAGE_MIRROR_REGISTRY` set under `OpenShiftCertified`, no image is rewritten: a Red Hat sidecar alternative, an image `repositories` moved, an override, and a per-cluster key all have `Image` equal to `Unmirrored`                                                                                        | Negative | —    |
-| U-176 | With `SB_IMAGE_MIRROR_REGISTRY` set on `Upstream`, the same entries are rewritten                                                                                                                                                                                                                                     | Positive | —    |
-| U-177 | `SB_IMAGE_MIRROR_REGISTRY` set under a channel with `mirror: false` starts the operator with an `ImageMirrorIgnored` warning, and a channel without `mirror` rewrites as `Upstream` does                                                                                                                              | Boundary | —    |
+| #     | Scenario                                                                                                                                                                                                                                                     | Type     | Test |
+|-------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| U-171 | The `FoundationDBCluster` the control plane writes carries an `imageConfigs` entry with the mirrored repository plus `@sha256` as `baseImage`, the database version as `version`, and the digest's hex part as `tag`, whose `Image()` is `repo@sha256:<hex>` | Positive | —    |
+| U-172 | The validation fails when the tag of `fdb-kubernetes-monitor` differs from the FoundationDB version the control plane writes                                                                                                                                 | Negative | —    |
+| U-173 | From Phase 3, `ultra` resolves to the list's image when `status.defaultSpdkImage` names another, and to a per-cluster key above both                                                                                                                         | Boundary | —    |
+| U-174 | With a resolution without a digest (a base-file image named by tag, or an override without a digest), the `imageConfigs` entry has the bare repository as `baseImage` and the image's tag as `tag`, and `Image()` is `repo:<tag>`                            | Boundary | —    |
+| U-175 | With `SB_IMAGE_MIRROR_REGISTRY` set under `OpenShiftCertified`, no image is rewritten: a Red Hat sidecar alternative, an image `repositories` moved, an override, and a per-cluster key all have `Image` equal to `Unmirrored`                               | Negative | —    |
+| U-176 | With `SB_IMAGE_MIRROR_REGISTRY` set on `Upstream`, the same entries are rewritten                                                                                                                                                                            | Positive | —    |
+| U-177 | `SB_IMAGE_MIRROR_REGISTRY` set under a channel with `mirror: false` starts the operator with an `ImageMirrorIgnored` warning, and a channel without `mirror` rewrites as `Upstream` does                                                                     | Boundary | —    |
+
+
+### Version Matching, Channel Scope, Pull References, and the Node Agent's Default (design §4.3, §4.4, §5.4, §6.2, §6.4, §8.6, §8.7)
+
+File: `operator/internal/images/match_test.go`, `list_test.go`,
+`resolution_test.go`, `spec_test.go`, and `resolver_test.go`,
+`operator/internal/controllers/controlplane/foundationdb_test.go`, and, for
+U-184, the chart rendered with `helm template`.
+
+| #     | Scenario                                                                                                                                                                                                     | Type     | Test |
+|-------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| U-178 | With `v1beta2` and `v1` both served, the snapshotter's `apiVersion v1` alternative matches, `apiVersion v1beta2` does not, and the tie check reports no tie                                                  | Positive | —    |
+| U-179 | The completeness check reads a declared channel on its `environment` only: an EKS-only entry without `repositories` passes under `OpenShiftCertified`, and an entry deployed on OpenShift without them fails | Boundary | —    |
+| U-180 | `SamePullReference` is true for `repo:tag@sha256:a` and `repo@sha256:a`, and false for the same digest in another repository or on another registry, where `SameImage` is true                               | Boundary | —    |
+| U-181 | `DefaultFrom` applies only where no field, key, or override names `node-agent`, and a resolution from it carries `From: ControlPlane`                                                                        | Positive | —    |
+| U-182 | During a FoundationDB version change, the `FoundationDBCluster` keeps the previous release's pinned config for the running version beside the new release's, and carries no config with a bare repository    | Positive | —    |
+| U-183 | Before Phase 3, a storage node of a cluster that pins no SPDK image desires `status.defaultSpdkImage`, not the list's `ultra`                                                                                | Negative | —    |
+| U-184 | A non-default `image.rebalancer` renders into `overrides.yaml` as the `rebalancer` override, and `images.overrides` naming `rebalancer` wins over it                                                         | Positive | —    |
 
 ---
 
@@ -503,7 +521,7 @@ File: `operator/internal/controllers/deployment/expansion_images_test.go`, again
 
 | #    | Scenario                                                                                                                                                                                 | Type     | Test |
 |------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
-| I-47 | Upgrading into Phase 3 with `SB_NODEPROBE_IMAGE` set: the created `simplyblock-image-overrides` names that image in `overrides.yaml`, and the node probe keeps running it                | Positive | —    |
+| I-47 | Upgrading into Phase 3 with `SB_NUMA_PLUGIN_IMAGE` set: the created `simplyblock-image-overrides` names that image in `overrides.yaml`, and the NUMA plugin keeps running it             | Positive | —    |
 | I-48 | A `rollout: Auto` entry in the middle of its rollout is never recorded as pending                                                                                                        | Negative | —    |
 | I-49 | Release B moves `ultra`, cluster `a` has a key for it and cluster `b` has none: `b` becomes pending, `a` is unchanged, and one `ImageDefaultChanged` names both clusters and their cases | Positive | —    |
 | I-50 | The operator's write of `resolved.yaml` or `defaults.yaml` enqueues no object of a deploying controller (enqueue count zero)                                                             | Negative | —    |
@@ -520,6 +538,15 @@ File: `operator/internal/controllers/deployment/expansion_images_test.go`, again
 | I-56 | As I-55 with one node's `spdkImage` set to another image: that field stays and keeps deciding for the node, with `ImageFieldKept` on it                                         | Negative | —    |
 | I-57 | First start of Phase 3 with the document gone and every node on one image: the image goes into the key without `writtenBy`, and the fields are cleared                          | Positive | —    |
 | I-58 | As I-57 with the nodes on two images: nothing moves, and `ImageFieldKept` names the nodes                                                                                       | Negative | —    |
+
+
+### Override ConfigMap Events, Rollout Convergence, and Moved References (design §6.2, §8.5, §9.2)
+
+| #    | Scenario                                                                                                                                                                                      | Type     | Test |
+|------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| I-59 | Creating `simplyblock-image-overrides` with an override for `csi-provisioner` where none existed enqueues the driver and updates its StatefulSet, and deleting it returns the release default | Positive | —    |
+| I-60 | A `node-agent` pod whose runtime `imageID` names a platform manifest does not keep the entry pending once the DaemonSet's rollout of the resolved image is complete                           | Boundary | —    |
+| I-61 | An override moved from `quay.io/x@sha256:a` to `mirror.example.com/x@sha256:a` rolls the workload and emits `ImageChanged`                                                                    | Positive | —    |
 
 ---
 
@@ -605,8 +632,8 @@ Live clusters, installed from a release candidate.
 
 | Class       | Scenarios | Covered | Not covered  |
 |-------------|-----------|---------|--------------|
-| Unit        | 177       | 0       | U-01 … U-177 |
-| Integration | 58        | 0       | I-01 … I-58  |
+| Unit        | 184       | 0       | U-01 … U-184 |
+| Integration | 61        | 0       | I-01 … I-61  |
 | Pipeline    | 12        | 0       | P-01 … P-12  |
 | E2E         | 8         | 0       | E-01 … E-08  |
 | Manual      | 1         | 0       | M-01         |
@@ -617,8 +644,8 @@ Live clusters, installed from a release candidate.
 
 | #            | Gap                                                   | Reason                                                                           |
 |--------------|-------------------------------------------------------|----------------------------------------------------------------------------------|
-| U-01 … U-177 | Every unit scenario                                   | The design is a draft. Nothing is implemented                                    |
-| I-01 … I-58  | Every integration scenario                            | The design is a draft. Nothing is implemented                                    |
+| U-01 … U-184 | Every unit scenario                                   | The design is a draft. Nothing is implemented                                    |
+| I-01 … I-61  | Every integration scenario                            | The design is a draft. Nothing is implemented                                    |
 | P-01 … P-12  | Every pipeline scenario                               | The seal job does not exist. Needs a workflow test harness with a local registry |
 | E-01 … E-08  | Every end-to-end scenario                             | Needs a release candidate and air-gapped lab clusters                            |
 | M-01         | Helm upgrade beside the operator's ConfigMap          | Needs a Helm installation on a lab cluster                                       |
