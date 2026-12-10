@@ -57,7 +57,7 @@ Appendices:
 ## Overview
 
 Every image the operator deploys is named once, in one file in the repository:
-the base file, `operator/internal/images/images.yaml`. An entry names one
+the base file, `images.yaml` at the repository root. An entry names one
 component, such as `csi-provisioner`, and gives its default image and the
 alternatives that replace the default on some clusters, or reject the component
 there. An alternative is chosen by the environment the cluster runs (the
@@ -228,7 +228,7 @@ so nothing can choose between those images and the ones on `quay.io`.
 
 ```
 ┌───────────────────────────────────────────────────────────────────────┐
-│ repository: operator/internal/images/images.yaml   (the base file)    │
+│ repository root: images.yaml   (the base file)                        │
 │   every entry names a digest, or a tag the seal resolves              │
 └───────────────┬───────────────────────────────────────────────────────┘
                 │ copied into the operator image (Phase 1)
@@ -1411,7 +1411,7 @@ expansion records it in the key or on the `StorageCluster`.
 
 | Component            | Path                                                                    |
 |----------------------|-------------------------------------------------------------------------|
-| Base file            | `operator/internal/images/images.yaml`                                  |
+| Base file            | `images.yaml` at the repository root                                    |
 | Types and parsing    | `operator/internal/images/list.go` (Appendix A)                         |
 | Matching             | `operator/internal/images/match.go`                                     |
 | Resolver             | `operator/internal/images/resolver.go`                                  |
@@ -1422,8 +1422,15 @@ expansion records it in the key or on the `StorageCluster`.
 | Served-API questions | `atlas-lib/kube/served` (§7)                                            |
 | Inspection command   | `operator/cmd/images.go`, the `images` subcommand of `/manager` (§6.6)  |
 
+The base file sits at the repository root, not beside the package that parses
+it. It lists the images of every component in the repository and of ultra, not
+only the operator's. The operator image is built with the repository root as its
+context, and the seal job and the documentation read the file from there. Only
+the tests of `operator/internal/images` reach across the module boundary for it,
+through one helper that holds the relative path.
+
 The seal tool is a Go command that imports `operator/internal/images`, so the
-merge, the checks, and the matching are the resolver's own code.
+tag resolution, the checks, and the matching are the resolver's own code.
 
 ### 9.2 Reconciliation Trigger
 
@@ -1465,15 +1472,15 @@ No new rules. The operator's ClusterRole already grants `create`, `get`, `list`,
 
 ## 10. Configuration
 
-| Setting                                | Where                          | Default                        | Description                                                                                                      |
-|----------------------------------------|--------------------------------|--------------------------------|------------------------------------------------------------------------------------------------------------------|
-| `overrides.yaml`                       | `simplyblock-images` ConfigMap | empty                          | Image overrides by entry name. Reconfigurable at runtime (§8.5)                                                  |
-| `images.overrides`                     | Chart values                   | `{}`                           | Rendered into `overrides.yaml` (§8.6)                                                                            |
-| `<namespace>.<cluster>-overrides.yaml` | `simplyblock-images` ConfigMap | absent                         | Image overrides for one `StorageCluster`, by entry name. Reconfigurable at runtime (§8.7)                        |
-| `images.clusterOverrides`              | Chart values                   | `{}`                           | Keyed by `<namespace>/<cluster>`, each rendered into that cluster's key (§8.6)                                   |
-| `SB_IMAGE_MIRROR_REGISTRY`             | Operator environment           | unset                          | Mirror registry the resolver rewrites to (§6.1)                                                                  |
-| `SB_IMAGE_CHANNEL`                     | Operator environment           | `Upstream`                     | `OpenShiftCertified` in the certified bundle's CSV, unset everywhere else (§4.3)                                 |
-| `SB_IMAGE_LIST`                        | Operator environment           | `/etc/simplyblock/images.yaml` | Path of the image list: the sealed file, or the base file. `make run` sets it to the base file in the repository |
+| Setting                                | Where                          | Default                        | Description                                                                                                           |
+|----------------------------------------|--------------------------------|--------------------------------|-----------------------------------------------------------------------------------------------------------------------|
+| `overrides.yaml`                       | `simplyblock-images` ConfigMap | empty                          | Image overrides by entry name. Reconfigurable at runtime (§8.5)                                                       |
+| `images.overrides`                     | Chart values                   | `{}`                           | Rendered into `overrides.yaml` (§8.6)                                                                                 |
+| `<namespace>.<cluster>-overrides.yaml` | `simplyblock-images` ConfigMap | absent                         | Image overrides for one `StorageCluster`, by entry name. Reconfigurable at runtime (§8.7)                             |
+| `images.clusterOverrides`              | Chart values                   | `{}`                           | Keyed by `<namespace>/<cluster>`, each rendered into that cluster's key (§8.6)                                        |
+| `SB_IMAGE_MIRROR_REGISTRY`             | Operator environment           | unset                          | Mirror registry the resolver rewrites to (§6.1)                                                                       |
+| `SB_IMAGE_CHANNEL`                     | Operator environment           | `Upstream`                     | `OpenShiftCertified` in the certified bundle's CSV, unset everywhere else (§4.3)                                      |
+| `SB_IMAGE_LIST`                        | Operator environment           | `/etc/simplyblock/images.yaml` | Path of the image list: the sealed file, or the base file. `make run` sets it to `images.yaml` at the repository root |
 
 The four environment variables that carry images today (`SB_NODEPROBE_IMAGE`,
 `SB_NUMA_PLUGIN_IMAGE`, `SIMPLYBLOCK_REBALANCER_IMAGE`, and the CSI plugin image
@@ -1601,7 +1608,8 @@ runs:
    sets `SB_IMAGE_CHANNEL`. And `objectstore-gateway` gains a default, so
    `ObjectStore.spec.image` becomes optional (§4.2). Every entry simplyblock
    builds or re-hosts gets its `repositories`. `build-operator` copies the base
-   file to `/etc/simplyblock/images.yaml` in the operator image.
+   file from the repository root to `/etc/simplyblock/images.yaml` in the
+   operator image.
 2. Each caller replaces its constant or `os.Getenv` with `Resolve`. Every spec
    image field the API carries today gets its `+simplyblock:image` marker, so
    the generator of §6.4 passes from the first commit.
