@@ -128,6 +128,7 @@ manifests: controller-gen yq ## Generate WebhookConfiguration, ClusterRole and C
 .PHONY: generate
 generate: controller-gen openapi ## Generate code containing DeepCopy, DeepCopyInto, and DeepCopyObject method implementations.
 	"$(CONTROLLER_GEN)" object:headerFile="hack/boilerplate.go.txt" paths="./..."
+	go run ./hack/imagenames ../images.yaml internal/images/names.go
 
 # The versions of the metrics group that openapi-gen runs over. There is one
 # today, and the loop is what a second one would need: the generator writes one

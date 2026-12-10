@@ -322,17 +322,14 @@ func (l *List) checkRegistry(ref Reference, c Channel) error {
 	return nil
 }
 
-// FoundationDBMonitor is the entry whose tag the FoundationDB operator builds
-// the database's image from (design §5.4).
-const FoundationDBMonitor Name = "fdb-kubernetes-monitor"
-
 // CheckFoundationDBVersion reports an error when the tag of the FoundationDB
-// monitor's entry is not version, the FoundationDB version the control plane
-// writes.
+// monitor's entry, whose tag the FoundationDB operator builds the database's
+// image from (design §5.4), is not version, the FoundationDB version the
+// control plane writes.
 func (l *List) CheckFoundationDBVersion(version string) error {
-	e, ok := l.Images[FoundationDBMonitor]
+	e, ok := l.Images[FDBKubernetesMonitor]
 	if !ok {
-		return fmt.Errorf("the image list has no %s entry", FoundationDBMonitor)
+		return fmt.Errorf("the image list has no %s entry", FDBKubernetesMonitor)
 	}
 	ref, err := ParseReference(e.Image)
 	if err != nil {
@@ -340,7 +337,7 @@ func (l *List) CheckFoundationDBVersion(version string) error {
 	}
 	if ref.Tag != version {
 		return fmt.Errorf("entry %s is tagged %s, and the control plane writes FoundationDB version %s",
-			FoundationDBMonitor, ref.Tag, version)
+			FDBKubernetesMonitor, ref.Tag, version)
 	}
 	return nil
 }
