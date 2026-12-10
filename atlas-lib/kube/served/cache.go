@@ -9,7 +9,9 @@ package served
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -27,7 +29,9 @@ const DefaultTTL = 2 * time.Minute
 
 // Cache answers the discovery questions of this package from answers at most
 // TTL old. An error is never cached. It is safe for concurrent use, and
-// concurrent askers of one question share one discovery call.
+// concurrent askers of one question share one discovery call and its outcome,
+// an error included, so a server that does not answer is asked once per wave
+// of callers.
 type Cache struct {
 	// Discovery is the client the questions go to.
 	Discovery discovery.DiscoveryInterface
@@ -41,18 +45,25 @@ type Cache struct {
 	answers map[string]*answer
 }
 
-// answer is one question's cached result. Its own mutex serializes askers of
-// the same question without holding up the others.
+// answer is one question's cached result, and the call answering it now.
 type answer struct {
-	mu      sync.Mutex
 	value   any
 	askedAt time.Time
 	valid   bool
+	flight  *flight
+}
+
+// flight is one discovery call in progress. done closes when value and err
+// are set.
+type flight struct {
+	done  chan struct{}
+	value any
+	err   error
 }
 
 // Groups is [Groups], cached.
 func (c *Cache) Groups(ctx context.Context) ([]string, error) {
-	groups, err := cached(c, "groups", func() ([]string, error) {
+	groups, err := cached(ctx, c, "groups", func() ([]string, error) {
 		return Groups(ctx, c.Discovery)
 	})
 	return slices.Clone(groups), err
@@ -60,7 +71,7 @@ func (c *Cache) Groups(ctx context.Context) ([]string, error) {
 
 // GroupServed is [GroupServed], answered from the cached group list.
 func (c *Cache) GroupServed(ctx context.Context, group string) (bool, error) {
-	groups, err := cached(c, "groups", func() ([]string, error) {
+	groups, err := cached(ctx, c, "groups", func() ([]string, error) {
 		return Groups(ctx, c.Discovery)
 	})
 	return slices.Contains(groups, group), err
@@ -68,52 +79,49 @@ func (c *Cache) GroupServed(ctx context.Context, group string) (bool, error) {
 
 // GroupVersionServed is [GroupVersionServed], cached.
 func (c *Cache) GroupVersionServed(ctx context.Context, gv schema.GroupVersion) (bool, error) {
-	return cached(c, "groupversion "+gv.String(), func() (bool, error) {
+	return cached(ctx, c, "groupversion "+gv.String(), func() (bool, error) {
 		return GroupVersionServed(ctx, c.Discovery, gv)
 	})
 }
 
 // ResourceServed is [ResourceServed], cached.
 func (c *Cache) ResourceServed(ctx context.Context, gvr schema.GroupVersionResource) (bool, error) {
-	return cached(c, "resource "+gvr.String(), func() (bool, error) {
+	return cached(ctx, c, "resource "+gvr.String(), func() (bool, error) {
 		return ResourceServed(ctx, c.Discovery, gvr)
 	})
 }
 
 // NewestVersion is [NewestVersion], cached.
 func (c *Cache) NewestVersion(ctx context.Context, group string, versions ...string) (string, error) {
-	return cached(c, "newest "+group+" "+strings.Join(versions, ","), func() (string, error) {
+	return cached(ctx, c, "newest "+group+" "+strings.Join(versions, ","), func() (string, error) {
 		return NewestVersion(ctx, c.Discovery, group, versions...)
 	})
 }
 
-// cached returns the answer to key when it is younger than the TTL, and asks
-// otherwise.
-func cached[T any](c *Cache, key string, ask func() (T, error)) (T, error) {
+// cached returns the answer to key when it is younger than the TTL. Otherwise
+// it joins the call already asking, or asks, and caches a success.
+func cached[T any](ctx context.Context, c *Cache, key string, ask func() (T, error)) (T, error) {
 	var zero T
-	if c.Discovery == nil {
+	if isNil(c.Discovery) {
 		return zero, fmt.Errorf("no discovery client is configured")
 	}
-	a := c.entry(key)
-	a.mu.Lock()
-	defer a.mu.Unlock()
-
-	now := c.now()
-	if a.valid && now.Sub(a.askedAt) < c.ttl() {
-		return a.value.(T), nil
+	for {
+		value, err, retry := c.once(ctx, key, func() (any, error) { return ask() })
+		if retry {
+			continue
+		}
+		if err != nil {
+			return zero, err
+		}
+		return value.(T), nil
 	}
-	value, err := ask()
-	if err != nil {
-		a.valid = false
-		return zero, err
-	}
-	a.value, a.askedAt, a.valid = value, now, true
-	return value, nil
 }
 
-func (c *Cache) entry(key string) *answer {
+// once answers key from the cache, from the call in progress, or by asking.
+// retry is set when the call this caller joined failed for its own caller's
+// canceled context, which says nothing about this caller's question.
+func (c *Cache) once(ctx context.Context, key string, ask func() (any, error)) (value any, err error, retry bool) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	if c.answers == nil {
 		c.answers = map[string]*answer{}
 	}
@@ -122,7 +130,50 @@ func (c *Cache) entry(key string) *answer {
 		a = &answer{}
 		c.answers[key] = a
 	}
-	return a
+	now := c.now()
+	if a.valid && now.Sub(a.askedAt) < c.ttl() {
+		value = a.value
+		c.mu.Unlock()
+		return value, nil, false
+	}
+	if f := a.flight; f != nil {
+		c.mu.Unlock()
+		select {
+		case <-f.done:
+		case <-ctx.Done():
+			return nil, ctx.Err(), false
+		}
+		if isContextError(f.err) && ctx.Err() == nil {
+			return nil, nil, true
+		}
+		return f.value, f.err, false
+	}
+	f := &flight{done: make(chan struct{})}
+	a.flight = f
+	c.mu.Unlock()
+
+	f.value, f.err = ask()
+	c.mu.Lock()
+	a.flight = nil
+	if f.err == nil {
+		a.value, a.askedAt, a.valid = f.value, now, true
+	}
+	c.mu.Unlock()
+	close(f.done)
+	return f.value, f.err, false
+}
+
+// isNil reports whether d is nil, or a nil pointer stored in the interface.
+func isNil(d discovery.DiscoveryInterface) bool {
+	if d == nil {
+		return true
+	}
+	v := reflect.ValueOf(d)
+	return v.Kind() == reflect.Pointer && v.IsNil()
+}
+
+func isContextError(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
 func (c *Cache) ttl() time.Duration {

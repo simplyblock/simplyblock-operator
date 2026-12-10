@@ -8,6 +8,7 @@ package served
 
 import (
 	"sync"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	fakediscovery "k8s.io/client-go/discovery/fake"
@@ -18,13 +19,17 @@ type countingDiscovery struct {
 	mu    sync.Mutex
 	calls int
 	err   error
+	// delay holds every answer back, so concurrent questions overlap.
+	delay time.Duration
 }
 
 func (d *countingDiscovery) answer() error {
 	d.mu.Lock()
-	defer d.mu.Unlock()
 	d.calls++
-	return d.err
+	err, delay := d.err, d.delay
+	d.mu.Unlock()
+	time.Sleep(delay)
+	return err
 }
 
 func (d *countingDiscovery) count() int {
