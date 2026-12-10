@@ -121,31 +121,33 @@ The envtest assets land in `.bin` (`LOCALBIN := $(BIN_DIR)`).
 
 ### Deployment
 
-| Target                         | Runs                                                                                                                                                          | Notes                                                         |
-|--------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------|
-| `bundle`                       | `operator-sdk generate kustomize manifests`, digest lookups on quay.io, `kustomize build config/manifests \| operator-sdk generate bundle`, then `yq` patches | needs pushed images, `operator-sdk` and `kustomize` on `PATH` |
-| `bundle-build` / `bundle-push` | `docker build -f bundle.Dockerfile -t $(BUNDLE_IMG)` / push                                                                                                   |                                                               |
-| `install` / `uninstall`        | `kustomize build config/crd` applied or deleted                                                                                                               | skips cleanly when the build is empty                         |
-| `deploy` / `undeploy`          | `kustomize edit set image`, `kustomize build config/default` applied or deleted                                                                               | `deploy` **mutates `config/manager/kustomization.yaml`**      |
+| Target                         | Runs                                                                                                                                                                                          | Notes                                                                                          |
+|--------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------|
+| `bundle`                       | `operator-sdk generate kustomize manifests`, the operator digest from quay.io, `kustomize build config/manifests \| operator-sdk generate bundle`, then `yq` patches from `SEALED_IMAGE_LIST` | needs the pushed operator image, a sealed image list, `operator-sdk` and `kustomize` on `PATH` |
+| `bundle-build` / `bundle-push` | `docker build -f bundle.Dockerfile -t $(BUNDLE_IMG)` / push                                                                                                                                   |                                                                                                |
+| `install` / `uninstall`        | `kustomize build config/crd` applied or deleted                                                                                                                                               | skips cleanly when the build is empty                                                          |
+| `deploy` / `undeploy`          | `kustomize edit set image`, `kustomize build config/default` applied or deleted                                                                                                               | `deploy` **mutates `config/manager/kustomization.yaml`**                                       |
 
 `uninstall` and `undeploy` accept `ignore-not-found=true`.
 
 ### Variables
 
-| Variable                                                     | Default                                                      | Effect                                                    |
-|--------------------------------------------------------------|--------------------------------------------------------------|-----------------------------------------------------------|
-| `VERSION`                                                    | `0.1.0`                                                      | the bundle version, and the default `IMG_TAG`             |
-| `IMG_BASE` / `IMG_TAG` / `IMG`                               | `quay.io/simplyblock-io/simplyblock-operator` / `$(VERSION)` | the operator image                                        |
-| `ECR_IMG_BASE` / `ECR_IMG`                                   | `public.ecr.aws/simply-block/simplyblock-operator`           | the ECR mirror                                            |
-| `REBALANCER_IMG_BASE` / `REBALANCER_IMG`, `ECR_REBALANCER_*` | quay / ECR `simplyblock-rebalancer`                          | the rebalancer image                                      |
-| `BUNDLE_IMG`                                                 | `…/simplyblock-operator-bundle:$(VERSION)`                   | the OLM bundle image                                      |
-| `OPENSHIFT_VERSION`                                          | `v4.19`                                                      | `com.redhat.openshift.versions` in the bundle annotations |
-| `CLUSTER_IMAGE_BASE` / `CLUSTER_IMAGE_TAG`                   | `quay.io/simplyblock-io/simplyblock` / `26.2.6-PRE`          | pinned by digest into `relatedImages`                     |
-| `SPDK_IMAGE_BASE` / `SPDK_IMAGE_TAG`                         | `quay.io/simplyblock-io/ultra` / `R26.2-PRE-latest`          | same                                                      |
-| `CONTAINER_TOOL`                                             | `docker`                                                     | set to `podman` to switch                                 |
-| `PLATFORMS`                                                  | `linux/arm64,linux/amd64`                                    | buildx targets                                            |
-| `KUBECTL`, `KIND`                                            | `kubectl`, `kind`                                            | expected on `PATH`, never downloaded                      |
-| `KIND_CLUSTER`                                               | `simplyblock-operator-test-e2e`                              | the e2e Kind cluster                                      |
+| Variable                                                     | Default                                                      | Effect                                                                                                |
+|--------------------------------------------------------------|--------------------------------------------------------------|-------------------------------------------------------------------------------------------------------|
+| `VERSION`                                                    | `0.1.0`                                                      | the bundle version, and the default `IMG_TAG`                                                         |
+| `IMG_BASE` / `IMG_TAG` / `IMG`                               | `quay.io/simplyblock-io/simplyblock-operator` / `$(VERSION)` | the operator image                                                                                    |
+| `ECR_IMG_BASE` / `ECR_IMG`                                   | `public.ecr.aws/simply-block/simplyblock-operator`           | the ECR mirror                                                                                        |
+| `REBALANCER_IMG_BASE` / `REBALANCER_IMG`, `ECR_REBALANCER_*` | quay / ECR `simplyblock-rebalancer`                          | the rebalancer image                                                                                  |
+| `BUNDLE_IMG`                                                 | `…/simplyblock-operator-bundle:$(VERSION)`                   | the OLM bundle image                                                                                  |
+| `OPENSHIFT_VERSION`                                          | `v4.19`                                                      | `com.redhat.openshift.versions` in the bundle annotations                                             |
+| `SEALED_IMAGE_LIST`                                          | empty, `bundle` requires it                                  | the sealed `images.yaml` a release attaches; `relatedImages` and the ControlPlane sample come from it |
+| `IMAGE_CHANNEL`                                              | empty (`Upstream`)                                           | the channel the bundle states; `OpenShiftCertified` also sets `SB_IMAGE_CHANNEL`                      |
+| `CLUSTER_IMAGE_BASE` / `CLUSTER_IMAGE_TAG`                   | `quay.io/simplyblock-io/simplyblock` / `26.2.6-PRE`          | the ControlPlane sample of `bundle-dev`                                                               |
+| `SPDK_IMAGE_BASE` / `SPDK_IMAGE_TAG`                         | `quay.io/simplyblock-io/ultra` / `R26.2-PRE-latest`          | read by `hack/test-catalog.sh` only                                                                   |
+| `CONTAINER_TOOL`                                             | `docker`                                                     | set to `podman` to switch                                                                             |
+| `PLATFORMS`                                                  | `linux/arm64,linux/amd64`                                    | buildx targets                                                                                        |
+| `KUBECTL`, `KIND`                                            | `kubectl`, `kind`                                            | expected on `PATH`, never downloaded                                                                  |
+| `KIND_CLUSTER`                                               | `simplyblock-operator-test-e2e`                              | the e2e Kind cluster                                                                                  |
 
 ## csi-driver/Makefile
 
@@ -171,19 +173,19 @@ Variables: `GOARCH` (host default), `CSI_IMAGE_REGISTRY` (`simplyblock`),
 Includes `../scripts/tools.mk`. Default goal `all` is `build test`. The only
 component with **file targets**, so make's staleness rules apply.
 
-| Target                                        | Runs                                                                                                         |
-|-----------------------------------------------|--------------------------------------------------------------------------------------------------------------|
-| `generate`                                    | every generated file below, when out of date                                                                 |
-| `internal/cpapi/cpapi.gen.go`                 | `go generate ./internal/cpapi/...`, depending on `../shared/openapi.json`, `oapi-codegen.yaml`, and `gen.go` |
-| `internal/cpapi/validation.gen.go`            | `cd internal/cpapi && go run ./gen`, depending on the client, `validation.yaml`, `gen/main.go`               |
-| `link/linkv1/link.pb.go`                      | `buf generate` in that directory, depending on `link.proto`, `buf.gen.yaml`, `buf.yaml`                      |
-| `storage/storagerpc/storagev1/nvme.pb.go`     | `buf generate` in that directory, depending on `nvme.proto`, `buf.gen.yaml`, `buf.yaml`                      |
-| `*_grpc.pb.go`                                | nothing of its own: each depends on its `.pb.go`, whose one recipe writes both                                |
-| `build`                                       | the generated files, then `go build ./...`                                                                   |
-| `test`                                        | `vet`, then `go test -race -coverprofile=coverage.out ./...`                                                 |
-| `lint`                                        | pinned `golangci-lint run ./...`                                                                             |
-| `lint-proto`                                  | `buf lint` in each protocol directory. **Not run by `lint`, and not run in CI**                              |
-| `vet`, `fmt`                                  | `go vet` / `go fmt`                                                                                          |
+| Target                                    | Runs                                                                                                         |
+|-------------------------------------------|--------------------------------------------------------------------------------------------------------------|
+| `generate`                                | every generated file below, when out of date                                                                 |
+| `internal/cpapi/cpapi.gen.go`             | `go generate ./internal/cpapi/...`, depending on `../shared/openapi.json`, `oapi-codegen.yaml`, and `gen.go` |
+| `internal/cpapi/validation.gen.go`        | `cd internal/cpapi && go run ./gen`, depending on the client, `validation.yaml`, `gen/main.go`               |
+| `link/linkv1/link.pb.go`                  | `buf generate` in that directory, depending on `link.proto`, `buf.gen.yaml`, `buf.yaml`                      |
+| `storage/storagerpc/storagev1/nvme.pb.go` | `buf generate` in that directory, depending on `nvme.proto`, `buf.gen.yaml`, `buf.yaml`                      |
+| `*_grpc.pb.go`                            | nothing of its own: each depends on its `.pb.go`, whose one recipe writes both                               |
+| `build`                                   | the generated files, then `go build ./...`                                                                   |
+| `test`                                    | `vet`, then `go test -race -coverprofile=coverage.out ./...`                                                 |
+| `lint`                                    | pinned `golangci-lint run ./...`                                                                             |
+| `lint-proto`                              | `buf lint` in each protocol directory. **Not run by `lint`, and not run in CI**                              |
+| `vet`, `fmt`                              | `go vet` / `go fmt`                                                                                          |
 
 The `oapi-codegen` version is pinned in `go.mod` through
 `internal/cpapi/tools.go`, not in the tool manifest. The protobuf toolchain is

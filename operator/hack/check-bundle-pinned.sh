@@ -51,12 +51,14 @@ while IFS= read -r ref; do
 done <<<"$refs"
 
 # The release's control-plane and SPDK images are the digests the sealed list
-# pins, in whichever repository the bundle's channel moves them to.
+# pins, in whichever repository the bundle's channel moves them to: the
+# certified channel names them control-plane and storage-plane, so only the
+# digest is compared.
 for entry in simplyblock ultra; do
   sealed_ref="$("$YQ" -r ".images.$entry.image" "$SEALED")"
   digest="${sealed_ref#*@}"
   case "$sealed_ref" in *@sha256:*) ;; *) fail "$SEALED: $entry is not sealed: $sealed_ref" ;; esac
-  grep -qE "/$entry(:[A-Za-z0-9_.-]+)?@$digest" "$CSV" ||
+  grep -qF "@$digest" "$CSV" ||
     fail "the CSV names no $entry image at the sealed digest $digest"
 done
 

@@ -135,6 +135,31 @@ if "$STAMP" "$WORK/mismatch" v26.4.0 "$other" >/dev/null 2>&1; then
   fail "v26.4.0: the stamp accepted the sealed image list of v26.4.0-9"
 fi
 
+# A sealed image list without one of the entries the chart reads is refused,
+# rather than stamped as the repository and tag null.
+missing="$WORK/sealed-missing.yaml"
+printf 'version: 1\nrelease: v26.4.0\nimages:\n  simplyblock:\n    image: %s\n' \
+  "quay.io/simplyblock-io/simplyblock:26.4.0@$D1" >"$missing"
+cp -R "$CHART" "$WORK/missing"
+if "$STAMP" "$WORK/missing" v26.4.0 "$missing" >/dev/null 2>&1; then
+  fail "v26.4.0: the stamp accepted a sealed image list without snapshot-controller"
+fi
+
+# The repositories come from the sealed list too, not only the tags.
+moved="$(sealed v26.4.0-3 "registry.example.com/mirror/simplyblock:26.4.0.3@$D1" \
+  "registry.example.com/mirror/snapshot-controller:v8.2.0@$D2")"
+cp -R "$CHART" "$WORK/moved"
+if ! "$STAMP" "$WORK/moved" v26.4.0-3 "$moved" >/dev/null; then
+  fail "v26.4.0-3: the stamp exited non-zero"
+fi
+while read -r path want; do
+  got="$("$YQ" -r "$path" "$WORK/moved/values.yaml")"
+  [[ "$got" == "$want" ]] || fail "v26.4.0-3: $path is '$got', want '$want'"
+done <<'EOF_MOVED'
+.image.simplyblock.repository registry.example.com/mirror/simplyblock
+.image.csiSnapshotterController.repository registry.example.com/mirror/snapshot-controller
+EOF_MOVED
+
 if [[ "$failures" -gt 0 ]]; then
   echo "$failures failure(s)"
   exit 1

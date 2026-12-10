@@ -71,8 +71,16 @@ if [ -n "$SEALED" ]; then
     echo "$(basename "$0"): $SEALED is the sealed image list of '$sealed_release', not of $TAG" >&2
     exit 1
   fi
-  read -r SIMPLYBLOCK_REPO VERSION < <(split "$("$YQ" -r '.images.simplyblock.image' "$SEALED")")
-  read -r SNAPSHOT_REPO SNAPSHOT_TAG < <(split "$("$YQ" -r '.images["snapshot-controller"].image' "$SEALED")")
+  # Read before splitting, so that a failing yq stops the stamp and an absent
+  # entry is refused rather than stamped as the string null.
+  simplyblock_ref="$("$YQ" -r '.images.simplyblock.image // ""' "$SEALED")"
+  snapshot_ref="$("$YQ" -r '.images["snapshot-controller"].image // ""' "$SEALED")"
+  if [ -z "$simplyblock_ref" ] || [ -z "$snapshot_ref" ]; then
+    echo "$(basename "$0"): $SEALED names no simplyblock or no snapshot-controller image" >&2
+    exit 1
+  fi
+  read -r SIMPLYBLOCK_REPO VERSION < <(split "$simplyblock_ref")
+  read -r SNAPSHOT_REPO SNAPSHOT_TAG < <(split "$snapshot_ref")
 fi
 
 # An anchored line rewrite rather than an in-place yq edit: yq drops every blank

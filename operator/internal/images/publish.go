@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/simplyblock/atlas/inventory"
 )
@@ -32,24 +33,28 @@ type RelatedImage struct {
 // Each image is repo@digest, since tools built on containers/image have
 // refused a reference with both a tag and a digest. The name carries the
 // entry and the tag, as <entry>-<tag>. A list without digests is refused: the
-// relatedImages of a bundle come from the sealed file.
+// relatedImages of a bundle come from the sealed file. So are a distribution
+// atlas-lib does not know and a channel the list does not declare.
 func (l *List) RelatedImages(env inventory.Distribution, channel Channel) ([]RelatedImage, error) {
+	if err := l.checkTarget(env, channel); err != nil {
+		return nil, err
+	}
 	seen := map[RelatedImage]bool{}
 	for _, name := range slices.Sorted(maps.Keys(l.Images)) {
-		images, err := l.channelImages(name, env, channel)
+		resolved, err := l.ChannelImages(name, env, channel)
 		if err != nil {
 			return nil, err
 		}
-		for _, image := range images {
-			ref, err := ParseReference(image.resolved)
+		for _, image := range resolved {
+			ref, err := ParseReference(image.Image)
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", name, err)
 			}
 			if ref.Digest == "" {
-				return nil, fmt.Errorf("%s: %s names no digest, and a bundle lists sealed images only", name, image.resolved)
+				return nil, fmt.Errorf("%s: %s names no digest, and a bundle lists sealed images only", name, image.Image)
 			}
 			seen[RelatedImage{
-				Name:  string(name) + "-" + image.tag,
+				Name:  relatedName(name, image.Tag),
 				Image: Reference{Repository: ref.Repository, Digest: ref.Digest}.String(),
 			}] = true
 		}
@@ -61,46 +66,34 @@ func (l *List) RelatedImages(env inventory.Distribution, channel Channel) ([]Rel
 	return out, nil
 }
 
-// channelImage is one image an entry resolves to under a channel, with the
-// tag of the image the match chose, which a move to the channel's repository
-// drops.
-type channelImage struct {
-	resolved string
-	tag      string
+// relatedName is <entry>-<tag>, or the tag alone where it already starts with
+// the entry's name, as pnfs-mds-v26.4.0 does.
+func relatedName(name Name, tag string) string {
+	if strings.HasPrefix(tag, string(name)+"-") {
+		return tag
+	}
+	return string(name) + "-" + tag
 }
 
-// channelImages lists the images name resolves to on env under channel, over
-// every served state, without the rejected ones.
-func (l *List) channelImages(name Name, env inventory.Distribution, channel Channel) ([]channelImage, error) {
-	e := l.Images[name]
-	if !e.DeployedOn(env) {
-		return nil, nil
+// checkTarget refuses a distribution atlas-lib does not know and a channel the
+// list does not declare, which a typing error in a bundle's channel would be.
+func (l *List) checkTarget(env inventory.Distribution, channel Channel) error {
+	if !slices.Contains(inventory.Distributions(), env) {
+		return fmt.Errorf("%s is not a distribution, want one of %v", env, inventory.Distributions())
 	}
-	var out []channelImage
-	for _, c := range l.Combinations(name) {
-		if c.Environment.Distribution != env || c.Environment.Channel != channel {
-			continue
-		}
-		m, err := e.match(c.Environment, c.Newest)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", name, err)
-		}
-		if m.Rejected {
-			continue
-		}
-		chosen, err := ParseReference(m.Image)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", name, err)
-		}
-		out = append(out, channelImage{resolved: l.channelImage(e, m, channel), tag: chosen.Tag})
+	if !slices.Contains(l.ChannelNames(), channel) {
+		return fmt.Errorf("the image list declares no channel %s, only %v", channel, l.ChannelNames())
 	}
-	return out, nil
+	return nil
 }
 
 // DefaultImage is the image name resolves to on env under channel where none
 // of the API versions its alternatives name is served: the image the chart
 // and the CSV's samples write for a component they deploy themselves.
 func (l *List) DefaultImage(name Name, env inventory.Distribution, channel Channel) (string, error) {
+	if err := l.checkTarget(env, channel); err != nil {
+		return "", err
+	}
 	e, ok := l.Images[name]
 	if !ok {
 		return "", fmt.Errorf("the image list has no entry %s", name)

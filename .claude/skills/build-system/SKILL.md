@@ -107,7 +107,7 @@ Chart **packaging** is not part of `make`: the release workflow runs
 
 ```bash
 make -C operator build-installer         # dist/install.yaml, not committed
-make -C operator bundle                  # bundle/, needs a pushed image
+make -C operator bundle SEALED_IMAGE_LIST=images.yaml  # bundle/, needs a pushed image and a sealed list
 ```
 
 `build-installer` regenerates the manifests, then `kustomize build config/default`
@@ -117,10 +117,11 @@ renders it against the release's image and attaches it to the GitHub release.
 `bundle` is the OpenShift path and is the one target that reaches outside the
 repository. Before running it, know these four things:
 
-1. **The image must already be pushed.** The recipe `curl`s quay.io for the
-   digest of the operator, cluster, SPDK, and rebalancer images and fails with
-   "could not fetch digest, is the image pushed?" when one is missing. It pins
-   digests, not tags, for airgap `relatedImages`.
+1. **The operator image must already be pushed, and a sealed image list given.**
+   The recipe `curl`s quay.io for the operator image's digest and fails with
+   "could not fetch digest, is the image pushed?" when it is missing. Every
+   other image, and the airgap `relatedImages`, comes from `SEALED_IMAGE_LIST`,
+   the `images.yaml` a release attaches (design-image-list.md §5.4).
 2. **`operator-sdk` must be on `PATH`:** it is not one of the pinned `.bin`
    tools. CI installs v1.42.2 with a checksum check.
 3. **`kustomize` must be on `PATH` too.** The recipe calls bare `kustomize`

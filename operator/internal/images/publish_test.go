@@ -128,3 +128,38 @@ func TestTheDefaultImageUnderAChannel(t *testing.T) {
 		t.Error("the default of an entry OpenShift rejects was returned")
 	}
 }
+
+// A misspelled channel or distribution is refused, rather than answered with
+// nothing or with the upstream images.
+func TestAnUnknownChannelOrDistributionIsRefused(t *testing.T) {
+	l := parsedSealed(t)
+	if _, err := l.RelatedImages(inventory.DistributionOpenShift, "OpenshiftCertified"); err == nil {
+		t.Error("RelatedImages accepted an undeclared channel")
+	}
+	if _, err := l.RelatedImages("Openshift", ChannelUpstream); err == nil {
+		t.Error("RelatedImages accepted an unknown distribution")
+	}
+	if _, err := l.DefaultImage("simplyblock", inventory.DistributionOpenShift, "OpenshiftCertified"); err == nil {
+		t.Error("DefaultImage accepted an undeclared channel")
+	}
+}
+
+// An image whose tag already carries the entry's name is named by its tag.
+func TestARelatedImageNameDoesNotRepeatTheEntry(t *testing.T) {
+	l, err := Parse([]byte(`version: 1
+release: v26.4.0
+images:
+  pnfs-mds:
+    image: quay.io/simplyblock-io/spdkcsi:pnfs-mds-v26.4.0@` + digest("8") + `
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := l.RelatedImages(inventory.DistributionOpenShift, ChannelUpstream)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Name != "pnfs-mds-v26.4.0" {
+		t.Errorf("related images = %v, want the one named pnfs-mds-v26.4.0", got)
+	}
+}

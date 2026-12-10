@@ -128,3 +128,18 @@ func TestTheCommandPrintsAnEntrysImage(t *testing.T) {
 		t.Errorf("image printed %q, want %q", out.String(), want)
 	}
 }
+
+// A bundle with no related image besides the operator is a broken bundle, so
+// the command refuses to print an empty list.
+func TestTheCommandRefusesAnEmptyRelatedImagesList(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "images.yaml")
+	doc := "version: 1\nrelease: v26.4.0\nimages:\n  ebs-csi-driver:\n    environment: EKS\n" +
+		"    image: public.ecr.aws/ebs-csi-driver/aws-ebs-csi-driver:v1.40.0@sha256:" + strings.Repeat("6", 64) + "\n"
+	if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	if err := runTo(t.Context(), []string{"related-images", "--list", path}, &out, &stderr); err == nil {
+		t.Errorf("related-images printed %q for a list with nothing on OpenShift", out.String())
+	}
+}

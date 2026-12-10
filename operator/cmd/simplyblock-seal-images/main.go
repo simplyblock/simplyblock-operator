@@ -5,8 +5,8 @@
 // (design-image-list.md §5.2): it reads the base file, resolves every tag to
 // its manifest-list digest, checks every image, and writes the sealed file and
 // images.txt. Its related-images and image subcommands print, from a sealed
-// file, what the OLM bundle and the chart write (§5.4). The release workflow runs it after every build job, and nothing
-// it writes is committed.
+// file, what the OLM bundle and the chart write (§5.4). The release workflow
+// runs it after every build job, and nothing it writes is committed.
 //
 // Registry credentials come from the Docker configuration, as `docker login`
 // writes it, so the workflow's login steps reach every registry the list
@@ -74,6 +74,9 @@ func relatedImages(args []string, stdout, stderr io.Writer) error {
 	related, err := l.RelatedImages(inventory.Distribution(*env), images.Channel(*channel))
 	if err != nil {
 		return err
+	}
+	if len(related) == 0 {
+		return fmt.Errorf("no image of %s resolves on %s under channel %s", *list, *env, *channel)
 	}
 	out, err := json.Marshal(related)
 	if err != nil {
