@@ -4,7 +4,9 @@
 package main
 
 import (
+	"context"
 	"errors"
+	corev1 "k8s.io/api/core/v1"
 	"strings"
 	"testing"
 
@@ -165,7 +167,7 @@ func TestClusterDistribution(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := clusterDistribution(t.Context(), discoveryServing(tc.groupVersions...))
+			got, err := clusterDistribution(t.Context(), discoveryServing(tc.groupVersions...), nil)
 			if err != nil {
 				t.Fatalf("clusterDistribution returned error: %v", err)
 			}
@@ -184,8 +186,31 @@ func TestClusterDistributionFailsWhenTheGroupsCannotBeRead(t *testing.T) {
 	fake.PrependReactor("get", "group", func(clienttesting.Action) (bool, runtime.Object, error) {
 		return true, nil, errors.New("connection refused")
 	})
-	if _, err := clusterDistribution(t.Context(), fake); err == nil {
+	if _, err := clusterDistribution(t.Context(), fake, nil); err == nil {
 		t.Fatal("clusterDistribution returned no error for a server whose groups could not be read")
+	}
+}
+
+// The managed services leave no API group of their own, so their nodes say
+// which one runs the cluster: an EKS cluster is told from its kubelet version.
+func TestClusterDistributionReadsTheNodes(t *testing.T) {
+	nodes := []corev1.Node{{Status: corev1.NodeStatus{NodeInfo: corev1.NodeSystemInfo{
+		KubeletVersion: "v1.33.5-eks-113cf36",
+	}}}}
+	got, err := clusterDistribution(t.Context(), discoveryServing("apps/v1"),
+		func(context.Context) ([]corev1.Node, error) { return nodes, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != inventory.DistributionEKS {
+		t.Errorf("clusterDistribution = %q on an EKS node, want EKS", got)
+	}
+
+	// Nodes that cannot be read leave the API groups to decide.
+	got, err = clusterDistribution(t.Context(), discoveryServing("config.openshift.io/v1"),
+		func(context.Context) ([]corev1.Node, error) { return nil, errors.New("forbidden") })
+	if err != nil || got != inventory.DistributionOpenShift {
+		t.Errorf("clusterDistribution = %q, %v with unreadable nodes, want OpenShift from the groups", got, err)
 	}
 }
 
