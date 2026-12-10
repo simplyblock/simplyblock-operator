@@ -1272,8 +1272,6 @@ func (r *StorageClusterReconciler) creationParams(
 		CRPlural:            "storageclusters",
 		ClientDataNIC:       cluster.Spec.ClientDataIfname,
 		NvmfBasePort:        ptr.IntFrom(cluster.Spec.NvmfBasePort, 4420),
-		RPCBasePort:         ptr.IntFrom(cluster.Spec.RpcBasePort, 8080),
-		SnodeAPIPort:        ptr.IntFrom(cluster.Spec.SnodeApiPort, 50001),
 		Backup:              backup,
 		KMS:                 kms,
 		EnableFailureDomain: ptr.BoolFromOrFalse(cluster.Spec.EnableFailureDomains),

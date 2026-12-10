@@ -1045,7 +1045,8 @@ type StorageClusterSpec struct {
 	// +simplyblock:advanced
 	ClientDataIfname string `json:"clientDataIfname,omitempty"`
 
-	// NvmfBasePort is the base of the NVMe-oF port range every node binds.
+	// NvmfBasePort is the base of the port range every node binds: its NVMe-oF
+	// listeners and its SPDK JSON-RPC port are all allocated from it.
 	//
 	// The default is the control plane's own, which is what it applies to a
 	// cluster that sends none, so the field states the number the cluster
@@ -1057,26 +1058,6 @@ type StorageClusterSpec struct {
 	// +k8s:immutable
 	// +simplyblock:advanced
 	NvmfBasePort *int32 `json:"nvmfBasePort,omitempty"`
-
-	// RpcBasePort is the base of the RPC port range every node binds. Its
-	// default is the control plane's, as NvmfBasePort's is.
-	// +kubebuilder:validation:Minimum=1024
-	// +kubebuilder:validation:Maximum=65535
-	// +kubebuilder:default=8080
-	// +optional
-	// +k8s:immutable
-	// +simplyblock:advanced
-	RpcBasePort *int32 `json:"rpcBasePort,omitempty"`
-
-	// SnodeApiPort is the port each node's storage-node API listens on. Its
-	// default is the control plane's, as NvmfBasePort's is.
-	// +kubebuilder:validation:Minimum=1024
-	// +kubebuilder:validation:Maximum=65535
-	// +kubebuilder:default=50001
-	// +optional
-	// +k8s:immutable
-	// +simplyblock:advanced
-	SnodeApiPort *int32 `json:"snodeApiPort,omitempty"`
 
 	// EnableFailureDomains opts the cluster into failure-domain mode, where
 	// every node must label the fault group it belongs to so the control plane

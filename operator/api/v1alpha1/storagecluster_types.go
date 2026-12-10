@@ -281,8 +281,6 @@ type BackupSpec struct {
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.hashicorpVaultSettings) || self.hashicorpVaultSettings == oldSelf.hashicorpVaultSettings",message="hashicorpVaultSettings is immutable once set"
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.stripe) || self.stripe == oldSelf.stripe",message="stripe is immutable once set"
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.nvmfBasePort) || self.nvmfBasePort == oldSelf.nvmfBasePort",message="nvmfBasePort is immutable once set"
-// +kubebuilder:validation:XValidation:rule="!has(oldSelf.rpcBasePort) || self.rpcBasePort == oldSelf.rpcBasePort",message="rpcBasePort is immutable once set"
-// +kubebuilder:validation:XValidation:rule="!has(oldSelf.snodeApiPort) || self.snodeApiPort == oldSelf.snodeApiPort",message="snodeApiPort is immutable once set"
 // +kubebuilder:validation:XValidation:rule="!(has(self.enableAtomic4kWrites) && self.enableAtomic4kWrites) || (has(self.enableChecksumValidation) && self.enableChecksumValidation)",message="enableAtomic4kWrites requires enableChecksumValidation to be true"
 type StorageClusterSpec struct {
 	// +operator-sdk:csv:customresourcedefinitions:type=spec,displayName="Enable Node Affinity"
@@ -302,12 +300,6 @@ type StorageClusterSpec struct {
 	// +operator-sdk:csv:customresourcedefinitions:type=spec,displayName="NVMf Base Port"
 	// NvmfBasePort defines the base NVMf service port.
 	NvmfBasePort *int32 `json:"nvmfBasePort,omitempty"`
-	// +operator-sdk:csv:customresourcedefinitions:type=spec,displayName="RPC Base Port"
-	// RpcBasePort defines the base RPC service port.
-	RpcBasePort *int32 `json:"rpcBasePort,omitempty"`
-	// +operator-sdk:csv:customresourcedefinitions:type=spec,displayName="Storage Node API Port"
-	// SnodeApiPort defines the storage-node API port.
-	SnodeApiPort *int32 `json:"snodeApiPort,omitempty"`
 	// +operator-sdk:csv:customresourcedefinitions:type=spec,displayName="Max Concurrent Worker Restarts"
 	// MaxConcurrentWorkerRestarts caps how many Kubernetes workers may be in
 	// maintenance at once, counted in workers. A cluster that states none has no

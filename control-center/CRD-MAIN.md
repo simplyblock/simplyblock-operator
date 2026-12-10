@@ -218,7 +218,7 @@ enableNodeAffinity            bool
 stripe                        {dataChunks, parityChunks}
 fabricType                    string
 clientDataIfname              string
-nvmfBasePort / rpcBasePort / snodeApiPort   int
+nvmfBasePort                  int
 maxConcurrentWorkerRestarts   int
 maxSubsystemCount             int
 maxHugePagesSize              string
