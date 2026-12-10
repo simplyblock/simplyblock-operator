@@ -622,6 +622,7 @@ Live clusters, installed from a release candidate.
 | P-01 … P-12  | Every pipeline scenario                               | The seal job does not exist. Needs a workflow test harness with a local registry |
 | E-01 … E-08  | Every end-to-end scenario                             | Needs a release candidate and air-gapped lab clusters                            |
 | M-01         | Helm upgrade beside the operator's ConfigMap          | Needs a Helm installation on a lab cluster                                       |
+| —            | Signing and signature verification (design Phase 4)   | Blocked by the unified release workflow. Scenarios follow with it                |
 | —            | Talos and EKS end to end                              | Their resolution differs only in which alternatives match, which U-11 enumerates |
 | —            | A served version removed while the operator runs      | Removing a CRD version a workload depends on is outside what the design handles  |
 | —            | Air-gapped vanilla cluster without the mirror rewrite | Needs a cluster-wide registry redirect (containerd mirror) in the lab            |

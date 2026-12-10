@@ -14,19 +14,21 @@
 
 ## Phasing Overview
 
-| Phase                | Status  | What it delivers                                                                                                                                  | Sections |
-|----------------------|---------|---------------------------------------------------------------------------------------------------------------------------------------------------|----------|
-| **Phase 0** (§7)     | Planned | `atlas-lib/kube/served`, and every existing served-API question in the operator and in atlas-lib moved to it                                      | §7       |
-| **Phase 1** (§4, §6) | Planned | The base file, shipped in the operator image, the resolver every controller asks, and its inspection subcommand. Tags resolve as they are written | §4, §6   |
-| **Phase 2** (§5)     | Planned | The seal job, which resolves every tag to a digest, the sealed file as the last layer of the operator image, and the forms generated from it      | §5, §14  |
-| **Phase 3** (§8)     | Planned | Two ConfigMaps: `simplyblock-images`, written by the operator, and `simplyblock-image-overrides`, written by the installation                     | §8       |
+| Phase                | Status  | What it delivers                                                                                                                                                                                                                                   | Sections |
+|----------------------|---------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|
+| **Phase 0** (§7)     | Planned | `atlas-lib/kube/served`, and every existing served-API question in the operator and in atlas-lib moved to it                                                                                                                                       | §7       |
+| **Phase 1** (§4, §6) | Planned | The base file, shipped in the operator image, the resolver every controller asks, and its inspection subcommand. Tags resolve as they are written                                                                                                  | §4, §6   |
+| **Phase 2** (§5)     | Planned | The seal job, which resolves every tag to a digest, the sealed file as the last layer of the operator image, and the forms generated from it                                                                                                       | §5, §14  |
+| **Phase 3** (§8)     | Planned | Two ConfigMaps: `simplyblock-images`, written by the operator, and `simplyblock-image-overrides`, written by the installation                                                                                                                      | §8       |
+| **Phase 4** (§14)    | Blocked | Signatures on every release image and on the sealed file, made by the unified release workflow with a key held in a key service, and verification policies generated from the list. Blocked by that workflow, which lives in a separate repository | §14      |
 
 Each phase ships on its own. Phase 0 changes no behavior and gives Phase 1 the
 question its `apiVersion` matcher asks. Phase 1 replaces the scattered defaults
 with one file and one lookup, and changes no image any cluster runs. Phase 2
 makes every default of a release a digest without touching the runtime. Phase 3
 adds the cluster-side view and the override path, and depends on the resolver of
-Phase 1 alone.
+Phase 1 alone. Phase 4 follows the unified release workflow and changes no image
+a cluster runs.
 
 ---
 
@@ -213,11 +215,9 @@ so nothing can choose between those images and the ones on `quay.io`.
 - **Per-cluster overrides of an installation-wide component.** The CSI driver,
   the prerequisites, and the other workloads that serve every `StorageCluster`
   run one image.
-- **Verifying image signatures.** The list carries digests, which is what a
-  signature covers, and admission that checks signatures is the cluster's.
-  Whether the release signs the images simplyblock builds and the list states
-  each entry's signer, so that a cluster's policy can be generated from it, is
-  Q9 of §15.
+- **Enforcing image signatures.** Admission that checks signatures is the
+  cluster's. Phase 4 signs the images and generates the policies a cluster
+  enforces them with (§14).
 
 ---
 
@@ -1716,22 +1716,48 @@ a node:
 The key states the image the fields stated, so the resolution of every node is
 unchanged and nothing restarts.
 
+Phase 4 signs the release. It waits for the unified release workflow, which
+lives in a separate repository and drives the independent builds of every
+component, the operator, `ultra`, and the control plane among them. That
+workflow is the one run that sees every image of a release, so it signs them all
+and the seal job's output with one identity:
+
+- **Key-based signatures.** A keyless signature from a GitHub Actions run names
+  the workflow by a URI in its certificate, and OpenShift's `ClusterImagePolicy`
+  matches a keyless certificate by e-mail address only (`PolicyFulcioSubject`
+  carries `oidcIssuer` and `signedEmail`), as does the `containers/image`
+  verification CRI-O runs. A key-based signature is verified by a `publicKey`
+  root of trust on OpenShift, and by Kyverno and the sigstore policy controller
+  elsewhere.
+- **The key in a key service.** The private key never leaves the key service.
+  The workflow reaches it through GitHub's OIDC token and a cloud role that
+  admits only the release workflow on a release tag, so no other run can sign.
+  The public key is published with the release.
+- **What is signed.** Every image simplyblock builds, every third-party image it
+  re-hosts, and the sealed operator image, which carries the sealed file as a
+  signed attestation. A re-hosted image's signature states that simplyblock
+  published that copy.
+- **What the list generates.** A `ClusterImagePolicy` for OpenShift and a
+  Kyverno policy for other distributions, scoped to the images of the release,
+  as further forms of §5.4. A mirror keeps a signature only when its copy
+  carries it, which `oc-mirror` and `cosign copy` do.
+
 ---
 
 ## 15. Open Questions
 
-| #   | Question                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Owner    |
-|-----|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|
-| 1   | ~~**`ultra` and `spdk-proxy` against the control plane's default**~~ **Resolved.** The list's entry joins the chain above the control plane's default, which then no longer decides (§8.7).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Resolved |
-| 2   | ~~**One ConfigMap or two**~~ **Resolved.** Two ConfigMaps: `simplyblock-images`, written by the operator, and `simplyblock-image-overrides`, written by the installation (§8.1).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Resolved |
-| 3   | ~~**The mirror rewrite under a channel**~~ **Resolved.** The channel declares it: `OpenShiftCertified` carries `mirror: false`, so no image resolved under it is rewritten, and the node's `ImageDigestMirrorSet` serves them (§4.3)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Resolved |
-| 4   | ~~**The `nodeAgent` and `talosctl` slots of a deployment document**~~ **Resolved.** The expansion writes them into the cluster's key with the SPDK slots (§8.8).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Resolved |
-| 5   | ~~**Nodes a deployment document created before Phase 3**~~ **Resolved.** Phase 3 moves the node fields into the cluster's key once, and keeps a field that differs from the document (§14).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Resolved |
-| 6   | ~~**Digests on the certified registry**~~ **Resolved.** The publish keeps the digest, verified on the 26.4.0-beta7 images (§5.1).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Resolved |
-| 7   | ~~**The seal and the certification publish**~~ **Resolved.** The current order stays: every image is certified after the release, and the seal does not check channel repositories (§5.3). The combined release workflow can revisit the order.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Resolved |
-| 8   | ~~**Re-hosted third-party images**~~ **Resolved.** Every re-hosted third-party image is certified, so every entry under `OpenShiftCertified` carries `repositories` or a Red Hat `channel` alternative (§4.4).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Resolved |
-| 9   | **Signing the images simplyblock builds:** each build job can sign the manifest list it pushed with `cosign`, keyless through the workflow's OIDC identity, and the seal job can attach the sealed file to the sealed operator image as an attestation. The list could then carry each entry's signer, the identity of the workflow for simplyblock's images and the upstream identity for third-party ones, and generate the cluster's policy from it: OpenShift's `ClusterImagePolicy`, or a Kyverno or sigstore policy elsewhere. A signature is a separate object in the registry, so a re-hosted or mirrored image keeps it only when the copy carries it (`cosign copy`, `oc-mirror`'s signature support). Whether the release signs, and whether the list generates policy or only states signers, is open. | —        |
-| 10  | ~~**`tag@digest` in `relatedImages`**~~ **Resolved.** `pullByTag` is removed. The FoundationDB image, the only one pulled by tag, is pulled by digest: `baseImage` ends in `@sha256` and `tag` holds the digest's hex part (§5.4).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Resolved |
+| #   | Question                                                                                                                                                                                                                                                                                                | Owner    |
+|-----|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|
+| 1   | ~~**`ultra` and `spdk-proxy` against the control plane's default**~~ **Resolved.** The list's entry joins the chain above the control plane's default, which then no longer decides (§8.7).                                                                                                             | Resolved |
+| 2   | ~~**One ConfigMap or two**~~ **Resolved.** Two ConfigMaps: `simplyblock-images`, written by the operator, and `simplyblock-image-overrides`, written by the installation (§8.1).                                                                                                                        | Resolved |
+| 3   | ~~**The mirror rewrite under a channel**~~ **Resolved.** The channel declares it: `OpenShiftCertified` carries `mirror: false`, so no image resolved under it is rewritten, and the node's `ImageDigestMirrorSet` serves them (§4.3)                                                                    | Resolved |
+| 4   | ~~**The `nodeAgent` and `talosctl` slots of a deployment document**~~ **Resolved.** The expansion writes them into the cluster's key with the SPDK slots (§8.8).                                                                                                                                        | Resolved |
+| 5   | ~~**Nodes a deployment document created before Phase 3**~~ **Resolved.** Phase 3 moves the node fields into the cluster's key once, and keeps a field that differs from the document (§14).                                                                                                             | Resolved |
+| 6   | ~~**Digests on the certified registry**~~ **Resolved.** The publish keeps the digest, verified on the 26.4.0-beta7 images (§5.1).                                                                                                                                                                       | Resolved |
+| 7   | ~~**The seal and the certification publish**~~ **Resolved.** The current order stays: every image is certified after the release, and the seal does not check channel repositories (§5.3). The combined release workflow can revisit the order.                                                         | Resolved |
+| 8   | ~~**Re-hosted third-party images**~~ **Resolved.** Every re-hosted third-party image is certified, so every entry under `OpenShiftCertified` carries `repositories` or a Red Hat `channel` alternative (§4.4).                                                                                          | Resolved |
+| 9   | ~~**Signing the images simplyblock builds**~~ **Resolved.** The release signs, with a key held in a key service, since OpenShift cannot match a keyless GitHub Actions identity. Signing, the signed sealed file, and the generated policies are Phase 4, blocked by the unified release workflow (§14) | Resolved |
+| 10  | ~~**`tag@digest` in `relatedImages`**~~ **Resolved.** `pullByTag` is removed. The FoundationDB image, the only one pulled by tag, is pulled by digest: `baseImage` ends in `@sha256` and `tag` holds the digest's hex part (§5.4).                                                                      | Resolved |
 
 ---
 
