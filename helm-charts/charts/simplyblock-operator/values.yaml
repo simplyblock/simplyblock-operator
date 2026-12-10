@@ -72,11 +72,13 @@ snapshotcontroller:
 
 csiaddons:
   # Deploy the kubernetes-csi-addons machinery: the CRDs (VolumeReplication
-  # and friends) and the stock controller-manager. Off until the driver's
-  # csi-addons Replication service ships (design-csi-addons-replication.md
-  # Phase 1). The vendored manifests are the design's prerequisite P0-5.
+  # and friends) and the stock controller-manager, and set the
+  # SimplyblockDriver's enableCSIAddons, which adds the csi-addons sidecar to
+  # the CSI controller. Through it the controller-manager reaches the
+  # Replication, VolumeGroup, and NetworkFence services the CSI controller
+  # serves. The sidecar needs the CRDs, which is why one value sets both.
   # -- Installs the CSI-Addons CRDs (`VolumeReplication` and related kinds) and the CSI-Addons
-  # controller.
+  # controller, and adds the CSI-Addons sidecar to the CSI controller.
   create: false
 
 externallyManagedSecret:
@@ -190,13 +192,15 @@ discovery:
   # new `OperatorOps`. With `false`, the `ClusterDeploymentConfig` is written by hand.
   enabled: true
 
-  # What the run is called. It is also what the draft is named after, unless
-  # draft.name below states one, and the draft's name is what the proposed
-  # StorageCluster is named after in turn, so a long name here is refused by the
-  # 37-character check on that last one. An existing run is never rewritten, so
-  # changing the values below on an upgrade discovers nothing until this changes.
-  # -- Name of the discovery run, at most 18 characters. The draft is named `discovered-<name>`, and
-  # its storage cluster `discovered-<name>-cluster`.
+  # What the run is called. The draft is named after it, and the proposed
+  # StorageCluster after the draft with eight characters of the kube-system
+  # Namespace's UID inserted, which has to fit the 63 characters of a
+  # StorageCluster name, so the chart refuses a name longer than 35 characters.
+  # An existing run is never rewritten, so changing the values below on an
+  # upgrade discovers nothing until this changes.
+  # -- Name of the discovery run, at most 35 characters. The draft is named `discovered-<name>`, and
+  # its storage cluster `discovered-<name>-<uid>-cluster`, where `<uid>` is the first 8 characters of
+  # the `kube-system` namespace UID.
   name: initial-discovery
 
   # Where the run, its probe Jobs, their reports, and the draft go. Empty is the
@@ -474,11 +478,9 @@ discovery:
       spdkProxy: ""
 
     cluster:
-      # The StorageCluster's name. Empty is the draft's name with "-cluster"
-      # appended, so the default is "discovered-initial-discovery-cluster," which
-      # is 36 of the 37 characters the control plane allows. It derives its own
-      # names from this one, and the chart refuses a longer one rather than
-      # letting the draft fail at CreatingCluster.
+      # The StorageCluster's name. Like the rest of draft apart from images, it
+      # is not used: the operator names the cluster after the draft, as
+      # discovery.name describes.
       #
       #   name: production
       name: ""
@@ -623,12 +625,15 @@ driver:
   # Authenticate both plugins to the management API with their pod's
   # service-account token instead of the static cluster secret.
   #
-  # Set it together with controlplane.trustCSIServiceAccounts above. This is the
-  # plugins' half and that is the control plane's: one without the other is
-  # either a driver whose tokens are refused, or a control plane trusting
-  # accounts nothing presents.
+  # The management API accepts a service-account token only from an account in
+  # its SB_K8S_ADMIN_SERVICE_ACCOUNTS list. The control plane this chart
+  # installs lists the operator's account and, when it is trusted, the Control
+  # Center's, and no value adds the plugins' accounts, so with that control
+  # plane their tokens are refused. Turn it on only against a control plane
+  # that lists both plugins' service accounts.
   # -- Authenticates both plugins to the management API with their pod service account token instead of
-  # the static cluster secret.
+  # the static cluster secret. The control plane must list both plugins' service accounts in
+  # `SB_K8S_ADMIN_SERVICE_ACCOUNTS`; the one this chart installs does not.
   enableServiceAccountAuth: false
 
   # Overrides for the seven CSI sidecars, as full `repository:tag` references.
