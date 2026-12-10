@@ -76,7 +76,23 @@ import (
 // version-12 report decodes with none. A filter naming a disk by its by-path
 // link would match nothing in an old probe's report, and the allow list would
 // decline the disk as though the administrator had named another one.
-const ReportVersion = 13
+//
+// Version 14 carries the worker's SAN initiators, and is a bump because a
+// version-13 report decodes with none: a multi-attach run would read that as a
+// worker the storage array cannot present a LUN to.
+const ReportVersion = 14
+
+// SANInitiators are a worker's storage-network identities. A field is empty
+// when the worker has no such initiator configured.
+type SANInitiators struct {
+	// ISCSIIQN is the iSCSI initiator name.
+	ISCSIIQN string `json:"iscsiIQN,omitempty"`
+	// FCWWPNs are the Fibre Channel HBA port names.
+	FCWWPNs []string `json:"fcWWPNs,omitempty"`
+	// NVMeHostNQN is the NVMe host NQN, the identity on NVMe/TCP, NVMe/RDMA,
+	// and NVMe/FC alike.
+	NVMeHostNQN string `json:"nvmeHostNQN,omitempty"`
+}
 
 // Report is one worker's inventory as the probe found it.
 type Report struct {
@@ -118,6 +134,11 @@ type Report struct {
 	// which package manager would install it, and two workers of one cluster
 	// can differ.
 	HostOS HostOS `json:"hostOS"`
+
+	// SANInitiators are what a storage array knows the worker by, for a
+	// cluster whose LUNs the array presents to it. Nil when the worker has
+	// none configured.
+	SANInitiators *SANInitiators `json:"sanInitiators,omitempty"`
 
 	// NVMeControllers is every NVMe controller on the machine's PCI bus, with
 	// the driver that owns each.
