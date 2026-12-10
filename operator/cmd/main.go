@@ -1005,6 +1005,7 @@ func main() {
 		os.Exit(1)
 	}
 	if err := (&nodecontroller.StorageNodeWorkloadReconciler{
+		Images:    imageResolver,
 		Client:    mgr.GetClient(),
 		Scheme:    mgr.GetScheme(),
 		Recorder:  mgr.GetEventRecorder("storagenode-workload-controller"),

@@ -29,6 +29,7 @@ import (
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/testsupport"
+	"github.com/simplyblock/simplyblock-operator/internal/images/imagestest"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
@@ -37,7 +38,7 @@ import (
 func aWatchReconciler(t *testing.T, objects ...client.Object) *StorageNodeWorkloadReconciler {
 	t.Helper()
 	scheme := testsupport.NewScheme(t, corev1.AddToScheme, discoveryv1.AddToScheme)
-	return &StorageNodeWorkloadReconciler{
+	return &StorageNodeWorkloadReconciler{Images: imagestest.Resolver(t),
 		Client:    fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).Build(),
 		Scheme:    scheme,
 		Namespace: "simplyblock",

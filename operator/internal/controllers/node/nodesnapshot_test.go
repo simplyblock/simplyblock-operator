@@ -22,6 +22,7 @@ import (
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/testsupport"
+	"github.com/simplyblock/simplyblock-operator/internal/images/imagestest"
 )
 
 // aClusterNode is one storage node of the cluster, on the worker given.
@@ -100,7 +101,7 @@ func TestEveryEnrolledWorkerHasAnEntry(t *testing.T) {
 		},
 	})
 
-	r := &StorageNodeWorkloadReconciler{
+	r := &StorageNodeWorkloadReconciler{Images: imagestest.Resolver(t),
 		Client:    racing,
 		Scheme:    scheme,
 		Namespace: "simplyblock",

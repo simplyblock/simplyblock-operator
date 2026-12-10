@@ -22,6 +22,7 @@ import (
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/testsupport"
+	"github.com/simplyblock/simplyblock-operator/internal/images/imagestest"
 )
 
 func aStorageCluster() *simplyblockv1alpha2.StorageCluster {
@@ -37,7 +38,7 @@ func TestImagePrefersTheClustersOwnSpec(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(scheme).
 		WithObjects(localControlPlaneSingleton()).
 		Build()
-	r := &StorageNodeWorkloadReconciler{Client: c, Namespace: opsNamespace}
+	r := &StorageNodeWorkloadReconciler{Images: imagestest.Resolver(t), Client: c, Namespace: opsNamespace}
 
 	cluster := aStorageCluster()
 	cluster.Spec.StorageNodes = &simplyblockv1alpha2.StorageNodesSpec{
@@ -59,7 +60,7 @@ func TestImageDefaultsToTheLocalControlPlanesImage(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(scheme).
 		WithObjects(localControlPlaneSingleton()).
 		Build()
-	r := &StorageNodeWorkloadReconciler{Client: c, Namespace: opsNamespace}
+	r := &StorageNodeWorkloadReconciler{Images: imagestest.Resolver(t), Client: c, Namespace: opsNamespace}
 
 	got, err := r.image(context.Background(), aStorageCluster())
 	if err != nil {
@@ -79,7 +80,7 @@ func TestImageDefaultsToTheManagedControlPlanesStorageNodeImage(t *testing.T) {
 
 	scheme := testsupport.NewScheme(t)
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(cp).Build()
-	r := &StorageNodeWorkloadReconciler{Client: c, Namespace: opsNamespace}
+	r := &StorageNodeWorkloadReconciler{Images: imagestest.Resolver(t), Client: c, Namespace: opsNamespace}
 
 	got, err := r.image(context.Background(), aStorageCluster())
 	if err != nil {
@@ -90,17 +91,21 @@ func TestImageDefaultsToTheManagedControlPlanesStorageNodeImage(t *testing.T) {
 	}
 }
 
-// A managed control plane that names no storage-node image either is a
-// deployment nothing can build a DaemonSet for, and that has to fail loudly
-// rather than build one with an empty image.
-func TestImageErrorsWhenTheManagedControlPlaneNamesNoStorageNodeImage(t *testing.T) {
+// A managed control plane that names no storage-node image either leaves the
+// image list's node-agent entry, the control plane of the operator's own
+// release, rather than a DaemonSet nothing can build (test plan U-125).
+func TestImageFallsToTheListWhenTheManagedControlPlaneNamesNoStorageNodeImage(t *testing.T) {
 	scheme := testsupport.NewScheme(t)
 	c := fake.NewClientBuilder().WithScheme(scheme).
 		WithObjects(managedControlPlaneSingleton()).
 		Build()
-	r := &StorageNodeWorkloadReconciler{Client: c, Namespace: opsNamespace}
+	r := &StorageNodeWorkloadReconciler{Images: imagestest.Resolver(t), Client: c, Namespace: opsNamespace}
 
-	if _, err := r.image(context.Background(), aStorageCluster()); err == nil {
-		t.Error("image returned no error for a managed control plane naming no storage-node image")
+	got, err := r.image(context.Background(), aStorageCluster())
+	if err != nil {
+		t.Fatalf("image: %v", err)
+	}
+	if want := "quay.io/simplyblock-io/simplyblock:26.4.0"; got != want {
+		t.Errorf("image = %q, want the list's node-agent entry %q", got, want)
 	}
 }

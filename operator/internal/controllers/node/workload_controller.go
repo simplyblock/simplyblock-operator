@@ -52,6 +52,7 @@ import (
 	atlaskube "github.com/simplyblock/atlas/kube"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/controlplane"
+	"github.com/simplyblock/simplyblock-operator/internal/images"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
@@ -82,6 +83,9 @@ type StorageNodeWorkloadReconciler struct {
 	// Workload writes the per-node ConfigMap, which is the one object here whose
 	// contents come from the nodes rather than from the cluster.
 	Workload *Workload
+
+	// Images resolves the node agent's image (images.yaml).
+	Images *images.Resolver
 }
 
 // +kubebuilder:rbac:groups=apps,resources=daemonsets,verbs=get;list;watch;create;update;patch;delete
@@ -464,34 +468,38 @@ func (r *StorageNodeWorkloadReconciler) reconcileDaemonSet(
 }
 
 // image is the storage-node container image, defaulting to the ControlPlane
-// singleton's so that a deployment states the version once (§5.1).
+// singleton's so that a deployment states the version once (§5.1). The image
+// list's node-agent entry decides (images.yaml): the cluster's own
+// spec.storageNodes.image, then an override, then the control plane's image,
+// a local control plane's own or a managed one's storageNodeImage, and the
+// list's entry where the control plane names none.
 func (r *StorageNodeWorkloadReconciler) image(
 	ctx context.Context, cluster *simplyblockv1alpha2.StorageCluster,
 ) (string, error) {
-	if wl := cluster.Spec.StorageNodes; wl != nil && wl.Image != "" {
-		return string(wl.Image), nil
+	opts := []images.Option{images.For(cluster)}
+	if wl := cluster.Spec.StorageNodes; wl == nil || wl.Image == "" {
+		// Read at v1alpha2, the stored version, rather than at the retired
+		// v1alpha1. A read of the retired version is answered only by the
+		// conversion webhook, which a fresh install does not deploy, and the
+		// cache it would be served from lists empty instead of failing: the
+		// fallback would report the singleton missing on a cluster that has it.
+		var controlPlane simplyblockv1alpha2.ControlPlane
+		key := types.NamespacedName{Namespace: r.Namespace, Name: SingletonControlPlaneName}
+		if err := r.Get(ctx, key, &controlPlane); err != nil {
+			return "", fmt.Errorf(
+				"spec.storageNodes.image is unset and ControlPlane %s cannot be read: %w",
+				SingletonControlPlaneName, err)
+		}
+		opts = append(opts, images.DefaultFrom(&controlPlane))
 	}
-
-	// Read at v1alpha2, the stored version, rather than at the retired v1alpha1. A
-	// read of the retired version is answered only by the conversion webhook,
-	// which a fresh install does not deploy, and the cache it would be served from
-	// lists empty instead of failing: the fallback would report the singleton
-	// missing on a cluster that has it.
-	var controlPlane simplyblockv1alpha2.ControlPlane
-	key := types.NamespacedName{Namespace: r.Namespace, Name: SingletonControlPlaneName}
-	if err := r.Get(ctx, key, &controlPlane); err != nil {
-		return "", fmt.Errorf(
-			"spec.storageNodes.image is unset and ControlPlane %s cannot be read: %w",
-			SingletonControlPlaneName, err)
+	if r.Images == nil {
+		return "", fmt.Errorf("no image resolver is configured")
 	}
-	// One function answers both this and the watch that wakes the pass, so an
-	// image the DaemonSet is built from is always one whose change is noticed.
-	if image := controlPlaneStorageNodeImage(&controlPlane); image != "" {
-		return image, nil
+	res, err := r.Images.ResolveForCluster(ctx, client.ObjectKeyFromObject(cluster), images.NodeAgent, opts...)
+	if err != nil {
+		return "", err
 	}
-	return "", fmt.Errorf(
-		"spec.storageNodes.image is unset and ControlPlane %s states no managed image",
-		SingletonControlPlaneName)
+	return res.Image, nil
 }
 
 // eksRoleARN is the IAM role the storage-node service account assumes on

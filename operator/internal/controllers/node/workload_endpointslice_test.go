@@ -21,6 +21,7 @@ import (
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/testsupport"
+	"github.com/simplyblock/simplyblock-operator/internal/images/imagestest"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
@@ -53,7 +54,7 @@ func aMigrationWorld(
 		WithObjects(objects...).
 		WithStatusSubresource(&simplyblockv1alpha2.StorageNodeOps{}).
 		Build()
-	return &StorageNodeWorkloadReconciler{Client: apiClient, Scheme: scheme, Namespace: opsNamespace}, apiClient
+	return &StorageNodeWorkloadReconciler{Images: imagestest.Resolver(t), Client: apiClient, Scheme: scheme, Namespace: opsNamespace}, apiClient
 }
 
 // publishedWorkers is the hostname-to-address map the slice carries after a
