@@ -14208,6 +14208,22 @@
             "title": "Stretched Control Plane",
             "default": false
           },
+          "floor_violations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Floor Violations",
+            "default": []
+          },
+          "fence_loops": {
+            "items": {
+              "$ref": "#/components/schemas/FenceLoopDTO"
+            },
+            "type": "array",
+            "title": "Fence Loops",
+            "default": []
+          },
           "capacity": {
             "$ref": "#/components/schemas/CapacityStatDTO"
           },
@@ -14336,6 +14352,76 @@
           "status": {
             "type": "string",
             "title": "Status"
+          },
+          "domain": {
+            "type": "string",
+            "title": "Domain",
+            "default": ""
+          },
+          "caused_by": {
+            "type": "string",
+            "title": "Caused By",
+            "default": ""
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count",
+            "default": 1
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "object_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Object Kind"
+          },
+          "object_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Object Id"
+          },
+          "object_node_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Object Node Id"
+          },
+          "object_pool_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Object Pool Id"
           }
         },
         "type": "object",
@@ -16572,6 +16658,34 @@
           "status"
         ],
         "title": "FailoverResultDTO"
+      },
+      "FenceLoopDTO": {
+        "properties": {
+          "lvstore": {
+            "type": "string",
+            "title": "Lvstore"
+          },
+          "node_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Node Ids"
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Until"
+          }
+        },
+        "type": "object",
+        "required": [
+          "lvstore",
+          "node_ids",
+          "until"
+        ],
+        "title": "FenceLoopDTO",
+        "description": "Client ports of one lvstore left fenced because SPDK re-fenced them\nafter every release (controllers/port_release_budget)."
       },
       "FinishRequest": {
         "properties": {
