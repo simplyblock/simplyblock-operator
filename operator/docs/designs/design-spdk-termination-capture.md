@@ -26,6 +26,7 @@ stay on the workers rather than in the support bundle (§13, decided)
 9. [The Operator: Status, Event, Core Analysis](#9-the-operator-status-event-core-analysis)
 10. [Alternatives Considered](#10-alternatives-considered)
 11. [Testing](#11-testing)
+    - [11.1 Live run, cluster_81, 2026-12-10](#111-live-run-cluster_81-2026-12-10)
 12. [Implementation Phases](#12-implementation-phases)
 13. [Open Questions](#13-open-questions)
 
@@ -562,6 +563,54 @@ SNodeAPI only finds the core (§7.1).
   JC network-outage abort. Check each record, event and status, and that the
   segfault's Job names the faulting frame.
 
+### 11.1 Live run, cluster_81, 2026-12-10
+
+K3s, three storage nodes (vm02–vm04, 8 vCPU each, FTT 1). Images: ultra
+`spdk-launcher-keeps-exit-status-4ee1b1c0`, sbcli
+`spdk-termination-message-4021d78c` then `-79fd37e3` for the control plane,
+operator `docs-spdk-termination-capture`. Every end below produced the record
+on the worker, the control-plane record, a `ControlPlaneSnodeSpdkTerminated`
+event and `status.lastTermination`, and the node came back online.
+
+| End | How | Verdict | Evidence | Back online |
+|---|---|---|---|---|
+| SIGABRT | `kill -ABRT` on vm02 | `self_abort` / `other` | exit 134 kept by the launcher; core 1.6 MB zst (2.2 GiB); `SpdkCoreAnalyzed`: SIGABRT in `thread_update_stats` (thread.c:956) | ~6 min (DiskPressure, below) |
+| Hung RPC | `kill -STOP` on vm03 | `killed_by_snodeapi` / `rpc_hang` | "RPC unreachable for 73s while SNodeAPI answered"; gdb stacks of 11 threads in `backtrace.txt` before the kill | ~75 s |
+| OOM | cgroup OOM in the spdk-container (SPDK `oom_score_adj` 1000) on vm04 | `killed_by_kubernetes` / `oom` | exit 137, reason `OOMKilled` | ~60 s |
+| JM network cut | data network (eth1) to both peers dropped for 90 s on vm04 | `self_abort_jc` / `network_outage` | `SB_ABORT category=jc cause=network_outage detail="nd=2 njms=3"` (§6.2); the four restarts during the cut each `killed_by_snodeapi` / `restart_abort` with the restart's reason ("connectivity coverage incomplete before LVS recreation") | ~3 min, after the cut healed |
+| SIGSEGV | `kill -SEGV` on vm02, and on vm03 on the final images | `seg_fault` / `sigsegv` | `SpdkCoreAnalyzed` from the crashed image's digest, symbols resolved: `thread_poll` (thread.c:1122); `__rdtsc` ← `rte_rdtsc` | ~80 s (vm03) |
+
+The status as the run left it:
+
+```
+WORKER                          END                          CATEGORY             CAUSE           ANALYSIS   SIGNAL
+vm02.simplyblock3.localdomain   spdk_4420-20261210T095226Z   seg_fault            sigsegv         Analyzed   SIGSEGV
+vm03.simplyblock3.localdomain   spdk_4422-20261210T102755Z   seg_fault            sigsegv         Analyzed   SIGSEGV
+vm04.simplyblock3.localdomain   spdk_4424-20261210T094839Z   killed_by_snodeapi   restart_abort   <none>     <none>
+```
+
+Found by the run and fixed in the same PRs:
+
+1. `sbctl sn list-spdk-terminations` on a node with no ends printed nothing and
+   exited 1 (the empty table is `""`).
+2. The abort's core put vm02 under DiskPressure, the kubelet refused the
+   analysis pod at admission, and the analysis was recorded `Failed` "without
+   saying why". A refused pod is now retried (§9.3); the retry was seen live:
+   refused, waited, analysed on attempt 2.
+3. The restart task wrote back a node it had read before the collector set
+   `last_spdk_termination`, which reverted it to the previous end for good. The
+   collector now puts the newest end back on every pass, and the operator never
+   moves `lastTermination` to an older end (the flip-flop had dropped a finished
+   analysis and re-analysed the older core). After the fix the node corrected
+   itself without another crash.
+4. An unexplained SIGABRT kept the launcher's `set -x` trace (`+ exit 134`) as
+   its evidence lines; they now skip it.
+5. gdb prints the current frame on loading the core and `bt` prints it again,
+   so every analysis listed `#0` twice.
+
+Not run: the Docker mode, and a self-abort from the lvstore failover path
+(§8.1 rows 3–7), which needs a real failover failure to provoke.
+
 ## 12. Implementation Phases
 
 | Phase | What | Repo |
@@ -577,11 +626,10 @@ shows it.
 
 ## 13. Open Questions
 
-1. **Core size and truncation.** Do cores on lab hosts land complete with the
-   default `coredump_filter`? CI saw 1 GiB truncation where systemd-coredump's
-   `ExternalSizeMax` is low. `install_deps.sh:69` raises `ProcessSizeMax` to
-   10G; `ExternalSizeMax` may need the same. To be measured on the first live
-   run.
+1. **Core size and truncation (measured).** On cluster_81 an SPDK core was
+   2.2 GiB uncompressed and 1.6 MB compressed, complete under
+   `ProcessSizeMax=10G`, `ExternalSizeMax=1G` (the limit applies to the
+   compressed file). See question 7 for what writing it costs.
 2. **Analyse SIGABRT cores too?** A self-abort's cause is in the log, but the
    stack helps for `self_abort/other`. Proposed: analyse those, not the
    classified ones.
@@ -605,3 +653,13 @@ shows it.
    enough.
 6. **Retention.** 20 ends per node on the host and in FDB, cores left to the
    host's own cleanup. Is that the right default, and who prunes `/var/crash`?
+7. **A core can hold the node's restart for five minutes.** systemd-coredump
+   writes the core uncompressed to the host's root disk before compressing it.
+   On cluster_81's 26 GiB root disks, full of images, that tripped the kubelet's
+   DiskPressure on vm02 for its five-minute transition period, and the kubelet
+   refused the node's SPDK restart pods nine times: back online after ~6 min
+   instead of ~1. It is not certain to happen (vm03, at 82 %, did not trip). It
+   comes with phase 1's raised core limit; before it no core was written.
+   Options: document the root-disk headroom a storage worker needs; cap the
+   core in the launcher (`coredump_filter`, a smaller `ulimit -c`); have the
+   restart treat a DiskPressure refusal as a wait rather than a retry.
