@@ -2,9 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The SPDK images a storage node should run and whether it runs them. A node's
-// desired images come from its own spec, then its cluster's, then the control
-// plane's defaults, and every restart the operator asks for carries them, which
-// is what moves a fleet onto new images (design-release-upgrade.md §5). This
+// desired SPDK image is the image list's ultra for its cluster, which puts the
+// node's own spec and the cluster's first, then the cluster's keys, then
+// overrides.yaml, then the list's entry (design-image-list.md §8.7). The
+// control plane's default decides only without a resolver, and the proxy
+// image, which the list has no entry for, still falls back to it. Every
+// restart the operator asks for carries the desired images, which is what
+// moves a fleet onto new images (design-release-upgrade.md §5). This
 // lives beside the status sync because the status is where both halves meet:
 // what the control plane reports and what the objects ask for.
 
@@ -12,10 +16,13 @@ package node
 
 import (
 	"context"
+	"errors"
 
 	"k8s.io/utils/ptr"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/images"
 )
 
 // applyImages records what the node runs and should run, and whether those
@@ -31,10 +38,14 @@ func applyImages(
 	node *simplyblockv1alpha2.StorageNode,
 	cluster *simplyblockv1alpha2.StorageCluster,
 	reading NodeReading,
+	ultra string,
 ) bool {
 	wasCurrent := status.ImagesCurrent == nil || *status.ImagesCurrent
 
 	status.DesiredSpdkImage, status.DesiredSpdkProxyImage = desiredImages(node, cluster)
+	if ultra != "" {
+		status.DesiredSpdkImage = ultra
+	}
 	if reading.SpdkImage == "" && reading.SpdkProxyImage == "" {
 		status.ImagesCurrent = nil
 		return false
@@ -93,4 +104,24 @@ func observeImages(node *simplyblockv1alpha2.StorageNode) {
 		value = 1
 	}
 	imagesOutOfDate.WithLabelValues(node.Spec.ClusterRef, node.Name).Set(value)
+}
+
+// ultraImage is the image list's ultra for the node, empty without a resolver
+// or where the list rejects the entry, which leaves the decision to the
+// control plane's default.
+func (r *StorageNodeReconciler) ultraImage(
+	ctx context.Context, node *simplyblockv1alpha2.StorageNode, cluster *simplyblockv1alpha2.StorageCluster,
+) (string, error) {
+	if r.Images == nil || cluster == nil {
+		return "", nil
+	}
+	res, err := r.Images.ResolveForCluster(ctx, client.ObjectKeyFromObject(cluster), images.Ultra,
+		images.For(node), images.For(cluster))
+	if errors.Is(err, images.ErrRejected) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return res.Image, nil
 }

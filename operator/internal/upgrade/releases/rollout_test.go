@@ -397,3 +397,42 @@ func TestTheUpgradeRoleCoversWhatTheRolloutWrites(t *testing.T) {
 		}
 	}
 }
+
+// resolvedImages is simplyblock-images with resolved.yaml naming ultra for the
+// installation, and for the cluster prod when prodUltra is set.
+func resolvedImages(installationUltra, prodUltra string) *corev1.ConfigMap {
+	resolved := "images:\n  ultra:\n    image: " + installationUltra + "\n"
+	if prodUltra != "" {
+		resolved += "clusters:\n  " + ns + "/prod:\n    ultra:\n      image: " + prodUltra + "\n"
+	}
+	return &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "simplyblock-images"},
+		Data:       map[string]string{"resolved.yaml": resolved},
+	}
+}
+
+// From Phase 3 the image list's ultra decides above the control plane's
+// default, so the gate waits for every node to resolve the image the operator
+// records for its cluster (design-image-list.md §8.7).
+func TestTheStoragePlaneWaitsForTheListsUltra(t *testing.T) {
+	target := MustVersion("26.4.0-beta7")
+	o := fastOptions()
+	cluster := aCluster("prod", simplyblockv1alpha2.StorageClusterPhaseOnline)
+	cluster.Status.DefaultSpdkImage = "quay.io/simplyblock-io/ultra:26.4.0-beta6.1"
+	node := aNode("n1", "prod", simplyblockv1alpha2.StorageNodePhaseOnline)
+	node.Status.DesiredSpdkImage = cluster.Status.DefaultSpdkImage
+	listed := "quay.io/simplyblock-io/ultra:26.4.0@sha256:" + strings.Repeat("a", 64)
+	keyed := "quay.io/simplyblock-io/ultra:26.4.1@sha256:" + strings.Repeat("b", 64)
+
+	ok, why, err := clusterSettled(t.Context(), scopeWith(t, cluster, node, resolvedImages(listed, "")), target, o, "prod")
+	if err != nil || ok || !strings.Contains(why, "n1") {
+		t.Errorf("settled = %v, %q, %v; want it waiting for the node to resolve the list's ultra", ok, why, err)
+	}
+	node.Status.DesiredSpdkImage = listed
+	if ok, why, err := clusterSettled(t.Context(), scopeWith(t, cluster, node, resolvedImages(listed, "")), target, o, "prod"); err != nil || !ok {
+		t.Errorf("settled = %v, %q, %v; want it settled on the list's ultra", ok, why, err)
+	}
+	if ok, _, err := clusterSettled(t.Context(), scopeWith(t, cluster, node, resolvedImages(listed, keyed)), target, o, "prod"); err != nil || ok {
+		t.Errorf("settled = %v, %v; want it waiting for the cluster's own ultra", ok, err)
+	}
+}

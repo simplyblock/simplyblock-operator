@@ -1215,6 +1215,7 @@ func main() {
 	storageNodeReconciler := &nodecontroller.StorageNodeReconciler{
 		Client:   mgr.GetClient(),
 		Scheme:   mgr.GetScheme(),
+		Images:   imageResolver,
 		Recorder: mgr.GetEventRecorder("storagenode-controller"),
 		API:      nodecontroller.NewControlPlane(controlPlaneEndpoint),
 		Nodes:    nodeSubscription,

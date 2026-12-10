@@ -27,7 +27,9 @@ import (
 	"github.com/simplyblock/atlas/crdtypes"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/images"
 	"github.com/simplyblock/simplyblock-operator/internal/upgrade"
+	"sigs.k8s.io/yaml"
 )
 
 // The identities of the generic steps.
@@ -522,12 +524,16 @@ func clusterSettled(
 	if cluster.Spec.StorageNodes != nil {
 		clusterSpdk = cluster.Spec.StorageNodes.SpdkImage
 	}
+	listed, err := listedUltra(ctx, s, client.ObjectKeyFromObject(&cluster))
+	if err != nil {
+		return false, "", err
+	}
 	for i := range nodes.Items {
 		node := &nodes.Items[i]
 		if node.Spec.ClusterRef != name || node.Status.UUID == "" {
 			continue
 		}
-		want := firstSet(node.Spec.Config.SpdkImage, string(clusterSpdk), cluster.Status.DefaultSpdkImage)
+		want := firstSet(node.Spec.Config.SpdkImage, string(clusterSpdk), listed, cluster.Status.DefaultSpdkImage)
 		if node.Status.DesiredSpdkImage != want {
 			return false, fmt.Sprintf("node %s has not resolved its desired image yet", node.Name), nil
 		}
@@ -620,6 +626,37 @@ func listClusters(ctx context.Context, s *upgrade.Scope) ([]simplyblockv1alpha2.
 		return nil, fmt.Errorf("list the storage clusters: %w", err)
 	}
 	return list.Items, nil
+}
+
+// listedUltra is the ultra image the operator records for a cluster in
+// resolved.yaml of simplyblock-images: the cluster's own resolution, else the
+// installation's (design-image-list.md §8.1, §8.7). It is empty where the
+// operator records none, as before Phase 3, and the control plane's default
+// then decides as it did.
+func listedUltra(ctx context.Context, s *upgrade.Scope, cluster client.ObjectKey) (string, error) {
+	var cm corev1.ConfigMap
+	err := s.Client.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: images.ImagesConfigMap}, &cm)
+	if apierrors.IsNotFound(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read ConfigMap %s: %w", images.ImagesConfigMap, err)
+	}
+	type record struct {
+		Image string `json:"image"`
+	}
+	var resolved struct {
+		Images   map[string]record            `json:"images"`
+		Clusters map[string]map[string]record `json:"clusters"`
+	}
+	if err := yaml.Unmarshal([]byte(cm.Data[images.ResolvedKey]), &resolved); err != nil {
+		return "", fmt.Errorf("%s of ConfigMap %s: %w", images.ResolvedKey, images.ImagesConfigMap, err)
+	}
+	ultra := string(images.Ultra)
+	if own, ok := resolved.Clusters[cluster.String()][ultra]; ok {
+		return own.Image, nil
+	}
+	return resolved.Images[ultra].Image, nil
 }
 
 // imageTag is the tag of an image reference, empty for a digest-only one.

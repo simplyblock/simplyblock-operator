@@ -56,6 +56,7 @@ import (
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/cpinformer"
+	"github.com/simplyblock/simplyblock-operator/internal/images"
 	"github.com/simplyblock/simplyblock-operator/internal/problems"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
@@ -85,7 +86,10 @@ const (
 // StorageNodeReconciler reconciles a StorageNode.
 type StorageNodeReconciler struct {
 	client.Client
-	Scheme   *runtime.Scheme
+	Scheme *runtime.Scheme
+	// Images resolves the node's desired SPDK image (design-image-list.md
+	// §8.7). Without it the control plane's default decides.
+	Images   *images.Resolver
 	Recorder events.EventRecorder
 	API      ControlPlane
 
@@ -1105,13 +1109,17 @@ func (r *StorageNodeReconciler) syncStatus(
 	previous, previousStatus := node.Status.Phase, node.Status.Status
 	sample, sampled := r.capacitySample(ctx, cluster.Status.UUID, node.Status.UUID)
 
+	ultra, err := r.ultraImage(ctx, node, cluster)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
 	outOfDate := false
 	now := metav1.Now()
 	loops := r.fenceLoops(cluster.Status.UUID)
 	var fenceChange problems.Change
 	err = r.writeStatus(ctx, node, func(status *simplyblockv1alpha2.StorageNodeStatus) {
 		applyReading(status, reading)
-		outOfDate = applyImages(status, node, cluster, reading)
+		outOfDate = applyImages(status, node, cluster, reading, ultra)
 		status.Phase = phaseOf(reading)
 		// The write may be retried on a conflict; the last attempt's change is
 		// the one written.
