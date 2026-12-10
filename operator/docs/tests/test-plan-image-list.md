@@ -221,7 +221,7 @@ the chart with `helm template`.
 | U-87 | The key `a.x-overrides-overrides.yaml` parses as cluster `x-overrides`                                                                                                                                        | Boundary | —    |
 | U-88 | A cluster key naming `csi-provisioner`, an `Installation` entry, is ignored with `ImageOverrideIgnored`, and the installation's image applies                                                                 | Negative | —    |
 | U-89 | A `StorageCluster`'s own `spec.storageNodes.spdkImage` wins over its cluster key (`ResolveForCluster` with `For(cluster)`)                                                                                    | Positive | —    |
-| U-90 | `names.go` declares every entry of `scope: StorageCluster` as `ClusterScoped` and every other entry as `Name`                                                                                                 | Positive | —    |
+| U-90 | `names.go` declares `ultra`, `spdk-proxy`, `node-agent`, `talosctl`, and `rebalancer` as `ClusterScoped` and every other entry as `Name`, and `Name(images.Ultra)` keys the `SpecSource` table                | Positive | —    |
 | U-91 | `All` lists a cluster under `clusters` only for the entries its key changes, and omits a cluster whose key repeats the installation's images                                                                  | Boundary | —    |
 | U-92 | `images.clusterOverrides` keyed by `storage/production` renders the key `storage.production-overrides.yaml` with the same entries                                                                             | Positive | —    |
 
@@ -260,26 +260,68 @@ File: `operator/internal/images/resolution_test.go`
 
 File: `operator/internal/images/spec_test.go`
 
-| #     | Scenario                                                                                                                                                           | Type     | Test |
-|-------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
-| U-110 | `For(node), For(cluster)` resolves `ultra` to the node's `spec.config.spdkImage` when both set one, and to the cluster's when only the cluster does                | Positive | —    |
-| U-111 | `For` with an object of a kind the `SpecSource` table does not declare fails `Resolve`                                                                             | Negative | —    |
-| U-112 | A fixture entry rejected on OpenShift whose `SpecSource` field is set still returns `ErrRejected` with `For(obj)` on OpenShift                                     | Negative | —    |
-| U-113 | Every `Name` a `SpecSource` returns is an entry of the base file                                                                                                   | Negative | —    |
-| U-114 | The API scan fails on a fixture `Spec` struct with an `imageFoo`-style field no `SpecSource` reads, and ignores a `Status` field ending in `Image`                 | Negative | —    |
-| U-115 | The API scan passes on the repository's API types                                                                                                                  | Positive | —    |
-| U-116 | `All` lists under `objects` exactly the objects whose spec sets an image, keyed `<Kind>/<namespace>/<name>`, with the same `Resolution` `Resolve` returns for them | Positive | —    |
+| #     | Scenario                                                                                                                                                                                                      | Type     | Test |
+|-------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| U-110 | `ResolveForCluster` of `ultra` with `For(node), For(cluster)` returns the node's `spec.config.spdkImage` when both set one, the cluster's when only the cluster does, and the cluster's key when neither does | Positive | —    |
+| U-111 | `For` with an object of a kind the `SpecSource` table does not declare fails `Resolve`                                                                                                                        | Negative | —    |
+| U-112 | A fixture entry rejected on OpenShift whose `SpecSource` field is set still returns `ErrRejected` with `For(obj)` on OpenShift                                                                                | Negative | —    |
+| U-113 | Every `Name` a `SpecSource` returns is an entry of the base file                                                                                                                                              | Negative | —    |
+| U-114 | The API scan fails on a fixture `Spec` struct with an `imageFoo`-style field no `SpecSource` reads, and ignores a `Status` field ending in `Image`                                                            | Negative | —    |
+| U-115 | The API scan passes on the repository's API types                                                                                                                                                             | Positive | —    |
+| U-116 | `All` lists under `objects` exactly the objects whose spec sets an image, keyed `<Kind>/<namespace>/<name>`, with the same `Resolution` `Resolve` returns for them                                            | Positive | —    |
 
 ### Upgrade Comparison and Deployment Documents (design §8.3, §8.8)
 
 File: `operator/internal/images/compare_test.go` and `spec_test.go`
 
-| #     | Scenario                                                                                                                                                                         | Type     | Test |
-|-------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
-| U-117 | The comparison reports an entry as moved when its digest differs, and not when only the reference's form differs                                                                 | Boundary | —    |
-| U-118 | The comparison reports an entry present only in the new release as added, and one present only in the old as removed                                                             | Positive | —    |
-| U-119 | The API scan exempts `DeploymentImages` on `ClusterDeploymentConfig`, `OperatorOps`, and `StretchedCluster`, and still fails on another `Spec` image field no `SpecSource` reads | Boundary | —    |
-| U-120 | `writtenBy` in a per-cluster key changes no resolution, and in `overrides.yaml` it is ignored                                                                                    | Negative | —    |
+| #     | Scenario                                                                                                                                                                                                                   | Type     | Test |
+|-------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| U-117 | The comparison reports an entry as moved when its digest differs, and not when only the reference's form differs                                                                                                           | Boundary | —    |
+| U-118 | The comparison reports an entry present only in the new release as added, and one present only in the old as removed                                                                                                       | Positive | —    |
+| U-119 | The API scan exempts `DeploymentImages` on `ClusterDeploymentConfig`, `OperatorOps`, and `StretchedCluster`, and `ControlPlaneOps.spec.upgrade.image`, and still fails on another `Spec` image field no `SpecSource` reads | Boundary | —    |
+| U-120 | `writtenBy` in a per-cluster key changes no resolution, and in `overrides.yaml` it is ignored                                                                                                                              | Negative | —    |
+
+### Spec Entries and the Field Table (design §4.2, §4.4, §5.3, §5.4, §6.4)
+
+File: `operator/internal/images/spec_test.go` and `list_test.go`
+
+| #     | Scenario                                                                                                                                                                                                                                                             | Type     | Test |
+|-------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| U-121 | Each field of the design §6.4 table resolves its entry with `From: Spec`, one row per field                                                                                                                                                                          | Positive | —    |
+| U-122 | `Resolve` of `objectstore-gateway` with `For(store)` returns `ObjectStore.spec.image`, and without `For` returns `ErrNoImage`                                                                                                                                        | Positive | —    |
+| U-123 | The base-file check refuses an entry of `source: spec` that carries an `image` or an alternative, and one no `SpecSource` reads                                                                                                                                      | Negative | —    |
+| U-124 | The seal checks pass over an entry of `source: spec`, and `images.txt` and `relatedImages` omit it                                                                                                                                                                   | Boundary | —    |
+| U-125 | `node-agent` with `For(cluster), For(controlPlane)` returns the cluster's `spec.storageNodes.image`, else the local control plane's image, else the managed control plane's `storageNodeImage`, and only under a managed control plane without one the cluster's key | Positive | —    |
+| U-126 | A key for `node-agent` under a local control plane changes no resolution                                                                                                                                                                                             | Negative | —    |
+| U-127 | `rebalancer` and `talosctl` resolve per cluster: a key for one cluster leaves the other's resolution unchanged                                                                                                                                                       | Negative | —    |
+
+### Environment Variables Before Phase 3 (design §14)
+
+File: `operator/internal/images/resolver_test.go`
+
+| #     | Scenario                                                                                                  | Type     | Test |
+|-------|-----------------------------------------------------------------------------------------------------------|----------|------|
+| U-128 | `SB_NODEPROBE_IMAGE` set: `Resolve` returns it with `From: Override`, and a spec image still wins over it | Positive | —    |
+| U-129 | The variable unset or empty: the release's image applies                                                  | Boundary | —    |
+| U-130 | With the ConfigMap present, the variable is not read: `overrides.yaml` decides alone                      | Negative | —    |
+
+### Inspection (design §6.6)
+
+File: `operator/internal/images/inspect_test.go` and `operator/cmd/images_test.go`
+
+| #     | Scenario                                                                                                                                                      | Type     | Test |
+|-------|---------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| U-131 | `Inspect` with an empty query returns what `All` returns                                                                                                      | Positive | —    |
+| U-132 | A query object replaces the live object of its name, and its spec image appears with `From: Spec`                                                             | Positive | —    |
+| U-133 | A query object that does not exist live is added, and one of a kind the `SpecSource` table does not declare fails `Inspect`                                   | Negative | —    |
+| U-134 | A query override applies with `From: Override`, a query cluster override with `From: ClusterOverride` for its cluster alone                                   | Positive | —    |
+| U-135 | A query override that names no entry, does not parse, or names an entry rejected on this cluster is reported as ignored, never as applied                     | Negative | —    |
+| U-136 | `Inspect` writes nothing: the fake client records no create, update, or patch, and emits no event                                                             | Negative | —    |
+| U-137 | `Cluster` limits the result to one `StorageCluster`, and `Object` to one object's spec images, and an unknown cluster or object returns an empty result       | Boundary | —    |
+| U-138 | An entry of `source: spec` that no object names is listed as unset, and a rejected entry as rejected                                                          | Boundary | —    |
+| U-139 | `images check` exits non-zero when §8.4 ignores any override and zero otherwise, and `--file` checks a file without reading the ConfigMap                     | Positive | —    |
+| U-140 | `images list --environment OpenShift --served groupsnapshot.storage.k8s.io/v1` runs without a cluster client and prints the defaults that environment matches | Positive | —    |
+| U-141 | `images resolve --object-file -` reads a manifest from standard input and resolves with it as a query object                                                  | Positive | —    |
 
 ---
 
@@ -381,6 +423,16 @@ File: `operator/internal/controllers/deployment/expansion_images_test.go`, again
 | I-45 | A document stating neither slot writes no key                                                                                                                                                                                                          | Negative | —    |
 | I-46 | Deleting the document leaves the key and the images the cluster runs unchanged                                                                                                                                                                         | Negative | —    |
 
+### Phase 3 and Watch Filters (design §8.2, §8.3, §8.5, §9.2)
+
+| #    | Scenario                                                                                                                                                                                 | Type     | Test |
+|------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| I-47 | Upgrading into Phase 3 with `SB_NODEPROBE_IMAGE` set: the created ConfigMap's `overrides.yaml` names that image, and the node probe keeps running it                                     | Positive | —    |
+| I-48 | A `rollout: Auto` entry in the middle of its rollout is never recorded as pending                                                                                                        | Negative | —    |
+| I-49 | Release B moves `ultra`, cluster `a` has a key for it and cluster `b` has none: `b` becomes pending, `a` is unchanged, and one `ImageDefaultChanged` names both clusters and their cases | Positive | —    |
+| I-50 | The operator's write of `resolved.yaml` or `defaults.yaml` enqueues no object of a deploying controller (enqueue count zero)                                                             | Negative | —    |
+| I-51 | `images resolve` with no flags, run against the cluster, prints `resolved.yaml` as the ConfigMap holds it                                                                                | Positive | —    |
+
 ---
 
 ## 3. Pipeline Tests
@@ -397,6 +449,7 @@ fixture images, as the release workflow would.
 | P-03 | A build job that fails to upload its fragment stops the release before anything is published       | Negative | —    |
 | P-04 | A tag moved in the registry between push and seal does not change the sealed digest                | Negative | —    |
 | P-05 | `make bundle` writes `relatedImages` from the sealed file and from nothing else                    | Positive | —    |
+| P-06 | The OLM bundle carries no `simplyblock-images` ConfigMap                                           | Negative | —    |
 
 ---
 
@@ -436,17 +489,17 @@ alone when Helm renders only `overrides.yaml` into the same ConfigMap.
 
 ## 6. Axis Coverage
 
-| Axis                 | Values covered                                                                                       | IDs                                                   | Not covered                                              |
-|----------------------|------------------------------------------------------------------------------------------------------|-------------------------------------------------------|----------------------------------------------------------|
-| Distribution         | Vanilla, OpenShift, EKS, every value (exhaustive)                                                    | U-11, U-15, U-17, U-21, U-23, U-93, U-100, E-01, E-02 | Talos and EKS end to end                                 |
-| Served API state     | none, one version, several versions, other version, resource missing from a served version, changing | U-14, U-18, U-22, U-31, U-63, U-65, U-66, U-75, I-06  | a version removed while the operator runs                |
-| Build kind           | release sealed, release unsealed, development                                                        | U-24, U-25, U-28, I-13, I-15                          | —                                                        |
-| Network              | connected, air-gapped                                                                                | I-07, E-01, E-02, E-03                                | air-gapped without `SB_IMAGE_MIRROR_REGISTRY` on vanilla |
-| Operator namespace   | default, custom                                                                                      | I-01, I-05                                            | —                                                        |
-| StorageCluster count | one, two in one namespace, two of one name in two namespaces                                         | U-82, U-84, U-85, I-20                                | —                                                        |
-| Precedence layer     | object field, override, sealed, embedded                                                             | U-24, U-25, U-26, U-32, U-110, I-12                   | —                                                        |
-| Detection            | discovery, RESTMapper                                                                                | U-58 … U-68, U-69 … U-72                              | —                                                        |
-| Rollout              | `Auto`, `Upgrade`                                                                                    | I-07, I-09, E-04, E-05                                | —                                                        |
+| Axis                 | Values covered                                                                                              | IDs                                                     | Not covered                                              |
+|----------------------|-------------------------------------------------------------------------------------------------------------|---------------------------------------------------------|----------------------------------------------------------|
+| Distribution         | Vanilla, OpenShift, EKS, every value (exhaustive)                                                           | U-11, U-15, U-17, U-21, U-23, U-93, U-100, E-01, E-02   | Talos and EKS end to end                                 |
+| Served API state     | none, one version, several versions, other version, resource missing from a served version, changing        | U-14, U-18, U-22, U-31, U-63, U-65, U-66, U-75, I-06    | a version removed while the operator runs                |
+| Build kind           | release sealed, release unsealed, development                                                               | U-24, U-25, U-28, I-13, I-15                            | —                                                        |
+| Network              | connected, air-gapped                                                                                       | I-07, E-01, E-02, E-03                                  | air-gapped without `SB_IMAGE_MIRROR_REGISTRY` on vanilla |
+| Operator namespace   | default, custom                                                                                             | I-01, I-05                                              | —                                                        |
+| StorageCluster count | one, two in one namespace, two of one name in two namespaces                                                | U-82, U-84, U-85, I-20                                  | —                                                        |
+| Precedence layer     | object field, per-cluster key, override, environment variable before Phase 3, sealed, embedded, query layer | U-24, U-25, U-26, U-32, U-82, U-110, U-128, U-134, I-12 | —                                                        |
+| Detection            | discovery, RESTMapper                                                                                       | U-58 … U-68, U-69 … U-72                                | —                                                        |
+| Rollout              | `Auto`, `Upgrade`                                                                                           | I-07, I-09, I-48, E-04, E-05                            | —                                                        |
 
 ---
 
@@ -454,9 +507,9 @@ alone when Helm renders only `overrides.yaml` into the same ConfigMap.
 
 | Class       | Scenarios | Covered | Not covered  |
 |-------------|-----------|---------|--------------|
-| Unit        | 120       | 0       | U-01 … U-120 |
-| Integration | 46        | 0       | I-01 … I-46  |
-| Pipeline    | 5         | 0       | P-01 … P-05  |
+| Unit        | 141       | 0       | U-01 … U-141 |
+| Integration | 51        | 0       | I-01 … I-51  |
+| Pipeline    | 6         | 0       | P-01 … P-06  |
 | E2E         | 5         | 0       | E-01 … E-05  |
 | Manual      | 1         | 0       | M-01         |
 
@@ -466,9 +519,9 @@ alone when Helm renders only `overrides.yaml` into the same ConfigMap.
 
 | #            | Gap                                                   | Reason                                                                           |
 |--------------|-------------------------------------------------------|----------------------------------------------------------------------------------|
-| U-01 … U-120 | Every unit scenario                                   | The design is a draft. Nothing is implemented                                    |
-| I-01 … I-46  | Every integration scenario                            | The design is a draft. Nothing is implemented                                    |
-| P-01 … P-05  | Every pipeline scenario                               | The seal job does not exist. Needs a workflow test harness with a local registry |
+| U-01 … U-141 | Every unit scenario                                   | The design is a draft. Nothing is implemented                                    |
+| I-01 … I-51  | Every integration scenario                            | The design is a draft. Nothing is implemented                                    |
+| P-01 … P-06  | Every pipeline scenario                               | The seal job does not exist. Needs a workflow test harness with a local registry |
 | E-01 … E-05  | Every end-to-end scenario                             | Needs a release candidate and air-gapped lab clusters                            |
 | M-01         | Helm and the operator writing one ConfigMap           | Depends on Q2 of the design's §15                                                |
 | —            | Talos and EKS end to end                              | Their resolution differs only in which alternatives match, which U-11 enumerates |
