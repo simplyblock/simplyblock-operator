@@ -87,6 +87,11 @@ func setLastTermination(status *simplyblockv1alpha2.StorageNodeStatus, t *subscr
 	if t == nil || t.ID == "" {
 		return
 	}
+	if previous := status.LastTermination; previous != nil && endedBefore(t.ID, previous.ID) {
+		// A stale write in the control plane can put an older end back for a
+		// while; following it would drop the newer end and its analysis.
+		return
+	}
 	var analysis *simplyblockv1alpha2.StorageNodeCoreAnalysis
 	if previous := status.LastTermination; previous != nil && previous.ID == t.ID {
 		analysis = previous.CoreAnalysis
@@ -107,6 +112,15 @@ func setLastTermination(status *simplyblockv1alpha2.StorageNodeStatus, t *subscr
 		next.ExitCode = ptr.To(t.ExitCode)
 	}
 	status.LastTermination = next
+}
+
+// endedBefore reports whether the end id names ended before the end other
+// names. The agent names each end spdk_<rpc port>-<UTC stamp>, so two ends of
+// one port order by their stamps; ends of different ports are not compared.
+func endedBefore(id, other string) bool {
+	port, stamp, ok := strings.Cut(id, "-")
+	otherPort, otherStamp, otherOK := strings.Cut(other, "-")
+	return ok && otherOK && port == otherPort && stamp < otherStamp
 }
 
 // hostCorePath is where on the worker the core is that the node agent found:

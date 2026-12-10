@@ -403,3 +403,36 @@ func TestAFailedJobThatLeftNoMessageSaysWhatKubernetesSaid(t *testing.T) {
 		t.Fatalf("coreAnalysis = %+v, want Failed naming the Job's own reason", a)
 	}
 }
+
+func TestAReadingThatWentBackToAnOlderEndDoesNotReplaceTheNewer(t *testing.T) {
+	// Live on cluster_81: a stale write in the control plane put the node's
+	// previous end back for a while. The status went back with it, dropped the
+	// newer end's finished analysis, and analysed the older core again.
+	older := aSegfault()
+	older.ID, older.Category, older.Cause, older.ExitCode = "spdk_8080-20261209T100000Z", "self_abort", "other", 134
+	api := aControlPlane()
+	reading := api.nodes[opsNodeID]
+	reading.LastSpdkTermination = aSegfault()
+	reading.SpdkImage = "quay.io/simplyblock-io/spdk:main-latest"
+	api.nodes[opsNodeID] = reading
+	r, c := aSteadyNode(t, api)
+	settle(t, r)
+	job := analysisJobs(t, c)[0]
+	finish(t, c, &job, true, gdbSummary)
+	settle(t, r)
+	phaseEvents(r)
+
+	reading = api.nodes[opsNodeID]
+	reading.LastSpdkTermination = older
+	api.nodes[opsNodeID] = reading
+	settle(t, r)
+
+	end := nodeRead(t, c).Status.LastTermination
+	if end.ID != "spdk_8080-20261209T110000Z" || end.CoreAnalysis == nil ||
+		end.CoreAnalysis.State != simplyblockv1alpha2.CoreAnalysisAnalyzed {
+		t.Fatalf("lastTermination = %+v, want the newer end with its analysis", end)
+	}
+	if n := len(analysisJobs(t, c)); n != 1 {
+		t.Errorf("%d analysis Jobs, want only the newer end's", n)
+	}
+}
