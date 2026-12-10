@@ -65,6 +65,20 @@ func resolveImages(ctx context.Context, r *images.Resolver, d *simplyblockv1alph
 	return out, nil
 }
 
+// pluginImage is the CSI plugin's image alone. It asks the cluster nothing,
+// so an error is a configuration nothing can deploy rather than a passing
+// failure of the API server, which the snapshotter's resolution can be.
+func pluginImage(ctx context.Context, r *images.Resolver, d *simplyblockv1alpha2.SimplyblockDriver) (string, error) {
+	if r == nil {
+		return "", fmt.Errorf("no image resolver is configured")
+	}
+	res, err := r.Resolve(ctx, images.SPDKCSI, images.For(d))
+	if err != nil {
+		return "", err
+	}
+	return res.Image, nil
+}
+
 // MDSImage is the pNFS metadata server's image, which the MDS StatefulSet and
 // the mds-proxy DaemonSet run.
 func MDSImage(ctx context.Context, r *images.Resolver, d *simplyblockv1alpha2.SimplyblockDriver) (string, error) {

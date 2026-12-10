@@ -6,9 +6,9 @@
 //
 // One resolution answers for every caller: the migration Jobs, the latency
 // benchmark, and the injected rebalancer. The image list's rebalancer entry
-// decides (images.yaml): the cluster's own spec.volumeMigrationSettings
-// .rebalancerImage, then SIMPLYBLOCK_REBALANCER_IMAGE where the deployment
-// sets it, then the rebalancer of the operator's own release.
+// decides (images.yaml): the cluster's own rebalancerImage in
+// spec.volumeMigrationSettings, then SIMPLYBLOCK_REBALANCER_IMAGE where the
+// deployment sets it, then the rebalancer of the operator's own release.
 
 package volumemigration
 
@@ -21,6 +21,7 @@ import (
 	"github.com/simplyblock/atlas/ptr"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/images"
+	"github.com/simplyblock/simplyblock-operator/internal/ownimage"
 )
 
 // RebalancerImageEnvVar names the rebalancer image a deployment pins. The
@@ -49,9 +50,9 @@ func RebalancerImage(ctx context.Context, r *images.Resolver, cluster *simplyblo
 	if err != nil {
 		return "", fmt.Errorf(
 			"no rebalancer image: set spec.volumeMigrationSettings.rebalancerImage on the "+
-				"StorageCluster, %s on the operator's deployment, or SB_OPERATOR_IMAGE to the operator's "+
+				"StorageCluster, %s on the operator's deployment, or %s to the operator's "+
 				"own image (%w)",
-			RebalancerImageEnvVar, err)
+			RebalancerImageEnvVar, ownimage.Env, err)
 	}
 	return res.Image, nil
 }

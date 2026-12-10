@@ -239,7 +239,7 @@ func (r *SimplyblockDriverReconciler) Reconcile(ctx context.Context, req ctrl.Re
 	// An image that cannot be resolved is a deployment nothing can apply, and
 	// it is a configuration rather than a transient failure, so it is reported
 	// on the object rather than retried against the backoff.
-	if _, err := resolveImages(ctx, r.Images, &d); err != nil {
+	if _, err := pluginImage(ctx, r.Images, &d); err != nil {
 		r.event(&d, corev1.EventTypeWarning, reasonNoImage, err.Error())
 		return ctrl.Result{RequeueAfter: driverResyncInterval},
 			r.setStatus(ctx, &d, simplyblockv1alpha2.SimplyblockDriverPhaseInstalling, err.Error())

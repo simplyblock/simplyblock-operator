@@ -42,8 +42,8 @@ var imagePattern = func() *regexp.Regexp {
 	return regexp.MustCompile(strings.TrimSpace(line))
 }()
 
-// pluginImage resolves the plugin image of d under the operator image operator.
-func pluginImage(t *testing.T, d *simplyblockv1alpha2.SimplyblockDriver, operator string) (string, error) {
+// pluginImageUnder resolves the plugin image of d under the operator image operator.
+func pluginImageUnder(t *testing.T, d *simplyblockv1alpha2.SimplyblockDriver, operator string) (string, error) {
 	t.Helper()
 	imgs, err := resolvedFor(t, d, operator, "")
 	return imgs.plugin, err
@@ -53,9 +53,9 @@ func TestDriverImagePrefersTheSpec(t *testing.T) {
 	d := testDriver("simplyblock")
 	d.Spec.Image = "public.ecr.aws/simply-block/spdkcsi:some-branch"
 
-	got, err := pluginImage(t, d, "quay.io/simplyblock-io/simplyblock-operator:v26.2.6")
+	got, err := pluginImageUnder(t, d, "quay.io/simplyblock-io/simplyblock-operator:v26.2.6")
 	if err != nil {
-		t.Fatalf("driverImage: %v", err)
+		t.Fatalf("pluginImageUnder: %v", err)
 	}
 	if got != string(d.Spec.Image) {
 		t.Errorf("image = %q, want the spec's %q", got, d.Spec.Image)
@@ -98,9 +98,9 @@ func TestDriverImageDefaultsToTheOperatorsBuild(t *testing.T) {
 			d := testDriver("simplyblock")
 			d.Spec.Image = ""
 
-			got, err := pluginImage(t, d, tc.operator)
+			got, err := pluginImageUnder(t, d, tc.operator)
 			if err != nil {
-				t.Fatalf("pluginImage: %v", err)
+				t.Fatalf("pluginImageUnder: %v", err)
 			}
 			if got != tc.want {
 				t.Errorf("image = %q, want %q", got, tc.want)
@@ -130,7 +130,7 @@ func TestDriverImageWithoutAnAnswer(t *testing.T) {
 			d := testDriver("simplyblock")
 			d.Spec.Image = ""
 
-			got, err := pluginImage(t, d, tc.operator)
+			got, err := pluginImageUnder(t, d, tc.operator)
 			if err == nil {
 				t.Fatalf("image = %q, want an error naming what to set", got)
 			}
@@ -153,9 +153,9 @@ func TestTheDefaultSatisfiesTheRegistryPattern(t *testing.T) {
 		d := testDriver("simplyblock")
 		d.Spec.Image = ""
 
-		got, err := pluginImage(t, d, operator)
+		got, err := pluginImageUnder(t, d, operator)
 		if err != nil {
-			t.Fatalf("pluginImage: %v", err)
+			t.Fatalf("pluginImageUnder: %v", err)
 		}
 		if !imagePattern.MatchString(got) {
 			t.Errorf("the default %q does not satisfy the pattern the CRD enforces", got)

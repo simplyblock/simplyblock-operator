@@ -12,8 +12,10 @@
 package driver
 
 import (
+	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -21,10 +23,14 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/discovery"
+	"k8s.io/client-go/tools/events"
 	"k8s.io/utils/ptr"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/simplyblock/atlas/kube/served"
 
+	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	groupsnapshotapi "github.com/simplyblock/simplyblock-operator/internal/groupsnapshot"
 	"github.com/simplyblock/simplyblock-operator/internal/images"
 	"github.com/simplyblock/simplyblock-operator/internal/images/imagestest"
@@ -210,5 +216,63 @@ func TestAGroupSnapshotDiscoveryFailureFailsTheReconcile(t *testing.T) {
 
 	if _, err := r.desired(t.Context(), d, testImages); err == nil {
 		t.Error("the object set was built without knowing which group snapshot version is served")
+	}
+}
+
+// A discovery error while resolving the snapshotter is a passing failure of
+// the API server, not a configuration nothing can deploy: the reconcile
+// fails and retries, and a Ready driver stays Ready, with no NoImage event.
+func TestADiscoveryErrorLeavesAReadyDriverReady(t *testing.T) {
+	scheme := reconcilerScheme(t)
+	d := testDriver("simplyblock")
+	d.Status.Phase = simplyblockv1alpha2.SimplyblockDriverPhaseReady
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(d).WithStatusSubresource(d).Build()
+	recorder := events.NewFakeRecorder(50)
+	r := &SimplyblockDriverReconciler{
+		Client: c, Scheme: scheme, Recorder: recorder, Snapshots: fixedSnapshotAPI{served: true},
+		Images: testResolver(t, func(cfg *images.Config) {
+			cfg.Newest = func(context.Context, string, ...string) (string, error) {
+				return "", errors.New("the server is currently unable to handle the request")
+			}
+		}),
+	}
+
+	if _, err := r.Reconcile(t.Context(), requestFor(d)); err == nil {
+		t.Error("the reconcile succeeded without knowing which group snapshot version is served")
+	}
+	var got simplyblockv1alpha2.SimplyblockDriver
+	if err := c.Get(t.Context(), client.ObjectKeyFromObject(d), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Status.Phase != simplyblockv1alpha2.SimplyblockDriverPhaseReady {
+		t.Errorf("phase = %s, want Ready kept through a discovery error", got.Status.Phase)
+	}
+	close(recorder.Events)
+	for e := range recorder.Events {
+		if strings.Contains(e, reasonNoImage) {
+			t.Errorf("event %q reads a discovery error as a configuration nothing can deploy", e)
+		}
+	}
+}
+
+// The snapshotter's image and its gate are one answer: the image list asks
+// the same question about groupsnapshot.storage.k8s.io the gate asks, so the
+// shared cache answers both from one entry and they cannot disagree for a
+// window.
+func TestTheSnapshotterImageAndGateAskOneQuestion(t *testing.T) {
+	var asked []string
+	r := testResolver(t, func(cfg *images.Config) {
+		cfg.Newest = func(_ context.Context, group string, versions ...string) (string, error) {
+			if group == groupsnapshotapi.Group {
+				asked = versions
+			}
+			return "", nil
+		}
+	})
+	if _, err := resolveImages(t.Context(), r, testDriver("simplyblock")); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(asked, groupsnapshotapi.Versions) {
+		t.Errorf("the image list asks about %v, the gate about %v", asked, groupsnapshotapi.Versions)
 	}
 }

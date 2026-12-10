@@ -50,7 +50,12 @@ images:
         image: registry.redhat.io/openshift4/ose-csi-node-driver-registrar-rhel9:v4.22@sha256:f94e2e21bb13248391e902e543e9a6fdb637070128ec9c68a0e06da43b5a3bf6
   csi-snapshotter:
     image: quay.io/simplyblock-io/csi-snapshotter:v8.2.0
+    # v1beta1 runs the default's release too. It is named so that the list
+    # asks about the same versions the driver's group snapshot gate does,
+    # which makes the two one answer of the shared cache.
     alternatives:
+      - apiVersion: groupsnapshot.storage.k8s.io/v1beta1
+        image: quay.io/simplyblock-io/csi-snapshotter:v8.2.0
       - apiVersion: groupsnapshot.storage.k8s.io/v1beta2
         image: quay.io/simplyblock-io/csi-snapshotter:v8.4.0
       - apiVersion: groupsnapshot.storage.k8s.io/v1
