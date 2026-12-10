@@ -66,12 +66,10 @@ filesystem for instance, is admitted and reported as a Normal event
 The CRD refuses a `stripeWidth` above 128, a `stripeSize` that is not a power of
 two from 4Ki to 1Mi or that is set without a `stripeWidth` of 2 or more, and a
 striped pool with client-side compression or deduplication or with replication.
-The StoragePool admission webhook refuses a striped pool on a stretched cluster,
-and one wider than the cluster's storage nodes (or, on a supercluster, than any
-member that takes new volumes) once the cluster has nodes to count. On a
-supercluster, a member that takes new volumes and is synchronously replicated
-is refused as a stretched cluster is. The same checks run on an update that
-gives a pool created without volume defaults its stripe.
+The StoragePool admission webhook refuses a striped pool wider than the
+cluster's storage nodes (or, on a supercluster, than any member that takes new
+volumes) once the cluster has nodes to count. The same check runs on an update
+that gives a pool created without volume defaults its stripe.
 `volumeDefaults` is immutable once set, so a pool's width is fixed from then on.
 
 **Through the Helm chart.** For a cluster given in `csiConfig.simplybk` or
@@ -279,7 +277,6 @@ first member alone:
 | Client-side compression or deduplication (VDO)                                                                                   | `InvalidArgument`    | `CreateVolume`                                   |
 | `replicate: "true"`                                                                                                              | `InvalidArgument`    | `CreateVolume`                                   |
 | Consistency-group label on the claim                                                                                             | `InvalidArgument`    | `CreateVolume`                                   |
-| A stretched (sync-replicated) cluster                                                                                            | `InvalidArgument`    | `CreateVolume`                                   |
 | A multi-node access mode (`ReadWriteMany`, `ReadOnlyMany`), block or filesystem: LVM activates the volume group on one host only | `InvalidArgument`    | `CreateVolume`                                   |
 | csi-addons replication                                                                                                           | `FailedPrecondition` | every replication RPC, destination info included |
 | csi-addons volume groups                                                                                                         | `FailedPrecondition` | `CreateVolumeGroup`                              |
