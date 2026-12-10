@@ -8,9 +8,10 @@
 Related design: [`designs/design-image-list.md`](../designs/design-image-list.md)
 
 Scope: the operator's image list, its resolver, the served-API package of
-atlas-lib it asks, the seal tool, the `simplyblock-images` ConfigMap, and the
-release pipeline steps of this repository. Registries are dependencies, faked at
-the boundary with a local registry or fixture manifests.
+atlas-lib it asks, the seal tool, the `simplyblock-images` and
+`simplyblock-image-overrides` ConfigMaps, and the release pipeline steps of this
+repository. Registries are dependencies, faked at the boundary with a local
+registry or fixture manifests.
 
 Scenario IDs are permanent: `U-` unit (no cluster: pure functions, fake
 `client.Client`, fixture files), `I-` integration (reconcile loop against
@@ -140,16 +141,16 @@ File: `operator/internal/images/overrides_test.go`
 
 File: `operator/cmd/simplyblock-seal-images/main_test.go`
 
-| #        | Scenario                                                                                                                                                              | Type     | Test |
-|----------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
-| ~~U-47~~ | Superseded by U-154: the seal resolves tags, no fragment exists (design §5.1)                                                                                         | Positive | —    |
-| ~~U-48~~ | Superseded by U-155: a tag that does not resolve stops the seal                                                                                                       | Negative | —    |
-| ~~U-49~~ | Obsolete: no fragments exist (design §5.1)                                                                                                                            | Negative | —    |
-| ~~U-50~~ | Obsolete: no fragments exist (design §5.1)                                                                                                                            | Negative | —    |
-| ~~U-51~~ | Superseded by U-156: an image given with a digest the registry lacks stops the seal                                                                                   | Negative | —    |
-| U-52     | A digest that is a single-platform manifest, not a manifest list, stops the seal                                                                                      | Negative | —    |
-| U-53     | A manifest list covering only `linux/amd64` stops the seal                                                                                                            | Boundary | —    |
-| U-54     | `images.txt` lists every image of every alternative, every channel repository, and the operator image, as `repo@digest`, and `pullByTag` entries as `repo:tag@digest` | Positive | —    |
+| #        | Scenario                                                                                                                | Type     | Test |
+|----------|-------------------------------------------------------------------------------------------------------------------------|----------|------|
+| ~~U-47~~ | Superseded by U-154: the seal resolves tags, no fragment exists (design §5.1)                                           | Positive | —    |
+| ~~U-48~~ | Superseded by U-155: a tag that does not resolve stops the seal                                                         | Negative | —    |
+| ~~U-49~~ | Obsolete: no fragments exist (design §5.1)                                                                              | Negative | —    |
+| ~~U-50~~ | Obsolete: no fragments exist (design §5.1)                                                                              | Negative | —    |
+| ~~U-51~~ | Superseded by U-156: an image given with a digest the registry lacks stops the seal                                     | Negative | —    |
+| U-52     | A digest that is a single-platform manifest, not a manifest list, stops the seal                                        | Negative | —    |
+| U-53     | A manifest list covering only `linux/amd64` stops the seal                                                              | Boundary | —    |
+| U-54     | `images.txt` lists every image of every alternative, every channel repository, and the operator image, as `repo@digest` | Positive | —    |
 
 ### Publication (design §5.4)
 
@@ -246,16 +247,16 @@ File: `operator/internal/images/match_test.go` and `resolver_test.go`
 
 File: `operator/internal/images/resolution_test.go`
 
-| #     | Scenario                                                                                                                                                                                                   | Type     | Test |
-|-------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
-| U-102 | `From` and `Match` name each source: `Default`, `Alternative` with `channel=OpenShiftCertified`, `Override`, `ClusterOverride`, and `Spec`                                                                 | Positive | —    |
-| U-103 | With `SB_IMAGE_MIRROR_REGISTRY` set, `Image` names the mirror and `Unmirrored` the source, and without it the two are equal                                                                                | Positive | —    |
-| U-104 | An entry with `mirror: false` has `Image` equal to `Unmirrored` with the mirror set                                                                                                                        | Negative | —    |
-| U-105 | A `pullByTag` entry's `Image` is `tag@digest`, and `Digest` is the digest alone                                                                                                                            | Positive | —    |
-| U-106 | A built entry without a sealed file, and an override without a digest, have an empty `Digest`                                                                                                              | Boundary | —    |
-| U-107 | `SameImage` is true for `repo:tag@sha256:a` and `repo@sha256:a`, false for two digests of one tag, and compares references where either digest is empty                                                    | Boundary | —    |
-| U-108 | With `For(obj)` and an empty field, the resolution is the one without `For`, and with a field, `Image` and `Unmirrored` are the field unmirrored, `Digest` is parsed from it, and `Rollout` is the entry's | Positive | —    |
-| U-109 | `Resolve` never returns a resolution with `Rejected` or `Pending` set                                                                                                                                      | Negative | —    |
+| #         | Scenario                                                                                                                                                                                                   | Type     | Test |
+|-----------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| U-102     | `From` and `Match` name each source: `Default`, `Alternative` with `channel=OpenShiftCertified`, `Override`, `ClusterOverride`, and `Spec`                                                                 | Positive | —    |
+| U-103     | With `SB_IMAGE_MIRROR_REGISTRY` set, `Image` names the mirror and `Unmirrored` the source, and without it the two are equal                                                                                | Positive | —    |
+| U-104     | An entry with `mirror: false` has `Image` equal to `Unmirrored` with the mirror set                                                                                                                        | Negative | —    |
+| ~~U-105~~ | Superseded by U-171: `pullByTag` is removed, and the FoundationDB image carries its digest in `imageConfigs` (design §5.4)                                                                                 | Positive | —    |
+| U-106     | A built entry without a sealed file, and an override without a digest, have an empty `Digest`                                                                                                              | Boundary | —    |
+| U-107     | `SameImage` is true for `repo:tag@sha256:a` and `repo@sha256:a`, false for two digests of one tag, and compares references where either digest is empty                                                    | Boundary | —    |
+| U-108     | With `For(obj)` and an empty field, the resolution is the one without `For`, and with a field, `Image` and `Unmirrored` are the field unmirrored, `Digest` is parsed from it, and `Rollout` is the entry's | Positive | —    |
+| U-109     | `Resolve` never returns a resolution with `Rejected` or `Pending` set                                                                                                                                      | Negative | —    |
 
 ### Spec Images (design §6.4)
 
@@ -304,7 +305,7 @@ File: `operator/internal/images/resolver_test.go`
 |-------|-----------------------------------------------------------------------------------------------------------|----------|------|
 | U-128 | `SB_NODEPROBE_IMAGE` set: `Resolve` returns it with `From: Override`, and a spec image still wins over it | Positive | —    |
 | U-129 | The variable unset or empty: the release's image applies                                                  | Boundary | —    |
-| U-130 | With the ConfigMap present, the variable is not read: `overrides.yaml` decides alone                      | Negative | —    |
+| U-130 | With `simplyblock-image-overrides` present, the variable is not read: `overrides.yaml` decides alone      | Negative | —    |
 
 ### Inspection (design §6.6)
 
@@ -320,7 +321,7 @@ File: `operator/internal/images/inspect_test.go` and `operator/cmd/images_test.g
 | U-136     | `Inspect` writes nothing: the fake client records no create, update, or patch, and emits no event                                                             | Negative | —    |
 | U-137     | `Cluster` limits the result to one `StorageCluster`, and `Object` to one object's spec images, and an unknown cluster or object returns an empty result       | Boundary | —    |
 | ~~U-138~~ | Obsolete: no entry is of `source: spec` (design §4.2)                                                                                                         | Boundary | —    |
-| U-139     | `images check` exits non-zero when §8.4 ignores any override and zero otherwise, and `--file` checks a file without reading the ConfigMap                     | Positive | —    |
+| U-139     | `images check` exits non-zero when §8.4 ignores any override and zero otherwise, and `--file` checks a file without reading `simplyblock-image-overrides`     | Positive | —    |
 | U-140     | `images list --environment OpenShift --served groupsnapshot.storage.k8s.io/v1` runs without a cluster client and prints the defaults that environment matches | Positive | —    |
 | U-141     | `images resolve --object-file -` reads a manifest from standard input and resolves with it as a query object                                                  | Positive | —    |
 
@@ -358,7 +359,7 @@ File: `operator/internal/images/list_test.go`, `resolver_test.go`, and
 | U-158 | The resolver reads the file at `SB_IMAGE_LIST`: a file with `release` is sealed, and one without is the base file                                                                           | Positive | —    |
 | U-159 | With the base file, a placeholder resolves to the binary's development tag, and an image named by tag alone resolves with an empty `Digest`                                                 | Boundary | —    |
 | U-160 | No file at `SB_IMAGE_LIST` stops the operator at startup                                                                                                                                    | Negative | —    |
-| U-161 | Each related image is `repo@digest` with the `name` `<entry>-<tag>`, and a `pullByTag` entry is `repo:tag@digest`                                                                           | Positive | —    |
+| U-161 | Each related image is `repo@digest` with the `name` `<entry>-<tag>`                                                                                                                         | Positive | —    |
 
 ### Generated Spec Table (design §6.4)
 
@@ -383,6 +384,18 @@ File: `operator/internal/images/list_test.go` and `match_test.go`
 | U-169 | With a fixture second channel declaring its own registry, an entry with a repository for it passes completeness, and one resolving to `registry.connect.redhat.com` under it fails | Negative | —    |
 | U-170 | An alternative naming `channel: Upstream` matches an installation without `SB_IMAGE_CHANNEL` and none under `OpenShiftCertified`                                                   | Boundary | —    |
 
+### The FoundationDB Image and the SPDK Chain (design §4.4, §5.4, §8.7)
+
+File: `operator/internal/controllers/controlplane/foundationdb_test.go`,
+`operator/internal/images/list_test.go`, and `resolver_test.go`
+
+| #     | Scenario                                                                                                                                                                                                                                                                                                              | Type     | Test |
+|-------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| U-171 | The `FoundationDBCluster` the control plane writes carries an `imageConfigs` entry with the mirrored repository plus `@sha256` as `baseImage`, the database version as `version`, and the digest's hex part as `tag`, whose `Image()` is `repo@sha256:<hex>`, followed by one with the bare repository as `baseImage` | Positive | —    |
+| U-172 | The validation fails when the tag of `fdb-kubernetes-monitor` differs from the FoundationDB version the control plane writes                                                                                                                                                                                          | Negative | —    |
+| U-173 | `ultra` resolves to the list's image when `status.defaultSpdkImage` names another, and to a per-cluster key above both                                                                                                                                                                                                | Boundary | —    |
+| U-174 | With a resolution without a digest (a base-file image named by tag, or an override without a digest), the `imageConfigs` entry has the bare repository as `baseImage` and the image's tag as `tag`, and `Image()` is `repo:<tag>`                                                                                     | Boundary | —    |
+
 ---
 
 ## 2. Integration Tests
@@ -392,14 +405,14 @@ against `envtest`, with a resolver built from fixture files.
 
 ### ConfigMap Lifecycle (design §8.1, §8.2)
 
-| #    | Scenario                                                                                                              | Type     | Test |
-|------|-----------------------------------------------------------------------------------------------------------------------|----------|------|
-| I-01 | No ConfigMap: the operator creates it with `resolved.yaml` resolved and an empty `overrides.yaml`                     | Positive | —    |
-| I-02 | An existing ConfigMap with overrides: the operator writes `resolved.yaml` and leaves `overrides.yaml` byte-identical  | Negative | —    |
-| I-03 | The ConfigMap is deleted: it is recreated with empty overrides                                                        | Positive | —    |
-| I-04 | `resolved.yaml` or `defaults.yaml` is edited: it is rewritten, with an `ImageResolutionRestored` event                | Negative | —    |
-| I-05 | The operator runs in a custom namespace: the ConfigMap is created and read there, and one in `simplyblock` is ignored | Positive | —    |
-| I-06 | A served group version appears: `resolved.yaml` follows within one cache window                                       | Positive | —    |
+| #    | Scenario                                                                                                                                                   | Type     | Test |
+|------|------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| I-01 | No ConfigMaps: the operator creates `simplyblock-images` with `resolved.yaml` resolved, and creates no `simplyblock-image-overrides`                       | Positive | —    |
+| I-02 | An existing `simplyblock-image-overrides`: the operator writes `resolved.yaml` into `simplyblock-images` and leaves the overrides ConfigMap byte-identical | Negative | —    |
+| I-03 | `simplyblock-images` is deleted: it is recreated, and a document's key returns at the document's next reconcile                                            | Positive | —    |
+| I-04 | `resolved.yaml` or `defaults.yaml` is edited: it is rewritten, with an `ImageResolutionRestored` event                                                     | Negative | —    |
+| I-05 | The operator runs in a custom namespace: both ConfigMaps are read there and `simplyblock-images` is created there, and those in `simplyblock` are ignored  | Positive | —    |
+| I-06 | A served group version appears: `resolved.yaml` follows within one cache window                                                                            | Positive | —    |
 
 ### Changes and Rollouts (design §8.5)
 
@@ -441,14 +454,14 @@ against `envtest`, with a resolver built from fixture files.
 | I-23 | A change to a cluster key enqueues that cluster's objects alone, and a change to `overrides.yaml` enqueues every cluster's (enqueue count)                               | Boundary | —    |
 | I-24 | `simplyblock_images_info` and `simplyblock_images_pending` carry the `cluster` label for a per-cluster resolution, and an empty one for the installation's               | Positive | —    |
 
-### Rejection in the ConfigMap (design §8.1, §8.4)
+### Rejection in `simplyblock-images` (design §8.1, §8.4)
 
 | #    | Scenario                                                                                                                                                                                  | Type     | Test |
 |------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
 | I-25 | On OpenShift, `resolved.yaml` records the snapshot controller as `rejected: true` with the rejecting alternative in `from`, and `simplyblock_images_info` carries an empty `image` for it | Positive | —    |
 | I-26 | Adding an override for the snapshot controller on OpenShift leaves `resolved.yaml` unchanged, emits `ImageOverrideIgnored`, and creates no Deployment                                     | Negative | —    |
 
-### Spec Images in the ConfigMap (design §6.4, §8.1, §9.2)
+### Spec Images in `simplyblock-images` (design §6.4, §8.1, §9.2)
 
 | #    | Scenario                                                                                                                                                                             | Type     | Test |
 |------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
@@ -472,27 +485,38 @@ against `envtest`, with a resolver built from fixture files.
 
 File: `operator/internal/controllers/deployment/expansion_images_test.go`, against `envtest`.
 
-| #    | Scenario                                                                                                                                                                                                                                               | Type     | Test |
-|------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
-| I-39 | A document with the `spdk` and `spdkProxy` slots creates the cluster's key with `ultra`, `spdk-proxy`, and `writtenBy`, leaves every created node's `spec.config.spdkImage` and `spdkProxyImage` empty, and sets the slots' pull policies on the nodes | Positive | —    |
-| I-40 | `resolved.yaml` records the cluster's `ultra` under `clusters` with `from: ClusterOverride`                                                                                                                                                            | Positive | —    |
-| I-41 | The same document expanded again, with a changed `spdk` slot, rewrites its own key, and the change is pending until the upgrade operation                                                                                                              | Positive | —    |
-| I-42 | A key the chart rendered with another `ultra` and no `writtenBy`: the expansion writes nothing, emits `ImageOverrideConflict` on the document, and reports the conflict in its status                                                                  | Negative | —    |
-| I-43 | A key the chart rendered with the document's own images: nothing written and no conflict                                                                                                                                                               | Boundary | —    |
-| I-44 | A growth document whose `spdk` slot differs from the key the first document wrote: conflict, and no node of the growth gets a per-node image                                                                                                           | Negative | —    |
-| I-45 | A document stating neither slot writes no key                                                                                                                                                                                                          | Negative | —    |
-| I-46 | Deleting the document leaves the key and the images the cluster runs unchanged                                                                                                                                                                         | Negative | —    |
+| #    | Scenario                                                                                                                                                                                                                                                                                                                                                                                           | Type     | Test |
+|------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| I-39 | A document with the `spdk`, `spdkProxy`, `nodeAgent`, and `talosctl` slots creates the cluster's key in `simplyblock-images` with `ultra`, `spdk-proxy`, `node-agent`, `talosctl`, and `writtenBy`, leaves every created node's `spec.config.spdkImage` and `spdkProxyImage` and the cluster's `spec.storageNodes.image` and `talosctlImage` empty, and sets the slots' pull policies on the nodes | Positive | —    |
+| I-40 | `resolved.yaml` records the cluster's `ultra` under `clusters` with `from: ClusterOverride`                                                                                                                                                                                                                                                                                                        | Positive | —    |
+| I-41 | The same document expanded again, with a changed `spdk` slot, rewrites its own key, and the change is pending until the upgrade operation                                                                                                                                                                                                                                                          | Positive | —    |
+| I-42 | The installation's key in `simplyblock-image-overrides` with another `ultra` and no `writtenBy`: the expansion writes nothing, emits `ImageOverrideConflict` on the document, and reports the conflict in its status                                                                                                                                                                               | Negative | —    |
+| I-43 | The installation's key in `simplyblock-image-overrides` with the document's own images: nothing written and no conflict                                                                                                                                                                                                                                                                            | Boundary | —    |
+| I-44 | A growth document whose `spdk` slot differs from the key the first document wrote: conflict, and no node of the growth gets a per-node image                                                                                                                                                                                                                                                       | Negative | —    |
+| I-45 | A document stating no slot writes no key                                                                                                                                                                                                                                                                                                                                                           | Negative | —    |
+| I-46 | Deleting the document leaves the key and the images the cluster runs unchanged                                                                                                                                                                                                                                                                                                                     | Negative | —    |
 
 ### Phase 3 and Watch Filters (design §8.2, §8.3, §8.5, §9.2)
 
 | #    | Scenario                                                                                                                                                                                 | Type     | Test |
 |------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
-| I-47 | Upgrading into Phase 3 with `SB_NODEPROBE_IMAGE` set: the created ConfigMap's `overrides.yaml` names that image, and the node probe keeps running it                                     | Positive | —    |
+| I-47 | Upgrading into Phase 3 with `SB_NODEPROBE_IMAGE` set: the created `simplyblock-image-overrides` names that image in `overrides.yaml`, and the node probe keeps running it                | Positive | —    |
 | I-48 | A `rollout: Auto` entry in the middle of its rollout is never recorded as pending                                                                                                        | Negative | —    |
 | I-49 | Release B moves `ultra`, cluster `a` has a key for it and cluster `b` has none: `b` becomes pending, `a` is unchanged, and one `ImageDefaultChanged` names both clusters and their cases | Positive | —    |
 | I-50 | The operator's write of `resolved.yaml` or `defaults.yaml` enqueues no object of a deploying controller (enqueue count zero)                                                             | Negative | —    |
-| I-51 | `images resolve` with no flags, run against the cluster, prints `resolved.yaml` as the ConfigMap holds it                                                                                | Positive | —    |
+| I-51 | `images resolve` with no flags, run against the cluster, prints `resolved.yaml` as `simplyblock-images` holds it                                                                         | Positive | —    |
 | I-52 | An `ObjectStore` without `spec.image` is admitted by the CRD, and its gateway Deployment runs the list's `objectstore-gateway` image                                                     | Positive | —    |
+
+### Two ConfigMaps and the Phase 3 Move (design §8.1, §8.2, §8.7, §14)
+
+| #    | Scenario                                                                                                                                                                        | Type     | Test |
+|------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| I-53 | `simplyblock-image-overrides` is deleted: no override applies, the release defaults return, and the operator does not recreate it                                               | Negative | —    |
+| I-54 | The installation's key and a document's key for one cluster name different `ultra` images: the installation's decides, and `resolved.yaml` records it                           | Boundary | —    |
+| I-55 | First start of Phase 3 with the cluster's document present: its slots go into the key with `writtenBy`, node and cluster fields equal to them are cleared, and no node restarts | Positive | —    |
+| I-56 | As I-55 with one node's `spdkImage` set to another image: that field stays and keeps deciding for the node, with `ImageFieldKept` on it                                         | Negative | —    |
+| I-57 | First start of Phase 3 with the document gone and every node on one image: the image goes into the key without `writtenBy`, and the fields are cleared                          | Positive | —    |
+| I-58 | As I-57 with the nodes on two images: nothing moves, and `ImageFieldKept` names the nodes                                                                                       | Negative | —    |
 
 ---
 
@@ -510,9 +534,9 @@ fixture images, as the release workflow would.
 | ~~P-03~~ | Superseded by P-09: no build job writes a fragment (design §5.1)                                                                                      | Negative | —    |
 | ~~P-04~~ | Superseded by P-10: the seal resolves tags, so a rerun reseals (design §5.1)                                                                          | Negative | —    |
 | P-05     | `make bundle` writes `relatedImages` from the sealed file and from nothing else                                                                       | Positive | —    |
-| P-06     | The OLM bundle carries no `simplyblock-images` ConfigMap                                                                                              | Negative | —    |
+| P-06     | The OLM bundle carries neither `simplyblock-images` nor `simplyblock-image-overrides`                                                                 | Negative | —    |
 | P-07     | The certified bundle's `relatedImages` list the four `ose-csi-*` images and every other image on `registry.connect.redhat.com`, and none on `quay.io` | Positive | —    |
-| P-08     | The seal job refuses a digest that `repositories` moves when the channel's repository does not hold it                                                | Negative | —    |
+| ~~P-08~~ | Withdrawn: the seal does not check channel repositories, because the component images are certified after the release (design §5.3)                   | Negative | —    |
 | P-09     | A release tag one build failed to push stops the seal before anything is published                                                                    | Negative | —    |
 | P-10     | A rerun of a release reseals with the digests the rerun pushed, and the sealed file names the images the release ships                                | Positive | —    |
 | P-11     | The release asset `images.yaml` is byte-identical to `/etc/simplyblock/images.yaml` in the sealed operator image                                      | Positive | —    |
@@ -530,46 +554,47 @@ Live clusters, installed from a release candidate.
 |------|--------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
 | E-01 | Vanilla Kubernetes with no registry access except a mirror filled from `images.txt`: every workload starts                                             | Positive | —    |
 | E-02 | Disconnected OpenShift with the certified bundle mirrored by `oc-mirror`: every workload starts from the mirror, and no image is pulled from `quay.io` | Positive | —    |
-| E-03 | The same OpenShift cluster with one image missing from the mirror: the workload reports `ImagePullBackOff`, and the ConfigMap names the image          | Negative | —    |
+| E-03 | The same OpenShift cluster with one image missing from the mirror: the workload reports `ImagePullBackOff`, and `simplyblock-images` names the image   | Negative | —    |
 | E-04 | An operator upgrade moves every sidecar without an override, and keeps the overridden one                                                              | Positive | —    |
 | E-05 | An operator upgrade that changes `ultra` restarts no storage node until the upgrade operation runs                                                     | Negative | —    |
 | E-06 | OKD with a Helm installation: the driver starts, and no pod names an image on `registry.redhat.io` or `registry.connect.redhat.com`                    | Negative | —    |
 | E-07 | OpenShift with a Helm installation whose pull secret holds no Red Hat credential: the driver starts on the upstream sidecars                           | Negative | —    |
+| E-08 | Disconnected OpenShift: the FoundationDB processes run `repo@sha256:…` from the mirror through the `ImageDigestMirrorSet`                              | Positive | —    |
 
 ---
 
 ## 5. Manual Scenarios and Test Concepts
 
-### M-01: Helm Upgrade With an Operator-Written Key
+### M-01: Helm Upgrade Beside the Operator's ConfigMap
 
-**Design reference:** design §8.6, Q2 of design §15
+**Design reference:** design §8.1, §8.6
 
-**What to verify:** `helm upgrade` and `helm rollback` leave `resolved.yaml`
-alone when Helm renders only `overrides.yaml` into the same ConfigMap.
+**What to verify:** `helm upgrade` and `helm rollback` change only
+`simplyblock-image-overrides`, and leave `simplyblock-images` alone.
 
 **Test concept:**
 1. Install the chart with one override in `images.overrides`.
 2. Wait for the operator to write `resolved.yaml`.
 3. Run `helm upgrade` with a changed override, then `helm rollback`.
-4. After each, assert `overrides.yaml` matches the release's values and
-   `resolved.yaml` is still present and current.
+4. After each, assert `overrides.yaml` matches the release's values, and
+   `simplyblock-images` still holds a current `resolved.yaml`.
 
 ---
 
 ## 6. Axis Coverage
 
-| Axis                 | Values covered                                                                                                    | IDs                                                              | Not covered                                              |
-|----------------------|-------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------|----------------------------------------------------------|
-| Distribution         | Vanilla, OpenShift, EKS, every value (exhaustive)                                                                 | U-11, U-15, U-17, U-21, U-23, U-93, U-100, E-01, E-02            | Talos and EKS end to end                                 |
-| Channel              | `Upstream`, `OpenShiftCertified`, a fixture second channel                                                        | U-142, U-143, U-150, U-151, U-169, U-170, P-07, E-02, E-06, E-07 | —                                                        |
-| Served API state     | none, one version, several versions, other version, resource missing from a served version, changing              | U-14, U-18, U-22, U-31, U-63, U-65, U-66, U-75, I-06             | a version removed while the operator runs                |
-| Build kind           | release sealed, release with the base file, development                                                           | U-158, U-159, U-160, I-13, I-15, P-12                            | —                                                        |
-| Network              | connected, air-gapped                                                                                             | I-07, E-01, E-02, E-03                                           | air-gapped without `SB_IMAGE_MIRROR_REGISTRY` on vanilla |
-| Operator namespace   | default, custom                                                                                                   | I-01, I-05                                                       | —                                                        |
-| StorageCluster count | one, two in one namespace, two of one name in two namespaces                                                      | U-82, U-84, U-85, I-20                                           | —                                                        |
-| Precedence layer     | object field, per-cluster key, override, environment variable before Phase 3, sealed file, base file, query layer | U-158, U-26, U-32, U-82, U-110, U-128, U-134, I-12               | —                                                        |
-| Detection            | discovery, RESTMapper                                                                                             | U-58 … U-68, U-69 … U-72                                         | —                                                        |
-| Rollout              | `Auto`, `Upgrade`                                                                                                 | I-07, I-09, I-48, E-04, E-05                                     | —                                                        |
+| Axis                 | Values covered                                                                                                                                                                        | IDs                                                              | Not covered                                              |
+|----------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------|----------------------------------------------------------|
+| Distribution         | Vanilla, OpenShift, EKS, every value (exhaustive)                                                                                                                                     | U-11, U-15, U-17, U-21, U-23, U-93, U-100, E-01, E-02            | Talos and EKS end to end                                 |
+| Channel              | `Upstream`, `OpenShiftCertified`, a fixture second channel                                                                                                                            | U-142, U-143, U-150, U-151, U-169, U-170, P-07, E-02, E-06, E-07 | —                                                        |
+| Served API state     | none, one version, several versions, other version, resource missing from a served version, changing                                                                                  | U-14, U-18, U-22, U-31, U-63, U-65, U-66, U-75, I-06             | a version removed while the operator runs                |
+| Build kind           | release sealed, release with the base file, development                                                                                                                               | U-158, U-159, U-160, I-13, I-15, P-12                            | —                                                        |
+| Network              | connected, air-gapped                                                                                                                                                                 | I-07, E-01, E-02, E-03, E-08                                     | air-gapped without `SB_IMAGE_MIRROR_REGISTRY` on vanilla |
+| Operator namespace   | default, custom                                                                                                                                                                       | I-01, I-05                                                       | —                                                        |
+| StorageCluster count | one, two in one namespace, two of one name in two namespaces                                                                                                                          | U-82, U-84, U-85, I-20                                           | —                                                        |
+| Precedence layer     | object field, installation's per-cluster key, document's per-cluster key, override, environment variable before Phase 3, sealed file, base file, control plane's default, query layer | U-158, U-26, U-32, U-82, U-110, U-128, U-134, U-173, I-12, I-54  | —                                                        |
+| Detection            | discovery, RESTMapper                                                                                                                                                                 | U-58 … U-68, U-69 … U-72                                         | —                                                        |
+| Rollout              | `Auto`, `Upgrade`                                                                                                                                                                     | I-07, I-09, I-48, E-04, E-05                                     | —                                                        |
 
 ---
 
@@ -577,10 +602,10 @@ alone when Helm renders only `overrides.yaml` into the same ConfigMap.
 
 | Class       | Scenarios | Covered | Not covered  |
 |-------------|-----------|---------|--------------|
-| Unit        | 170       | 0       | U-01 … U-170 |
-| Integration | 52        | 0       | I-01 … I-52  |
+| Unit        | 174       | 0       | U-01 … U-174 |
+| Integration | 58        | 0       | I-01 … I-58  |
 | Pipeline    | 12        | 0       | P-01 … P-12  |
-| E2E         | 7         | 0       | E-01 … E-07  |
+| E2E         | 8         | 0       | E-01 … E-08  |
 | Manual      | 1         | 0       | M-01         |
 
 ---
@@ -589,11 +614,11 @@ alone when Helm renders only `overrides.yaml` into the same ConfigMap.
 
 | #            | Gap                                                   | Reason                                                                           |
 |--------------|-------------------------------------------------------|----------------------------------------------------------------------------------|
-| U-01 … U-170 | Every unit scenario                                   | The design is a draft. Nothing is implemented                                    |
-| I-01 … I-52  | Every integration scenario                            | The design is a draft. Nothing is implemented                                    |
+| U-01 … U-174 | Every unit scenario                                   | The design is a draft. Nothing is implemented                                    |
+| I-01 … I-58  | Every integration scenario                            | The design is a draft. Nothing is implemented                                    |
 | P-01 … P-12  | Every pipeline scenario                               | The seal job does not exist. Needs a workflow test harness with a local registry |
-| E-01 … E-07  | Every end-to-end scenario                             | Needs a release candidate and air-gapped lab clusters                            |
-| M-01         | Helm and the operator writing one ConfigMap           | Depends on Q2 of the design's §15                                                |
+| E-01 … E-08  | Every end-to-end scenario                             | Needs a release candidate and air-gapped lab clusters                            |
+| M-01         | Helm upgrade beside the operator's ConfigMap          | Needs a Helm installation on a lab cluster                                       |
 | —            | Talos and EKS end to end                              | Their resolution differs only in which alternatives match, which U-11 enumerates |
 | —            | A served version removed while the operator runs      | Removing a CRD version a workload depends on is outside what the design handles  |
 | —            | Air-gapped vanilla cluster without the mirror rewrite | Needs a cluster-wide registry redirect (containerd mirror) in the lab            |
