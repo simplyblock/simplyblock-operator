@@ -511,6 +511,11 @@ func main() {
 	}
 	setupLog.Info("read the image list", "sealed", imageResolver.Sealed(), "release", imageResolver.Release(),
 		"channel", imageResolver.Channel())
+	images.RecordSealed(imageResolver)
+	if imageResolver.UnsealedRelease() {
+		setupLog.Info("WARNING: this release reads the base image list instead of the sealed one, "+
+			"so images named by tag are pulled by tag", "list", os.Getenv("SB_IMAGE_LIST"))
+	}
 
 	// SwitchoverService (design-stretched-sync-replication-ramen.md §9.3): the
 	// operator moves a sync volume's leadership to the site a pod stages on,
