@@ -218,15 +218,20 @@ func imagesResolve(ctx context.Context, args []string, stdin io.Reader, stdout i
 		return err
 	}
 	cache := &served.Cache{Discovery: disco, TTL: served.DefaultTTL}
-	r, err := images.NewResolver(imageConfigFromEnv(distribution, cache.NewestVersion))
-	if err != nil {
-		return err
-	}
 	scheme := runtime.NewScheme()
 	if err := simplyblockv1alpha2.AddToScheme(scheme); err != nil {
 		return err
 	}
+	if err := corev1.AddToScheme(scheme); err != nil {
+		return err
+	}
 	c, err := client.New(cfg, client.Options{Scheme: scheme})
+	if err != nil {
+		return err
+	}
+	imageConfig := imageConfigFromEnv(distribution, cache.NewestVersion)
+	imageConfig.Overrides = &images.ConfigMapOverrides{Reader: c, Namespace: imagesNamespace()}
+	r, err := images.NewResolver(imageConfig)
 	if err != nil {
 		return err
 	}
@@ -235,6 +240,16 @@ func imagesResolve(ctx context.Context, args []string, stdin io.Reader, stdout i
 		return err
 	}
 	return printYAML(stdout, resolutions)
+}
+
+// imagesNamespace is the namespace whose image ConfigMaps images resolve
+// reads: the operator's, run in its pod, and simplyblock elsewhere.
+func imagesNamespace() string {
+	raw, err := os.ReadFile("/var/run/secrets/kubernetes.io/serviceaccount/namespace")
+	if err != nil || strings.TrimSpace(string(raw)) == "" {
+		return "simplyblock"
+	}
+	return strings.TrimSpace(string(raw))
 }
 
 // decodeObjects decodes every document of a manifest into its typed objects.

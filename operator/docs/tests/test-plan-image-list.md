@@ -94,8 +94,8 @@ File: `operator/internal/images/resolver_test.go`
 |----------|-----------------------------------------------------------------------------------------------------------------|----------|-------------------------------------------------------------------------------------------------------------------|
 | ~~U-24~~ | Superseded by U-158: the base file is a file in the image, not embedded (design §6.1)                           | Positive | —                                                                                                                 |
 | ~~U-25~~ | Superseded by U-158: the sealed file replaces the base file at one path                                         | Positive | —                                                                                                                 |
-| U-26     | An override in `overrides.yaml` applies over the sealed file's image                                            | Positive | —                                                                                                                 |
-| U-27     | An override applies on every distribution and every served state, bypassing alternatives                        | Positive | —                                                                                                                 |
+| U-26     | An override in `overrides.yaml` applies over the sealed file's image                                            | Positive | `TestAnOverrideAppliesOverTheRelease`                                                                             |
+| U-27     | An override applies on every distribution and every served state, bypassing alternatives                        | Positive | `TestAnOverrideAppliesOverTheRelease`                                                                             |
 | ~~U-28~~ | Superseded by U-159: a placeholder resolves to the development tag                                              | Boundary | —                                                                                                                 |
 | U-29     | An entry without an `apiVersion` alternative resolves without asking for served versions (fake call count zero) | Negative | `TestServedVersionsAreAskedOnlyForAnEntryThatNamesOne`, `TestServedVersionsAreAskedOnlyWhenAnAlternativeNamesOne` |
 | U-30     | Served versions that cannot be read fail `Resolve` for an entry that needs them, and only for that entry        | Negative | `TestAServedErrorIsReturned`, `TestServedVersionsAreAskedOnlyForAnEntryThatNamesOne`                              |
@@ -127,15 +127,15 @@ File: `operator/internal/images/names_test.go`
 
 File: `operator/internal/images/overrides_test.go`
 
-| #    | Scenario                                                                                          | Type     | Test |
-|------|---------------------------------------------------------------------------------------------------|----------|------|
-| U-40 | A valid override with a digest is applied, with no warning                                        | Positive | —    |
-| U-41 | A valid override without a digest is applied, with an `ImageOverrideUnpinned` warning             | Positive | —    |
-| U-42 | An override naming no entry is ignored, with an `ImageOverrideIgnored` warning                    | Negative | —    |
-| U-43 | An override whose reference does not parse is ignored, and the release default applies            | Negative | —    |
-| U-44 | `overrides.yaml` that is not valid YAML ignores every override, and every release default applies | Negative | —    |
-| U-45 | An empty `images` map applies nothing                                                             | Boundary | —    |
-| U-46 | One invalid override among valid ones leaves the valid ones applied                               | Negative | —    |
+| #    | Scenario                                                                                          | Type     | Test                                              |
+|------|---------------------------------------------------------------------------------------------------|----------|---------------------------------------------------|
+| U-40 | A valid override with a digest is applied, with no warning                                        | Positive | `TestAnOverrideAppliesOverTheRelease`             |
+| U-41 | A valid override without a digest is applied, with an `ImageOverrideUnpinned` warning             | Positive | `TestAnOverrideWithoutADigestAppliesWithAWarning` |
+| U-42 | An override naming no entry is ignored, with an `ImageOverrideIgnored` warning                    | Negative | `TestInvalidOverridesAreIgnoredOneByOne`          |
+| U-43 | An override whose reference does not parse is ignored, and the release default applies            | Negative | `TestInvalidOverridesAreIgnoredOneByOne`          |
+| U-44 | `overrides.yaml` that is not valid YAML ignores every override, and every release default applies | Negative | `TestAnOverridesKeyThatIsNotYAMLAppliesNothing`   |
+| U-45 | An empty `images` map applies nothing                                                             | Boundary | `TestAnOverridesKeyThatIsNotYAMLAppliesNothing`   |
+| U-46 | One invalid override among valid ones leaves the valid ones applied                               | Negative | `TestInvalidOverridesAreIgnoredOneByOne`          |
 
 ### Seal Tool (design §5.2, §5.3)
 
@@ -210,21 +210,21 @@ File: the existing test file of each call site, and `atlas-lib/kube/served/scan_
 
 ### Per-Cluster Overrides (design §6.1, §6.3, §6.4, §8.7)
 
-File: `operator/internal/images/resolver_test.go`, except U-92, which renders
+File: `operator/internal/images/overrides_test.go`, except U-92, which renders
 the chart with `helm template`.
 
 | #    | Scenario                                                                                                                                                                                                                                                | Type     | Test                                                           |
 |------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|----------------------------------------------------------------|
-| U-82 | `ResolveForCluster` returns the image of the cluster's key over the image in `overrides.yaml`                                                                                                                                                           | Positive | —                                                              |
-| U-83 | `ResolveForCluster` for a cluster without a key returns the image in `overrides.yaml`, and the sealed file's without one                                                                                                                                | Positive | —                                                              |
-| U-84 | A key for `storage/production` leaves the resolution of `storage/staging` unchanged                                                                                                                                                                     | Negative | —                                                              |
-| U-85 | Two clusters named `production` in the namespaces `a` and `b` resolve independently, each from its own key                                                                                                                                              | Negative | —                                                              |
-| U-86 | The key `a.b.c-overrides.yaml` parses as namespace `a` and cluster `b.c`, and `x-overrides.yaml`, which has no dot, and `a.-overrides.yaml`, which has an empty name, are ignored with `ImageOverrideIgnored`                                           | Boundary | —                                                              |
-| U-87 | The key `a.x-overrides-overrides.yaml` parses as cluster `x-overrides`                                                                                                                                                                                  | Boundary | —                                                              |
-| U-88 | A cluster key naming `csi-provisioner`, an `Installation` entry, is ignored with `ImageOverrideIgnored`, and the installation's image applies                                                                                                           | Negative | —                                                              |
-| U-89 | A `StorageCluster`'s own `spec.storageNodes.spdkImage` wins over its cluster key (`ResolveForCluster` with `For(cluster)`)                                                                                                                              | Positive | —                                                              |
+| U-82 | `ResolveForCluster` returns the image of the cluster's key over the image in `overrides.yaml`                                                                                                                                                           | Positive | `TestAClusterKeyDecidesForItsClusterAlone`                     |
+| U-83 | `ResolveForCluster` for a cluster without a key returns the image in `overrides.yaml`, and the sealed file's without one                                                                                                                                | Positive | `TestAClusterKeyDecidesForItsClusterAlone`                     |
+| U-84 | A key for `storage/production` leaves the resolution of `storage/staging` unchanged                                                                                                                                                                     | Negative | `TestAClusterKeyDecidesForItsClusterAlone`                     |
+| U-85 | Two clusters named `production` in the namespaces `a` and `b` resolve independently, each from its own key                                                                                                                                              | Negative | `TestClustersOfOneNameInTwoNamespacesAreIndependent`           |
+| U-86 | The key `a.b.c-overrides.yaml` parses as namespace `a` and cluster `b.c`, and `x-overrides.yaml`, which has no dot, and `a.-overrides.yaml`, which has an empty name, are ignored with `ImageOverrideIgnored`                                           | Boundary | `TestClusterKeyNames`                                          |
+| U-87 | The key `a.x-overrides-overrides.yaml` parses as cluster `x-overrides`                                                                                                                                                                                  | Boundary | `TestClusterKeyNames`                                          |
+| U-88 | A cluster key naming `csi-provisioner`, an `Installation` entry, is ignored with `ImageOverrideIgnored`, and the installation's image applies                                                                                                           | Negative | `TestAClusterKeyNamingAnInstallationEntryIsIgnored`            |
+| U-89 | A `StorageCluster`'s own `spec.storageNodes.spdkImage` wins over its cluster key (`ResolveForCluster` with `For(cluster)`)                                                                                                                              | Positive | `TestAStorageClustersOwnFieldBeatsItsKey`                      |
 | U-90 | `names.go` declares `ultra`, `node-agent`, and `rebalancer` as `ClusterScoped`, and `spdk-proxy` and `talosctl` once they have entries (design §15, question 11), and every other entry as `Name`, and `Name(images.Ultra)` keys the `SpecSource` table | Positive | `TestNamesAreTypedByScope`, `TestTheTableKeysEveryScopeByName` |
-| U-91 | `All` lists a cluster under `clusters` only for the entries its key changes, and omits a cluster whose key repeats the installation's images                                                                                                            | Boundary | —                                                              |
+| U-91 | `All` lists a cluster under `clusters` only for the entries its key changes, and omits a cluster whose key repeats the installation's images                                                                                                            | Boundary | `TestAllListsAClusterOnlyForWhatItsKeyChanges`                 |
 | U-92 | `images.clusterOverrides` keyed by `storage/production` renders the key `storage.production-overrides.yaml` with the same entries                                                                                                                       | Positive | —                                                              |
 
 ### Rejection (design §4.3, §4.4, §6.1, §6.2, §6.5)
@@ -276,12 +276,12 @@ File: `operator/internal/images/spec_test.go`
 
 File: `operator/internal/images/compare_test.go` and `spec_test.go`
 
-| #         | Scenario                                                                                                             | Type     | Test |
-|-----------|----------------------------------------------------------------------------------------------------------------------|----------|------|
-| U-117     | The comparison reports an entry as moved when its digest differs, and not when only the reference's form differs     | Boundary | —    |
-| U-118     | The comparison reports an entry present only in the new release as added, and one present only in the old as removed | Positive | —    |
-| ~~U-119~~ | Superseded by U-165: `+simplyblock:image=-` exempts a field                                                          | Boundary | —    |
-| U-120     | `writtenBy` in a per-cluster key changes no resolution, and in `overrides.yaml` it is ignored                        | Negative | —    |
+| #         | Scenario                                                                                                             | Type     | Test                                                |
+|-----------|----------------------------------------------------------------------------------------------------------------------|----------|-----------------------------------------------------|
+| U-117     | The comparison reports an entry as moved when its digest differs, and not when only the reference's form differs     | Boundary | —                                                   |
+| U-118     | The comparison reports an entry present only in the new release as added, and one present only in the old as removed | Positive | —                                                   |
+| ~~U-119~~ | Superseded by U-165: `+simplyblock:image=-` exempts a field                                                          | Boundary | —                                                   |
+| U-120     | `writtenBy` in a per-cluster key changes no resolution, and in `overrides.yaml` it is ignored                        | Negative | `TestTheInstallationsKeyDecidesBeforeADocumentsKey` |
 
 ### Spec Entries and the Field Table (design §4.2, §4.4, §5.3, §5.4, §6.4)
 
@@ -301,11 +301,11 @@ File: `operator/internal/images/spec_test.go` and `list_test.go`
 
 File: `operator/internal/images/resolver_test.go`
 
-| #     | Scenario                                                                                                    | Type     | Test                        |
-|-------|-------------------------------------------------------------------------------------------------------------|----------|-----------------------------|
-| U-128 | `SB_NUMA_PLUGIN_IMAGE` set: `Resolve` returns it with `From: Override`, and a spec image still wins over it | Positive | `TestAnEnvironmentOverride` |
-| U-129 | The variable unset or empty: the release's image applies                                                    | Boundary | `TestAnEnvironmentOverride` |
-| U-130 | With `simplyblock-image-overrides` present, the variable is not read: `overrides.yaml` decides alone        | Negative | —                           |
+| #     | Scenario                                                                                                    | Type     | Test                                                      |
+|-------|-------------------------------------------------------------------------------------------------------------|----------|-----------------------------------------------------------|
+| U-128 | `SB_NUMA_PLUGIN_IMAGE` set: `Resolve` returns it with `From: Override`, and a spec image still wins over it | Positive | `TestAnEnvironmentOverride`                               |
+| U-129 | The variable unset or empty: the release's image applies                                                    | Boundary | `TestAnEnvironmentOverride`                               |
+| U-130 | With `simplyblock-image-overrides` present, the variable is not read: `overrides.yaml` decides alone        | Negative | `TestTheEnvironmentOverridesApplyOnlyWithoutTheConfigMap` |
 
 ### Inspection (design §6.6)
 
@@ -631,26 +631,26 @@ Live clusters, installed from a release candidate.
 
 ## 7. Coverage Summary
 
-| Class       | Scenarios | Covered | Not covered                                                                                                                                             |
-|-------------|-----------|---------|---------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Unit        | 184       | 127     | U-26, U-27, U-31, U-39 … U-46, U-81 … U-89, U-91, U-92, U-95, U-101, U-102, U-117, U-118, U-120, U-127, U-130, U-134, U-137, U-139, U-173, U-183, U-184 |
-| Integration | 61        | 1       | I-01 … I-51, I-53 … I-61                                                                                                                                |
-| Pipeline    | 12        | 0       | P-01 … P-12                                                                                                                                             |
-| E2E         | 8         | 0       | E-01 … E-08                                                                                                                                             |
-| Manual      | 1         | 0       | M-01                                                                                                                                                    |
+| Class       | Scenarios | Covered | Not covered                                                                                               |
+|-------------|-----------|---------|-----------------------------------------------------------------------------------------------------------|
+| Unit        | 184       | 147     | U-31, U-39, U-81, U-92, U-95, U-101, U-102, U-117, U-118, U-127, U-134, U-137, U-139, U-173, U-183, U-184 |
+| Integration | 61        | 1       | I-01 … I-51, I-53 … I-61                                                                                  |
+| Pipeline    | 12        | 0       | P-01 … P-12                                                                                               |
+| E2E         | 8         | 0       | E-01 … E-08                                                                                               |
+| Manual      | 1         | 0       | M-01                                                                                                      |
 
 ---
 
 ## 8. What Is Not Yet Covered
 
-| #                                                                                                                                                       | Gap                                                   | Reason                                                                                                                                                                                 |
-|---------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| U-26, U-27, U-31, U-39 … U-46, U-81 … U-89, U-91, U-92, U-95, U-101, U-102, U-117, U-118, U-120, U-127, U-130, U-134, U-137, U-139, U-173, U-183, U-184 | Every unit scenario not yet implemented               | Phases 1 to 3 hold them: the seal and publication (Phase 2), the image ConfigMaps, per-cluster keys, and the upgrade comparison (Phase 3), and the cases that need a live upgrade path |
-| I-01 … I-51, I-53 … I-61                                                                                                                                | Every integration scenario not yet implemented        | The image ConfigMaps and their reconciler come with Phase 3, and the startup tests need the manager run                                                                                |
-| P-01 … P-12                                                                                                                                             | Every pipeline scenario                               | The seal job does not exist. Needs a workflow test harness with a local registry                                                                                                       |
-| E-01 … E-08                                                                                                                                             | Every end-to-end scenario                             | Needs a release candidate and air-gapped lab clusters                                                                                                                                  |
-| M-01                                                                                                                                                    | Helm upgrade beside the operator's ConfigMap          | Needs a Helm installation on a lab cluster                                                                                                                                             |
-| —                                                                                                                                                       | Signing and signature verification (design Phase 4)   | Blocked by the unified release workflow. Scenarios follow with it                                                                                                                      |
-| —                                                                                                                                                       | Talos and EKS end to end                              | Their resolution differs only in which alternatives match, which U-11 enumerates                                                                                                       |
-| —                                                                                                                                                       | A served version removed while the operator runs      | Removing a CRD version a workload depends on is outside what the design handles                                                                                                        |
-| —                                                                                                                                                       | Air-gapped vanilla cluster without the mirror rewrite | Needs a cluster-wide registry redirect (containerd mirror) in the lab                                                                                                                  |
+| #                                                                                                         | Gap                                                   | Reason                                                                                                                                                                                 |
+|-----------------------------------------------------------------------------------------------------------|-------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| U-31, U-39, U-81, U-92, U-95, U-101, U-102, U-117, U-118, U-127, U-134, U-137, U-139, U-173, U-183, U-184 | Every unit scenario not yet implemented               | Phases 1 to 3 hold them: the seal and publication (Phase 2), the image ConfigMaps, per-cluster keys, and the upgrade comparison (Phase 3), and the cases that need a live upgrade path |
+| I-01 … I-51, I-53 … I-61                                                                                  | Every integration scenario not yet implemented        | The image ConfigMaps and their reconciler come with Phase 3, and the startup tests need the manager run                                                                                |
+| P-01 … P-12                                                                                               | Every pipeline scenario                               | The seal job does not exist. Needs a workflow test harness with a local registry                                                                                                       |
+| E-01 … E-08                                                                                               | Every end-to-end scenario                             | Needs a release candidate and air-gapped lab clusters                                                                                                                                  |
+| M-01                                                                                                      | Helm upgrade beside the operator's ConfigMap          | Needs a Helm installation on a lab cluster                                                                                                                                             |
+| —                                                                                                         | Signing and signature verification (design Phase 4)   | Blocked by the unified release workflow. Scenarios follow with it                                                                                                                      |
+| —                                                                                                         | Talos and EKS end to end                              | Their resolution differs only in which alternatives match, which U-11 enumerates                                                                                                       |
+| —                                                                                                         | A served version removed while the operator runs      | Removing a CRD version a workload depends on is outside what the design handles                                                                                                        |
+| —                                                                                                         | Air-gapped vanilla cluster without the mirror rewrite | Needs a cluster-wide registry redirect (containerd mirror) in the lab                                                                                                                  |
