@@ -25,12 +25,13 @@ const (
 
 	// StorageClassAssigned says a class now names this pool.
 	StorageClassAssigned = "StorageClassAssigned"
-	// StorageClassCreated says the operator wrote the class for a default pool.
+	// StorageClassCreated says the operator wrote the pool's class: the
+	// default pool's, or the one spec.storageClass asked for.
 	StorageClassCreated = "StorageClassCreated"
-	// StorageClassNameTaken says the name the default pool's class would have
-	// had belongs to somebody else's class. A StorageClass is cluster-scoped, so
+	// StorageClassNameTaken says the name the pool's class would have had
+	// belongs to somebody else's class. A StorageClass is cluster-scoped, so
 	// this is reachable without anybody touching this namespace, and the pool is
-	// left without a default class rather than credited with one that
+	// left without a class of its own rather than credited with one that
 	// provisions elsewhere.
 	StorageClassNameTaken = "StorageClassNameTaken"
 	// QoSParameterConflict says an assigned class states one ceiling under two

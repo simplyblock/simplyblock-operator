@@ -57,10 +57,12 @@ const (
 	// One label, one rule, and it is the same principle either way round.
 	LabelManagedBy = "storage.simplyblock.io/managed-by"
 
-	// ManagedByStorageCluster is the value LabelManagedBy carries on the class
-	// written alongside a cluster's default pool. It names what created the
+	// ManagedByStorageCluster is the value LabelManagedBy carries on every class
+	// the operator writes for a pool: the default pool's, and any other pool's
+	// that asked for one through spec.storageClass. It names what created the
 	// class rather than what owns it, because nothing owns it: the scopes forbid
-	// an owner reference.
+	// an owner reference. The value predates classes for other pools and is
+	// kept, because classes already written carry it.
 	ManagedByStorageCluster = "storagecluster"
 )
 
@@ -253,7 +255,7 @@ const (
 // the named pool, for a caller that has to write a PersistentVolume or a claim
 // and needs a class to name.
 //
-// It prefers the class the operator wrote for a default pool and otherwise takes
+// It prefers the class the operator wrote for the pool and otherwise takes
 // the first assigned class in name order, which is arbitrary but stable. A pool
 // with no class at all is a valid state, so the absence is reported rather than
 // invented: the caller has no class to name and has to say so.

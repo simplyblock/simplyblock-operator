@@ -17,6 +17,8 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	corev1 "k8s.io/api/core/v1"
+	storagev1 "k8s.io/api/storage/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/simplyblock/atlas/ptr"
@@ -291,5 +293,63 @@ func TestStoragePoolStripeAloneSurvivesTheTrip(t *testing.T) {
 	}
 	if diff := cmp.Diff(hub.Spec.VolumeDefaults, back.Spec.VolumeDefaults); diff != "" {
 		t.Errorf("the stripe did not survive the trip (-written +read):\n%s", diff)
+	}
+}
+
+// spec.storageClass has no home in v1alpha1, and it is immutable once set, so a
+// write that dropped it could never be undone: the pool would stop asking for
+// its class, and the API server would refuse to put the block back.
+func TestStoragePoolStorageClassSurvivesTheTrip(t *testing.T) {
+	hub := &v1alpha2.StoragePool{
+		ObjectMeta: metav1.ObjectMeta{Name: "tenant-a", Namespace: "simplyblock"},
+		Spec: v1alpha2.StoragePoolSpec{
+			ClusterRef: "production",
+			StorageClass: &v1alpha2.PoolStorageClass{
+				ReclaimPolicy:          corev1.PersistentVolumeReclaimRetain,
+				VolumeBindingMode:      storagev1.VolumeBindingImmediate,
+				DisableVolumeExpansion: true,
+				MountOptions:           []string{"noatime"},
+				EnableClusterDefault:   true,
+			},
+		},
+	}
+
+	var stored StoragePool
+	if err := stored.ConvertFrom(hub); err != nil {
+		t.Fatalf("ConvertFrom: %v", err)
+	}
+	var back v1alpha2.StoragePool
+	if err := stored.ConvertTo(&back); err != nil {
+		t.Fatalf("ConvertTo: %v", err)
+	}
+	if diff := cmp.Diff(hub.Spec.StorageClass, back.Spec.StorageClass); diff != "" {
+		t.Errorf("spec.storageClass did not survive the trip (-written +read):\n%s", diff)
+	}
+	if len(back.Annotations) != 0 {
+		t.Errorf("the object read back still carries conversion state: %v", back.Annotations)
+	}
+}
+
+// An empty block is a request for a class with every default, and not the
+// same as no block, so it survives as an empty block rather than as nothing.
+func TestStoragePoolEmptyStorageClassSurvivesTheTrip(t *testing.T) {
+	hub := &v1alpha2.StoragePool{
+		ObjectMeta: metav1.ObjectMeta{Name: "tenant-a", Namespace: "simplyblock"},
+		Spec: v1alpha2.StoragePoolSpec{
+			ClusterRef:   "production",
+			StorageClass: &v1alpha2.PoolStorageClass{},
+		},
+	}
+
+	var stored StoragePool
+	if err := stored.ConvertFrom(hub); err != nil {
+		t.Fatalf("ConvertFrom: %v", err)
+	}
+	var back v1alpha2.StoragePool
+	if err := stored.ConvertTo(&back); err != nil {
+		t.Fatalf("ConvertTo: %v", err)
+	}
+	if back.Spec.StorageClass == nil {
+		t.Error("spec.storageClass came back absent, so the pool no longer asks for a class")
 	}
 }

@@ -12,14 +12,16 @@
 //  2. The finalizer and the owner reference the cluster holds it by.
 //  3. Creation, claimed in Kubernetes before the control plane is touched,
 //     because the POST is not idempotent.
-//  4. The default pool's one class, written once and never repaired.
+//  4. The pool's own class, for the default pool or a pool stating
+//     spec.storageClass, written once and never repaired.
 //  5. spec.allowedNodes resolved into status, and pushed to the node labels and
 //     the control plane's host list.
 //  6. The classes assigned to this pool, indexed into status.
 //  7. The rest of status, read back from the control plane.
 //
-// The controller writes one StorageClass and repairs none. Classes are authored,
-// with the single exception of the one written for a cluster's default pool, and
+// The controller writes at most one StorageClass per pool and repairs none.
+// Classes are authored, with the exception of the one written for a cluster's
+// default pool or asked for through spec.storageClass (storageclass.go), and
 // everything else it does with a class is read. See assignment.go for why the
 // join is labels rather than a reference, and design-storagepool.md §4 and §6
 // for the specification.
@@ -51,7 +53,6 @@ import (
 
 	"github.com/simplyblock/atlas/kube"
 	"github.com/simplyblock/atlas/nqn"
-	"github.com/simplyblock/atlas/ptr"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/controlplane"
@@ -271,8 +272,8 @@ func (r *StoragePoolReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		r.VolumeScopes.Add(cpinformer.Scope{clusterUUID, p.Status.UUID})
 	}
 
-	if err := r.ensureDefaultClass(ctx, p, clusterUUID); err != nil {
-		log.Error(err, "writing the default pool's storage class")
+	if err := r.ensurePoolClass(ctx, p, clusterUUID); err != nil {
+		log.Error(err, "writing the pool's storage class")
 		return ctrl.Result{RequeueAfter: requeueNotReady}, nil
 	}
 
@@ -449,94 +450,6 @@ func (r *StoragePoolReconciler) recordCreated(
 		return ctrl.Result{RequeueAfter: requeueNotReady}, nil //nolint:nilerr // the UUID is recoverable by adoption
 	}
 	return ctrl.Result{Requeue: true}, nil
-}
-
-// ensureDefaultClass writes the one class the operator creates, and only for the
-// pool a cluster's own creation path made.
-//
-// It is written once. status.defaultStorageClassName records that it was, so a
-// class that is absent while the field is set was deleted deliberately and is
-// not written again: recreating it would be the operator arguing with an
-// administrator about a class the pool does not need in order to work.
-func (r *StoragePoolReconciler) ensureDefaultClass(
-	ctx context.Context, p *simplyblockv1alpha2.StoragePool, clusterUUID string,
-) error {
-	if p.Name != DefaultPoolName(p.Spec.ClusterRef) || p.Status.DefaultStorageClassName != "" {
-		return nil
-	}
-
-	name := DefaultStorageClassName(p.Namespace, p.Spec.ClusterRef)
-	labels := AssignmentLabels(p)
-	labels[LabelManagedBy] = ManagedByStorageCluster
-
-	class := &storagev1.StorageClass{
-		ObjectMeta:  metav1.ObjectMeta{Name: name, Labels: labels},
-		Provisioner: utils.CSIProvisioner,
-		Parameters:  ClassParameters(p, clusterUUID),
-		// WaitForFirstConsumer, because a volume is placed where its workload
-		// runs and binding it before the scheduler has chosen would place it
-		// somewhere else. It is deliberately not marked as Kubernetes' default
-		// class: that annotation makes every claim naming no class bind through
-		// this driver cluster-wide, which is a decision an administrator can see
-		// the consequences of and this operator cannot.
-		VolumeBindingMode:    ptr.To(storagev1.VolumeBindingWaitForFirstConsumer),
-		ReclaimPolicy:        ptr.To(corev1.PersistentVolumeReclaimDelete),
-		AllowVolumeExpansion: ptr.To(true),
-	}
-	err := r.Create(ctx, class)
-	switch {
-	case apierrors.IsAlreadyExists(err):
-		// The name is taken. A StorageClass is cluster-scoped, so the occupant
-		// may be nothing to do with this pool, and recording it as the pool's
-		// default would leave the pool claiming a class that provisions
-		// somewhere else — and never writing the one it needs, since this runs
-		// once. The name is only adopted when the object is recognizably the
-		// one this operator would have written.
-		existing := &storagev1.StorageClass{}
-		if getErr := r.Get(ctx, client.ObjectKey{Name: name}, existing); getErr != nil {
-			return fmt.Errorf("read the storage class %q that already exists: %w", name, getErr)
-		}
-		if !r.isOurDefaultClass(existing, p) {
-			r.event(p, corev1.EventTypeWarning, StorageClassNameTaken,
-				"storage class %q already exists and is not this pool's, so the default pool has "+
-					"none; assign a class to it by label, or delete the class occupying the name",
-				name)
-			return nil
-		}
-	case err != nil:
-		return fmt.Errorf("create the default storage class %q: %w", name, err)
-	}
-
-	base := p.DeepCopy()
-	p.Status.DefaultStorageClassName = name
-	if err := r.Status().Patch(ctx, p, client.MergeFrom(base)); err != nil {
-		return fmt.Errorf("record the default storage class on pool %s/%s: %w",
-			p.Namespace, p.Name, err)
-	}
-	r.event(p, corev1.EventTypeNormal, StorageClassCreated,
-		"wrote storage class %q for the default pool", name)
-	return nil
-}
-
-// isOurDefaultClass reports whether an existing class is the one this operator
-// would have written for this pool.
-//
-// The test is the assignment labels plus the managed marker, and not the
-// parameters: a class the operator wrote under an earlier release carries the
-// older QoS spelling, and parameters are immutable, so demanding they match
-// would refuse the operator's own class forever.
-func (r *StoragePoolReconciler) isOurDefaultClass(
-	class *storagev1.StorageClass, p *simplyblockv1alpha2.StoragePool,
-) bool {
-	if !IsOperatorManaged(class) || class.Provisioner != utils.CSIProvisioner {
-		return false
-	}
-	for key, want := range AssignmentLabels(p) {
-		if class.Labels[key] != want {
-			return false
-		}
-	}
-	return true
 }
 
 // resolveAllowedNodes turns the authored list into the one the world can honor.
