@@ -33,6 +33,10 @@ type Cluster struct {
 	// SyncReplication is whether the cluster spans two sites, every write
 	// landing on both before it is acknowledged.
 	SyncReplication bool
+	// FlexGeometry is whether the cluster was created with flex geometry, every
+	// lvstore using an 8 MiB cluster whatever its scheme. False from a control
+	// plane that predates the field, which created no cluster with it.
+	FlexGeometry bool
 	// LeaderSite is the site the cluster record names as leader; empty when
 	// none is recorded.
 	LeaderSite string
@@ -139,6 +143,10 @@ type CreateClusterParams struct {
 	// sites before they are acknowledged. The backend accepts it at create
 	// only.
 	SyncReplication bool
+	// FlexGeometry gives every lvstore of the cluster an 8 MiB cluster size (and
+	// raid0 strip), whatever its erasure-coding scheme. Off, the lvstore cluster
+	// is one 2 MiB page per data chunk. The backend accepts it at create only.
+	FlexGeometry bool
 	// LeaderSite names the creating site the leader of a sync-replicated
 	// cluster; empty leaves it unset.
 	LeaderSite string
@@ -275,6 +283,7 @@ func clusterFromDTO(d cpapi.ClusterDTO) Cluster {
 			NodeLabelSuffix:    d.NodeLabelSuffix,
 		},
 		SyncReplication:  ptr.BoolFromOrFalse(d.SyncReplication),
+		FlexGeometry:     ptr.BoolFromOrFalse(d.FlexGeometry),
 		LeaderSite:       ptr.From(d.LeaderSite, ""),
 		LostSite:         ptr.From(d.LostSite, ""),
 		LostSiteState:    ptr.From(d.LostSiteState, ""),
@@ -337,6 +346,7 @@ func clusterParamsOf(p CreateClusterParams) cpapi.ClusterParams {
 		MdJournal:           ptr.To(p.MetadataJournal),
 		IsSingleNode:        isTrue(p.SingleNode),
 		RaidDevices:         isTrue(p.RaidDevices),
+		FlexGeometry:        isTrue(p.FlexGeometry),
 		SyncReplication:     isTrue(p.SyncReplication),
 		LeaderSite:          nonEmpty(p.LeaderSite),
 		SnodeApiService:     nonEmpty(p.WorkloadNames.NodeAPIService),

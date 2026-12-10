@@ -398,18 +398,17 @@ func deviceChecks(
 }
 
 // failureDomainCheck holds a deployment whose groups declare failure domains to
-// the scheme's MinimumFailureDomains: one distinct domain per chunk of a stripe,
-// so that losing a domain costs a stripe one chunk and never two. A document
-// whose groups declare none, growing a cluster whose nodes declare none, is not
-// spread over domains and is not held to it.
+// one distinct domain per chunk of a stripe, so that losing a domain costs a
+// stripe one chunk and never two. A document whose groups declare none, growing
+// a cluster whose nodes declare none, is not spread over domains and is not held
+// to it.
 //
-// The control plane has a rule of its own for a cluster created in
-// failure-domain mode (enableFailureDomains): parity plus two domains, equal in
-// size, or it refuses to activate, which FailureDomainLayout reports. Where that
-// document's groups all declare a domain and the control plane's floor is at
-// least the stripe's, the count is left to that finding rather than reported
-// twice under two names for one shortage. Where the stripe's floor is the
-// higher one, it is the number the reviewer has to reach, and it is reported here.
+// A cluster created in failure-domain mode (enableFailureDomains) answers to the
+// control plane's activation rule instead, Scheme.MinimumFailureDomains: the
+// higher of parity plus two and one per chunk, in domains equal in size, which
+// FailureDomainLayout reports. That floor is never below this one, so where the
+// document's groups all declare a domain the count is left to that finding
+// rather than reported twice under two names for one shortage.
 func failureDomainCheck(
 	config *simplyblockv1alpha2.ClusterDeploymentConfig, subject stripeSubject,
 ) *StripeCheck {
@@ -424,12 +423,11 @@ func failureDomainCheck(
 			domains[group.FailureDomain] = struct{}{}
 		}
 	}
-	minimum := subject.scheme.MinimumFailureDomains()
 	if template := config.Spec.Cluster; config.Spec.ClusterRef == "" && template != nil &&
-		ptr.BoolFromOrFalse(template.EnableFailureDomains) && declared &&
-		subject.scheme.ParityChunks+2 >= minimum {
+		ptr.BoolFromOrFalse(template.EnableFailureDomains) && declared {
 		return nil
 	}
+	minimum := subject.scheme.DataChunks + subject.scheme.ParityChunks
 	for i := range subject.nodes {
 		if domain := subject.nodes[i].Spec.Config.FailureDomain; domain != "" {
 			domains[domain] = struct{}{}

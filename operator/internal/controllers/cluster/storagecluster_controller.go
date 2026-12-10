@@ -558,6 +558,9 @@ type adoption struct {
 	// LeaderSite is the site the cluster record names as leader, which a
 	// follower refuses when it is its own.
 	LeaderSite string
+	// FlexGeometry is whether the cluster was created with flex geometry,
+	// which adoption refuses when the spec states otherwise.
+	FlexGeometry bool
 
 	// Names are the workload names the control plane recorded for the
 	// cluster, which persist checks against the cluster's own record.
@@ -606,8 +609,12 @@ func (r *StorageClusterReconciler) adopt(
 		found = adoption{
 			UUID: entry.ID, Secret: entry.Secret, NQN: entry.NQN,
 			Status: entry.Status, NDCS: entry.NDCS, NPCS: entry.NPCS,
-			Names: entry.WorkloadNames,
+			Names: entry.WorkloadNames, FlexGeometry: entry.FlexGeometry,
 		}
+	}
+	if refusal := refuseFlexGeometryMismatch(cluster, found); refusal != "" {
+		return ctrl.Result{RequeueAfter: clusterRetry}, r.noteOnce(ctx, cluster,
+			corev1.EventTypeWarning, FlexGeometryMismatch, refusal)
 	}
 
 	if machine.CurrentState() != simplyblockv1alpha2.StorageClusterStepPersisting {
@@ -617,6 +624,30 @@ func (r *StorageClusterReconciler) adopt(
 		}
 	}
 	return r.persist(ctx, cluster, found, true)
+}
+
+// refuseFlexGeometryMismatch is the reason a cluster cannot be adopted for its
+// flex geometry, and empty when it can. The setting is fixed at create on the
+// backend cluster and immutable on the object, so an adoption across a
+// mismatch would leave an object that misstates the cluster's lvstore layout
+// with no way to correct it. The refusal comes before anything is recorded,
+// so deleting the object leaves the backend cluster alone.
+func refuseFlexGeometryMismatch(cluster *simplyblockv1alpha2.StorageCluster, found adoption) string {
+	stated := ptr.BoolFromOrFalse(cluster.Spec.FlexGeometry)
+	if stated == found.FlexGeometry {
+		return ""
+	}
+	return fmt.Sprintf("backend cluster %s was created with flex geometry %s, but spec.flexGeometry is %t. "+
+		"Both are fixed at create, so the adoption is refused. Recreate this StorageCluster "+
+		"with spec.flexGeometry: %t to adopt it", found.UUID, onOff(found.FlexGeometry), stated, found.FlexGeometry)
+}
+
+// onOff renders a setting the way an event message reads it.
+func onOff(on bool) string {
+	if on {
+		return "on"
+	}
+	return "off"
 }
 
 // upgradeClaim reads the Secret that migrates a Helm deployment into a managed
@@ -656,6 +687,7 @@ func (r *StorageClusterReconciler) upgradeClaim(
 		Status: reading.Status, NDCS: reading.NDCS, NPCS: reading.NPCS,
 		FTT: reading.MaxFaultTolerance, Names: reading.WorkloadNames,
 		SyncReplication: reading.SyncReplication, LeaderSite: reading.LeaderSite,
+		FlexGeometry: reading.FlexGeometry,
 	}, true, nil
 }
 
@@ -1253,6 +1285,7 @@ func (r *StorageClusterReconciler) creationParams(
 		RaidDevices:         ptr.BoolFromOrFalse(cluster.Spec.RaidDevices),
 		MultiAttach:         cluster.Spec.MultiAttach != nil,
 		FaultTolerance:      multiAttachFaultTolerance(cluster.Spec.MultiAttach),
+		FlexGeometry:        ptr.BoolFromOrFalse(cluster.Spec.FlexGeometry),
 		SyncReplication:     ptr.BoolFromOrFalse(cluster.Spec.EnableSyncReplication),
 		LeaderSite:          creatingLeaderSite(cluster),
 	}, nil

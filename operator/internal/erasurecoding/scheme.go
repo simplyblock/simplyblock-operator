@@ -184,15 +184,6 @@ func (s Scheme) MinimumDataDevicesFor(topology Topology, raidDevices bool) int {
 	return s.MinimumDataDevices(raidDevices)
 }
 
-// MinimumFailureDomains is how many distinct failure domains a cluster whose
-// nodes declare them needs for this scheme: one per chunk of a stripe, so
-// that the loss of any one domain costs a stripe one chunk and never two. A
-// cluster with fewer domains than chunks places two chunks of some stripe in
-// one domain, and a failure the scheme was configured to survive takes both.
-func (s Scheme) MinimumFailureDomains() int {
-	return s.DataChunks + s.ParityChunks
-}
-
 // String is the k+m notation the documentation, the control plane's Mod column,
 // and StorageCluster.status.erasureCodingScheme all use.
 func (s Scheme) String() string {

@@ -7,7 +7,7 @@
 
 **Status:** Implemented, with the exceptions §12.1 records  
 **Authors:** Christoph Engelbert (noctarius), Israel Geoffrey (`StorageClusterOps`)  
-**Date:** 2026-08-28 (last updated 2026-09-17)  
+**Date:** 2026-08-28 (last updated 2026-12-09)  
 **Supersedes:** `design-storageclusterops.md`, removed in the same change  
 **Test Plan:** [`tests/test-plan-storagecluster.md`](../../tests/test-plan-storagecluster.md)
 
@@ -150,12 +150,13 @@ plane serve an erasure-coded volume's I/O from the local node's own devices
 before crossing the network, and is not Kubernetes affinity
 ([`design-primary-node-placement.md`](../design-primary-node-placement.md)
 §`EnableNodeAffinity` is unrelated to Tier 1). `deviceClass` names the one class
-of backend storage the cluster is built out of. `raidDevices` declares that every
+of backend storage the cluster is built out of, and `flexGeometry` fixes the
+cluster size every lvstore allocates in. `raidDevices` declares that every
 data device is protected below simplyblock, by a hardware RAID LUN or an md or dm
 array, so that a disk failure is absorbed under the device and never costs a
 stripe a chunk; it lowers the data-device floor the stripe needs from
 `ndcs+2*npcs` to `ndcs+npcs` and is sent to the control plane as `raid_devices`
-on the create. All ten are enforced immutable, in two spellings that mean the
+on the create. All eleven are enforced immutable, in two spellings that mean the
 same thing (§3.2).
 
 **`stripe` is one of seven schemes, and the schema is what says so.** simplyblock
@@ -226,6 +227,70 @@ logical block device has no PCI address to match
 states the class in its groups' device lists rather than in a field of its own,
 and the expansion stamps what those lists say onto the cluster it creates
 ([`design-clusterdeploymentconfig.md`](design-clusterdeploymentconfig.md) §3.1).
+
+**`flexGeometry` fixes the size of the cluster an lvstore allocates in.** An
+lvstore hands out a volume's capacity in clusters, and every lvstore on a node
+sits on a raid0 across that node's distribs. With the field off, which is the
+default, the cluster is one 2 MiB page per data chunk of the stripe, so a
+one-cluster allocation fills whole stripes. With it on, every lvstore of the
+cluster uses 8 MiB, whatever the scheme.
+
+| `flexGeometry`        | 1+x   | 2+x   | 4+x   |
+|-----------------------|-------|-------|-------|
+| `false` (the default) | 2 MiB | 4 MiB | 8 MiB |
+| `true`                | 8 MiB | 8 MiB | 8 MiB |
+
+The raid0 strip under an lvstore is its cluster size in both cases, so each
+cluster lies on exactly one distrib. That holds for every lvstore the control
+plane creates from sbcli#1708 on. An lvstore created before keeps the strip its
+stack recorded, `(ndcs + npcs) × 2 MiB` rounded up to a power of two, because
+changing it would move data that is already written.
+
+**The fixed size is for volumes that do not share the cluster's scheme.** The
+control plane can create a volume with its own data and parity chunk counts
+(`ndcs` and `npcs` on volume create), and on a flex cluster every volume and
+snapshot keeps the same 8 MiB cluster size whatever scheme it is placed with.
+Neither the operator nor the CSI driver sets a per-volume scheme: every volume
+they provision takes the cluster's `stripe`. On a cluster provisioned only
+through them, the field changes the cluster size and strip of a 1+x or 2+x
+cluster's lvstores and nothing else, and on a 4+x cluster it changes nothing.
+
+```go
+// FlexGeometry gives every lvstore of the cluster an 8 MiB cluster size,
+// whatever the erasure-coding scheme of its volumes.
+// +kubebuilder:default=false
+// +optional
+// +k8s:immutable
+FlexGeometry *bool `json:"flexGeometry,omitempty"`
+```
+
+```yaml
+spec:
+  stripe:
+    dataChunks: 1
+    parityChunks: 1
+  flexGeometry: true   # 8 MiB lvstore clusters rather than 2 MiB
+  maxSubsystemCount: 20
+  vcpuCount: 8
+```
+
+**The control plane accepts the value at cluster create only**, because every
+lvstore is laid out with the size it implies. The field is therefore immutable
+and defaults to `false` (§3.2), and a cluster created without it cannot be
+converted. The control plane also refuses flex geometry unless its page size
+divides 8 MiB. The
+operator never sets the page size, so the control plane's default of 2 MiB
+applies and the condition always holds. The create body carries `flex_geometry`
+only when the field is `true`, so a control plane that predates the setting is
+never sent it (§9). `v1alpha1` has no such field, and a `v1alpha2` value
+survives a trip through it in the `storage.simplyblock.io/conversion-spec.flexGeometry`
+annotation.
+
+Two properties of the setting are not established. sbcli#1708 changed the strip
+without a performance run of either geometry and lists one as outstanding before
+release. Whether replication and cross-cluster migration
+accept a pair of lvstores with different cluster sizes, which a flex and a
+non-flex cluster produce, is not verified, and §13, Q5 owns it.
 
 **Uniform SPDK sizing, required and cluster-scoped on purpose.**
 
@@ -434,14 +499,14 @@ from wherever the field sits, so this is a Kubernetes-side regrouping only.
 
 ### 3.2 Immutability
 
-Eleven spec fields are enforced immutable. Ten of them are optional, and the
+Twelve spec fields are enforced immutable. Ten of them are optional, and the
 enforcement is immutable once set: the field may be filled in later, and from that
 point it can be neither changed nor removed.
 
-| Spelling                                         | Fields                                                                                                                                  |
-|--------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------|
-| `+k8s:immutable` on the field                    | `enableNodeAffinity`, `enableFailureDomains`, `deviceClass`, `raidDevices`, `storageNodes.mgmtInterface`, `storageNodes.dataInterfaces` |
-| Type-level `+kubebuilder:validation:XValidation` | `fabricType`, `kms`, `stripe`, `nvmfBasePort`, `rpcBasePort`, `snodeApiPort`                                                            |
+| Spelling                                         | Fields                                                                                                                                                  |
+|--------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `+k8s:immutable` on the field                    | `enableNodeAffinity`, `enableFailureDomains`, `deviceClass`, `flexGeometry`, `raidDevices`, `storageNodes.mgmtInterface`, `storageNodes.dataInterfaces` |
+| Type-level `+kubebuilder:validation:XValidation` | `fabricType`, `kms`, `stripe`, `nvmfBasePort`, `rpcBasePort`, `snodeApiPort`                                                                            |
 
 **The two node-facing interface fields are immutable because the control plane
 spends them once.** `storageNodes.mgmtInterface` and `storageNodes.dataInterfaces`
@@ -470,10 +535,13 @@ On a `Required` field the parent rule is omitted and the field rule applies from
 creation, since the field is never absent. `StorageClusterOps.spec.clusterRef` and
 `spec.action` are that case (§5.1).
 
-**`deviceClass` is the ninth field and the one that is defaulted rather than
-optional** (§3.1). A defaulted field is never absent either, so it takes the same
-form as a `Required` one: the field rule applies from creation, and there is no
-first assignment to allow because `NVMe` is written the moment the object is.
+**`deviceClass` and `flexGeometry` are the two fields that are defaulted rather
+than optional** (§3.1). A defaulted field is never absent either, so it takes the
+same form as a `Required` one: the field rule applies from creation, and there is
+no first assignment to allow because `NVMe` or `false` is written the moment the
+object is. Leaving either out of a later update does not clear it, because the API
+server defaults the field again before the rules run, so the update reads as a
+change back to the default and is refused unless the stored value is the default.
 
 The type-level CEL form expresses the same intent at greater length and guards
 only the value, so the six fields carrying it take `+k8s:immutable` on the next
@@ -876,6 +944,23 @@ anything.
 
 Adoption writes a Secret named `simplyblock-cluster-{name}` holding the UUID and
 the cluster secret, owned by the CR through a controller reference.
+
+Adoption copies the stripe and the fault tolerance from the cluster record into
+`status`, and checks two create-time settings against what the object states.
+A stretched follower is refused a cluster without sync replication.
+
+**Every route refuses a cluster whose flex geometry the spec does not state.**
+`flexGeometry` is fixed at create on the backend cluster and immutable on the
+object, so an object adopted across a mismatch would misstate the cluster's
+lvstore cluster size for the rest of its life, with nothing able to correct it.
+The record's `flex_geometry` is compared with `spec.flexGeometry`, an unstated
+field and a record that predates the setting both reading as off, and a
+mismatch holds the cluster in `Adopting` with a `FlexGeometryMismatch` event
+naming both values. The refusal comes before the cluster Secret is written, so
+deleting the object leaves the backend cluster alone, and recreating it with
+the record's value adopts it.
+
+Nothing else of the create-time layout is read back or compared with the spec.
 
 ### 4.4 Steady-state synchronization
 
@@ -1571,7 +1656,7 @@ makes that wait a measurement rather than an anecdote.
 | Method   | Endpoint                                                   | Notes                                                                                                                                                 |
 |----------|------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `GET`    | `/api/v2/_meta/ready`                                      | Readiness gate before creation. Non-2xx emits `FDBNotReady` and requeues                                                                              |
-| `POST`   | `/api/v2/clusters/`                                        | Not idempotent, which is why §4.2 claims the slot in Kubernetes first                                                                                 |
+| `POST`   | `/api/v2/clusters/`                                        | Not idempotent, which is why §4.2 claims the slot in Kubernetes first. Carries `flex_geometry` only when `spec.flexGeometry` is `true` (§3.1)         |
 | `GET`    | `/api/v2/clusters/?watch=true`                             | The cluster stream every status write and completion check reads (§4.4). Root-scoped, and an SSE subscription rather than a `GET` that returns        |
 | `GET`    | `/api/v2/clusters/{cluster}/storage-nodes/?watch=true`     | The node stream the rolling restart reads (§7). One per cluster, and the same subscription [`design-storagenode.md`](design-storagenode.md) §12 opens |
 | `GET`    | `/api/v2/clusters/{cluster}/tasks/?watch=true`             | The task stream `status.tasks` mirrors (§3.4), and what `CancelTask` waits on for the task to leave the list (§6.3). One per cluster                  |
@@ -1628,29 +1713,30 @@ administrator has open. An event about an operation goes on the
 `StorageClusterOps`, which outlives the operation as its audit record and is what
 `kubectl describe scops` shows.
 
-| Event                                                    | Type      | Reason                   | On                  |
-|----------------------------------------------------------|-----------|--------------------------|---------------------|
-| The control plane is not ready to accept a creation      | `Warning` | `FDBNotReady`            | `StorageCluster`    |
-| The backup credentials Secret cannot be resolved         | `Warning` | `BackupCredentialsError` | `StorageCluster`    |
-| A user-supplied field failed validation                  | `Warning` | `InvalidConfig`          | `StorageCluster`    |
-| The creation call was rejected by the control plane      | `Warning` | `ClusterCreationFailed`  | `StorageCluster`    |
-| An existing backend cluster was adopted rather than made | `Normal`  | `ClusterAdopted`         | `StorageCluster`    |
-| The operation is waiting for another to release the lock | `Normal`  | `OperationQueued`        | `StorageClusterOps` |
-| The operation acquired the lock and started              | `Normal`  | `OperationStarted`       | `StorageClusterOps` |
-| The operation finished successfully                      | `Normal`  | `OperationSucceeded`     | `StorageClusterOps` |
-| The operation failed                                     | `Warning` | `OperationFailed`        | `StorageClusterOps` |
-| The operation was canceled                               | `Normal`  | `OperationAborted`       | `StorageClusterOps` |
-| A step's deadline expired                                | `Warning` | `StepDeadlineExceeded`   | `StorageClusterOps` |
-| The walk is holding because a peer node is not online    | `Warning` | `PeerNodeNotOnline`      | `StorageClusterOps` |
-| A backend task finished                                  | `Normal`  | `TaskCompleted`          | `StorageCluster`    |
-| A backend task was canceled                              | `Normal`  | `TaskCanceled`           | `StorageCluster`    |
-| The walk advanced to the next node                       | `Normal`  | `NodeRestarted`          | `StorageClusterOps` |
-| The walk passed over a node that left the cluster        | `Normal`  | `NodeSkipped`            | `StorageClusterOps` |
-| The control plane reports the cluster degraded (raised once, on the change of its status, even while a rebalance or shrink stands in the phase) | `Warning` | `ClusterDegraded` | `StorageCluster` |
-| The control plane reports the cluster read-only: its volumes take no writes | `Warning` | `ClusterReadOnly` | `StorageCluster` |
-| The control plane reports the cluster suspended | `Warning` | `ClusterSuspended` | `StorageCluster` |
-| The control plane reports a status the operator has no reading for | `Warning` | `ClusterUnavailable` | `StorageCluster` |
-| The cluster is active again after one of the four above | `Normal`  | `ClusterRecovered` | `StorageCluster` |
+| Event                                                                                                                                           | Type      | Reason                   | On                  |
+|-------------------------------------------------------------------------------------------------------------------------------------------------|-----------|--------------------------|---------------------|
+| The control plane is not ready to accept a creation                                                                                             | `Warning` | `FDBNotReady`            | `StorageCluster`    |
+| The backup credentials Secret cannot be resolved                                                                                                | `Warning` | `BackupCredentialsError` | `StorageCluster`    |
+| A user-supplied field failed validation                                                                                                         | `Warning` | `InvalidConfig`          | `StorageCluster`    |
+| The creation call was rejected by the control plane                                                                                             | `Warning` | `ClusterCreationFailed`  | `StorageCluster`    |
+| An existing backend cluster was adopted rather than made                                                                                        | `Normal`  | `ClusterAdopted`         | `StorageCluster`    |
+| The backend cluster to be adopted has a flex geometry the spec does not state, so the adoption is refused                                       | `Warning` | `FlexGeometryMismatch`   | `StorageCluster`    |
+| The operation is waiting for another to release the lock                                                                                        | `Normal`  | `OperationQueued`        | `StorageClusterOps` |
+| The operation acquired the lock and started                                                                                                     | `Normal`  | `OperationStarted`       | `StorageClusterOps` |
+| The operation finished successfully                                                                                                             | `Normal`  | `OperationSucceeded`     | `StorageClusterOps` |
+| The operation failed                                                                                                                            | `Warning` | `OperationFailed`        | `StorageClusterOps` |
+| The operation was canceled                                                                                                                      | `Normal`  | `OperationAborted`       | `StorageClusterOps` |
+| A step's deadline expired                                                                                                                       | `Warning` | `StepDeadlineExceeded`   | `StorageClusterOps` |
+| The walk is holding because a peer node is not online                                                                                           | `Warning` | `PeerNodeNotOnline`      | `StorageClusterOps` |
+| A backend task finished                                                                                                                         | `Normal`  | `TaskCompleted`          | `StorageCluster`    |
+| A backend task was canceled                                                                                                                     | `Normal`  | `TaskCanceled`           | `StorageCluster`    |
+| The walk advanced to the next node                                                                                                              | `Normal`  | `NodeRestarted`          | `StorageClusterOps` |
+| The walk passed over a node that left the cluster                                                                                               | `Normal`  | `NodeSkipped`            | `StorageClusterOps` |
+| The control plane reports the cluster degraded (raised once, on the change of its status, even while a rebalance or shrink stands in the phase) | `Warning` | `ClusterDegraded`        | `StorageCluster`    |
+| The control plane reports the cluster read-only: its volumes take no writes                                                                     | `Warning` | `ClusterReadOnly`        | `StorageCluster`    |
+| The control plane reports the cluster suspended                                                                                                 | `Warning` | `ClusterSuspended`       | `StorageCluster`    |
+| The control plane reports a status the operator has no reading for                                                                              | `Warning` | `ClusterUnavailable`     | `StorageCluster`    |
+| The cluster is active again after one of the four above                                                                                         | `Normal`  | `ClusterRecovered`       | `StorageCluster`    |
 
 `ClusterCreationFailed` carries the HTTP status and the full response body, so the
 cause is visible in `kubectl describe` without reading controller logs.
@@ -1979,6 +2065,25 @@ objects only, and states it as one setting covering the operations of every kind
 takes it, which is a decision about adding one field here and one predicate to this
 controller rather than about designing anything.
 
+**Q4: Whether adoption checks the other create-only settings as it checks flex
+geometry.** Adoption refuses a cluster whose `flex_geometry` the spec does not
+state (§4.3). The cluster record carries other settings fixed at create,
+`enable_failure_domain`, `inline_checksum`, and `atomic_4k` among them, that
+the object also holds immutable, and adoption compares none of them, so an
+adopted object can misstate any of them with nothing able to correct it. Each is
+the same refusal and the same event shape. What is open is which of them the
+record reports reliably enough on an older control plane to be compared at all.
+
+**Q5: Whether lvstores of different cluster sizes can replicate to each other.** A
+flex cluster and a non-flex cluster with a 1+x or 2+x stripe pair lvstores whose
+cluster sizes differ. Replication and cross-cluster migration both pair lvstores
+across clusters, and neither has been verified against that pairing, which
+sbcli#1708 records as unchecked. Until that is verified, two clusters that are
+to replicate to each other are created with the same `flexGeometry`. Whether the
+operator should refuse a replication or migration target whose setting differs
+depends on the backend's answer. A stretched cluster is not affected, because its
+two sites are one backend cluster with one setting.
+
 ---
 
 ## Appendix A: `storagecluster_types.go`
@@ -2270,6 +2375,17 @@ type StorageClusterSpec struct {
 	// +optional
 	// +k8s:immutable
 	EnableNodeAffinity *bool `json:"enableNodeAffinity,omitempty"`
+
+	// FlexGeometry gives every lvstore of the cluster an 8 MiB cluster size,
+	// whatever the erasure-coding scheme of its volumes. Off (the default), the
+	// lvstore cluster is one 2 MiB page per data chunk of stripe: 2 MiB for 1+x,
+	// 4 MiB for 2+x, 8 MiB for 4+x. Either way the raid0 strip under an lvstore
+	// is its cluster size. The backend accepts it at cluster-create only, so a
+	// cluster created without it cannot be converted.
+	// +kubebuilder:default=false
+	// +optional
+	// +k8s:immutable
+	FlexGeometry *bool `json:"flexGeometry,omitempty"`
 
 	// DeviceClass is the class of backend storage every node in this cluster
 	// hands over: NVMe devices named by PCI address, or logical block devices

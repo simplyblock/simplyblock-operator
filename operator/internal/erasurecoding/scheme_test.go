@@ -238,17 +238,18 @@ func TestMinimumDataDevicesFor(t *testing.T) {
 	}
 }
 
-// The failure-domain floor is the stripe's width: a chunk per domain, so that
-// the loss of any one domain costs the stripe one chunk and no more.
+// The failure-domain floor is the control plane's activation rule: the higher
+// of parity plus two, which keeps a domain spare, and the stripe's width, a
+// chunk per domain. The first binds up to 2+2, the second from 4+1.
 func TestMinimumFailureDomains(t *testing.T) {
 	for _, tc := range []struct {
 		s    Scheme
 		want int
 	}{
-		{Scheme{1, 0}, 1},
-		{Scheme{1, 1}, 2},
+		{Scheme{1, 0}, 2},
+		{Scheme{1, 1}, 3},
 		{Scheme{2, 1}, 3},
-		{Scheme{1, 2}, 3},
+		{Scheme{1, 2}, 4},
 		{Scheme{2, 2}, 4},
 		{Scheme{4, 1}, 5},
 		{Scheme{4, 2}, 6},
