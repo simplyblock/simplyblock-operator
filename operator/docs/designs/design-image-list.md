@@ -646,6 +646,20 @@ The seal job (`image_list_seal.yaml`) runs after every build job of a release
 4. Run the release end-to-end suite against the sealed operator image, so the
    digests a release is tested with are the digests it ships.
 
+The job reads every registry the list names and pushes the released operator
+image to four, so it needs these repository secrets:
+
+| Secret                                                 | Used for                                                                                                                                                                                                                                     |
+|--------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `QUAY_USERNAME`, `QUAY_PASSWORD`                       | Reading the list's images on quay.io, and pushing the released operator image there                                                                                                                                                          |
+| `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`                | Reading the list's images on Docker Hub without its anonymous rate limit, and pushing the released operator image there                                                                                                                      |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`           | Pushing the released operator image to ECR Public                                                                                                                                                                                            |
+| `INTERNAL_USERNAME`, `INTERNAL_PASSWORD`               | Pushing the released operator image to registry.simplyblock.ai                                                                                                                                                                               |
+| `REDHAT_REGISTRY_USERNAME`, `REDHAT_REGISTRY_PASSWORD` | Reading the certified channel's Red Hat sidecars on registry.redhat.io, which serves only a logged-in client. A registry service account from the Red Hat Customer Portal (terms-based registry), which can pull and nothing else, is enough |
+
+The first four pairs are the ones the build jobs already use. The workflow's
+own `GITHUB_TOKEN` attaches `images.yaml` and `images.txt` to the release.
+
 ### 5.3 Seal Checks
 
 The seal job refuses to produce an image in three cases:
