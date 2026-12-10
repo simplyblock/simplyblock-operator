@@ -203,6 +203,22 @@ func TestPlaceholdersInTheBaseFileFollowTheOperatorImage(t *testing.T) { // U-15
 	}
 }
 
+// The images this repository builds move to the operator image's registry, so
+// an operator image naming no registry, or no tag, leaves them unresolved
+// rather than guessed.
+func TestAnOperatorImageWithoutARegistryOrATagResolvesNoBuiltImage(t *testing.T) {
+	for _, operator := range []string{
+		"simplyblock-operator:v1",
+		"quay.io/simplyblock-io/simplyblock-operator",
+		"quay.io/simplyblock-io/simplyblock-operator@" + digestA,
+	} {
+		r := newResolver(t, Config{OperatorImage: operator})
+		if res, err := r.Resolve(t.Context(), SPDKCSI); err == nil {
+			t.Errorf("SB_OPERATOR_IMAGE=%s: spdkcsi resolved to %s", operator, res.Image)
+		}
+	}
+}
+
 func TestAPlaceholderWithoutAnOperatorImageFailsThatEntryAlone(t *testing.T) {
 	r, err := NewResolver(Config{ListPath: writeList(t, resolverList), Distribution: inventory.DistributionVanilla, Newest: serving().newest})
 	if err != nil {

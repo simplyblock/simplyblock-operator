@@ -343,10 +343,13 @@ func (r *Resolver) releaseImage(image string) (Reference, error) {
 		return Reference{}, err
 	}
 	if releasePlaceholder.MatchString(image) {
-		if i := strings.LastIndex(op.Repository, "/"); i >= 0 {
-			name := ref.Repository[strings.LastIndex(ref.Repository, "/")+1:]
-			ref.Repository = op.Repository[:i+1] + name
+		i := strings.LastIndex(op.Repository, "/")
+		if i < 0 || !hasHost(strings.Split(op.Repository, "/")) {
+			return Reference{}, fmt.Errorf("%s is built with the operator, and SB_OPERATOR_IMAGE=%q names no registry to take it from",
+				image, r.operatorImage)
 		}
+		name := ref.Repository[strings.LastIndex(ref.Repository, "/")+1:]
+		ref.Repository = op.Repository[:i+1] + name
 	}
 	return ref, nil
 }

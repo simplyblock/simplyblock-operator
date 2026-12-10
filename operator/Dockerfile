@@ -104,6 +104,11 @@ COPY --from=builder /workspace/simplyblock-nodeprobe /usr/local/bin/simplyblock-
 COPY --from=builder /workspace/conversion-webhook /usr/local/bin/conversion-webhook
 COPY LICENSE /licenses/LICENSE
 
+# The image list the operator deploys from: the base file here, which a
+# release's seal job replaces with the sealed file as one more layer at the
+# same path (design-image-list.md §5.2). SB_IMAGE_LIST points elsewhere.
+COPY images.yaml /etc/simplyblock/images.yaml
+
 # The manager runs unprivileged as this user. The probe pod overrides it: it
 # runs as root because a container's device cgroup denies opening block devices
 # otherwise, and because the host's mount table is PID 1's and readable by the

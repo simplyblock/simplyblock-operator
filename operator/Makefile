@@ -227,7 +227,7 @@ build: manifests generate fmt vet ## Build manager binary.
 
 .PHONY: run
 run: manifests generate fmt vet ## Run a controller from your host.
-	go run ./cmd
+	SB_IMAGE_LIST="$(CURDIR)/../images.yaml" go run ./cmd
 
 # The API upgrade tool, built on its own and not in the operator image: it is a
 # prerequisite for running the new operator, so shipping it inside that
