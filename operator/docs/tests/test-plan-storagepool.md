@@ -68,12 +68,13 @@ File: `operator/internal/controllers/pool/storagepool_controller_test.go`
 ### The StorageClass (design §5)
 
 File: `operator/internal/controllers/pool/storagepool_controller_test.go`,
+`storageclass_test.go` for the class a pool asks for through `spec.storageClass`,
 `agreement_test.go` for a class read against the pool's volume defaults, and
 `dhchap_test.go` for the node selector and the ownership.
 
 | #     | Scenario                                                                                                                                                        | Type       | Test                                                                           |
 |-------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------|------------|--------------------------------------------------------------------------------|
-| U-15  | A non-default pool: no class is created by its reconcile, ever                                                                                                  | Negative   | TestANonDefaultPoolGetsNoGeneratedClass                                        |
+| U-15  | A non-default pool without `spec.storageClass`: no class is created by its reconcile, ever                                                                      | Negative   | TestANonDefaultPoolGetsNoGeneratedClass                                        |
 | U-16  | A class assigned to the pool sets `cluster_id` and `pool_name` consistently                                                                                     | Positive   | TestGeneratedParametersInventNothing                                           |
 | U-17  | A class whose `parameters` disagree with its labels is reported, not rewritten                                                                                  | Negative   | TestNeverRewritesAnAssignedClass, TestWarnsOfAClassThatProvisionsSomewhereElse |
 | U-18  | The default pool: one class is written, labeled `managed-by`, and not repeated                                                                                  | Positive   | TestTheDefaultPoolsClassIsWrittenOnceAndNotRecreated                           |
@@ -87,6 +88,12 @@ File: `operator/internal/controllers/pool/storagepool_controller_test.go`,
 | U-120 | A class reaching another cluster or pool than its labels: `StorageClassDisagreesWithPool`                                                                       | Negative   | TestWarnsOfAClassThatProvisionsSomewhereElse                                   |
 | U-121 | A class naming the pool by its UUID reaches it as well as by its name                                                                                           | Boundary   | TestAClassNamingThePoolByItsUUIDAgrees                                         |
 | U-122 | A class overriding the filesystem: a `Normal` `StorageClassOverridesPoolDefault`, no warning                                                                    | Positive   | TestReportsAnOverriddenDefaultAsInformation                                    |
+| U-128 | A pool stating `spec.storageClass: {}`: one class, every omitted field defaulted, `managed-by`, parameters from the pool                                        | Positive   | TestAPoolAskingForAClassGetsOneWithTheDefaults                                 |
+| U-129 | Every field of `spec.storageClass` reaches the class, `enableClusterDefault` as the Kubernetes annotation                                                       | Positive   | TestThePoolsClassSettingsReachTheClass                                         |
+| U-130 | The default pool keeps its class name and takes the settings of `spec.storageClass`                                                                             | Positive   | TestTheDefaultPoolsClassTakesItsSettings                                       |
+| U-131 | A requested class deleted out of band is not recreated                                                                                                          | Negative   | TestARequestedClassIsNotRecreatedOnceDeleted                                   |
+| U-132 | A requested class of a DHCHAP pool with allowed nodes carries `dhchap_node_selector`                                                                            | Positive   | TestARequestedClassCarriesTheDHCHAPSelector                                    |
+| U-133 | A supercluster DHCHAP pool: the class is not written before its selector key exists                                                                             | Regression | TestASuperclusterPoolsClassWaitsForTheDHCHAPSelector                           |
 
 ### The Allowed-Node Label (today's controller)
 
