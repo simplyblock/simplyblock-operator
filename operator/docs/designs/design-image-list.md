@@ -711,8 +711,13 @@ mirroring the new release's `images.txt` beside the previous release's, which
 already holds the running version's digest.
 
 A development build's image carries the base file. The resolver then deploys
-each image as the base file writes it, with a placeholder resolved to the
-build's development tag, and an image named by tag alone is pulled by tag.
+each image as the base file writes it, with a placeholder resolved to the tag
+of `SB_OPERATOR_IMAGE`, and an image named by tag alone is pulled by tag. An
+image naming `${release}` also takes the registry and namespace of
+`SB_OPERATOR_IMAGE`, since a development build pushes the operator and the
+images built beside it to one registry, which is not the release's. An
+operator image naming no registry or no tag leaves those images unresolved
+rather than guessed.
 
 ---
 
