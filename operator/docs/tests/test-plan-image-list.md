@@ -20,12 +20,13 @@ registry), `E-` end-to-end (live cluster), `M-` manual. Types are `Positive`,
 implementing function, or `—` when the scenario is not yet covered. Every `—`
 also appears in §8.
 
-**Axes selected:** distribution (Vanilla, OpenShift, EKS, Talos), served API
-state (none, one version, several versions, changing at runtime), build kind
-(release with a sealed file, development without one), network (connected,
-air-gapped), operator namespace (the default `simplyblock`, a custom one), and
-`StorageCluster` count (one, two in one namespace, two of one name in two
-namespaces), which the per-cluster keys of design §8.7 read.
+**Axes selected:** distribution (Vanilla, OpenShift, EKS, Talos), installation
+channel (none, `Certified`), served API state (none, one version, several
+versions, changing at runtime), build kind (release with a sealed file,
+development without one), network (connected, air-gapped), operator namespace
+(the default `simplyblock`, a custom one), and `StorageCluster` count (one, two
+in one namespace, two of one name in two namespaces), which the per-cluster keys
+of design §8.7 read.
 
 **Axes excluded:** cluster topology (node count), because no decision of the
 design reads it: an image resolves the same on one node and on fifty.
@@ -80,7 +81,7 @@ File: `operator/internal/images/match_test.go`
 | U-18 | Only an `apiVersion` alternative matches: its image applies                                               | Positive | —    |
 | U-19 | An alternative naming both matchers beats an alternative naming one when both match                       | Positive | —    |
 | U-20 | An alternative naming both matchers where only one holds does not match                                   | Negative | —    |
-| U-21 | The snapshotter of design §4.3 resolves to the image its table states, for all five rows                  | Positive | —    |
+| U-21 | The snapshotter of design §4.3 resolves to the image its table states, for all six rows                   | Positive | —    |
 | U-22 | An `apiVersion` alternative on a cluster that serves a different version of the same group does not match | Negative | —    |
 | U-23 | An entry with a top-level `environment` is not deployed on another distribution (`All` omits it)          | Negative | —    |
 
@@ -247,7 +248,7 @@ File: `operator/internal/images/resolution_test.go`
 
 | #     | Scenario                                                                                                                                                                                                   | Type     | Test |
 |-------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
-| U-102 | `From` and `Match` name each source: `Default`, `Alternative` with `environment=OpenShift`, `Override`, `ClusterOverride`, and `Spec`                                                                      | Positive | —    |
+| U-102 | `From` and `Match` name each source: `Default`, `Alternative` with `channel=Certified`, `Override`, `ClusterOverride`, and `Spec`                                                                          | Positive | —    |
 | U-103 | With `SB_IMAGE_MIRROR_REGISTRY` set, `Image` names the mirror and `Unmirrored` the source, and without it the two are equal                                                                                | Positive | —    |
 | U-104 | An entry with `mirror: false` has `Image` equal to `Unmirrored` with the mirror set                                                                                                                        | Negative | —    |
 | U-105 | A `pullByTag` entry's `Image` is `tag@digest`, and `Digest` is the digest alone                                                                                                                            | Positive | —    |
@@ -322,6 +323,25 @@ File: `operator/internal/images/inspect_test.go` and `operator/cmd/images_test.g
 | U-139 | `images check` exits non-zero when §8.4 ignores any override and zero otherwise, and `--file` checks a file without reading the ConfigMap                     | Positive | —    |
 | U-140 | `images list --environment OpenShift --served groupsnapshot.storage.k8s.io/v1` runs without a cluster client and prints the defaults that environment matches | Positive | —    |
 | U-141 | `images resolve --object-file -` reads a manifest from standard input and resolves with it as a query object                                                  | Positive | —    |
+
+### Channel and Certified Repositories (design §4.2, §4.3, §4.4, §6.1, §6.6, §11)
+
+File: `operator/internal/images/match_test.go`, `list_test.go`, and
+`resolver_test.go`
+
+| #     | Scenario                                                                                                                                                                                         | Type     | Test |
+|-------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| U-142 | With `SB_IMAGE_CHANNEL=Certified` on OpenShift, `csi-provisioner` resolves to Red Hat's build with `Match` `channel=Certified`                                                                   | Positive | —    |
+| U-143 | On OpenShift without the channel, as a Helm installation or OKD, `csi-provisioner` resolves to the upstream image on `quay.io`                                                                   | Negative | —    |
+| U-144 | Under the channel, `spdkcsi` resolves to `registry.connect.redhat.com/simplyblock/csi-driver` with the digest of its fragment                                                                    | Positive | —    |
+| U-145 | Under the channel, `certifiedRepository` moves the winning `apiVersion` alternative of the snapshotter, not the default, and keeps that alternative's digest                                     | Positive | —    |
+| U-146 | `certifiedRepository` is not applied without the channel, nor to an override or a spec image under it                                                                                            | Negative | —    |
+| U-147 | An image a `channel` alternative chose is not moved by `certifiedRepository`                                                                                                                     | Boundary | —    |
+| U-148 | The completeness check fails on a fixture entry deployed on OpenShift with neither a `channel` alternative nor `certifiedRepository`, and passes a rejected entry and an entry of `source: spec` | Negative | —    |
+| U-149 | The completeness check fails on a fixture entry that resolves to `registry.redhat.io` without the channel                                                                                        | Negative | —    |
+| U-150 | The tie check enumerates both channels on every distribution, eighty combinations for the snapshotter                                                                                            | Boundary | —    |
+| U-151 | `SB_IMAGE_CHANNEL` unset or empty is no channel, and any value other than `Certified` stops the operator at startup                                                                              | Boundary | —    |
+| U-152 | `images list --environment OpenShift --channel Certified` prints only images on the two Red Hat registries                                                                                       | Positive | —    |
 
 ---
 
@@ -442,14 +462,16 @@ fixture images, as the release workflow would.
 
 ### Seal and Release (design §5)
 
-| #    | Scenario                                                                                           | Type     | Test |
-|------|----------------------------------------------------------------------------------------------------|----------|------|
-| P-01 | The sealed operator image is the build image plus one layer holding `/etc/simplyblock/images.yaml` | Positive | —    |
-| P-02 | The binary in the sealed image is byte-identical to the one in the build image                     | Positive | —    |
-| P-03 | A build job that fails to upload its fragment stops the release before anything is published       | Negative | —    |
-| P-04 | A tag moved in the registry between push and seal does not change the sealed digest                | Negative | —    |
-| P-05 | `make bundle` writes `relatedImages` from the sealed file and from nothing else                    | Positive | —    |
-| P-06 | The OLM bundle carries no `simplyblock-images` ConfigMap                                           | Negative | —    |
+| #    | Scenario                                                                                                                                              | Type     | Test |
+|------|-------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| P-01 | The sealed operator image is the build image plus one layer holding `/etc/simplyblock/images.yaml`                                                    | Positive | —    |
+| P-02 | The binary in the sealed image is byte-identical to the one in the build image                                                                        | Positive | —    |
+| P-03 | A build job that fails to upload its fragment stops the release before anything is published                                                          | Negative | —    |
+| P-04 | A tag moved in the registry between push and seal does not change the sealed digest                                                                   | Negative | —    |
+| P-05 | `make bundle` writes `relatedImages` from the sealed file and from nothing else                                                                       | Positive | —    |
+| P-06 | The OLM bundle carries no `simplyblock-images` ConfigMap                                                                                              | Negative | —    |
+| P-07 | The certified bundle's `relatedImages` list the four `ose-csi-*` images and every other image on `registry.connect.redhat.com`, and none on `quay.io` | Positive | —    |
+| P-08 | The seal job refuses a digest that `certifiedRepository` moves when the certified repository does not hold it                                         | Negative | —    |
 
 ---
 
@@ -459,13 +481,15 @@ Live clusters, installed from a release candidate.
 
 ### Air-Gapped Installation (design §2, §5.4)
 
-| #    | Scenario                                                                                                                                      | Type     | Test |
-|------|-----------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
-| E-01 | Vanilla Kubernetes with no registry access except a mirror filled from `images.txt`: every workload starts                                    | Positive | —    |
-| E-02 | OpenShift with an `ImageDigestMirrorSet` filled from the CSV's `relatedImages`: every workload starts                                         | Positive | —    |
-| E-03 | The same OpenShift cluster with one image missing from the mirror: the workload reports `ImagePullBackOff`, and the ConfigMap names the image | Negative | —    |
-| E-04 | An operator upgrade moves every sidecar without an override, and keeps the overridden one                                                     | Positive | —    |
-| E-05 | An operator upgrade that changes `ultra` restarts no storage node until the upgrade operation runs                                            | Negative | —    |
+| #    | Scenario                                                                                                                                               | Type     | Test |
+|------|--------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| E-01 | Vanilla Kubernetes with no registry access except a mirror filled from `images.txt`: every workload starts                                             | Positive | —    |
+| E-02 | Disconnected OpenShift with the certified bundle mirrored by `oc-mirror`: every workload starts from the mirror, and no image is pulled from `quay.io` | Positive | —    |
+| E-03 | The same OpenShift cluster with one image missing from the mirror: the workload reports `ImagePullBackOff`, and the ConfigMap names the image          | Negative | —    |
+| E-04 | An operator upgrade moves every sidecar without an override, and keeps the overridden one                                                              | Positive | —    |
+| E-05 | An operator upgrade that changes `ultra` restarts no storage node until the upgrade operation runs                                                     | Negative | —    |
+| E-06 | OKD with a Helm installation: the driver starts, and no pod names an image on `registry.redhat.io` or `registry.connect.redhat.com`                    | Negative | —    |
+| E-07 | OpenShift with a Helm installation whose pull secret holds no Red Hat credential: the driver starts on the upstream sidecars                           | Negative | —    |
 
 ---
 
@@ -492,6 +516,7 @@ alone when Helm renders only `overrides.yaml` into the same ConfigMap.
 | Axis                 | Values covered                                                                                              | IDs                                                     | Not covered                                              |
 |----------------------|-------------------------------------------------------------------------------------------------------------|---------------------------------------------------------|----------------------------------------------------------|
 | Distribution         | Vanilla, OpenShift, EKS, every value (exhaustive)                                                           | U-11, U-15, U-17, U-21, U-23, U-93, U-100, E-01, E-02   | Talos and EKS end to end                                 |
+| Channel              | none, `Certified`                                                                                           | U-142, U-143, U-150, U-151, P-07, E-02, E-06, E-07      | —                                                        |
 | Served API state     | none, one version, several versions, other version, resource missing from a served version, changing        | U-14, U-18, U-22, U-31, U-63, U-65, U-66, U-75, I-06    | a version removed while the operator runs                |
 | Build kind           | release sealed, release unsealed, development                                                               | U-24, U-25, U-28, I-13, I-15                            | —                                                        |
 | Network              | connected, air-gapped                                                                                       | I-07, E-01, E-02, E-03                                  | air-gapped without `SB_IMAGE_MIRROR_REGISTRY` on vanilla |
@@ -507,10 +532,10 @@ alone when Helm renders only `overrides.yaml` into the same ConfigMap.
 
 | Class       | Scenarios | Covered | Not covered  |
 |-------------|-----------|---------|--------------|
-| Unit        | 141       | 0       | U-01 … U-141 |
+| Unit        | 152       | 0       | U-01 … U-152 |
 | Integration | 51        | 0       | I-01 … I-51  |
-| Pipeline    | 6         | 0       | P-01 … P-06  |
-| E2E         | 5         | 0       | E-01 … E-05  |
+| Pipeline    | 8         | 0       | P-01 … P-08  |
+| E2E         | 7         | 0       | E-01 … E-07  |
 | Manual      | 1         | 0       | M-01         |
 
 ---
@@ -519,10 +544,10 @@ alone when Helm renders only `overrides.yaml` into the same ConfigMap.
 
 | #            | Gap                                                   | Reason                                                                           |
 |--------------|-------------------------------------------------------|----------------------------------------------------------------------------------|
-| U-01 … U-141 | Every unit scenario                                   | The design is a draft. Nothing is implemented                                    |
+| U-01 … U-152 | Every unit scenario                                   | The design is a draft. Nothing is implemented                                    |
 | I-01 … I-51  | Every integration scenario                            | The design is a draft. Nothing is implemented                                    |
-| P-01 … P-06  | Every pipeline scenario                               | The seal job does not exist. Needs a workflow test harness with a local registry |
-| E-01 … E-05  | Every end-to-end scenario                             | Needs a release candidate and air-gapped lab clusters                            |
+| P-01 … P-08  | Every pipeline scenario                               | The seal job does not exist. Needs a workflow test harness with a local registry |
+| E-01 … E-07  | Every end-to-end scenario                             | Needs a release candidate and air-gapped lab clusters                            |
 | M-01         | Helm and the operator writing one ConfigMap           | Depends on Q2 of the design's §15                                                |
 | —            | Talos and EKS end to end                              | Their resolution differs only in which alternatives match, which U-11 enumerates |
 | —            | A served version removed while the operator runs      | Removing a CRD version a workload depends on is outside what the design handles  |

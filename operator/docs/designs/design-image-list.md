@@ -61,9 +61,10 @@ the base file, `operator/internal/images/images.yaml`. An entry names one
 component, such as `csi-provisioner`, and gives its default image and the
 alternatives that replace the default on some clusters, or reject the component
 there. An alternative is chosen by the environment the cluster runs (the
-atlas-lib distribution), by an API version the cluster serves, or by both. Every
-entry the base file pins carries a digest, so an air-gapped installation mirrors
-exactly what a release was tested with.
+atlas-lib distribution), by the channel the operator was installed from (the
+certified catalog of OpenShift), by an API version the cluster serves, or by a
+combination of them. Every entry the base file pins carries a digest, so an
+air-gapped installation mirrors exactly what a release was tested with.
 
 Images this repository builds have no digest until the build pushes them. Each
 build job writes a fragment naming the digest its push produced, and a seal job
@@ -121,7 +122,9 @@ them agree on a format:
   tag. The snapshotter is chosen among three of them by the
   `groupsnapshot.storage.k8s.io` version the cluster serves
   (`withGroupSnapshotAPI`), and on OpenShift four sidecars are Red Hat's builds,
-  chosen by the distribution atlas-lib reports.
+  chosen by the distribution atlas-lib reports. That distribution is OpenShift
+  on OKD too, and on a cluster whose pull secret holds no Red Hat credentials,
+  where `registry.redhat.io` cannot be pulled from.
 - **An embedded YAML file.**
   `operator/internal/prerequisites/related-images.yaml` lists the images of the
   prerequisites the operator installs where a cluster lacks them, pinned by
@@ -151,6 +154,12 @@ and a mirror that maps digests only (OpenShift's `ImageDigestMirrorSet`) cannot
 serve a tag. And the digests of the images this repository builds exist only
 after the build, so no file written before the build can hold them.
 
+The certified OpenShift catalog adds a fourth. An operator installed from it
+runs the images certified for it, published under
+`registry.connect.redhat.com/simplyblock`, and Red Hat's builds from
+`registry.redhat.io`. Nothing in the operator knows which catalog installed it,
+so nothing can choose between those images and the ones on `quay.io`.
+
 ---
 
 ## 2. Goals and Non-Goals
@@ -161,9 +170,12 @@ after the build, so no file written before the build can hold them.
   alternatives.
 - Every default of a release is an exact digest, and the release states its
   complete image set in a form an air-gapped installation mirrors from.
-- An alternative is chosen by environment, by served API version, or by both,
-  and every combination of the two resolves to exactly one image or to a
-  rejection, checked before the release ships.
+- An alternative is chosen by environment, by installation channel, by served
+  API version, or by a combination of them, and every combination resolves to
+  exactly one image or to a rejection, checked before the release ships.
+- An installation from the certified catalog runs only images from
+  `registry.connect.redhat.com` and `registry.redhat.io`, and every other
+  installation runs none from either.
 - A component the platform already provides is rejected there, and no override
   deploys it.
 - A controller obtains an image by one call with a compile-time checked name.
@@ -278,7 +290,7 @@ images:
   csi-provisioner:
     image: quay.io/simplyblock-io/csi-provisioner:v5.1.0@sha256:…
     alternatives:
-      - environment: OpenShift
+      - channel: Certified
         image: registry.redhat.io/openshift4/ose-csi-external-provisioner-rhel9@sha256:a98c…
         mirror: false
 
@@ -289,19 +301,22 @@ images:
         image: quay.io/simplyblock-io/csi-snapshotter:v8.4.0@sha256:…
       - apiVersion: groupsnapshot.storage.k8s.io/v1
         image: quay.io/simplyblock-io/csi-snapshotter:v8.7.0@sha256:…
-      - environment: OpenShift
+      - channel: Certified
         apiVersion: groupsnapshot.storage.k8s.io/v1beta2
         image: registry.redhat.io/openshift4/ose-csi-external-snapshotter-rhel9@sha256:…
         mirror: false
+    certifiedRepository: registry.connect.redhat.com/simplyblock/csi-snapshotter
 
   spdkcsi:
     source: build/csi
     image: quay.io/simplyblock-io/spdkcsi
+    certifiedRepository: registry.connect.redhat.com/simplyblock/csi-driver
 
   ultra:
     image: quay.io/simplyblock-io/ultra:26.4.0-beta7@sha256:…
     rollout: Upgrade
     scope: StorageCluster
+    certifiedRepository: registry.connect.redhat.com/simplyblock/ultra
 
   fdb-kubernetes-monitor:
     image: quay.io/simplyblock-io/fdb-kubernetes-monitor:7.3.63@sha256:3489…
@@ -324,16 +339,17 @@ installation that overrides it.
 
 ### 4.2 Entry Attributes
 
-| Field          | Type                             | Default        | Description                                                                                                                     |
-|----------------|----------------------------------|----------------|---------------------------------------------------------------------------------------------------------------------------------|
-| `image`        | image reference                  | required       | The default image. A digest for a pinned entry, a repository for a built one, absent for `source: spec`                         |
-| `alternatives` | list                             | empty          | Images that replace `image` where their matchers hold (§4.3)                                                                    |
-| `source`       | `pinned`, `build/<job>`, `spec`  | `pinned`       | `build/<job>` leaves the digest to that build job's fragment (§5.1). `spec` has no release image at all (§4.2)                  |
-| `rollout`      | `Auto`, `Upgrade`                | `Auto`         | `Upgrade` keeps a change to this entry from restarting anything until the upgrade operation moves it (§8.5)                     |
-| `mirror`       | boolean                          | `true`         | Whether `SB_IMAGE_MIRROR_REGISTRY` rewrites the image. Also settable per alternative                                            |
-| `pullByTag`    | boolean                          | `false`        | The deploying component references the image by its tag, so the release asset lists the tag beside the digest                   |
-| `environment`  | distribution                     | unset          | The entry is deployed only on this environment. A deployment condition, not an alternative                                      |
-| `scope`        | `Installation`, `StorageCluster` | `Installation` | `StorageCluster` marks an entry whose workloads belong to one `StorageCluster`, which a per-cluster override can replace (§8.7) |
+| Field                 | Type                             | Default        | Description                                                                                                                     |
+|-----------------------|----------------------------------|----------------|---------------------------------------------------------------------------------------------------------------------------------|
+| `image`               | image reference                  | required       | The default image. A digest for a pinned entry, a repository for a built one, absent for `source: spec`                         |
+| `alternatives`        | list                             | empty          | Images that replace `image` where their matchers hold (§4.3)                                                                    |
+| `source`              | `pinned`, `build/<job>`, `spec`  | `pinned`       | `build/<job>` leaves the digest to that build job's fragment (§5.1). `spec` has no release image at all (§4.2)                  |
+| `rollout`             | `Auto`, `Upgrade`                | `Auto`         | `Upgrade` keeps a change to this entry from restarting anything until the upgrade operation moves it (§8.5)                     |
+| `mirror`              | boolean                          | `true`         | Whether `SB_IMAGE_MIRROR_REGISTRY` rewrites the image. Also settable per alternative                                            |
+| `pullByTag`           | boolean                          | `false`        | The deploying component references the image by its tag, so the release asset lists the tag beside the digest                   |
+| `environment`         | distribution                     | unset          | The entry is deployed only on this environment. A deployment condition, not an alternative                                      |
+| `certifiedRepository` | repository                       | unset          | Under the `Certified` channel, the repository every release image of the entry is pulled from, with its digest kept (§4.3)      |
+| `scope`               | `Installation`, `StorageCluster` | `Installation` | `StorageCluster` marks an entry whose workloads belong to one `StorageCluster`, which a per-cluster override can replace (§8.7) |
 
 `scope: StorageCluster` fits an entry only where every workload running it
 belongs to one `StorageCluster`. Five entries are such: `ultra`, `spdk-proxy`,
@@ -356,10 +372,16 @@ image a component that exists everywhere runs.
 
 ### 4.3 Alternatives and Matching
 
-An alternative names one or both matchers:
+An alternative names one or more of three matchers:
 
 - **`environment`** is an atlas-lib `inventory.Distribution` value (`OpenShift`,
   `Talos`, `EKS`, and the others), concluded once at operator startup.
+- **`channel`** is the catalog the operator was installed from. Its one value is
+  `Certified`, which holds when `SB_IMAGE_CHANNEL` is `Certified`. The certified
+  bundle's CSV sets the variable on the operator's Deployment, and nothing else
+  does, so a Helm installation, an OKD installation, and an installation from
+  any other bundle have no channel. The operator detects nothing: the bundle
+  states the catalog it was built for.
 - **`apiVersion`** is one group version, such as
   `groupsnapshot.storage.k8s.io/v1`. It holds when the cluster serves that group
   version, whether a CRD or the API server provides it, as
@@ -384,13 +406,14 @@ match(entry, cluster):
 
 For the snapshotter of §4.1 that resolves as:
 
-| Cluster                        | Matching alternatives               | Image                                          |
-|--------------------------------|-------------------------------------|------------------------------------------------|
-| Vanilla, no group snapshot API | none                                | `csi-snapshotter:v8.2.0`                       |
-| Vanilla, `v1beta2`             | `apiVersion v1beta2`                | `csi-snapshotter:v8.4.0`                       |
-| OpenShift, `v1beta2`           | `apiVersion v1beta2`, both matchers | Red Hat's build, because two matchers beat one |
-| OpenShift, `v1`                | `apiVersion v1`                     | `csi-snapshotter:v8.7.0`                       |
-| OpenShift, none served         | none                                | `csi-snapshotter:v8.2.0`                       |
+| Cluster                        | Matching alternatives               | Image                                                   |
+|--------------------------------|-------------------------------------|---------------------------------------------------------|
+| Vanilla, no group snapshot API | none                                | `csi-snapshotter:v8.2.0`                                |
+| Vanilla, `v1beta2`             | `apiVersion v1beta2`                | `csi-snapshotter:v8.4.0`                                |
+| Certified, `v1beta2`           | `apiVersion v1beta2`, both matchers | Red Hat's build, because two matchers beat one          |
+| Certified, `v1`                | `apiVersion v1`                     | `csi-snapshotter:v8.7.0`, from the certified repository |
+| Certified, none served         | none                                | `csi-snapshotter:v8.2.0`, from the certified repository |
+| OpenShift by Helm, `v1beta2`   | `apiVersion v1beta2`                | `csi-snapshotter:v8.4.0`                                |
 
 An alternative names at most one `apiVersion`, because the image of every
 component depends on one API group at most.
@@ -399,6 +422,27 @@ The shipped list keeps the upstream snapshotter on OpenShift, as the operator
 does today (§1), because the snapshotter's release follows the served group
 snapshot version. The Red Hat alternative above shows how two matchers resolve
 against one.
+
+#### Certified Repositories
+
+An image certified for the catalog is the same manifest list as the one on
+`quay.io`, published to another repository. `certifiedRepository` states that
+repository once per entry. Under the `Certified` channel the resolver moves the
+winning release image to it and keeps the digest, whether the entry's default
+won or one of its alternatives did. An alternative that is itself a Red Hat
+build, such as the `ose-csi-*` sidecars, names a different image and is chosen
+by `channel` instead, and the resolver does not move it. The repository applies
+to release images only: an override and a spec image are deployed as written.
+
+The four Red Hat sidecars are `channel: Certified` alternatives rather than
+`environment: OpenShift` ones. The certified catalog's index is itself served
+from `registry.redhat.io`, so an installation from it can pull from there, or
+mirrored the catalog with `oc-mirror`, which copies the bundle's
+`relatedImages`, the `ose-csi-*` images among them. OKD and an OpenShift
+installation by Helm keep the upstream sidecars, which need no Red Hat
+credential. The rejection of the snapshot controller stays an `environment:
+OpenShift` alternative, because the platform runs its own however the operator
+was installed.
 
 #### Rejection
 
@@ -440,16 +484,26 @@ built:
 - No entry is rejected in every combination of the tie check below. An entry
   meant for one environment only says so with a top-level `environment`.
 - **No tie, exhaustively.** For every entry, every combination of distribution
-  (each `inventory.Distribution` value) and served state of each group version
-  the entry's alternatives name (served or not, per version) resolves to one
-  image or one rejection without two winners of equal specificity. A rejecting
-  and an image-carrying winner of equal specificity are a tie.
+  (each `inventory.Distribution` value), channel (none or `Certified`), and
+  served state of each group version the entry's alternatives name (served or
+  not, per version) resolves to one image or one rejection without two winners
+  of equal specificity. A rejecting and an image-carrying winner of equal
+  specificity are a tie.
+- **Certified completeness.** On OpenShift under the `Certified` channel, every
+  entry that is deployed and not rejected resolves, in every served state, to an
+  image on `registry.connect.redhat.com` or `registry.redhat.io`: through a
+  `channel` alternative or through `certifiedRepository`. An entry of `source:
+  spec` is exempt. No combination without the channel resolves to an image on
+  either registry.
 - Every entry has a Go name constant, and every constant is used by a caller
   (§6.3).
 
-The two dimensions are finite. Ten distributions and, for the snapshotter, the
-four states of `groupsnapshot.storage.k8s.io` give forty combinations, so the
-test enumerates every one rather than sampling.
+The three dimensions are finite. Ten distributions, two channels, and, for the
+snapshotter, the four states of `groupsnapshot.storage.k8s.io` give eighty
+combinations, so the test enumerates every one rather than sampling. A channel
+on a distribution other than OpenShift is enumerated too, though no bundle
+produces it, because the check costs nothing and a matcher that ignores the
+distribution must not tie there.
 
 ---
 
@@ -473,7 +527,10 @@ the seal cannot reach the sealed file.
 A build pushes the same manifest list to several registries (quay.io, ECR,
 docker.io, and the internal registry), so the digest is the same in each. The
 fragment names the repository the base file's entry names, and a mirror or an
-override that points elsewhere keeps the digest.
+override that points elsewhere keeps the digest. The same holds for the
+certified repository: the certification publish copies the manifest list to
+`registry.connect.redhat.com` unchanged, so one fragment serves both (Q6 of
+§15).
 
 ### 5.2 The Seal Job
 
@@ -497,15 +554,17 @@ The seal job runs after every build job of a release (`repo_release.yaml`):
 
 ### 5.3 Seal Checks
 
-The seal job refuses to produce an image in four cases:
+The seal job refuses to produce an image in five cases:
 
 - A built entry received no fragment, or more than one.
 - A fragment names an entry the base file does not have.
 - An image of the result, whether a default or an alternative, is not pinned by
   digest.
 - A digest is not a manifest list covering `linux/amd64` and `linux/arm64`.
+- A digest that `certifiedRepository` moves is not published in that repository.
+  When the seal job runs relative to the certification publish is Q7 of §15.
 
-An entry of `source: spec` carries no image, so none of the four applies to it.
+An entry of `source: spec` carries no image, so none of the five applies to it.
 
 ### 5.4 Publication
 
@@ -520,12 +579,19 @@ The sealed file is published in four forms, all generated, none edited by hand:
 
 `images.txt` lists every image of every alternative, one per line, with the
 operator image added. An entry of `source: spec` has no release image and is in
-no form. The object that names its image is what a mirror has to follow. The
-CSV's `relatedImages` list only what can resolve on OpenShift: no entry whose
-top-level `environment` names another distribution, and no default an OpenShift
-alternative rejects in every served state. A disconnected OpenShift cluster
-mirrors nothing it never runs. An entry with `pullByTag` is listed as
-`tag@digest`, so a mirror keeps the tag the deploying component asks for.
+no form. The object that names its image is what a mirror has to follow.
+`images.txt` lists the certified repositories too, so one file serves every
+installation.
+
+The CSV's `relatedImages` list what resolves on OpenShift for the channel the
+bundle states, in every served state: for the certified bundle, the images on
+`registry.connect.redhat.com` and the `ose-csi-*` builds on
+`registry.redhat.io`, and nothing on `quay.io`. No entry whose top-level
+`environment` names another distribution is listed, and no default an OpenShift
+alternative rejects in every served state. A disconnected OpenShift cluster that
+mirrors the bundle with `oc-mirror` therefore holds every image it runs, and
+nothing it never runs. An entry with `pullByTag` is listed as `tag@digest`, so a
+mirror keeps the tag the deploying component asks for.
 
 A development build has no sealed file. The resolver then reads the embedded
 base file, and an entry whose `source` is `build/<job>` resolves to its
@@ -543,7 +609,8 @@ The resolver lives in `operator/internal/images` and is created once in
 ```go
 // Resolve returns the resolution of an entry of scope Installation: an image
 // the spec of an object passed with For sets, else the installation's
-// override, else the release's matching alternative or default, rewritten to
+// override, else the release's matching alternative or default, moved to the
+// entry's certified repository under the Certified channel, and rewritten to
 // the mirror registry where the entry allows it.
 //
 // It fails with ErrRejected when the matching alternative rejects the entry on
@@ -570,8 +637,8 @@ func (r *Resolver) All(ctx context.Context) (Resolutions, error)
 1. Look up the entry in the sealed file, or in the embedded base file when the
    image carries no sealed file.
 2. Ask for the served API versions, only when an alternative of the entry names
-   an `apiVersion`, and match by §4.3. A rejection returns `ErrRejected`, before
-   any override is read.
+   an `apiVersion`, and match by §4.3 against them, the distribution, and the
+   channel. A rejection returns `ErrRejected`, before any override is read.
 3. With `For(obj)`, return the image the object's spec sets for the entry, when
    it sets one (§6.4).
 4. Otherwise, for `ResolveForCluster`, return the override from the cluster's
@@ -579,9 +646,11 @@ func (r *Resolver) All(ctx context.Context) (Resolutions, error)
    for either call, return the override from `overrides.yaml` when one names the
    entry. An override is rewritten to the mirror registry where the entry allows
    it.
-5. Otherwise, take the matched image, and rewrite it to the mirror registry
-   unless the entry or the chosen alternative says `mirror: false`. An entry of
-   `source: spec` has none and returns `ErrNoImage`.
+5. Otherwise, take the matched image. Under the `Certified` channel, move it to
+   the entry's `certifiedRepository` with its digest, unless a `channel`
+   alternative chose it. Then rewrite it to the mirror registry unless the entry
+   or the chosen alternative says `mirror: false`. An entry of `source: spec`
+   has no image and returns `ErrNoImage`.
 
 ### 6.2 The Resolution
 
@@ -595,7 +664,7 @@ value:
 | `Unmirrored` | The reference before the mirror rewrite, equal to `Image` where none applied                                                                                  |
 | `Digest`     | The manifest list's digest. Empty for a built entry without a sealed file, and for an override without a digest                                               |
 | `From`       | Where the image came from: `Spec`, `ClusterOverride`, `Override`, `Alternative`, or `Default`                                                                 |
-| `Match`      | The matchers of the winning alternative, such as `environment=OpenShift`, when `From` is `Alternative`                                                        |
+| `Match`      | The matchers of the winning alternative, such as `channel=Certified`, when `From` is `Alternative`                                                            |
 | `Rollout`    | The entry's `rollout`                                                                                                                                         |
 | `Rejected`   | Set only in the records, `defaults.yaml` and `resolved.yaml`. `Resolve` returns `ErrRejected` instead, so a caller never holds a rejected `Resolution` (§6.5) |
 | `Pending`    | Set only in `resolved.yaml`, by `ImageListReconciler` (§8.5)                                                                                                  |
@@ -616,9 +685,10 @@ Matching runs before the overrides, so that a rejection holds against them. An
 overridden entry with an `apiVersion` alternative therefore asks for the served
 versions too, which the cache answers.
 
-The distribution is fixed at startup. Served API versions come from the shared
-`served.Cache` of §7.3, which keeps an answer for two minutes, so a cluster that
-gains `groupsnapshot.storage.k8s.io/v1` is seen within one driver resync.
+The distribution and the channel are fixed at startup. Served API versions come
+from the shared `served.Cache` of §7.3, which keeps an answer for two minutes,
+so a cluster that gains `groupsnapshot.storage.k8s.io/v1` is seen within one
+driver resync.
 
 ### 6.3 Names
 
@@ -808,7 +878,7 @@ kubectl -n simplyblock exec -i deploy/simplyblock-operator -- /manager images re
 |------------------|------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `images resolve` | The live cluster, with `--override`, `--cluster-override`, `--object`, and `--object-file` layered over it | Every image with its source, as `resolved.yaml` records it, or as a table. `--cluster` and `--object` narrow the output to one cluster or one object                                                                                       |
 | `images check`   | The ConfigMap's override keys, or a file given with `--file`                                               | The outcome of §8.4 for each override. Exits non-zero when §8.4 ignores any override, so a pipeline checks an override before applying it                                                                                                  |
-| `images list`    | The sealed file alone, with `--environment` and `--served`                                                 | What the release deploys on a stated environment and set of served group versions, without a cluster. It runs from the operator image directly (`podman run --entrypoint /manager`), which prepares a mirror before an installation exists |
+| `images list`    | The sealed file alone, with `--environment`, `--channel`, and `--served`                                   | What the release deploys on a stated environment and set of served group versions, without a cluster. It runs from the operator image directly (`podman run --entrypoint /manager`), which prepares a mirror before an installation exists |
 
 `images resolve` computes pending (§8.5) as `ImageListReconciler` does. A
 rejected entry is listed as rejected, an entry of `source: spec` that no object
@@ -969,18 +1039,20 @@ data:
   defaults.yaml: |
     release: v26.4.0
     environment: OpenShift
+    channel: Certified
     images:
       csi-provisioner:
         image: registry.redhat.io/openshift4/ose-csi-external-provisioner-rhel9@sha256:a98c…
         digest: sha256:a98c…
         from: Alternative
-        match: environment=OpenShift
+        match: channel=Certified
       snapshot-controller:
         rejected: true
         from: Alternative
         match: environment=OpenShift
       ultra:
-        image: quay.io/simplyblock-io/ultra:26.4.0@sha256:…
+        image: registry.connect.redhat.com/simplyblock/ultra@sha256:…
+        unmirrored: registry.connect.redhat.com/simplyblock/ultra@sha256:…
         digest: sha256:…
         from: Default
         rollout: Upgrade
@@ -1296,6 +1368,7 @@ No new rules. The operator's ClusterRole already grants `create`, `get`, `list`,
 | `<namespace>.<cluster>-overrides.yaml` | `simplyblock-images` ConfigMap | absent                         | Image overrides for one `StorageCluster`, by entry name. Reconfigurable at runtime (§8.7) |
 | `images.clusterOverrides`              | Chart values                   | `{}`                           | Keyed by `<namespace>/<cluster>`, each rendered into that cluster's key (§8.6)            |
 | `SB_IMAGE_MIRROR_REGISTRY`             | Operator environment           | unset                          | Mirror registry the resolver rewrites to (§6.1)                                           |
+| `SB_IMAGE_CHANNEL`                     | Operator environment           | unset                          | `Certified` in the certified bundle's CSV, unset everywhere else (§4.3)                   |
 | `SB_IMAGE_LIST`                        | Operator environment           | `/etc/simplyblock/images.yaml` | Path of the sealed file. Unset or missing reads the embedded base file                    |
 
 The four environment variables that carry images today (`SB_NODEPROBE_IMAGE`,
@@ -1308,21 +1381,22 @@ installation sets explicitly become overrides on the way (§14).
 
 ## 11. Failure Modes and Fallback
 
-| Failure                                                                  | Detection                                      | Behavior                                                                                                |
-|--------------------------------------------------------------------------|------------------------------------------------|---------------------------------------------------------------------------------------------------------|
-| The sealed file is missing from a release image                          | Startup, release version without the file      | The operator logs and reports it and resolves from the embedded base file. Built entries resolve by tag |
-| The sealed file does not parse                                           | Startup                                        | The operator exits, because a release image with a broken list is a broken release                      |
-| Served API versions cannot be read                                       | `Resolve` returns the error                    | The reconcile fails and requeues. No image is guessed                                                   |
-| `overrides.yaml` is invalid                                              | Parsing per entry (§8.4)                       | The invalid entry is ignored, with an event. The release default applies                                |
-| The ConfigMap is deleted                                                 | Watch                                          | Recreated with empty overrides (§8.2)                                                                   |
-| `defaults.yaml` or `resolved.yaml` is edited                             | Watch                                          | Reverted                                                                                                |
-| An override names a `rollout: Upgrade` entry                             | Resolution                                     | Recorded as pending (§8.5). Nothing restarts                                                            |
-| A caller does not check `ErrRejected`                                    | `Resolve` returns it                           | The reconcile fails and requeues with the error in its condition. The component is not deployed (§6.5)  |
-| A deployment document's images differ from a cluster key it does not own | Expansion (§8.8)                               | Nothing written, with an event on the document and the conflict in its status. The key applies          |
-| The operator crashes during the upgrade comparison                       | Next startup (§8.3)                            | The comparison repeats. Only events can be lost                                                         |
-| A per-cluster key names no existing `StorageCluster`                     | Watch of the ConfigMap and of `StorageCluster` | Kept and unused, with an event. Applies when the cluster exists (§8.7)                                  |
-| A per-cluster key names an `Installation` entry                          | Parsing per entry (§8.4)                       | Ignored, with an event. The installation's resolution applies                                           |
-| An entry of `source: spec` is resolved without an object that sets it    | `Resolve` returns `ErrNoImage`                 | The reconcile fails and requeues with the error in its condition. Nothing is deployed                   |
+| Failure                                                                  | Detection                                      | Behavior                                                                                                                                     |
+|--------------------------------------------------------------------------|------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------|
+| The sealed file is missing from a release image                          | Startup, release version without the file      | The operator logs and reports it and resolves from the embedded base file. Built entries resolve by tag                                      |
+| The sealed file does not parse                                           | Startup                                        | The operator exits, because a release image with a broken list is a broken release                                                           |
+| `SB_IMAGE_CHANNEL` holds a value other than `Certified`                  | Startup                                        | The operator exits, because the bundle that set it is broken, and resolving without the channel would deploy images the bundle does not list |
+| Served API versions cannot be read                                       | `Resolve` returns the error                    | The reconcile fails and requeues. No image is guessed                                                                                        |
+| `overrides.yaml` is invalid                                              | Parsing per entry (§8.4)                       | The invalid entry is ignored, with an event. The release default applies                                                                     |
+| The ConfigMap is deleted                                                 | Watch                                          | Recreated with empty overrides (§8.2)                                                                                                        |
+| `defaults.yaml` or `resolved.yaml` is edited                             | Watch                                          | Reverted                                                                                                                                     |
+| An override names a `rollout: Upgrade` entry                             | Resolution                                     | Recorded as pending (§8.5). Nothing restarts                                                                                                 |
+| A caller does not check `ErrRejected`                                    | `Resolve` returns it                           | The reconcile fails and requeues with the error in its condition. The component is not deployed (§6.5)                                       |
+| A deployment document's images differ from a cluster key it does not own | Expansion (§8.8)                               | Nothing written, with an event on the document and the conflict in its status. The key applies                                               |
+| The operator crashes during the upgrade comparison                       | Next startup (§8.3)                            | The comparison repeats. Only events can be lost                                                                                              |
+| A per-cluster key names no existing `StorageCluster`                     | Watch of the ConfigMap and of `StorageCluster` | Kept and unused, with an event. Applies when the cluster exists (§8.7)                                                                       |
+| A per-cluster key names an `Installation` entry                          | Parsing per entry (§8.4)                       | Ignored, with an event. The installation's resolution applies                                                                                |
+| An entry of `source: spec` is resolved without an object that sets it    | `Resolve` returns `ErrNoImage`                 | The reconcile fails and requeues with the error in its condition. Nothing is deployed                                                        |
 
 ---
 
@@ -1392,8 +1466,10 @@ The full scenario matrix, coverage status, and hand-off test concepts are in
   and a deployment document writing, owning, and conflicting over a key.
 - **Pipeline:** the seal job on a release candidate, asserting the sealed file
   is the last layer and every entry is a multi-architecture digest.
-- **E2E:** an air-gapped install from `images.txt` alone, on vanilla Kubernetes
-  and on OpenShift with an `ImageDigestMirrorSet`.
+- **E2E:** an air-gapped install from `images.txt` alone on vanilla Kubernetes,
+  the certified bundle mirrored with `oc-mirror` on a disconnected OpenShift
+  cluster, and a Helm installation on OKD that pulls nothing from a Red Hat
+  registry.
 
 The risk concentrates in §4.3 and §8.5. A tie the check misses picks an image by
 map order, and a `rollout: Upgrade` entry that rolls restarts the storage plane.
@@ -1413,7 +1489,11 @@ runs:
 1. The sidecar constants of `sidecars.go`, the entries of
    `prerequisites/related-images.yaml`, and the images behind the four
    environment variables of §10 become entries. Each entry is the value the
-   cluster runs today, with its digest added.
+   cluster runs today, with its digest added, with one exception: the four Red
+   Hat sidecars become `channel: Certified` alternatives, so OKD and a Helm
+   installation on OpenShift return to the upstream sidecars, and the certified
+   bundle's CSV sets `SB_IMAGE_CHANNEL`. Every entry this repository builds or
+   re-hosts gets its `certifiedRepository`.
 2. Each caller replaces its constant or `os.Getenv` with `Resolve`. Every spec
    image field the API carries today gets its `SpecSource`, so the completeness
    check of §6.4 passes from the first commit.
@@ -1447,9 +1527,12 @@ Clusters deployed before keep their node fields (Q5 of §15).
 |-----|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------|
 | 1   | **`ultra` and `spdk-proxy` against the control plane's default:** [`design-release-upgrade.md`](design-release-upgrade.md) §5.1 resolves a node's SPDK image from the node, then the cluster, then `status.defaultSpdkImage`, which the control plane reports. The per-cluster key of §8.7 sits below the cluster's field in that chain, and a deployment document no longer fills the node's field (§8.8), so a deployed cluster's SPDK image comes from the key rather than from the first link of that chain. Either the list's entry joins that chain as a fourth source below the control plane's default, or it replaces the control plane's default as the third, or it only states the mirror set and is never deployed from. | —     |
 | 2   | **One ConfigMap or two:** with Helm rendering `overrides.yaml` and the operator writing `resolved.yaml`, both write one object. Helm's three-way merge leaves a key it did not render alone, which has to be verified for `helm upgrade` and for `helm rollback`. Two ConfigMaps avoid the shared object at the cost of a second name.                                                                                                                                                                                                                                                                                                                                                                                                | —     |
-| 3   | **The mirror rewrite on OpenShift:** a disconnected OpenShift cluster usually maps `registry.redhat.io` through an `ImageDigestMirrorSet`, so the alternatives of §4.1 carry `mirror: false`. A mirror that also holds those images under `SB_IMAGE_MIRROR_REGISTRY` works either way, and one that does not breaks with the rewrite. Whether `mirror: false` is right for every OpenShift layout is open.                                                                                                                                                                                                                                                                                                                            | —     |
+| 3   | **The mirror rewrite under the `Certified` channel:** a disconnected OpenShift cluster maps `registry.connect.redhat.com` and `registry.redhat.io` through an `ImageDigestMirrorSet` that `oc-mirror` writes, so the `channel` alternatives of §4.1 carry `mirror: false`, and the entries with a `certifiedRepository` need it under the channel too. Whether the channel turns the mirror rewrite off for every entry, or each entry states it, is open.                                                                                                                                                                                                                                                                            | —     |
 | 4   | **The `nodeAgent` and `talosctl` slots of a deployment document:** §8.8 moves the two SPDK slots into the cluster's key and leaves these two on `StorageCluster.spec.storageNodes`, where they pin the cluster across operator upgrades. The `node-agent` and `talosctl` entries are of `scope: StorageCluster` (§4.2), so the expansion could write them into the key as well. Whether it does is open.                                                                                                                                                                                                                                                                                                                              | —     |
 | 5   | **Nodes a deployment document created before Phase 3:** they carry the document's SPDK image in `spec.config.spdkImage`, which keeps pinning them. Whether Phase 3 lifts a value every node of a cluster shares into the cluster's key, and clears the node fields, is open. Clearing a spec field the operator wrote is safe only where nothing else wrote it.                                                                                                                                                                                                                                                                                                                                                                       | —     |
+| 6   | **Digests on the certified registry:** §5.1 assumes the certification publish copies a manifest list to `registry.connect.redhat.com` unchanged, so its digest equals the one the build pushed. If the publish rewrites the manifest list, the certified images need fragments of their own, written by the certification step.                                                                                                                                                                                                                                                                                                                                                                                                       | —     |
+| 7   | **The seal and the certification publish:** the seal check of §5.3 needs the certified digests published. Either the seal job waits for the certification publish, or it trusts §5.1 and the certification run verifies the bundle before it is listed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | —     |
+| 8   | **Re-hosted third-party images:** the FoundationDB, Prometheus, and other third-party images are re-uploaded to the simplyblock account for certification. Which of them are published under `registry.connect.redhat.com/simplyblock`, and under which repository names, decides the entries that get a `certifiedRepository`. The completeness check of §4.4 fails on every entry deployed on OpenShift that has none.                                                                                                                                                                                                                                                                                                              | —     |
 
 ---
 
@@ -1548,13 +1631,29 @@ type Entry struct {
 
 	// Scope defaults to ScopeInstallation.
 	Scope Scope `json:"scope,omitempty"`
+
+	// CertifiedRepository is the repository every release image of the entry
+	// is pulled from under ChannelCertified, with its digest kept (§4.3).
+	CertifiedRepository string `json:"certifiedRepository,omitempty"`
 }
+
+// Channel is the catalog the operator was installed from, as SB_IMAGE_CHANNEL
+// states it. The empty value is every installation outside a catalog channel.
+type Channel string
+
+const (
+	// ChannelCertified is the certified OpenShift catalog.
+	ChannelCertified Channel = "Certified"
+)
 
 // Alternative is an image that replaces an entry's default where every matcher
 // it names holds. At least one matcher is set.
 type Alternative struct {
 	// Environment holds on that distribution.
 	Environment inventory.Distribution `json:"environment,omitempty"`
+
+	// Channel holds where the operator was installed from that channel.
+	Channel Channel `json:"channel,omitempty"`
 
 	// APIVersion holds where the cluster serves this group version.
 	APIVersion string `json:"apiVersion,omitempty"`
@@ -1686,6 +1785,9 @@ type Defaults struct {
 
 	// Environment is the distribution the alternatives were matched against.
 	Environment inventory.Distribution `json:"environment"`
+
+	// Channel is the channel the alternatives were matched against.
+	Channel Channel `json:"channel,omitempty"`
 
 	// Images is every entry deployed on this environment.
 	Images map[Name]Resolution `json:"images"`
