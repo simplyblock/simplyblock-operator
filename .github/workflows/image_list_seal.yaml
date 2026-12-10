@@ -4,9 +4,9 @@
 # Seals the image list of a release (design-image-list.md §5.2) after every
 # image build: resolves every tag of images.yaml to its digest, checks every
 # image, builds the released operator image as the build image plus the sealed
-# file, and publishes the sealed file and images.txt as release assets. The
-# OLM bundle and the chart wait on this job, so both name the sealed operator
-# image.
+# file, and publishes the sealed file and images.txt as release assets, which
+# the OLM bundle and the chart download. Both wait on this job, so both name
+# the sealed operator image.
 
 name: "Images: Seal"
 
@@ -25,11 +25,20 @@ jobs:
     permissions:
       contents: write   # the release assets
     steps:
-      # The release's own tag: the sealed file is the base file of the release.
+      # The ref the build jobs checked out, so the sealed file is the base file
+      # of the binary it is layered over, also in a manual run from a branch.
       - name: Checkout repository
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-        with:
-          ref: ${{ inputs.version }}
+
+      # The base file's tags replace release-images.env (design-image-list.md
+      # §14). Until the bundle and the chart read the sealed file, a pin there
+      # would make them name another image than the sealed file does.
+      - name: Refuse release image pins
+        run: |
+          if [ -f release-images.env ] && grep -qE '^[A-Z_]+=.+' release-images.env; then
+            echo "::error::release-images.env pins images; write the tags into images.yaml instead"
+            exit 1
+          fi
 
       - name: Set up Go
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
@@ -85,17 +94,15 @@ jobs:
             --base ../images.yaml --release "$TAG" \
             --sealed ../sealed/images.yaml --mirror-list ../sealed/images.txt
 
-      - name: Build and push the released operator image
+      # Pushed by digest only: no release tag names the image before the check
+      # below.
+      - name: Build the released operator image
         id: operator
         env:
           TAG: ${{ steps.image_tag.outputs.tag }}
-          ECR: ${{ steps.login.outputs.ecr-registry }}
         run: |
-          .github/scripts/seal-operator-image.sh sealed "$TAG" \
-            quay.io/simplyblock-io/simplyblock-operator \
-            docker.io/simplyblock/simplyblock-operator \
-            "$ECR/simply-block/simplyblock-operator" \
-            registry.simplyblock.ai/simplyblock/simplyblock-operator
+          .github/scripts/seal-operator-image.sh build sealed "$TAG" \
+            quay.io/simplyblock-io/simplyblock-operator
 
       # The released operator image exists only now, so images.txt gains it
       # after the seal.
@@ -119,17 +126,20 @@ jobs:
             cmp sealed/images.yaml in-image.yaml
           done
 
+      - name: Tag the released operator image
+        env:
+          TAG: ${{ steps.image_tag.outputs.tag }}
+          ECR: ${{ steps.login.outputs.ecr-registry }}
+          SOURCE: quay.io/simplyblock-io/simplyblock-operator@${{ steps.operator.outputs.digest }}
+        run: |
+          .github/scripts/seal-operator-image.sh tag "$TAG" "$SOURCE" \
+            quay.io/simplyblock-io/simplyblock-operator \
+            docker.io/simplyblock/simplyblock-operator \
+            "$ECR/simply-block/simplyblock-operator" \
+            registry.simplyblock.ai/simplyblock/simplyblock-operator
+
       - name: Attach the sealed file and images.txt to the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.version }}
         run: gh release upload "$TAG" sealed/images.yaml sealed/images.txt --clobber
-
-      - name: Upload the sealed file for the bundle and the chart
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: image-list
-          path: |
-            sealed/images.yaml
-            sealed/images.txt
-          retention-days: 90

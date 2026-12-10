@@ -605,8 +605,8 @@ rerun of a release rebuilds and pushes it again. The rerun's seal runs after the
 rerun's own builds, so it resolves the digests they pushed, and the sealed file
 and the images agree. Only two runs of one release tag at once could interleave
 a push between another run's push and seal. The release workflow's concurrency
-group per release tag queues the second run, which rules that out. After the seal a moved tag changes nothing, since the sealed file holds the
-digest.
+group per release tag queues every later run, which rules that out. After the
+seal a moved tag changes nothing, since the sealed file holds the digest.
 
 A build pushes the same manifest list to several registries (quay.io, ECR,
 docker.io, and the internal registry), so the digest is the same in each. The
@@ -636,10 +636,13 @@ The seal job (`image_list_seal.yaml`) runs after every build job of a release
 
    The binary is not rebuilt or relinked. The layer replaces the base file
    `build-operator` copied to the same path, and nothing else. The sealed image
-   is pushed under the release tag to every repository the build image was
-   pushed to, so the tag names the released image. A label records the build
-   image's digest, and a rerun of the seal alone layers onto that image again,
-   not onto its own earlier output.
+   is pushed by digest, checked to carry the sealed file, and only then tagged
+   with the release tag in every repository the build image was pushed to, so
+   the tag names the released image. A label records the build image's digest,
+   and the build image keeps the tag `<release>-build`, so a rerun of the seal
+   alone layers onto it again, not onto its own earlier output. The seal checks
+   out the commit the build jobs built, so the sealed file is the base file of
+   the binary below it.
 4. Run the release end-to-end suite against the sealed operator image, so the
    digests a release is tested with are the digests it ships.
 

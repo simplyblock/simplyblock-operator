@@ -36,10 +36,12 @@ permissions:
 
 # Two runs of one release tag at once could push a build between the other
 # run's build and its seal, so the sealed file would name an image the release
-# does not ship. Runs of one tag queue; runs of different tags do not wait.
+# does not ship. Every run of one tag queues, and runs of different tags do
+# not wait.
 concurrency:
   group: repo-release-${{ inputs.version || github.ref_name }}
   cancel-in-progress: false
+  queue: max
 
 jobs:
   setup:
