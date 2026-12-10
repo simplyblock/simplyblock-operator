@@ -10,6 +10,7 @@ package main
 import (
 	"bytes"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -54,6 +55,11 @@ func TestAnUnmarkedSpecImageFieldFails(t *testing.T) { // U-164
 	if err == nil || !strings.Contains(err.Error(), "spec.pluginImage") {
 		t.Fatalf("err = %v, want one naming spec.pluginImage", err)
 	}
+	// A field of the image reference type is an image field whatever its
+	// name, as the sidecars of SimplyblockDriver are.
+	if !strings.Contains(err.Error(), "spec.liveness") {
+		t.Errorf("err = %v, want one naming spec.liveness too", err)
+	}
 }
 
 func TestAMarkedFieldBelowAListFails(t *testing.T) {
@@ -66,10 +72,7 @@ func TestAMarkedFieldBelowAListFails(t *testing.T) {
 // The committed table is what the API's markers produce, so a marker or an
 // image field changed without regenerating fails here and in CI's drift check.
 func TestTheCommittedImageTableMatchesTheAPI(t *testing.T) { // U-165, U-166
-	if err := os.Chdir("../.."); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chdir("hack/fieldmarkers") })
+	t.Chdir("../..")
 	want, err := renderImages("../images.yaml", "./api/v1alpha2/...")
 	if err != nil {
 		t.Fatalf("renderImages: %v", err)
@@ -79,7 +82,7 @@ func TestTheCommittedImageTableMatchesTheAPI(t *testing.T) { // U-165, U-166
 		t.Fatal(err)
 	}
 	if !bytes.Equal(got, want) {
-		t.Error("internal/images/zz_generated.spec.go is stale: run `make -C operator manifests`")
+		t.Error("internal/images/zz_generated.spec.go is stale: run `make -C operator generate`")
 	}
 	for _, exempt := range []string{"DeploymentImages", "Upgrade", "Status"} {
 		if strings.Contains(string(want), exempt) {
@@ -95,7 +98,11 @@ func TestTheAnnotationPassIgnoresImageMarkers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("collect: %v", err)
 	}
-	if len(kinds) != 0 || len(managed) != 0 {
-		t.Errorf("image markers became annotations: %v %v", kinds, managed)
+	if len(managed) != 0 {
+		t.Errorf("image markers became operator-managed fields: %v", managed)
+	}
+	want := Kinds{"fixture.simplyblock.io/Gadget": {markerInvisible: {"v1": {"spec.image"}}}}
+	if !reflect.DeepEqual(kinds, want) {
+		t.Errorf("annotations = %v, want only the invisible marker beside the image marker", kinds)
 	}
 }

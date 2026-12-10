@@ -9,10 +9,11 @@
 //
 // +simplyblock:image=<entry>[,<entry>] names the entries of the image list a
 // field sets, and +simplyblock:image=- exempts a field and everything below
-// it. A spec field whose JSON name ends in image or images and is not a
-// struct must carry one or the other, so an image field added to the API is
-// recorded from the start. A marked field below a list or a map is refused,
-// since one entry cannot name the images of many elements.
+// it. A spec field whose JSON name ends in image or images, or whose type is
+// the image reference type, and that is not a struct must carry one or the
+// other, so an image field added to the API is recorded from the start. A
+// marked field below a list or a map is refused, since one entry cannot name
+// the images of many elements.
 //
 // The generator reads the list's entry names from images.yaml itself and
 // writes them as literals, so a stale generated file in internal/images never
@@ -257,7 +258,7 @@ func (w *imageWalk) walk(t types.Type, path string, steps []step, below bool) {
 		case marked:
 			w.record(field, fieldPath, fieldSteps, mark, below)
 			continue
-		case !inline && isImageName(name) && !isStruct(field.Type()):
+		case !inline && (isImageName(name) || isImageReference(field.Type())) && !isStruct(field.Type()):
 			w.errs = append(w.errs, fmt.Errorf("%s: %s is an image field without a +simplyblock:image marker "+
 				"(name its entry, or write +simplyblock:image=- for a field that is no source)",
 				w.position(field), fieldPath))
@@ -295,6 +296,17 @@ func (w *imageWalk) position(field *types.Var) string {
 func isImageName(name string) bool {
 	lower := strings.ToLower(name)
 	return strings.HasSuffix(lower, "image") || strings.HasSuffix(lower, "images")
+}
+
+// isImageReference reports whether t is the API's image reference type
+// (crdtypes.ImageReference), which names an image whatever the field is
+// called, as the sidecars of SimplyblockDriver are.
+func isImageReference(t types.Type) bool {
+	if p, ok := t.(*types.Pointer); ok {
+		t = p.Elem()
+	}
+	named, ok := t.(*types.Named)
+	return ok && named.Obj().Name() == "ImageReference"
 }
 
 func isPointer(t types.Type) bool {

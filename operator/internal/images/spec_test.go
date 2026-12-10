@@ -121,9 +121,17 @@ images:
 func TestEveryFieldOfTheTableResolvesItsEntry(t *testing.T) { // U-121
 	r := baseResolver(t, Config{})
 	image := "registry.example.com/any:v1"
+	every := crdtypes.ImageReference(image)
+	driver := &v1alpha2.SimplyblockDriver{Spec: v1alpha2.SimplyblockDriverSpec{
+		Image: every,
+		SidecarImages: v1alpha2.SidecarImages{
+			Provisioner: every, Attacher: every, Resizer: every, Snapshotter: every,
+			HealthMonitor: every, NodeDriverRegistrar: every, CSIAddons: every,
+		},
+	}}
+	driver.Spec.PNFS.MDS = &v1alpha2.DriverPNFSMDS{Image: every}
 	objects := []client.Object{
-		&v1alpha2.SimplyblockDriver{Spec: v1alpha2.SimplyblockDriverSpec{Image: crdtypes.ImageReference(image)}},
-		driverWith(image),
+		driver,
 		&v1alpha2.ControlPlane{Spec: v1alpha2.ControlPlaneSpec{Source: v1alpha2.ControlPlaneSource{
 			Local: &v1alpha2.LocalControlPlane{Image: crdtypes.ImageReference(image)}}}},
 		&v1alpha2.StorageCluster{Spec: v1alpha2.StorageClusterSpec{
@@ -146,8 +154,18 @@ func TestEveryFieldOfTheTableResolvesItsEntry(t *testing.T) { // U-121
 			}
 		}
 	}
-	if len(specSources) == 0 {
-		t.Fatal("the generated table declares no kind")
+	// Every marked field of the API: the seven sidecars, the plugin, and the
+	// metadata server of the driver, and one field per other entry.
+	resolved := 0
+	for _, obj := range objects {
+		source, ok := SpecSourceOf(obj)
+		if !ok {
+			t.Fatalf("%T has no SpecSource", obj)
+		}
+		resolved += len(source.Images(obj))
+	}
+	if want := 9 + 1 + 3 + 1 + 1; resolved != want {
+		t.Errorf("the table reads %d images from objects setting every field, want %d", resolved, want)
 	}
 }
 
@@ -191,11 +209,23 @@ func TestTheNodeAgentFollowsTheControlPlaneBelowEveryOverride(t *testing.T) { //
 }
 
 func TestDefaultFromAppliesToNodeAgentAlone(t *testing.T) {
-	r := baseResolver(t, Config{})
+	// An override of the entry does not hide the misuse.
+	r := baseResolver(t, Config{EnvOverrides: map[Name]string{CSIProvisioner: "registry.example.com/csi-provisioner:v9"}})
 	local := &v1alpha2.ControlPlane{Spec: v1alpha2.ControlPlaneSpec{Source: v1alpha2.ControlPlaneSource{
 		Local: &v1alpha2.LocalControlPlane{Image: "quay.io/simplyblock-io/simplyblock:local"}}}}
 	if _, err := r.Resolve(t.Context(), CSIProvisioner, DefaultFrom(local)); err == nil {
 		t.Error("DefaultFrom applied to csi-provisioner")
+	}
+}
+
+// A spec image is deployed as written, even one the reference grammar
+// refuses: the CRD admitted it, and the deployment did before the list.
+func TestASpecImageThatDoesNotParseIsDeployedAsWritten(t *testing.T) {
+	r := baseResolver(t, Config{})
+	const odd = "registry.example.com/Team/csi-provisioner:v9"
+	res := resolveWith(t, r, CSIProvisioner, For(driverWith(odd)))
+	if res.Image != odd || res.From != SourceSpec {
+		t.Errorf("got %+v, want %s as written", res, odd)
 	}
 }
 

@@ -9,6 +9,9 @@ package v1
 
 import metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+// ImageReference is the type crdtypes.ImageReference is, by name.
+type ImageReference string
+
 // +kubebuilder:object:root=true
 
 // Gizmo is the fixture kind.
@@ -24,4 +27,6 @@ type GizmoSpec struct {
 	Image string `json:"image,omitempty"`
 
 	PluginImage string `json:"pluginImage,omitempty"`
+
+	Liveness ImageReference `json:"liveness,omitempty"`
 }

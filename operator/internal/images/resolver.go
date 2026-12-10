@@ -244,6 +244,9 @@ func (r *Resolver) Resolve(ctx context.Context, name Name, opts ...Option) (Reso
 	if !ok {
 		return Resolution{}, fmt.Errorf("the image list has no entry %s", name)
 	}
+	if o.controlPlane != nil && name != Name(NodeAgent) {
+		return Resolution{}, fmt.Errorf("image %s: DefaultFrom applies to %s alone", name, NodeAgent)
+	}
 	m, err := entry.Match(ctx, r.env, r.newest)
 	if err != nil {
 		return Resolution{}, fmt.Errorf("image %s: %w", name, err)
@@ -260,11 +263,7 @@ func (r *Resolver) Resolve(ctx context.Context, name Name, opts ...Option) (Reso
 	if image, ok, err := specImage(o.objects, name); err != nil {
 		return Resolution{}, fmt.Errorf("image %s: %w", name, err)
 	} else if ok {
-		ref, err := ParseReference(image)
-		if err != nil {
-			return Resolution{}, fmt.Errorf("image %s: the spec sets %w", name, err)
-		}
-		return r.finish(ref, Resolution{From: SourceSpec, Rollout: rollout}, false), nil
+		return asWritten(image, Resolution{From: SourceSpec, Rollout: rollout}), nil
 	}
 
 	if ref, ok := r.overrides[name]; ok {
@@ -273,19 +272,12 @@ func (r *Resolver) Resolve(ctx context.Context, name Name, opts ...Option) (Reso
 
 	// The control plane's image, node-agent's default below every override.
 	if o.controlPlane != nil {
-		if name != Name(NodeAgent) {
-			return Resolution{}, fmt.Errorf("image %s: DefaultFrom applies to %s alone", name, NodeAgent)
-		}
 		image, err := controlPlaneImage(o.controlPlane)
 		if err != nil {
 			return Resolution{}, fmt.Errorf("image %s: %w", name, err)
 		}
 		if image != "" {
-			ref, err := ParseReference(image)
-			if err != nil {
-				return Resolution{}, fmt.Errorf("image %s: the control plane names %w", name, err)
-			}
-			return r.finish(ref, Resolution{From: SourceControlPlane, Rollout: rollout}, false), nil
+			return asWritten(image, Resolution{From: SourceControlPlane, Rollout: rollout}), nil
 		}
 	}
 
@@ -310,6 +302,16 @@ func (r *Resolver) finish(ref Reference, res Resolution, mirror bool) Resolution
 	res.Image = res.Unmirrored
 	if mirror && r.mirror != "" {
 		res.Image = ref.Mirror(r.mirror).String()
+	}
+	return res
+}
+
+// asWritten is an image an object's spec names, deployed exactly as written:
+// never mirrored, and with its digest where the reference states one.
+func asWritten(image string, res Resolution) Resolution {
+	res.Image, res.Unmirrored = image, image
+	if ref, err := ParseReference(image); err == nil {
+		res.Digest = ref.Digest
 	}
 	return res
 }
@@ -343,8 +345,10 @@ func (r *Resolver) releaseImage(image string) (Reference, error) {
 		return Reference{}, err
 	}
 	if releasePlaceholder.MatchString(image) {
+		// The registry is the operator image's, implicit for Docker Hub. An
+		// image naming no namespace at all leaves nothing to take it from.
 		i := strings.LastIndex(op.Repository, "/")
-		if i < 0 || !hasHost(strings.Split(op.Repository, "/")) {
+		if i < 0 {
 			return Reference{}, fmt.Errorf("%s is built with the operator, and SB_OPERATOR_IMAGE=%q names no registry to take it from",
 				image, r.operatorImage)
 		}

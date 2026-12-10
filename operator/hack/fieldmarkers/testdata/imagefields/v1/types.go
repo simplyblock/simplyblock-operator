@@ -37,6 +37,7 @@ type GadgetSpec struct {
 	Base `json:",inline"`
 
 	// +simplyblock:image=spdkcsi
+	// +simplyblock:invisible
 	Image string `json:"image,omitempty"`
 
 	// +simplyblock:image=simplyblock,node-agent
