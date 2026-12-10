@@ -47,12 +47,9 @@ type OperatorManagedValidator struct {
 	// OperatorUsername is the operator's own service-account username. It is
 	// matched exactly: other workloads share the operator's namespace.
 	OperatorUsername string
-	// Writers maps each writer a marker may name (hub, for one) to the usernames
-	// it stands for.
-	Writers map[string][]string
-	// ResolveWriter returns the usernames of a writer that is known only at
-	// request time, such as the CSI controller, whose service account is named
-	// after the SimplyblockDriver. It is consulted for a writer Writers lacks.
+	// ResolveWriter returns the usernames a writer a marker may name stands for.
+	// A writer is known only at request time: the CSI controller's service
+	// account is named after the SimplyblockDriver.
 	ResolveWriter func(ctx context.Context, writer string) ([]string, error)
 	// Fields is the table of guarded fields; nil means the generated one.
 	Fields map[schema.GroupVersionKind][]OperatorManagedField
@@ -108,14 +105,13 @@ func (v *OperatorManagedValidator) mayWrite(ctx context.Context, user string, wr
 	if user == v.OperatorUsername && user != "" {
 		return true, nil
 	}
+	if v.ResolveWriter == nil {
+		return false, nil
+	}
 	for _, w := range writers {
-		usernames, static := v.Writers[w]
-		if !static && v.ResolveWriter != nil {
-			resolved, err := v.ResolveWriter(ctx, w)
-			if err != nil {
-				return false, fmt.Errorf("resolve the %s writer: %w", w, err)
-			}
-			usernames = resolved
+		usernames, err := v.ResolveWriter(ctx, w)
+		if err != nil {
+			return false, fmt.Errorf("resolve the %s writer: %w", w, err)
 		}
 		if slices.Contains(usernames, user) {
 			return true, nil
