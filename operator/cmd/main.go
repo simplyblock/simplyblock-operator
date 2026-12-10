@@ -787,6 +787,7 @@ func main() {
 	// (design-objectstore.md), in this manager rather than one of its own
 	// (0005-s3bucket-joins-the-main-operator-manager.md).
 	if err := (&objectstorecontrollers.ObjectStoreReconciler{
+		Images:   imageResolver,
 		Client:   mgr.GetClient(),
 		Scheme:   mgr.GetScheme(),
 		Recorder: mgr.GetEventRecorder("objectstore-controller"),

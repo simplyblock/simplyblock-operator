@@ -62,7 +62,7 @@ func testObjectStoreSpec(mutate ...func(*simplyblockv1alpha2.ObjectStore)) *simp
 // told to chdir into may never exist.
 func TestBuildDeploymentMountsTheBucketHostPathAtItsOwnObjectStoreScopedPath(t *testing.T) {
 	store := testObjectStoreSpec()
-	deployment := buildDeployment(store)
+	deployment := buildDeployment(store, string(store.Spec.Image))
 	wantPath := bucketdelivery.GatewayMountRoot + "/" + testObjectStoreNamespace + "/" + testObjectStoreOnlyName
 
 	container := deployment.Spec.Template.Spec.Containers[0]
@@ -118,7 +118,7 @@ func TestBuildDeploymentScopesGatewayRootDirPerObjectStore(t *testing.T) {
 	storeB := testObjectStoreSpec(func(s *simplyblockv1alpha2.ObjectStore) { s.Namespace = "team-b"; s.Name = "store" })
 
 	rootDirOf := func(store *simplyblockv1alpha2.ObjectStore) string {
-		deployment := buildDeployment(store)
+		deployment := buildDeployment(store, string(store.Spec.Image))
 		for _, env := range deployment.Spec.Template.Spec.Containers[0].Env {
 			if env.Name == gatewayRootDirEnv {
 				return env.Value
@@ -145,7 +145,7 @@ func TestBuildDeploymentScopesGatewayRootDirPerObjectStore(t *testing.T) {
 // machine survive a process crash and not the machine.
 func TestBuildDeploymentRequiresGatewayReplicasOnDifferentNodes(t *testing.T) {
 	store := testObjectStoreSpec()
-	deployment := buildDeployment(store)
+	deployment := buildDeployment(store, string(store.Spec.Image))
 
 	affinity := deployment.Spec.Template.Spec.Affinity
 	if affinity == nil || affinity.PodAntiAffinity == nil {
@@ -172,7 +172,7 @@ func TestBuildDeploymentRequiresGatewayReplicasOnDifferentNodes(t *testing.T) {
 // design-bucket-provisioning.md's S3BucketReconciler finds gateway pods by.
 func TestBuildDeploymentCarriesTheGatewayInstanceLabel(t *testing.T) {
 	store := testObjectStoreSpec()
-	deployment := buildDeployment(store)
+	deployment := buildDeployment(store, string(store.Spec.Image))
 
 	got := deployment.Spec.Template.Labels[gatewayInstanceLabel]
 	if got != store.Name {
@@ -192,7 +192,7 @@ func TestBuildDeploymentCopiesEnvFromUnmodified(t *testing.T) {
 	}
 	store := testObjectStoreSpec(func(o *simplyblockv1alpha2.ObjectStore) { o.Spec.EnvFrom = envFrom })
 
-	deployment := buildDeployment(store)
+	deployment := buildDeployment(store, string(store.Spec.Image))
 
 	got := deployment.Spec.Template.Spec.Containers[0].EnvFrom
 	if len(got) != 1 || got[0].SecretRef == nil || got[0].SecretRef.Name != "team-a-store-vault-token" {
@@ -203,7 +203,7 @@ func TestBuildDeploymentCopiesEnvFromUnmodified(t *testing.T) {
 // U-11: spec.replicas unset requests the default of 1.
 func TestBuildDeploymentDefaultsReplicasToOne(t *testing.T) {
 	store := testObjectStoreSpec()
-	deployment := buildDeployment(store)
+	deployment := buildDeployment(store, string(store.Spec.Image))
 
 	if deployment.Spec.Replicas == nil || *deployment.Spec.Replicas != 1 {
 		t.Errorf("replicas = %v, want a pointer to 1", deployment.Spec.Replicas)
@@ -262,7 +262,7 @@ func TestBuildServiceCarriesNoTLSAnnotationAndACertificateIsBuilt(t *testing.T) 
 // buildServiceAccount names.
 func TestBuildDeploymentRunsAsTheGatewayServiceAccount(t *testing.T) {
 	store := testObjectStoreSpec()
-	deployment := buildDeployment(store)
+	deployment := buildDeployment(store, string(store.Spec.Image))
 
 	if got, want := deployment.Spec.Template.Spec.ServiceAccountName, buildServiceAccount(store).Name; got != want {
 		t.Errorf("serviceAccountName = %q, want %q", got, want)
@@ -273,7 +273,7 @@ func TestBuildDeploymentRunsAsTheGatewayServiceAccount(t *testing.T) {
 // it serves, the namespace to create in, and spec.buckets.
 func TestBuildDeploymentPassesTheBucketSettingsToTheGateway(t *testing.T) {
 	store := testObjectStoreSpec()
-	container := buildDeployment(store).Spec.Template.Spec.Containers[0]
+	container := buildDeployment(store, string(store.Spec.Image)).Spec.Template.Spec.Containers[0]
 
 	env := map[string]string{}
 	for _, e := range container.Env {
@@ -298,7 +298,7 @@ func TestBuildDeploymentPassesTheRegionToTheGateway(t *testing.T) {
 	store := testObjectStoreSpec(func(s *simplyblockv1alpha2.ObjectStore) {
 		s.Spec.Region = "eu-central-1"
 	})
-	container := buildDeployment(store).Spec.Template.Spec.Containers[0]
+	container := buildDeployment(store, string(store.Spec.Image)).Spec.Template.Spec.Containers[0]
 
 	env := map[string]string{}
 	for _, e := range container.Env {
@@ -316,7 +316,7 @@ func TestBuildDeploymentTellsTheGatewayWhichPortToListenOn(t *testing.T) {
 	store := testObjectStoreSpec(func(s *simplyblockv1alpha2.ObjectStore) {
 		s.Spec.Port = 9443
 	})
-	container := buildDeployment(store).Spec.Template.Spec.Containers[0]
+	container := buildDeployment(store, string(store.Spec.Image)).Spec.Template.Spec.Containers[0]
 
 	env := map[string]string{}
 	for _, e := range container.Env {
@@ -334,7 +334,7 @@ func TestBuildDeploymentTellsTheGatewayWhichPortToListenOn(t *testing.T) {
 // cert-manager writes.
 func TestBuildDeploymentPointsTheGatewayAtTheMountedCertificate(t *testing.T) {
 	store := testObjectStoreSpec()
-	container := buildDeployment(store).Spec.Template.Spec.Containers[0]
+	container := buildDeployment(store, string(store.Spec.Image)).Spec.Template.Spec.Containers[0]
 
 	env := map[string]string{}
 	for _, e := range container.Env {

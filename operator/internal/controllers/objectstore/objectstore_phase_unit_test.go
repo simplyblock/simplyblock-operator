@@ -24,6 +24,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/images/imagestest"
 )
 
 func testStore(mutate ...func(*simplyblockv1alpha2.ObjectStore)) *simplyblockv1alpha2.ObjectStore {
@@ -72,7 +73,7 @@ func reconcileStore(t *testing.T, cli client.Client, store *simplyblockv1alpha2.
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	r := &ObjectStoreReconciler{Client: cli, Scheme: cli.Scheme()}
+	r := &ObjectStoreReconciler{Images: imagestest.Resolver(t), Client: cli, Scheme: cli.Scheme()}
 	if _, err := r.Reconcile(ctx, ctrlRequest(store)); err != nil {
 		t.Fatalf("Reconcile: %v", err)
 	}
@@ -87,7 +88,7 @@ func reconcileStore(t *testing.T, cli client.Client, store *simplyblockv1alpha2.
 // Pending: no Deployment exists yet, and nothing about it says otherwise.
 func TestFreshObjectStoreRestoresToPending(t *testing.T) {
 	store := testStore()
-	r := &ObjectStoreReconciler{Client: newTestClient(t, store), Scheme: newTestScheme(t)}
+	r := &ObjectStoreReconciler{Images: imagestest.Resolver(t), Client: newTestClient(t, store), Scheme: newTestScheme(t)}
 
 	sm, err := r.restore(context.Background(), store)
 	if err != nil {

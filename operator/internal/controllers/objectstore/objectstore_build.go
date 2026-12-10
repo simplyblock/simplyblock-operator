@@ -166,7 +166,7 @@ func gatewayAntiAffinity(store *simplyblockv1alpha2.ObjectStore) *corev1.Affinit
 // design §4.1 require, spec's passthrough fields applied verbatim, and the
 // label (U-09) design-bucket-provisioning.md's S3BucketReconciler finds
 // gateway pods by.
-func buildDeployment(store *simplyblockv1alpha2.ObjectStore) *appsv1.Deployment {
+func buildDeployment(store *simplyblockv1alpha2.ObjectStore, image string) *appsv1.Deployment {
 	labels := map[string]string{gatewayInstanceLabel: store.Name}
 
 	replicas := int32(defaultReplicas)
@@ -189,7 +189,7 @@ func buildDeployment(store *simplyblockv1alpha2.ObjectStore) *appsv1.Deployment 
 					Containers: []corev1.Container{
 						{
 							Name:            gatewayContainerName,
-							Image:           string(store.Spec.Image),
+							Image:           image,
 							ImagePullPolicy: store.Spec.ImagePullPolicy,
 							Ports: []corev1.ContainerPort{
 								{Name: "s3", ContainerPort: store.Spec.Port},
