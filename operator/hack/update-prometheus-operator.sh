@@ -3,7 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Regenerates the embedded prometheus-operator prerequisite from the upstream
-# release bundle.yaml of one version, and pins its images in related-images.yaml.
+# release bundle.yaml of one version, and pins its images in the image list,
+# images.yaml at the repository root.
 # The manifest is stored gzipped: it is 77K lines of upstream CRDs.
 # Lives beside the other operator maintenance scripts; run it through
 # `make prometheus-operator-manifest PROMETHEUS_OPERATOR_VERSION=vX.Y.Z`.
@@ -21,7 +22,7 @@ version="${1:?usage: $0 <version, e.g. v0.94.1>}"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 manifest="$here/../internal/prerequisites/manifests/prometheus-operator.yaml.gz"
 openshift_manifest="$here/../internal/prerequisites/manifests/prometheus-operator-openshift.yaml"
-related="$here/../internal/prerequisites/related-images.yaml"
+image_list="$here/../../images.yaml"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -93,21 +94,19 @@ EOF
 python3 "$here/openshift-prometheus-operator.py" "$work/bundle.yaml" "$openshift_manifest" \
   "$version" "$reloader_ref" "$operator_pinned" "$reloader_pinned"
 
-python3 - "$related" "$operator_pinned" "$reloader_pinned" <<'EOF'
+# The two entries of the image list name the pinned images, so the list a
+# disconnected installation mirrors from holds what the manifests install.
+python3 - "$image_list" "$operator_pinned" "$reloader_pinned" <<'EOF'
+import re
 import sys
 path, *refs = sys.argv[1:]
 text = open(path).read()
 for ref in refs:
     name = ref.split("/")[-1].split(":")[0]
-    entry = f"- name: {name}\n  image: {ref}\n"
-    lines = text.splitlines(keepends=True)
-    for i, line in enumerate(lines):
-        if line == f"- name: {name}\n":
-            lines[i:i + 2] = [entry]
-            break
-    else:
-        lines.append(entry)
-    text = "".join(lines)
+    pattern = re.compile(r"(^  " + re.escape(name) + r":\n    image: )\S+$", re.M)
+    text, n = pattern.subn(lambda m: m.group(1) + ref, text)
+    if n != 1:
+        sys.exit(f"{path} has no entry {name} to pin")
 open(path, "w").write(text)
 EOF
 echo "prometheus-operator $version: $manifest $openshift_manifest"

@@ -24,6 +24,7 @@ import (
 
 	"github.com/simplyblock/atlas/statemachine"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/images/imagestest"
 )
 
 // The literal is deliberate, as for the stamp: it is what an administrator
@@ -82,7 +83,7 @@ func TestACoordinatorMoveDuringANodeAddDoesNotRollTheTaskRunner(t *testing.T) {
 	cp := localControlPlane()
 	c := newClient(t, cp, clusterFileConfigMap("sb:abc@10.0.0.1:4500"),
 		storageNodeIn(simplyblockv1alpha2.StorageNodeStepAwaitingSlot))
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t)}
 
 	if err := onePass(ctx, r, cp); err != nil {
 		t.Fatalf("first apply: %v", err)
@@ -121,7 +122,7 @@ func TestTheTaskRunnerIsNotEvictedWhileItAddsANode(t *testing.T) {
 	cp := localControlPlane()
 	c := newClient(t, cp, clusterFileConfigMap("sb:abc@10.0.0.1:4500"),
 		storageNodeIn(simplyblockv1alpha2.StorageNodeStepAwaitingSlot))
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t)}
 
 	if err := onePass(ctx, r, cp); err != nil {
 		t.Fatalf("first apply: %v", err)
@@ -172,7 +173,7 @@ func TestANodeThatIsNotBeingAddedHoldsNothing(t *testing.T) {
 	} {
 		cp := localControlPlane()
 		c := newClient(t, cp, storageNodeIn(step))
-		r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+		r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t)}
 		hold, err := r.tasksHoldNow(context.Background(), testNamespace)
 		if err != nil {
 			t.Fatalf("%q: %v", step, err)
@@ -191,7 +192,7 @@ func TestTheHoldOpensAfterItsLimit(t *testing.T) {
 	cp := localControlPlane()
 	c := newClient(t, cp, clusterFileConfigMap("sb:abc@10.0.0.1:4500"),
 		storageNodeIn(simplyblockv1alpha2.StorageNodeStepResolving))
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t), Now: func() time.Time { return now }}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t), Now: func() time.Time { return now }}
 
 	if err := onePass(ctx, r, cp); err != nil {
 		t.Fatalf("first apply: %v", err)
@@ -301,7 +302,7 @@ func TestAFailedNodeIsNotAnAddInFlight(t *testing.T) {
 		node := storageNodeIn(step)
 		node.Status.Phase = simplyblockv1alpha2.StorageNodePhaseFailed
 		cp := localControlPlane()
-		r := &ControlPlaneReconciler{Client: newClient(t, cp, node), Scheme: testScheme(t)}
+		r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: newClient(t, cp, node), Scheme: testScheme(t)}
 		hold, err := r.tasksHoldNow(context.Background(), testNamespace)
 		if err != nil {
 			t.Fatalf("%s: %v", step, err)
@@ -331,7 +332,7 @@ func TestANodeIsBeingAddedUntilTheControlPlaneHasFinishedCreatingIt(t *testing.T
 		node := recorded.DeepCopy()
 		node.Status.Status = tc.status
 		cp := localControlPlane()
-		r := &ControlPlaneReconciler{Client: newClient(t, cp, node), Scheme: testScheme(t)}
+		r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: newClient(t, cp, node), Scheme: testScheme(t)}
 		hold, err := r.tasksHoldNow(context.Background(), testNamespace)
 		if err != nil {
 			t.Fatalf("%q: %v", tc.status, err)
@@ -351,7 +352,7 @@ func TestANodeAddInAnotherNamespaceHoldsTheTaskRunner(t *testing.T) {
 	elsewhere.Namespace = "tenant-b"
 	cp := localControlPlane()
 	c := newClient(t, cp, clusterFileConfigMap("sb:abc@10.0.0.1:4500"), elsewhere)
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t)}
 
 	if err := onePass(ctx, r, cp); err != nil {
 		t.Fatalf("apply: %v", err)
@@ -373,7 +374,7 @@ func TestTheBudgetIsWrittenByItself(t *testing.T) {
 	now := time.Date(2026, 11, 25, 19, 50, 0, 0, time.UTC)
 	cp := localControlPlane()
 	c := newClient(t, cp, storageNodeIn(simplyblockv1alpha2.StorageNodeStepResolving))
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t), Now: func() time.Time { return now }}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t), Now: func() time.Time { return now }}
 
 	if _, err := r.applyTasksBudget(ctx, cp); err != nil {
 		t.Fatalf("apply the budget: %v", err)
@@ -431,7 +432,7 @@ func TestAPassThatFailsElsewhereStillOpensTheHold(t *testing.T) {
 			return cl.Apply(ctx, obj, opts...)
 		},
 	}, cp, held, storageNodeIn(simplyblockv1alpha2.StorageNodeStepResolving))
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t), Now: func() time.Time { return now }}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t), Now: func() time.Time { return now }}
 
 	if got := tasksBudget(t, c).Spec.MaxUnavailable.IntValue(); got != 0 {
 		t.Fatalf("the budget starts at %d disruptions, want the hold on", got)
@@ -467,7 +468,7 @@ func TestARunThatBeganInTheFutureStartsAgainFromNow(t *testing.T) {
 	c := newClient(t, cp,
 		tasksDisruptionBudget(testNamespace, tasksHold{since: &ahead, held: true}),
 		storageNodeIn(simplyblockv1alpha2.StorageNodeStepResolving))
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t), Now: func() time.Time { return now }}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t), Now: func() time.Time { return now }}
 
 	if _, err := r.applyTasksBudget(ctx, cp); err != nil {
 		t.Fatalf("apply the budget: %v", err)
@@ -500,7 +501,7 @@ func TestTheStampFollowsTheHoldThePassWasHandedIn(t *testing.T) {
 	cp := localControlPlane()
 	c := newClient(t, cp, clusterFileConfigMap("sb:abc@10.0.0.1:4500"),
 		storageNodeIn(simplyblockv1alpha2.StorageNodeStepResolving))
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t)}
 
 	if err := r.applyEverything(ctx, cp, tasksHold{}); err != nil {
 		t.Fatalf("first apply: %v", err)
@@ -546,7 +547,7 @@ func TestARunOfAddsThatGoesOnIsReported(t *testing.T) {
 				tasksDisruptionBudget(testNamespace, tasksHold{since: &began, held: true}),
 				storageNodeIn(simplyblockv1alpha2.StorageNodeStepResolving))
 			recorder := &recordingRecorder{}
-			r := &ControlPlaneReconciler{
+			r := &ControlPlaneReconciler{Images: imagestest.Resolver(t),
 				Client: c, Scheme: testScheme(t), Recorder: recorder,
 				Now: func() time.Time { return began.Add(tc.into) },
 			}

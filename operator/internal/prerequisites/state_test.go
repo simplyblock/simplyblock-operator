@@ -19,6 +19,9 @@ import (
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	"github.com/simplyblock/simplyblock-operator/internal/images"
+	"github.com/simplyblock/simplyblock-operator/internal/images/imagestest"
 )
 
 func crd(name string, labels, annotations map[string]string) *unstructured.Unstructured {
@@ -43,7 +46,11 @@ func TestObjectsCarryTheManifestDigest(t *testing.T) {
 			t.Fatalf("%s %s digest = %q, want %q", o.GetKind(), o.GetName(), got, want)
 		}
 	}
-	if CertManager.Digest(InstallOptions{ImageRegistry: "mirror.example"}) == want {
+	mirror, err := ResolveImages(t.Context(), imagestest.Resolver(t, func(c *images.Config) { c.MirrorRegistry = "mirror.example" }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if CertManager.Digest(InstallOptions{Images: mirror}) == want {
 		t.Error("a different mirror registry produced the same digest, so switching it would not re-apply")
 	}
 }

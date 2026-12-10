@@ -21,6 +21,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/images/imagestest"
 	"github.com/simplyblock/simplyblock-operator/internal/prerequisites"
 )
 
@@ -47,7 +48,7 @@ func wantedNames(cp *simplyblockv1alpha2.ControlPlane, chooseEBSClass bool) []st
 func chooses(t *testing.T, cp *simplyblockv1alpha2.ControlPlane, objs ...client.Object) bool {
 	t.Helper()
 	c := newClient(t, append([]client.Object{cp}, objs...)...)
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t)}
 	got, err := r.choosesEBSClass(context.Background(), cp)
 	if err != nil {
 		t.Fatal(err)
@@ -118,7 +119,7 @@ func TestAnExistingGP3ClassIsRecordedAndUsed(t *testing.T) {
 	}
 	driver := &storagev1.CSIDriver{ObjectMeta: metav1.ObjectMeta{Name: prerequisites.EBSCSIProvisioner}}
 	c := newClient(t, cp, eksNode("a"), existing, driver)
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t)}
 	if _, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(cp)}); err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +150,7 @@ func TestAFreshEKSClusterGetsTheDriverAndTheClass(t *testing.T) {
 	ctx := context.Background()
 	cp := localControlPlane()
 	c := newClient(t, cp, eksNode("a"))
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t)}
 	if _, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(cp)}); err != nil {
 		t.Fatal(err)
 	}

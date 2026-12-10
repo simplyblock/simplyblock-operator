@@ -277,7 +277,7 @@ func (p Prerequisite) objects(opts InstallOptions) ([]*unstructured.Unstructured
 		}
 		annotations[AnnotationDigest] = p.Digest(opts)
 		u.SetAnnotations(annotations)
-		rewriteImages(u, opts.ImageRegistry)
+		rewriteImages(u, opts.Images)
 		if err := addTolerations(u, opts.Tolerations); err != nil {
 			return nil, fmt.Errorf("%s: %w", p.file, err)
 		}

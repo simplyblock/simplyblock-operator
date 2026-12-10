@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
 	storagev1 "k8s.io/api/storage/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -23,8 +24,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	"github.com/simplyblock/atlas/inventory"
 	"github.com/simplyblock/atlas/ptr"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/images"
+	"github.com/simplyblock/simplyblock-operator/internal/images/imagestest"
 	"github.com/simplyblock/simplyblock-operator/internal/prerequisites"
 )
 
@@ -40,7 +44,7 @@ func crdExists(t *testing.T, c client.Client, name string) bool {
 func reconcileOnce(t *testing.T, cp *simplyblockv1alpha2.ControlPlane) (client.Client, simplyblockv1alpha2.ControlPlane, ctrl.Result) {
 	t.Helper()
 	c := newClient(t, cp)
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t)}
 	result, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(cp)})
 	if err != nil {
 		t.Fatalf("Reconcile: %v", err)
@@ -137,7 +141,7 @@ func TestTheIssuerChainIsAppliedOnceCertManagerIsServed(t *testing.T) {
 			ObjectMeta:  metav1.ObjectMeta{Name: "local-path"},
 			Provisioner: "rancher.io/local-path",
 		}).Build()
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t)}
 
 	held, message, err := r.ensurePrerequisites(context.Background(), cp)
 	if err != nil {
@@ -181,7 +185,7 @@ func gateClient(t *testing.T, mapper meta.RESTMapper, objs ...client.Object) cli
 func TestAMissingSnapshotControllerDoesNotHoldTheInstall(t *testing.T) {
 	cp := localControlPlane()
 	cp.Spec.Source.Local.Prerequisites.InstallSnapshotController = ptr.To(false)
-	r := &ControlPlaneReconciler{Client: gateClient(t, servedExcept("snapshot.storage.k8s.io"), cp), Scheme: testScheme(t)}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: gateClient(t, servedExcept("snapshot.storage.k8s.io"), cp), Scheme: testScheme(t)}
 	held, message, err := r.ensurePrerequisites(context.Background(), cp)
 	if err != nil {
 		t.Fatal(err)
@@ -218,7 +222,7 @@ func TestOutdatedInstallsAreUpgradedExceptCertManager(t *testing.T) {
 	c := gateClient(t, servedExcept(), cp,
 		installedCRD(fdbCRD, prerequisites.FoundationDBCRDs.Name, "old"),
 		installedCRD(cmCRD, prerequisites.CertManager.Name, "old"))
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t)}
 
 	held, message, err := r.ensurePrerequisites(context.Background(), cp)
 	if err != nil {
@@ -254,7 +258,7 @@ func TestAFailedUpgradeDoesNotStopTheReconcile(t *testing.T) {
 	c := gateClient(t, servedExcept(), cp,
 		installedCRD("foundationdbclusters.apps.foundationdb.org", prerequisites.FoundationDBCRDs.Name, current),
 		installedCRD(crd, prerequisites.SnapshotController.Name, "old"))
-	r := &ControlPlaneReconciler{Client: rejectingApply{c}, Scheme: testScheme(t)}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: rejectingApply{c}, Scheme: testScheme(t)}
 
 	held, message, err := r.ensurePrerequisites(context.Background(), cp)
 	if err != nil {
@@ -262,5 +266,35 @@ func TestAFailedUpgradeDoesNotStopTheReconcile(t *testing.T) {
 	}
 	if held {
 		t.Errorf("a failed upgrade of a served add-on held the install: %s", message)
+	}
+}
+
+// On OpenShift the image list rejects the snapshot controller, so the
+// prerequisites install none of it even where VolumeSnapshot is not served,
+// and install it on Vanilla in the same state (test plan U-100).
+func TestARejectedSnapshotControllerIsNotInstalled(t *testing.T) {
+	for _, tc := range []struct {
+		distribution inventory.Distribution
+		openShift    bool
+		installed    bool
+	}{
+		{inventory.DistributionOpenShift, true, false},
+		{inventory.DistributionVanilla, false, true},
+	} {
+		t.Run(string(tc.distribution), func(t *testing.T) {
+			cp := localControlPlane()
+			ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: cp.Namespace}}
+			c := gateClient(t, servedExcept("snapshot.storage.k8s.io"), cp, ns)
+			r := &ControlPlaneReconciler{
+				Client: c, Scheme: testScheme(t), OpenShift: tc.openShift,
+				Images: imagestest.Resolver(t, func(c *images.Config) { c.Distribution = tc.distribution }),
+			}
+			if _, _, err := r.ensurePrerequisites(context.Background(), cp); err != nil {
+				t.Fatal(err)
+			}
+			if got := crdExists(t, c, "volumesnapshots.snapshot.storage.k8s.io"); got != tc.installed {
+				t.Errorf("the snapshot controller's CRDs installed = %v, want %v", got, tc.installed)
+			}
+		})
 	}
 }

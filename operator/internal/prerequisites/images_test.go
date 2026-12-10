@@ -8,7 +8,6 @@ package prerequisites
 
 import (
 	"context"
-	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -19,7 +18,11 @@ import (
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
-	"sigs.k8s.io/yaml"
+
+	"github.com/simplyblock/atlas/inventory"
+
+	"github.com/simplyblock/simplyblock-operator/internal/images"
+	"github.com/simplyblock/simplyblock-operator/internal/images/imagestest"
 )
 
 var imageLine = regexp.MustCompile(`(?:image: "?|-image=)([^"\s]+)`)
@@ -41,22 +44,10 @@ func TestEveryImageIsPinnedByDigest(t *testing.T) {
 	}
 }
 
-// Every add-on image, including the config reloader that only related-images.yaml
-// lists, comes from quay.io/simplyblock-io. The EKS-only images stay on public.ecr.aws.
+// Every add-on image comes from quay.io/simplyblock-io. The EKS-only images
+// stay on public.ecr.aws.
 func TestEveryImageComesFromTheSimplyblockOrganization(t *testing.T) {
-	raw, err := os.ReadFile("related-images.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var listed []struct{ Name, Image string }
-	if err := yaml.Unmarshal(raw, &listed); err != nil {
-		t.Fatal(err)
-	}
-	refs := Images()
-	for _, l := range listed {
-		refs = append(refs, l.Image)
-	}
-	for _, ref := range refs {
+	for _, ref := range Images() {
 		if strings.HasPrefix(ref, "public.ecr.aws/") {
 			continue
 		}
@@ -66,37 +57,47 @@ func TestEveryImageComesFromTheSimplyblockOrganization(t *testing.T) {
 	}
 }
 
-// related-images.yaml, the list of images to mirror, names every image
-// the manifests use.
-func TestRelatedImagesMatchTheManifests(t *testing.T) {
-	raw, err := os.ReadFile("related-images.yaml")
+// Every image a manifest names is the default of an entry of the image list,
+// the list a disconnected installation mirrors from, the config reloader the
+// prometheus-operator names in a flag included.
+func TestEveryManifestImageHasAnEntry(t *testing.T) {
+	table, err := ResolveImages(t.Context(), imagestest.Resolver(t))
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("ResolveImages: %v", err)
 	}
-	var listed []struct{ Name, Image string }
-	if err := yaml.Unmarshal(raw, &listed); err != nil {
-		t.Fatal(err)
+	refs := Images()
+	if !slices.ContainsFunc(refs, func(r string) bool { return strings.Contains(r, "prometheus-config-reloader") }) {
+		t.Error("Images() leaves out the config reloader the prometheus-operator names in a flag")
 	}
-	got := make([]string, 0, len(listed))
-	for _, l := range listed {
-		got = append(got, l.Image)
-	}
-	for _, want := range Images() {
-		if !slices.Contains(got, want) {
-			t.Errorf("%s is used by a manifest but missing from related-images.yaml", want)
+	for _, ref := range refs {
+		if got, ok := table.Images[ref]; !ok || got != ref {
+			t.Errorf("%s resolves to %q, want itself on a cluster with no mirror and no override", ref, got)
 		}
 	}
 }
+
+// installWith installs p into a fake client with the images of a resolver
+// built by edit.
+func installWith(t *testing.T, p Prerequisite, edit ...func(*images.Config)) client.Client {
+	t.Helper()
+	table, err := ResolveImages(t.Context(), imagestest.Resolver(t, edit...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := fake.NewClientBuilder().WithScheme(clientgoscheme.Scheme).Build()
+	if err := p.Install(t.Context(), c, InstallOptions{Images: table, Namespace: "simplyblock"}); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func mirrored(c *images.Config) { c.MirrorRegistry = "mirror.example:5000" }
 
 // With a mirror registry set, every image is rewritten to it, path and digest
 // kept, including the helper image inside the local-path ConfigMap.
 func TestImagesAreRewrittenToTheMirrorRegistry(t *testing.T) {
 	ctx := context.Background()
-	c := fake.NewClientBuilder().WithScheme(clientgoscheme.Scheme).Build()
-	opts := InstallOptions{ImageRegistry: "mirror.example:5000", Namespace: "simplyblock"}
-	if err := LocalPathProvisioner.Install(ctx, c, opts); err != nil {
-		t.Fatal(err)
-	}
+	c := installWith(t, LocalPathProvisioner, mirrored)
 	var d appsv1.Deployment
 	if err := c.Get(ctx, client.ObjectKey{Namespace: "simplyblock", Name: "local-path-provisioner"}, &d); err != nil {
 		t.Fatal(err)
@@ -111,5 +112,70 @@ func TestImagesAreRewrittenToTheMirrorRegistry(t *testing.T) {
 	}
 	if !strings.Contains(cm.Data["helperPod.yaml"], "mirror.example:5000/simplyblock-io/busybox:1.37.0@sha256:") {
 		t.Errorf("helper pod image not rewritten:\n%s", cm.Data["helperPod.yaml"])
+	}
+}
+
+// The config reloader the prometheus-operator runs is named in a flag, and is
+// moved to the mirror with the rest.
+func TestTheConfigReloaderFollowsTheMirrorRegistry(t *testing.T) {
+	c := installWith(t, PrometheusOperatorOpenShift, mirrored)
+	var list appsv1.DeploymentList
+	if err := c.List(context.Background(), &list); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, d := range list.Items {
+		for _, ct := range d.Spec.Template.Spec.Containers {
+			for _, arg := range ct.Args {
+				if strings.HasPrefix(arg, "--prometheus-config-reloader=") {
+					found = true
+					if !strings.HasPrefix(arg, "--prometheus-config-reloader=mirror.example:5000/") {
+						t.Errorf("the config reloader is not mirrored: %s", arg)
+					}
+				}
+			}
+		}
+	}
+	if !found {
+		t.Fatal("no --prometheus-config-reloader flag was installed")
+	}
+}
+
+// A component the list rejects on the cluster is not installed: on OpenShift
+// the platform runs its own snapshot controller (test plan U-100).
+func TestARejectedPrerequisiteIsReportedRejected(t *testing.T) {
+	openShift, err := ResolveImages(t.Context(), imagestest.Resolver(t, func(c *images.Config) {
+		c.Distribution = inventory.DistributionOpenShift
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !SnapshotController.Rejected(openShift) {
+		t.Error("the snapshot controller is not rejected on OpenShift")
+	}
+	if LocalPathProvisioner.Rejected(openShift) {
+		t.Error("the local-path provisioner is rejected on OpenShift")
+	}
+	vanilla, err := ResolveImages(t.Context(), imagestest.Resolver(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if SnapshotController.Rejected(vanilla) {
+		t.Error("the snapshot controller is rejected on Vanilla")
+	}
+}
+
+// A changed resolution reads as Outdated, as a changed mirror did.
+func TestTheDigestFollowsTheImages(t *testing.T) {
+	plain, err := ResolveImages(t.Context(), imagestest.Resolver(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mirror, err := ResolveImages(t.Context(), imagestest.Resolver(t, mirrored))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if LocalPathProvisioner.Digest(InstallOptions{Images: plain}) == LocalPathProvisioner.Digest(InstallOptions{Images: mirror}) {
+		t.Error("a mirrored install has the digest of an unmirrored one")
 	}
 }

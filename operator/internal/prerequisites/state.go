@@ -12,6 +12,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
+	"slices"
+	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -51,8 +54,9 @@ func crdRef(name string) objectRef {
 	return objectRef{schema.GroupVersionKind{Group: "apiextensions.k8s.io", Version: "v1", Kind: kindCRD}, name, ""}
 }
 
-// Digest identifies the manifest and the mirror registry it is installed with,
-// so a new operator release or a changed registry both read as Outdated.
+// Digest identifies the manifest and the images it is installed with, so a new
+// operator release, a changed mirror, or a changed override all read as
+// Outdated.
 func (p Prerequisite) Digest(opts InstallOptions) string {
 	raw, err := readManifest(p.file)
 	if err != nil {
@@ -61,7 +65,11 @@ func (p Prerequisite) Digest(opts InstallOptions) string {
 	h := sha256.New()
 	h.Write(raw)
 	h.Write([]byte{0})
-	h.Write([]byte(opts.ImageRegistry))
+	for _, ref := range slices.Sorted(maps.Keys(opts.Images.Images)) {
+		if resolved := opts.Images.Images[ref]; resolved != ref && strings.Contains(string(raw), ref) {
+			h.Write([]byte(ref + "=" + resolved + "\n"))
+		}
+	}
 	if p.relocatable {
 		h.Write([]byte{0})
 		h.Write([]byte(opts.Namespace))

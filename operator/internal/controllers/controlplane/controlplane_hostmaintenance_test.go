@@ -19,6 +19,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/images/imagestest"
 )
 
 func cordoned(name, zone string) *corev1.Node {
@@ -42,7 +43,7 @@ func newRaiseHarness(t *testing.T, objects ...client.Object) *raiseHarness {
 	c := newClient(t, append(objects, cp)...)
 	return &raiseHarness{
 		t: t, c: c, recorder: recorder, cp: cp,
-		r: &ControlPlaneReconciler{Client: c, Scheme: testScheme(t), Recorder: recorder},
+		r: &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t), Recorder: recorder},
 	}
 }
 

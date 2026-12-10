@@ -66,7 +66,7 @@ func TestTheNUMAPluginFollowsTheMirrorRegistry(t *testing.T) {
 			images.NUMAPlugin: "quay.io/simplyblock-io/numa-resource-plugin:v1@sha256:" + strings.Repeat("a", 64),
 		}
 	})
-	r := &ControlPlaneReconciler{}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t)}
 	objs, err := r.numaPluginObjects(localControlPlane())
 	if err != nil {
 		t.Fatal(err)

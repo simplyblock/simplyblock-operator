@@ -34,6 +34,7 @@ import (
 	"github.com/simplyblock/atlas/ptr"
 	"github.com/simplyblock/atlas/statemachine"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/images/imagestest"
 )
 
 // The graph is a line from the first apply to the readiness wait, and every step
@@ -290,7 +291,7 @@ func TestBuildingIndicesHoldsUntilTheJobSucceeds(t *testing.T) {
 	ctx := context.Background()
 	cp := localControlPlane()
 	c := newClient(t, cp)
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t)}
 
 	done, held, err := r.performInstallStep(ctx, cp, stepBuildingIndices, tasksHold{})
 	if err != nil {
@@ -353,7 +354,7 @@ func TestAFailedIndexJobFailsTheInstallation(t *testing.T) {
 	}
 	c := newClient(t, cp, failed)
 	recorder := &recordingRecorder{}
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t), Recorder: recorder}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t), Recorder: recorder}
 
 	result, err := r.install(ctx, cp, tasksHold{})
 	if err != nil {
@@ -435,7 +436,7 @@ func TestAFailedIndexJobIsReplacedWhenTheImageChanges(t *testing.T) {
 		{Type: batchv1.JobFailed, Status: corev1.ConditionTrue, Reason: "BackoffLimitExceeded"},
 	}
 	c := newClient(t, cp, failed)
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t)}
 
 	done, _, err := r.performInstallStep(ctx, cp, stepBuildingIndices, tasksHold{})
 	if err != nil {
@@ -481,7 +482,7 @@ func TestBuildingIndicesLeavesAJobThatAlreadyExistsAlone(t *testing.T) {
 	existing := indexJob(cp)
 	existing.Spec.Template.Spec.Containers[0].Image = anotherImage
 	c := newClient(t, cp, existing)
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t)}
 
 	if _, _, err := r.performInstallStep(ctx, cp, stepBuildingIndices, tasksHold{}); err != nil {
 		t.Fatalf("performInstallStep: %v", err)
@@ -505,7 +506,7 @@ func TestAwaitingAPIHoldsUntilTheProbePasses(t *testing.T) {
 	mountedCA(t)
 	cp := localControlPlane()
 	prober := &stubProber{ready: false, readyMessage: "connection refused"}
-	r := &ControlPlaneReconciler{
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t),
 		Client: newClient(t, cp), Scheme: testScheme(t), Prober: prober,
 	}
 
@@ -772,7 +773,7 @@ func TestAnInstalledControlPlaneReportsInstalled(t *testing.T) {
 	cp.Status.Phase = simplyblockv1alpha2.ControlPlanePhaseAvailable
 	cp.Status.Step = statemachine.KubeSnapshot{State: string(stepAwaitingAPI)}
 	c := newClient(t, cp)
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t), Prober: &stubProber{ready: true}}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t), Prober: &stubProber{ready: true}}
 
 	if _, err := r.steadyState(context.Background(), cp, tasksHold{}); err != nil {
 		t.Fatalf("steadyState: %v", err)
@@ -801,7 +802,7 @@ func TestAStepPastItsDeadlineIsStillPerformed(t *testing.T) {
 	cp.Status.Phase = simplyblockv1alpha2.ControlPlanePhaseInstalling
 	cp.Status.Step = statemachine.KubeSnapshot{State: string(stepApplyingAPI), Deadline: &past}
 	c := newClient(t, cp)
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t)}
 
 	if _, err := r.install(context.Background(), cp, tasksHold{}); err != nil {
 		t.Fatalf("install: %v", err)

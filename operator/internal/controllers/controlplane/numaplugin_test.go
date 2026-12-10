@@ -23,6 +23,7 @@ import (
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/images"
+	"github.com/simplyblock/simplyblock-operator/internal/images/imagestest"
 )
 
 // reconciledManaged reconciles a remote control plane, which installs nothing
@@ -38,7 +39,7 @@ func reconciledManaged(t *testing.T, image string) (client.Client, *simplyblockv
 	if image != "" {
 		withResolver(t, func(c *images.Config) { c.EnvOverrides = map[images.Name]string{images.NUMAPlugin: image} })
 	}
-	r := &ControlPlaneReconciler{
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t),
 		Client: c, Scheme: testScheme(t), Prober: &stubProber{ready: true},
 	}
 	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(cp)}); err != nil {
@@ -112,7 +113,7 @@ func TestTheNUMAPluginRunsAsRoot(t *testing.T) {
 // reconciler of an OpenShift cluster, or of any other, builds it.
 func numaPluginSELinuxTypeOn(t *testing.T, openShift bool) string {
 	t.Helper()
-	r := &ControlPlaneReconciler{OpenShift: openShift}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), OpenShift: openShift}
 	objs, err := r.numaPluginObjects(localControlPlane())
 	if err != nil {
 		t.Fatal(err)

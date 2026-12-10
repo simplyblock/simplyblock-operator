@@ -26,6 +26,7 @@ import (
 
 	"github.com/simplyblock/atlas/ptr"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/images/imagestest"
 )
 
 // A ControlPlane under any other name is ignored and sits inert, which is the
@@ -35,7 +36,7 @@ func TestAControlPlaneThatIsNotTheSingletonIsIgnored(t *testing.T) {
 	other := localControlPlane()
 	other.Name = "a-second-one"
 	c := newClient(t, other)
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t)}
 
 	result, err := r.Reconcile(context.Background(), ctrl.Request{
 		NamespacedName: client.ObjectKeyFromObject(other),
@@ -80,7 +81,7 @@ func TestASecondControlPlaneInAnotherNamespaceDoesNotInstall(t *testing.T) {
 
 	c := newClient(t, holder, second)
 	recorder := &recordingRecorder{}
-	r := &ControlPlaneReconciler{
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t),
 		Client: c, Scheme: testScheme(t), Recorder: recorder,
 		Prober: &stubProber{ready: true},
 	}
@@ -125,7 +126,7 @@ func TestTheOlderControlPlaneStillHoldsTheDeployment(t *testing.T) {
 	second.CreationTimestamp = metav1.NewTime(time.Now())
 
 	c := newClient(t, holder, second)
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t)}
 
 	key, err := r.deploymentHolder(context.Background())
 	if err != nil {
@@ -151,7 +152,7 @@ func TestARemoteControlPlaneIsProbedAndNothingIsInstalled(t *testing.T) {
 
 	c := newClient(t, cp, secret)
 	prober := &stubProber{ready: true, version: "26.2.8"}
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t), Prober: prober}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t), Prober: prober}
 
 	if _, err := r.Reconcile(context.Background(), ctrl.Request{
 		NamespacedName: client.ObjectKeyFromObject(cp),
@@ -198,7 +199,7 @@ func TestARemoteControlPlaneMayNameNoCredentials(t *testing.T) {
 
 	c := newClient(t, cp)
 	prober := &stubProber{ready: true}
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t), Prober: prober}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t), Prober: prober}
 
 	if _, err := r.Reconcile(ctx, ctrl.Request{
 		NamespacedName: client.ObjectKeyFromObject(cp),
@@ -227,7 +228,7 @@ func TestARemoteControlPlaneMayNameNoCredentials(t *testing.T) {
 func TestANamedButMissingCredentialsSecretIsStillAnError(t *testing.T) {
 	cp := managedControlPlane("https://sb-control.example.com:5000")
 	c := newClient(t, cp)
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t)}
 
 	_, err := resolveManaged(context.Background(), c, cp)
 	if err == nil {
@@ -247,7 +248,7 @@ func TestAMissingCredentialsSecretIsReportedAsSuch(t *testing.T) {
 	cp := managedControlPlane("https://sb-control.example.com:5000")
 	c := newClient(t, cp)
 	prober := &stubProber{ready: true}
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t), Prober: prober}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t), Prober: prober}
 
 	if _, err := r.Reconcile(context.Background(), ctrl.Request{
 		NamespacedName: client.ObjectKeyFromObject(cp),
@@ -301,7 +302,7 @@ func TestAMissingFoundationDBGroupHoldsTheInstallWithAReason(t *testing.T) {
 	cp := localControlPlane()
 	cp.Spec.Source.Local.Prerequisites.InstallFoundationDBCRDs = ptr.To(false)
 	c := newClient(t, cp)
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t)}
 
 	result, err := r.Reconcile(context.Background(), ctrl.Request{
 		NamespacedName: client.ObjectKeyFromObject(cp),
@@ -332,7 +333,7 @@ func TestAMissingFoundationDBGroupHoldsTheInstallWithAReason(t *testing.T) {
 func TestTheFinalizerIsTakenBeforeAnythingIsInstalled(t *testing.T) {
 	cp := localControlPlane()
 	c := newClient(t, cp)
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t)}
 
 	if _, err := r.Reconcile(context.Background(), ctrl.Request{
 		NamespacedName: client.ObjectKeyFromObject(cp),
@@ -363,7 +364,7 @@ func TestDeletionIsHeldWhileClustersStillExist(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "production", Namespace: testNamespace},
 	}
 	c := newClient(t, cp, cluster)
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t)}
 
 	result, err := r.Reconcile(context.Background(), ctrl.Request{
 		NamespacedName: client.ObjectKeyFromObject(cp),
@@ -404,7 +405,7 @@ func TestDeletionReleasesOnceTheClustersAreGone(t *testing.T) {
 	theirs.Labels = map[string]string{managedByLabel: "somebody-else"}
 
 	c := newClient(t, cp, ours, theirs)
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t)}
 
 	if _, err := r.Reconcile(ctx, ctrl.Request{
 		NamespacedName: client.ObjectKeyFromObject(cp),
@@ -425,7 +426,7 @@ func TestTheEventMarksTheTransitionRatherThanTheState(t *testing.T) {
 	recorder := &recordingRecorder{}
 	cp := localControlPlane()
 	cp.Status.Phase = simplyblockv1alpha2.ControlPlanePhaseUnavailable
-	r := &ControlPlaneReconciler{Recorder: recorder}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Recorder: recorder}
 
 	r.announce(cp, simplyblockv1alpha2.ControlPlanePhaseUnavailable, "still down")
 	if len(recorder.reasons) != 0 {

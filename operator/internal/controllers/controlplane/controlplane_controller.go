@@ -76,10 +76,6 @@ type ControlPlaneReconciler struct {
 	// phase branches can be exercised without an HTTP server.
 	Prober Prober
 
-	// ImageMirrorRegistry is the registry the prerequisites' images are pulled
-	// from on an air-gapped cluster. Empty keeps the upstream registries.
-	ImageMirrorRegistry string
-
 	// Images resolves the images the install deploys (images.yaml).
 	Images *images.Resolver
 

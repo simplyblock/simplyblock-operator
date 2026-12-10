@@ -75,11 +75,15 @@ func (r *ControlPlaneReconciler) ensurePrerequisites(
 		return false, "", err
 	}
 	local := cp.Spec.Source.Local
+	table, err := prerequisites.ResolveImages(ctx, r.Images)
+	if err != nil {
+		return false, "", err
+	}
 	opts := prerequisites.InstallOptions{
-		ImageRegistry: r.ImageMirrorRegistry,
-		Namespace:     cp.Namespace,
-		Tolerations:   local.Tolerations,
-		AWSRoleARN:    local.EKSRoleARN,
+		Images:      table,
+		Namespace:   cp.Namespace,
+		Tolerations: local.Tolerations,
+		AWSRoleARN:  local.EKSRoleARN,
 	}
 	chooseEBSClass, err := r.choosesEBSClass(ctx, cp)
 	if err != nil {
@@ -87,6 +91,12 @@ func (r *ControlPlaneReconciler) ensurePrerequisites(
 	}
 	var waiting, missing []string
 	for _, w := range wantedPrerequisites(cp, chooseEBSClass, r.OpenShift) {
+		// A component the image list rejects here is the platform's own, such
+		// as OpenShift's snapshot controller, and is neither installed nor
+		// waited for.
+		if w.Rejected(table) {
+			continue
+		}
 		state, err := w.State(ctx, r.Client, opts)
 		if err != nil {
 			return false, "", err
