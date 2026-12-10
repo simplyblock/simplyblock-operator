@@ -16,6 +16,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/simplyblock/simplyblock-operator/internal/images"
+	"github.com/simplyblock/simplyblock-operator/internal/images/imagestest"
 )
 
 // imageConfigs is the cluster's mainContainer.imageConfigs.
@@ -152,4 +153,51 @@ func TestTheReconcilerKeepsTheRunningVersionsImage(t *testing.T) { // U-182
 		}
 	}
 	t.Fatal("no FoundationDBCluster among the objects")
+}
+
+// A release before the image list wrote one config without a version, which
+// applies to every version. Across a version change it is kept for the version
+// running, named as such, so the running processes keep pulling the image that
+// release shipped rather than the FoundationDB operator's own default.
+func TestAVersionlessConfigOfAnEarlierReleaseIsKeptForTheRunningVersion(t *testing.T) { // U-182
+	withResolver(t)
+	desired := foundationDBCluster(localControlPlane(), fdbSpread{})
+	keepRunningVersionImage(desired, liveFDBCluster("7.3.43", map[string]any{
+		"baseImage": "quay.io/simplyblock-io/fdb-kubernetes-monitor",
+	}))
+	configs := imageConfigs(t, desired)
+	want := map[string]any{"baseImage": "quay.io/simplyblock-io/fdb-kubernetes-monitor", "version": "7.3.43"}
+	if len(configs) != 2 || !reflect.DeepEqual(configs[1], want) {
+		t.Errorf("imageConfigs = %v, want the earlier release's config named for 7.3.43", configs)
+	}
+}
+
+// The install step applies the running version's config it reads from the
+// live cluster.
+func TestTheInstallStepKeepsTheRunningVersionsImage(t *testing.T) { // U-182
+	withResolver(t)
+	ctx := context.Background()
+	cp := localControlPlane()
+	previous := map[string]any{
+		"baseImage": "quay.io/simplyblock-io/fdb-kubernetes-monitor@sha256",
+		"version":   "7.3.43",
+		"tag":       strings.Repeat("b", 64),
+	}
+	live := foundationDBCluster(cp, fdbSpread{})
+	live.SetNamespace(testNamespace)
+	_ = unstructured.SetNestedSlice(live.Object, []any{previous}, "spec", "mainContainer", "imageConfigs")
+	_ = unstructured.SetNestedField(live.Object, "7.3.43", "status", "runningVersion")
+	c := newClient(t, cp, live)
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t)}
+
+	if _, _, err := r.performInstallStep(ctx, cp, stepApplyingFoundationDB, tasksHold{}); err != nil {
+		t.Fatalf("performInstallStep: %v", err)
+	}
+	applied, err := liveFoundationDBCluster(ctx, c, testNamespace)
+	if err != nil || applied == nil {
+		t.Fatalf("read the applied cluster: %v", err)
+	}
+	if configs := imageConfigs(t, applied); len(configs) != 2 || !reflect.DeepEqual(configs[1], previous) {
+		t.Errorf("applied imageConfigs = %v, want the running version's kept", configs)
+	}
 }

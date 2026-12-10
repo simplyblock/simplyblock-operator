@@ -34,6 +34,7 @@ package controlplane
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -599,8 +600,12 @@ func fdbImageConfig() map[string]any {
 	config := map[string]any{"version": fdbVersionString}
 	ref, err := images.ParseReference(resolved)
 	if err != nil {
-		// A reference the grammar refuses is passed on as written, by tag.
-		repo, tag, _ := strings.Cut(resolved, ":")
+		// A reference the grammar refuses is passed on as written, by tag:
+		// split at the tag's colon, the last one after the last slash.
+		repo, tag := resolved, ""
+		if i := strings.LastIndex(resolved, ":"); i > strings.LastIndex(resolved, "/") {
+			repo, tag = resolved[:i], resolved[i+1:]
+		}
 		config["baseImage"], config["tag"] = repo, tag
 		return config
 	}
@@ -788,11 +793,11 @@ func peerMountIf(peerTLS bool) []corev1.VolumeMount {
 func desiredFoundationDBObjects(
 	ctx context.Context, c client.Reader, cp *simplyblockv1alpha2.ControlPlane,
 ) ([]client.Object, error) {
-	spread, err := decideFDBSpread(ctx, c, cp)
+	live, err := liveFoundationDBCluster(ctx, c, cp.Namespace)
 	if err != nil {
 		return nil, err
 	}
-	live, err := liveFoundationDBCluster(ctx, c, cp.Namespace)
+	spread, err := decideFDBSpreadFrom(ctx, c, cp, live)
 	if err != nil {
 		return nil, err
 	}
@@ -820,7 +825,10 @@ func liveFoundationDBCluster(ctx context.Context, c client.Reader, namespace str
 }
 
 // keepRunningVersionImage adds to desired the image configs live holds for the
-// version its processes run, when that is not the version desired names.
+// version its processes run, when that is not the version desired names. A
+// config without a version, which a release before the image list wrote and
+// which applies to every version, is kept named for the running version, so
+// it stops applying to the new one.
 // During a version change the FoundationDB operator needs the image of the
 // running version as well as the new one, and the config the previous release
 // wrote pins it by the digest that release shipped, which a disconnected
@@ -838,8 +846,17 @@ func keepRunningVersionImage(desired, live *unstructured.Unstructured) {
 	liveConfigs, _, _ := unstructured.NestedSlice(live.Object, "spec", "mainContainer", "imageConfigs")
 	configs, _, _ := unstructured.NestedSlice(desired.Object, "spec", "mainContainer", "imageConfigs")
 	for _, c := range liveConfigs {
-		if config, ok := c.(map[string]any); ok && config["version"] == running {
+		config, ok := c.(map[string]any)
+		if !ok {
+			continue
+		}
+		switch config["version"] {
+		case running:
 			configs = append(configs, config)
+		case nil, "":
+			kept := maps.Clone(config)
+			kept["version"] = running
+			configs = append(configs, kept)
 		}
 	}
 	_ = unstructured.SetNestedSlice(desired.Object, configs, "spec", "mainContainer", "imageConfigs")

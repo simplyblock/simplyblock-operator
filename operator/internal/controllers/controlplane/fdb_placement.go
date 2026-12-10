@@ -78,10 +78,19 @@ const transientTaintPrefix = "node.kubernetes.io/"
 func decideFDBSpread(
 	ctx context.Context, c client.Reader, cp *simplyblockv1alpha2.ControlPlane,
 ) (fdbSpread, error) {
-	live, err := liveFDBSpread(ctx, c, cp.Namespace)
+	live, err := liveFoundationDBCluster(ctx, c, cp.Namespace)
 	if err != nil {
 		return fdbSpread{}, err
 	}
+	return decideFDBSpreadFrom(ctx, c, cp, live)
+}
+
+// decideFDBSpreadFrom is decideFDBSpread over a cluster already read, nil
+// where none exists.
+func decideFDBSpreadFrom(
+	ctx context.Context, c client.Reader, cp *simplyblockv1alpha2.ControlPlane, liveCluster *unstructured.Unstructured,
+) (fdbSpread, error) {
+	live := spreadOf(liveCluster)
 	eligible, err := eligibleFDBWorkers(ctx, c, cp)
 	if err != nil {
 		return fdbSpread{}, err
@@ -102,12 +111,11 @@ func decideFDBSpread(
 	return fdbSpread{log: choose("log"), storage: choose("storage")}, nil
 }
 
-// liveFDBSpread is the rule the applied cluster carries. A cluster not created
-// yet carries none.
-func liveFDBSpread(ctx context.Context, c client.Reader, namespace string) (fdbSpread, error) {
-	obj, err := liveFoundationDBCluster(ctx, c, namespace)
-	if err != nil || obj == nil {
-		return fdbSpread{}, err
+// spreadOf is the rule the applied cluster carries. A cluster not created yet
+// carries none.
+func spreadOf(obj *unstructured.Unstructured) fdbSpread {
+	if obj == nil {
+		return fdbSpread{}
 	}
 	isRequired := func(class string) bool {
 		_, found, _ := unstructured.NestedSlice(obj.Object, "spec", "processes", class,
@@ -115,7 +123,7 @@ func liveFDBSpread(ctx context.Context, c client.Reader, namespace string) (fdbS
 			"requiredDuringSchedulingIgnoredDuringExecution")
 		return found
 	}
-	return fdbSpread{log: isRequired("log"), storage: isRequired("storage")}, nil
+	return fdbSpread{log: isRequired("log"), storage: isRequired("storage")}
 }
 
 // eligibleFDBWorkers counts the Nodes the database may be placed on: those its
