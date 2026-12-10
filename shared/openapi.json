@@ -6975,6 +6975,222 @@
         }
       }
     },
+    "/api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/snapshots/{snapshot_id}/allocated-blocks": {
+      "get": {
+        "summary": "Clusters:Storage-Pools:Snapshots:Allocated-Blocks",
+        "description": "The byte ranges of the snapshot that may hold data, at the lvstore's\ncluster granularity. Ranges not listed read as zeroes.",
+        "operationId": "clusters_storage_pools_snapshots_allocated_blocks_api_v2_clusters__cluster_id__storage_pools__pool_id__snapshots__snapshot_id__allocated_blocks_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cluster_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Cluster Id"
+            }
+          },
+          {
+            "name": "pool_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pool Id"
+            }
+          },
+          {
+            "name": "snapshot_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Snapshot Id"
+            }
+          },
+          {
+            "name": "starting_offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Byte offset to start from: 0, or the next_offset of the previous page",
+              "default": 0,
+              "title": "Starting Offset"
+            },
+            "description": "Byte offset to start from: 0, or the next_offset of the previous page"
+          },
+          {
+            "name": "max_results",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 65536,
+              "minimum": 1,
+              "description": "Most ranges in one page",
+              "default": 4096,
+              "title": "Max Results"
+            },
+            "description": "Most ranges in one page"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SnapshotBlocksDTO"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad offset or page size, or the base is not an earlier snapshot of the same chain"
+          },
+          "409": {
+            "description": "A snapshot is being created or deleted"
+          },
+          "503": {
+            "description": "No leader of the snapshot's lvstore is reachable; retry"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/snapshots/{snapshot_id}/changed-blocks": {
+      "get": {
+        "summary": "Clusters:Storage-Pools:Snapshots:Changed-Blocks",
+        "description": "The byte ranges that may differ between the base snapshot and this one,\nat the lvstore's cluster granularity. Ranges not listed are unchanged.",
+        "operationId": "clusters_storage_pools_snapshots_changed_blocks_api_v2_clusters__cluster_id__storage_pools__pool_id__snapshots__snapshot_id__changed_blocks_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cluster_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Cluster Id"
+            }
+          },
+          {
+            "name": "pool_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pool Id"
+            }
+          },
+          {
+            "name": "snapshot_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Snapshot Id"
+            }
+          },
+          {
+            "name": "base_snapshot_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "An earlier snapshot of the same chain",
+              "title": "Base Snapshot Id"
+            },
+            "description": "An earlier snapshot of the same chain"
+          },
+          {
+            "name": "starting_offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Byte offset to start from: 0, or the next_offset of the previous page",
+              "default": 0,
+              "title": "Starting Offset"
+            },
+            "description": "Byte offset to start from: 0, or the next_offset of the previous page"
+          },
+          {
+            "name": "max_results",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 65536,
+              "minimum": 1,
+              "description": "Most ranges in one page",
+              "default": 4096,
+              "title": "Max Results"
+            },
+            "description": "Most ranges in one page"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SnapshotBlocksDTO"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad offset or page size, or the base is not an earlier snapshot of the same chain"
+          },
+          "409": {
+            "description": "A snapshot is being created or deleted"
+          },
+          "503": {
+            "description": "No leader of the snapshot's lvstore is reachable; retry"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v2/clusters/{cluster_id}/backups/groups/": {
       "get": {
         "tags": [
@@ -13866,6 +14082,26 @@
         ],
         "title": "BatchMigrationDTO"
       },
+      "BlockRangeDTO": {
+        "properties": {
+          "offset": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Offset"
+          },
+          "length": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Length"
+          }
+        },
+        "type": "object",
+        "required": [
+          "offset",
+          "length"
+        ],
+        "title": "BlockRangeDTO"
+      },
       "CapacityStatDTO": {
         "properties": {
           "date": {
@@ -14208,6 +14444,22 @@
             "title": "Stretched Control Plane",
             "default": false
           },
+          "floor_violations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Floor Violations",
+            "default": []
+          },
+          "fence_loops": {
+            "items": {
+              "$ref": "#/components/schemas/FenceLoopDTO"
+            },
+            "type": "array",
+            "title": "Fence Loops",
+            "default": []
+          },
           "capacity": {
             "$ref": "#/components/schemas/CapacityStatDTO"
           },
@@ -14336,6 +14588,76 @@
           "status": {
             "type": "string",
             "title": "Status"
+          },
+          "domain": {
+            "type": "string",
+            "title": "Domain",
+            "default": ""
+          },
+          "caused_by": {
+            "type": "string",
+            "title": "Caused By",
+            "default": ""
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count",
+            "default": 1
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "object_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Object Kind"
+          },
+          "object_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Object Id"
+          },
+          "object_node_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Object Node Id"
+          },
+          "object_pool_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Object Pool Id"
           }
         },
         "type": "object",
@@ -16572,6 +16894,34 @@
           "status"
         ],
         "title": "FailoverResultDTO"
+      },
+      "FenceLoopDTO": {
+        "properties": {
+          "lvstore": {
+            "type": "string",
+            "title": "Lvstore"
+          },
+          "node_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Node Ids"
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Until"
+          }
+        },
+        "type": "object",
+        "required": [
+          "lvstore",
+          "node_ids",
+          "until"
+        ],
+        "title": "FenceLoopDTO",
+        "description": "Client ports of one lvstore left fenced because SPDK re-fenced them\nafter every release (controllers/port_release_budget)."
       },
       "FinishRequest": {
         "properties": {
@@ -19319,6 +19669,47 @@
         ],
         "title": "SiteRecordDTO",
         "description": "What the control plane records about one site of a sync-replication\ncluster (``GET /clusters/{id}/sites/{site}/status``, and the 200 answers\nof ``fence`` / ``unfence``): ``lost`` when the cluster records it as its\nlost site, ``state`` that record's ``lost_site_state`` (``draining`` /\n``down`` written by the storage-node monitor, ``fencing`` / ``done``\nby a fence), the latest site-level fence task, the site's nodes."
+      },
+      "SnapshotBlocksDTO": {
+        "properties": {
+          "volume_size": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Volume Size"
+          },
+          "block_size": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Block Size"
+          },
+          "ranges": {
+            "items": {
+              "$ref": "#/components/schemas/BlockRangeDTO"
+            },
+            "type": "array",
+            "title": "Ranges"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          }
+        },
+        "type": "object",
+        "required": [
+          "volume_size",
+          "block_size",
+          "ranges"
+        ],
+        "title": "SnapshotBlocksDTO",
+        "description": "One page of a snapshot's allocated or changed byte ranges\n(snapshot_metadata_controller)."
       },
       "SnapshotDTO": {
         "properties": {
