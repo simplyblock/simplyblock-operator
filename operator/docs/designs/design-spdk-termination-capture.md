@@ -20,6 +20,7 @@ stay on the workers rather than in the support bundle (§13, decided)
 3. [How the Process Ends, and What Each End Leaves](#3-how-the-process-ends-and-what-each-end-leaves)
 4. [What Is Lost Today](#4-what-is-lost-today)
 5. [Architecture](#5-architecture)
+    - [5.1 Where an End Is Kept](#51-where-an-end-is-kept)
 6. [Data Plane Changes (ultra)](#6-data-plane-changes-ultra)
 7. [Capture (SNodeAPI)](#7-capture-snodeapi)
 8. [Classification and the Record (control plane)](#8-classification-and-the-record-control-plane)
@@ -230,6 +231,26 @@ the lines it rests on, not 5000 lines per end. The classifier is one function in
 (§8). The control plane collects the records, keeps them, and announces each
 once. The operator owns what only Kubernetes can do from outside the node:
 showing the record on the CR and running the core-analysis Job (§9).
+
+### 5.1 Where an End Is Kept
+
+One end is kept in six places, each for a different reader and for a different
+time. The Kubernetes event is the shortest-lived; the full evidence stays on the
+worker.
+
+| Where | What it holds | How long |
+|---|---|---|
+| Kubernetes events (`ControlPlaneSnodeSpdkTerminated`, `SpdkCoreAnalyzed`, `SpdkCoreAnalysisFailed`) | A one-line summary per end | The API server's event TTL, 1 h by default |
+| StorageNode `status.lastTermination` | The node's latest end: category, cause, detail, exit code, kill reason, image digest, core path, and the core analysis (signal, frames, output path) | Until the next end replaces it |
+| Control plane, `SpdkTermination` in FDB (`sbctl sn list-spdk-terminations`, `get-spdk-termination`, `GET /api/v2/clusters/{c}/storage-nodes/{n}/spdk-terminations`) | The last ends per node: the verdict with its evidence lines and exhaustion signs, the kill reason, the core and host paths | 20 per node |
+| Control-plane event log (`sbctl cluster get-logs`) | The `snode_spdk_terminated` entry of every end | The event log's own retention |
+| The worker, `/var/simplyblock/spdk-terminations/<end id>/` | The raw evidence: `evidence.json` (the record and its verdict), `log.txt` (the log tail), `backtrace.txt` (a hung process's stacks), `core-analysis.txt` (the full gdb output) | 20 per node; a host path, so it survives pod and node restarts |
+| The worker, the core (`/var/lib/systemd/coredump/`, or `/var/crash`) | The dump gdb reads | The host's own cleanup: systemd-tmpfiles keeps `/var/lib/systemd/coredump` for 2 weeks on Rocky 9 |
+
+The core-analysis Job and its pod are deleted an hour after they finish
+(`ttlSecondsAfterFinished`); their result is already in the StorageNode status
+and in `core-analysis.txt`. The support bundle carries the StorageNode YAML,
+so each node's latest end, and not the worker's files (§13, question 5).
 
 ## 6. Data Plane Changes (ultra)
 
