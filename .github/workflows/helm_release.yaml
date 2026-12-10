@@ -40,14 +40,19 @@ jobs:
           version: latest
 
       # The committed values.yaml names the development images, so a release
-      # rewrites the two tags it publishes before Helm reads them.
+      # rewrites the images it publishes before Helm reads them: the operator's
+      # by the release tag, and the ones the release's sealed image list pins by
+      # their digest.
       - name: Stamp the release images into the chart
         if: inputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           make -C operator yq
-          set -a; . ./release-images.env; set +a
+          gh release download "${{ inputs.version }}" --repo "$GITHUB_REPOSITORY" \
+            -p images.yaml -D "$RUNNER_TEMP/sealed" --clobber
           helm-charts/scripts/stamp-release-version.sh \
-            helm-charts/charts/simplyblock-operator "${{ inputs.version }}"
+            helm-charts/charts/simplyblock-operator "${{ inputs.version }}" "$RUNNER_TEMP/sealed/images.yaml"
 
       - name: Package chart
         run: |

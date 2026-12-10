@@ -54,9 +54,9 @@ jobs:
           # images keep the release tag.
           echo "bundle_version=$(printf %s "$VERSION" | tr 'A-Z' 'a-z')" >> "$GITHUB_OUTPUT"
 
-      # build-operator (this job's dependency) already pushed the release's
-      # images to Quay directly, so `make bundle` below can resolve digests
-      # from there without this job touching Docker at all.
+      # The seal (this job's dependency) already pushed the released operator
+      # image to Quay, so `make bundle` below can resolve its digest from there
+      # without this job touching Docker at all.
       - name: Install operator-sdk
         run: |
           OPERATOR_SDK_VERSION="v1.42.2"
@@ -72,15 +72,23 @@ jobs:
           make kustomize
           echo "${{ github.workspace }}/operator/bin" >> "$GITHUB_PATH"
 
-      # Non-empty pins in release-images.env override the derived image tags.
+      # The seal job attached the release's sealed image list, which the bundle's
+      # relatedImages and its images come from (design-image-list.md §5.4).
+      - name: Download the sealed image list
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release download "${{ steps.version.outputs.tag }}" --repo "$GITHUB_REPOSITORY" -p images.yaml -D ../sealed --clobber
+
+      # The release bundle is the one the certified catalog publishes, so it
+      # states the certified channel: every image on Red Hat's registries and
+      # SB_IMAGE_CHANNEL set on the operator.
       - name: Generate bundle
         run: |
-          set -a; . ../release-images.env; set +a
           make bundle \
             VERSION=${{ steps.version.outputs.bundle_version }} \
             IMG_TAG=${{ steps.version.outputs.tag }} \
-            ${SIMPLYBLOCK_IMAGE_TAG:+CLUSTER_IMAGE_TAG="$SIMPLYBLOCK_IMAGE_TAG"} \
-            ${ULTRA_IMAGE_TAG:+SPDK_IMAGE_TAG="$ULTRA_IMAGE_TAG"}
+            SEALED_IMAGE_LIST=../sealed/images.yaml \
+            IMAGE_CHANNEL=OpenShiftCertified
 
       # The same validation OperatorHub certification runs, before anything is pushed.
       - name: Validate bundle
@@ -88,9 +96,7 @@ jobs:
 
       # Red Hat's certification fails a bundle that names any image by tag alone.
       - name: Check every bundle image is pinned to this release
-        run: |
-          set -a; . ../release-images.env; set +a
-          hack/check-bundle-pinned.sh bundle ${{ steps.version.outputs.tag }}
+        run: hack/check-bundle-pinned.sh bundle ../sealed/images.yaml
 
       - name: Log in to Quay.io
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3

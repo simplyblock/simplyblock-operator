@@ -3,7 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Behavioral tests for stamp-release-version.sh: each case stamps a copy of the
-# operator chart with a release tag and checks the image tags it wrote.
+# operator chart with a release tag, and a release's sealed image list where
+# the case has one, and checks the image tags it wrote.
 #
 # The operator image is published under the release tag verbatim. The
 # simplyblock image is published without the leading "v" and with a hotfix
@@ -19,8 +20,6 @@ CHART="$REPO/helm-charts/charts/simplyblock-operator"
 STAMP="$REPO/helm-charts/scripts/stamp-release-version.sh"
 YQ="${YQ:-$REPO/.bin/yq}"
 command -v "$YQ" >/dev/null 2>&1 || YQ=yq
-# A pin in the caller's environment would change every case below.
-unset SIMPLYBLOCK_IMAGE_TAG
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -28,12 +27,14 @@ trap 'rm -rf "$WORK"' EXIT
 failures=0
 fail() { echo "FAIL: $*"; failures=$((failures + 1)); }
 
-# check stamps a fresh copy of the chart with a tag and compares both image tags.
+# check stamps a fresh copy of the chart with a tag, and the sealed image list
+# in $SEALED when it is set, and compares both image tags.
 check() {
   local tag="$1" want_operator="$2" want_simplyblock="$3"
   local copy="$WORK/$tag"
+  rm -rf "$copy"
   cp -R "$CHART" "$copy"
-  if ! "$STAMP" "$copy" "$tag" >/dev/null; then
+  if ! "$STAMP" "$copy" "$tag" ${SEALED:+"$SEALED"} >/dev/null; then
     fail "$tag: the stamp exited non-zero"
     return
   fi
@@ -66,6 +67,7 @@ check() {
   done <<'EOF_REPOS'
 .image.operator.repository quay.io/simplyblock-io/simplyblock-operator
 .image.simplyblock.repository quay.io/simplyblock-io/simplyblock
+.image.csiSnapshotterController.repository quay.io/simplyblock-io/snapshot-controller
 .controlCenter.image.repository quay.io/simplyblock-io/control-center
 .controlCenter.mock.image.repository quay.io/simplyblock-io/control-center-mock
 .controlCenter.image.registry null
@@ -91,12 +93,47 @@ check v26.4.0-12 v26.4.0-12 26.4.0.12
 # Only a numeric hotfix suffix is a fourth component; any other suffix is kept.
 check v0.0.0-lint v0.0.0-lint 0.0.0-lint
 
-# An operator-only release ships the simplyblock image of an earlier one, named
-# by the pin in release-images.env; the operator images keep the release tag.
+# sealed writes a sealed image list for a release whose simplyblock and
+# snapshot-controller entries are the given references.
+sealed() {
+  local release="$1" simplyblock="$2" snapshot="$3" file="$WORK/sealed-$1.yaml"
+  cat >"$file" <<EOF_SEALED
+version: 1
+release: $release
+images:
+  simplyblock:
+    image: $simplyblock
+  snapshot-controller:
+    image: $snapshot
+EOF_SEALED
+  echo "$file"
+}
+D1="sha256:$(printf '1%.0s' $(seq 64))"
+D2="sha256:$(printf '2%.0s' $(seq 64))"
+
+# A release names the images its sealed image list pins, by tag and digest
+# (design-image-list.md §5.4). U-56
+SEALED="$(sealed v26.4.0 "quay.io/simplyblock-io/simplyblock:26.4.0@$D1" \
+  "quay.io/simplyblock-io/snapshot-controller:v8.2.0@$D2")" \
+  check v26.4.0 v26.4.0 "26.4.0@$D1"
+snapshot_tag="$("$YQ" -r '.image.csiSnapshotterController.tag' "$WORK/v26.4.0/values.yaml")"
+[[ "$snapshot_tag" == "v8.2.0@$D2" ]] ||
+  fail "v26.4.0: image.csiSnapshotterController.tag is '$snapshot_tag', want 'v8.2.0@$D2'"
+
+# An operator-only release ships the simplyblock image of an earlier one, which
+# its base file names by tag; the operator images keep the release tag.
 # Regression: 2026-11-26-operator-only-release-image-pins
-SIMPLYBLOCK_IMAGE_TAG=26.4.0-beta6.1 check v26.4.0-beta6.2 v26.4.0-beta6.2 26.4.0-beta6.1
-# An empty pin is no pin.
-SIMPLYBLOCK_IMAGE_TAG='' check v26.4.0-2 v26.4.0-2 26.4.0.2
+SEALED="$(sealed v26.4.0-beta6.2 "quay.io/simplyblock-io/simplyblock:26.4.0-beta6.1@$D1" \
+  "quay.io/simplyblock-io/snapshot-controller:v8.2.0@$D2")" \
+  check v26.4.0-beta6.2 v26.4.0-beta6.2 "26.4.0-beta6.1@$D1"
+
+# A sealed image list of another release is refused.
+other="$(sealed v26.4.0-9 "quay.io/simplyblock-io/simplyblock:26.4.0.9@$D1" \
+  "quay.io/simplyblock-io/snapshot-controller:v8.2.0@$D2")"
+cp -R "$CHART" "$WORK/mismatch"
+if "$STAMP" "$WORK/mismatch" v26.4.0 "$other" >/dev/null 2>&1; then
+  fail "v26.4.0: the stamp accepted the sealed image list of v26.4.0-9"
+fi
 
 if [[ "$failures" -gt 0 ]]; then
   echo "$failures failure(s)"

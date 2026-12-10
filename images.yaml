@@ -13,7 +13,10 @@
 #
 # An image this repository builds names ${release}, the operator's release tag.
 # The control plane and SPDK images name ${version}, the same release as they
-# are tagged. Every other image is pinned as the cluster runs it today.
+# are tagged. An operator-only release names the tag of the release whose
+# control plane and SPDK images it ships instead, on its release branch. Every
+# other image is pinned as the cluster runs it today. The seal job of a release
+# resolves every tag to its digest (design §5.2).
 
 version: 1
 
