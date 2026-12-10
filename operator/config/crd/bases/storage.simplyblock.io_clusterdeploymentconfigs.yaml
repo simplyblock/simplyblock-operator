@@ -430,17 +430,12 @@ spec:
                       type: boolean
                     enableNodeAffinity:
                       description: |-
-                        EnableNodeAffinity has the data plane serve an erasure-coded volume's I/O
-                        from the local node's own devices where it can, before crossing the
-                        network.
-
-                        It is not Kubernetes affinity, and the name is the one place this API
-                        invites that reading: nothing about it schedules a pod, labels a worker,
-                        or places a volume's primary node. The control plane carries it into the
-                        cluster map it pushes to each node, where it sets the local node's index,
-                        and what changes is which copy of a chunk is read.
-                        Co-locating a workload with the primary node of its volume is a separate
-                        mechanism and is not configured here.
+                        EnableNodeAffinity keeps the data of a volume on the storage node that
+                        owns the volume, its primary node, on a best-effort basis: the volume's
+                        primary chunks are placed on that node's own devices, and background
+                        rebalancing and realignment keep them there. This lowers latency and
+                        network load in hyper-converged and hybrid deployments. It is not
+                        Kubernetes pod affinity and schedules no pods.
 
                         It is on the document because it is immutable on the cluster: the control
                         plane takes it at cluster create and never re-applies it, so this is the

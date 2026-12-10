@@ -139,7 +139,9 @@ spec:
                     - message: field is immutable
                       rule: self == oldSelf
                 enableNodeAffinity:
-                  description: EnableNodeAffinity enables node-affinity placement for storage components.
+                  description: |-
+                    EnableNodeAffinity keeps a volume's data on the storage node that owns the
+                    volume, on a best-effort basis. It is not Kubernetes pod affinity.
                   type: boolean
                   x-kubernetes-validations:
                     - message: field is immutable
@@ -950,16 +952,16 @@ spec:
                       rule: self == oldSelf
                 enableNodeAffinity:
                   description: |-
-                    EnableNodeAffinity has the data plane serve an erasure-coded volume's I/O
-                    from the local node's own devices where it can, before crossing the
-                    network.
+                    EnableNodeAffinity keeps the data of a volume on the storage node that
+                    owns the volume, its primary node, on a best-effort basis: the volume's
+                    primary chunks are placed on that node's own devices, and background
+                    rebalancing and realignment keep them there. This lowers latency and
+                    network load in hyper-converged and hybrid deployments. The control plane
+                    hands each node's data plane the owning node as the preferred node in the
+                    cluster map.
 
-                    It is not Kubernetes affinity, and the name is the one place this API
-                    invites that reading: nothing about it schedules a pod, labels a worker,
-                    or places a volume's primary node. The control plane carries it into the
-                    cluster map it pushes to each node, where it sets the local node's index,
-                    and what changes is which copy of a chunk is read.
-                    Co-locating a workload with the primary node of its volume is a separate
+                    It is not Kubernetes pod affinity: it schedules no pods and labels no
+                    workers. Placing a workload on its volume's primary node is a separate
                     mechanism and is not configured here.
                   type: boolean
                   x-kubernetes-validations:

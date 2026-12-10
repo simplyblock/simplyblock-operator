@@ -76,7 +76,7 @@ func TestPoolLimitsRejectIOPSAndThroughput(t *testing.T) {
 			switch {
 			case tc.wantDenied && err == nil:
 				t.Fatal("expected the apiserver to reject the pool, but it was accepted")
-			case tc.wantDenied && !strings.Contains(err.Error(), "limits.iops and limits.throughput are not yet supported in beta1"):
+			case tc.wantDenied && !strings.Contains(err.Error(), "limits.iops and limits.throughput cannot be set yet"):
 				t.Fatalf("rejected for the wrong reason: %v", err)
 			case !tc.wantDenied && err != nil:
 				t.Fatalf("expected the apiserver to accept the pool, got: %v", err)
