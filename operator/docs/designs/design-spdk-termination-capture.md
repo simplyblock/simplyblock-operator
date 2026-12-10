@@ -598,7 +598,7 @@ event and `status.lastTermination`, and the node came back online.
 | SIGABRT | `kill -ABRT` on vm02 | `self_abort` / `other` | exit 134 kept by the launcher; core 1.6 MB zst (2.2 GiB); `SpdkCoreAnalyzed`: SIGABRT in `thread_update_stats` (thread.c:956) | ~6 min (DiskPressure, below) |
 | Hung RPC | `kill -STOP` on vm03 | `killed_by_snodeapi` / `rpc_hang` | "RPC unreachable for 73s while SNodeAPI answered"; gdb stacks of 11 threads in `backtrace.txt` before the kill | ~75 s |
 | OOM | cgroup OOM in the spdk-container (SPDK `oom_score_adj` 1000) on vm04 | `killed_by_kubernetes` / `oom` | exit 137, reason `OOMKilled` | ~60 s |
-| JM network cut | data network (eth1) to both peers dropped for 90 s on vm04 | `self_abort_jc` / `network_outage` | `SB_ABORT category=jc cause=network_outage detail="nd=2 njms=3"` (§6.2); the four restarts during the cut each `killed_by_snodeapi` / `restart_abort` with the restart's reason ("connectivity coverage incomplete before LVS recreation") | ~3 min, after the cut healed |
+| JM network cut | data network (eth1) to both peers dropped for 90 s on vm04 | `self_abort_jc` / `network_outage` | `SB_ABORT category=jc cause=network_outage`, its detail naming 2 of the 3 JMs disconnected (§6.2); the four restarts during the cut each `killed_by_snodeapi` / `restart_abort` with the restart's reason ("connectivity coverage incomplete before LVS recreation") | ~3 min, after the cut healed |
 | SIGSEGV | `kill -SEGV` on vm02, and on vm03 on the final images | `seg_fault` / `sigsegv` | `SpdkCoreAnalyzed` from the crashed image's digest, symbols resolved: `thread_poll` (thread.c:1122); `__rdtsc` ← `rte_rdtsc` | ~80 s (vm03) |
 
 The status as the run left it:

@@ -23,7 +23,12 @@ import (
 	"github.com/simplyblock/simplyblock-operator/internal/cpinformer/subscriptions"
 )
 
-const crashImage = "quay.io/simplyblock-io/spdk@sha256:0123456789abcdef"
+const (
+	crashImage = "quay.io/simplyblock-io/spdk@sha256:0123456789abcdef"
+	// nodeImage is the node's current SPDK image, which is not a digest.
+	nodeImage = "quay.io/simplyblock-io/spdk:main-latest"
+	sigsegv   = "SIGSEGV"
+)
 
 func aSegfault() *subscriptions.SpdkTermination {
 	return &subscriptions.SpdkTermination{
@@ -40,7 +45,7 @@ func crashedNode(t *testing.T, end *subscriptions.SpdkTermination) (*StorageNode
 	api := aControlPlane()
 	reading := api.nodes[opsNodeID]
 	reading.LastSpdkTermination = end
-	reading.SpdkImage = "quay.io/simplyblock-io/spdk:main-latest"
+	reading.SpdkImage = nodeImage
 	api.nodes[opsNodeID] = reading
 	r, apiClient := aSteadyNode(t, api)
 	settle(t, r)
@@ -159,13 +164,13 @@ func TestAnAnalysisThatReadTheStackSaysWhereItCrashedOnce(t *testing.T) {
 	settle(t, r)
 
 	analysis := nodeRead(t, c).Status.LastTermination.CoreAnalysis
-	if analysis.State != simplyblockv1alpha2.CoreAnalysisAnalyzed || analysis.Signal != "SIGSEGV" || len(analysis.Frames) != 3 {
+	if analysis.State != simplyblockv1alpha2.CoreAnalysisAnalyzed || analysis.Signal != sigsegv || len(analysis.Frames) != 3 {
 		t.Fatalf("coreAnalysis = %+v, want Analyzed with SIGSEGV and 3 frames", analysis)
 	}
 	if !strings.Contains(analysis.Frames[0], "raid_bdev_submit_rw_request") {
 		t.Errorf("frame 0 = %q", analysis.Frames[0])
 	}
-	expectEvent(t, oneEvent(t, r), "Normal "+SpdkCoreAnalyzed, "SIGSEGV", "raid_bdev_submit_rw_request", opsWorker)
+	expectEvent(t, oneEvent(t, r), "Normal "+SpdkCoreAnalyzed, sigsegv, "raid_bdev_submit_rw_request", opsWorker)
 
 	settle(t, r)
 	if got := phaseEvents(r); len(got) != 0 {
@@ -236,7 +241,7 @@ func TestWithoutADigestTheNodesImageIsUsedAndTheAnalysisSaysSo(t *testing.T) {
 	end.ImageID = "sha256:0123456789abcdef"
 	_, c := crashedNode(t, end)
 
-	if image := analysisJobs(t, c)[0].Spec.Template.Spec.Containers[0].Image; image != "quay.io/simplyblock-io/spdk:main-latest" {
+	if image := analysisJobs(t, c)[0].Spec.Template.Spec.Containers[0].Image; image != nodeImage {
 		t.Errorf("image %q, want the node's current one", image)
 	}
 	if a := nodeRead(t, c).Status.LastTermination.CoreAnalysis; !strings.Contains(a.Message, "not a digest") {
@@ -290,7 +295,7 @@ func TestGdbsSummaryIsReadIntoASignalAndFrames(t *testing.T) {
 		fmt.Fprintf(&deep, "#%d  0x1 in deep () at x.c:%d\n", i, i)
 	}
 	signal, frames := parseCoreAnalysis(gdbSummary + deep.String())
-	if signal != "SIGSEGV" || len(frames) != maxCoreFrames {
+	if signal != sigsegv || len(frames) != maxCoreFrames {
 		t.Errorf("signal %q, %d frames; want SIGSEGV and %d", signal, len(frames), maxCoreFrames)
 	}
 }
@@ -418,7 +423,7 @@ func TestAReadingThatWentBackToAnOlderEndDoesNotReplaceTheNewer(t *testing.T) {
 	api := aControlPlane()
 	reading := api.nodes[opsNodeID]
 	reading.LastSpdkTermination = aSegfault()
-	reading.SpdkImage = "quay.io/simplyblock-io/spdk:main-latest"
+	reading.SpdkImage = nodeImage
 	api.nodes[opsNodeID] = reading
 	r, c := aSteadyNode(t, api)
 	settle(t, r)
@@ -450,7 +455,7 @@ func TestTheFrameGdbPrintsOnLoadingTheCoreIsNotKeptTwice(t *testing.T) {
 		"#0  0x0000000000743b92 in __rdtsc () at ia32intrin.h:114\n" +
 		"#1  rte_rdtsc () at rte_cycles.h:50\n"
 	signal, frames := parseCoreAnalysis(message)
-	if signal != "SIGSEGV" || len(frames) != 2 || !strings.HasPrefix(frames[1], "#1") {
+	if signal != sigsegv || len(frames) != 2 || !strings.HasPrefix(frames[1], "#1") {
 		t.Errorf("signal %q frames %q, want SIGSEGV and #0, #1 once each", signal, frames)
 	}
 }
