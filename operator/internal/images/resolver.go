@@ -158,6 +158,7 @@ type Resolver struct {
 	// they make without an OverrideReader.
 	envOverrides map[Name]Reference
 	envRaw       map[Name]string
+	envIssues    []OverrideIssue
 	envSet       *overrideSet
 
 	// source reads the image ConfigMaps, and parsed caches the last set it
@@ -217,13 +218,32 @@ func NewResolver(cfg Config) (*Resolver, error) {
 		ref, err := ParseReference(image)
 		if err != nil {
 			r.ignored = append(r.ignored, fmt.Sprintf("the override of %s: %v", name, err))
+			r.envIssues = append(r.envIssues, OverrideIssue{
+				Key: "environment", Entry: name, Reason: IssueInvalidReference, Detail: err.Error(),
+			})
+			continue
+		}
+		// The chart sets the variables on every installation, to the
+		// release's own images, which is no override (§8.2).
+		if r.isReleaseDefault(name, ref) {
 			continue
 		}
 		r.envOverrides[name] = ref
 		r.envRaw[name] = image
 	}
-	r.envSet = parseOverrides(list, OverrideData{}, r.envOverrides)
+	r.envSet = parseOverrides(list, OverrideData{}, r.envOverrides, r.envIssues)
 	return r, nil
+}
+
+// isReleaseDefault reports whether ref names the image the release itself
+// defaults to for an entry without alternatives, a digest aside.
+func (r *Resolver) isReleaseDefault(name Name, ref Reference) bool {
+	entry, ok := r.list.Images[name]
+	if !ok || len(entry.Alternatives) > 0 {
+		return false
+	}
+	release, err := r.releaseImage(entry.Image)
+	return err == nil && release.Repository == ref.Repository && release.Tag == ref.Tag
 }
 
 // Sealed reports whether the list is a sealed file, which the seal job marks

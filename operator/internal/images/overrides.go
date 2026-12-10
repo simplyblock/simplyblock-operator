@@ -168,24 +168,23 @@ type overrideSet struct {
 	clusters     map[client.ObjectKey]map[Name]Reference
 	documents    map[client.ObjectKey]map[Name]Reference
 	issues       []OverrideIssue
-	// envRead reports whether the environment variables stand in for
-	// overrides.yaml, which they do while simplyblock-image-overrides does
-	// not exist.
-	envRead bool
 }
 
-// parseOverrides validates the data of both ConfigMaps against the list. env
-// stands in for overrides.yaml while simplyblock-image-overrides does not
-// exist.
-func parseOverrides(list *List, data OverrideData, env map[Name]Reference) *overrideSet {
+// parseOverrides validates the data of both ConfigMaps against the list. env,
+// whose invalid values envIssues reports, stands in for overrides.yaml while
+// simplyblock-image-overrides does not exist and Phase 3 has not yet run.
+func parseOverrides(list *List, data OverrideData, env map[Name]Reference, envIssues []OverrideIssue) *overrideSet {
 	set := &overrideSet{
 		installation: map[Name]Reference{},
 		clusters:     map[client.ObjectKey]map[Name]Reference{},
 		documents:    map[client.ObjectKey]map[Name]Reference{},
 	}
-	if !data.OverridesPresent {
+	// The variables stand in for overrides.yaml until Phase 3 first runs,
+	// which defaults.yaml records. After that, deleting the ConfigMap returns
+	// to the release defaults (§8.2).
+	if !data.OverridesPresent && data.Images[DefaultsKey] == "" {
 		maps.Copy(set.installation, env)
-		set.envRead = true
+		set.issues = append(set.issues, envIssues...)
 	}
 	for _, key := range slices.Sorted(maps.Keys(data.Overrides)) {
 		if key == OverridesKey {
@@ -315,7 +314,7 @@ func (r *Resolver) overrides(ctx context.Context) (*overrideSet, error) {
 	if data.Version != "" && data.Version == r.parsedVersion && r.parsed != nil {
 		return r.parsed, nil
 	}
-	set := parseOverrides(r.list, data, r.envOverrides)
+	set := parseOverrides(r.list, data, r.envOverrides, r.envIssues)
 	r.parsed, r.parsedVersion = set, data.Version
 	return set, nil
 }

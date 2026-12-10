@@ -45,7 +45,7 @@ func TestMain(m *testing.M) {
 //
 // Only v1alpha2 is exercised through it. The CRDs carry a conversion webhook
 // that envtest does not run, so a read at any other version would fail on an
-// unreachable webhook rather than on anything the test is about — and v1alpha2
+// unreachable webhook rather than on anything the test is about, and v1alpha2
 // is the storage version, which is what makes reading it need no conversion at
 // all.
 func apiServer(t *testing.T) client.Client {

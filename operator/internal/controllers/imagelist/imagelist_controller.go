@@ -66,6 +66,9 @@ type Reconciler struct {
 	// started is set after the first reconcile, which compares the previous
 	// release's defaults and migrates the environment variables.
 	started bool
+	// startupReported is set once the startup warnings are emitted, so a
+	// first pass that fails after them does not emit them twice.
+	startupReported bool
 	// written is what this process last wrote to each key, so an edit by
 	// anyone else is told apart from a change of the inputs.
 	written map[string]string
@@ -102,7 +105,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.Result
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	if first {
+	// The variables move into the ConfigMap at the first start of Phase 3
+	// alone, which no defaults.yaml yet records (§8.2).
+	if first && (cm == nil || cm.Data[images.DefaultsKey] == "") {
 		if err := r.migrateEnvironment(ctx); err != nil {
 			return ctrl.Result{}, err
 		}
@@ -125,6 +130,10 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.Result
 		Release: r.Images.Release(), Images: all.Images, Clusters: all.Clusters, Objects: all.Objects,
 	}
 
+	// The issues as this pass resolved, read before defaults.yaml is written,
+	// after which the environment variables are no longer read.
+	issues := r.Images.OverrideIssues(ctx)
+
 	var changes []string
 	if first && cm != nil {
 		changes = compare(cm.Data[images.DefaultsKey], defaultsDoc, all)
@@ -137,10 +146,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.Result
 	for _, message := range changes {
 		r.event(cm, corev1.EventTypeNormal, ReasonDefaultChanged, "%s", message)
 	}
-	if first {
+	if !r.startupReported {
 		r.startupEvents(cm)
+		r.startupReported = true
 	}
-	if err := r.reportOverrides(ctx, cm, all); err != nil {
+	if err := r.reportOverrides(ctx, cm, all, issues); err != nil {
 		return ctrl.Result{}, err
 	}
 	recordMetrics(all)
@@ -194,6 +204,10 @@ func (r *Reconciler) write(
 		return cm, nil
 	}
 
+	// written records only what this process wrote: a pass that writes
+	// nothing, as on a stale cache, leaves it as it is, so the next pass does
+	// not read its own earlier write as someone else's edit.
+
 	var restored []string
 	changed := cm.Labels[managedByLabel] != "simplyblock-operator"
 	for _, key := range slices.Sorted(maps.Keys(desired)) {
@@ -218,8 +232,8 @@ func (r *Reconciler) write(
 		if err := r.Update(ctx, cm); err != nil {
 			return nil, fmt.Errorf("update ConfigMap %s: %w", images.ImagesConfigMap, err)
 		}
+		maps.Copy(r.written, desired)
 	}
-	maps.Copy(r.written, desired)
 	if len(restored) > 0 {
 		r.event(cm, corev1.EventTypeNormal, ReasonResolutionRestored,
 			"%s was edited and has been rewritten from the image list", strings.Join(restored, " and "))
@@ -272,6 +286,11 @@ func compare(previous string, current defaultsRecord, all images.Resolutions) []
 	}
 	var out []string
 	for _, change := range images.CompareDefaults(old.Images, current.Images) {
+		if change.Kind == images.ChangeRemoved {
+			out = append(out, fmt.Sprintf("the default of %s %s since %s: the release no longer deploys it",
+				change.Name, describeChange(change), displayRelease(old.Release)))
+			continue
+		}
 		cases := map[string][]string{}
 		add := func(res images.Resolution, where string) {
 			cases[outcome(res)] = append(cases[outcome(res)], where)
@@ -324,6 +343,8 @@ func outcome(res images.Resolution) string {
 		return "the component is not deployed"
 	case res.From == images.SourceOverride || res.From == images.SourceClusterOverride || res.From == images.SourceSpec:
 		return "an override keeps " + res.Image
+	case res.From == images.SourceControlPlane:
+		return "the control plane's image keeps " + res.Image
 	case res.Rollout == images.RolloutUpgrade:
 		return "it waits for the upgrade operation"
 	}
@@ -351,10 +372,12 @@ type overrideReport struct {
 
 // reportOverrides reports each ignored or warned override once while it
 // lasts, on the ConfigMap that holds it, and sets the ignored count (§8.4).
-func (r *Reconciler) reportOverrides(ctx context.Context, cm *corev1.ConfigMap, all images.Resolutions) error {
+func (r *Reconciler) reportOverrides(
+	ctx context.Context, cm *corev1.ConfigMap, all images.Resolutions, issues []images.OverrideIssue,
+) error {
 	var reports []overrideReport
 	ignored := 0
-	for _, issue := range r.Images.OverrideIssues(ctx) {
+	for _, issue := range issues {
 		reason := ReasonOverrideIgnored
 		if issue.Applied() {
 			reason = ReasonOverrideUnpinned
@@ -380,6 +403,14 @@ func (r *Reconciler) reportOverrides(ctx context.Context, cm *corev1.ConfigMap, 
 		return err
 	}
 	for _, key := range overridden.ClusterKeys {
+		for _, name := range key.Entries {
+			if all.Images[name].Rejected {
+				ignored++
+				reports = append(reports, overrideReport{key.ConfigMap, ReasonOverrideIgnored,
+					fmt.Sprintf("the override of %s in %s names an entry the image list rejects on this cluster",
+						name, key.Key)})
+			}
+		}
 		if !clusters[key.Cluster] {
 			reports = append(reports, overrideReport{key.ConfigMap, ReasonOverrideUnused,
 				fmt.Sprintf("%s names StorageCluster %s, which does not exist; it applies once that cluster does",

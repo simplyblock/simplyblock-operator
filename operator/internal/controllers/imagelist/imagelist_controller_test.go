@@ -391,6 +391,24 @@ func TestSpecImagesAreRecordedPerObject(t *testing.T) { // I-29, I-30, I-32
 	if _, ok := f.resolved().Objects[mine]; ok {
 		t.Error("a driver whose spec sets no image is still recorded")
 	}
+
+	other2 := driver(f.namespace, "registry.example.com/csi-provisioner:v7@"+digestA)
+	other2.Name = "second"
+	if err := f.c.Create(t.Context(), other2); err != nil {
+		t.Fatal(err)
+	}
+	f.reconcile(f.r)
+	second := "SimplyblockDriver/" + f.namespace + "/second"
+	if _, ok := f.resolved().Objects[second]; !ok {
+		t.Fatal("the second driver is not recorded")
+	}
+	if err := f.c.Delete(t.Context(), other2); err != nil {
+		t.Fatal(err)
+	}
+	f.reconcile(f.r)
+	if _, ok := f.resolved().Objects[second]; ok {
+		t.Error("a deleted driver is still recorded")
+	}
 }
 
 func TestTheImagesInfoMetric(t *testing.T) { // I-16
@@ -399,5 +417,69 @@ func TestTheImagesInfoMetric(t *testing.T) { // I-16
 	res := f.resolved().Images[images.CSIProvisioner]
 	if v := testutil.ToFloat64(imagesInfo.WithLabelValues(string(images.CSIProvisioner), "", "", res.Image, "Default")); v != 1 {
 		t.Errorf("simplyblock_images_info for csi-provisioner = %v, want 1", v)
+	}
+}
+
+// The chart sets SB_NUMA_PLUGIN_IMAGE on every installation, to the release's
+// own image. A variable naming the release's default is no override, and is
+// neither applied nor moved into the ConfigMap.
+func TestAVariableNamingTheDefaultIsNoOverride(t *testing.T) {
+	f := newFixture(t, func(c *images.Config) {
+		c.EnvOverrides = map[images.Name]string{images.NUMAPlugin: "quay.io/simplyblock-io/numa-resource-plugin:v1.0.0"}
+	})
+	f.reconcile(f.r)
+	if f.configMap(images.OverridesConfigMap) != nil {
+		t.Error("a variable naming the release's default was moved into simplyblock-image-overrides")
+	}
+	if res := f.resolved().Images[images.NUMAPlugin]; res.From != images.SourceDefault {
+		t.Errorf("numa-plugin = %+v, want the release's", res)
+	}
+}
+
+// The variables are read until Phase 3 has first run. Deleting the overrides
+// ConfigMap afterward returns to the release defaults, and a restart does not
+// create it again (§8.2).
+func TestTheMigrationRunsOnceAndDeletionSticks(t *testing.T) { // I-53
+	numa := "registry.example.com/numa-resource-plugin:v9@" + digestA
+	env := func(c *images.Config) { c.EnvOverrides = map[images.Name]string{images.NUMAPlugin: numa} }
+	f := newFixture(t, env)
+	f.reconcile(f.r)
+	if err := f.c.Delete(t.Context(), f.configMap(images.OverridesConfigMap)); err != nil {
+		t.Fatal(err)
+	}
+	f.reconcile(f.reconciler(env))
+	if f.configMap(images.OverridesConfigMap) != nil {
+		t.Error("a restart created simplyblock-image-overrides again")
+	}
+	if res := f.resolved().Images[images.NUMAPlugin]; res.From != images.SourceDefault {
+		t.Errorf("numa-plugin = %+v, want the release default once the ConfigMap is gone", res)
+	}
+}
+
+func TestAnInvalidVariableIsReported(t *testing.T) {
+	f := newFixture(t, func(c *images.Config) {
+		c.EnvOverrides = map[images.Name]string{images.NUMAPlugin: "Not A Reference"}
+	})
+	f.reconcile(f.r)
+	if n := countReason(f.events(), "ImageOverrideIgnored"); n != 1 {
+		t.Errorf("%d ImageOverrideIgnored events for the invalid variable, want one", n)
+	}
+}
+
+func TestAProblemReturningIsReportedAgain(t *testing.T) {
+	f := newFixture(t)
+	bad := map[string]string{images.OverridesKey: "images:\n  no-such-entry: registry.example.com/x:v1@" + digestA + "\n"}
+	f.createOverrides(bad)
+	f.reconcile(f.r)
+	for _, data := range []map[string]string{{images.OverridesKey: "images: {}\n"}, bad} {
+		cm := f.configMap(images.OverridesConfigMap)
+		cm.Data = data
+		if err := f.c.Update(t.Context(), cm); err != nil {
+			t.Fatal(err)
+		}
+		f.reconcile(f.r)
+	}
+	if n := countReason(f.events(), "ImageOverrideIgnored"); n != 2 {
+		t.Errorf("%d ImageOverrideIgnored events, want the problem reported, cleared, and reported again", n)
 	}
 }

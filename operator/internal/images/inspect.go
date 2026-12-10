@@ -71,10 +71,6 @@ func (r *Resolver) Inspect(ctx context.Context, c client.Reader, q Query) (Resol
 		Images:  map[Name]Resolution{},
 		Objects: map[string]map[Name]Resolution{},
 	}
-	// The environment variables' errors count only while they are read.
-	if set, err := r.overrides(ctx); err == nil && set.envRead {
-		out.Ignored = slices.Clone(r.ignored)
-	}
 	extra, ignored := r.queryOverrides(q.Overrides)
 	out.Ignored = append(out.Ignored, ignored...)
 	for _, issue := range r.OverrideIssues(ctx) {
