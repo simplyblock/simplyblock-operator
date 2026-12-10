@@ -142,7 +142,7 @@ func TestMDSTerminationGraceCoversDrainAndShutdown(t *testing.T) {
 // requirement, and the pods still repel each other.
 func TestMDSDataNetworkKeepsThePodAntiAffinity(t *testing.T) {
 	d := withDataNetwork(testDriver("simplyblock"))
-	_, sts, err := MDSObjects(d, testClusterID,
+	_, sts, err := MDSObjects(d, mdsImageOf(t, d), testClusterID,
 		&MDSDataAttachment{Network: "simplyblock-mds-data", Interface: testDataIface})
 	if err != nil {
 		t.Fatalf("MDSObjects: %v", err)
@@ -192,7 +192,7 @@ func TestUpdateMDSKeepsTheActiveRecordAndTheFinalizer(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	updated, err := UpdateMDS(context.Background(), c, d, &stale, nil)
+	updated, err := UpdateMDS(context.Background(), c, d, mdsImageOf(t, d), &stale, nil)
 	if err != nil || !updated {
 		t.Fatalf("UpdateMDS = %v, %v, want an update", updated, err)
 	}

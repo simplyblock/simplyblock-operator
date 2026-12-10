@@ -82,7 +82,7 @@ func reconcileRemote(
 	scheme := reconcilerScheme(t)
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(append(objs, d)...).WithStatusSubresource(d).Build()
 	rec := events.NewFakeRecorder(50)
-	r := &SimplyblockDriverReconciler{Client: c, Scheme: scheme, Snapshots: fixedSnapshotAPI{served: true}, Recorder: rec}
+	r := &SimplyblockDriverReconciler{Images: testResolver(t), Client: c, Scheme: scheme, Snapshots: fixedSnapshotAPI{served: true}, Recorder: rec}
 	if _, err := r.Reconcile(context.Background(), requestFor(d)); err != nil {
 		t.Fatalf("reconcile: %v", err)
 	}

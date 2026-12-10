@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/driver"
+	"github.com/simplyblock/simplyblock-operator/internal/images"
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -124,6 +125,9 @@ type NFSExportReconciler struct {
 	// to the StatefulSet's first pod at once, which is what a deployment with no
 	// csi-link and the tests that predate the takeover rely on.
 	Serving MDSServingGate
+
+	// Images resolves the metadata server's image (images.yaml).
+	Images *images.Resolver
 
 	// withdrawn is each export's address withdrawn while its pod went away,
 	// until the replacement's address replaces it.

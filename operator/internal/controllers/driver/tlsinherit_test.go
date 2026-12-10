@@ -88,7 +88,7 @@ func TestReconcileDeploysTheControlPlanesTLS(t *testing.T) {
 	cp := localCP(simplyblockv1alpha2.ControlPlaneTLS{})
 	cp.Name, cp.Namespace = controlplane.SingletonName, d.Namespace
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(d, cp).WithStatusSubresource(d).Build()
-	r := &SimplyblockDriverReconciler{Client: c, Scheme: scheme, Snapshots: fixedSnapshotAPI{served: true}}
+	r := &SimplyblockDriverReconciler{Images: testResolver(t), Client: c, Scheme: scheme, Snapshots: fixedSnapshotAPI{served: true}}
 
 	if _, err := r.Reconcile(t.Context(), requestFor(d)); err != nil {
 		t.Fatalf("reconcile: %v", err)
@@ -128,7 +128,7 @@ func TestAdoptionComparesTheInheritedTLS(t *testing.T) {
 				node.Spec.Template.Spec.Containers[0].Env = []corev1.EnvVar{{Name: "SB_TLS_CONNECT", Value: tc.running}}
 			}
 			c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(d, cp, node).WithStatusSubresource(d).Build()
-			r := &SimplyblockDriverReconciler{Client: c, Scheme: scheme, Snapshots: fixedSnapshotAPI{served: true}}
+			r := &SimplyblockDriverReconciler{Images: testResolver(t), Client: c, Scheme: scheme, Snapshots: fixedSnapshotAPI{served: true}}
 
 			if _, err := r.Reconcile(t.Context(), requestFor(d)); err != nil {
 				t.Fatalf("reconcile: %v", err)

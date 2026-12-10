@@ -183,14 +183,10 @@ func mdsProxySCCBinding(d *simplyblockv1alpha2.SimplyblockDriver) *rbacv1.RoleBi
 
 // MDSProxyDaemonSet renders the proxy for a driver whose spec.pnfs.mds is set.
 // On OpenShift the SCC picks the user. The caller sets ownership.
-func MDSProxyDaemonSet(d *simplyblockv1alpha2.SimplyblockDriver, openShift bool) (*appsv1.DaemonSet, error) {
+func MDSProxyDaemonSet(d *simplyblockv1alpha2.SimplyblockDriver, image string, openShift bool) (*appsv1.DaemonSet, error) {
 	spec := d.Spec.PNFS.MDS
 	if spec == nil {
 		return nil, fmt.Errorf("spec.pnfs.mds is unset, so there is no metadata server to proxy for")
-	}
-	image, err := mdsImage(d)
-	if err != nil {
-		return nil, err
 	}
 	name := mdsProxyName(d)
 	labels := map[string]string{"app": name}
@@ -292,7 +288,12 @@ func (r *SimplyblockDriverReconciler) ensureMDSProxy(ctx context.Context, d *sim
 	if err != nil {
 		return err
 	}
-	ds, err := MDSProxyDaemonSet(d, openShift)
+	image, err := MDSImage(ctx, r.Images, d)
+	if err != nil {
+		r.event(d, corev1.EventTypeWarning, reasonNoImage, fmt.Sprintf("cannot run the mds-proxy: %v", err))
+		return nil
+	}
+	ds, err := MDSProxyDaemonSet(d, image, openShift)
 	if err != nil {
 		r.event(d, corev1.EventTypeWarning, reasonNoImage, fmt.Sprintf("cannot run the mds-proxy: %v", err))
 		return nil

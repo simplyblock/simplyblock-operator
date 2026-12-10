@@ -26,6 +26,8 @@ import (
 	"github.com/simplyblock/atlas/kube/served"
 
 	groupsnapshotapi "github.com/simplyblock/simplyblock-operator/internal/groupsnapshot"
+	"github.com/simplyblock/simplyblock-operator/internal/images"
+	"github.com/simplyblock/simplyblock-operator/internal/images/imagestest"
 )
 
 const (
@@ -118,15 +120,19 @@ func TestTheSnapshotterMatchesTheServedGroupSnapshotVersion(t *testing.T) {
 		image   string
 		gate    string
 	}{
-		{version: "v1", image: snapshotterImageV1, gate: groupGateOn},
-		{version: "v1beta2", image: snapshotterImageV1beta2, gate: groupGateOn},
-		{version: "v1beta1", image: defaultSnapshotterImage, gate: groupGateOn},
+		{version: "v1", image: wantSnapshotterImageV1, gate: groupGateOn},
+		{version: "v1beta2", image: wantSnapshotterImageV1beta2, gate: groupGateOn},
+		{version: "v1beta1", image: wantSnapshotterImage, gate: groupGateOn},
 		// No group snapshot API: the sidecar still serves VolumeSnapshots, with
 		// the group watch off so it does not fail and log on every retry.
-		{version: "", image: defaultSnapshotterImage, gate: groupGateOff},
+		{version: "", image: wantSnapshotterImage, gate: groupGateOff},
 	} {
 		d := testDriver("simplyblock")
-		image, args := snapshotterOf(t, withGroupSnapshotAPI(controllerStatefulSet(d, testImage), d, tc.version))
+		imgs, err := resolvedFor(t, d, imagestest.OperatorImage, tc.version)
+		if err != nil {
+			t.Fatalf("%q: %v", tc.version, err)
+		}
+		image, args := snapshotterOf(t, withGroupSnapshotAPI(controllerStatefulSet(d, imgs), tc.version))
 		if image != tc.image {
 			t.Errorf("%q: image = %q, want %q", tc.version, image, tc.image)
 		}
@@ -152,7 +158,11 @@ func TestAnOverriddenSnapshotterIsKept(t *testing.T) {
 	} {
 		d := testDriver("simplyblock")
 		d.Spec.SidecarImages.Snapshotter = "registry.example.com/csi-snapshotter:custom"
-		image, args := snapshotterOf(t, withGroupSnapshotAPI(controllerStatefulSet(d, testImage), d, tc.version))
+		imgs, err := resolvedFor(t, d, imagestest.OperatorImage, tc.version)
+		if err != nil {
+			t.Fatalf("%q: %v", tc.version, err)
+		}
+		image, args := snapshotterOf(t, withGroupSnapshotAPI(controllerStatefulSet(d, imgs), tc.version))
 		if image != "registry.example.com/csi-snapshotter:custom" {
 			t.Errorf("%q: image = %q, want the override", tc.version, image)
 		}
@@ -165,16 +175,23 @@ func TestAnOverriddenSnapshotterIsKept(t *testing.T) {
 // The reconcile asks the cluster and builds the controller with the answer.
 func TestTheControllerIsBuiltForTheServedGroupSnapshotVersion(t *testing.T) {
 	d := testDriver("simplyblock")
-	r := &SimplyblockDriverReconciler{Snapshots: fixedSnapshotAPI{served: true, groupVersion: "v1"}}
+	r := &SimplyblockDriverReconciler{
+		Images:    testResolver(t, func(c *images.Config) { c.Newest = servingGroupSnapshot("v1") }),
+		Snapshots: fixedSnapshotAPI{served: true, groupVersion: "v1"},
+	}
 
-	objects, err := r.desired(t.Context(), d, testImage)
+	imgs, err := resolveImages(t.Context(), r.Images, d)
+	if err != nil {
+		t.Fatalf("resolving the images: %v", err)
+	}
+	objects, err := r.desired(t.Context(), d, imgs)
 	if err != nil {
 		t.Fatalf("building the object set: %v", err)
 	}
 	for _, obj := range objects {
 		if sts, ok := obj.(*appsv1.StatefulSet); ok {
-			if image, _ := snapshotterOf(t, sts); image != snapshotterImageV1 {
-				t.Errorf("snapshotter = %q on a cluster serving v1, want %q", image, snapshotterImageV1)
+			if image, _ := snapshotterOf(t, sts); image != wantSnapshotterImageV1 {
+				t.Errorf("snapshotter = %q on a cluster serving v1, want %q", image, wantSnapshotterImageV1)
 			}
 			return
 		}
@@ -189,9 +206,9 @@ func TestTheControllerIsBuiltForTheServedGroupSnapshotVersion(t *testing.T) {
 func TestAGroupSnapshotDiscoveryFailureFailsTheReconcile(t *testing.T) {
 	d := testDriver("simplyblock")
 	d.Spec.EnableVolumeSnapshots = ptr.To(false)
-	r := &SimplyblockDriverReconciler{Snapshots: fixedSnapshotAPI{served: true, groupErr: errors.New("timeout")}}
+	r := &SimplyblockDriverReconciler{Images: testResolver(t), Snapshots: fixedSnapshotAPI{served: true, groupErr: errors.New("timeout")}}
 
-	if _, err := r.desired(t.Context(), d, testImage); err == nil {
+	if _, err := r.desired(t.Context(), d, testImages); err == nil {
 		t.Error("the object set was built without knowing which group snapshot version is served")
 	}
 }

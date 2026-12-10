@@ -25,7 +25,7 @@ func reportFixture(t *testing.T, served bool) (*SimplyblockDriverReconciler,
 	scheme := reconcilerScheme(t)
 	d := testDriver("simplyblock")
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(d).WithStatusSubresource(d).Build()
-	return &SimplyblockDriverReconciler{
+	return &SimplyblockDriverReconciler{Images: testResolver(t),
 		Client: c, Scheme: scheme, Snapshots: fixedSnapshotAPI{served: served},
 	}, c, d
 }

@@ -23,11 +23,23 @@ import (
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/driver"
+	"github.com/simplyblock/simplyblock-operator/internal/images/imagestest"
 )
 
 // reasonRecorder keeps the reason of every event, so a test can assert that
 // a refusal to act said why.
 type reasonRecorder struct{ reasons, messages []string }
+
+// mdsImageOf is the metadata server image the reconciler resolves for d: its
+// spec.pnfs.mds.image where it sets one.
+func mdsImageOf(t testing.TB, d *simplyblockv1alpha2.SimplyblockDriver) string {
+	t.Helper()
+	image, err := driver.MDSImage(context.Background(), imagestest.Resolver(t), d)
+	if err != nil {
+		t.Fatalf("resolve the metadata server image: %v", err)
+	}
+	return image
+}
 
 func (r *reasonRecorder) Eventf(_ runtime.Object, _ runtime.Object, _, reason, _, note string, args ...interface{}) {
 	r.reasons = append(r.reasons, reason)
@@ -90,6 +102,7 @@ func newPodHostedReconciler(
 	)
 	recorder := &reasonRecorder{}
 	return &NFSExportReconciler{
+		Images:            imagestest.Resolver(t),
 		Client:            cl,
 		Scheme:            scheme,
 		Recorder:          recorder,
@@ -112,7 +125,7 @@ func staleMDSStatefulSet(t *testing.T, keepHash bool) *appsv1.StatefulSet {
 	t.Helper()
 	old := mdsDriver()
 	old.Spec.PNFS.MDS.Image = "quay.io/simplyblock-io/spdkcsi:pnfs-mds-v26.2.0"
-	_, sts, err := driver.MDSObjects(old, testExportClusterID, nil)
+	_, sts, err := driver.MDSObjects(old, mdsImageOf(t, old), testExportClusterID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +138,7 @@ func staleMDSStatefulSet(t *testing.T, keepHash bool) *appsv1.StatefulSet {
 // currentMDSHash is the template hash the current driver's StatefulSet carries.
 func currentMDSHash(t *testing.T) string {
 	t.Helper()
-	_, sts, err := driver.MDSObjects(mdsDriver(), testExportClusterID, nil)
+	_, sts, err := driver.MDSObjects(mdsDriver(), mdsImageOf(t, mdsDriver()), testExportClusterID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +239,7 @@ func TestReadyExportUpdatesAnOutdatedMDSStatefulSet(t *testing.T) {
 
 // A Ready reconcile of a current StatefulSet writes nothing.
 func TestReadyExportLeavesTheMDSStatefulSetAsItIs(t *testing.T) {
-	_, current, err := driver.MDSObjects(mdsDriver(), testExportClusterID, nil)
+	_, current, err := driver.MDSObjects(mdsDriver(), mdsImageOf(t, mdsDriver()), testExportClusterID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -326,7 +339,7 @@ func (c *conflictingUpdates) Update(ctx context.Context, obj client.Object, opts
 // than failing its reconcile.
 func TestAnMDSUpdateThatLostTheRaceToTheCurrentTemplateSucceeds(t *testing.T) {
 	r, cl, _ := newPodHostedReconciler(t, readyMDSExport(), mdsDriver(), mdsPod(), staleMDSStatefulSet(t, false))
-	_, current, err := driver.MDSObjects(mdsDriver(), testExportClusterID, nil)
+	_, current, err := driver.MDSObjects(mdsDriver(), mdsImageOf(t, mdsDriver()), testExportClusterID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
