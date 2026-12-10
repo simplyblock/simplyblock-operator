@@ -239,6 +239,12 @@ func (r *Resolver) IgnoredOverrides() []string { return slices.Clone(r.ignored) 
 // this cluster, before any override is read. Otherwise, it fails when the
 // served API versions the entry's alternatives depend on cannot be read.
 func (r *Resolver) Resolve(ctx context.Context, name Name, opts ...Option) (Resolution, error) {
+	return r.resolve(ctx, name, nil, opts...)
+}
+
+// resolve is Resolve with extra overrides above the installation's own, which
+// Inspect layers in from a query.
+func (r *Resolver) resolve(ctx context.Context, name Name, extra map[Name]Reference, opts ...Option) (Resolution, error) {
 	var o resolveOptions
 	for _, opt := range opts {
 		opt(&o)
@@ -270,6 +276,9 @@ func (r *Resolver) Resolve(ctx context.Context, name Name, opts ...Option) (Reso
 		return asWritten(image, Resolution{From: SourceSpec, Rollout: rollout}), nil
 	}
 
+	if ref, ok := extra[name]; ok {
+		return r.finish(ref, Resolution{From: SourceOverride, Rollout: rollout}, mirrors(entry, nil)), nil
+	}
 	if ref, ok := r.overrides[name]; ok {
 		return r.finish(ref, Resolution{From: SourceOverride, Rollout: rollout}, mirrors(entry, nil)), nil
 	}
