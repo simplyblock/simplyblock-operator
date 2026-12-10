@@ -111,6 +111,11 @@ const (
 // +kubebuilder:rbac:groups=csiaddons.openshift.io,resources=csiaddonsnodes,verbs=get;list;watch;create;update;delete
 // +kubebuilder:rbac:groups=csiaddons.openshift.io,resources=csiaddonsnodes/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=coordination.k8s.io,resources=leases,verbs=get;list;watch;create;update;delete
+// The SnapshotMetadataService that tells backup tools where the
+// snapshot-metadata sidecar is (snapshotmetadata.go). The Service and the
+// serving Certificate are covered by the other controllers' rules on the same
+// manager role.
+// +kubebuilder:rbac:groups=cbt.storage.k8s.io,resources=snapshotmetadataservices,verbs=get;list;watch;create;update;patch;delete
 
 // SimplyblockDriverReconciler applies the CSI driver deployment.
 type SimplyblockDriverReconciler struct {
@@ -249,6 +254,9 @@ func (r *SimplyblockDriverReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		return ctrl.Result{}, err
 	}
 	if err := r.pruneSnapshotClass(ctx, effective); err != nil {
+		return ctrl.Result{}, err
+	}
+	if err := r.reconcileSnapshotMetadata(ctx, effective); err != nil {
 		return ctrl.Result{}, err
 	}
 	logger.V(1).Info("applied the driver deployment", "driver", names(&d).csiDriver, "adopted", met)
@@ -506,6 +514,9 @@ func (r *SimplyblockDriverReconciler) desired(
 	}
 	if csiAddonsEnabled(d) {
 		objects = append(objects, csiAddonsRole(d), csiAddonsRoleBinding(d), csiAddonsAuthDelegatorBinding(d))
+	}
+	if snapshotMetadataEnabled(d) {
+		objects = append(objects, snapshotMetadataSet(d)...)
 	}
 	objects = append(objects, clientCertificates(d)...)
 	groupVersion, err := r.groupSnapshotAPIVersion(ctx)
@@ -783,7 +794,8 @@ func (r *SimplyblockDriverReconciler) finalize(ctx context.Context, d *simplyblo
 
 	for _, obj := range r.ownedClusterScoped(d) {
 		if err := r.Get(ctx, client.ObjectKeyFromObject(obj), obj); err != nil {
-			if errors.IsNotFound(err) {
+			// A kind the cluster does not serve has no object to delete.
+			if errors.IsNotFound(err) || meta.IsNoMatchError(err) {
 				continue
 			}
 			return fmt.Errorf("read %T %s before deleting it: %w", obj, obj.GetName(), err)
@@ -870,9 +882,9 @@ func (r *SimplyblockDriverReconciler) pruneSnapshotClass(
 }
 
 // ownedClusterScoped is everything the finalizer has to consider: the
-// cluster-scoped half of the object set, and the snapshot class and the
-// csi-addons auth-delegator binding whether or not their toggles currently ask
-// for them. A class applied while snapshots were enabled, or a binding applied
+// cluster-scoped half of the object set, and the snapshot class, the
+// csi-addons auth-delegator binding, and the snapshot-metadata RBAC and
+// SnapshotMetadataService whether or not their toggles currently ask for them. A class applied while snapshots were enabled, or a binding applied
 // while csi-addons was on, is one nothing else would ever remove.
 //
 // It is built here rather than filtered out of desired, because the two answer
@@ -891,7 +903,8 @@ func (r *SimplyblockDriverReconciler) ownedClusterScoped(
 	for _, crb := range clusterRoleBindings(d) {
 		out = append(out, crb)
 	}
-	return append(out, csiDriver(d), volumeSnapshotClass(d), csiAddonsAuthDelegatorBinding(d))
+	out = append(out, csiDriver(d), volumeSnapshotClass(d), csiAddonsAuthDelegatorBinding(d))
+	return append(out, snapshotMetadataClusterScoped(d)...)
 }
 
 // deploymentHolder is the object that owns the deployment: the oldest in the

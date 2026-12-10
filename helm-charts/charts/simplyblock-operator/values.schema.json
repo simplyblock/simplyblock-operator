@@ -452,6 +452,9 @@
         "enableServiceAccountAuth": {
           "type": "boolean"
         },
+        "enableSnapshotMetadata": {
+          "type": "boolean"
+        },
         "sidecarImages": {
           "type": "object",
           "additionalProperties": false,
@@ -475,6 +478,9 @@
               "$ref": "#/definitions/imageReference"
             },
             "csiAddons": {
+              "$ref": "#/definitions/imageReference"
+            },
+            "snapshotMetadata": {
               "$ref": "#/definitions/imageReference"
             }
           }
