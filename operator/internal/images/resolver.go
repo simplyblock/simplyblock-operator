@@ -104,10 +104,8 @@ func (r Resolution) SamePullReference(other Resolution) bool {
 	return a.Repository == b.Repository && a.Digest == b.Digest
 }
 
-// Option adjusts one resolution.
+// Option adjusts one resolution: For and DefaultFrom.
 type Option func(*resolveOptions)
-
-type resolveOptions struct{}
 
 // Config is what NewResolver builds a resolver from. Everything in it is fixed
 // for the life of the process.
@@ -258,8 +256,37 @@ func (r *Resolver) Resolve(ctx context.Context, name Name, opts ...Option) (Reso
 		rollout = RolloutAuto
 	}
 
+	// An image a reconciled object's spec sets, deployed as written.
+	if image, ok, err := specImage(o.objects, name); err != nil {
+		return Resolution{}, fmt.Errorf("image %s: %w", name, err)
+	} else if ok {
+		ref, err := ParseReference(image)
+		if err != nil {
+			return Resolution{}, fmt.Errorf("image %s: the spec sets %w", name, err)
+		}
+		return r.finish(ref, Resolution{From: SourceSpec, Rollout: rollout}, false), nil
+	}
+
 	if ref, ok := r.overrides[name]; ok {
 		return r.finish(ref, Resolution{From: SourceOverride, Rollout: rollout}, mirrors(entry, nil)), nil
+	}
+
+	// The control plane's image, node-agent's default below every override.
+	if o.controlPlane != nil {
+		if name != Name(NodeAgent) {
+			return Resolution{}, fmt.Errorf("image %s: DefaultFrom applies to %s alone", name, NodeAgent)
+		}
+		image, err := controlPlaneImage(o.controlPlane)
+		if err != nil {
+			return Resolution{}, fmt.Errorf("image %s: %w", name, err)
+		}
+		if image != "" {
+			ref, err := ParseReference(image)
+			if err != nil {
+				return Resolution{}, fmt.Errorf("image %s: the control plane names %w", name, err)
+			}
+			return r.finish(ref, Resolution{From: SourceControlPlane, Rollout: rollout}, false), nil
+		}
 	}
 
 	ref, err := r.releaseImage(m.Image)

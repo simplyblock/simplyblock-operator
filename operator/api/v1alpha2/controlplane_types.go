@@ -193,6 +193,7 @@ type LocalControlPlane struct {
 	// skip that check and that drain, so it is refused.
 	// +kubebuilder:validation:Required
 	// +simplyblock:operatorManaged
+	// +simplyblock:image=simplyblock
 	Image crdtypes.ImageReference `json:"image"`
 
 	// ImagePullPolicy controls when that image is pulled.
@@ -475,6 +476,7 @@ type ManagedControlPlane struct {
 	// StorageCluster on a managed deployment must get an image from here or
 	// from its own spec.
 	// +optional
+	// +simplyblock:image=-
 	StorageNodeImage crdtypes.ImageReference `json:"storageNodeImage,omitempty"`
 }
 

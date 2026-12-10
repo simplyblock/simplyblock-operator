@@ -388,6 +388,7 @@ type DiscoverSpec struct {
 	// states it once rather than editing every draft before approving it.
 	// Unstated, each takes the default the draft's own field documents.
 	// +optional
+	// +simplyblock:image=-
 	Images *DeploymentImages `json:"images,omitempty"`
 }
 
