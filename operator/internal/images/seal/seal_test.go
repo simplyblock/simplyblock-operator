@@ -7,6 +7,9 @@ package seal
 
 import (
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -49,10 +52,10 @@ func (f *fixture) index(repo, tag string, platforms ...string) string {
 		if err != nil {
 			f.t.Fatal(err)
 		}
-		os, arch, _ := strings.Cut(p, "/")
+		system, arch, _ := strings.Cut(p, "/")
 		idx = mutate.AppendManifests(idx, mutate.IndexAddendum{
 			Add:        img,
-			Descriptor: v1.Descriptor{Platform: &v1.Platform{OS: os, Architecture: arch}},
+			Descriptor: v1.Descriptor{Platform: &v1.Platform{OS: system, Architecture: arch}},
 		})
 	}
 	ref, err := name.NewTag(f.host + "/" + repo + ":" + tag)
@@ -127,6 +130,14 @@ images:
     alternatives:
       - channel: Certified
         image: PINNED
+  snapshot-controller:
+    image: REG/simplyblock-io/snapshot-controller:v8.2.0
+    alternatives:
+      - environment: OpenShift
+        reject: true
+    repositories:
+      Certified: CERT/certified/snapshot-controller
+
   ebs-csi-driver:
     environment: EKS
     image: REG/simplyblock-io/aws-ebs-csi-driver:v1.40.0
@@ -143,9 +154,9 @@ func (f *fixture) release() (map[string]string, string) {
 		"simplyblock-io/csi-snapshotter:v8.2.0",
 		"simplyblock-io/csi-snapshotter:v8.7.0",
 		"simplyblock-io/csi-provisioner:v5.1.0",
+		"simplyblock-io/snapshot-controller:v8.2.0",
 		"simplyblock-io/aws-ebs-csi-driver:v1.40.0",
 		"redhat/ose-csi-provisioner:v4.22",
-		"simplyblock-io/simplyblock-operator:v26.4.0",
 	} {
 		repo, tag, _ := strings.Cut(ref, ":")
 		digests[f.host+"/"+ref] = f.index(repo, tag, both...)
@@ -156,10 +167,7 @@ func (f *fixture) release() (map[string]string, string) {
 }
 
 func (f *fixture) seal(base []byte) (Result, error) {
-	return Seal(f.t.Context(), base, Options{
-		Release:       "v26.4.0",
-		OperatorImage: f.host + "/simplyblock-io/simplyblock-operator:v26.4.0",
-	})
+	return Seal(f.t.Context(), base, Options{Release: "v26.4.0"})
 }
 
 func TestTheSealResolvesEveryTag(t *testing.T) { // U-154, U-157
@@ -264,12 +272,43 @@ func TestAManifestListMissingAPlatformStopsTheSeal(t *testing.T) { // U-53
 	}
 }
 
-func TestAPlaceholderLeftOverStopsTheSeal(t *testing.T) { // U-155
+func TestASealNeedsAReleaseTag(t *testing.T) {
 	f := newFixture(t)
 	_, pinned := f.release()
-	_, err := Seal(t.Context(), f.base(pinned), Options{})
-	if err == nil || !strings.Contains(err.Error(), "release") {
-		t.Errorf("err = %v, want one saying no release tag was given", err)
+	for _, release := range []string{"", "main", "pr.1113"} {
+		if _, err := Seal(t.Context(), f.base(pinned), Options{Release: release}); err == nil ||
+			!strings.Contains(err.Error(), "release tag") {
+			t.Errorf("release %q: err = %v, want one refusing it as a release tag", release, err)
+		}
+	}
+}
+
+// A base file naming a release key, even an empty one, is refused before any
+// registry is asked: nothing has been pushed for these images.
+func TestABaseFileNamingAReleaseIsRefusedFirst(t *testing.T) {
+	f := newFixture(t)
+	base := strings.Replace(string(f.base(f.cert+"/x/y:v1@sha256:"+strings.Repeat("0", 64))),
+		"version: 1\n", "version: 1\nrelease: \"\"\n", 1)
+	if _, err := f.seal([]byte(base)); err == nil || !strings.Contains(err.Error(), "names a release already") {
+		t.Errorf("err = %v, want the release key refused before the registry", err)
+	}
+}
+
+// The sealed file is the base file with the images replaced: its blank lines
+// stay, and a header says what it is.
+func TestTheSealedFileKeepsTheBaseFilesLayout(t *testing.T) {
+	f := newFixture(t)
+	_, pinned := f.release()
+	res, err := f.seal(f.base(pinned))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed := string(res.Sealed)
+	if !strings.HasPrefix(sealed, "# The sealed image list of v26.4.0") {
+		t.Errorf("the sealed file opens with\n%s", sealed[:min(len(sealed), 120)])
+	}
+	if !strings.Contains(sealed, "\n\nimages:\n") || !strings.Contains(sealed, "version: 1\nrelease: v26.4.0\n") {
+		t.Errorf("the layout changed:\n%s", sealed)
 	}
 }
 
@@ -307,10 +346,52 @@ func TestTheMirrorListHoldsEveryImage(t *testing.T) { // U-54, U-57
 		at(up("csi-provisioner"), up("csi-provisioner:v5.1.0")),
 		at(f.cert+"/redhat/ose-csi-provisioner", f.cert+"/redhat/ose-csi-provisioner:v4.22"),
 		at(up("aws-ebs-csi-driver"), up("aws-ebs-csi-driver:v1.40.0")), // EKS only, still mirrored
-		at(up("simplyblock-operator"), up("simplyblock-operator:v26.4.0")),
+		// OpenShift rejects the snapshot controller, so the certified channel,
+		// whose environment is OpenShift, has no copy of it.
+		at(up("snapshot-controller"), up("snapshot-controller:v8.2.0")),
+		// The operator image is not the seal's: the released one is built
+		// after it, and the release workflow adds it.
 	}
 	slices.Sort(want)
 	if !slices.Equal(res.Mirror, want) {
 		t.Errorf("images.txt =\n%s\nwant\n%s", strings.Join(res.Mirror, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// The line rewrite reaches every image the repository's base file writes, and
+// changes nothing else a parser reads.
+func TestTheRewriteReachesEveryImageOfTheBaseFile(t *testing.T) {
+	base, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "images.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := images.Parse(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed := map[string]string{}
+	for _, e := range list.Images {
+		for _, image := range imagesOf(e) {
+			ref, err := images.ParseReference(images.Substitute(image, "v26.4.0", "26.4.0"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			ref.Digest = "sha256:" + strings.Repeat("e", 64)
+			sealed[image] = ref.String()
+		}
+	}
+	out, err := rewrite(base, "v26.4.0", sealed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := images.Parse(out)
+	if err != nil {
+		t.Fatalf("the rewritten file does not parse: %v", err)
+	}
+	if err := checkSealed(got); err != nil {
+		t.Error(err)
+	}
+	if len(got.Images) != len(list.Images) || !reflect.DeepEqual(got.Channels, list.Channels) {
+		t.Error("the rewrite changed more than the images")
 	}
 }

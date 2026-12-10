@@ -13,11 +13,11 @@
 package seal
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -38,11 +38,6 @@ type Options struct {
 	// ${version} its version form (images.VersionOf).
 	Release string
 
-	// OperatorImage is the released operator image, which images.txt lists
-	// beside the list's images. A tag without a digest is resolved. Empty
-	// leaves it out.
-	OperatorImage string
-
 	// Remote configures every registry request: credentials and transport.
 	Remote []remote.Option
 }
@@ -50,12 +45,15 @@ type Options struct {
 // Result is what a seal produces.
 type Result struct {
 	// Sealed is the sealed file: the base file with every image written as
-	// repo:tag@digest and release set, its comments kept.
+	// repo:tag@digest and release set, under a header saying so, and its
+	// layout and comments otherwise kept line for line.
 	Sealed []byte
 
-	// Mirror is images.txt: every image of every entry and alternative, each
-	// copy a channel's repository holds, and the operator image, one
-	// repo@digest per line, sorted, and unique.
+	// Mirror is images.txt without the operator image: every image of every
+	// entry and alternative, and each copy a channel's repository holds of an
+	// image the channel resolves to on its environment, one repo@digest per
+	// line, sorted, and unique. The released operator image is built after
+	// the seal, from the sealed file, so the release workflow adds it.
 	Mirror []string
 }
 
@@ -64,15 +62,18 @@ type Result struct {
 // not hold, an image that is not a manifest list, or a manifest list missing
 // one of Platforms.
 func Seal(ctx context.Context, base []byte, opts Options) (Result, error) {
-	if opts.Release == "" {
-		return Result{}, errors.New("no release tag to seal for")
+	if !images.IsReleaseTag(opts.Release) {
+		return Result{}, fmt.Errorf("%q is not a release tag, such as v26.4.0", opts.Release)
+	}
+	if named, err := namesRelease(base); err != nil || named {
+		if err != nil {
+			return Result{}, err
+		}
+		return Result{}, errors.New("the file names a release already, so it is sealed or broken")
 	}
 	list, err := images.Parse(base)
 	if err != nil {
 		return Result{}, err
-	}
-	if list.Release != "" {
-		return Result{}, fmt.Errorf("the file is sealed already, for %s", list.Release)
 	}
 	r := &resolver{ctx: ctx, opts: append([]remote.Option{remote.WithContext(ctx)}, opts.Remote...),
 		release: opts.Release, version: images.VersionOf(opts.Release), sealed: map[string]string{}}
@@ -86,14 +87,6 @@ func Seal(ctx context.Context, base []byte, opts Options) (Result, error) {
 			}
 		}
 	}
-	var operator string
-	if opts.OperatorImage != "" {
-		sealed, err := r.resolve(opts.OperatorImage)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("the operator image: %w", err))
-		}
-		operator = sealed
-	}
 	if len(errs) > 0 {
 		return Result{}, errors.Join(errs...)
 	}
@@ -106,7 +99,10 @@ func Seal(ctx context.Context, base []byte, opts Options) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("the sealed file does not parse: %w", err)
 	}
-	mirror, err := mirrorList(sealedList, operator)
+	if err := checkSealed(sealedList); err != nil {
+		return Result{}, err
+	}
+	mirror, err := mirrorList(sealedList)
 	if err != nil {
 		return Result{}, err
 	}
@@ -172,9 +168,6 @@ func (r *resolver) resolve(image string) (string, error) {
 	if err := checkPlatforms(desc); err != nil {
 		return "", fmt.Errorf("image %s: %w", image, err)
 	}
-	if ref.Digest != "" && ref.Digest != desc.Digest.String() {
-		return "", fmt.Errorf("image %s: the registry answers with digest %s", image, desc.Digest)
-	}
 	ref.Digest = desc.Digest.String()
 	return ref.String(), nil
 }
@@ -206,93 +199,104 @@ func checkPlatforms(desc *remote.Descriptor) error {
 	return nil
 }
 
-// rewrite writes base with every image replaced by its sealed form and the
-// release recorded after version, keeping the comments.
-func rewrite(base []byte, release string, sealed map[string]string) ([]byte, error) {
+// namesRelease reports whether base has a top-level release key, whatever
+// its value.
+func namesRelease(base []byte) (bool, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(base, &doc); err != nil {
-		return nil, err
+		return false, err
 	}
 	if doc.Kind != yaml.DocumentNode || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
-		return nil, errors.New("the base file is not one mapping")
+		return false, errors.New("the base file is not one mapping")
 	}
 	root := doc.Content[0]
-	at := 0
 	for i := 0; i < len(root.Content); i += 2 {
-		if root.Content[i].Value == "version" {
-			at = i + 2
+		if root.Content[i].Value == "release" {
+			return true, nil
 		}
 	}
-	root.Content = slices.Insert(root.Content, at,
-		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "release"},
-		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: release})
-	replaceImages(root, sealed)
-
-	var out bytes.Buffer
-	enc := yaml.NewEncoder(&out)
-	enc.SetIndent(2)
-	if err := enc.Encode(&doc); err != nil {
-		return nil, err
-	}
-	if err := enc.Close(); err != nil {
-		return nil, err
-	}
-	return out.Bytes(), nil
+	return false, nil
 }
 
-// replaceImages replaces the value of every image key below n.
-func replaceImages(n *yaml.Node, sealed map[string]string) {
-	if n.Kind == yaml.MappingNode {
-		for i := 0; i+1 < len(n.Content); i += 2 {
-			key, value := n.Content[i], n.Content[i+1]
-			if key.Value == "image" && value.Kind == yaml.ScalarNode {
-				if s, ok := sealed[value.Value]; ok {
-					value.Value = s
+// imageLine is a line whose value is an image: `image: <ref>`, as a key of a
+// mapping or the first key of a list item, quoted or not, with an optional
+// trailing comment.
+var imageLine = regexp.MustCompile(`^(\s*(?:- )?image:\s*)(["']?)([^"'\s#]+)(["']?)(\s*(?:#.*)?)$`)
+
+// rewrite writes base line for line, with every image replaced by its sealed
+// form, the release recorded after version, and a header saying the file is
+// sealed. Rewriting lines keeps the blank lines and comments a YAML encoder
+// drops, since the release asset is read by people too.
+func rewrite(base []byte, release string, sealed map[string]string) ([]byte, error) {
+	out := []string{
+		"# The sealed image list of " + release + ", written by simplyblock-seal-images",
+		"# (design-image-list.md §5.2): every image is pinned by its digest. The",
+		"# comments below are the base file's.",
+		"#",
+	}
+	inserted := false
+	for _, line := range strings.Split(string(base), "\n") {
+		if m := imageLine.FindStringSubmatch(line); m != nil {
+			if s, ok := sealed[m[3]]; ok {
+				line = m[1] + m[2] + s + m[4] + m[5]
+			}
+		}
+		out = append(out, line)
+		if !inserted && strings.HasPrefix(line, "version:") {
+			out = append(out, "release: "+release)
+			inserted = true
+		}
+	}
+	if !inserted {
+		return nil, errors.New("the base file has no top-level version key to record the release after")
+	}
+	return []byte(strings.Join(out, "\n")), nil
+}
+
+// checkSealed fails on an image the rewrite left without a digest, which an
+// image written in a form the line rewrite does not read would be.
+func checkSealed(list *images.List) error {
+	var errs []error
+	for _, entry := range slices.Sorted(maps.Keys(list.Images)) {
+		for _, image := range imagesOf(list.Images[entry]) {
+			if ref, err := images.ParseReference(image); err != nil || ref.Digest == "" {
+				errs = append(errs, fmt.Errorf("%s: the sealed file keeps %s unsealed", entry, image))
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// mirrorList is images.txt for a sealed list: every image the list writes,
+// and the copies the channels' repositories hold of what each channel
+// resolves to on its environment.
+func mirrorList(list *images.List) ([]string, error) {
+	var out []string
+	add := func(image string) error {
+		ref, err := images.ParseReference(image)
+		if err != nil {
+			return err
+		}
+		out = append(out, images.Reference{Repository: ref.Repository, Digest: ref.Digest}.String())
+		return nil
+	}
+	for _, entry := range slices.Sorted(maps.Keys(list.Images)) {
+		for _, image := range imagesOf(list.Images[entry]) {
+			if err := add(image); err != nil {
+				return nil, fmt.Errorf("%s: %w", entry, err)
+			}
+		}
+		for _, channel := range slices.Sorted(maps.Keys(list.Channels)) {
+			resolved, err := list.ChannelImages(entry, list.Channels[channel].Environment, channel)
+			if err != nil {
+				return nil, err
+			}
+			for _, image := range resolved {
+				if err := add(image.Image); err != nil {
+					return nil, fmt.Errorf("%s: %w", entry, err)
 				}
 			}
 		}
-	}
-	for _, c := range n.Content {
-		replaceImages(c, sealed)
-	}
-}
-
-// mirrorList is images.txt for a sealed list and the sealed operator image.
-func mirrorList(list *images.List, operator string) ([]string, error) {
-	var out []string
-	add := func(ref images.Reference) {
-		out = append(out, images.Reference{Repository: ref.Repository, Digest: ref.Digest}.String())
-	}
-	for _, entryName := range slices.Sorted(maps.Keys(list.Images)) {
-		entry := list.Images[entryName]
-		chosenByChannel := map[string]bool{}
-		for _, a := range entry.Alternatives {
-			if a.Channel != "" && a.Image != "" {
-				chosenByChannel[a.Image] = true
-			}
-		}
-		for _, image := range imagesOf(entry) {
-			ref, err := images.ParseReference(image)
-			if err != nil {
-				return nil, fmt.Errorf("%s: %w", entryName, err)
-			}
-			add(ref)
-			if chosenByChannel[image] {
-				continue
-			}
-			// The resolver moves an image no channel alternative chose to
-			// the channel's repository, keeping its digest.
-			for _, repository := range entry.Repositories {
-				add(ref.MoveTo(repository))
-			}
-		}
-	}
-	if operator != "" {
-		ref, err := images.ParseReference(operator)
-		if err != nil {
-			return nil, err
-		}
-		add(ref)
 	}
 	slices.Sort(out)
 	return slices.Compact(out), nil

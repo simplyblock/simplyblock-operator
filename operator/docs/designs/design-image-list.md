@@ -668,8 +668,11 @@ The sealed file is published in five forms, all generated, none edited by hand:
 The sealed file states every image with its tag and digest, its alternatives and
 their matchers, and its channel repositories, so the documentation shows which
 image runs where without a second source. `images.txt` lists every image of
-every alternative and every channel repository, one `repo@digest` per line, with
-the operator image added, so one file serves every installation.
+every entry and alternative, the copies each channel's repositories hold of the
+images that channel resolves to on its environment, and the released operator
+image, one `repo@digest` per line, so one file serves every installation. The
+seal writes it without the operator image, which is built after the seal from
+the sealed file, and the seal job adds that image's digest once it is pushed.
 
 The CSV's `relatedImages` list what resolves on the channel's `environment`
 for the channel the bundle states, in every served state: for the certified bundle, the images on

@@ -33,7 +33,6 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 	fs.SetOutput(stderr)
 	base := fs.String("base", "images.yaml", "the base file to seal")
 	release := fs.String("release", "", "the release tag, such as v26.4.0")
-	operatorImage := fs.String("operator-image", "", "the released operator image, listed in images.txt")
 	sealed := fs.String("sealed", "images.sealed.yaml", "where to write the sealed file")
 	mirror := fs.String("mirror-list", "images.txt", "where to write images.txt")
 	if err := fs.Parse(args); err != nil {
@@ -47,9 +46,8 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 		return err
 	}
 	res, err := seal.Seal(ctx, raw, seal.Options{
-		Release:       *release,
-		OperatorImage: *operatorImage,
-		Remote:        []remote.Option{remote.WithAuthFromKeychain(authn.DefaultKeychain)},
+		Release: *release,
+		Remote:  []remote.Option{remote.WithAuthFromKeychain(authn.DefaultKeychain)},
 	})
 	if err != nil {
 		return err

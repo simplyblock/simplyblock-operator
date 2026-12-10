@@ -54,7 +54,6 @@ func TestTheCommandWritesTheSealedFileAndTheMirrorList(t *testing.T) {
 	t.Cleanup(server.Close)
 	host := strings.TrimPrefix(server.URL, "http://")
 	rebalancer := pushIndex(t, host+"/simplyblock-io/simplyblock-rebalancer:v26.4.0")
-	operator := pushIndex(t, host+"/simplyblock-io/simplyblock-operator:v26.4.0")
 
 	dir := t.TempDir()
 	base := filepath.Join(dir, "images.yaml")
@@ -66,7 +65,6 @@ func TestTheCommandWritesTheSealedFileAndTheMirrorList(t *testing.T) {
 	var stderr bytes.Buffer
 	err := run(t.Context(), []string{
 		"--base", base, "--release", "v26.4.0",
-		"--operator-image", host + "/simplyblock-io/simplyblock-operator:v26.4.0",
 		"--sealed", sealed, "--mirror-list", mirror,
 	}, &stderr)
 	if err != nil {
@@ -78,8 +76,7 @@ func TestTheCommandWritesTheSealedFileAndTheMirrorList(t *testing.T) {
 		t.Errorf("sealed file:\n%s", gotSealed)
 	}
 	gotMirror, _ := os.ReadFile(mirror)
-	want := host + "/simplyblock-io/simplyblock-operator@" + operator + "\n" +
-		host + "/simplyblock-io/simplyblock-rebalancer@" + rebalancer + "\n"
+	want := host + "/simplyblock-io/simplyblock-rebalancer@" + rebalancer + "\n"
 	if string(gotMirror) != want {
 		t.Errorf("images.txt =\n%s\nwant\n%s", gotMirror, want)
 	}

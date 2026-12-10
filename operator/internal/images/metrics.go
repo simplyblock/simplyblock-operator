@@ -38,6 +38,9 @@ func RecordSealed(r *Resolver) {
 // with a branch name, main, or pr.<number>.
 var releaseTag = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$`)
 
+// IsReleaseTag reports whether tag is one the release workflow pushes.
+func IsReleaseTag(tag string) bool { return releaseTag.MatchString(tag) }
+
 // UnsealedRelease reports whether a release build of the operator reads the
 // base file rather than the sealed one. Its images named by tag are then
 // pulled by tag, which an air-gapped node mirroring by digest cannot serve.
@@ -46,5 +49,5 @@ func (r *Resolver) UnsealedRelease() bool {
 		return false
 	}
 	op, err := ParseReference(r.operatorImage)
-	return err == nil && releaseTag.MatchString(op.Tag)
+	return err == nil && IsReleaseTag(op.Tag)
 }
