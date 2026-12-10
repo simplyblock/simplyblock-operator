@@ -428,10 +428,11 @@ type StorageNodeSpec struct {
 	// Slot is which storage-node slot on this worker the object occupies, counted
 	// from zero. A worker runs one node per socket per nodesPerSocket, and the
 	// slot is the position among them. It is the identity the operator keys on:
-	// the topology label the CSI driver reads is
-	// storage.simplyblock.io/storage-node-uuid.<clusterUUID>.<slot>, and the slot
-	// outlives the node filling it, because only the UUID behind it changes when a
-	// node is replaced or relocated.
+	// the operator labels the worker with
+	// simplyblock.io/storage-node-uuid.<clusterUUID>.<slot>, whose value is the
+	// UUID of the node filling the slot, and the CSI driver reads that label as a
+	// topology key. The slot outlives the node filling it: when a node is replaced
+	// or relocated, only the label's value changes.
 	// +kubebuilder:validation:Minimum=0
 	// +optional
 	// +k8s:immutable

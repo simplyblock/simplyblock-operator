@@ -449,8 +449,9 @@ spec:
       - description: CriticalThresholdSpec defines critical-level capacity thresholds.
         displayName: Critical Threshold
         path: criticalThreshold
-      - description: EnableNodeAffinity enables node-affinity placement for storage
-          components.
+      - description: EnableNodeAffinity keeps a volume's data on the storage node
+          that owns the volume, on a best-effort basis. It is not Kubernetes pod
+          affinity.
         displayName: Enable Node Affinity
         path: enableNodeAffinity
       - description: FabricType defines the storage fabric type.
