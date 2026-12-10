@@ -235,6 +235,11 @@ func snapshotMetadataServiceObject(d *simplyblockv1alpha2.SimplyblockDriver, ca 
 			"address":  snapshotMetadataAddress(d),
 			"caCert":   base64.StdEncoding.EncodeToString(ca),
 			"audience": driverName(d),
+			// The control plane computes a delta from the base snapshot
+			// itself, so a backup tool has to keep it until the next backup.
+			// A CRD older than external-snapshot-metadata v1.2.0 lacks the
+			// field, and the API server drops it with a warning.
+			"requireBaseSnapshotForDelta": true,
 		},
 	}}
 	u.SetGroupVersionKind(snapshotMetadataServiceGVK)
