@@ -505,6 +505,12 @@ func main() {
 		setupLog.Error(err, "unable to read the image list")
 		os.Exit(1)
 	}
+	// The control-plane install's images are resolved once, before any
+	// reconciler that builds a workload from them is set up.
+	if err := controlplanecontroller.SetImageResolver(context.Background(), imageResolver); err != nil {
+		setupLog.Error(err, "unable to resolve the control-plane install's images")
+		os.Exit(1)
+	}
 	if imageResolver.MirrorIgnored() {
 		setupLog.Info("SB_IMAGE_MIRROR_REGISTRY is ignored: the image channel leaves mirroring to the nodes",
 			"channel", imageResolver.Channel())

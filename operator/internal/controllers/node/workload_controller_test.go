@@ -91,21 +91,19 @@ func TestImageDefaultsToTheManagedControlPlanesStorageNodeImage(t *testing.T) {
 	}
 }
 
-// A managed control plane that names no storage-node image either leaves the
-// image list's node-agent entry, the control plane of the operator's own
-// release, rather than a DaemonSet nothing can build (test plan U-125).
-func TestImageFallsToTheListWhenTheManagedControlPlaneNamesNoStorageNodeImage(t *testing.T) {
+// A managed control plane that names no storage-node image either is a
+// deployment nothing can build a DaemonSet for, and that has to fail loudly.
+// The image list's node-agent entry does not stand in: it moves with every
+// operator release, and the node agents would roll on each upgrade before
+// the upgrade operation honors rollout: Upgrade (design-image-list.md §8.5).
+func TestImageErrorsWhenTheManagedControlPlaneNamesNoStorageNodeImage(t *testing.T) {
 	scheme := testsupport.NewScheme(t)
 	c := fake.NewClientBuilder().WithScheme(scheme).
 		WithObjects(managedControlPlaneSingleton()).
 		Build()
 	r := &StorageNodeWorkloadReconciler{Images: imagestest.Resolver(t), Client: c, Namespace: opsNamespace}
 
-	got, err := r.image(context.Background(), aStorageCluster())
-	if err != nil {
-		t.Fatalf("image: %v", err)
-	}
-	if want := "quay.io/simplyblock-io/simplyblock:26.4.0"; got != want {
-		t.Errorf("image = %q, want the list's node-agent entry %q", got, want)
+	if got, err := r.image(context.Background(), aStorageCluster()); err == nil {
+		t.Errorf("image = %q for a managed control plane naming no storage-node image, want an error", got)
 	}
 }

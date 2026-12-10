@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -56,20 +57,41 @@ var pinnedImage = regexp.MustCompile(`(?:image: "?|-image=|-config-reloader=)([^
 func Images() []string {
 	var out []string
 	for _, p := range All() {
-		raw, err := readManifest(p.file)
-		if err != nil {
-			panic(err) // the embedded set is fixed at build time
-		}
-		for _, m := range pinnedImage.FindAllStringSubmatch(string(raw), -1) {
-			out = append(out, m[1])
-		}
+		out = append(out, p.images()...)
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
 }
 
+// manifestImages caches the images each embedded manifest names, by file.
+// The prometheus-operator bundle alone is megabytes, and the set is fixed
+// at build time, so it is read once.
+var manifestImages sync.Map
+
+// images lists the images p's manifest names, sorted and unique.
+func (p Prerequisite) images() []string {
+	if cached, ok := manifestImages.Load(p.file); ok {
+		return cached.([]string)
+	}
+	raw, err := readManifest(p.file)
+	if err != nil {
+		panic(err) // the embedded set is fixed at build time
+	}
+	var refs []string
+	for _, m := range pinnedImage.FindAllStringSubmatch(string(raw), -1) {
+		refs = append(refs, m[1])
+	}
+	slices.Sort(refs)
+	refs = slices.Compact(refs)
+	manifestImages.Store(p.file, refs)
+	return refs
+}
+
 // ImageTable is what the manifests' images resolve to on one cluster.
 type ImageTable struct {
+	// MirrorRegistry is the registry the images are rewritten to, empty for
+	// none.
+	MirrorRegistry string
 	// Images maps a manifest's reference to the image to install.
 	Images map[string]string
 	// Rejected holds the references whose entry the list rejects here.
@@ -83,12 +105,18 @@ func ResolveImages(ctx context.Context, r *images.Resolver) (ImageTable, error) 
 	if r == nil {
 		return ImageTable{}, errors.New("no image resolver is configured")
 	}
-	byImage := map[string]images.Name{}
+	byImage, shared := map[string]images.Name{}, map[string]bool{}
 	for name, entry := range r.List().Images {
+		if _, seen := byImage[entry.Image]; seen {
+			shared[entry.Image] = true
+		}
 		byImage[entry.Image] = name
 	}
-	table := ImageTable{Images: map[string]string{}, Rejected: map[string]bool{}}
+	table := ImageTable{MirrorRegistry: r.MirrorRegistry(), Images: map[string]string{}, Rejected: map[string]bool{}}
 	for _, ref := range Images() {
+		if shared[ref] {
+			return ImageTable{}, fmt.Errorf("two entries of the image list name %s, which a prerequisite manifest names", ref)
+		}
 		name, ok := byImage[ref]
 		if !ok {
 			return ImageTable{}, fmt.Errorf("the image list has no entry for %s, which a prerequisite manifest names", ref)
@@ -109,16 +137,7 @@ func ResolveImages(ctx context.Context, r *images.Resolver) (ImageTable, error) 
 // Rejected reports whether the list rejects an image p installs on this
 // cluster, which keeps p off it.
 func (p Prerequisite) Rejected(table ImageTable) bool {
-	raw, err := readManifest(p.file)
-	if err != nil {
-		panic(err) // the embedded set is fixed at build time
-	}
-	for _, m := range pinnedImage.FindAllStringSubmatch(string(raw), -1) {
-		if table.Rejected[m[1]] {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(p.images(), func(ref string) bool { return table.Rejected[ref] })
 }
 
 // rewriteImages replaces every image reference in every string of obj with

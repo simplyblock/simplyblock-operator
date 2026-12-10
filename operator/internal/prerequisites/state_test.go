@@ -8,6 +8,8 @@ package prerequisites
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"testing"
 
@@ -163,5 +165,43 @@ func TestAMarkerWithoutItsWorkloadIsAbsent(t *testing.T) {
 	c = fake.NewClientBuilder().WithScheme(clientgoscheme.Scheme).WithObjects(class, deploy).Build()
 	if got, err := LocalPathProvisioner.State(ctx, c, opts); err != nil || got != Current {
 		t.Errorf("State with the provisioner Deployment = %v, %v; want Current", got, err)
+	}
+}
+
+// legacyDigest is the digest the operator wrote before the image list: the
+// manifest, then the mirror registry, then the namespace of a relocatable
+// add-on.
+func legacyDigest(t *testing.T, p Prerequisite, registry, namespace string) string {
+	t.Helper()
+	raw, err := readManifest(p.file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := sha256.New()
+	h.Write(raw)
+	h.Write([]byte{0})
+	h.Write([]byte(registry))
+	if p.relocatable {
+		h.Write([]byte{0})
+		h.Write([]byte(namespace))
+	}
+	return hex.EncodeToString(h.Sum(nil))[:16]
+}
+
+// An upgrade into the image list re-applies nothing: the digest of every
+// add-on is the one the previous operator wrote, mirrored or not, so neither
+// an upgrade nor a warning about an outdated install follows from the move.
+func TestTheDigestIsTheOneThePreviousOperatorWrote(t *testing.T) {
+	for _, registry := range []string{"", "mirror.example:5000"} {
+		table, err := ResolveImages(t.Context(), imagestest.Resolver(t, func(c *images.Config) { c.MirrorRegistry = registry }))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range All() {
+			opts := InstallOptions{Images: table, Namespace: "simplyblock"}
+			if got, want := p.Digest(opts), legacyDigest(t, p, registry, "simplyblock"); got != want {
+				t.Errorf("%s with mirror %q: digest %s, want the previous operator's %s", p.Name, registry, got, want)
+			}
+		}
 	}
 }

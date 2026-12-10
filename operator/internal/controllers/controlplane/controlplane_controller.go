@@ -843,9 +843,6 @@ func errorsAs[T error](err error, target *T) bool {
 // stamps status.lastChecked, and an unfiltered watch turns that write into
 // another reconcile, which probes and stamps again.
 func (r *ControlPlaneReconciler) SetupWithManager(mgr ctrl.Manager) error {
-	if err := SetImageResolver(context.Background(), r.Images); err != nil {
-		return err
-	}
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&simplyblockv1alpha2.ControlPlane{},
 			builder.WithPredicates(predicate.GenerationChangedPredicate{})).

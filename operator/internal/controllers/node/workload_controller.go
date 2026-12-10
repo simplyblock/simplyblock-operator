@@ -471,8 +471,8 @@ func (r *StorageNodeWorkloadReconciler) reconcileDaemonSet(
 // singleton's so that a deployment states the version once (§5.1). The image
 // list's node-agent entry decides (images.yaml): the cluster's own
 // spec.storageNodes.image, then an override, then the control plane's image,
-// a local control plane's own or a managed one's storageNodeImage, and the
-// list's entry where the control plane names none.
+// a local control plane's own or a managed one's storageNodeImage. Where the
+// control plane names none, the pass fails as it did before the list.
 func (r *StorageNodeWorkloadReconciler) image(
 	ctx context.Context, cluster *simplyblockv1alpha2.StorageCluster,
 ) (string, error) {
@@ -498,6 +498,14 @@ func (r *StorageNodeWorkloadReconciler) image(
 	res, err := r.Images.ResolveForCluster(ctx, client.ObjectKeyFromObject(cluster), images.NodeAgent, opts...)
 	if err != nil {
 		return "", err
+	}
+	// The list's own entry moves with every operator release, and the agents
+	// would roll on each upgrade before the upgrade operation honors rollout:
+	// Upgrade, so a deployment that names no image still fails loudly.
+	if res.From == images.SourceDefault {
+		return "", fmt.Errorf(
+			"spec.storageNodes.image is unset and ControlPlane %s states no managed image",
+			SingletonControlPlaneName)
 	}
 	return res.Image, nil
 }

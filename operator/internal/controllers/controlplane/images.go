@@ -30,7 +30,9 @@ var installEntries = []images.Name{
 
 var installImages atomic.Pointer[map[images.Name]string]
 
-// SetImageResolver resolves every image the install deploys. It fails when
+// SetImageResolver resolves every image the install deploys, once at startup
+// before any reconciler is set up, since the ControlPlane and ControlPlaneOps
+// reconcilers both build workloads from them. It fails when
 // one does not resolve, and when the FoundationDB monitor's tag is not the
 // database version this package writes, since the FoundationDB operator builds
 // the database's image from that tag.

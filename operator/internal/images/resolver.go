@@ -219,6 +219,10 @@ func (r *Resolver) Environment() Environment { return r.env }
 // List is the list the resolver read. A caller must not modify it.
 func (r *Resolver) List() *List { return r.list }
 
+// MirrorRegistry is the registry the resolver rewrites to, empty when none is
+// set or the channel ignores it.
+func (r *Resolver) MirrorRegistry() string { return r.mirror }
+
 // MirrorIgnored reports whether SB_IMAGE_MIRROR_REGISTRY is set and ignored,
 // because the channel declares mirror: false (§4.3).
 func (r *Resolver) MirrorIgnored() bool { return r.mirrorIgnored }

@@ -8,6 +8,9 @@ package prerequisites
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -177,5 +180,27 @@ func TestTheDigestFollowsTheImages(t *testing.T) {
 	}
 	if LocalPathProvisioner.Digest(InstallOptions{Images: plain}) == LocalPathProvisioner.Digest(InstallOptions{Images: mirror}) {
 		t.Error("a mirrored install has the digest of an unmirrored one")
+	}
+}
+
+// A manifest image two entries name as their default would resolve through
+// whichever the map yields first, so it is refused.
+func TestAManifestImageTwoEntriesNameIsRefused(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "images.yaml")
+	list := "version: 1\nimages:\n"
+	for i, ref := range Images() {
+		list += fmt.Sprintf("  entry-%d:\n    image: %s\n", i, ref)
+	}
+	list += "  twin:\n    image: " + Images()[0] + "\n"
+	if err := os.WriteFile(path, []byte(list), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := images.NewResolver(images.Config{ListPath: path, Distribution: inventory.DistributionVanilla,
+		Newest: imagestest.NothingServed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ResolveImages(t.Context(), r); err == nil || !strings.Contains(err.Error(), Images()[0]) {
+		t.Errorf("err = %v, want one naming the image two entries share", err)
 	}
 }

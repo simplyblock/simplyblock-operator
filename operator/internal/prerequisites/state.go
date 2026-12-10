@@ -12,14 +12,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"maps"
-	"slices"
-	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/simplyblock/simplyblock-operator/internal/images"
 )
 
 // AnnotationDigest records the manifest digest an installed object was built from.
@@ -56,7 +55,9 @@ func crdRef(name string) objectRef {
 
 // Digest identifies the manifest and the images it is installed with, so a new
 // operator release, a changed mirror, or a changed override all read as
-// Outdated.
+// Outdated. The mirror registry is hashed as the operator hashed it before the
+// image list, and only an image an override moves beyond the mirror adds to
+// it, so an upgrade into the list leaves every install's digest as it was.
 func (p Prerequisite) Digest(opts InstallOptions) string {
 	raw, err := readManifest(p.file)
 	if err != nil {
@@ -65,9 +66,12 @@ func (p Prerequisite) Digest(opts InstallOptions) string {
 	h := sha256.New()
 	h.Write(raw)
 	h.Write([]byte{0})
-	for _, ref := range slices.Sorted(maps.Keys(opts.Images.Images)) {
-		if resolved := opts.Images.Images[ref]; resolved != ref && strings.Contains(string(raw), ref) {
-			h.Write([]byte(ref + "=" + resolved + "\n"))
+	h.Write([]byte(opts.Images.MirrorRegistry))
+	for _, ref := range p.images() {
+		resolved, ok := opts.Images.Images[ref]
+		if ok && resolved != mirrorMoved(ref, opts.Images.MirrorRegistry) {
+			h.Write([]byte{0})
+			h.Write([]byte(ref + "=" + resolved))
 		}
 	}
 	if p.relocatable {
@@ -140,4 +144,14 @@ func CRDNames() []string {
 		}
 	}
 	return names
+}
+
+// mirrorMoved is ref moved to registry, as the image list's mirror rewrite moves
+// it, or ref itself without a registry.
+func mirrorMoved(ref, registry string) string {
+	parsed, err := images.ParseReference(ref)
+	if err != nil || registry == "" {
+		return ref
+	}
+	return parsed.Mirror(registry).String()
 }
