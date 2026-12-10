@@ -23,6 +23,8 @@ import (
 	"github.com/simplyblock/atlas/controlplane"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+
+	"github.com/simplyblock/simplyblock-operator/internal/images/imagestest"
 )
 
 // newEnvJoinWorld is newJoinWorld on the shared apiserver. Every object it
@@ -106,7 +108,7 @@ func newEnvJoinWorld(t *testing.T) *joinWorld {
 	ops.UID = ""
 	create(ops)
 
-	w.r = &PersistentVolumeOpsReconciler{
+	w.r = &PersistentVolumeOpsReconciler{Images: imagestest.Resolver(t),
 		Client:   c,
 		Reader:   c,
 		Scheme:   scheme.Scheme,

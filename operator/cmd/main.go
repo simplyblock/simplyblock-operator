@@ -1155,6 +1155,7 @@ func main() {
 		swapPeers = volumecontrollers.LinkSwapPeers(csiPeers)
 	}
 	if err := (&volumecontrollers.PersistentVolumeOpsReconciler{
+		Images:   imageResolver,
 		Client:   mgr.GetClient(),
 		Scheme:   mgr.GetScheme(),
 		Recorder: mgr.GetEventRecorder("persistentvolumeops-controller"),
@@ -1172,6 +1173,7 @@ func main() {
 	// otherwise driving the redesigned kind.
 	if legacyVolumeMigration {
 		if err := (&volumecontrollers.VolumeMigrationReconciler{
+			Images:   imageResolver,
 			Client:   mgr.GetClient(),
 			Scheme:   mgr.GetScheme(),
 			Recorder: mgr.GetEventRecorder("volumemigration-controller"),
@@ -1410,6 +1412,7 @@ func main() {
 		os.Exit(1)
 	}
 	if err := (&controller.StorageNodeLatencyReconciler{
+		Images: imageResolver,
 		Client: mgr.GetClient(),
 		Scheme: mgr.GetScheme(),
 		// FIXME: test environments use the WebAPI provisioner to explicitly create the
@@ -1473,6 +1476,7 @@ func main() {
 		os.Exit(1)
 	}
 	if err := (&controller.ReplicationSlotReconciler{
+		Images:   imageResolver,
 		Client:   mgr.GetClient(),
 		Scheme:   mgr.GetScheme(),
 		Recorder: mgr.GetEventRecorder("replicationslot-controller"),
@@ -1660,7 +1664,9 @@ func main() {
 	go func() {
 		<-webhookReady
 		mgr.GetWebhookServer().Register("/mutate-v1-pod-simplyblock-rebalancer",
-			&webhook.Admission{Handler: &internalwebhook.SimplyblockRebalancerInjector{Client: mgr.GetClient()}})
+			&webhook.Admission{Handler: &internalwebhook.SimplyblockRebalancerInjector{
+				Client: mgr.GetClient(), Images: imageResolver,
+			}})
 		setupLog.Info("registered simplyblock-rebalancer mutating webhook")
 
 		mgr.GetWebhookServer().Register("/validate-storage-simplyblock-io-v1alpha2-storagenode",

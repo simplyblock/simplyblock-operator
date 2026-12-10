@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/simplyblock/atlas/ptr"
+	"github.com/simplyblock/simplyblock-operator/internal/images"
 	"github.com/simplyblock/simplyblock-operator/internal/volumemigration"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -58,6 +59,9 @@ type StorageNodeLatencyReconciler struct {
 	// APIClient queries the simplyblock REST API to resolve a storage node's
 	// data-network IP from its NIC listing. Independent of the provisioner.
 	APIClient *webapi.Client
+
+	// Images resolves the rebalancer image (images.yaml).
+	Images *images.Resolver
 }
 
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=storagenodesets,verbs=get;list;watch
@@ -93,7 +97,7 @@ func (r *StorageNodeLatencyReconciler) Reconcile(ctx context.Context, req ctrl.R
 	}
 	// The latency/baseline Jobs reuse the existing top-level rebalancer image
 	// (VolumeMigrationSettings.RebalancerImage); there is no separate image.
-	vms := volumemigration.GetConfig(clusterCR.Spec.VolumeMigrationSettings)
+	vms := volumemigration.GetConfig(ctx, r.Images, clusterCR)
 	rebalancerImage := ptr.From(vms.RebalancerImage, "")
 	if rebalancerImage == "" {
 		log.Info("RebalancerImage not configured; latency benchmark disabled")

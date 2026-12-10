@@ -618,7 +618,7 @@ func (r *PersistentVolumeOpsReconciler) createPathJob(
 	if err != nil {
 		return err
 	}
-	placement, err := vmigration.JobPlacementOf(ctx, r.Client, subject.namespace(), subject.clusterUUID)
+	placement, err := vmigration.JobPlacementOf(ctx, r.Client, r.Images, subject.namespace(), subject.clusterUUID)
 	if err != nil {
 		return err
 	}

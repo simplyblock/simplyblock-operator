@@ -56,6 +56,7 @@ import (
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/driver"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/stepclaim"
+	"github.com/simplyblock/simplyblock-operator/internal/images"
 	vmigration "github.com/simplyblock/simplyblock-operator/internal/volumemigration"
 )
 
@@ -144,6 +145,9 @@ type PersistentVolumeOpsReconciler struct {
 	// Clock is the time the suspend window is measured against, so a test can
 	// close it. Nil is the wall clock.
 	Clock func() time.Time
+
+	// Images resolves the rebalancer image (images.yaml).
+	Images *images.Resolver
 }
 
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=persistentvolumeops,verbs=get;list;watch;create;update;patch;delete
