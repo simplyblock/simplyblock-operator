@@ -39,8 +39,8 @@ const maxStorageNodesPerMember = 32
 
 // splitMembers splits every tier the builder produced into the node sets of its
 // members, and reports what the labels it read leave for a reviewer. A tier
-// that fits one member and shares one region and one network is left as the
-// builder drafted it.
+// that fits one member and shares one region and one device class is left as
+// the builder drafted it.
 func splitMembers(
 	sets []simplyblockv1alpha2.NodeSet, workers []Worker, grouper Grouper, slots int32,
 ) ([]simplyblockv1alpha2.NodeSet, []Finding) {
@@ -111,7 +111,10 @@ func dealTier(workers []Worker, capacity int) ([]member, int, []Finding) {
 	regions := map[string]struct{}{}
 	for _, worker := range workers {
 		region := worker.Kube.Labels[corev1.LabelTopologyRegion]
-		key := region + "\x00" + worker.Mgmt.Name + "\x00" + strings.Join(worker.Data, ",") + "\x00" + string(worker.Class)
+		// Interface names are not part of the key. Each storage node is added
+		// with its own group's NICs, so workers that name them differently
+		// share a member as different groups of it.
+		key := region + "\x00" + string(worker.Class)
 		partitions[key] = append(partitions[key], worker)
 		regionOf[key] = region
 		regions[region] = struct{}{}
@@ -150,7 +153,7 @@ func dealTier(workers []Worker, capacity int) ([]member, int, []Finding) {
 		}
 		if numbered[value] == 0 {
 			findings = append(findings, Finding{Reason: PlacementGroupInvalid, Message: fmt.Sprintf(
-				"%s=%s is carried by workers in different regions or on different networks, which cannot "+
+				"%s=%s is carried by workers in different regions or of different device classes, which cannot "+
 					"share a member, so its workers are drafted into %d node sets",
 				PlacementGroupLabel, value, valuePartitions[value])})
 		}
@@ -195,7 +198,7 @@ func placementGroupsOf(workers []Worker) (map[string][]Worker, []Worker, []Findi
 			names = append(names, worker.Name)
 		}
 		findings = append(findings, Finding{Reason: PlacementGroupLabelIncomplete, Message: fmt.Sprintf(
-			"%s %s no %s label while other workers on the same network do, so %s split by size: "+
+			"%s %s no %s label while other workers of the same region and device class do, so %s split by size: "+
 				"label %s to choose %s member",
 			strings.Join(names, ", "), plural(len(names), "carries", "carry"), PlacementGroupLabel,
 			plural(len(names), "it is", "they are"), plural(len(names), "it", "them"),
