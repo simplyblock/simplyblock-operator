@@ -9,6 +9,7 @@ package images
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -225,6 +226,12 @@ func TestServedVersionsAreAskedOnlyWhenAnAlternativeNamesOne(t *testing.T) { // 
 	match(t, "node-probe", talos, s)
 	if s.asked != 0 {
 		t.Errorf("asked %d times for an entry without an apiVersion alternative", s.asked)
+	}
+}
+
+func TestATieErrorNamesItsEntryOnlyWhereItKnowsIt(t *testing.T) {
+	if got := (&TieError{A: "environment=OpenShift", B: "channel=Upstream"}).Error(); strings.Contains(got, "entry :") {
+		t.Errorf("message %q names an empty entry", got)
 	}
 }
 

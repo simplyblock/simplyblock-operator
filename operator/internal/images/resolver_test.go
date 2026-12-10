@@ -129,16 +129,39 @@ func TestTheResolverReadsTheFileAtTheListPath(t *testing.T) { // U-158
 }
 
 func TestNoFileAtTheListPathStopsTheResolver(t *testing.T) { // U-160
-	_, err := NewResolver(Config{ListPath: filepath.Join(t.TempDir(), "absent.yaml"), Distribution: inventory.DistributionVanilla})
+	_, err := NewResolver(Config{ListPath: filepath.Join(t.TempDir(), "absent.yaml"), Distribution: inventory.DistributionVanilla, Newest: serving().newest})
 	if err == nil {
 		t.Fatal("NewResolver succeeded without a file")
 	}
 }
 
 func TestAnInvalidFileStopsTheResolver(t *testing.T) { // I-14 (unit)
-	_, err := NewResolver(Config{ListPath: writeList(t, "version: 1\nimages: [\n"), Distribution: inventory.DistributionVanilla})
+	_, err := NewResolver(Config{ListPath: writeList(t, "version: 1\nimages: [\n"), Distribution: inventory.DistributionVanilla, Newest: serving().newest})
 	if err == nil {
 		t.Fatal("NewResolver accepted a file that does not parse")
+	}
+}
+
+func TestAResolverWithoutAServedAnswerIsRefused(t *testing.T) {
+	if _, err := NewResolver(Config{ListPath: writeList(t, resolverList), Distribution: inventory.DistributionVanilla}); err == nil {
+		t.Error("a resolver that cannot ask which versions are served was built")
+	}
+}
+
+// The top-level environment states where a component is deployed, which the
+// deploying caller decides, as the EBS prerequisites do on their own EKS
+// check. Resolve answers wherever it is asked, and the records omit the entry
+// where it is not deployed.
+func TestResolveAnswersForAnEntryDeployedElsewhere(t *testing.T) {
+	list := `version: 1
+images:
+  ebs-csi-driver:
+    image: public.ecr.aws/ebs-csi-driver/aws-ebs-csi-driver:v1.67.1
+    environment: EKS
+`
+	r := newResolver(t, Config{ListPath: writeList(t, list)})
+	if res := resolve(t, r, EBSCSIDriver); res.Image != "public.ecr.aws/ebs-csi-driver/aws-ebs-csi-driver:v1.67.1" {
+		t.Errorf("ebs-csi-driver on Vanilla: %+v", res)
 	}
 }
 
@@ -151,7 +174,7 @@ func TestTheChannel(t *testing.T) { // U-151
 	if r := newResolver(t, Config{Channel: "OpenShiftCertified"}); r.Channel() != ChannelOpenShiftCertified {
 		t.Errorf("channel %s", r.Channel())
 	}
-	_, err := NewResolver(Config{ListPath: writeList(t, resolverList), Distribution: inventory.DistributionVanilla, Channel: "RancherCertified"})
+	_, err := NewResolver(Config{ListPath: writeList(t, resolverList), Distribution: inventory.DistributionVanilla, Newest: serving().newest, Channel: "RancherCertified"})
 	if err == nil || !strings.Contains(err.Error(), "RancherCertified") {
 		t.Errorf("an undeclared channel: err = %v", err)
 	}

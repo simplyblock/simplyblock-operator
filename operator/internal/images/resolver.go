@@ -168,6 +168,9 @@ func NewResolver(cfg Config) (*Resolver, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 
+	if cfg.Newest == nil {
+		return nil, fmt.Errorf("the image resolver needs a way to ask which API versions are served")
+	}
 	channel := Channel(cfg.Channel)
 	if channel == "" {
 		channel = ChannelUpstream

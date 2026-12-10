@@ -17,8 +17,9 @@ import (
 var (
 	// pathComponent is one lowercase component of a repository path.
 	pathComponent = regexp.MustCompile(`^[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*$`)
-	// hostComponent is a registry host, with an optional port.
-	hostComponent = regexp.MustCompile(`^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?)(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?)*(?::[0-9]+)?$`)
+	// hostComponent is a registry host, a domain or a bracketed IPv6 literal,
+	// with an optional port.
+	hostComponent = regexp.MustCompile(`^(?:(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?)(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?)*|\[[0-9a-fA-F:.]+\])(?::[0-9]+)?$`)
 	tagPattern    = regexp.MustCompile(`^[\w][\w.-]{0,127}$`)
 	digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 )
@@ -37,7 +38,9 @@ type Reference struct {
 	Digest string
 }
 
-// ParseReference parses a reference. It names a tag, a digest, or both.
+// ParseReference parses a reference. It names a tag, a digest, both, or
+// neither, which a runtime pulls as latest. The list's own images name a tag,
+// which Parse checks.
 func ParseReference(s string) (Reference, error) {
 	var ref Reference
 	rest := s
@@ -52,9 +55,6 @@ func ParseReference(s string) (Reference, error) {
 		if !tagPattern.MatchString(ref.Tag) {
 			return Reference{}, fmt.Errorf("image %q: the tag %q is not a valid tag", s, ref.Tag)
 		}
-	}
-	if ref.Tag == "" && ref.Digest == "" {
-		return Reference{}, fmt.Errorf("image %q names neither a tag nor a digest", s)
 	}
 	if err := validRepository(rest); err != nil {
 		return Reference{}, fmt.Errorf("image %q: %w", s, err)
@@ -118,8 +118,12 @@ func (r Reference) Mirror(registry string) Reference {
 		return r
 	}
 	parts := strings.Split(r.Repository, "/")
-	if hasHost(parts) {
+	switch {
+	case hasHost(parts):
 		parts = parts[1:]
+	case len(parts) == 1:
+		// A Docker Hub short name is library/<name> on the registry.
+		parts = []string{"library", parts[0]}
 	}
 	r.Repository = strings.TrimSuffix(registry, "/") + "/" + strings.Join(parts, "/")
 	return r

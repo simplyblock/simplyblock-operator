@@ -119,7 +119,11 @@ type TieError struct {
 }
 
 func (e *TieError) Error() string {
-	return fmt.Sprintf("entry %s: the alternatives %s and %s both match with equal specificity", e.Entry, e.A, e.B)
+	msg := fmt.Sprintf("the alternatives %s and %s both match with equal specificity", e.A, e.B)
+	if e.Entry != "" {
+		msg = fmt.Sprintf("entry %s: %s", e.Entry, msg)
+	}
+	return msg
 }
 
 // Match matches the entry against the environment and the newest served
