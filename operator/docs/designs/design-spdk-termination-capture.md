@@ -503,6 +503,16 @@ now is tried again on the next pass and never fails the node's sync.
   change, so neither would a second reading), `ttlSecondsAfterFinished: 3600`,
   owner reference to the StorageNode, 100m CPU and 512Mi requested, 2Gi memory
   limit.
+- **A refused pod is retried.** The worker can refuse the pod before it runs,
+  and the crash's own core can be the reason: on cluster_81 the 2.2 GiB
+  uncompressed core of an abort put the worker under DiskPressure, and the
+  kubelet holds that condition for its five-minute transition period. A Job
+  whose every pod failed with a `status.reason` and no container ever started
+  read nothing, so it is not a failed analysis: it is deleted and a new one
+  (named with the attempt) started 6 minutes later, up to 4 attempts.
+  `coreAnalysis.attempts`, `retryAt` and `message` show the wait. A failed Job
+  that left no termination message is reported with the Job's own failure
+  reason, such as `DeadlineExceeded`.
 - **Result:** `status.lastTermination.coreAnalysis`: `state` (`Pending`,
   `Analyzed`, `Failed`), the Job and image, the `signal`, up to 20 `frames`,
   the `output` path, and a `message` for a failure or an inexact image.

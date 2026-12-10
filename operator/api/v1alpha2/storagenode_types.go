@@ -812,9 +812,20 @@ type StorageNodeCoreAnalysis struct {
 	// +optional
 	Output string `json:"output,omitempty"`
 
-	// Message says why an analysis failed.
+	// Message says why an analysis failed, or why a Pending one waits.
 	// +optional
 	Message string `json:"message,omitempty"`
+
+	// Attempts is how many analysis Jobs were started. The worker can refuse
+	// the pod before it runs, as a worker under DiskPressure does, and the
+	// abort's own core can be what put it there; the analysis is then tried
+	// again, a few times.
+	// +optional
+	Attempts int32 `json:"attempts,omitempty"`
+
+	// RetryAt is when a refused analysis is started again.
+	// +optional
+	RetryAt *metav1.Time `json:"retryAt,omitempty"`
 }
 
 // v1alpha2 is the storage version in the manifests this repository ships, which

@@ -610,6 +610,14 @@ spec:
                     coreAnalysis:
                       description: CoreAnalysis is what gdb made of the core, for an end that crashed.
                       properties:
+                        attempts:
+                          description: |-
+                            Attempts is how many analysis Jobs were started. The worker can refuse
+                            the pod before it runs, as a worker under DiskPressure does, and the
+                            abort's own core can be what put it there; the analysis is then tried
+                            again, a few times.
+                          format: int32
+                          type: integer
                         frames:
                           description: Frames are the faulting thread's top frames, innermost first.
                           items:
@@ -623,10 +631,14 @@ spec:
                           description: Job is the analysis Job's name.
                           type: string
                         message:
-                          description: Message says why an analysis failed.
+                          description: Message says why an analysis failed, or why a Pending one waits.
                           type: string
                         output:
                           description: Output is where the full gdb output is on the worker.
+                          type: string
+                        retryAt:
+                          description: RetryAt is when a refused analysis is started again.
+                          format: date-time
                           type: string
                         signal:
                           description: Signal is the signal the process died of, as gdb read it from the core.

@@ -11,6 +11,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -286,5 +287,119 @@ func TestGdbsSummaryIsReadIntoASignalAndFrames(t *testing.T) {
 	signal, frames := parseCoreAnalysis(gdbSummary + strings.Repeat("#9  0x1 in deep () at x.c:1\n", 40))
 	if signal != "SIGSEGV" || len(frames) != maxCoreFrames {
 		t.Errorf("signal %q, %d frames; want SIGSEGV and %d", signal, len(frames), maxCoreFrames)
+	}
+}
+
+// refuse makes the kubelet refuse the Job's pod before it ran, the way a worker
+// under DiskPressure does: the pod fails with a reason and no container ever
+// started, and the Job counts it as failed.
+func refuse(t *testing.T, c client.Client, job *batchv1.Job, reason, message string) {
+	t.Helper()
+	ctx := context.Background()
+	job.Status.Failed = 1
+	if err := c.Status().Update(ctx, job); err != nil {
+		if err := c.Update(ctx, job); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: job.Name + "-x", Namespace: job.Namespace,
+			Labels: map[string]string{"job-name": job.Name}},
+		Status: corev1.PodStatus{Phase: corev1.PodFailed, Reason: reason, Message: message},
+	}
+	if err := c.Create(ctx, pod); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// at moves the core analysis's clock to now+d for the rest of the test.
+func at(t *testing.T, d time.Duration) {
+	t.Helper()
+	moved := time.Now().Add(d)
+	previous := coreAnalysisNow
+	coreAnalysisNow = func() time.Time { return moved }
+	t.Cleanup(func() { coreAnalysisNow = previous })
+}
+
+func TestAnAnalysisPodTheWorkerRefusedIsTriedAgainLater(t *testing.T) {
+	// Live on cluster_81: the abort's own core put the worker under DiskPressure
+	// for the kubelet's five-minute transition period, and the analysis pod,
+	// created within it, was refused before it ran. Nothing was analysed, so
+	// nothing failed.
+	r, c := crashedNode(t, aSegfault())
+	first := analysisJobs(t, c)[0]
+	refuse(t, c, &first, "Evicted", "The node had condition: [DiskPressure]. ")
+
+	settle(t, r)
+
+	a := nodeRead(t, c).Status.LastTermination.CoreAnalysis
+	if a.State != simplyblockv1alpha2.CoreAnalysisPending || a.Job != "" || a.Attempts != 1 || a.RetryAt == nil ||
+		!strings.Contains(a.Message, "DiskPressure") {
+		t.Fatalf("coreAnalysis = %+v, want Pending with no Job, 1 attempt, a retry time and the reason", a)
+	}
+	if jobs := analysisJobs(t, c); len(jobs) != 0 {
+		t.Errorf("%d Jobs, want the refused one deleted", len(jobs))
+	}
+	if got := phaseEvents(r); len(got) != 0 {
+		t.Errorf("events %q for a refusal that will be retried", got)
+	}
+
+	settle(t, r)
+	if jobs := analysisJobs(t, c); len(jobs) != 0 {
+		t.Fatalf("%d Jobs before the retry time, want none", len(jobs))
+	}
+
+	at(t, coreAnalysisRetryDelay+time.Second)
+	settle(t, r)
+
+	jobs := analysisJobs(t, c)
+	if len(jobs) != 1 || jobs[0].Name == first.Name {
+		t.Fatalf("Jobs %v after the retry time, want one new Job", jobs)
+	}
+	a = nodeRead(t, c).Status.LastTermination.CoreAnalysis
+	if a.State != simplyblockv1alpha2.CoreAnalysisPending || a.Job != jobs[0].Name || a.Attempts != 2 || a.RetryAt != nil {
+		t.Errorf("coreAnalysis = %+v, want Pending on the second Job", a)
+	}
+
+	finish(t, c, &jobs[0], true, gdbSummary)
+	settle(t, r)
+	if a := nodeRead(t, c).Status.LastTermination.CoreAnalysis; a.State != simplyblockv1alpha2.CoreAnalysisAnalyzed || a.Message != "" {
+		t.Errorf("coreAnalysis = %+v, want Analyzed with the refusal forgotten", a)
+	}
+}
+
+func TestAnAnalysisTheWorkerKeepsRefusingFailsSayingWhy(t *testing.T) {
+	r, c := crashedNode(t, aSegfault())
+	for attempt := 1; attempt <= maxCoreAnalysisAttempts; attempt++ {
+		jobs := analysisJobs(t, c)
+		if len(jobs) != 1 {
+			t.Fatalf("attempt %d: %d Jobs, want 1", attempt, len(jobs))
+		}
+		refuse(t, c, &jobs[0], "Evicted", "The node had condition: [DiskPressure]. ")
+		settle(t, r)
+		at(t, time.Duration(attempt)*(coreAnalysisRetryDelay+time.Second))
+		settle(t, r)
+	}
+
+	a := nodeRead(t, c).Status.LastTermination.CoreAnalysis
+	if a.State != simplyblockv1alpha2.CoreAnalysisFailed || !strings.Contains(a.Message, "refused") ||
+		!strings.Contains(a.Message, "DiskPressure") {
+		t.Fatalf("coreAnalysis = %+v, want Failed saying the worker refused it and why", a)
+	}
+	expectEvent(t, oneEvent(t, r), "Warning "+SpdkCoreAnalysisFailed, "DiskPressure")
+}
+
+func TestAFailedJobThatLeftNoMessageSaysWhatKubernetesSaid(t *testing.T) {
+	r, c := crashedNode(t, aSegfault())
+	job := analysisJobs(t, c)[0]
+	job.Status.Conditions = []batchv1.JobCondition{{Type: batchv1.JobFailed, Status: corev1.ConditionTrue,
+		Reason: "DeadlineExceeded", Message: "Job was active longer than specified deadline"}}
+	finish(t, c, &job, false, "")
+
+	settle(t, r)
+
+	a := nodeRead(t, c).Status.LastTermination.CoreAnalysis
+	if a.State != simplyblockv1alpha2.CoreAnalysisFailed || !strings.Contains(a.Message, "DeadlineExceeded") {
+		t.Fatalf("coreAnalysis = %+v, want Failed naming the Job's own reason", a)
 	}
 }

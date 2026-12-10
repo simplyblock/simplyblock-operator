@@ -19,6 +19,7 @@ import (
 	"hash/fnv"
 	"path"
 	"strings"
+	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -52,7 +53,16 @@ const (
 
 	coreAnalysisDeadlineSeconds = int64(600)
 	coreAnalysisTTLSeconds      = int32(3600)
+
+	// maxCoreAnalysisAttempts is how many times an analysis whose pod the
+	// worker refused is started. coreAnalysisRetryDelay outlasts the kubelet's
+	// five-minute DiskPressure transition period, which a large core starts.
+	maxCoreAnalysisAttempts = 4
+	coreAnalysisRetryDelay  = 6 * time.Minute
 )
+
+// coreAnalysisNow is the clock a refused analysis is retried by.
+var coreAnalysisNow = time.Now
 
 // The categories whose end leaves a core worth reading: the crashes, and an
 // abort the control plane could not place, whose stack is the only clue left.
@@ -133,14 +143,21 @@ func analysisImage(t *simplyblockv1alpha2.StorageNodeTermination, node *simplybl
 
 // coreAnalysisJobName is the one Job of one end of one node, so a retried
 // reconcile finds the Job it created rather than creating another.
-func coreAnalysisJobName(node *simplyblockv1alpha2.StorageNode, terminationID string) string {
+//
+// A retry after the worker refused the pod is a new Job, so its name carries
+// the attempt.
+func coreAnalysisJobName(node *simplyblockv1alpha2.StorageNode, terminationID string, attempt int32) string {
 	h := fnv.New32a()
 	_, _ = h.Write([]byte(string(node.UID) + "/" + terminationID))
 	id := strings.ReplaceAll(node.Status.UUID, "-", "")
 	if len(id) > 12 {
 		id = id[:12]
 	}
-	return fmt.Sprintf("%s%s-%08x", coreAnalysisJobPrefix, id, h.Sum32())
+	name := fmt.Sprintf("%s%s-%08x", coreAnalysisJobPrefix, id, h.Sum32())
+	if attempt > 1 {
+		name = fmt.Sprintf("%s-%d", name, attempt)
+	}
+	return name
 }
 
 // coreAnalysisScript reads the core with gdb: the full output to the worker,
@@ -178,7 +195,7 @@ fi
 // node's worker, from image.
 func buildCoreAnalysisJob(
 	node *simplyblockv1alpha2.StorageNode, cluster *simplyblockv1alpha2.StorageCluster,
-	t *simplyblockv1alpha2.StorageNodeTermination, hostCore, image string,
+	t *simplyblockv1alpha2.StorageNodeTermination, hostCore, image string, attempt int32,
 ) *batchv1.Job {
 	directoryOrCreate := corev1.HostPathDirectoryOrCreate
 	var tolerations []corev1.Toleration
@@ -187,7 +204,7 @@ func buildCoreAnalysisJob(
 	}
 	return &batchv1.Job{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      coreAnalysisJobName(node, t.ID),
+			Name:      coreAnalysisJobName(node, t.ID, attempt),
 			Namespace: node.Namespace,
 			Labels: map[string]string{
 				"app.kubernetes.io/component":      coreAnalysisComponent,
@@ -284,30 +301,15 @@ func (r *StorageNodeReconciler) analyseCore(
 	if current != nil && current.State != simplyblockv1alpha2.CoreAnalysisPending {
 		return nil, nil
 	}
-	if current == nil {
-		hostCore, ok := hostCorePath(t.Core)
-		if !ok {
-			return &simplyblockv1alpha2.StorageNodeCoreAnalysis{State: simplyblockv1alpha2.CoreAnalysisFailed,
-				Message: fmt.Sprintf("the core %s is not in a directory the analysis can mount", t.Core)}, nil
+	if current == nil || current.Job == "" {
+		if current != nil && current.RetryAt != nil && coreAnalysisNow().Before(current.RetryAt.Time) {
+			return nil, nil
 		}
-		image, exact := analysisImage(t, node)
-		if image == "" {
-			return &simplyblockv1alpha2.StorageNodeCoreAnalysis{State: simplyblockv1alpha2.CoreAnalysisFailed,
-				Message: "no image is known that the process ran, so its symbols cannot be matched"}, nil
+		var attempts int32
+		if current != nil {
+			attempts = current.Attempts
 		}
-		job := buildCoreAnalysisJob(node, cluster, t, hostCore, image)
-		if err := r.Create(ctx, job); err != nil && !apierrors.IsAlreadyExists(err) {
-			return nil, err
-		}
-		pending := &simplyblockv1alpha2.StorageNodeCoreAnalysis{
-			State: simplyblockv1alpha2.CoreAnalysisPending, Job: job.Name, Image: image,
-			Output: path.Join(terminationRecords, t.ID, coreAnalysisOutputFile),
-		}
-		if !exact {
-			pending.Message = "the image is the node's current one, not a digest of the one that crashed; " +
-				"its symbols match only if it has not changed since"
-		}
-		return pending, nil
+		return r.startCoreAnalysis(ctx, node, cluster, t, attempts+1)
 	}
 
 	var job batchv1.Job
@@ -322,20 +324,25 @@ func (r *StorageNodeReconciler) analyseCore(
 	if job.Status.Succeeded == 0 && job.Status.Failed == 0 {
 		return nil, nil
 	}
-	message, err := r.jobTerminationMessage(ctx, &job)
+	pods, err := r.jobPods(ctx, &job)
 	if err != nil {
 		return nil, err
 	}
+	if job.Status.Succeeded == 0 {
+		if refusal, refused := refusedBeforeRunning(pods); refused {
+			return r.retryRefusedAnalysis(ctx, &job, current, refusal)
+		}
+	}
+	message := jobTerminationMessage(pods)
 	done := *current
 	done.Signal, done.Frames = parseCoreAnalysis(message)
+	done.RetryAt = nil
 	if job.Status.Succeeded > 0 && len(done.Frames) > 0 {
-		done.State = simplyblockv1alpha2.CoreAnalysisAnalyzed
+		done.State, done.Message = simplyblockv1alpha2.CoreAnalysisAnalyzed, ""
 	} else {
 		done.State = simplyblockv1alpha2.CoreAnalysisFailed
-		done.Message = strings.TrimSpace(message)
-		if done.Message == "" {
-			done.Message = "the analysis Job failed without saying why"
-		}
+		done.Message = firstNonEmpty(strings.TrimSpace(message),
+			firstNonEmpty(jobFailure(&job), "the analysis Job failed without saying why"))
 		if len(done.Message) > maxFrameChars {
 			done.Message = done.Message[:maxFrameChars]
 		}
@@ -343,22 +350,118 @@ func (r *StorageNodeReconciler) analyseCore(
 	return &done, nil
 }
 
-// jobTerminationMessage is what the analysis container left in its
-// termination message, "" when it left none.
-func (r *StorageNodeReconciler) jobTerminationMessage(ctx context.Context, job *batchv1.Job) (string, error) {
+// startCoreAnalysis creates the analysis Job for attempt and returns the
+// Pending analysis on it.
+func (r *StorageNodeReconciler) startCoreAnalysis(
+	ctx context.Context, node *simplyblockv1alpha2.StorageNode, cluster *simplyblockv1alpha2.StorageCluster,
+	t *simplyblockv1alpha2.StorageNodeTermination, attempt int32,
+) (*simplyblockv1alpha2.StorageNodeCoreAnalysis, error) {
+	hostCore, ok := hostCorePath(t.Core)
+	if !ok {
+		return &simplyblockv1alpha2.StorageNodeCoreAnalysis{State: simplyblockv1alpha2.CoreAnalysisFailed,
+			Message: fmt.Sprintf("the core %s is not in a directory the analysis can mount", t.Core)}, nil
+	}
+	image, exact := analysisImage(t, node)
+	if image == "" {
+		return &simplyblockv1alpha2.StorageNodeCoreAnalysis{State: simplyblockv1alpha2.CoreAnalysisFailed,
+			Message: "no image is known that the process ran, so its symbols cannot be matched"}, nil
+	}
+	job := buildCoreAnalysisJob(node, cluster, t, hostCore, image, attempt)
+	if err := r.Create(ctx, job); err != nil && !apierrors.IsAlreadyExists(err) {
+		return nil, err
+	}
+	pending := &simplyblockv1alpha2.StorageNodeCoreAnalysis{
+		State: simplyblockv1alpha2.CoreAnalysisPending, Job: job.Name, Image: image, Attempts: attempt,
+		Output: path.Join(terminationRecords, t.ID, coreAnalysisOutputFile),
+	}
+	if !exact {
+		pending.Message = "the image is the node's current one, not a digest of the one that crashed; " +
+			"its symbols match only if it has not changed since"
+	}
+	return pending, nil
+}
+
+// retryRefusedAnalysis deletes a Job whose pod the worker refused and waits
+// to start another, or, after maxCoreAnalysisAttempts, fails the analysis.
+// A refused pod never read the core, so the refusal says nothing about it.
+func (r *StorageNodeReconciler) retryRefusedAnalysis(
+	ctx context.Context, job *batchv1.Job, current *simplyblockv1alpha2.StorageNodeCoreAnalysis, refusal string,
+) (*simplyblockv1alpha2.StorageNodeCoreAnalysis, error) {
+	next := *current
+	attempts := max(current.Attempts, 1)
+	if attempts >= maxCoreAnalysisAttempts {
+		next.State = simplyblockv1alpha2.CoreAnalysisFailed
+		next.RetryAt = nil
+		next.Message = fmt.Sprintf("the worker refused the analysis pod %d times, last: %s", attempts, refusal)
+		if len(next.Message) > maxFrameChars {
+			next.Message = next.Message[:maxFrameChars]
+		}
+		return &next, nil
+	}
+	if err := r.Delete(ctx, job, client.PropagationPolicy(metav1.DeletePropagationBackground)); err != nil &&
+		!apierrors.IsNotFound(err) {
+		return nil, err
+	}
+	retryAt := metav1.NewTime(coreAnalysisNow().Add(coreAnalysisRetryDelay))
+	next.Job, next.Attempts, next.RetryAt = "", attempts, &retryAt
+	next.Message = fmt.Sprintf("the worker refused the analysis pod (%s); trying again at %s",
+		refusal, retryAt.UTC().Format(time.RFC3339))
+	if len(next.Message) > maxFrameChars {
+		next.Message = next.Message[:maxFrameChars]
+	}
+	return &next, nil
+}
+
+// refusedBeforeRunning reports whether every pod of a failed Job was refused
+// by its worker before a container started (Evicted at admission, OutOfcpu,
+// NodeAffinity, ...), and the refusal.
+func refusedBeforeRunning(pods []corev1.Pod) (string, bool) {
+	refusal := ""
+	for _, pod := range pods {
+		if pod.Status.Phase != corev1.PodFailed || pod.Status.Reason == "" {
+			return "", false
+		}
+		for _, cs := range pod.Status.ContainerStatuses {
+			if cs.State.Running != nil || cs.State.Terminated != nil || cs.LastTerminationState.Terminated != nil {
+				return "", false
+			}
+		}
+		refusal = strings.TrimSpace(pod.Status.Reason + ": " + pod.Status.Message)
+	}
+	return refusal, refusal != ""
+}
+
+// jobFailure is the reason the Job itself gives for failing, such as
+// DeadlineExceeded, "" when it gives none.
+func jobFailure(job *batchv1.Job) string {
+	for _, c := range job.Status.Conditions {
+		if c.Type == batchv1.JobFailed && c.Status == corev1.ConditionTrue {
+			return strings.TrimSpace(c.Reason + ": " + c.Message)
+		}
+	}
+	return ""
+}
+
+func (r *StorageNodeReconciler) jobPods(ctx context.Context, job *batchv1.Job) ([]corev1.Pod, error) {
 	var pods corev1.PodList
 	if err := r.List(ctx, &pods, client.InNamespace(job.Namespace),
 		client.MatchingLabels{"job-name": job.Name}); err != nil {
-		return "", err
+		return nil, err
 	}
-	for _, pod := range pods.Items {
+	return pods.Items, nil
+}
+
+// jobTerminationMessage is what the analysis container left in its
+// termination message, "" when it left none.
+func jobTerminationMessage(pods []corev1.Pod) string {
+	for _, pod := range pods {
 		for _, cs := range pod.Status.ContainerStatuses {
 			if cs.Name == coreAnalysisContainer && cs.State.Terminated != nil {
-				return cs.State.Terminated.Message, nil
+				return cs.State.Terminated.Message
 			}
 		}
 	}
-	return "", nil
+	return ""
 }
 
 // syncCoreAnalysis takes the core analysis of the node's latest end one step
