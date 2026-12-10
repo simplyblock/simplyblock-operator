@@ -40,8 +40,8 @@ func servedWithout() (*metav1.APIResourceList, error) {
 	return &metav1.APIResourceList{APIResources: []metav1.APIResource{{Name: "appliedmanifestworks"}}}, nil
 }
 
-func served() (*metav1.APIResourceList, error) {
-	return &metav1.APIResourceList{APIResources: []metav1.APIResource{{Name: ocmManifestWorkResource}}}, nil
+func manifestWorkServed() (*metav1.APIResourceList, error) {
+	return &metav1.APIResourceList{APIResources: []metav1.APIResource{{Name: ocmManifestWorks.Resource}}}, nil
 }
 
 func discoveryError() (*metav1.APIResourceList, error) {
@@ -60,9 +60,9 @@ func instant(waits *[]time.Duration) func(time.Duration) <-chan time.Time {
 
 func TestWaitForResourceFindsManifestWorkInstalledLater(t *testing.T) {
 	disc := &scriptedDiscovery{answers: []func() (*metav1.APIResourceList, error){
-		notServed, servedWithout, discoveryError, served}}
+		notServed, servedWithout, discoveryError, manifestWorkServed}}
 	var waits []time.Duration
-	ok := waitForResource(context.Background(), logr.Discard(), disc, ocmWorkGroupVersion, ocmManifestWorkResource,
+	ok := waitForResource(context.Background(), logr.Discard(), disc, ocmManifestWorks,
 		time.Minute, 3*time.Minute, instant(&waits))
 	if !ok {
 		t.Fatal("waitForResource gave up although ManifestWork became served")
@@ -86,7 +86,7 @@ func TestWaitForResourceStopsWithItsContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	never := func(time.Duration) <-chan time.Time { return make(chan time.Time) }
-	if waitForResource(ctx, logr.Discard(), disc, ocmWorkGroupVersion, ocmManifestWorkResource,
+	if waitForResource(ctx, logr.Discard(), disc, ocmManifestWorks,
 		time.Minute, time.Minute, never) {
 		t.Fatal("waitForResource reported the resource served after its context ended")
 	}
@@ -96,7 +96,7 @@ func TestWaitForResourceStopsWithItsContext(t *testing.T) {
 }
 
 func TestOCMLateStartRegistersTheControllersOnce(t *testing.T) {
-	disc := &scriptedDiscovery{answers: []func() (*metav1.APIResourceList, error){notServed, served}}
+	disc := &scriptedDiscovery{answers: []func() (*metav1.APIResourceList, error){notServed, manifestWorkServed}}
 	var waits []time.Duration
 	registered := 0
 	o := &ocmLateStart{log: logr.Discard(), disc: disc, after: instant(&waits),
@@ -110,7 +110,7 @@ func TestOCMLateStartRegistersTheControllersOnce(t *testing.T) {
 }
 
 func TestOCMLateStartReportsARegistrationFailure(t *testing.T) {
-	disc := &scriptedDiscovery{answers: []func() (*metav1.APIResourceList, error){served}}
+	disc := &scriptedDiscovery{answers: []func() (*metav1.APIResourceList, error){manifestWorkServed}}
 	var waits []time.Duration
 	o := &ocmLateStart{log: logr.Discard(), disc: disc, after: instant(&waits),
 		register: func() error { return errors.New("boom") }}

@@ -20,6 +20,7 @@ import (
 	"github.com/simplyblock/atlas/controlplane"
 	"github.com/simplyblock/atlas/freeze/freezerpc"
 	atlaskube "github.com/simplyblock/atlas/kube"
+	"github.com/simplyblock/atlas/kube/served"
 	"github.com/simplyblock/atlas/link"
 	"github.com/simplyblock/atlas/placement/placementrpc"
 	atlasprom "github.com/simplyblock/atlas/prometheus"
@@ -39,9 +40,8 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/kubernetes"
@@ -102,44 +102,16 @@ const (
 	// openShiftConfigAPIGroup detects an OpenShift cluster for the NUMA device
 	// plugin's SELinux type, unrelated to the control plane's TLS provider.
 	openShiftConfigAPIGroup = "config.openshift.io"
-	// ocmWorkGroupVersion is OCM's work API group/version, and ocmManifestWorkResource
-	// the ManifestWork resource within it. ManifestWork is served only on the hub;
-	// a managed cluster serves the SAME group/version for AppliedManifestWork (the
-	// work-agent's local record) but NOT ManifestWork, so the presence check must
-	// be resource-level, not group-level — a group-level check sees the group as
-	// served everywhere AppliedManifestWork exists. The TestFailover controller
-	// watches ManifestWork, so it is registered only where ManifestWork is served.
-	ocmWorkGroupVersion     = "work.open-cluster-management.io/v1"
-	ocmManifestWorkResource = "manifestworks"
 )
 
-type serverGroupsGetter interface {
-	ServerGroups() (*metav1.APIGroupList, error)
-}
-
-type serverResourcesGetter interface {
-	ServerResourcesForGroupVersion(groupVersion string) (*metav1.APIResourceList, error)
-}
-
-// serverHasResource reports whether the API server serves the named resource in
-// the given group/version. Used to skip a controller that watches a kind the
-// cluster does not serve, since a watch whose cache can never sync takes the
-// whole manager down at startup. A group/version the server does not serve at
-// all is reported as absent rather than an error.
-func serverHasResource(discoveryClient serverResourcesGetter, groupVersion, resource string) (bool, error) {
-	list, err := discoveryClient.ServerResourcesForGroupVersion(groupVersion)
-	if err != nil {
-		if apierrors.IsNotFound(err) {
-			return false, nil
-		}
-		return false, fmt.Errorf("discover resources for %s: %w", groupVersion, err)
-	}
-	for _, r := range list.APIResources {
-		if r.Name == resource {
-			return true, nil
-		}
-	}
-	return false, nil
+// ocmManifestWorks is OCM's ManifestWork resource, which only the hub serves.
+// A managed cluster serves the same group version for AppliedManifestWork (the
+// work-agent's local record) without ManifestWork, so the check asks for the
+// resource: a check of the group version finds it served wherever
+// AppliedManifestWork exists. The TestFailover controller watches ManifestWork
+// and is registered only where ManifestWork is served.
+var ocmManifestWorks = schema.GroupVersionResource{
+	Group: "work.open-cluster-management.io", Version: "v1", Resource: "manifestworks",
 }
 
 func init() {
@@ -168,21 +140,9 @@ func init() {
 	// +kubebuilder:scaffold:scheme
 }
 
-// serverHasGroup reports whether the API server serves the named API group.
-func serverHasGroup(discoveryClient serverGroupsGetter, name string) (bool, error) {
-	groupList, err := discoveryClient.ServerGroups()
-	if err != nil {
-		return false, fmt.Errorf("discover API groups: %w", err)
-	}
-	for _, group := range groupList.Groups {
-		if group.Name == name {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
-func validateTLSConfiguration(discoveryClient serverGroupsGetter, providerSet bool, tlsProvider string) error {
+func validateTLSConfiguration(
+	ctx context.Context, discoveryClient discovery.ServerGroupsInterface, providerSet bool, tlsProvider string,
+) error {
 	if !providerSet {
 		return nil
 	}
@@ -190,11 +150,11 @@ func validateTLSConfiguration(discoveryClient serverGroupsGetter, providerSet bo
 		return fmt.Errorf("unsupported SB_TLS_PROVIDER %q", tlsProvider)
 	}
 
-	served, err := serverHasGroup(discoveryClient, certManagerAPIGroup)
+	isServed, err := served.GroupServed(ctx, discoveryClient, certManagerAPIGroup)
 	if err != nil {
 		return err
 	}
-	if served {
+	if isServed {
 		return nil
 	}
 	return fmt.Errorf("SB_TLS_PROVIDER=%q requires API group %q", tlsProvider, certManagerAPIGroup)
@@ -425,7 +385,8 @@ func main() {
 			setupLog.Error(err, "unable to initialize cluster discovery client for TLS validation")
 			os.Exit(1)
 		}
-		if err := validateTLSConfiguration(discoveryClient, webhookProviderSet, tlsProvider); err != nil {
+		err = validateTLSConfiguration(context.Background(), discoveryClient, webhookProviderSet, tlsProvider)
+		if err != nil {
 			setupLog.Error(err, "invalid TLS configuration")
 			os.Exit(1)
 		}
@@ -846,7 +807,7 @@ func main() {
 		setupLog.Error(err, "unable to build a discovery client")
 		os.Exit(1)
 	}
-	isOpenShift, err := serverHasGroup(controlPlaneDiscovery, openShiftConfigAPIGroup)
+	isOpenShift, err := served.GroupServed(context.Background(), controlPlaneDiscovery, openShiftConfigAPIGroup)
 	if err != nil {
 		setupLog.Error(err, "unable to tell whether this is an OpenShift cluster")
 		os.Exit(1)
@@ -1194,9 +1155,15 @@ func main() {
 	// registers, and a run without this client concludes it from the nodes
 	// alone rather than failing.
 	operatorOpsDiscovery, err := discovery.NewDiscoveryClientForConfig(cfg)
+	// servedAPIs is the one cache of served-API answers every reconciler asks,
+	// so one question is one discovery request per window for the operator.
+	// Without a client it refuses every question rather than answering one.
+	servedAPIs := &served.Cache{TTL: served.DefaultTTL}
 	if err != nil {
 		setupLog.Error(err, "unable to build a discovery client; "+
 			"a discovery run will read the distribution from the nodes alone")
+	} else {
+		servedAPIs.Discovery = operatorOpsDiscovery
 	}
 
 	// The discovery run's probe Jobs run the operator's own image, so that a Job
@@ -1303,7 +1270,7 @@ func main() {
 		Client:    mgr.GetClient(),
 		Scheme:    mgr.GetScheme(),
 		Recorder:  mgr.GetEventRecorder("simplyblockdriver-controller"),
-		Snapshots: &driver.DiscoveredSnapshotAPI{Discovery: operatorOpsDiscovery},
+		Snapshots: &driver.DiscoveredSnapshotAPI{Served: servedAPIs},
 		SiteLink:  driverSiteLink,
 		MDSState:  mdsStateCoordinator,
 		OnHosts:   mdsHosts.Update,
@@ -1484,7 +1451,7 @@ func main() {
 		setupLog.Error(err, "unable to build a discovery client to check for the OCM work API")
 		os.Exit(1)
 	}
-	hasManifestWork, err := serverHasResource(workDiscovery, ocmWorkGroupVersion, ocmManifestWorkResource)
+	hasManifestWork, err := served.ResourceServed(context.Background(), workDiscovery, ocmManifestWorks)
 	if err != nil {
 		setupLog.Error(err, "unable to determine whether the OCM ManifestWork resource is served")
 		os.Exit(1)
@@ -1528,7 +1495,7 @@ func main() {
 		// looking, and start the controllers once ManifestWork is served.
 		setupLog.Info("OCM ManifestWork resource not served yet; the TestFailover, "+
 			"StorageSiteDeployment, and StretchedCluster controllers start once it is (hub-only)",
-			"groupVersion", ocmWorkGroupVersion, "resource", ocmManifestWorkResource)
+			"resource", ocmManifestWorks)
 		if err := mgr.Add(&ocmLateStart{log: setupLog, disc: workDiscovery, register: registerOCMControllers}); err != nil {
 			setupLog.Error(err, "unable to add the OCM ManifestWork watcher")
 			os.Exit(1)
@@ -1548,7 +1515,7 @@ func main() {
 		}
 		return nil
 	}
-	hasVRG, err := serverHasResource(workDiscovery, ramenGroupVersion, ramenVRGResource)
+	hasVRG, err := served.ResourceServed(context.Background(), workDiscovery, ramenVRGs)
 	if err != nil {
 		setupLog.Error(err, "unable to determine whether Ramen's VolumeReplicationGroup is served")
 		os.Exit(1)
@@ -1577,7 +1544,7 @@ func main() {
 		}
 		return nil
 	}
-	hasCDI, err := serverHasResource(workDiscovery, cdiGroupVersion, cdiStorageProfileResource)
+	hasCDI, err := served.ResourceServed(context.Background(), workDiscovery, cdiStorageProfiles)
 	if err != nil {
 		setupLog.Error(err, "unable to determine whether CDI's StorageProfile is served")
 		os.Exit(1)

@@ -130,7 +130,10 @@ atlas/
 │   ├── index.go            shared index names + pure key funcs
 │   ├── informer.go         InformerResolver: client-go informer-backed Resolver
 │   ├── live.go             LiveResolver: uncached clientset-backed Resolver
-│   └── id.go               DNS-label-safe short ids / object names
+│   ├── id.go               DNS-label-safe short ids / object names
+│   └── served/             Whether the cluster serves a group, group version, resource, or kind
+│       ├── served.go       Groups, GroupServed, GroupVersionServed, ResourceServed, NewestVersion (discovery); KindServed, KindMapping (RESTMapper)
+│       └── cache.go        Cache: the discovery questions, answered from answers at most TTL old
 ├── controlplane/           Client for the simplyblock control-plane v2 API
 │   ├── client.go           Config + New (bearer auth, timeout)
 │   ├── ca_transport.go     ParseCABundle / CATransport: a remote cluster's own CA bundle, and nothing else, verifies it
@@ -652,6 +655,42 @@ name := kube.NameWithID("mig-" + pv.Name) // "<prefix>-<6 char id>", ≤63 chars
 ```
 
 Ids are random, not derived: retry with a fresh call on a name collision.
+
+#### Ask whether the cluster serves an API
+
+Before watching or reading a kind that a cluster may lack, ask `kube/served`.
+"Not served" comes only from a NotFound or a NoMatch. Every other error is
+returned, so nothing is concluded from a server that could not be reached. Ask
+for the resource rather than its group version when the group version is shared
+(OCM serves `work.open-cluster-management.io/v1` on every managed cluster, and
+lists `manifestworks` only on the hub):
+
+```go
+// at startup, before a manager exists: uncached
+ok, err := served.ResourceServed(ctx, disco, schema.GroupVersionResource{
+    Group: "work.open-cluster-management.io", Version: "v1", Resource: "manifestworks"})
+
+// in a reconciler: one shared cache for the process
+apis := &served.Cache{Discovery: disco, TTL: served.DefaultTTL}
+version, err := apis.NewestVersion(ctx, "groupsnapshot.storage.k8s.io", "v1", "v1beta2", "v1beta1")
+
+// by kind, through the manager's RESTMapper, which caches by itself
+mapping, err := served.KindMapping(mgr.GetRESTMapper(), gk, "v1", "v1beta2") // nil: none served
+```
+
+A `meta.IsNoMatchError` on the error of a `Get` or a `List` classifies a read
+that already happened and stays where it is. `served` is for asking first.
+
+_Today:_ the startup checks in `operator/cmd/main.go` (the TLS provider,
+OpenShift, ManifestWork, VolumeReplicationGroup, and StorageProfile) and the
+late-start runnables in `operator/cmd/*_late.go` ask uncached. The shared
+`served.Cache` is created in `operator/cmd/main.go` and answers
+`operator/internal/controllers/driver/discovery.go`. The RESTMapper questions
+are asked in `operator/internal/prerequisites`, `operator/internal/groupsnapshot`,
+`operator/internal/upgrade/discover/release.go`, and
+`operator/internal/controllers/controlplane/prometheus_migration.go`. In this
+library, `inventory.CollectEnvironment` and `inventory.CollectNetworkAttachments`
+ask uncached.
 
 ### Node & fabric
 

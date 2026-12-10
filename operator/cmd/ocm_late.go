@@ -8,6 +8,9 @@ import (
 	"time"
 
 	"github.com/go-logr/logr"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+
+	"github.com/simplyblock/atlas/kube/served"
 )
 
 const (
@@ -18,23 +21,25 @@ const (
 	ocmPollMaxInterval = 10 * time.Minute
 )
 
-// waitForResource polls discovery until the API server serves resource in
-// groupVersion, and reports true; false when ctx ends first. Discovery errors
+// waitForResource polls discovery until the API server serves resource, and
+// reports true, or false when ctx ends first. Discovery errors
 // are logged and polled through: they are as likely to be a passing API server
 // hiccup as a real absence. after is time.After outside of tests.
-func waitForResource(ctx context.Context, log logr.Logger, disc serverResourcesGetter, groupVersion, resource string,
-	interval, maxInterval time.Duration, after func(time.Duration) <-chan time.Time) bool {
+func waitForResource(
+	ctx context.Context, log logr.Logger, disc served.ResourceLister, resource schema.GroupVersionResource,
+	interval, maxInterval time.Duration, after func(time.Duration) <-chan time.Time,
+) bool {
 	for {
 		select {
 		case <-ctx.Done():
 			return false
 		case <-after(interval):
 		}
-		served, err := serverHasResource(disc, groupVersion, resource)
+		isServed, err := served.ResourceServed(ctx, disc, resource)
 		if err != nil {
 			log.Info("could not check whether the resource is served; trying again",
-				"groupVersion", groupVersion, "resource", resource, "error", err.Error())
-		} else if served {
+				"resource", resource, "error", err.Error())
+		} else if isServed {
 			return true
 		}
 		if interval *= 2; interval > maxInterval {
@@ -52,7 +57,7 @@ func waitForResource(ctx context.Context, log logr.Logger, disc serverResourcesG
 // so no restart of the process is needed.
 type ocmLateStart struct {
 	log      logr.Logger
-	disc     serverResourcesGetter
+	disc     served.ResourceLister
 	register func() error
 	after    func(time.Duration) <-chan time.Time
 }
@@ -63,12 +68,12 @@ func (o *ocmLateStart) Start(ctx context.Context) error {
 	if after == nil {
 		after = time.After
 	}
-	if !waitForResource(ctx, o.log, o.disc, ocmWorkGroupVersion, ocmManifestWorkResource,
+	if !waitForResource(ctx, o.log, o.disc, ocmManifestWorks,
 		ocmPollInterval, ocmPollMaxInterval, after) {
 		return nil
 	}
 	o.log.Info("OCM ManifestWork resource is now served; starting the TestFailover, "+
 		"StorageSiteDeployment, and StretchedCluster controllers",
-		"groupVersion", ocmWorkGroupVersion, "resource", ocmManifestWorkResource)
+		"resource", ocmManifestWorks)
 	return o.register()
 }

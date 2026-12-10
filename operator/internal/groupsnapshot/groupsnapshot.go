@@ -25,12 +25,13 @@ import (
 	"slices"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/simplyblock/atlas/kube/served"
 )
 
 // Group is the API group of the upstream VolumeGroupSnapshot kinds.
@@ -148,12 +149,12 @@ func DecodeVolumeGroupSnapshot(raw []byte) (*VolumeGroupSnapshot, error) {
 // on a version that may not be served.
 func get(ctx context.Context, c client.Client, kind string, key client.ObjectKey, out any) error {
 	gk := schema.GroupKind{Group: Group, Kind: kind}
-	mapping, err := c.RESTMapper().RESTMapping(gk, Versions...)
-	if meta.IsNoMatchError(err) {
-		return apierrors.NewNotFound(schema.GroupResource{Group: Group, Resource: kind}, key.Name)
-	}
+	mapping, err := served.KindMapping(c.RESTMapper(), gk, Versions...)
 	if err != nil {
 		return fmt.Errorf("resolve the served version of %s: %w", gk, err)
+	}
+	if mapping == nil {
+		return apierrors.NewNotFound(schema.GroupResource{Group: Group, Resource: kind}, key.Name)
 	}
 
 	u := &unstructured.Unstructured{}

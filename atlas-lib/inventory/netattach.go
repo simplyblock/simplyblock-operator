@@ -40,6 +40,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/dynamic"
+
+	"github.com/simplyblock/atlas/kube/served"
 )
 
 // NetworkAttachmentDefinitionResource is the kind's resource, as the dynamic
@@ -159,13 +161,13 @@ func CollectNetworkAttachments(ctx context.Context, source NetworkAttachmentSour
 	}
 
 	if source.Discovery != nil {
-		served, err := kindServed(source.Discovery)
+		isServed, err := served.ResourceServed(ctx, source.Discovery, NetworkAttachmentDefinitionResource)
 		switch {
 		case err != nil:
 			out.State, out.Detail = NetworkAttachmentsUnread, fmt.Sprintf("ask whether the cluster serves %s: %v",
 				NetworkAttachmentDefinitionResource.GroupResource(), err)
 			return out
-		case !served:
+		case !isServed:
 			out.State = NetworkAttachmentsNotServed
 			return out
 		}
@@ -193,21 +195,6 @@ func CollectNetworkAttachments(ctx context.Context, source NetworkAttachmentSour
 		return cmp.Or(cmp.Compare(a.Namespace, b.Namespace), cmp.Compare(a.Name, b.Name))
 	})
 	return out
-}
-
-// kindServed asks the discovery API whether the kind's group version lists the
-// resource.
-func kindServed(disco discovery.DiscoveryInterface) (bool, error) {
-	resources, err := disco.ServerResourcesForGroupVersion(NetworkAttachmentDefinitionResource.GroupVersion().String())
-	if apierrors.IsNotFound(err) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return slices.ContainsFunc(resources.APIResources, func(r metav1.APIResource) bool {
-		return r.Name == NetworkAttachmentDefinitionResource.Resource
-	}), nil
 }
 
 func networkAttachmentOf(item unstructured.Unstructured) NetworkAttachment {

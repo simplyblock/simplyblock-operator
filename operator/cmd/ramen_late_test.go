@@ -18,7 +18,7 @@ import (
 // on a kind the API server does not serve stops the whole manager.
 func TestTheVRGFollowerStartsOnceRamenIsInstalled(t *testing.T) {
 	vrgServed := func() (*metav1.APIResourceList, error) {
-		return &metav1.APIResourceList{APIResources: []metav1.APIResource{{Name: ramenVRGResource}}}, nil
+		return &metav1.APIResourceList{APIResources: []metav1.APIResource{{Name: ramenVRGs.Resource}}}, nil
 	}
 	disc := &scriptedDiscovery{answers: []func() (*metav1.APIResourceList, error){notServed, notServed, vrgServed}}
 	registered := 0
