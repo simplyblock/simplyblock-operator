@@ -21,12 +21,12 @@ implementing function, or `—` when the scenario is not yet covered. Every `—
 also appears in §8.
 
 **Axes selected:** distribution (Vanilla, OpenShift, EKS, Talos), installation
-channel (none, `Certified`), served API state (none, one version, several
-versions, changing at runtime), build kind (release with a sealed file,
-development without one), network (connected, air-gapped), operator namespace
-(the default `simplyblock`, a custom one), and `StorageCluster` count (one, two
-in one namespace, two of one name in two namespaces), which the per-cluster keys
-of design §8.7 read.
+channel (`Upstream`, `OpenShiftCertified`, a fixture second channel), served API
+state (none, one version, several versions, changing at runtime), build kind
+(release with the sealed file, release or development with the base file),
+network (connected, air-gapped), operator namespace (the default `simplyblock`,
+a custom one), and `StorageCluster` count (one, two in one namespace, two of one
+name in two namespaces), which the per-cluster keys of design §8.7 read.
 
 **Axes excluded:** cluster topology (node count), because no decision of the
 design reads it: an image resolves the same on one node and on fifty.
@@ -37,7 +37,7 @@ nothing is shared between them.
 
 ## 1. Unit Tests
 
-All rows run without a cluster, against fixture base files, fixture fragments,
+All rows run without a cluster, against fixture base files, a fixture registry,
 and a resolver built with a fixed distribution and a fake set of served
 versions. Numbering runs continuously across the groups below.
 
@@ -45,18 +45,18 @@ versions. Numbering runs continuously across the groups below.
 
 File: `operator/internal/images/list_test.go`
 
-| #    | Scenario                                                                          | Type     | Test |
-|------|-----------------------------------------------------------------------------------|----------|------|
-| U-01 | The repository's base file passes every validation rule                           | Positive | —    |
-| U-02 | A pinned entry without a digest is rejected, naming the entry                     | Negative | —    |
-| U-03 | An alternative without a digest is rejected, naming the entry and the alternative | Negative | —    |
-| U-04 | A built entry that carries a tag or a digest is rejected                          | Negative | —    |
-| U-05 | A built entry naming a build job that does not exist is rejected                  | Negative | —    |
-| U-06 | An alternative naming no matcher is rejected                                      | Negative | —    |
-| U-07 | Two alternatives of one entry naming the same matchers are rejected               | Negative | —    |
-| U-08 | An entry with no alternatives is valid                                            | Boundary | —    |
-| U-09 | An unknown field in an entry is rejected rather than ignored                      | Negative | —    |
-| U-10 | A file whose `version` is not 1 is rejected                                       | Negative | —    |
+| #        | Scenario                                                                     | Type     | Test |
+|----------|------------------------------------------------------------------------------|----------|------|
+| U-01     | The repository's base file passes every validation rule                      | Positive | —    |
+| ~~U-02~~ | Superseded by U-153: an image may name a tag the seal resolves (design §4.2) | Negative | —    |
+| ~~U-03~~ | Superseded by U-153: an alternative's image may name a tag the seal resolves | Negative | —    |
+| ~~U-04~~ | Superseded by U-153: no entry is built by a named job (design §5.1)          | Negative | —    |
+| ~~U-05~~ | Superseded by U-153: no entry names a build job (design §5.1)                | Negative | —    |
+| U-06     | An alternative naming no matcher is rejected                                 | Negative | —    |
+| U-07     | Two alternatives of one entry naming the same matchers are rejected          | Negative | —    |
+| U-08     | An entry with no alternatives is valid                                       | Boundary | —    |
+| U-09     | An unknown field in an entry is rejected rather than ignored                 | Negative | —    |
+| U-10     | A file whose `version` is not 1 is rejected                                  | Negative | —    |
 
 ### Exhaustive Tie Check (design §4.4)
 
@@ -89,17 +89,17 @@ File: `operator/internal/images/match_test.go`
 
 File: `operator/internal/images/resolver_test.go`
 
-| #    | Scenario                                                                                                        | Type     | Test |
-|------|-----------------------------------------------------------------------------------------------------------------|----------|------|
-| U-24 | No sealed file, no override: the embedded base file's image applies                                             | Positive | —    |
-| U-25 | A sealed file present: its image applies over the embedded base file's                                          | Positive | —    |
-| U-26 | An override in `overrides.yaml` applies over the sealed file's image                                            | Positive | —    |
-| U-27 | An override applies on every distribution and every served state, bypassing alternatives                        | Positive | —    |
-| U-28 | A built entry without a sealed file resolves to its repository and the binary's development tag                 | Boundary | —    |
-| U-29 | An entry without an `apiVersion` alternative resolves without asking for served versions (fake call count zero) | Negative | —    |
-| U-30 | Served versions that cannot be read fail `Resolve` for an entry that needs them, and only for that entry        | Negative | —    |
-| U-31 | Served versions are asked once within the cache window, and again after it                                      | Boundary | —    |
-| U-32 | With `For(driver)`, the image `spec.sidecarImages.provisioner` sets wins over an override, and `From` is `Spec` | Positive | —    |
+| #        | Scenario                                                                                                        | Type     | Test |
+|----------|-----------------------------------------------------------------------------------------------------------------|----------|------|
+| ~~U-24~~ | Superseded by U-158: the base file is a file in the image, not embedded (design §6.1)                           | Positive | —    |
+| ~~U-25~~ | Superseded by U-158: the sealed file replaces the base file at one path                                         | Positive | —    |
+| U-26     | An override in `overrides.yaml` applies over the sealed file's image                                            | Positive | —    |
+| U-27     | An override applies on every distribution and every served state, bypassing alternatives                        | Positive | —    |
+| ~~U-28~~ | Superseded by U-159: a placeholder resolves to the development tag                                              | Boundary | —    |
+| U-29     | An entry without an `apiVersion` alternative resolves without asking for served versions (fake call count zero) | Negative | —    |
+| U-30     | Served versions that cannot be read fail `Resolve` for an entry that needs them, and only for that entry        | Negative | —    |
+| U-31     | Served versions are asked once within the cache window, and again after it                                      | Boundary | —    |
+| U-32     | With `For(driver)`, the image `spec.sidecarImages.provisioner` sets wins over an override, and `From` is `Spec` | Positive | —    |
 
 ### Mirror Rewrite (design §6.1)
 
@@ -140,16 +140,16 @@ File: `operator/internal/images/overrides_test.go`
 
 File: `operator/cmd/simplyblock-seal-images/main_test.go`
 
-| #    | Scenario                                                                                                            | Type     | Test |
-|------|---------------------------------------------------------------------------------------------------------------------|----------|------|
-| U-47 | The base file and one fragment per built entry merge into a file whose every image is a digest                      | Positive | —    |
-| U-48 | A built entry with no fragment stops the seal, naming the entry                                                     | Negative | —    |
-| U-49 | A built entry with two fragments stops the seal                                                                     | Negative | —    |
-| U-50 | A fragment naming an unknown entry stops the seal                                                                   | Negative | —    |
-| U-51 | A fragment whose image carries no digest stops the seal                                                             | Negative | —    |
-| U-52 | A digest that is a single-platform manifest, not a manifest list, stops the seal                                    | Negative | —    |
-| U-53 | A manifest list covering only `linux/amd64` stops the seal                                                          | Boundary | —    |
-| U-54 | `images.txt` lists every image of every alternative and the operator image, and `pullByTag` entries as `tag@digest` | Positive | —    |
+| #        | Scenario                                                                                                                                                              | Type     | Test |
+|----------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| ~~U-47~~ | Superseded by U-154: the seal resolves tags, no fragment exists (design §5.1)                                                                                         | Positive | —    |
+| ~~U-48~~ | Superseded by U-155: a tag that does not resolve stops the seal                                                                                                       | Negative | —    |
+| ~~U-49~~ | Obsolete: no fragments exist (design §5.1)                                                                                                                            | Negative | —    |
+| ~~U-50~~ | Obsolete: no fragments exist (design §5.1)                                                                                                                            | Negative | —    |
+| ~~U-51~~ | Superseded by U-156: an image given with a digest the registry lacks stops the seal                                                                                   | Negative | —    |
+| U-52     | A digest that is a single-platform manifest, not a manifest list, stops the seal                                                                                      | Negative | —    |
+| U-53     | A manifest list covering only `linux/amd64` stops the seal                                                                                                            | Boundary | —    |
+| U-54     | `images.txt` lists every image of every alternative, every channel repository, and the operator image, as `repo@digest`, and `pullByTag` entries as `repo:tag@digest` | Positive | —    |
 
 ### Publication (design §5.4)
 
@@ -248,7 +248,7 @@ File: `operator/internal/images/resolution_test.go`
 
 | #     | Scenario                                                                                                                                                                                                   | Type     | Test |
 |-------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
-| U-102 | `From` and `Match` name each source: `Default`, `Alternative` with `channel=Certified`, `Override`, `ClusterOverride`, and `Spec`                                                                          | Positive | —    |
+| U-102 | `From` and `Match` name each source: `Default`, `Alternative` with `channel=OpenShiftCertified`, `Override`, `ClusterOverride`, and `Spec`                                                                 | Positive | —    |
 | U-103 | With `SB_IMAGE_MIRROR_REGISTRY` set, `Image` names the mirror and `Unmirrored` the source, and without it the two are equal                                                                                | Positive | —    |
 | U-104 | An entry with `mirror: false` has `Image` equal to `Unmirrored` with the mirror set                                                                                                                        | Negative | —    |
 | U-105 | A `pullByTag` entry's `Image` is `tag@digest`, and `Digest` is the digest alone                                                                                                                            | Positive | —    |
@@ -261,40 +261,40 @@ File: `operator/internal/images/resolution_test.go`
 
 File: `operator/internal/images/spec_test.go`
 
-| #     | Scenario                                                                                                                                                                                                      | Type     | Test |
-|-------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
-| U-110 | `ResolveForCluster` of `ultra` with `For(node), For(cluster)` returns the node's `spec.config.spdkImage` when both set one, the cluster's when only the cluster does, and the cluster's key when neither does | Positive | —    |
-| U-111 | `For` with an object of a kind the `SpecSource` table does not declare fails `Resolve`                                                                                                                        | Negative | —    |
-| U-112 | A fixture entry rejected on OpenShift whose `SpecSource` field is set still returns `ErrRejected` with `For(obj)` on OpenShift                                                                                | Negative | —    |
-| U-113 | Every `Name` a `SpecSource` returns is an entry of the base file                                                                                                                                              | Negative | —    |
-| U-114 | The API scan fails on a fixture `Spec` struct with an `imageFoo`-style field no `SpecSource` reads, and ignores a `Status` field ending in `Image`                                                            | Negative | —    |
-| U-115 | The API scan passes on the repository's API types                                                                                                                                                             | Positive | —    |
-| U-116 | `All` lists under `objects` exactly the objects whose spec sets an image, keyed `<Kind>/<namespace>/<name>`, with the same `Resolution` `Resolve` returns for them                                            | Positive | —    |
+| #         | Scenario                                                                                                                                                                                                      | Type     | Test |
+|-----------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| U-110     | `ResolveForCluster` of `ultra` with `For(node), For(cluster)` returns the node's `spec.config.spdkImage` when both set one, the cluster's when only the cluster does, and the cluster's key when neither does | Positive | —    |
+| U-111     | `For` with an object of a kind the `SpecSource` table does not declare fails `Resolve`                                                                                                                        | Negative | —    |
+| U-112     | A fixture entry rejected on OpenShift whose `SpecSource` field is set still returns `ErrRejected` with `For(obj)` on OpenShift                                                                                | Negative | —    |
+| ~~U-113~~ | Superseded by U-163: the generator refuses a marker naming no entry (design §6.4)                                                                                                                             | Negative | —    |
+| ~~U-114~~ | Superseded by U-164: the generator refuses an unmarked `Spec` image field                                                                                                                                     | Negative | —    |
+| ~~U-115~~ | Superseded by U-166: the generated table matches the markers                                                                                                                                                  | Positive | —    |
+| U-116     | `All` lists under `objects` exactly the objects whose spec sets an image, keyed `<Kind>/<namespace>/<name>`, with the same `Resolution` `Resolve` returns for them                                            | Positive | —    |
 
 ### Upgrade Comparison and Deployment Documents (design §8.3, §8.8)
 
 File: `operator/internal/images/compare_test.go` and `spec_test.go`
 
-| #     | Scenario                                                                                                                                                                                                                   | Type     | Test |
-|-------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
-| U-117 | The comparison reports an entry as moved when its digest differs, and not when only the reference's form differs                                                                                                           | Boundary | —    |
-| U-118 | The comparison reports an entry present only in the new release as added, and one present only in the old as removed                                                                                                       | Positive | —    |
-| U-119 | The API scan exempts `DeploymentImages` on `ClusterDeploymentConfig`, `OperatorOps`, and `StretchedCluster`, and `ControlPlaneOps.spec.upgrade.image`, and still fails on another `Spec` image field no `SpecSource` reads | Boundary | —    |
-| U-120 | `writtenBy` in a per-cluster key changes no resolution, and in `overrides.yaml` it is ignored                                                                                                                              | Negative | —    |
+| #         | Scenario                                                                                                             | Type     | Test |
+|-----------|----------------------------------------------------------------------------------------------------------------------|----------|------|
+| U-117     | The comparison reports an entry as moved when its digest differs, and not when only the reference's form differs     | Boundary | —    |
+| U-118     | The comparison reports an entry present only in the new release as added, and one present only in the old as removed | Positive | —    |
+| ~~U-119~~ | Superseded by U-165: `+simplyblock:image=-` exempts a field                                                          | Boundary | —    |
+| U-120     | `writtenBy` in a per-cluster key changes no resolution, and in `overrides.yaml` it is ignored                        | Negative | —    |
 
 ### Spec Entries and the Field Table (design §4.2, §4.4, §5.3, §5.4, §6.4)
 
 File: `operator/internal/images/spec_test.go` and `list_test.go`
 
-| #     | Scenario                                                                                                                                                                                                                                                             | Type     | Test |
-|-------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
-| U-121 | Each field of the design §6.4 table resolves its entry with `From: Spec`, one row per field                                                                                                                                                                          | Positive | —    |
-| U-122 | `Resolve` of `objectstore-gateway` with `For(store)` returns `ObjectStore.spec.image`, and without `For` returns `ErrNoImage`                                                                                                                                        | Positive | —    |
-| U-123 | The base-file check refuses an entry of `source: spec` that carries an `image` or an alternative, and one no `SpecSource` reads                                                                                                                                      | Negative | —    |
-| U-124 | The seal checks pass over an entry of `source: spec`, and `images.txt` and `relatedImages` omit it                                                                                                                                                                   | Boundary | —    |
-| U-125 | `node-agent` with `For(cluster), For(controlPlane)` returns the cluster's `spec.storageNodes.image`, else the local control plane's image, else the managed control plane's `storageNodeImage`, and only under a managed control plane without one the cluster's key | Positive | —    |
-| U-126 | A key for `node-agent` under a local control plane changes no resolution                                                                                                                                                                                             | Negative | —    |
-| U-127 | `rebalancer` and `talosctl` resolve per cluster: a key for one cluster leaves the other's resolution unchanged                                                                                                                                                       | Negative | —    |
+| #         | Scenario                                                                                                                                                                                                                                                             | Type     | Test |
+|-----------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| U-121     | Each field of the design §6.4 table resolves its entry with `From: Spec`, one row per field                                                                                                                                                                          | Positive | —    |
+| ~~U-122~~ | Superseded by U-167: `objectstore-gateway` has a default (design §4.2)                                                                                                                                                                                               | Positive | —    |
+| ~~U-123~~ | Obsolete: no entry is of `source: spec` (design §4.2)                                                                                                                                                                                                                | Negative | —    |
+| ~~U-124~~ | Obsolete: no entry is of `source: spec` (design §4.2)                                                                                                                                                                                                                | Boundary | —    |
+| U-125     | `node-agent` with `For(cluster), For(controlPlane)` returns the cluster's `spec.storageNodes.image`, else the local control plane's image, else the managed control plane's `storageNodeImage`, and only under a managed control plane without one the cluster's key | Positive | —    |
+| U-126     | A key for `node-agent` under a local control plane changes no resolution                                                                                                                                                                                             | Negative | —    |
+| U-127     | `rebalancer` and `talosctl` resolve per cluster: a key for one cluster leaves the other's resolution unchanged                                                                                                                                                       | Negative | —    |
 
 ### Environment Variables Before Phase 3 (design §14)
 
@@ -310,38 +310,78 @@ File: `operator/internal/images/resolver_test.go`
 
 File: `operator/internal/images/inspect_test.go` and `operator/cmd/images_test.go`
 
-| #     | Scenario                                                                                                                                                      | Type     | Test |
-|-------|---------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
-| U-131 | `Inspect` with an empty query returns what `All` returns                                                                                                      | Positive | —    |
-| U-132 | A query object replaces the live object of its name, and its spec image appears with `From: Spec`                                                             | Positive | —    |
-| U-133 | A query object that does not exist live is added, and one of a kind the `SpecSource` table does not declare fails `Inspect`                                   | Negative | —    |
-| U-134 | A query override applies with `From: Override`, a query cluster override with `From: ClusterOverride` for its cluster alone                                   | Positive | —    |
-| U-135 | A query override that names no entry, does not parse, or names an entry rejected on this cluster is reported as ignored, never as applied                     | Negative | —    |
-| U-136 | `Inspect` writes nothing: the fake client records no create, update, or patch, and emits no event                                                             | Negative | —    |
-| U-137 | `Cluster` limits the result to one `StorageCluster`, and `Object` to one object's spec images, and an unknown cluster or object returns an empty result       | Boundary | —    |
-| U-138 | An entry of `source: spec` that no object names is listed as unset, and a rejected entry as rejected                                                          | Boundary | —    |
-| U-139 | `images check` exits non-zero when §8.4 ignores any override and zero otherwise, and `--file` checks a file without reading the ConfigMap                     | Positive | —    |
-| U-140 | `images list --environment OpenShift --served groupsnapshot.storage.k8s.io/v1` runs without a cluster client and prints the defaults that environment matches | Positive | —    |
-| U-141 | `images resolve --object-file -` reads a manifest from standard input and resolves with it as a query object                                                  | Positive | —    |
+| #         | Scenario                                                                                                                                                      | Type     | Test |
+|-----------|---------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| U-131     | `Inspect` with an empty query returns what `All` returns                                                                                                      | Positive | —    |
+| U-132     | A query object replaces the live object of its name, and its spec image appears with `From: Spec`                                                             | Positive | —    |
+| U-133     | A query object that does not exist live is added, and one of a kind the `SpecSource` table does not declare fails `Inspect`                                   | Negative | —    |
+| U-134     | A query override applies with `From: Override`, a query cluster override with `From: ClusterOverride` for its cluster alone                                   | Positive | —    |
+| U-135     | A query override that names no entry, does not parse, or names an entry rejected on this cluster is reported as ignored, never as applied                     | Negative | —    |
+| U-136     | `Inspect` writes nothing: the fake client records no create, update, or patch, and emits no event                                                             | Negative | —    |
+| U-137     | `Cluster` limits the result to one `StorageCluster`, and `Object` to one object's spec images, and an unknown cluster or object returns an empty result       | Boundary | —    |
+| ~~U-138~~ | Obsolete: no entry is of `source: spec` (design §4.2)                                                                                                         | Boundary | —    |
+| U-139     | `images check` exits non-zero when §8.4 ignores any override and zero otherwise, and `--file` checks a file without reading the ConfigMap                     | Positive | —    |
+| U-140     | `images list --environment OpenShift --served groupsnapshot.storage.k8s.io/v1` runs without a cluster client and prints the defaults that environment matches | Positive | —    |
+| U-141     | `images resolve --object-file -` reads a manifest from standard input and resolves with it as a query object                                                  | Positive | —    |
 
-### Channel and Certified Repositories (design §4.2, §4.3, §4.4, §6.1, §6.6, §11)
+### Channels and Their Repositories (design §4.2, §4.3, §4.4, §6.1, §6.6, §11)
 
 File: `operator/internal/images/match_test.go`, `list_test.go`, and
 `resolver_test.go`
 
-| #     | Scenario                                                                                                                                                                                         | Type     | Test |
-|-------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
-| U-142 | With `SB_IMAGE_CHANNEL=Certified` on OpenShift, `csi-provisioner` resolves to Red Hat's build with `Match` `channel=Certified`                                                                   | Positive | —    |
-| U-143 | On OpenShift without the channel, as a Helm installation or OKD, `csi-provisioner` resolves to the upstream image on `quay.io`                                                                   | Negative | —    |
-| U-144 | Under the channel, `spdkcsi` resolves to `registry.connect.redhat.com/simplyblock/csi-driver` with the digest of its fragment                                                                    | Positive | —    |
-| U-145 | Under the channel, `certifiedRepository` moves the winning `apiVersion` alternative of the snapshotter, not the default, and keeps that alternative's digest                                     | Positive | —    |
-| U-146 | `certifiedRepository` is not applied without the channel, nor to an override or a spec image under it                                                                                            | Negative | —    |
-| U-147 | An image a `channel` alternative chose is not moved by `certifiedRepository`                                                                                                                     | Boundary | —    |
-| U-148 | The completeness check fails on a fixture entry deployed on OpenShift with neither a `channel` alternative nor `certifiedRepository`, and passes a rejected entry and an entry of `source: spec` | Negative | —    |
-| U-149 | The completeness check fails on a fixture entry that resolves to `registry.redhat.io` without the channel                                                                                        | Negative | —    |
-| U-150 | The tie check enumerates both channels on every distribution, eighty combinations for the snapshotter                                                                                            | Boundary | —    |
-| U-151 | `SB_IMAGE_CHANNEL` unset or empty is no channel, and any value other than `Certified` stops the operator at startup                                                                              | Boundary | —    |
-| U-152 | `images list --environment OpenShift --channel Certified` prints only images on the two Red Hat registries                                                                                       | Positive | —    |
+| #     | Scenario                                                                                                                                                                 | Type     | Test |
+|-------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| U-142 | With `SB_IMAGE_CHANNEL=OpenShiftCertified` on OpenShift, `csi-provisioner` resolves to Red Hat's build with `Match` `channel=OpenShiftCertified`                         | Positive | —    |
+| U-143 | On OpenShift on `Upstream`, as a Helm installation or OKD, `csi-provisioner` resolves to the upstream image on `quay.io`                                                 | Negative | —    |
+| U-144 | Under `OpenShiftCertified`, `spdkcsi` resolves to `registry.connect.redhat.com/simplyblock/csi-driver` with the digest the seal resolved                                 | Positive | —    |
+| U-145 | Under `OpenShiftCertified`, `repositories` moves the winning `apiVersion` alternative of the snapshotter, not the default, and keeps that alternative's digest           | Positive | —    |
+| U-146 | `repositories` is not applied on `Upstream`, nor to an override or a spec image under a declared channel                                                                 | Negative | —    |
+| U-147 | An image a `channel` alternative chose is not moved by `repositories`                                                                                                    | Boundary | —    |
+| U-148 | The completeness check fails on a fixture entry deployed under `OpenShiftCertified` with neither a `channel` alternative nor `repositories`, and passes a rejected entry | Negative | —    |
+| U-149 | The completeness check fails on a fixture entry that resolves to `registry.redhat.io` on `Upstream`                                                                      | Negative | —    |
+| U-150 | The tie check enumerates `Upstream` and every declared channel on every distribution, eighty combinations for the snapshotter                                            | Boundary | —    |
+| U-151 | `SB_IMAGE_CHANNEL` unset or empty is `Upstream`, and a value the file does not declare stops the operator at startup                                                     | Boundary | —    |
+| U-152 | `images list --environment OpenShift --channel OpenShiftCertified` prints only images on the two Red Hat registries                                                      | Positive | —    |
+
+### Tags, Placeholders, and the File in the Image (design §4.2, §5.1–§5.4, §6.1, §11)
+
+File: `operator/internal/images/list_test.go`, `resolver_test.go`, and
+`operator/cmd/simplyblock-seal-images/main_test.go`
+
+| #     | Scenario                                                                                                                                                                                    | Type     | Test |
+|-------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| U-153 | The base-file check accepts `repo:tag` and `repo:tag@digest`, and rejects an image without a tag, a placeholder outside the tag, and a placeholder other than `${release}` and `${version}` | Negative | —    |
+| U-154 | The seal resolves every `repo:tag` to the manifest-list digest the fixture registry holds, writes `repo:tag@digest`, keeps an image given with a digest, and sets `release`                 | Positive | —    |
+| U-155 | A tag the registry does not hold stops the seal, naming the entry                                                                                                                           | Negative | —    |
+| U-156 | An image given with a digest the registry does not hold stops the seal                                                                                                                      | Negative | —    |
+| U-157 | For the release tag `v26.4.0`, `${release}` is `v26.4.0` and `${version}` is `26.4.0`. For the hotfix tag `v26.4.0-1`, `${version}` is `26.4.0.1`                                           | Boundary | —    |
+| U-158 | The resolver reads the file at `SB_IMAGE_LIST`: a file with `release` is sealed, and one without is the base file                                                                           | Positive | —    |
+| U-159 | With the base file, a placeholder resolves to the binary's development tag, and an image named by tag alone resolves with an empty `Digest`                                                 | Boundary | —    |
+| U-160 | No file at `SB_IMAGE_LIST` stops the operator at startup                                                                                                                                    | Negative | —    |
+| U-161 | Each related image is `repo@digest` with the `name` `<entry>-<tag>`, and a `pullByTag` entry is `repo:tag@digest`                                                                           | Positive | —    |
+
+### Generated Spec Table (design §6.4)
+
+File: `operator/hack/fieldmarkers/fieldmarkers_test.go`
+
+| #     | Scenario                                                                                                                                                                                                                              | Type     | Test |
+|-------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| U-162 | The generator writes one `SpecSource` per kind with a marked field, including the fields of embedded structs, and a marker naming two entries returns the field for both                                                              | Positive | —    |
+| U-163 | A marker naming an entry the base file does not have fails generation                                                                                                                                                                 | Negative | —    |
+| U-164 | The generator fails on a fixture `Spec` field ending in `image` that carries no marker, and ignores a `Status` field ending in `Image`                                                                                                | Negative | —    |
+| U-165 | `+simplyblock:image=-` exempts `DeploymentImages` on `ClusterDeploymentConfig`, `OperatorOps`, and `StretchedCluster`, and `ControlPlaneOps.spec.upgrade.image`, and the generator still fails on another unmarked `Spec` image field | Boundary | —    |
+| U-166 | The generated file matches the repository's markers                                                                                                                                                                                   | Positive | —    |
+| U-167 | `objectstore-gateway` resolves to the list's default without `For` and with a store whose `spec.image` is empty, and to `spec.image` with `From: Spec` when it is set                                                                 | Positive | —    |
+
+### Channel Declarations (design §4.1, §4.3, §4.4)
+
+File: `operator/internal/images/list_test.go` and `match_test.go`
+
+| #     | Scenario                                                                                                                                                                           | Type     | Test |
+|-------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| U-168 | A `channel` matcher or a `repositories` key that is neither `Upstream` nor declared under `channels` is rejected                                                                   | Negative | —    |
+| U-169 | With a fixture second channel declaring its own registry, an entry with a repository for it passes completeness, and one resolving to `registry.connect.redhat.com` under it fails | Negative | —    |
+| U-170 | An alternative naming `channel: Upstream` matches an installation without `SB_IMAGE_CHANNEL` and none under `OpenShiftCertified`                                                   | Boundary | —    |
 
 ---
 
@@ -376,11 +416,11 @@ against `envtest`, with a resolver built from fixture files.
 
 ### Startup (design §11)
 
-| #    | Scenario                                                                                                     | Type     | Test |
-|------|--------------------------------------------------------------------------------------------------------------|----------|------|
-| I-13 | A release version without a sealed file starts, resolves built entries by tag, and emits `ImageListUnsealed` | Negative | —    |
-| I-14 | A sealed file that does not parse stops the operator at startup                                              | Negative | —    |
-| I-15 | A development version without a sealed file starts without the warning                                       | Boundary | —    |
+| #    | Scenario                                                                                                                          | Type     | Test |
+|------|-----------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| I-13 | A release version whose image carries the base file starts, pulls images named by tag by their tag, and emits `ImageListUnsealed` | Negative | —    |
+| I-14 | A sealed file that does not parse stops the operator at startup                                                                   | Negative | —    |
+| I-15 | A development version whose image carries the base file starts without the warning                                                | Boundary | —    |
 
 ### Metrics (design §12)
 
@@ -452,6 +492,7 @@ File: `operator/internal/controllers/deployment/expansion_images_test.go`, again
 | I-49 | Release B moves `ultra`, cluster `a` has a key for it and cluster `b` has none: `b` becomes pending, `a` is unchanged, and one `ImageDefaultChanged` names both clusters and their cases | Positive | —    |
 | I-50 | The operator's write of `resolved.yaml` or `defaults.yaml` enqueues no object of a deploying controller (enqueue count zero)                                                             | Negative | —    |
 | I-51 | `images resolve` with no flags, run against the cluster, prints `resolved.yaml` as the ConfigMap holds it                                                                                | Positive | —    |
+| I-52 | An `ObjectStore` without `spec.image` is admitted by the CRD, and its gateway Deployment runs the list's `objectstore-gateway` image                                                     | Positive | —    |
 
 ---
 
@@ -462,16 +503,20 @@ fixture images, as the release workflow would.
 
 ### Seal and Release (design §5)
 
-| #    | Scenario                                                                                                                                              | Type     | Test |
-|------|-------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
-| P-01 | The sealed operator image is the build image plus one layer holding `/etc/simplyblock/images.yaml`                                                    | Positive | —    |
-| P-02 | The binary in the sealed image is byte-identical to the one in the build image                                                                        | Positive | —    |
-| P-03 | A build job that fails to upload its fragment stops the release before anything is published                                                          | Negative | —    |
-| P-04 | A tag moved in the registry between push and seal does not change the sealed digest                                                                   | Negative | —    |
-| P-05 | `make bundle` writes `relatedImages` from the sealed file and from nothing else                                                                       | Positive | —    |
-| P-06 | The OLM bundle carries no `simplyblock-images` ConfigMap                                                                                              | Negative | —    |
-| P-07 | The certified bundle's `relatedImages` list the four `ose-csi-*` images and every other image on `registry.connect.redhat.com`, and none on `quay.io` | Positive | —    |
-| P-08 | The seal job refuses a digest that `certifiedRepository` moves when the certified repository does not hold it                                         | Negative | —    |
+| #        | Scenario                                                                                                                                              | Type     | Test |
+|----------|-------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| P-01     | The sealed operator image is the build image plus one layer holding `/etc/simplyblock/images.yaml`                                                    | Positive | —    |
+| P-02     | The binary in the sealed image is byte-identical to the one in the build image                                                                        | Positive | —    |
+| ~~P-03~~ | Superseded by P-09: no build job writes a fragment (design §5.1)                                                                                      | Negative | —    |
+| ~~P-04~~ | Superseded by P-10: the seal resolves tags, so a rerun reseals (design §5.1)                                                                          | Negative | —    |
+| P-05     | `make bundle` writes `relatedImages` from the sealed file and from nothing else                                                                       | Positive | —    |
+| P-06     | The OLM bundle carries no `simplyblock-images` ConfigMap                                                                                              | Negative | —    |
+| P-07     | The certified bundle's `relatedImages` list the four `ose-csi-*` images and every other image on `registry.connect.redhat.com`, and none on `quay.io` | Positive | —    |
+| P-08     | The seal job refuses a digest that `repositories` moves when the channel's repository does not hold it                                                | Negative | —    |
+| P-09     | A release tag one build failed to push stops the seal before anything is published                                                                    | Negative | —    |
+| P-10     | A rerun of a release reseals with the digests the rerun pushed, and the sealed file names the images the release ships                                | Positive | —    |
+| P-11     | The release asset `images.yaml` is byte-identical to `/etc/simplyblock/images.yaml` in the sealed operator image                                      | Positive | —    |
+| P-12     | The image `build-operator` pushes carries the base file at `/etc/simplyblock/images.yaml`, and the sealed layer replaces it                           | Positive | —    |
 
 ---
 
@@ -513,18 +558,18 @@ alone when Helm renders only `overrides.yaml` into the same ConfigMap.
 
 ## 6. Axis Coverage
 
-| Axis                 | Values covered                                                                                              | IDs                                                     | Not covered                                              |
-|----------------------|-------------------------------------------------------------------------------------------------------------|---------------------------------------------------------|----------------------------------------------------------|
-| Distribution         | Vanilla, OpenShift, EKS, every value (exhaustive)                                                           | U-11, U-15, U-17, U-21, U-23, U-93, U-100, E-01, E-02   | Talos and EKS end to end                                 |
-| Channel              | none, `Certified`                                                                                           | U-142, U-143, U-150, U-151, P-07, E-02, E-06, E-07      | —                                                        |
-| Served API state     | none, one version, several versions, other version, resource missing from a served version, changing        | U-14, U-18, U-22, U-31, U-63, U-65, U-66, U-75, I-06    | a version removed while the operator runs                |
-| Build kind           | release sealed, release unsealed, development                                                               | U-24, U-25, U-28, I-13, I-15                            | —                                                        |
-| Network              | connected, air-gapped                                                                                       | I-07, E-01, E-02, E-03                                  | air-gapped without `SB_IMAGE_MIRROR_REGISTRY` on vanilla |
-| Operator namespace   | default, custom                                                                                             | I-01, I-05                                              | —                                                        |
-| StorageCluster count | one, two in one namespace, two of one name in two namespaces                                                | U-82, U-84, U-85, I-20                                  | —                                                        |
-| Precedence layer     | object field, per-cluster key, override, environment variable before Phase 3, sealed, embedded, query layer | U-24, U-25, U-26, U-32, U-82, U-110, U-128, U-134, I-12 | —                                                        |
-| Detection            | discovery, RESTMapper                                                                                       | U-58 … U-68, U-69 … U-72                                | —                                                        |
-| Rollout              | `Auto`, `Upgrade`                                                                                           | I-07, I-09, I-48, E-04, E-05                            | —                                                        |
+| Axis                 | Values covered                                                                                                    | IDs                                                              | Not covered                                              |
+|----------------------|-------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------|----------------------------------------------------------|
+| Distribution         | Vanilla, OpenShift, EKS, every value (exhaustive)                                                                 | U-11, U-15, U-17, U-21, U-23, U-93, U-100, E-01, E-02            | Talos and EKS end to end                                 |
+| Channel              | `Upstream`, `OpenShiftCertified`, a fixture second channel                                                        | U-142, U-143, U-150, U-151, U-169, U-170, P-07, E-02, E-06, E-07 | —                                                        |
+| Served API state     | none, one version, several versions, other version, resource missing from a served version, changing              | U-14, U-18, U-22, U-31, U-63, U-65, U-66, U-75, I-06             | a version removed while the operator runs                |
+| Build kind           | release sealed, release with the base file, development                                                           | U-158, U-159, U-160, I-13, I-15, P-12                            | —                                                        |
+| Network              | connected, air-gapped                                                                                             | I-07, E-01, E-02, E-03                                           | air-gapped without `SB_IMAGE_MIRROR_REGISTRY` on vanilla |
+| Operator namespace   | default, custom                                                                                                   | I-01, I-05                                                       | —                                                        |
+| StorageCluster count | one, two in one namespace, two of one name in two namespaces                                                      | U-82, U-84, U-85, I-20                                           | —                                                        |
+| Precedence layer     | object field, per-cluster key, override, environment variable before Phase 3, sealed file, base file, query layer | U-158, U-26, U-32, U-82, U-110, U-128, U-134, I-12               | —                                                        |
+| Detection            | discovery, RESTMapper                                                                                             | U-58 … U-68, U-69 … U-72                                         | —                                                        |
+| Rollout              | `Auto`, `Upgrade`                                                                                                 | I-07, I-09, I-48, E-04, E-05                                     | —                                                        |
 
 ---
 
@@ -532,9 +577,9 @@ alone when Helm renders only `overrides.yaml` into the same ConfigMap.
 
 | Class       | Scenarios | Covered | Not covered  |
 |-------------|-----------|---------|--------------|
-| Unit        | 152       | 0       | U-01 … U-152 |
-| Integration | 51        | 0       | I-01 … I-51  |
-| Pipeline    | 8         | 0       | P-01 … P-08  |
+| Unit        | 170       | 0       | U-01 … U-170 |
+| Integration | 52        | 0       | I-01 … I-52  |
+| Pipeline    | 12        | 0       | P-01 … P-12  |
 | E2E         | 7         | 0       | E-01 … E-07  |
 | Manual      | 1         | 0       | M-01         |
 
@@ -544,9 +589,9 @@ alone when Helm renders only `overrides.yaml` into the same ConfigMap.
 
 | #            | Gap                                                   | Reason                                                                           |
 |--------------|-------------------------------------------------------|----------------------------------------------------------------------------------|
-| U-01 … U-152 | Every unit scenario                                   | The design is a draft. Nothing is implemented                                    |
-| I-01 … I-51  | Every integration scenario                            | The design is a draft. Nothing is implemented                                    |
-| P-01 … P-08  | Every pipeline scenario                               | The seal job does not exist. Needs a workflow test harness with a local registry |
+| U-01 … U-170 | Every unit scenario                                   | The design is a draft. Nothing is implemented                                    |
+| I-01 … I-52  | Every integration scenario                            | The design is a draft. Nothing is implemented                                    |
+| P-01 … P-12  | Every pipeline scenario                               | The seal job does not exist. Needs a workflow test harness with a local registry |
 | E-01 … E-07  | Every end-to-end scenario                             | Needs a release candidate and air-gapped lab clusters                            |
 | M-01         | Helm and the operator writing one ConfigMap           | Depends on Q2 of the design's §15                                                |
 | —            | Talos and EKS end to end                              | Their resolution differs only in which alternatives match, which U-11 enumerates |
