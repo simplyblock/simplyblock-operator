@@ -34,6 +34,12 @@ const (
 	// left without a class of its own rather than credited with one that
 	// provisions elsewhere.
 	StorageClassNameTaken = "StorageClassNameTaken"
+	// StorageClassReplaced says the pool's class was written for an earlier
+	// cluster of the same name, which a reinstall leaves behind because a
+	// StorageClass is cluster-scoped, and was deleted and written again for
+	// this one. Its parameters are immutable, so nothing short of that changes
+	// the cluster its claims are provisioned on.
+	StorageClassReplaced = "StorageClassReplaced"
 	// QoSParameterConflict says an assigned class states one ceiling under two
 	// spellings. The pool controller raises it when it indexes the class, which
 	// is usually well before anybody's claim reaches it, and the CSI driver
