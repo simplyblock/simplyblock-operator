@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // STORAGE VIEWS: the tiles and detail pages of StorageCluster, StorageNode,
 // StorageDevice, and StoragePool, drawn from the custom resources

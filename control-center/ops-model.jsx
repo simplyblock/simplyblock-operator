@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // OPERATIONS MODEL: the step graphs of every Ops kind, transcribed from the
 // operator's reconcilers on main (operator/internal/controllers/*/graphs.go)

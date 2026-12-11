@@ -1,3 +1,8 @@
+<!--
+  SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+  SPDX-License-Identifier: Apache-2.0
+-->
+
 # Operations as the operator models them
 
 What the console shows under the Tasks and operations section, and where every value comes from. This file

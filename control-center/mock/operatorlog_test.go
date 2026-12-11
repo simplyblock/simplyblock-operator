@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The operator pod's log names the operations the simulator drives, the way
 // the real operator's reconcile lines carry the object they are about, so the
 // console's activity view has lines to show against the mock.

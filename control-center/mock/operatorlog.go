@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The operator pod's log, as the simulator writes it: one line per thing the
 // simulated operator does to an operation, in the shape controller-runtime's
 // development console encoder gives a reconcile line, with the object's key

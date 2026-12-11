@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Serves the console from this checkout against a real cluster, for local
 // development: the role the image's nginx plays in a pod, using the
 // developer's own kubeconfig instead of a ServiceAccount token.

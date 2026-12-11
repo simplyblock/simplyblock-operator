@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 package main
 
 // Several Kubernetes contexts in one mock: each under `/k8s/<name>/` with its

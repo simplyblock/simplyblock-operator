@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests of the operator API's answer for an endpoint without a fixture: the
 // console reads it as an empty collection, and the mock records the request so
 // /mockctl/info names the fixture still missing.

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # Checks that every field path the console's headline tables name
 # (cr-headlines.jsx) exists in the operator's CRDs (operator/config/crd/bases),
 # so a page can only show a field the operator has. Run from the repository

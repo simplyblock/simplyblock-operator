@@ -4,6 +4,9 @@
 // generated — do not edit; see build.md
 // ---- contexts.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // CONTEXTS: the Kubernetes clusters the console reads
 //
@@ -16157,6 +16160,9 @@ Object.assign(window, {
 })();
 // ---- tasks.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // TASKS AND OPERATIONS: one monitor, two lists, for everything long-running
 //
@@ -17584,6 +17590,9 @@ Object.assign(window, {
 })();
 // ---- alerts.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // ALERTS: conditions derived in the console from what the operator writes
 //
@@ -23836,6 +23845,9 @@ Object.assign(window, {
 })();
 // ---- dashboard.jsx ----
 (function(){
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // ---------------------------------------------------------------------------
 // FLEET DASHBOARD: the root of the Clusters section
 //
