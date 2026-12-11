@@ -443,7 +443,12 @@ func TestScheduleRetention(t *testing.T) {
 			t.Errorf("%q: got %d versions, %q age; want %d, %q", tc.schedule, r.MaxVersions, r.MaxAge, tc.maxVersions, tc.maxAge)
 		}
 	}
-	for _, bad := range []string{"daily", "24h", "24h,", "0 2 * * *", "24x,7", "24h,7,1"} {
+	for _, bad := range []string{
+		"daily", "24h", "24h,", "0 2 * * *", "24x,7", "24h,7,1",
+		// Counts past 32 bits, and keep counts whose sum is, are refused
+		// rather than wrapped into a negative or small retention.
+		"24h,4294967303", "4294967296h,7", "1m,2147483647 1m,1",
+	} {
 		if _, err := ScheduleRetention(bad); err == nil {
 			t.Errorf("%q: expected an error", bad)
 		}

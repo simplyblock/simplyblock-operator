@@ -14,11 +14,12 @@
 package controlplane
 
 import (
-	"strconv"
-	"regexp"
 	"context"
 	"fmt"
+	"math"
 	"net/http"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -299,13 +300,29 @@ func ScheduleRetention(schedule string) (Retention, error) {
 		if m == nil {
 			return Retention{}, fmt.Errorf("schedule %q: %q is not an <interval>,<keep> pair with a unit of m, h, d, or w", schedule, tier)
 		}
-		interval, _ := strconv.ParseInt(m[1], 10, 64)
-		keep, _ := strconv.ParseInt(m[3], 10, 64)
+		// Both counts are parsed as 32-bit, so the reach below, at most
+		// 2^31 * 2^31 * 10080 minutes, would still overflow an int64; it is
+		// checked before it is multiplied out.
+		interval, err := strconv.ParseInt(m[1], 10, 32)
+		if err != nil {
+			return Retention{}, fmt.Errorf("schedule %q: %q has an interval out of range", schedule, tier)
+		}
+		keep, err := strconv.ParseInt(m[3], 10, 32)
+		if err != nil {
+			return Retention{}, fmt.Errorf("schedule %q: %q has a keep count out of range", schedule, tier)
+		}
 		if interval == 0 || keep == 0 {
 			return Retention{}, fmt.Errorf("schedule %q: %q has a zero interval or keep count", schedule, tier)
 		}
+		if int64(r.MaxVersions)+keep > math.MaxInt32 {
+			return Retention{}, fmt.Errorf("schedule %q keeps more than %d backups", schedule, math.MaxInt32)
+		}
 		r.MaxVersions += int32(keep)
-		if reach := interval * keep * minutesPerUnit[m[2]]; reach > reachMinutes {
+		perInterval := interval * minutesPerUnit[m[2]]
+		if perInterval > math.MaxInt64/keep {
+			return Retention{}, fmt.Errorf("schedule %q: %q reaches back further than can be stated", schedule, tier)
+		}
+		if reach := perInterval * keep; reach > reachMinutes {
 			reachMinutes = reach
 			if m[2] == "w" {
 				units = []string{"w", "d", "h", "m"}
