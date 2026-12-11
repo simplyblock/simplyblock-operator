@@ -9,6 +9,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 )
 
@@ -34,7 +35,7 @@ func TestTheRollingRestartShutdownSaysTheNodeIsRestarted(t *testing.T) {
 	if method != http.MethodPost || path != want {
 		t.Errorf("request = %s %s, want POST %s", method, path, want)
 	}
-	if restart != "true" {
+	if ok, _ := strconv.ParseBool(restart); !ok {
 		t.Errorf("restart = %q, want true: the node is started again by the next step", restart)
 	}
 	if force != "" {
