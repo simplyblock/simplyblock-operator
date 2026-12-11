@@ -1474,7 +1474,7 @@ straight to `RestartingNode`.
 | Step               | Side effect on entry                                                                           | Complete when                               |
 |--------------------|------------------------------------------------------------------------------------------------|---------------------------------------------|
 | `CheckingPeers`    | None                                                                                           | Every peer node is `online`                 |
-| `ShuttingDownNode` | `POST /storage-nodes/{node}/shutdown`, skipped if the node is already at or past `in_shutdown` | The node is `offline` or beyond             |
+| `ShuttingDownNode` | `POST /storage-nodes/{node}/shutdown?restart=true`, skipped if it is at or after `in_shutdown` | The node is `offline` or beyond             |
 | `RefreshingPod`    | Delete this node's storage-node DaemonSet pod, forcing an image pull                           | The pod is gone                             |
 | `AwaitingPod`      | None                                                                                           | The replacement pod is `Ready`              |
 | `RestartingNode`   | `POST /storage-nodes/{node}/restart`, skipped if the node is already `in_restart` or `online`  | The node is `online`                        |
@@ -1502,6 +1502,17 @@ another is being rebuilt away puts two nodes' data at risk at once. A removed no
 not: the control plane keeps its record with the status `removed`, and it is gone from
 the cluster whatever the record says. The step's deadline is what distinguishes a walk holding
 because the cluster is degraded from one holding because of a bug.
+
+**The shutdown is sent with `restart=true`.** It tells the control plane that the
+node is started again by the walk's next steps, and the control plane then leaves two
+of its floors out of the shutdown's judgment: the node floor and the data-device
+floor. Their `ndcs+2*npcs` is headroom to rebuild onto after a node is lost, and a
+restart loses nothing. A three-node 1+1 cluster sits exactly at both, so a plain
+shutdown of any of its nodes is refused and the walk could never start. Every other
+guard of a graceful shutdown still applies: the fault tolerance, the failure-domain
+floor that §7.4 relies on, and pages that a migration left without full fault
+tolerance. A control plane that predates the parameter ignores it and refuses as
+before.
 
 ### 7.3 Progress
 

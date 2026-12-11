@@ -366,9 +366,15 @@ func (c *httpControlPlane) StorageNodes(
 	return nodes, nil
 }
 
+// ShutdownNode takes the node down for the walk, which starts it again in the
+// next step. restart=true says so: the control plane then judges the shutdown
+// without the resource floors, which keep a cluster from being shrunk, and
+// keeps every other guard. A three-node 1+1 cluster sits exactly at its node
+// floor, so a plain shutdown of any of its nodes is refused. A control plane
+// that predates the parameter ignores it.
 func (c *httpControlPlane) ShutdownNode(ctx context.Context, clusterID, nodeID string) error {
 	return c.post(ctx,
-		fmt.Sprintf("/api/v2/clusters/%s/storage-nodes/%s/shutdown", clusterID, nodeID), nil)
+		fmt.Sprintf("/api/v2/clusters/%s/storage-nodes/%s/shutdown?restart=true", clusterID, nodeID), nil)
 }
 
 // NodeImages are the images a restart starts a node on. An empty one keeps the
