@@ -1,15 +1,13 @@
 package nvmeof
 
 import (
-	"bufio"
 	"context"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
-	"github.com/simplyblock/atlas/errs/deferrers"
 	"github.com/simplyblock/atlas/nvme"
+	nvmetest "github.com/simplyblock/atlas/nvme/test"
 )
 
 // These tests run the real sysfs resolver and Inspect over trees captured from a
@@ -41,45 +39,11 @@ import (
 //
 // Capture a fresh one with hack/nvmet/capture-sysfs.sh.
 
-// loadSysfs rebuilds a sysfs tree from a snapshot under a temp directory and
-// returns its root. The snapshot is "absolute path<TAB>value" per attribute,
-// which is all the resolver reads: sysfs has no directory content of its own
-// beyond the attribute files and the symlinks, and the resolver walks the
-// class directories rather than following links out of them.
+// loadSysfs rebuilds the named snapshot under testdata/sysfs as a sysfs tree
+// in a temporary directory and returns its root.
 func loadSysfs(t *testing.T, name string) string {
 	t.Helper()
-
-	f, err := os.Open(filepath.Join("testdata", "sysfs", name+".tsv"))
-	if err != nil {
-		t.Fatalf("open snapshot: %v", err)
-	}
-	defer deferrers.Close(f)
-
-	root := t.TempDir()
-	scanner := bufio.NewScanner(f)
-	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-	n := 0
-	for scanner.Scan() {
-		path, value, _ := strings.Cut(scanner.Text(), "\t")
-		if !strings.HasPrefix(path, "/sys/") {
-			continue
-		}
-		dest := filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(path, "/sys/")))
-		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-			t.Fatalf("mkdir for %s: %v", dest, err)
-		}
-		if err := os.WriteFile(dest, []byte(value+"\n"), 0o600); err != nil {
-			t.Fatalf("write %s: %v", dest, err)
-		}
-		n++
-	}
-	if err := scanner.Err(); err != nil {
-		t.Fatalf("read snapshot: %v", err)
-	}
-	if n == 0 {
-		t.Fatalf("snapshot %s held no attributes", name)
-	}
-	return root
+	return nvmetest.LoadSysfs(t, filepath.Join("testdata", "sysfs", name+".tsv"))
 }
 
 func resolvers(root string) (nvme.SubsystemResolver, nvme.DeviceResolver) {

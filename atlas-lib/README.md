@@ -33,7 +33,8 @@ atlas/
 │   ├── identify*.go        Identify Controller and Identify Namespace ioctls (Linux) + MNAN and AWUPF decoding
 │   ├── atomicity.go        PowerFailAtomicity (NSFEAT, NAWUPF, NABSPF, NABO, AWUPF), AtomicAt
 │   ├── disclaimed.go       AtomicityDisclaimed: controllers whose atomicity statement is not believed
-│   └── lbaformat.go        LBAFormat, ReadNamespaceFormats, ControllerNamespaceIDs, NSIDAll
+│   ├── lbaformat.go        LBAFormat, ReadNamespaceFormats, ControllerNamespaceIDs, NSIDAll
+│   └── test/               LoadSysfs: replay a captured sysfs snapshot (nvmeof/testdata/sysfs) for tests
 ├── nvmeof/                 NVMe-oF fabric connect/disconnect (TCP)
 │   ├── connector.go        Connector iface; Target, Targets + TargetOptions
 │   ├── fabrics.go          local impl: NewFabricsConnector (/dev/nvme-fabrics)
@@ -41,6 +42,7 @@ atlas/
 │   │                       WaitForPathsToServe: wait out a new path's namespace scan
 │   ├── reconcile.go        ReconcilePaths: make attached paths match the control plane + PathState
 │   ├── detach.go           DetachDevice: disconnect unless the subsystem is shared
+│   ├── dhchap.go           RefreshDHCHAPKeys: rekey attached controllers after a pool key rotation
 │   └── multipath.go        the halves: ConnectPaths (ordered per-path connect) + PathResult
 ├── nqn/                    Build & parse simplyblock lvol NQNs
 │   └── default_host.go     DefaultHost: the node's nvme-cli default host NQN; NVMeHost
@@ -1071,6 +1073,29 @@ for _, c := range state.Stale {
 `connector.IsConnected(ctx, nqn)` is the cheap coarse check ("any live
 controller at all") for callers that only need to know whether the subsystem is
 attached, e.g., before deciding to clean up.
+
+#### Follow a DHCHAP key rotation
+
+A rotation switches the target to a new key pair at once, so a controller
+attached under the old pair fails its next authentication, a reconnect
+included. Rekey the controllers in place, from the connect string the control
+plane answers for the host they present, rather than reconnecting them:
+
+```go
+rekeyed, err := nvmeof.RefreshDHCHAPKeys(ctx, store.SubsystemResolver, conn.NQN, nvmeof.DHCHAPKeys{
+    HostNQN:    hostNQN, // only controllers presenting it are touched
+    Secret:     conn.Endpoints[0].DHCHAPSecret,
+    CtrlSecret: conn.Endpoints[0].DHCHAPCtrlSecret,
+})
+```
+
+It writes `dhchap_secret` and `dhchap_ctrl_secret` under each controller, skips
+a key the controller already holds and a controller connected without DHCHAP,
+and names no secret in its error. `nvmeof.HoldsDHCHAPSecret(ctrl)` answers which
+controllers authenticate at all without handing the caller the secret.
+
+*Today:* the CSI node plugin's `internal/keyrotation` watches each pool's
+`dhchap_key_generation` and calls it for the pool's attached subsystems.
 
 #### Find the other devices of one volume
 

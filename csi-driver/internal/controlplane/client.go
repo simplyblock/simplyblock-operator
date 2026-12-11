@@ -113,6 +113,16 @@ type ClusterAPI interface {
 type StoragePool struct {
 	Name string `json:"name"`
 	UUID string `json:"id"`
+
+	// DHCHAP reports that the pool's subsystems authenticate their hosts with
+	// DH-HMAC-CHAP, under one key pair the pool shares.
+	DHCHAP bool `json:"dhchap,omitempty"`
+	// DHCHAPKeyGeneration counts the rotations of that key pair, and
+	// DHCHAPRotationPending holds while a rotation has not yet reached every
+	// storage node. A control plane that does not rotate reports neither, which
+	// reads as generation 0 forever.
+	DHCHAPKeyGeneration   int64 `json:"dhchap_key_generation,omitempty"`
+	DHCHAPRotationPending bool  `json:"dhchap_rotation_pending,omitempty"`
 }
 
 type LvolConnectResp struct {

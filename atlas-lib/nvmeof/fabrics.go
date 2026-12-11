@@ -154,10 +154,11 @@ func writeFabricsDeviceUnbounded(options string) (string, error) {
 // writeSysfs writes val to an existing sysfs attribute (no create, no
 // truncate), which is the canonical way to poke a kernel attribute.
 //
-// The one attribute written here is delete_controller, whose write returns once
-// the controller is torn down. That can take a while for a controller with I/O
-// to fail, so it gets cliTimeout rather than a read's budget, and is given up on
-// after that.
+// The attributes written are delete_controller, whose write returns once the
+// controller is torn down, and the two DHCHAP secrets (dhchap.go), whose write
+// waits out an authentication already in flight. Either can take a while, so a
+// write gets cliTimeout rather than a read's budget, and is given up on after
+// that. Neither the guard's key nor an error carries val, which can be a secret.
 func writeSysfs(path, val string) error {
 	return bounded.Do("write "+path, cliTimeout, func() error {
 		f, err := os.OpenFile(path, os.O_WRONLY, 0)
