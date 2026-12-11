@@ -135,6 +135,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.Result
 		return ctrl.Result{}, err
 	}
 	pending := markPending(&all, observedClusters)
+	controlPlanes, err := r.observeControlPlanes(ctx)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	pending = append(pending, markControlPlanePending(&all, controlPlanes)...)
 	resolvedDoc := resolvedRecord{
 		Release: r.Images.Release(), Images: all.Images, Clusters: all.Clusters, Objects: all.Objects,
 	}
@@ -451,8 +456,11 @@ func (r *Reconciler) reportPending(cm *corev1.ConfigMap, all images.Resolutions,
 			continue
 		}
 		res, where := all.Images[key.name], "the installation"
-		if key.cluster != "" {
+		switch {
+		case key.cluster != "":
 			res, where = all.Clusters[key.cluster][key.name], "StorageCluster "+key.cluster
+		case key.object != "":
+			res, where = all.Objects[key.object][key.name], key.object
 		}
 		r.event(cm, corev1.EventTypeNormal, ReasonChangePending,
 			"%s for %s is %s, which waits for the upgrade operation: nothing restarts before it", key.name, where, res.Image)

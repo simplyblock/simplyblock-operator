@@ -50,7 +50,7 @@ func resolutions() images.Resolutions {
 func TestAnUltraTheNodesDoNotRunIsPending(t *testing.T) { // I-09, I-28
 	all := resolutions()
 	pending := markPending(&all, []observed{{cluster: "storage/a", nodeSpdk: []string{ultraNew, ultraOld}}})
-	if !all.Images[images.Name(images.Ultra)].Pending || len(pending) != 1 || pending[0] != (pendingKey{images.Name(images.Ultra), ""}) {
+	if !all.Images[images.Name(images.Ultra)].Pending || len(pending) != 1 || pending[0] != (pendingKey{name: images.Name(images.Ultra)}) {
 		t.Errorf("pending = %v, ultra = %+v", pending, all.Images[images.Name(images.Ultra)])
 	}
 	all = resolutions()

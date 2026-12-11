@@ -4,7 +4,8 @@
 // Which rollout: Upgrade entries wait for the upgrade operation
 // (design-image-list.md §8.5). ultra and spdk-proxy are pending where the
 // cluster's storage nodes report another SPDK or SPDK proxy image than their
-// resolution. node-agent is not: its
+// resolution, and simplyblock where the ControlPlane's rolled-out Deployments
+// run another image than its own resolution. node-agent is not: its
 // DaemonSet rolls a new image itself, so a difference there is a rollout in
 // progress, as for an entry of rollout: Auto.
 
@@ -16,9 +17,13 @@ import (
 	"fmt"
 	"slices"
 
+	appsv1 "k8s.io/api/apps/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/controllers/controlplane"
 	"github.com/simplyblock/simplyblock-operator/internal/images"
 )
 
@@ -39,12 +44,62 @@ type observed struct {
 type pendingKey struct {
 	name    images.Name
 	cluster string
+	// object is the resolved.yaml key of the object whose own resolution is
+	// pending, such as ControlPlane/<namespace>/<name>.
+	object string
 }
 
 // markPending sets Pending on every rollout: Upgrade resolution a cluster's
 // workloads do not run yet, under the cluster where its keys resolve the entry
 // apart and on the installation's resolution otherwise, and returns the
 // pending entries, sorted.
+// controlPlaneRun is what one ControlPlane's Deployments run, once each of
+// their rollouts is complete.
+type controlPlaneRun struct {
+	// key is the ControlPlane as resolved.yaml keys it.
+	key string
+	// images are the images of every container of its Deployments.
+	images []string
+}
+
+// controlPlaneDeployments are the Deployments that run the control plane's own
+// image. The FoundationDB operator's runs its own.
+var controlPlaneDeployments = []string{
+	controlplane.ComponentWebAPI, controlplane.ComponentTasks,
+	controlplane.ComponentMonitoring, controlplane.ComponentAdminControl,
+}
+
+// markControlPlanePending sets Pending on the simplyblock resolution a
+// ControlPlane's Deployments do not run: the ControlPlane's own, from its
+// spec, where resolved.yaml records one, and the installation's otherwise. The
+// installation's default does not decide for a ControlPlane whose spec names
+// its image, since nothing deploys it there.
+func markControlPlanePending(all *images.Resolutions, runs []controlPlaneRun) []pendingKey {
+	var out []pendingKey
+	for _, run := range runs {
+		res, own := all.Objects[run.key][images.Simplyblock]
+		if !own {
+			res = all.Images[images.Simplyblock]
+		}
+		if res.Rollout != images.RolloutUpgrade || res.Rejected || res.Image == "" ||
+			!slices.ContainsFunc(run.images, func(image string) bool {
+				return !res.SameImage(resolutionOf(image))
+			}) {
+			continue
+		}
+		res.Pending = true
+		key := pendingKey{name: images.Simplyblock}
+		if own {
+			key.object = run.key
+			all.Objects[run.key][images.Simplyblock] = res
+		} else {
+			all.Images[images.Simplyblock] = res
+		}
+		out = append(out, key)
+	}
+	return out
+}
+
 func markPending(all *images.Resolutions, clusters []observed) []pendingKey {
 	set := map[pendingKey]bool{}
 	for _, obs := range clusters {
@@ -141,4 +196,57 @@ func (r *Reconciler) observe(ctx context.Context) ([]observed, error) {
 		out = append(out, obs)
 	}
 	return out, nil
+}
+
+// observeControlPlanes reads the images each ControlPlane's Deployments run. A
+// ControlPlane whose Deployments are missing or still rolling is left out: a
+// rollout in progress is not yet an image the control plane runs.
+//
+// +kubebuilder:rbac:groups=storage.simplyblock.io,resources=controlplanes,verbs=get;list;watch
+// +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch
+func (r *Reconciler) observeControlPlanes(ctx context.Context) ([]controlPlaneRun, error) {
+	var list simplyblockv1alpha2.ControlPlaneList
+	if err := r.List(ctx, &list); err != nil {
+		return nil, fmt.Errorf("list ControlPlanes: %w", err)
+	}
+	var out []controlPlaneRun
+	for i := range list.Items {
+		cp := &list.Items[i]
+		run := controlPlaneRun{key: "ControlPlane/" + cp.Namespace + "/" + cp.Name}
+		complete := true
+		for _, name := range controlPlaneDeployments {
+			var d appsv1.Deployment
+			err := r.Get(ctx, client.ObjectKey{Namespace: cp.Namespace, Name: name}, &d)
+			if apierrors.IsNotFound(err) {
+				complete = false
+				break
+			}
+			if err != nil {
+				return nil, fmt.Errorf("read Deployment %s/%s: %w", cp.Namespace, name, err)
+			}
+			if !rolledOut(&d) {
+				complete = false
+				break
+			}
+			for _, c := range d.Spec.Template.Spec.Containers {
+				run.images = append(run.images, c.Image)
+			}
+		}
+		if complete {
+			out = append(out, run)
+		}
+	}
+	return out, nil
+}
+
+// rolledOut reports whether every replica of the Deployment runs its current
+// template and is ready and available.
+func rolledOut(d *appsv1.Deployment) bool {
+	want := int32(1)
+	if d.Spec.Replicas != nil {
+		want = *d.Spec.Replicas
+	}
+	st := d.Status
+	return st.ObservedGeneration >= d.Generation && st.UpdatedReplicas == want &&
+		st.ReadyReplicas == want && st.AvailableReplicas == want && st.Replicas == want
 }

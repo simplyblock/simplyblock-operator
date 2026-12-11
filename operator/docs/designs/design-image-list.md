@@ -1569,8 +1569,13 @@ resolution is not the same image (`SameImage`, §6.2) as the one its workloads
 run. For `ultra` and `spdk-proxy` that is `StorageNode.status.spdkImage` and
 `spdkProxyImage`, which the control plane reports, of the nodes that state no
 image of their own. For `simplyblock` it is the image the pod templates of the
-control plane's Deployments request, counted only once the rollout of that
-template is complete: every replica updated, ready, and available. The image
+control plane's Deployments request (webappapi, tasks, monitoring, and admin
+control), counted only once the rollout of that template is complete: every
+replica updated, ready, and available. They are compared with the ControlPlane's
+own resolution, its spec's image where `resolved.yaml` records one under
+`objects`, and the installation's otherwise, and `pending` is set on that
+resolution: the installation's default does not decide for a ControlPlane whose
+spec names its image, since nothing deploys it there. The image
 ID a container runtime
 reports for a running pod is not read, because it may name a platform manifest
 or an image configuration rather than the manifest list the release pins. The

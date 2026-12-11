@@ -13,7 +13,9 @@ package imagelist
 import (
 	"context"
 	"fmt"
+	"slices"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
@@ -44,7 +46,8 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		WatchesRawSource(source.Channel(startup, enqueue)).
 		Watches(&corev1.ConfigMap{}, enqueue, builder.WithPredicates(r.imageConfigMaps())).
 		Watches(&simplyblockv1alpha2.StorageCluster{}, enqueue, builder.WithPredicates(creationAndDeletion())).
-		Watches(&simplyblockv1alpha2.StorageNode{}, enqueue, builder.WithPredicates(reportedImageChanges()))
+		Watches(&simplyblockv1alpha2.StorageNode{}, enqueue, builder.WithPredicates(reportedImageChanges())).
+		Watches(&appsv1.Deployment{}, enqueue, builder.WithPredicates(controlPlaneRollouts()))
 	for _, gk := range images.SpecKinds() {
 		obj, err := mgr.GetScheme().New(gk.WithVersion(simplyblockv1alpha2.GroupVersion.Version))
 		if err != nil {
@@ -89,6 +92,15 @@ func creationAndDeletion() predicate.Funcs {
 
 // reportedImageChanges passes a StorageNode created, deleted, or reporting
 // another SPDK or SPDK proxy image, which clears or sets pending (§8.5).
+// controlPlaneRollouts passes every event of the Deployments that run the
+// control plane's own image: each step of their rollout can end simplyblock's
+// pending.
+func controlPlaneRollouts() predicate.Funcs {
+	return predicate.NewPredicateFuncs(func(obj client.Object) bool {
+		return slices.Contains(controlPlaneDeployments, obj.GetName())
+	})
+}
+
 func reportedImageChanges() predicate.Funcs {
 	return predicate.Funcs{
 		UpdateFunc: func(e event.UpdateEvent) bool {

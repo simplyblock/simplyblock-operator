@@ -132,6 +132,18 @@ File: `operator/internal/images/development_test.go`
 | U-208 | A development reference off `registry.simplyblock.ai`, or holding a placeholder, is refused by validation                        | Negative | `TestADevelopmentReferenceOutsideTheInternalRegistryIsRefused` |
 | U-209 | A declared channel's repository keeps the entry in a development build                                                           | Boundary | `TestADeclaredChannelKeepsItsRepositoryInADevelopmentBuild`    |
 
+### The Control Plane Image Pending (design §8.5)
+
+Files: `operator/internal/controllers/imagelist/pending_controlplane_test.go`, `operator/internal/controllers/imagelist/setup_test.go`
+
+| #     | Scenario                                                                                                                                                                   | Type       | Test                                                              |
+|-------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------|-------------------------------------------------------------------|
+| U-210 | `simplyblock` is pending on the ControlPlane's own resolution where its spec names an image its Deployments do not run, and the installation's default never decides there | Regression | `TestTheControlPlaneSpecsImageDecidesWhetherSimplyblockIsPending` |
+| U-211 | Without a spec image, the installation's `simplyblock` is pending where the Deployments run another image                                                                  | Positive   | `TestTheInstallationsSimplyblockIsPendingWithoutASpecImage`       |
+| U-212 | A ControlPlane whose Deployments are still rolling is not observed                                                                                                         | Boundary   | `TestAControlPlaneRolloutInProgressIsNotObserved`                 |
+| U-213 | A pass records the ControlPlane's pending image under `objects` and emits `ImageChangePending` naming it once                                                              | Positive   | `TestAPassRecordsTheControlPlanesPendingImage`                    |
+| U-214 | The control plane's Deployments wake the reconciler, and other Deployments do not                                                                                          | Positive   | `TestTheDeploymentWatchPassesTheControlPlanesDeployments`         |
+
 ### Resolver Precedence (design §6.1, §6.2, §6.4)
 
 File: `operator/internal/images/resolver_test.go`
@@ -683,7 +695,7 @@ Live clusters, installed from a release candidate.
 
 | Class       | Scenarios | Covered | Not covered                                                                                                                               |
 |-------------|-----------|---------|-------------------------------------------------------------------------------------------------------------------------------------------|
-| Unit        | 209       | 175     | U-31, U-39, U-81, U-92, U-95, U-101, U-102, U-127, U-134, U-137, U-139, U-184                                                             |
+| Unit        | 214       | 180     | U-31, U-39, U-81, U-92, U-95, U-101, U-102, U-127, U-134, U-137, U-139, U-184                                                             |
 | Integration | 61        | 21      | I-03, I-06 … I-08, I-10 … I-12, I-14, I-15, I-18, I-21 … I-25, I-27, I-29, I-33 … I-35, I-37, I-39 … I-46, I-49 … I-51, I-54 … I-59, I-61 |
 | Pipeline    | 12        | 0       | P-01 … P-12                                                                                                                               |
 | E2E         | 8         | 0       | E-01 … E-08                                                                                                                               |
