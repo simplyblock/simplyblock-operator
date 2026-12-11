@@ -118,7 +118,7 @@ func prometheusClientCertificateObject(namespace string) *unstructured.Unstructu
 				"kind": "ClusterIssuer",
 				"name": utils.CertManagerClusterIssuerName,
 			},
-			"usages": []any{"digital signature", "key encipherment", "client auth"},
+			"usages": []any{"digital signature", "client auth"},
 		},
 	}}
 }
