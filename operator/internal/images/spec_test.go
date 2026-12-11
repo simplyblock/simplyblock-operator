@@ -82,7 +82,9 @@ func TestTheFirstObjectSettingTheEntryWins(t *testing.T) { // U-110
 		}
 		return res
 	}
-	if res := resolveUltra(); res.From != SourceDefault {
+	// The base file is a development build's list, so the default is ultra's
+	// development reference.
+	if res := resolveUltra(); res.From != SourceDevelopment {
 		t.Errorf("neither sets it: %+v", res)
 	}
 	cluster.Spec.StorageNodes.SpdkImage = "quay.io/simplyblock-io/ultra:cluster"

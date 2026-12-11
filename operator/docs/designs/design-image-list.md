@@ -96,7 +96,7 @@ precedence down:
 | 3          | The same key in the `simplyblock-images` ConfigMap                                                                            | A deployment document (§8.8) |
 | 4          | `overrides.yaml` in the `simplyblock-image-overrides` ConfigMap                                                               | The installation             |
 | 5          | The sealed file in the operator image                                                                                         | The release                  |
-| 6          | The base file in the operator image                                                                                           | The development build        |
+| 6          | The base file in the operator image, with an entry's `development` reference in place of its image (§4.2)                     | The development build        |
 
 The first source that names the entry decides. The last two are one level in
 practice: both are the file at `/etc/simplyblock/images.yaml`, which a release
@@ -377,6 +377,37 @@ with a hotfix's dash written as a dot. An operator-only release that reuses an
 earlier control plane or SPDK image writes that image's tag into its entry,
 which replaces `release-images.env`. In a development build, a placeholder
 resolves to the build's own development tag.
+
+A development build runs the base file, and its placeholders name the
+operator's branch as a tag. That tag exists for the images this repository
+builds, which `${release}` moves to the operator image's registry and namespace,
+and nowhere else: `ultra` and `simplyblock` come from other repositories, which
+never build the operator's branch. Such an entry names a `development`
+reference, the image a development build deploys where the entry's own image
+applies:
+
+```yaml
+  ultra:
+    image: quay.io/simplyblock-io/ultra:${version}
+    development: registry.simplyblock.ai/ultra:main-latest
+  simplyblock:
+    image: quay.io/simplyblock-io/simplyblock:${version}
+    development: registry.simplyblock.ai/simplyblock/simplyblock:main
+```
+
+Every repository pushes its branches to `registry.simplyblock.ai`, so a
+development reference is on that registry and names the main branch's image,
+each with the tag its repository's push workflow writes: ultra tags
+`<branch>-latest` on the registry's root, sbcli tags `<branch>` under
+`simplyblock/`. Validation refuses a development reference elsewhere or holding a
+placeholder. The resolver takes it only from the base file, never from a sealed
+one, and only where neither an alternative nor a declared channel's
+`repositories` moves the entry, since a channel states the registries its
+images come from. Overrides, keys, spec fields, and the ControlPlane's image
+for `node-agent` and `spdk-proxy` all still decide above it, so one image can
+still follow a feature branch. The third-party images name no development
+reference: their pinned upstream images are as available to a development build
+as to a release. Resolutions record the source as `Development`.
 
 `scope: StorageCluster` fits an entry only where every workload running it
 belongs to one `StorageCluster`. Five entries are such: `ultra`, `spdk-proxy`,
@@ -2092,6 +2123,11 @@ type Entry struct {
 	// Image is the default image: repo:tag@digest, or repo:tag, which the
 	// seal resolves (§5.1). The tag may hold ${release} or ${version}.
 	Image string `json:"image"`
+
+	// Development is the image a development build, running the base file,
+	// deploys where Image applies and no channel moves it: on
+	// registry.simplyblock.ai, without a placeholder (§4.2).
+	Development string `json:"development,omitempty"`
 
 	// Alternatives replace Image where their matchers hold (§4.3).
 	Alternatives []Alternative `json:"alternatives,omitempty"`

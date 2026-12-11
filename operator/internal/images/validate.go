@@ -78,6 +78,9 @@ func (l *List) validateEntry(name Name) []error {
 	if err := validImage(e.Image); err != nil {
 		errs = append(errs, err)
 	}
+	if e.Development != "" {
+		errs = append(errs, validDevelopment(e.Development)...)
+	}
 	switch e.Rollout {
 	case "", RolloutAuto, RolloutUpgrade:
 	default:
@@ -409,4 +412,24 @@ func shadowedImages(e Entry) []error {
 		}
 	}
 	return errs
+}
+
+// DevelopmentRegistry is where every repository pushes its branch builds, and
+// where a development reference points.
+const DevelopmentRegistry = "registry.simplyblock.ai"
+
+// validDevelopment checks a development reference: a plain image on
+// DevelopmentRegistry, without a placeholder.
+func validDevelopment(image string) []error {
+	if placeholder.MatchString(image) {
+		return []error{fmt.Errorf("development %q holds a placeholder, and names a fixed image", image)}
+	}
+	ref, err := ParseReference(image)
+	if err != nil {
+		return []error{fmt.Errorf("development %q: %w", image, err)}
+	}
+	if !strings.HasPrefix(ref.Repository, DevelopmentRegistry+"/") {
+		return []error{fmt.Errorf("development %q is not on %s", image, DevelopmentRegistry)}
+	}
+	return nil
 }

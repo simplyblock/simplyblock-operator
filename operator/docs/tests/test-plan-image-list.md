@@ -120,6 +120,18 @@ File: `operator/internal/controllers/node/images_add_test.go`
 | U-203 | A cluster stating its own SPDK or proxy image makes neither `ultra` nor `spdk-proxy` pending                                                    | Regression | `TestAClusterStatingItsOwnImagesIsNotObserved`                |
 | U-204 | An image alternative a rejection always shadows is refused by validation                                                                        | Negative   | `TestAnImageARejectionAlwaysShadowsIsRefused`                 |
 
+### Development References (design §4.2)
+
+File: `operator/internal/images/development_test.go`
+
+| #     | Scenario                                                                                                                         | Type     | Test                                                           |
+|-------|----------------------------------------------------------------------------------------------------------------------------------|----------|----------------------------------------------------------------|
+| U-205 | A development build, running the base file, takes an entry's development reference, and an entry without one keeps its own image | Positive | `TestADevelopmentBuildTakesTheDevelopmentReference`            |
+| U-206 | A sealed file never takes the development reference                                                                              | Negative | `TestASealedFileNeverTakesTheDevelopmentReference`             |
+| U-207 | An override decides above the development reference                                                                              | Positive | `TestAnOverrideBeatsTheDevelopmentReference`                   |
+| U-208 | A development reference off `registry.simplyblock.ai`, or holding a placeholder, is refused by validation                        | Negative | `TestADevelopmentReferenceOutsideTheInternalRegistryIsRefused` |
+| U-209 | A declared channel's repository keeps the entry in a development build                                                           | Boundary | `TestADeclaredChannelKeepsItsRepositoryInADevelopmentBuild`    |
+
 ### Resolver Precedence (design §6.1, §6.2, §6.4)
 
 File: `operator/internal/images/resolver_test.go`
@@ -671,7 +683,7 @@ Live clusters, installed from a release candidate.
 
 | Class       | Scenarios | Covered | Not covered                                                                                                                               |
 |-------------|-----------|---------|-------------------------------------------------------------------------------------------------------------------------------------------|
-| Unit        | 204       | 170     | U-31, U-39, U-81, U-92, U-95, U-101, U-102, U-127, U-134, U-137, U-139, U-184                                                             |
+| Unit        | 209       | 175     | U-31, U-39, U-81, U-92, U-95, U-101, U-102, U-127, U-134, U-137, U-139, U-184                                                             |
 | Integration | 61        | 21      | I-03, I-06 … I-08, I-10 … I-12, I-14, I-15, I-18, I-21 … I-25, I-27, I-29, I-33 … I-35, I-37, I-39 … I-46, I-49 … I-51, I-54 … I-59, I-61 |
 | Pipeline    | 12        | 0       | P-01 … P-12                                                                                                                               |
 | E2E         | 8         | 0       | E-01 … E-08                                                                                                                               |

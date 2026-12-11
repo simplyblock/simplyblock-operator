@@ -48,6 +48,9 @@ const (
 	SourceAlternative Source = "Alternative"
 	// SourceDefault is the entry's image.
 	SourceDefault Source = "Default"
+	// SourceDevelopment is the entry's development reference, which an
+	// operator running the unsealed base file takes in place of its image.
+	SourceDevelopment Source = "Development"
 )
 
 // Resolution is one entry's resolved image, as Resolve returns it and as
@@ -362,6 +365,18 @@ func (r *Resolver) resolve(ctx context.Context, name Name, extra map[Name]Refere
 		if image != "" {
 			return asWritten(image, Resolution{From: SourceControlPlane, Rollout: rollout}), nil
 		}
+	}
+
+	// A development build takes the entry's development reference where the
+	// entry's own image applies and no declared channel moves it, since a
+	// channel states the registries its images come from.
+	_, channelMoves := entry.Repositories[r.env.Channel]
+	if entry.Development != "" && m.Alternative == nil && !channelMoves && !r.Sealed() {
+		ref, err := ParseReference(entry.Development)
+		if err != nil {
+			return Resolution{}, fmt.Errorf("image %s: %w", name, err)
+		}
+		return r.finish(ref, Resolution{From: SourceDevelopment, Rollout: rollout}, mirrors(entry, nil)), nil
 	}
 
 	ref, err := r.releaseImage(m.Image)

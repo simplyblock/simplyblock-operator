@@ -102,6 +102,9 @@ images:
   # The control plane and the storage plane, built in other repositories.
   simplyblock:
     image: quay.io/simplyblock-io/simplyblock:${version}
+    # A development build runs sbcli's main branch, which its push workflow
+    # tags with the branch name.
+    development: registry.simplyblock.ai/simplyblock/simplyblock:main
     rollout: Upgrade
     repositories:
       OpenShiftCertified: registry.connect.redhat.com/simplyblock/control-plane
@@ -122,6 +125,9 @@ images:
       OpenShiftCertified: registry.connect.redhat.com/simplyblock/control-plane
   ultra:
     image: quay.io/simplyblock-io/ultra:${version}
+    # A development build runs ultra's main branch, which its push workflow
+    # tags <branch>-latest, on the registry's root rather than under simplyblock/.
+    development: registry.simplyblock.ai/ultra:main-latest
     rollout: Upgrade
     scope: StorageCluster
     repositories:
