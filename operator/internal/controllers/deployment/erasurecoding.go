@@ -432,8 +432,9 @@ func failureDomainCheck(
 			domains[group.FailureDomain] = struct{}{}
 		}
 	}
-	if template := config.Spec.Cluster; config.Spec.ClusterRef == "" && template != nil &&
-		ptr.BoolFromOrFalse(template.EnableFailureDomains) && declared {
+	if config.Spec.ClusterRef == "" && config.Spec.Cluster != nil && declared {
+		// A new cluster in the mode with every group in a domain answers to
+		// FailureDomainLayout instead.
 		return nil
 	}
 	minimum := subject.scheme.DataChunks + subject.scheme.ParityChunks
