@@ -1076,6 +1076,7 @@ const (
 	S3BackupDelete        TaskDTOFunctionName = "s3_backup_delete"
 	S3BackupDeleteChain   TaskDTOFunctionName = "s3_backup_delete_chain"
 	S3BackupRestore       TaskDTOFunctionName = "s3_backup_restore"
+	S3BackupStoreChange   TaskDTOFunctionName = "s3_backup_store_change"
 	SnapshotReplication   TaskDTOFunctionName = "snapshot_replication"
 	SyncPromote           TaskDTOFunctionName = "sync_promote"
 	SyncResync            TaskDTOFunctionName = "sync_resync"
@@ -1136,6 +1137,8 @@ func (e TaskDTOFunctionName) Valid() bool {
 	case S3BackupDeleteChain:
 		return true
 	case S3BackupRestore:
+		return true
+	case S3BackupStoreChange:
 		return true
 	case SnapshotReplication:
 		return true
@@ -1826,6 +1829,7 @@ type ClusterDTO struct {
 	AntiAffinity                bool               `json:"anti_affinity"`
 	Atomic4k                    bool               `json:"atomic_4k"`
 	BackupEnabled               bool               `json:"backup_enabled"`
+	BackupStoreChanging         *bool              `json:"backup_store_changing,omitempty"`
 	BlockSize                   int                `json:"block_size"`
 	Capacity                    CapacityStatDTO    `json:"capacity"`
 	DefaultSpdkImage            *string            `json:"default_spdk_image,omitempty"`
@@ -40378,6 +40382,12 @@ func ParseClustersUpdateApiV2ClustersClusterIdPutResponse(rsp *http.Response) (*
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case rsp.StatusCode == 202:
+		break // No content-type
+
+	case rsp.StatusCode == 204:
+		break // No content-type
 
 	case rsp.StatusCode == 400:
 		break // No content-type

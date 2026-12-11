@@ -12,6 +12,7 @@ package controlplane
 import (
 	"context"
 	"fmt"
+	"net/http"
 
 	"github.com/simplyblock/atlas/internal/cpapi"
 	"github.com/simplyblock/atlas/ptr"
@@ -59,6 +60,11 @@ type Cluster struct {
 	// the control plane accepted it, so a caller that needs to know whether a
 	// spec.backup edit would still succeed reads this instead.
 	BackupConfigured bool
+	// BackupStoreChanging is whether a backup store change is in progress:
+	// the objects are being copied to the new store, and backups, restores,
+	// and deletes wait for it. Nil from a control plane that predates store
+	// changes, which refuses to change a store it already holds.
+	BackupStoreChanging *bool
 }
 
 // ClusterWorkloadNames are the Services a cluster's storage nodes are reached
@@ -177,27 +183,35 @@ func (c *Client) CreateCluster(ctx context.Context, params CreateClusterParams) 
 	return clusterFromDTO(d), nil
 }
 
-// SetClusterBackupConfig sets a cluster's backup location. The control plane
-// accepts this only once per cluster: refused with 409 (surfaced as
-// *StatusError, matching errs.ErrAlreadyExists) if the cluster already has a
-// backup configuration, and 400 if the configuration itself is invalid. There
-// is no call to change or clear one that is already set.
-func (c *Client) SetClusterBackupConfig(ctx context.Context, clusterID string, backup ClusterBackup) error {
+// SetClusterBackupConfig gives a cluster a backup store, or moves it to
+// another one, and reports whether this call started that: true for a first
+// store or a different one (202), whose objects the control plane then copies
+// in the background, and false when nothing changed (204) -- the cluster's own
+// store, or the change already in progress -- so a caller that sends its
+// desired store on every pass reports a change once.
+//
+// Refused with 409 (surfaced as *StatusError, matching errs.ErrAlreadyExists)
+// while another store change is in progress, and by a control plane that
+// predates store changes once the cluster has any store; 400 if the store is
+// invalid or would change how the objects already in it are read. A store
+// cannot be cleared.
+func (c *Client) SetClusterBackupConfig(ctx context.Context, clusterID string, backup ClusterBackup) (bool, error) {
 	cluster, err := parseUUID("cluster id", clusterID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	what := fmt.Sprintf("set backup config of cluster %s", clusterID)
 	resp, err := c.api.ClustersUpdateApiV2ClustersClusterIdPutWithResponse(ctx, cluster, cpapi.UpdatableClusterParameters{
 		BackupConfig: backupConfigOf(&backup),
 	})
 	if err != nil {
-		return fmt.Errorf("%s: %w", what, err)
+		return false, fmt.Errorf("%s: %w", what, err)
 	}
-	if code := resp.StatusCode(); code < 200 || code >= 300 {
-		return respError(what, code, resp.Body)
+	code := resp.StatusCode()
+	if code < 200 || code >= 300 {
+		return false, respError(what, code, resp.Body)
 	}
-	return nil
+	return code == http.StatusAccepted, nil
 }
 
 // GetCluster returns one cluster by id. It wraps errs.ErrNotFound when the
@@ -282,12 +296,13 @@ func clusterFromDTO(d cpapi.ClusterDTO) Cluster {
 			SpdkProxyTLSSecret: d.SpdkProxyTlsSecret,
 			NodeLabelSuffix:    d.NodeLabelSuffix,
 		},
-		SyncReplication:  ptr.BoolFromOrFalse(d.SyncReplication),
-		FlexGeometry:     ptr.BoolFromOrFalse(d.FlexGeometry),
-		LeaderSite:       ptr.From(d.LeaderSite, ""),
-		LostSite:         ptr.From(d.LostSite, ""),
-		LostSiteState:    ptr.From(d.LostSiteState, ""),
-		BackupConfigured: d.BackupEnabled,
+		SyncReplication:     ptr.BoolFromOrFalse(d.SyncReplication),
+		FlexGeometry:        ptr.BoolFromOrFalse(d.FlexGeometry),
+		LeaderSite:          ptr.From(d.LeaderSite, ""),
+		LostSite:            ptr.From(d.LostSite, ""),
+		LostSiteState:       ptr.From(d.LostSiteState, ""),
+		BackupConfigured:    d.BackupEnabled,
+		BackupStoreChanging: d.BackupStoreChanging,
 
 		WriteProtectionV2:     d.WriteProtectionV2,
 		DefaultSpdkImage:      ptr.From(d.DefaultSpdkImage, ""),

@@ -71,15 +71,23 @@ const (
 
 	// BackupConfigured says spec.backup was sent to the control plane and
 	// accepted: the cluster had no backup configuration, and now does. It
-	// never fires again for a given cluster, because the control plane
-	// refuses a second one.
+	// fires once for a given cluster; a later edit of spec.backup moves the
+	// store and is BackupStoreChangeStarted.
 	BackupConfigured = "BackupConfigured"
 
+	// BackupStoreChangeStarted says an edited spec.backup was sent to the
+	// control plane and it started moving the cluster's store there: it copies
+	// the objects of the old bucket into the new one, then repoints the backups
+	// and the storage nodes. The move shows in status.tasks until it ends, and
+	// backups, restores, and deletes wait for it. The old bucket is left as it is.
+	BackupStoreChangeStarted = "BackupStoreChangeStarted"
+
 	// BackupConfigRefused says spec.backup was sent to the control plane and
-	// refused as invalid (the credentials or the location itself), quoting
-	// its message. Not fired for the already-configured refusal, which is the
-	// ordinary outcome of every pass after the first that sent it
-	// successfully and carries nothing to report.
+	// refused as invalid (the credentials or the location itself, or a store
+	// the objects already in the bucket cannot be read from), quoting its
+	// message. Not fired for a conflict -- a move already in progress, or a
+	// control plane that predates moves and already holds a store -- which
+	// carries nothing to report.
 	BackupConfigRefused = "BackupConfigRefused"
 
 	// WorkerUnreachable holds a follower one of whose workers the control plane

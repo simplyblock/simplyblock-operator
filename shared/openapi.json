@@ -246,11 +246,17 @@
               }
             }
           },
+          "202": {
+            "description": "backup_config starts a backup store change; the rest of the request is applied"
+          },
+          "204": {
+            "description": "Applied. A backup_config that is the cluster's store, or the change already in progress, changes nothing"
+          },
           "400": {
             "description": "A refused field (detail.message)"
           },
           "409": {
-            "description": "leader_site names the lost site, or backup_config names a cluster that already has one (detail.message)"
+            "description": "leader_site names the lost site, or backup_config is refused while a backup store change is in progress (detail.message)"
           },
           "422": {
             "description": "Validation Error",
@@ -14183,6 +14189,11 @@
             "type": "boolean",
             "title": "Backup Enabled"
           },
+          "backup_store_changing": {
+            "type": "boolean",
+            "title": "Backup Store Changing",
+            "default": false
+          },
           "sync_replication": {
             "type": "boolean",
             "title": "Sync Replication",
@@ -20677,6 +20688,7 @@
               "s3_backup_delete_chain",
               "group_backup_commit",
               "group_backup_delete",
+              "s3_backup_store_change",
               "cluster_expand",
               "replication_final",
               "fdb_backup",

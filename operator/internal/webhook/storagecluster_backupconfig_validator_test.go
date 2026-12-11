@@ -2,15 +2,17 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Tests for the StorageCluster admission guard's backup rule: a content
-// change to spec.backup is admitted or refused depending on whether the
-// control plane already holds a configuration for the cluster -- a fact only
-// it can answer, which is why this is a webhook rather than a CEL rule.
+// change to spec.backup is admitted or refused depending on what the control
+// plane says about the cluster's store -- whether it holds one, and whether it
+// is moving one -- facts only it can answer, which is why this is a webhook
+// rather than a CEL rule.
 
 package webhook
 
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	admissionv1 "k8s.io/api/admission/v1"
@@ -20,6 +22,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	atlascp "github.com/simplyblock/atlas/controlplane"
+	"github.com/simplyblock/atlas/ptr"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 )
@@ -123,7 +126,50 @@ func TestBackupConfigUntouchedNeedsNoControlPlaneRead(t *testing.T) {
 	}
 }
 
-func TestBackupConfigChangeDeniedWhenAlreadyConfigured(t *testing.T) {
+// A control plane that can move a store reports whether a move is running.
+// With none running, a configured store may change: the control plane copies
+// its objects to the new store in the background.
+func TestBackupConfigChangeAdmittedWhenTheStoreCanMove(t *testing.T) {
+	cp := &recordingControlPlane{reading: atlascp.Cluster{
+		BackupConfigured: true, BackupStoreChanging: ptr.To(false)}}
+	v := backupConfigValidator(t, cp)
+
+	resp := v.Handle(context.Background(), backupConfigUpdateRequest(t,
+		backupTestCluster("cluster-1", backupStore("backups")),
+		backupTestCluster("cluster-1", backupStore("other-bucket"))))
+
+	if !resp.Allowed {
+		t.Fatalf("moving a configured store was refused: %s", resp.Result.Message)
+	}
+	if cp.calls != 1 {
+		t.Errorf("the control plane was asked %d times, want 1", cp.calls)
+	}
+}
+
+// While a move runs, another one would be refused by the control plane (409)
+// and the edit would sit on the object unapplied. Refusing it here says so
+// while the user is still looking.
+func TestBackupConfigChangeDeniedWhileTheStoreIsMoving(t *testing.T) {
+	cp := &recordingControlPlane{reading: atlascp.Cluster{
+		BackupConfigured: true, BackupStoreChanging: ptr.To(true)}}
+	v := backupConfigValidator(t, cp)
+
+	resp := v.Handle(context.Background(), backupConfigUpdateRequest(t,
+		backupTestCluster("cluster-1", backupStore("backups")),
+		backupTestCluster("cluster-1", backupStore("other-bucket"))))
+
+	if resp.Allowed {
+		t.Fatal("a store change was admitted while another one is in progress")
+	}
+	if !strings.Contains(resp.Result.Message, "in progress") {
+		t.Errorf("message = %q, want it to say a change is in progress", resp.Result.Message)
+	}
+}
+
+// A control plane that predates store changes reports no BackupStoreChanging
+// and refuses to change a store it holds, so the edit is refused here rather
+// than left on the object unapplied.
+func TestBackupConfigChangeDeniedByAControlPlaneThatCannotMoveTheStore(t *testing.T) {
 	cp := &recordingControlPlane{reading: atlascp.Cluster{BackupConfigured: true}}
 	v := backupConfigValidator(t, cp)
 
