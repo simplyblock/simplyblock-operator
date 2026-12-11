@@ -28,6 +28,7 @@ stay on the workers rather than in the support bundle (§13, decided)
 10. [Alternatives Considered](#10-alternatives-considered)
 11. [Testing](#11-testing)
     - [11.1 Live run, cluster_81, 2026-12-10](#111-live-run-cluster_81-2026-12-10)
+    - [11.2 Live run, cluster_81, 2026-12-11](#112-live-run-cluster_81-2026-12-11)
 12. [Implementation Phases](#12-implementation-phases)
 13. [Open Questions](#13-open-questions)
 
@@ -114,8 +115,18 @@ says why:
 | JCERR | `JC on jm_vuid= %d goes into error mode(JCERR) ...` then `JC will abort the node` | `alg_journal.cpp:9392`, `:9417` |
 | JC thread hang (> 4 s) | `JC thread was hanging, dt= %.3f ms` then `JC aborts the node` | `alg_journal.cpp:2140-2141` |
 | Two-node stall (> lease TTL) | `HA node stalled for %llu ms (> lease TTL %u ms): aborting` | `alg_two_node_ha.cpp:253` |
-| Network outage (JMs lost) | `JC aborts the node due to network outage` | `alg_journal.cpp:2410` |
-| Prolonged outage (> 60 s) | `JC aborts the node due to prolonged network outage dt=%.3f ms` | `alg_journal.cpp:2417` |
+| Network outage (JMs lost), images before ultra main of 2026-12-07 | `JC aborts the node due to network outage` | `alg_journal.cpp:2410` (old) |
+| Prolonged outage (> 15 s) | `JC aborts the node due to prolonged network outage dt=%.3f ms` | `alg_journal.cpp:2422` |
+
+The first row is gone from current images. Since ki37 (2026-12-07: a peer's
+NVMe-oF target held during a group snapshot made every node of the site abort),
+the JC no longer aborts at the first sign of an outage. It logs
+`JC detected a network outage` (with the count of disconnected JMs), drops leadership, logs
+`JC aborts the node if the outage lasts %d ms`, and waits. Only an outage longer
+than `c_jc_dt_ms_network_outage_abort_node` (15 s) aborts the node, as
+`prolonged_network_outage`. Before that change the prolonged branch could not
+run, since the first check had already aborted. The classifier keeps
+`network_outage` for nodes on older images.
 
 **Failed-IO abort by the lvstore.** A failover update of the lvstore that fails
 with `-ENOTCONN`, or fails while the failover timeout has fired, logs
@@ -131,6 +142,19 @@ The distrib lines logged before it say what the failed IO hit:
 | JCERR | the JCERR line above, IO failed with `err_jc__vuid_is_stopped_on_error` | `alg_journal.cpp:9384-9392` |
 | Timeout | `rc` other than `-107` (the failover timeout had fired) | SPDK fork `lvol.c:3275` |
 | Other | none of the above | |
+
+**In practice this abort hardly ever fires (fork commit `0b88dd01`, seen live
+2026-12-11, §11.2).** A read that fails during the update completes with its own
+error, `-EIO`. The `bs_update_*` callbacks pass `-ENOTCONN` to
+`bs_update_live_done`, but the blob sequence keeps the first error it recorded
+(`bs_request_set_error`, `lib/blob/request.c:428`), so the `-ENOTCONN` is lost.
+The distrib itself never returns `-ENOTCONN`. The other condition,
+`timeout_trigger == 1`, is cleared once the lvstore has been without leadership
+for 10 s (`spdk_lvs_nonleader_timeout`), which is before a takeover by IO may
+start. What happens instead: `Cannot update lvolstore on failover ...rc = -5`,
+the lvstore is marked failed on update, and the client IO gets EIO. The abort
+remains possible only if the node is demoted again within the ~20 ms of the
+update. The rules for this row stay, for builds that reach it (§13 q8).
 
 ### 3.2 Segfault and other fatal signals
 
@@ -285,9 +309,11 @@ SB_ABORT category=jc cause=jcerr detail="jm_vuid=3 n_safe_jms=1"
 ```
 
 The detail is cut to 255 bytes, with double quotes and newlines replaced, so the
-line stays one line. The JC's five abort sites call it with the cause
-they already log (`jcerr`, `thread_hang`, `network_outage`,
-`prolonged_network_outage`, and `ha_stall` from the two-node stall). The
+line stays one line. The JC's abort sites call it with the cause
+they already log: `jcerr`, `thread_hang`, `prolonged_network_outage`, and
+`ha_stall` from the two-node stall. `network_outage` was a fifth until main
+stopped aborting on the first outage check (§3.1); merging main into
+simplyblock/ultra#255 removed that call. The
 classifier prefers the line when present (rule 4); a category it does not know
 reads as `self_abort`.
 
@@ -580,9 +606,11 @@ SNodeAPI only finds the core (§7.1).
   one Job per record across reconciles, the summary read back, and status and
   events announced once (as in the PR #1042 tests).
 - **Live:** on a lab, end SPDK each way: `kill -ABRT`, `kill -SEGV`, an OOM via a
-  low memory limit, a hung RPC (SIGSTOP the process), a JM network cut for the
-  JC network-outage abort. Check each record, event and status, and that the
-  segfault's Job names the faulting frame.
+  low memory limit, a hung RPC (SIGSTOP the process), a JM network cut longer
+  than 15 s for the JC's prolonged-outage abort, a short SIGSTOP (5–10 s, then
+  SIGCONT) for the JC's thread-hang abort, and a kubelet eviction. Check each
+  record, event and status, and that the segfault's Job names the faulting
+  frame.
 
 ### 11.1 Live run, cluster_81, 2026-12-10
 
@@ -629,8 +657,58 @@ Found by the run and fixed in the same PRs:
 5. gdb prints the current frame on loading the core and `bt` prints it again,
    so every analysis listed `#0` twice.
 
-Not run: the Docker mode, and a self-abort from the lvstore failover path
-(§8.1 rows 3–7), which needs a real failover failure to provoke.
+Not run: the Docker mode. The lvstore failover abort was tried the next day
+(§11.2).
+
+The JM network cut ran on an image from before ultra main stopped aborting at
+the first outage check (§3.1). On current images the same cut ends as
+`prolonged_network_outage` if it lasts more than 15 s, and does not end SPDK
+otherwise. That end is still to be run live.
+
+### 11.2 Live run, cluster_81, 2026-12-11
+
+Same cluster and images as §11.1. Goal: every outcome of the §1 taxonomy that
+the first run had not covered.
+
+| End | How | Verdict | Evidence | Back online |
+|---|---|---|---|---|
+| JC thread hang | `kill -STOP` on vm03's bdts for 7 s, then `kill -CONT` | `self_abort_jc` / `thread_hang` | `SB_ABORT … cause=thread_hang detail="dt=7007.250 ms"`, exit 134 (aborted 8 s after the resume); no core analysis, which is right for a JC abort | ~1 min |
+| Kubelet eviction | `fallocate` in spdk-container's `/tmp` on vm04 until free space fell below the kubelet's 5 % `nodefs.available` | `killed_by_kubernetes` / `evicted` | the kubelet's message as the detail ("The node was low on resource: ephemeral-storage …"), exit 137. The kubelet first deleted unused images (~2.5 GiB), so it took a second fill to evict. | ~1 min |
+
+The lvstore failover abort, tried on vm02 (leader of LVS_1, fio from vm05 on a
+volume in LVS_1):
+
+1. `distr_status_events_update` on vm02's own socket marked all nine devices
+   `unavailable` in vm02's map only. The control plane re-sends the real states
+   within 2 s, so the change was sent again every 0.2 s for 45 s.
+2. Client IO failed (`Unable to read stripe`, `Failed to find available
+   location`), and the lvstore dropped leadership: `Leadership state changed
+   internally to false … Timeout has been set`.
+3. After 10 s, new IO started the failover update, whose superblock read failed
+   (`Unable to read stripe vuid=2, lpgi=0`).
+4. SPDK logged `Cannot update lvolstore on failover ...rc = -5` and did **not**
+   abort (§3.1). The control plane marked vm02 down, its fence-loop guard held
+   LVS_1's port blocked (`FENCE_LOOP`), and vm02 came back online by itself
+   after ~8 min. No record, since SPDK never ended.
+
+What the taxonomy now has live:
+
+| Outcome | Live |
+|---|---|
+| Self-abort by the lvstore: unrecoverable stripe, unable to place, JCERR, timeout, other | no: not reachable on this build (§3.1, §13 q8) |
+| Self-abort by the JC: `network_outage` | yes (§11.1, older image) |
+| Self-abort by the JC: `thread_hang` | yes |
+| Self-abort by the JC: `prolonged_network_outage` | not yet: reachable only from ultra main of 2026-12-07 on |
+| Self-abort by the JC: `ha_stall` | no: two-node clusters only |
+| Self-abort by the JC: `jcerr` | no: needs a JM write to fail while enough JMs are safe; no RPC injects that |
+| Self-abort, unplaced (`self_abort` / `other`) | yes (§11.1) |
+| Segfault, with the stack | yes (§11.1) |
+| Killed by SNodeAPI: hung RPC, restart abort | yes (§11.1) |
+| Killed by Kubernetes: OOM, eviction | yes |
+
+A CPU limit throttles the process and does not end it, so "CPU" has no row.
+A liveness-probe kill has no cause of its own yet. It would read as a fatal
+signal.
 
 ## 12. Implementation Phases
 
@@ -684,3 +762,11 @@ shows it.
    Options: document the root-disk headroom a storage worker needs; cap the
    core in the launcher (`coredump_filter`, a smaller `ulimit -c`); have the
    restart treat a DiskPressure refusal as a wait rather than a retry.
+8. **Is the lvstore failover abort still meant to fire? (for the SPDK
+   team).** On fork commit `0b88dd01` a failed read during the failover update
+   surfaces as `-EIO`, not the `-ENOTCONN` the update callbacks pass, and
+   `timeout_trigger` is cleared before a takeover by IO. So the update fails, the
+   lvstore is marked failed on update and clients get EIO, but the node does not
+   abort (§3.1, §11.2). Either the abort is stale and §8.1 rows 3–7 can go,
+   or the update should abort and returning the callbacks' error would restore
+   it. Until then, only unit tests cover those rows.
