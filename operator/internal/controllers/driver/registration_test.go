@@ -140,6 +140,7 @@ func TestSidecarsDefaultToTheOperatorsRelease(t *testing.T) {
 		healthMonitor:       defaultHealthMonitorImage,
 		nodeDriverRegistrar: defaultNodeDriverRegistrarImage,
 		csiAddons:           defaultCSIAddonsImage,
+		snapshotMetadata:    defaultSnapshotMetadataImage,
 	}
 	if got != want {
 		t.Errorf("sidecars = %+v, want %+v", got, want)
