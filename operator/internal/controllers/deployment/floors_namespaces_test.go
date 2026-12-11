@@ -298,3 +298,37 @@ func TestAGrowthDocumentCountsAnExistingNodesNamespacesFromTheControlPlane(t *te
 		t.Errorf("stripe findings = %+v, want none", found)
 	}
 }
+
+// hostGCPCase is the captured GCP fleet: six storage workers, each with one
+// NVMe controller exporting two local SSD namespaces.
+const hostGCPCase = "testdata/discovery/host/host-01-a-captured-nvme-fleet-on-gcp"
+
+// Regression: 2026-12-11-device-floor-counts-controllers: the draft discovery
+// writes for the captured GCP fleet, approved the way the GCP e2e approves it
+// (1+1, enableJournalDevice), was refused because the floor counted each
+// worker's one controller as one device and the journal took it. The control
+// plane builds that layout with the journal on one namespace and data on the
+// other. This drives the real draft and the real probe reports through the
+// approval checks, so a change to either side of the count shows here.
+func TestTheCapturedGCPFleetIsApprovedWithAJournalDevice(t *testing.T) {
+	c, err := loadDiscoveryCase(hostGCPCase)
+	if err != nil {
+		t.Fatalf("load %s: %v", hostGCPCase, err)
+	}
+	draft := runDiscoveryCase(t, c)
+	if draft.Config == nil {
+		t.Fatalf("the run wrote no document: %s", draft.Failure)
+	}
+
+	config := draft.Config.DeepCopy()
+	config.ResourceVersion = ""
+	config.Spec.Approved = false
+	config.Spec.Cluster.Stripe = &simplyblockv1alpha2.StripeSpec{
+		DataChunks: ptr.To(int32(1)), ParityChunks: ptr.To(int32(1)),
+	}
+	config.Spec.Cluster.EnableJournalDevice = ptr.To(true)
+
+	if found := stripeFindings(findingsOf(t, config, c.Objects...)); len(found) != 0 {
+		t.Errorf("stripe findings = %+v, want none", found)
+	}
+}
