@@ -126,13 +126,16 @@ spec:
                   description: |-
                     Backup is the S3 location this cluster's backups live in, and it is both
                     the target copies are written to and the inventory the operator walks to
-                    produce StorageBackup objects. Settable once: a cluster that has never
-                    had a store gains one by acquiring the field, and every backup already in
-                    that bucket becomes visible. It cannot be cleared once set (CRD-enforced,
-                    below). Changing its content once the control plane has accepted it is
-                    refused at admission by the StorageCluster validating webhook, which asks
-                    the control plane whether this cluster already has one -- not by a CEL
-                    rule, since that fact lives outside this object and CEL cannot reach it.
+                    produce StorageBackup objects. A cluster that has never had a store gains
+                    one by acquiring the field, and every backup already in that bucket
+                    becomes visible. Editing it moves the store: the control plane copies the
+                    objects of the old bucket into the new one, then repoints the backups and
+                    the storage nodes, while backups, restores, and deletes wait; the move
+                    shows in status.tasks, and the old bucket is left as it is. It cannot be
+                    cleared once set (CRD-enforced, below). An edit is refused at admission by
+                    the StorageCluster validating webhook while a move is in progress, or when
+                    the control plane predates moves -- facts that live outside this object,
+                    which a CEL rule cannot reach.
                   properties:
                     bucket:
                       description: Bucket is the bucket backups are written to and read from.

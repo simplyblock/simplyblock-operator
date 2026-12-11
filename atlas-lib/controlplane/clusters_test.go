@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/simplyblock/atlas/errs"
+	"github.com/simplyblock/atlas/ptr"
 )
 
 // clusterDTOOpen is clusterDTO without its closing brace, so a test can add
@@ -162,7 +163,7 @@ func TestClientSetClusterBackupConfigSendsTheLocation(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	})
 
-	err := c.SetClusterBackupConfig(context.Background(), testCluster, ClusterBackup{
+	_, err := c.SetClusterBackupConfig(context.Background(), testCluster, ClusterBackup{
 		Endpoint: "http://minio:9000", BucketName: "backups", AccessKeyID: "AKID", SecretAccessKey: "SK",
 	})
 	if err != nil {
@@ -180,17 +181,45 @@ func TestClientSetClusterBackupConfigSendsTheLocation(t *testing.T) {
 	}
 }
 
-// The control plane answers 409 once the cluster already has a backup
-// configuration -- a state conflict, not a bad request -- so the caller tells
-// it apart from an invalid configuration by status code alone, with
-// errors.Is(err, errs.ErrAlreadyExists) rather than matching the body text.
+// The control plane answers 202 when the request starts a backup store change
+// (a first store, or a different one) and 204 when it changes nothing (the
+// cluster's own store, or the change already in progress). A caller that sends
+// its desired store on every pass reads the difference as "this pass started
+// it", and reports the change once rather than on every pass.
+func TestClientSetClusterBackupConfigReportsWhetherItStartedAChange(t *testing.T) {
+	for _, tc := range []struct {
+		status  int
+		started bool
+	}{
+		{http.StatusAccepted, true},
+		{http.StatusNoContent, false},
+	} {
+		c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(tc.status)
+		})
+
+		started, err := c.SetClusterBackupConfig(context.Background(), testCluster, ClusterBackup{BucketName: "backups"})
+		if err != nil {
+			t.Fatalf("%d: %v", tc.status, err)
+		}
+		if started != tc.started {
+			t.Errorf("%d: started = %v, want %v", tc.status, started, tc.started)
+		}
+	}
+}
+
+// The control plane answers 409 while another backup store change is in
+// progress, and one that predates store changes answers it once the cluster has
+// a store at all -- a state conflict either way, not a bad request -- so the
+// caller tells it apart from an invalid configuration by status code alone,
+// with errors.Is(err, errs.ErrAlreadyExists) rather than matching the body text.
 func TestClientSetClusterBackupConfigAlreadyConfiguredIsErrAlreadyExists(t *testing.T) {
 	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusConflict)
 		_, _ = w.Write([]byte(`{"message":"Cluster ` + testCluster + ` already has a backup configuration"}`))
 	})
 
-	err := c.SetClusterBackupConfig(context.Background(), testCluster, ClusterBackup{BucketName: "backups"})
+	_, err := c.SetClusterBackupConfig(context.Background(), testCluster, ClusterBackup{BucketName: "backups"})
 
 	var refusal *StatusError
 	if !errors.As(err, &refusal) || refusal.StatusCode != http.StatusConflict {
@@ -209,7 +238,7 @@ func TestClientSetClusterBackupConfigInvalidIsPlainStatusError(t *testing.T) {
 		_, _ = w.Write([]byte(`{"message":"bucket_name is required"}`))
 	})
 
-	err := c.SetClusterBackupConfig(context.Background(), testCluster, ClusterBackup{BucketName: ""})
+	_, err := c.SetClusterBackupConfig(context.Background(), testCluster, ClusterBackup{BucketName: ""})
 
 	var refusal *StatusError
 	if !errors.As(err, &refusal) || refusal.StatusCode != http.StatusBadRequest {
@@ -248,6 +277,46 @@ func TestClientGetClusterReadsBackupConfigured(t *testing.T) {
 		}
 		if got.BackupConfigured != configured {
 			t.Errorf("BackupConfigured = %v, want %v", got.BackupConfigured, configured)
+		}
+	}
+}
+
+// BackupStoreChanging is whether a backup store change is in progress. Nil
+// says the control plane predates store changes, which a caller has to tell
+// apart from "not changing": such a control plane refuses any change of a store
+// it already holds.
+func TestClientGetClusterReadsBackupStoreChanging(t *testing.T) {
+	for _, tc := range []struct {
+		field string
+		want  *bool
+	}{
+		{"", nil},
+		{`,"backup_store_changing":true`, ptr.To(true)},
+		{`,"backup_store_changing":false`, ptr.To(false)},
+	} {
+		body := `{"id":"` + testCluster + `","name":"prod","nqn":"nqn.2023-02.io.simplyblock:` + testCluster + `",` +
+			`"status":"active","is_re_balancing":false,"is_shrinking":false,"block_size":512,"distr_ndcs":2,` +
+			`"distr_npcs":1,"ha":true,"utilization_critical":0,"utilization_warning":0,` +
+			`"provisioned_capacity_critical":0,"provisioned_capacity_warning":0,"node_affinity":false,` +
+			`"anti_affinity":false,"enable_failure_domain":false,"device_mode":"nvme","inline_checksum":false,` +
+			`"atomic_4k":false,"secret":"s3cret","tls_enabled":true,"max_fault_tolerance":1,` +
+			`"backup_enabled":true,"capacity":{"date":0,"size_free":0,"size_prov":0,` +
+			`"size_total":0,"size_used":0,"size_util":0},"snode_api_service":"sb-prod-node-api",` +
+			`"spdk_proxy_service":"sb-prod-spdk-proxy","spdk_proxy_tls_secret":"sb-prod-spdk-proxy-tls",` +
+			`"node_label_suffix":"-kqv"` + tc.field + `}`
+		c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(body))
+		})
+
+		got, err := c.GetCluster(context.Background(), testCluster)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (got.BackupStoreChanging == nil) != (tc.want == nil) ||
+			(got.BackupStoreChanging != nil && *got.BackupStoreChanging != *tc.want) {
+			t.Errorf("field %q: BackupStoreChanging = %v, want %v",
+				tc.field, ptr.From(got.BackupStoreChanging, false), tc.want)
 		}
 	}
 }

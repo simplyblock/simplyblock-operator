@@ -80,6 +80,13 @@ type ClusterDTO struct {
 	// FenceLoops are the lvstores whose client ports a fence loop keeps
 	// fenced, nil on a control plane that does not report them.
 	FenceLoops *[]FenceLoop `json:"fence_loops"`
+
+	// BackupConfigured is whether the cluster has a backup store.
+	BackupConfigured bool `json:"backup_enabled"`
+	// BackupStoreChanging is whether the cluster's backup store is being
+	// moved to another one. Nil from a control plane that predates store
+	// moves, which is not the same answer as false.
+	BackupStoreChanging *bool `json:"backup_store_changing"`
 }
 
 // FenceLoop is one lvstore's client ports left fenced, because SPDK fenced
