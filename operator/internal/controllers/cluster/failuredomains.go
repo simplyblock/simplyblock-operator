@@ -144,9 +144,10 @@ func RemovalBalanceViolation(counts map[int32]int) string {
 // simplyblock_core's fd_activation_domain_count_violation and the equal-hosts
 // rule of cluster_activate so the two stay in lockstep.
 //
-// The domain floor is erasurecoding.Scheme.MinimumFailureDomains: the higher of
-// npcs+2, so a later add or remove has a spare domain to relocate a role onto,
-// and ndcs+npcs, so each chunk of a stripe has a domain of its own.
+// The domain floor is erasurecoding.Scheme.MinimumFailureDomains: ndcs+1, and
+// at least two. With two parity chunks the floor tolerates the loss of one
+// domain, and the control plane reports the cluster degraded until it has
+// ndcs+npcs, a domain for each chunk of a stripe.
 //
 // It returns a human-readable reason when the cluster is not ready and the
 // empty string when it is.

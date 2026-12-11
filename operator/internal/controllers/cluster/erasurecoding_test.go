@@ -138,9 +138,11 @@ func TestTheActivationNodeCountRule(t *testing.T) {
 		{1, 0, 0, true},
 		{1, 1, 2, true},
 		{1, 1, 3, false},
-		{2, 1, 4, false},
-		{4, 2, 7, true},
-		{4, 2, 8, false},
+		{2, 1, 2, true},
+		{2, 1, 3, false},
+		{2, 2, 3, false},
+		{4, 2, 4, true},
+		{4, 2, 5, false},
 	} {
 		scheme := simplyblockv1alpha2.StripeSpec{
 			DataChunks: ptr.To(testCase.data), ParityChunks: ptr.To(testCase.parity),

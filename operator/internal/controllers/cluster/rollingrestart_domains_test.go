@@ -9,9 +9,10 @@
 // domain at a time, and only in a cluster whose stripe survives losing one.
 //
 // The control plane also refuses a planned shutdown that leaves fewer failure
-// domains with an online node than a stripe has chunks. A failure domain is
-// therefore the unit only when the failure domains that remain keep that
-// floor: domains - tolerance >= ndcs + npcs. Everywhere else the walk takes one
+// domains with an online node than its failure-domain floor, the data chunks
+// plus one. A failure domain is therefore the unit only when there are as many
+// failure domains as a stripe has chunks and the ones that remain keep that
+// floor: domains - tolerance >= ndcs + 1. Everywhere else the walk takes one
 // node at a time.
 
 package cluster
@@ -356,22 +357,24 @@ func oneNodeAtATime(t *testing.T, fleet *domainFleet, why string) {
 // As many failure domains as a stripe has chunks are too few as well. The
 // control plane refuses the shutdown of the last node of a failure domain
 // while the others of the domain are down, because two failure domains with an
-// online node are fewer than the three chunks of a stripe. Taken as a batch,
-// the last node of every failure domain had its shutdown refused.
+// online node are below the floor of a 2+1 stripe, its two data chunks plus
+// one. Taken as a batch, the last node of every failure domain had its
+// shutdown refused.
 func TestExactlyEnoughFailureDomainsAreRestartedOneNodeAtATime(t *testing.T) {
 	oneNodeAtATime(t, newDomainFleet(3).striped(2, 1, 1),
-		"with one failure domain down two are left for the three chunks of a stripe")
+		"with one failure domain down two are left, below the floor of three")
 }
 
 // The floor is kept by the failure domains left when every unit the storage
 // can afford is down, so a fault tolerance of two takes two spare failure
-// domains. Five leave three for the four chunks of a 2+2 stripe, and the walk
-// takes one node at a time. Six leave four, and it takes a failure domain.
+// domains above the floor of a 2+2 stripe, its two data chunks plus one. Four
+// leave two, and the walk takes one node at a time. Five leave three, and it
+// takes a failure domain.
 func TestAHigherFaultToleranceTakesMoreSpareDomains(t *testing.T) {
-	oneNodeAtATime(t, newDomainFleet(5).striped(2, 2, 2),
-		"two failure domains down leave three for the four chunks of a stripe")
+	oneNodeAtATime(t, newDomainFleet(4).striped(2, 2, 2),
+		"two failure domains down leave two, below the floor of three")
 
-	fleet := newDomainFleet(6).striped(2, 2, 2)
+	fleet := newDomainFleet(5).striped(2, 2, 2)
 	r := newOpsReconciler(t, domainAPI(fleet), &recorder{}, domainCluster(),
 		newTestOps(simplyblockv1alpha2.StorageClusterOpsActionRollingRestart))
 
@@ -381,7 +384,7 @@ func TestAHigherFaultToleranceTakesMoreSpareDomains(t *testing.T) {
 	}
 	if fleet.mostDown != 2 || fleet.domainsDown != 1 {
 		t.Errorf("%d nodes down at once in %d failure domains, want the 2 of one domain: "+
-			"two failure domains down leave four for the four chunks of a stripe",
+			"two failure domains down leave three, the floor of a 2+2 stripe",
 			fleet.mostDown, fleet.domainsDown)
 	}
 }

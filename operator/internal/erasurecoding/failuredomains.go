@@ -20,21 +20,20 @@ import (
 
 // MinimumFailureDomains is how many distinct failure domains a fresh activation
 // needs for the scheme, mirrored from planner.fd_activation_min_domains: the
-// higher of two rules. ParityChunks+2 keeps one domain spare, so a single add
-// or remove after a domain's loss still has somewhere to relocate a role.
-// DataChunks+ParityChunks gives each chunk of a stripe a domain of its own. The
-// first binds up to 2+2, the second for 4+1 (five) and 4+2 (six).
+// data chunks plus one, and at least two. With two parity chunks that many
+// domains tolerate the loss of one, and the cluster reports degraded until it
+// has DataChunks+ParityChunks, a domain for each chunk of a stripe.
 func (s Scheme) MinimumFailureDomains() int {
-	return max(s.ParityChunks+2, s.DataChunks+s.ParityChunks)
+	return max(s.DataChunks+min(s.ParityChunks, 1), 2)
 }
 
 // failureDomainRule names the rule that sets the scheme's minimum, for a
 // refusal to cite.
 func failureDomainRule(s Scheme) string {
-	if s.DataChunks+s.ParityChunks > s.ParityChunks+2 {
-		return "one per chunk of the stripe"
+	if s.DataChunks+min(s.ParityChunks, 1) < 2 {
+		return "at least two"
 	}
-	return "the stripe's parity plus two"
+	return "the stripe's data chunks plus one"
 }
 
 // FailureDomainViolation answers a layout, the hosts in each failure domain,

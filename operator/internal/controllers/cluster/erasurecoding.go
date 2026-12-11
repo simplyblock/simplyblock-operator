@@ -77,10 +77,8 @@ func ActivationNodeCountViolation(
 				"cluster has %d", scheme, minimum, nodes)
 	}
 	return fmt.Sprintf(
-		"the cluster's stripe is %s, which needs at least %d storage nodes (%d to place "+
-			"a stripe across and %d to rebuild onto after a failure), and the cluster "+
-			"has %d", scheme, minimum, scheme.DataChunks+scheme.ParityChunks,
-		scheme.ParityChunks, nodes)
+		"the cluster's stripe is %s, which needs at least %d storage nodes (%s), and "+
+			"the cluster has %d", scheme, minimum, erasurecoding.NodeTiersPhrase(scheme), nodes)
 }
 
 // stripeNodesReady gates an activation on the cluster having the storage nodes
