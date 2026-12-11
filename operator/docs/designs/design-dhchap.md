@@ -27,7 +27,7 @@ volume's *first* scheduling decision and one for every decision after that:
    directly by the scheduler's `VolumeBinding` plugin against live `Node`
    labels. Governs which node an unbound PVC's first consuming Pod can land
    on.
-2. **`PersistentVolume.spec.nodeAffinity`** — set once by `CreateVolume`,
+2. **`PersistentVolume.spec.nodeAffinity`:** set once by `CreateVolume`,
    built directly from the pool's `dhchap_node_selector` StorageClass parameter.
    Governs every later Pod scheduling decision that reuses the already-bound
    PV (recreate, restart, drain).
@@ -111,6 +111,45 @@ nvme connect ... --hostnqn=nqn.2014-08.io.simplyblock:uuid:416db8c3-... \
 
 `--hostid` is always the same UUID as `--hostnqn` (`hostIDFromHostNQN`), never
 the node's file-seeded default.
+
+## Key rotation on the node
+
+The control plane rotates a DHCHAP pool's shared key pair on demand or at the
+pool's `dhchap_rotation_interval_sec`. It switches every subsystem of the pool
+to the new pair first, and SPDK holds one key per host, so no window exists in
+which both pairs are accepted. A controller attached under the old pair stays
+connected, but its next authentication, the reconnect after a path flap
+included, fails until `ctrl_loss_tmo` removes it.
+
+The CSI node plugin follows a rotation without a restage
+(`csi-driver/internal/keyrotation`):
+
+- Every 15 seconds it reads the pool list of each cluster it has a DHCHAP
+  subsystem attached from, and compares each pool's `dhchap_key_generation`
+  and `dhchap_rotation_pending` with what it last applied. The interval leaves
+  most of the one-minute `ctrl_loss_tmo` for the reconnects that follow.
+- When they differ, it lists the pool's volumes, fetches the connect string of
+  each attached subsystem of the pool for the host NQN its controllers present,
+  and writes the keys into `/sys/class/nvme/nvmeX/dhchap_secret` and
+  `dhchap_ctrl_secret` of every controller of that subsystem
+  (`nvmeof.RefreshDHCHAPKeys` in atlas-lib). The kernel keeps them for the next
+  reconnect and re-authenticates the live controller at once. Other subsystems
+  are not touched, and neither is a key a controller already holds.
+- The first sight of a pool is such a pass too, so a plugin that restarted
+  after a rotation catches up. A rotation that settles (`dhchap_rotation_pending`
+  turning false) gets one more pass, for a volume staged while it was under
+  way. A pass that fails is not recorded and runs again on the next tick.
+
+It polls rather than watching the pool event stream because the node plugin's
+control-plane client is request and response only. Comparing connect strings
+instead would have the control plane read every attached volume's keys out of
+its KMS on every tick.
+
+Nothing else on the node holds key material. `NodeStageVolume` reads the keys
+from the control plane on every attach and keeps them in memory only: the
+stashed volume context carries none, and the stack record names a `secretRef`
+rather than a secret. The kernel's controller options are the one durable copy,
+and they are what the watcher updates. The secrets are never logged.
 
 ## Failure mode: Pod scheduled to a disallowed node
 
