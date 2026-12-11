@@ -171,7 +171,7 @@ D 12.
   [More than 32 storage nodes for one role, workers in different regions, or `storage.simplyblock.io/placement-group` labels, including the `PlacementGroup` warnings.],
   [D 10, R 8.1],
   [Failure domains are not enabled], [Warning events, and the workers' failure-domain label],
-  [Some workers carry no label (`TopologyIncomplete`), a value is invalid (`FailureDomainInvalid`), or the stripe does not fit the domains.],
+  [Some workers carry no label (`TopologyIncomplete`), every labeled worker shares one value such as the CSI placeholder `default` (`SingleFailureDomain`), a value is invalid (`FailureDomainInvalid`), or the stripe does not fit the domains.],
   [R 8.1, D 10],
   [`hostOS` is missing from the draft], [The `ConfigWritten` events, and `hostOS` in the reports],
   [The workers run different distributions, or a worker's os-release could not be read.],

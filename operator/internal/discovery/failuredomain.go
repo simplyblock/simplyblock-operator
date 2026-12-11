@@ -6,7 +6,12 @@
 // installer labels racks names that label in the run instead. Missing or
 // unusable topology is reported rather than guessed, because the draft is a
 // proposal a reviewer corrects, and labeling the workers and running discovery
-// again is the correction.
+// again is the correction. One value every labeled worker shares separates
+// nothing, so it is no failure domain: the CSI node plugin labels every worker
+// it runs on topology.kubernetes.io/zone=default, which would otherwise put
+// every group of a cluster without real zones in one domain. A growth run and a
+// run that turns the mode on keep the value: the first joins a cluster whose
+// nodes carry domains of their own, and the second states the topology to use.
 
 package discovery
 
@@ -36,10 +41,18 @@ func failureDomainLabelOf(run *simplyblockv1alpha2.DiscoverSpec) string {
 	return corev1.LabelTopologyZone
 }
 
+// singleDomainIsNone reports whether the run leaves a single shared value
+// unassigned: a run drafting a new cluster that leaves failure-domain mode to
+// discovery.
+func singleDomainIsNone(run *simplyblockv1alpha2.DiscoverSpec) bool {
+	return run == nil || (run.ClusterRef == "" && run.EnableFailureDomains == nil)
+}
+
 // assignFailureDomains sets every worker's failure domain from the label, and
 // reports the workers whose value the field refuses and, in a fleet where some
-// workers have one, the workers that have none.
-func (p *Plan) assignFailureDomains(label string) {
+// workers have one, the workers that have none. With dropSingle, one value
+// shared by every worker that has a domain is assigned to none of them.
+func (p *Plan) assignFailureDomains(label string, dropSingle bool) {
 	var unlabeled []string
 	invalid := 0
 	for i := range p.Workers {
@@ -60,6 +73,18 @@ func (p *Plan) assignFailureDomains(label string) {
 	}
 
 	labeled := len(p.Workers) - len(unlabeled) - invalid
+	if value, single := p.singleFailureDomain(); dropSingle && single {
+		for i := range p.Workers {
+			p.Workers[i].FailureDomain = ""
+		}
+		p.Findings = append(p.Findings, Finding{Reason: SingleFailureDomain, Message: fmt.Sprintf(
+			"%s=%s is the only failure domain the workers' labels name, and one failure domain "+
+				"separates nothing, so the draft gives the workers none and does not enable failure "+
+				"domains: label the workers with at least two distinct values and run discovery again "+
+				"to use them", label, value)})
+		p.FailureDomains = false
+		return
+	}
 	if labeled > 0 && len(unlabeled) > 0 {
 		p.Findings = append(p.Findings, Finding{Reason: TopologyIncomplete, Message: fmt.Sprintf(
 			"%s %s no %s label while other workers do, so the draft gives %s no failure domain and "+
@@ -68,4 +93,22 @@ func (p *Plan) assignFailureDomains(label string) {
 			plural(len(unlabeled), "it", "them"), plural(len(unlabeled), "it", "them"))})
 	}
 	p.FailureDomains = len(p.Workers) > 0 && labeled == len(p.Workers)
+}
+
+// singleFailureDomain reports whether the workers' failure domains name exactly
+// one value, and which.
+func (p *Plan) singleFailureDomain() (string, bool) {
+	values := map[string]struct{}{}
+	for i := range p.Workers {
+		if domain := p.Workers[i].FailureDomain; domain != "" {
+			values[domain] = struct{}{}
+		}
+	}
+	if len(values) != 1 {
+		return "", false
+	}
+	for value := range values {
+		return value, true
+	}
+	return "", false
 }
