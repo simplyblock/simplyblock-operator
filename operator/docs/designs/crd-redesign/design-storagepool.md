@@ -246,11 +246,16 @@ control plane supports, and it does not touch the class.
 | Field          | Optionality | Semantics                                                        |
 |----------------|-------------|------------------------------------------------------------------|
 | `storageClass` | `+optional` | Immutable once set. Adding it to a pool that has none is allowed |
+| `enableS3`     | `+optional` | Fixed at creation, in both directions                            |
 
 **`spec.storageClass` is immutable for the same reason.** It describes a class the
 operator writes once (§4.5), and a class's parameters, reclaim policy, and binding mode
 cannot be edited after it is written. Adding the block to a pool that had none is how
 an existing pool asks for a class.
+
+**`spec.enableS3` cannot be added later, unlike the block.** It decides the class's fstype,
+and a pool may have had its class written before the flag arrived. A rule comparing the
+flag with its old value refuses the change both ways (§4.6).
 
 ### 3.3 Status
 
@@ -615,6 +620,47 @@ its UUID, or for a pool of a supercluster its UID once a member holds it. Becaus
 class's parameters cannot gain a key later, a DHCHAP pool with allowed nodes gets no
 class until the key can be stated, rather than a class whose volumes may land on any
 node.
+
+### 4.6 An S3 Pool
+
+**`spec.enableS3: true` makes a pool the one S3 buckets are provisioned from.** Every
+bucket of an `ObjectStore` is a claim that the gateway pods mount together, which only a
+pNFS export serves, so the class of an S3 pool selects `csi.storage.k8s.io/fstype: pnfs`
+in place of `volumeDefaults.filesystem`. `ClassParameters` makes the substitution, so an
+authored class checked against the pool expects `pnfs` as well. `tune2fsReservedBlocks` is
+left out of the class, because the export's filesystem is the metadata server's.
+
+```yaml
+kind: StoragePool
+metadata:
+  name: buckets
+  namespace: simplyblock
+spec:
+  clusterRef: production
+  enableS3: true
+  limits:
+    capacity: 10T
+```
+
+**An S3 pool gets its class without stating `spec.storageClass`.** A pool for buckets
+without a class has nothing for `ObjectStore.spec.buckets.storageClassName` to name. The
+block may still be stated, for the reclaim policy or mount options.
+
+**The class binds `Immediate`.** No pod mounts a bucket's claim, so under
+`WaitForFirstConsumer` it would never get a first consumer and never bind. The binding
+mode defaults to `Immediate` for an S3 pool, and an explicit `WaitForFirstConsumer` is
+refused by a rule on the spec. The schema therefore states no default for
+`storageClass.volumeBindingMode`: one would arrive as `WaitForFirstConsumer` inside an S3
+pool's `storageClass: {}` and be refused. The default is applied when the class is
+written, `WaitForFirstConsumer` for any other pool.
+
+**An S3 pool cannot be striped.** The CSI driver refuses a striped pNFS claim, so a
+`stripeWidth` of 2 or more is refused when the pool is written rather than at the
+bucket's first `CreateVolume`.
+
+**The flag is fixed at creation** (§3.2). Turned on later, it would describe a class
+already written for block volumes. Turned off, it would leave buckets provisioned from
+a class the pool no longer claims.
 
 ---
 
@@ -1410,6 +1456,12 @@ type StoragePoolSpec struct {
 	// +optional
 	// +k8s:immutable
 	StorageClass *PoolStorageClass `json:"storageClass,omitempty"`
+
+	// EnableS3 makes the pool one S3 buckets are provisioned from: its class
+	// selects the pnfs fstype and binds Immediate, and is written without
+	// spec.storageClass (§4.6). Fixed at creation.
+	// +optional
+	EnableS3 bool `json:"enableS3,omitempty"`
 }
 
 // PoolLimitsStatus is what the control plane reports the pool's ceilings
