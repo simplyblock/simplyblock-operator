@@ -31,9 +31,11 @@ func TestAFleetWithSomeZonesReportsTheWorkersWithout(t *testing.T) {
 	if fleet == nil {
 		t.Fatal("the fleet-02 case is missing")
 	}
+	// Two zones, so the labels separate something, and worker-02 without one.
+	zones := map[string]string{"worker-01": "zone-a", "worker-03": "zone-b"}
 	for _, object := range fleet.Objects {
-		if node, ok := object.(*corev1.Node); ok && node.Name == "worker-01" {
-			node.Labels = map[string]string{corev1.LabelTopologyZone: "zone-a"}
+		if node, ok := object.(*corev1.Node); ok && zones[node.Name] != "" {
+			node.Labels = map[string]string{corev1.LabelTopologyZone: zones[node.Name]}
 		}
 	}
 
@@ -56,7 +58,8 @@ func TestAFleetWithSomeZonesReportsTheWorkersWithout(t *testing.T) {
 		}
 	}
 	if len(reported) != 1 || !strings.HasPrefix(reported[0], corev1.EventTypeWarning) ||
-		!strings.Contains(reported[0], "worker-02") || strings.Contains(reported[0], "worker-01") {
+		!strings.Contains(reported[0], "worker-02") || strings.Contains(reported[0], "worker-01") ||
+		strings.Contains(reported[0], "worker-03") {
 		t.Errorf("%s events = %v, want one Warning naming the unlabeled workers", discoverypkg.TopologyIncomplete, reported)
 	}
 }

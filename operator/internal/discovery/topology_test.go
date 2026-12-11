@@ -133,17 +133,20 @@ func TestTheTemplateEnablesFailureDomainsOnlyWhenEveryWorkerHasOne(t *testing.T)
 	}
 }
 
-// Some workers labeled is drafted, with the unlabeled ones named.
+// Some workers labeled into several domains is drafted, with the unlabeled
+// ones named.
 func TestSomeWorkersWithoutAFailureDomainAreReported(t *testing.T) {
 	plan := zonedPlan("", map[string]map[string]string{
-		"worker-1": {corev1.LabelTopologyZone: "a"}, "worker-2": nil,
+		"worker-1": {corev1.LabelTopologyZone: "a"}, "worker-3": {corev1.LabelTopologyZone: "b"},
+		"worker-2": nil,
 	})
 
 	if plan.FailureDomains {
 		t.Error("a fleet with an unlabeled worker enables failure domains")
 	}
 	found := findingUnder(plan, TopologyIncomplete)
-	if found == nil || !strings.Contains(found.Message, "worker-2") || strings.Contains(found.Message, "worker-1") {
+	if found == nil || !strings.Contains(found.Message, "worker-2") || strings.Contains(found.Message, "worker-1") ||
+		strings.Contains(found.Message, "worker-3") {
 		t.Errorf("%s = %+v, want it to name worker-2 alone", TopologyIncomplete, found)
 	}
 }
@@ -396,15 +399,15 @@ func enablesFailureDomains(t *testing.T, zones ...string) (bool, string) {
 
 // A fleet labeled into fewer domains than the stripe needs, or into
 // domains of unequal size, is one the control plane refuses to activate in
-// failure-domain mode, so the draft leaves the mode off and says why: four
-// workers sharing zone default, as a single-zone lab labels them, is the case.
+// failure-domain mode, so the draft leaves the mode off and says why. A single
+// shared zone yields no failure domain at all (TestASingleFailureDomainIsNone).
 func TestFailureDomainsTheControlPlaneRefusesAreNotEnabled(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		zones []string
 		want  string
 	}{
-		{"one shared zone", []string{"default", "default", "default", "default"}, "at least 3"},
+		{"two zones", []string{"a", "a", "b", "b"}, "at least 3"},
 		{"unequal zones", []string{"a", "a", "b", "c"}, "equal"},
 	} {
 		on, note := enablesFailureDomains(t, tc.zones...)
@@ -420,5 +423,64 @@ func TestFailureDomainsTheControlPlaneRefusesAreNotEnabled(t *testing.T) {
 func TestBalancedFailureDomainsAreEnabled(t *testing.T) {
 	if on, note := enablesFailureDomains(t, "a", "a", "b", "b", "c", "c"); !on {
 		t.Errorf("six workers in three zones of two: enableFailureDomains is off (%s)", note)
+	}
+}
+
+// One value shared by every worker separates nothing, so it is no failure
+// domain: the CSI node plugin's placeholder zone, default, is the common case,
+// and any other single value is the same (#1137).
+func TestASingleFailureDomainIsNone(t *testing.T) {
+	for _, tc := range []struct {
+		name, label, value string
+	}{
+		{"the CSI placeholder", "", "default"},
+		{"a real zone", "", "eu-west-1a"},
+		{"the run's label", "example.com/rack", "rack-1"},
+	} {
+		key := tc.label
+		if key == "" {
+			key = corev1.LabelTopologyZone
+		}
+		plan := zonedPlan(tc.label, map[string]map[string]string{
+			"worker-1": {key: tc.value}, "worker-2": {key: tc.value}, "worker-3": {key: tc.value},
+		})
+		for worker, domain := range domainsByWorker(plan) {
+			if domain != "" {
+				t.Errorf("%s: %s's failure domain = %q, want none", tc.name, worker, domain)
+			}
+		}
+		if plan.FailureDomains {
+			t.Errorf("%s: a single domain enables failure domains", tc.name)
+		}
+		found := findingUnder(plan, SingleFailureDomain)
+		if found == nil || !strings.Contains(found.Message, tc.value) || !strings.Contains(found.Message, key) {
+			t.Errorf("%s: %s = %+v, want it to name %s=%s", tc.name, SingleFailureDomain, found, key, tc.value)
+		}
+		template, err := ClusterTemplateFor("c", plan, TemplateOptions{})
+		if err != nil {
+			t.Fatalf("%s: ClusterTemplateFor: %v", tc.name, err)
+		}
+		if e := template.Template.EnableFailureDomains; e != nil && *e {
+			t.Errorf("%s: the template enables failure domains", tc.name)
+		}
+	}
+}
+
+// Workers sharing one value beside unlabeled ones are still in one domain:
+// the draft declares none and reports the single domain, not the unlabeled
+// workers, whose labels would not make a second domain.
+func TestASingleFailureDomainBesideUnlabeledWorkersIsNone(t *testing.T) {
+	plan := zonedPlan("", map[string]map[string]string{
+		"worker-1": {corev1.LabelTopologyZone: "default"}, "worker-2": {corev1.LabelTopologyZone: "default"},
+		"worker-3": nil,
+	})
+	if got := domainsByWorker(plan); got["worker-1"] != "" || got["worker-2"] != "" {
+		t.Errorf("failure domains = %v, want none", got)
+	}
+	if findingUnder(plan, SingleFailureDomain) == nil {
+		t.Errorf("findings = %+v, want %s", plan.Findings, SingleFailureDomain)
+	}
+	if found := findingUnder(plan, TopologyIncomplete); found != nil {
+		t.Errorf("%s = %+v, want the single domain reported instead", TopologyIncomplete, found)
 	}
 }

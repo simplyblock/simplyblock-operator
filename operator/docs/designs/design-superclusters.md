@@ -814,11 +814,18 @@ and the draft carries the finding `PlacementGroupLabelIncomplete`, naming them.
 | All carry the failure-domain label | Failure domains set, and `enableFailureDomains` set on the template when the layout activates (below) |
 | None carries it                    | Failure domains unset, `enableFailureDomains` unset, members dealt by name only                       |
 | Some carry it                      | Drafted, with the finding `TopologyIncomplete` naming the unlabeled workers                           |
+| All that carry it share one value  | Failure domains unset, `enableFailureDomains` unset, with the finding `SingleFailureDomain`           |
 | None carries the region label      | One unnamed region, which is today's behavior                                                         |
 
 A partial labeling is a finding rather than a refusal, because the draft is a
 proposal for a reviewer to correct, and labeling the missing workers and running
 discovery again is the correction.
+
+One value shared by every labeled worker separates nothing, so it is no failure
+domain. The CSI node plugin labels every worker it runs on
+`topology.kubernetes.io/zone=default`, so a cluster without real zones would
+otherwise draft every group into domain `default`, which the approval check
+refuses for every stripe that needs more than one domain.
 
 **Failure-domain mode is proposed only for a layout the control plane
 activates.** The control plane activates a new cluster in failure-domain mode

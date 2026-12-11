@@ -6,7 +6,10 @@
 // installer labels racks names that label in the run instead. Missing or
 // unusable topology is reported rather than guessed, because the draft is a
 // proposal a reviewer corrects, and labeling the workers and running discovery
-// again is the correction.
+// again is the correction. One value every labeled worker shares separates
+// nothing, so it is no failure domain: the CSI node plugin labels every worker
+// it runs on topology.kubernetes.io/zone=default, which would otherwise put
+// every group of a cluster without real zones in one domain.
 
 package discovery
 
@@ -60,6 +63,17 @@ func (p *Plan) assignFailureDomains(label string) {
 	}
 
 	labeled := len(p.Workers) - len(unlabeled) - invalid
+	if value, single := p.singleFailureDomain(); single {
+		for i := range p.Workers {
+			p.Workers[i].FailureDomain = ""
+		}
+		p.Findings = append(p.Findings, Finding{Reason: SingleFailureDomain, Message: fmt.Sprintf(
+			"every labeled worker carries %s=%s, and one failure domain separates nothing, so the draft "+
+				"gives the workers none and does not enable failure domains: label the workers with at "+
+				"least two distinct values and run discovery again to use them", label, value)})
+		p.FailureDomains = false
+		return
+	}
 	if labeled > 0 && len(unlabeled) > 0 {
 		p.Findings = append(p.Findings, Finding{Reason: TopologyIncomplete, Message: fmt.Sprintf(
 			"%s %s no %s label while other workers do, so the draft gives %s no failure domain and "+
@@ -68,4 +82,22 @@ func (p *Plan) assignFailureDomains(label string) {
 			plural(len(unlabeled), "it", "them"), plural(len(unlabeled), "it", "them"))})
 	}
 	p.FailureDomains = len(p.Workers) > 0 && labeled == len(p.Workers)
+}
+
+// singleFailureDomain reports whether the workers' failure domains name exactly
+// one value, and which.
+func (p *Plan) singleFailureDomain() (string, bool) {
+	values := map[string]struct{}{}
+	for i := range p.Workers {
+		if domain := p.Workers[i].FailureDomain; domain != "" {
+			values[domain] = struct{}{}
+		}
+	}
+	if len(values) != 1 {
+		return "", false
+	}
+	for value := range values {
+		return value, true
+	}
+	return "", false
 }

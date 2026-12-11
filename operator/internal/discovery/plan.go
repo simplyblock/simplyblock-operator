@@ -116,6 +116,11 @@ const (
 	// value the failureDomain field does not accept.
 	FailureDomainInvalid = "FailureDomainInvalid"
 
+	// SingleFailureDomain names the one value every labeled worker shares,
+	// which separates nothing and so is no failure domain: commonly the CSI
+	// node plugin's placeholder zone, default.
+	SingleFailureDomain = "SingleFailureDomain"
+
 	// PlacementGroupLabelIncomplete names the workers without a placement-group
 	// label in a partition where others carry one.
 	PlacementGroupLabelIncomplete = "PlacementGroupLabelIncomplete"
