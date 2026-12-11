@@ -218,6 +218,19 @@ func (cs *Server) DeleteVolume(
 		return cs.deleteStripedVolume(ctx, volumeID, handle, width)
 	}
 
+	// A handle on another site's control plane (split control planes) is a PV
+	// Ramen restored here. Only the clone a fail-over made for it on this site
+	// is deleted, and none of the steps below runs: each would act on the
+	// other site's control plane.
+	handle, _ := csicommon.ParseVolumeHandle(volumeID)
+	if local, err := clusters.FailoverClusters(handle.ClusterID); err == nil && len(local) > 0 {
+		if err := deleteFailedOverClone(ctx, volumeID, handle, local); err != nil {
+			klog.Errorf("failed to delete this site's clone of volume %s: %v", volumeID, err)
+			return nil, classifyDeleteVolumeError(err)
+		}
+		return &csi.DeleteVolumeResponse{}, nil
+	}
+
 	// A volume a Relocate moved is served by the volume its PV's mark names,
 	// which this handle no longer reaches; it goes with the PV.
 	if mark := cs.relocatedMark(ctx, volumeID); mark != "" {

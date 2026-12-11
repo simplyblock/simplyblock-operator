@@ -17,13 +17,21 @@
 // names when it is still the active one; an unmarked handle never has its
 // active volume deleted, because after a disaster-recovery fail-over a PV in
 // another Kubernetes cluster carries the same handle and runs on it.
+//
+// With split control planes, a handle on the other site's control plane is
+// never deleted from this site. DeleteVolume deletes the clone a fail-over
+// made for it on this site, which is this site's own volume and no PV
+// elsewhere runs on.
 
 package controller
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"slices"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/klog/v2"
@@ -105,24 +113,74 @@ func movedOnThisSite(ctx context.Context, volumeID string, h *lvol.Handle) (*lvo
 	if err != nil || len(local) == 0 {
 		return nil, false
 	}
+	end, err := failedOverOnto(ctx, h, local)
+	if err != nil {
+		klog.Warningf("volume %s: %v", volumeID, err)
+	}
+	if end == nil {
+		return nil, false
+	}
+	klog.Infof("volume %s failed over onto this site; addressing %s", volumeID, end.Handle())
+	return end, true
+}
+
+// failedOverOnto is the end of the chain recorded for h on the first of the
+// clusters local whose chain moves h, or nil when none does. err is the first
+// cluster that could not be asked, when no other cluster's chain moved h.
+func failedOverOnto(ctx context.Context, h *lvol.Handle, local []string) (*lvol.Handle, error) {
+	var firstErr error
 	for _, cluster := range local {
 		client, err := clusters.ReplicationClient(ctx, cluster)
 		if err != nil {
-			klog.Warningf("volume %s: no client for this site's cluster %s: %v", volumeID, cluster, err)
+			firstErr = cmp.Or(firstErr, fmt.Errorf("no client for this site's cluster %s: %w", cluster, err))
 			continue
 		}
 		start := lvol.Handle{ClusterID: cluster, PoolRef: h.PoolRef, VolumeID: h.VolumeID}
 		hops, _, err := atlascp.WalkChain(ctx, start, client, clusters.ReplicationClient)
 		if err != nil {
-			klog.Warningf("volume %s: relationship on this site's cluster %s: %v", volumeID, cluster, err)
+			firstErr = cmp.Or(firstErr, fmt.Errorf("relationship on this site's cluster %s: %w", cluster, err))
 			continue
 		}
 		if end := hops[len(hops)-1].Handle; end != start {
-			klog.Infof("volume %s failed over onto this site; addressing %s", volumeID, end.Handle())
-			return &end, true
+			return &end, nil
 		}
 	}
-	return nil, false
+	return nil, firstErr
+}
+
+// deleteFailedOverClone deletes, for a handle on another site's control plane,
+// the volume a fail-over made for it on this site: the clone at the end of the
+// chain this site recorded, when it is on one of this site's clusters local.
+// Nothing on the other site's control plane is deleted. The handle's own
+// volume, or a later volume in its chain there, may be what a PV on that site
+// runs on, and that site deletes it when its own PV goes.
+func deleteFailedOverClone(ctx context.Context, volumeID string, h *lvol.Handle, local []string) error {
+	clone, err := failedOverOnto(ctx, h, local)
+	if err != nil {
+		return err
+	}
+	if clone == nil {
+		klog.Infof("volume %s is on another site's control plane and has no fail-over on this site; "+
+			"deleting nothing", volumeID)
+		return nil
+	}
+	if !slices.Contains(local, clone.ClusterID) {
+		klog.Infof("volume %s resolves to %s on another site's control plane; deleting nothing", volumeID, clone.Handle())
+		return nil
+	}
+	client, err := clusters.Client(ctx, clone.ClusterID, clone.PoolRef)
+	if err != nil {
+		return err
+	}
+	klog.Infof("volume %s failed over onto this site; deleting its clone %s", volumeID, clone.Handle())
+	err = client.UnpublishVolume(ctx, clone.VolumeID)
+	if err != nil && !errors.Is(err, controlplane.ErrVolumeUnpublished) {
+		return err
+	}
+	if err := client.DeleteVolume(ctx, clone.VolumeID); err != nil && !errors.Is(err, controlplane.ErrVolumeNotFound) {
+		return err
+	}
+	return nil
 }
 
 // onActiveVolume runs call against the handle, and once more against the
