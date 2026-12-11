@@ -1,0 +1,1 @@
+enableJournalDevice flipped: StripeBelowMinimumDevices: spec.cluster.stripe is 1+0 on a single-node cluster, which places each chunk of a stripe on its own device and so needs at least 1 storage devices, and group group-1-nvme-1x2T of node set discovered hands over 0 after the one enableJournalDevice dedicates to the journal

@@ -1,0 +1,1 @@
+enableJournalDevice flipped: StripeBelowMinimumDevices: spec.cluster.stripe is 1+1, which needs at least 3 data devices across the cluster (2 to place a stripe across and 1 spare device to rebuild onto), and this document produces 2 after the one enableJournalDevice dedicates to the journal
