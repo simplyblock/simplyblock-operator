@@ -156,6 +156,7 @@ Files: `operator/internal/controllers/controlplane/image_record_test.go`, `opera
 | U-218 | `node-agent` and `spdk-proxy` follow the image the control plane runs                                                                                                                                    | Positive   | `TestTheStorageNodeImagesFollowTheRecordedImage`                                                             |
 | U-219 | The release upgrade compares a pinned `ControlPlane` with the image it runs, and moves one following the list to what the target release's operator records for it, through an `Upgrade` naming no image | Regression | `TestAPinnedControlPlaneComparesItsRunningImage`, `TestAControlPlaneFollowingTheListMovesToItsRecordedImage` |
 | U-220 | An `Upgrade` naming no image is admitted, and preflight records its target, which every later step uses                                                                                                  | Regression | `TestAnUpgradeNamingNoImageIsAdmitted`, `TestAnUpgradeKeepsTheTargetPreflightRecorded`                       |
+| U-221 | The release upgrade unpins a pinned `ControlPlane` once the operator records what runs, and the webhook admits the rollout Job for that field alone                                                      | Positive   | `TestAPinnedControlPlaneIsUnpinnedOnceItsImageIsRecorded`, `TestTheUpgradeJobMayUnpinTheControlPlaneImage`   |
 
 ### Resolver Precedence (design §6.1, §6.2, §6.4)
 
@@ -708,7 +709,7 @@ Live clusters, installed from a release candidate.
 
 | Class       | Scenarios | Covered | Not covered                                                                                                                               |
 |-------------|-----------|---------|-------------------------------------------------------------------------------------------------------------------------------------------|
-| Unit        | 220       | 186     | U-31, U-39, U-81, U-92, U-95, U-101, U-102, U-127, U-134, U-137, U-139, U-184                                                             |
+| Unit        | 221       | 187     | U-31, U-39, U-81, U-92, U-95, U-101, U-102, U-127, U-134, U-137, U-139, U-184                                                             |
 | Integration | 61        | 21      | I-03, I-06 … I-08, I-10 … I-12, I-14, I-15, I-18, I-21 … I-25, I-27, I-29, I-33 … I-35, I-37, I-39 … I-46, I-49 … I-51, I-54 … I-59, I-61 |
 | Pipeline    | 12        | 0       | P-01 … P-12                                                                                                                               |
 | E2E         | 8         | 0       | E-01 … E-08                                                                                                                               |

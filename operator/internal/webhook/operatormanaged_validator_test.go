@@ -333,3 +333,29 @@ func TestOnlyTheCSIControllerResizesAnExport(t *testing.T) {
 		t.Errorf("the CSI controller's resize was refused: %s", resp.Result.Message)
 	}
 }
+
+// The release upgrade unpins the control plane's image once the operator has
+// recorded what runs, so the field names the upgrade Job as a writer, and only
+// that field: the Job may not change a stretched role.
+func TestTheUpgradeJobMayUnpinTheControlPlaneImage(t *testing.T) {
+	const upgradeJob = "system:serviceaccount:simplyblock:simplyblock-upgrade-rollout"
+	v := operatorManagedValidator(t)
+	v.Writers["upgrade"] = []string{upgradeJob}
+	cpGVK := simplyblockv1alpha2.GroupVersion.WithKind("ControlPlane")
+	pinned := &simplyblockv1alpha2.ControlPlane{ObjectMeta: metav1.ObjectMeta{Name: "simplyblock", Namespace: "simplyblock"}}
+	pinned.Spec.Source.Local = &simplyblockv1alpha2.LocalControlPlane{Image: "registry.simplyblock.ai/simplyblock/simplyblock:main"}
+	unpinned := pinned.DeepCopy()
+	unpinned.Spec.Source.Local.Image = ""
+
+	if resp := v.Handle(context.Background(), updateRequest(t, cpGVK, upgradeJob, pinned, unpinned)); !resp.Allowed {
+		t.Fatalf("the upgrade Job's unpin was refused: %s", resp.Result.Message)
+	}
+	if resp := v.Handle(context.Background(), updateRequest(t, cpGVK, testUser, pinned, unpinned)); resp.Allowed {
+		t.Error("a user's unpin was admitted, want it refused")
+	}
+	if resp := v.Handle(context.Background(), updateRequest(t, clusterGVK, upgradeJob,
+		managedStretchedCluster(simplyblockv1alpha2.StretchedRoleLeader),
+		managedStretchedCluster(simplyblockv1alpha2.StretchedRoleFollower))); resp.Allowed {
+		t.Error("the upgrade Job changed a stretched role, want it refused")
+	}
+}

@@ -29,7 +29,7 @@ var generatedOperatorManagedFields = map[schema.GroupVersionKind][]OperatorManag
 		{Path: "spec.cluster.stretched.role", Segments: []string{"spec", "cluster", "stretched", "role"}, Writers: []string{"hub"}},
 	},
 	{Group: "storage.simplyblock.io", Version: "v1alpha2", Kind: "ControlPlane"}: {
-		{Path: "spec.source.local.image", Segments: []string{"spec", "source", "local", "image"}},
+		{Path: "spec.source.local.image", Segments: []string{"spec", "source", "local", "image"}, Writers: []string{"upgrade"}},
 	},
 	{Group: "storage.simplyblock.io", Version: "v1alpha2", Kind: "NFSExport"}: {
 		{Path: "spec.sizeBytes", Segments: []string{"spec", "sizeBytes"}, Writers: []string{"csi"}},

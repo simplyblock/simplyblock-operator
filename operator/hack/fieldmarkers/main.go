@@ -78,6 +78,9 @@ var knownWriters = map[string]bool{
 	// `csi` is the CSI controller, whose service account is named after the
 	// SimplyblockDriver, so the operator resolves it at request time.
 	"csi": true,
+	// upgrade is the release upgrade's rollout Job, which unpins the control
+	// plane's image once the operator records what runs.
+	"upgrade": true,
 }
 
 // Fields maps a marker to the paths it marks, per API version.

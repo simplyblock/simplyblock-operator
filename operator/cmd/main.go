@@ -1703,8 +1703,13 @@ func main() {
 			&webhook.Admission{Handler: &internalwebhook.OperatorManagedValidator{
 				Scheme:           mgr.GetScheme(),
 				OperatorUsername: operatorUsername,
-				Writers:          map[string][]string{"hub": {hubWorkAgentUsername}},
-				ResolveWriter:    csiControllerWriter(mgr.GetClient()),
+				Writers: map[string][]string{
+					"hub": {hubWorkAgentUsername},
+					// The release upgrade's rollout Job, which unpins the control
+					// plane's image (templates/upgrade.yaml names its account).
+					"upgrade": {"system:serviceaccount:" + operatorNamespace + ":simplyblock-upgrade-rollout"},
+				},
+				ResolveWriter: csiControllerWriter(mgr.GetClient()),
 			}})
 		setupLog.Info("registered operator-managed-fields validating webhook", "operator", operatorUsername)
 

@@ -537,3 +537,37 @@ func TestAControlPlaneFollowingTheListMovesToItsRecordedImage(t *testing.T) {
 		t.Errorf("spec.upgrade.image = %q, want none, so the operator moves to its own resolution", ops.Spec.Upgrade.Image)
 	}
 }
+
+// A ControlPlane pinning its image is unpinned once the target release's
+// operator has recorded what runs, so the control plane keeps running it and
+// follows the image list from then on. Before the record, the step waits:
+// dropping the pin first would let the operator resolve another image.
+func TestAPinnedControlPlaneIsUnpinnedOnceItsImageIsRecorded(t *testing.T) {
+	target := MustVersion("26.4.0-beta7")
+	st := unpinControlPlane(target, fastOptions())
+	cp := sourceControlPlane()
+	if action, err := st.Describe(context.Background(), scopeWith(t, cp), upgrade.TheUpgrade(ns)); err != nil || action == nil {
+		t.Fatalf("action = %+v, %v; want the pin to be removed", action, err)
+	}
+
+	s := scopeWith(t, cp)
+	if err := st.Apply(context.Background(), s, upgrade.TheUpgrade(ns)); err == nil {
+		t.Error("the pin was removed before the operator recorded what runs")
+	}
+	cp.Status.Image = string(cp.Spec.Source.Local.Image)
+	s = scopeWith(t, cp)
+	if err := st.Apply(context.Background(), s, upgrade.TheUpgrade(ns)); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	var after simplyblockv1alpha2.ControlPlane
+	if err := s.Client.Get(context.Background(), client.ObjectKeyFromObject(cp), &after); err != nil {
+		t.Fatal(err)
+	}
+	if after.Spec.Source.Local.Image != "" || after.Status.Image != cp.Status.Image {
+		t.Errorf("spec image = %q, status.image = %q, want no pin and the recorded image kept",
+			after.Spec.Source.Local.Image, after.Status.Image)
+	}
+	if action, err := st.Describe(context.Background(), s, upgrade.TheUpgrade(ns)); err != nil || action != nil {
+		t.Errorf("action = %+v, %v; want none once unpinned", action, err)
+	}
+}

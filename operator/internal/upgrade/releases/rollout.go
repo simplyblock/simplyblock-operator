@@ -36,6 +36,7 @@ import (
 const (
 	IDApplyCRDs           upgrade.ID = "release-apply-crds"
 	IDAwaitOperator       upgrade.ID = "release-await-operator"
+	IDUnpinControlPlane   upgrade.ID = "release-unpin-control-plane"
 	IDUpgradeControlPlane upgrade.ID = "release-upgrade-control-plane"
 	IDRollStoragePlane    upgrade.ID = "release-roll-storage-plane"
 	IDVerify              upgrade.ID = "release-verify"
@@ -792,4 +793,51 @@ func listedControlPlaneImage(
 		return own.Image, resolved.Release, nil
 	}
 	return resolved.Images[string(images.Simplyblock)].Image, resolved.Release, nil
+}
+
+// unpinControlPlane removes a local ControlPlane's spec.source.local.image, so
+// the control plane follows the image list from then on: overrides and new
+// releases reach it through upgrade operations instead of a pinned image. It
+// waits until the target release's operator has recorded what runs in
+// status.image, which the control plane keeps running, so removing the pin
+// rolls nothing.
+func unpinControlPlane(_ Version, o Options) upgrade.Step {
+	return step{
+		id:          IDUnpinControlPlane,
+		description: "removes a local control plane's pinned image once the operator records what runs, so it follows the image list",
+		stage:       upgrade.StageReleaseRollout,
+		pending: func(ctx context.Context, s *upgrade.Scope) (*upgrade.Action, error) {
+			cp, err := readControlPlane(ctx, s)
+			if err != nil || cp == nil || cp.Spec.Source.Local == nil || cp.Spec.Source.Local.Image == "" {
+				return nil, err
+			}
+			return &upgrade.Action{Rule: IDUnpinControlPlane, Verb: upgrade.VerbUpdate,
+				Object: upgrade.ObjectRef{Namespace: s.Namespace, Name: cp.Name},
+				Detail: fmt.Sprintf("spec.source.local.image %s, which the control plane keeps running", cp.Spec.Source.Local.Image)}, nil
+		},
+		apply: func(ctx context.Context, s *upgrade.Scope) error {
+			if err := await(ctx, o, "the operator to record the control plane's image", func(ctx context.Context) (bool, string, error) {
+				cp, err := readControlPlane(ctx, s)
+				if err != nil || cp == nil || cp.Spec.Source.Local == nil {
+					return cp == nil || (cp != nil && cp.Spec.Source.Local == nil), "", err
+				}
+				if cp.Status.Image == "" {
+					return false, "status.image is not recorded yet", nil
+				}
+				return true, "", nil
+			}); err != nil {
+				return err
+			}
+			cp, err := readControlPlane(ctx, s)
+			if err != nil || cp == nil || cp.Spec.Source.Local == nil || cp.Spec.Source.Local.Image == "" {
+				return err
+			}
+			base := cp.DeepCopy()
+			cp.Spec.Source.Local.Image = ""
+			if err := s.Client.Patch(ctx, cp, client.MergeFrom(base)); err != nil {
+				return fmt.Errorf("unpin ControlPlane %s: %w", cp.Name, err)
+			}
+			return nil
+		},
+	}
 }

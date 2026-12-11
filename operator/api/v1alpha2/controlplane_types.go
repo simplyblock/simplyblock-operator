@@ -197,7 +197,7 @@ type LocalControlPlane struct {
 	// chart's bootstrap apply of a changed image value. An edit by anyone else
 	// would skip that check and that drain, so it is refused.
 	// +optional
-	// +simplyblock:operatorManaged
+	// +simplyblock:operatorManaged:writers=upgrade
 	// +simplyblock:image=simplyblock
 	Image crdtypes.ImageReference `json:"image,omitempty"`
 
