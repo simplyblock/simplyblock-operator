@@ -645,9 +645,8 @@ func plannedFootprint(
 	return planned
 }
 
-// existingFootprint is every storage node a cluster already has on this site,
-// and the nodes themselves. A remote node is the peer site's node of a stretched
-// cluster and is skipped.
+// existingFootprint is every storage node a cluster already has, and the nodes
+// themselves.
 func existingFootprint(
 	ctx context.Context, reader client.Reader, namespace, cluster string,
 ) (footprint, []simplyblockv1alpha2.StorageNode, error) {
@@ -659,7 +658,7 @@ func existingFootprint(
 	var own []simplyblockv1alpha2.StorageNode
 	for i := range nodes.Items {
 		node := &nodes.Items[i]
-		if node.Spec.ClusterRef != cluster || node.IsRemote() {
+		if node.Spec.ClusterRef != cluster {
 			continue
 		}
 		slot := int32(0)

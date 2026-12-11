@@ -109,21 +109,4 @@ func TestARefusalCarriesOnlyTheControlPlanesMessage(t *testing.T) {
 		}
 		assertOneBoundedLine(t, "the error", err.Error())
 	})
-	t.Run("a sync refusal", func(t *testing.T) {
-		body, _ := json.Marshal(map[string]any{"detail": map[string]string{"message": longMessage}})
-		err := syncError("demote", http.StatusConflict, body)
-		var refused *SyncRefusedError
-		if !errors.As(err, &refused) || refused.Message != longMessage {
-			t.Fatalf("err = %v, want a SyncRefusedError with its message kept whole", err)
-		}
-		assertOneBoundedLine(t, "the error", err.Error())
-	})
-	t.Run("a peer site offline", func(t *testing.T) {
-		body, _ := json.Marshal(map[string]any{"detail": map[string]string{"message": longMessage}})
-		err := syncError("promote", http.StatusPreconditionFailed, body)
-		if !errors.Is(err, ErrSyncPeerSiteOffline) {
-			t.Fatalf("err = %v, want ErrSyncPeerSiteOffline", err)
-		}
-		assertOneBoundedLine(t, "the error", err.Error())
-	})
 }

@@ -242,9 +242,7 @@ type fakeControlPlane struct {
 	switchWriteProtection      func(string) error
 	switchWriteProtectionCalls int
 
-	setLeaderSite          func(string, string) error
 	setClusterBackupConfig func(string, atlascp.ClusterBackup) error
-	reachability           func(string, []string) ([]WorkerReachability, error)
 	serviceClasses         func(string) (ServiceClassConfig, error)
 	setServiceClasses      func(string, ServiceClassConfig) error
 	registerArray          func(string, atlascp.ArrayRegistration) (atlascp.Array, error)
@@ -272,13 +270,6 @@ type fakeControlPlane struct {
 
 func (f *fakeControlPlane) Endpoint(context.Context) string { return f.endpoint }
 
-func (f *fakeControlPlane) SetLeaderSite(_ context.Context, clusterID, site string) error {
-	if f.setLeaderSite == nil {
-		return nil
-	}
-	return f.setLeaderSite(clusterID, site)
-}
-
 func (f *fakeControlPlane) SetClusterBackupConfig(
 	_ context.Context, clusterID string, backup atlascp.ClusterBackup,
 ) error {
@@ -286,18 +277,6 @@ func (f *fakeControlPlane) SetClusterBackupConfig(
 		return nil
 	}
 	return f.setClusterBackupConfig(clusterID, backup)
-}
-
-// Reachability answers every address reachable unless a test scripts it.
-func (f *fakeControlPlane) Reachability(_ context.Context, clusterID string, addrs []string) ([]WorkerReachability, error) {
-	if f.reachability == nil {
-		out := make([]WorkerReachability, 0, len(addrs))
-		for _, a := range addrs {
-			out = append(out, WorkerReachability{Address: a, Reachable: true})
-		}
-		return out, nil
-	}
-	return f.reachability(clusterID, addrs)
 }
 
 func (f *fakeControlPlane) Ready(context.Context) error {

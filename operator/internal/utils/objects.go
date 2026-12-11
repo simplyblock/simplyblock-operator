@@ -31,8 +31,6 @@ type NodeStatusResponse struct {
 	UUID   string `json:"id"`
 	Status string `json:"status"`
 	IP     string `json:"mgmt_ip"`
-	// Site is the node's sync-replication site, empty off a sync cluster.
-	Site string `json:"site"`
 	// FailureDomain is the node's failure-domain index. Nil, like a negative
 	// value, is a node in no failure domain: a control plane that does not
 	// report the field leaves it unset.

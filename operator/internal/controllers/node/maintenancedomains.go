@@ -44,8 +44,7 @@ import (
 
 // maintenanceLayout is the cluster's nodes as the maintenance gates read them.
 type maintenanceLayout struct {
-	// nodes are the cluster's own nodes that have not been removed. A remote
-	// node is the peer site's, and its maintenance is the peer site's too.
+	// nodes are the cluster's nodes that have not been removed.
 	nodes []simplyblockv1alpha2.StorageNode
 
 	// byDomain says a whole failure domain is one unit of unavailability.
@@ -64,7 +63,7 @@ func (r *StorageNodeOpsReconciler) maintenanceLayout(
 	var layout maintenanceLayout
 	for i := range list.Items {
 		node := &list.Items[i]
-		if node.Spec.ClusterRef != cluster.Name || node.IsRemote() ||
+		if node.Spec.ClusterRef != cluster.Name ||
 			node.Status.Status == utils.NodeStatusRemoved {
 			continue
 		}

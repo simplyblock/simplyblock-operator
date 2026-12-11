@@ -159,29 +159,6 @@ webhooks:
         path: /validate-operator-managed-fields
     failurePolicy: Fail
     matchPolicy: Equivalent
-    name: vmanaged-clusterdeploymentconfigs.storage.simplyblock.io
-    rules:
-      - apiGroups:
-          - storage.simplyblock.io
-        apiVersions:
-          - v1alpha2
-        operations:
-          - UPDATE
-        resources:
-          - clusterdeploymentconfigs
-    sideEffects: None
-    matchConditions:
-      - name: spec-changed
-        expression: '!has(object.spec) || !has(oldObject.spec) || object.spec != oldObject.spec'
-  - admissionReviewVersions:
-      - v1
-    clientConfig:
-      service:
-        name: webhook-service
-        namespace: system
-        path: /validate-operator-managed-fields
-    failurePolicy: Fail
-    matchPolicy: Equivalent
     name: vmanaged-controlplanes.storage.simplyblock.io
     rules:
       - apiGroups:
@@ -238,29 +215,6 @@ webhooks:
           - UPDATE
         resources:
           - storagebackups
-    sideEffects: None
-    matchConditions:
-      - name: spec-changed
-        expression: '!has(object.spec) || !has(oldObject.spec) || object.spec != oldObject.spec'
-  - admissionReviewVersions:
-      - v1
-    clientConfig:
-      service:
-        name: webhook-service
-        namespace: system
-        path: /validate-operator-managed-fields
-    failurePolicy: Fail
-    matchPolicy: Equivalent
-    name: vmanaged-storageclusters.storage.simplyblock.io
-    rules:
-      - apiGroups:
-          - storage.simplyblock.io
-        apiVersions:
-          - v1alpha2
-        operations:
-          - UPDATE
-        resources:
-          - storageclusters
     sideEffects: None
     matchConditions:
       - name: spec-changed
@@ -503,7 +457,6 @@ webhooks:
         apiVersions:
           - v1alpha2
         operations:
-          - CREATE
           - DELETE
         resources:
           - storageclusterops
@@ -526,25 +479,6 @@ webhooks:
           - DELETE
         resources:
           - storagedevices
-    sideEffects: None
-  - admissionReviewVersions:
-      - v1
-    clientConfig:
-      service:
-        name: webhook-service
-        namespace: system
-        path: /validate-storage-simplyblock-io-v1alpha2-storagedeviceops
-    failurePolicy: Fail
-    name: vstoragedeviceops.simplyblock.io
-    rules:
-      - apiGroups:
-          - storage.simplyblock.io
-        apiVersions:
-          - v1alpha2
-        operations:
-          - CREATE
-        resources:
-          - storagedeviceops
     sideEffects: None
   - admissionReviewVersions:
       - v1
@@ -582,7 +516,6 @@ webhooks:
         apiVersions:
           - v1alpha2
         operations:
-          - CREATE
           - DELETE
         resources:
           - storagenodeops
@@ -607,25 +540,6 @@ webhooks:
           - UPDATE
         resources:
           - storagepools
-    sideEffects: None
-  - admissionReviewVersions:
-      - v1
-    clientConfig:
-      service:
-        name: webhook-service
-        namespace: system
-        path: /validate-storage-simplyblock-io-v1alpha2-stretchedcluster
-    failurePolicy: Fail
-    name: vstretchedcluster.simplyblock.io
-    rules:
-      - apiGroups:
-          - storage.simplyblock.io
-        apiVersions:
-          - v1alpha2
-        operations:
-          - UPDATE
-        resources:
-          - stretchedclusters
     sideEffects: None
   - admissionReviewVersions:
       - v1

@@ -26,8 +26,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
-	"github.com/simplyblock/atlas/ptr"
-
 	simplyblockv1alpha1 "github.com/simplyblock/simplyblock-operator/api/v1alpha1"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 )
@@ -239,12 +237,9 @@ func stripedPool(width int32) *simplyblockv1alpha2.StoragePool {
 }
 
 // A striped pool is refused when its cluster cannot serve one of its volumes:
-// one with fewer storage nodes than members, or a stretched one. What the
-// cluster does not know yet, it does not hold against the pool.
+// one with fewer storage nodes than members. What the cluster does not know
+// yet, it does not hold against the pool.
 func TestStoragePoolValidatorChecksTheStripeAgainstTheCluster(t *testing.T) {
-	stretched := testStorageCluster("simplyblock", "a-uuid")
-	stretched.Spec.EnableSyncReplication = ptr.To(true)
-
 	supercluster := testStorageCluster("simplyblock", "a-uuid")
 	supercluster.Spec.Supercluster = &simplyblockv1alpha2.SuperclusterSpec{}
 	supercluster.Status.Members = []simplyblockv1alpha2.SuperclusterMemberStatus{
@@ -294,15 +289,9 @@ func TestStoragePoolValidatorChecksTheStripeAgainstTheCluster(t *testing.T) {
 		},
 		{
 			name:     "a width of 1 is not striped and is not checked",
-			existing: withNodes(stretched),
+			existing: withNodes(testStorageCluster("simplyblock", "a-uuid"), storageNodesOf(testValidatorCluster, 1, 0)),
 			pool:     stripedPool(1),
 			allowed:  true,
-		},
-		{
-			name:     "a stretched cluster",
-			existing: withNodes(stretched, storageNodesOf(testValidatorCluster, 4, 0)),
-			pool:     stripedPool(2),
-			message:  "synchronously replicated",
 		},
 		{
 			name: "a supercluster member that may take volumes is too small",
@@ -347,7 +336,7 @@ func TestStoragePoolValidatorChecksTheStripeAgainstTheCluster(t *testing.T) {
 // Regression: 2026-11-17-pool-stripe-on-update (PR #922 review). The checks a
 // striped pool is held to ran on CREATE only, and spec.volumeDefaults may be
 // set by an update on a pool created without it, so a pool could gain a stripe
-// wider than its cluster, or on a stretched one, unchecked. An update that
+// wider than its cluster unchecked. An update that
 // introduces the stripe is checked as a create is; one that leaves it as it
 // was is not, so a pool whose cluster shrank or went away stays editable.
 func TestAnUpdateThatStripesAPoolIsChecked(t *testing.T) {
@@ -383,56 +372,6 @@ func TestAnUpdateThatStripesAPoolIsChecked(t *testing.T) {
 			})
 			if response.Allowed != tc.allowed {
 				t.Errorf("allowed = %t, want %t (%s)", response.Allowed, tc.allowed, response.Result.Message)
-			}
-		})
-	}
-}
-
-// Regression: 2026-11-17-pool-stripe-on-update. On a supercluster only the
-// supercluster's own replication flags were read, and a striped volume is
-// placed in one member and striped there, so a sync-replicated member that
-// takes new volumes was admitted. Each such member is checked; one that takes
-// none is not held against the pool.
-func TestAStripedPoolIsRefusedOnASyncReplicatedSuperclusterMember(t *testing.T) {
-	supercluster := testStorageCluster("simplyblock", "a-uuid")
-	supercluster.Spec.Supercluster = &simplyblockv1alpha2.SuperclusterSpec{}
-	member := func(name string, sync bool) *simplyblockv1alpha2.StorageCluster {
-		c := testStorageCluster("simplyblock", "m-uuid")
-		c.Name = name
-		c.Spec.EnableSyncReplication = ptr.To(sync)
-		return c
-	}
-	for _, tc := range []struct {
-		name     string
-		eligible bool
-		allowed  bool
-	}{
-		{"a sync member that takes new volumes", true, false},
-		{"a sync member that takes none", false, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			sc := supercluster.DeepCopy()
-			sc.Status.Members = []simplyblockv1alpha2.SuperclusterMemberStatus{
-				{Name: "member-plain", PlacementEligible: true},
-				{Name: "member-sync", PlacementEligible: tc.eligible},
-			}
-			s := newPoolScheme(t)
-			validator := &StoragePoolValidator{
-				Client: fake.NewClientBuilder().WithScheme(s).
-					WithObjects(sc, member("member-plain", false), member("member-sync", true)).Build(),
-				Decoder: admission.NewDecoder(s),
-			}
-			pool := stripedPool(2)
-			response := validator.Handle(context.Background(), admission.Request{
-				AdmissionRequest: admissionv1.AdmissionRequest{
-					Operation: admissionv1.Create, Namespace: pool.Namespace, Object: poolRaw(t, pool),
-				},
-			})
-			if response.Allowed != tc.allowed {
-				t.Fatalf("allowed = %t, want %t (%s)", response.Allowed, tc.allowed, response.Result.Message)
-			}
-			if !tc.allowed && !strings.Contains(response.Result.Message, "member-sync") {
-				t.Errorf("the refusal %q does not name the member", response.Result.Message)
 			}
 		})
 	}

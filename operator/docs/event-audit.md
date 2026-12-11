@@ -5,6 +5,11 @@
 **Scope:** `operator/` at `f249e44aa` (main). This covers every controller that
 records a Kubernetes event, and the control plane's own event log.
 
+The old synchronous replication was removed after this review: StretchedCluster,
+the stretched blocks on StorageCluster, StorageNode, and ClusterDeploymentConfig,
+the site link, the sync forced promotion, and the Ramen VRG follower. The
+findings about them no longer apply.
+
 The goal is that all relevant event information is on the operator object it
 concerns. The more precisely an event and its details point at the problem,
 the better. This document lists, per CRD, what is silent today, what is

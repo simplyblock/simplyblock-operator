@@ -915,3 +915,13 @@ func TestARefusedCreationCarriesOnlyTheControlPlanesMessage(t *testing.T) {
 		})
 	}
 }
+
+func upgradeSecret() *corev1.Secret {
+	return &corev1.Secret{
+		ObjectMeta: objectMeta("simplyblock-" + testClusterName + "-upgrade"),
+		Data: map[string][]byte{
+			"uuid":   []byte(testClusterUUID),
+			"secret": []byte(testClusterSecret),
+		},
+	}
+}

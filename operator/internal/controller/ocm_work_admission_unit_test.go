@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The hub's site works checked against what OCM's API server admits: every
-// ManifestWork the StorageSiteDeployment and StretchedCluster reconcilers write
-// is validated against the ManifestWork CRD schema that open-cluster-management.io/api
-// publishes, the schema the hub's API server enforces. The fake client enforces
+// ManifestWork the StorageSiteDeployment reconciler writes is validated against
+// the ManifestWork CRD schema that open-cluster-management.io/api publishes, the
+// schema the hub's API server enforces. The fake client enforces
 // none of it, and envtest does not load OCM's CRDs.
 
 package controller
@@ -79,35 +79,10 @@ func expectOCMAdmits(t *testing.T, validator validation.SchemaCreateValidator, w
 	}
 }
 
-// Regression: 2026-10-22-work-fieldmanager-pattern: once a site's draft named
-// nodes, the hub put the draft's sizing into the work as a server-side apply under
-// the field manager hub-deploy, and OCM's API server refused the whole work
-// (fieldManager must match ^work-agent). The reconcile failed on that site before
-// reading the other, so the StretchedCluster stayed in Discovering with both
-// drafts written, and no site was ever sized or approved.
-func TestTheStretchedClustersSiteWorksAreAdmittedByOCM(t *testing.T) {
-	validator := ocmWorkValidator(t)
-	r, cl, _ := newStretchedReconciler(t, newStretched(nil))
-	got := reconcileStretched(t, r, cl, 2)
-	for _, site := range got.Spec.Sites {
-		expectOCMAdmits(t, validator, siteWork(t, cl, got, site.Cluster, site.Site))
-	}
-
-	for _, site := range got.Spec.Sites {
-		project(t, cl, got, site.Cluster, site.Site, "draft", stretchedDraft(got, false))
-	}
-	got = reconcileStretched(t, r, cl, 2)
-	if got.Status.Phase != simplyblockv1alpha2.StretchedClusterPhaseDrafted {
-		t.Fatalf("phase = %q (%s), want Drafted", got.Status.Phase, got.Status.Message)
-	}
-	for _, site := range got.Spec.Sites {
-		expectOCMAdmits(t, validator, siteWork(t, cl, got, site.Cluster, site.Site))
-	}
-}
-
-// Regression: 2026-10-22-work-fieldmanager-pattern: the single-site flow writes
-// the same server-side apply when it carries sizing, so its work was refused the
-// same way once its draft named nodes.
+// Regression: 2026-10-22-work-fieldmanager-pattern: once the site's draft named
+// nodes, the hub put the draft's sizing into the work as a server-side apply
+// under the field manager hub-deploy, and OCM's API server refused the whole
+// work (fieldManager must match ^work-agent).
 func TestTheStorageSiteDeploymentsWorkIsAdmittedByOCM(t *testing.T) {
 	validator := ocmWorkValidator(t)
 	data, parity := int32(1), int32(1)

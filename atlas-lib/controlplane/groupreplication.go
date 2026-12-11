@@ -82,7 +82,7 @@ func (c *Client) PromoteGroup(ctx context.Context, gh lvol.GroupHandle) error {
 		return err
 	}
 	resp, err := c.api.ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPostWithResponse(
-		ctx, cluster, group, nil)
+		ctx, cluster, group)
 	if err != nil {
 		return fmt.Errorf("promote group %s: %w", gh.Handle(), err)
 	}
@@ -203,7 +203,7 @@ func (c *Client) GetGroupReplicationInfo(ctx context.Context, gh lvol.GroupHandl
 		return ReplicationStatus{}, err
 	}
 	resp, err := c.api.ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGetWithResponse(
-		ctx, cluster, group, nil)
+		ctx, cluster, group)
 	if err != nil {
 		return ReplicationStatus{}, fmt.Errorf("group replication status %s: %w", gh.Handle(), err)
 	}

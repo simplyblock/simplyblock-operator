@@ -216,10 +216,6 @@ func stripeWidth(pool *simplyblockv1alpha2.StoragePool) int32 {
 // stripeRefusal is why a pool whose volumes are striped width wide cannot be
 // served by the cluster it names, or "" when it can.
 //
-// A stretched cluster is refused outright, because the CSI driver refuses every
-// striped volume on one: the site gate that leads a volume from one site knows
-// one logical volume where a striped volume has several.
-//
 // The width has to fit the storage nodes, since every member goes to a
 // different one and a volume never spans clusters. For a supercluster that is
 // each member that may take new volumes, because a volume is placed in one
@@ -229,13 +225,6 @@ func stripeWidth(pool *simplyblockv1alpha2.StoragePool) int32 {
 func (v *StoragePoolValidator) stripeRefusal(
 	ctx context.Context, namespace string, cluster *simplyblockv1alpha2.StorageCluster, width int32,
 ) (string, error) {
-	if cluster.Spec.Stretched != nil ||
-		(cluster.Spec.EnableSyncReplication != nil && *cluster.Spec.EnableSyncReplication) {
-		return fmt.Sprintf(
-			"spec.volumeDefaults.stripeWidth is %d, and StorageCluster %q is synchronously replicated across "+
-				"sites, where striped volumes are not supported", width, cluster.Name), nil
-	}
-
 	targets := []string{cluster.Name}
 	supercluster := cluster.Spec.Supercluster != nil ||
 		cluster.Status.Role == simplyblockv1alpha2.StorageClusterRoleSupercluster
@@ -244,28 +233,6 @@ func (v *StoragePoolValidator) stripeRefusal(
 		for _, member := range cluster.Status.Members {
 			if member.PlacementEligible {
 				targets = append(targets, member.Name)
-			}
-		}
-	}
-
-	// A striped volume is placed in one member and striped there, so a member
-	// that takes new volumes is held to the stretched rule as a cluster is.
-	if supercluster {
-		for _, name := range targets {
-			var member simplyblockv1alpha2.StorageCluster
-			err := v.Client.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, &member)
-			switch {
-			case apierrors.IsNotFound(err):
-				continue
-			case err != nil:
-				return "", err
-			}
-			if member.Spec.Stretched != nil ||
-				(member.Spec.EnableSyncReplication != nil && *member.Spec.EnableSyncReplication) {
-				return fmt.Sprintf(
-					"spec.volumeDefaults.stripeWidth is %d, and StorageCluster %q, a member of supercluster %q "+
-						"that takes new volumes, is synchronously replicated across sites, where striped volumes "+
-						"are not supported", width, name, cluster.Name), nil
 			}
 		}
 	}

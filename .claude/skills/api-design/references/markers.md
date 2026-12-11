@@ -127,16 +127,15 @@ guarded: status is written through its own subresource.
 A field another identity also writes names it, `writers=<name>;<name>`. The
 list holds the writers *besides* the operator, which is always admitted and is
 not a name the list accepts; `;` separates names, as in every kubebuilder marker
-list, so `writers=hub,operator` is one unknown name and fails `make manifests`:
+list, so `writers=csi,operator` is one unknown name and fails `make manifests`:
 
 ```go
-// +simplyblock:operatorManaged:writers=hub
-Role StretchedRole `json:"role"`
+// +simplyblock:operatorManaged:writers=csi
+SizeBytes int64 `json:"sizeBytes,omitempty"`
 ```
 
 The known writers are `knownWriters` in `hack/fieldmarkers/main.go`; the
-operator maps each to usernames at run time. `hub` is the
-`--hub-work-agent-username` flag. `csi` is the CSI controller's service account
+operator maps each to usernames at run time. `csi` is the CSI controller's service account
 of every SimplyblockDriver, resolved per request (`csiControllerWriter` in
 `cmd/main.go`), because the account is named after the driver. A new writer is a
 `knownWriters` entry plus its mapping there. An unknown writer fails `make manifests`. The

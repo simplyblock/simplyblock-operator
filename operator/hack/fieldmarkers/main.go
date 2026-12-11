@@ -72,9 +72,6 @@ var annotationKeys = map[string]string{
 // operator, which may always write an operator-managed field. The operator maps
 // each to the usernames it stands for at run time.
 var knownWriters = map[string]bool{
-	// hub is the work agent that applies the hub's ManifestWorks on a site,
-	// which delivers a stretched site's ClusterDeploymentConfig.
-	"hub": true,
 	// `csi` is the CSI controller, whose service account is named after the
 	// SimplyblockDriver, so the operator resolves it at request time.
 	"csi": true,

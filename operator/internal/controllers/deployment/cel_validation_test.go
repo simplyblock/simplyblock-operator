@@ -115,8 +115,7 @@ func TestAStoredDocumentCarriesItsApprovalFlag(t *testing.T) {
 }
 
 // Approval is one-way. The freeze on the rest of an approved document is the
-// admission webhook's (TestEditingAnApprovedDocumentIsRefused), because it
-// makes one exception, the stretched role, which a schema rule cannot state.
+// admission webhook's (TestEditingAnApprovedDocumentIsRefused).
 func TestAnApprovedDocumentIsFrozen(t *testing.T) {
 	apiClient := apiServer(t)
 	config := aStoredDocument(t, apiClient, "frozen")
@@ -133,27 +132,6 @@ func TestAnApprovedDocumentIsFrozen(t *testing.T) {
 		t.Error("approval was withdrawn")
 	} else if !strings.Contains(err.Error(), "withdraw") && !strings.Contains(err.Error(), "immutable") {
 		t.Errorf("the refusal is %v, want one about withdrawal or immutability", err)
-	}
-}
-
-// Regression: 2026-10-26-role-swap-never-delivered: the schema froze an approved
-// document whole, so the hub's re-delivery of a site's document with its new
-// stretched role was refused and no role swap reached a site. The apiserver
-// admits the role change; the webhook admits it and nothing else.
-func TestTheStretchedRoleOfAnApprovedDocumentCanChange(t *testing.T) {
-	apiClient := apiServer(t)
-	config := aStoredDocument(t, apiClient, "swappable")
-	config.Spec.Cluster.Stretched = &simplyblockv1alpha2.StretchedSpec{
-		Site: "a", PeerSite: "b", Role: simplyblockv1alpha2.StretchedRoleLeader,
-	}
-	config.Spec.Approved = true
-	if err := apiClient.Update(context.Background(), config); err != nil {
-		t.Fatalf("approving: %v", err)
-	}
-	swapped := config.DeepCopy()
-	swapped.Spec.Cluster.Stretched.Role = simplyblockv1alpha2.StretchedRoleFollower
-	if err := apiClient.Update(context.Background(), swapped); err != nil {
-		t.Fatalf("the apiserver refused a role swap on an approved document: %v", err)
 	}
 }
 
@@ -622,7 +600,7 @@ func TestADocumentMixingHostNetworkingAndAttachmentsIsRefused(t *testing.T) {
 }
 
 // Regression: the cluster template embeds the StorageCluster's block types, and
-// their update rules froze backup, network, OpenShift, and stretched settings
+// their update rules froze backup, network, and OpenShift settings
 // on a draft nobody had approved yet, so a reviewer's correction meant deleting
 // the draft and discovering again. A document is frozen by its approval, which
 // is the webhook's (TestEditingAnApprovedDocumentIsRefused), and by nothing
@@ -673,19 +651,6 @@ func TestAnUnapprovedDocumentTakesAnyEdit(t *testing.T) {
 			},
 			change: func(c *simplyblockv1alpha2.ClusterDeploymentConfig) {
 				c.Spec.Cluster.OpenShift.MachineConfigPool = "storage"
-			},
-		},
-		{
-			name: "stretched",
-			set: func(c *simplyblockv1alpha2.ClusterDeploymentConfig) {
-				c.Spec.Cluster.EnableSyncReplication = ptr.To(true)
-				c.Spec.Cluster.Stretched = &simplyblockv1alpha2.StretchedSpec{
-					Site: "a", PeerSite: "b", Role: simplyblockv1alpha2.StretchedRoleLeader,
-				}
-			},
-			change: func(c *simplyblockv1alpha2.ClusterDeploymentConfig) {
-				c.Spec.Cluster.Stretched.Site = "c"
-				c.Spec.Cluster.Stretched.PeerSite = "d"
 			},
 		},
 	} {

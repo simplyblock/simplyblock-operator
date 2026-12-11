@@ -469,14 +469,6 @@ func (cs *Server) createStripedVolume(
 	sbclient *controlplane.ClusterClient,
 	spec stripeSpec,
 ) (*csi.Volume, error) {
-	// A stretched cluster leads every volume from one site, and the gate that
-	// keeps it there knows one volume where this has several.
-	if birthSite(sbclient.ClusterID()) != "" {
-		return nil, status.Errorf(codes.InvalidArgument,
-			"cluster %s is a stretched, sync-replicated cluster, and striped volumes are not supported on one",
-			sbclient.ClusterID())
-	}
-
 	size := req.GetCapacityRange().GetRequiredBytes()
 	if size == 0 {
 		size = gib
@@ -620,10 +612,6 @@ func (cs *Server) createStripedMembers(
 		id, err := sbclient.CreateVolume(ctx, &data)
 		if err != nil {
 			left := cs.removeStripeMembers(sbclient, name, members)
-			if errors.Is(err, controlplane.ErrSiteConflict) {
-				return nil, withLeftovers(
-					status.Errorf(codes.FailedPrecondition, "create member %d of %s: %v", i, name, err), left)
-			}
 			return nil, withLeftovers(
 				fmt.Errorf("create member %d of striped volume %s on storage node %s: %w", i, name, hosts[i], err), left)
 		}
