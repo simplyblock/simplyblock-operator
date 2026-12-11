@@ -162,45 +162,26 @@ type HostOSSpec struct {
 
 // ClusterPortsSpec is where a cluster's storage nodes listen.
 //
-// The three are one block here and three fields on the StorageCluster, which is
-// the one place the document deliberately does not mirror the cluster's shape.
-// They are the same decision taken once — which ports this deployment's nodes
-// bind — and a reviewer reads them together or not at all, where the cluster
-// carries them flat because that is what shipped.
+// The block is a field of its own on the StorageCluster, which is the one place
+// the document deliberately does not mirror the cluster's shape: which ports
+// this deployment's nodes bind is a decision a reviewer reads on its own.
 //
-// Every member is immutable on the cluster: a node binds its ports when it
-// starts and the control plane hands them out from the bases it was given at
-// cluster create, so the document is the only place any of them can be stated.
+// It is immutable on the cluster: a node binds its ports when it starts and the
+// control plane hands them out from the base it was given at cluster create, so
+// the document is the only place it can be stated.
 //
-// Each carries the control plane's own default, so a document that names the
-// block shows a reviewer the three numbers a cluster will actually run with
-// rather than three blanks they would have to know the backend to fill in.
+// It carries the control plane's own default, so a document that names the
+// block shows a reviewer the number a cluster will actually run with rather
+// than a blank they would have to know the backend to fill in.
 type ClusterPortsSpec struct {
-	// NVMf is the base of the NVMe-oF port range every node binds. It expands
-	// into StorageCluster.spec.nvmfBasePort.
+	// NVMf is the base of the port range every node binds: its NVMe-oF
+	// listeners and its SPDK JSON-RPC port are all allocated from it. It
+	// expands into StorageCluster.spec.nvmfBasePort.
 	// +kubebuilder:validation:Minimum=1024
 	// +kubebuilder:validation:Maximum=65535
 	// +kubebuilder:default=4420
 	// +optional
 	NVMf *int32 `json:"nvmf,omitempty"`
-
-	// Rpc is the base of the RPC port range every node binds. It expands into
-	// StorageCluster.spec.rpcBasePort.
-	// +kubebuilder:validation:Minimum=1024
-	// +kubebuilder:validation:Maximum=65535
-	// +kubebuilder:default=8080
-	// +optional
-	Rpc *int32 `json:"rpc,omitempty"`
-
-	// NodeAgent is the port each node's agent API listens on. It expands into
-	// StorageCluster.spec.snodeApiPort, and it is named for the component
-	// rather than for that field: the agent is what spec.images.nodeAgent pins
-	// and what the storage-node DaemonSet runs.
-	// +kubebuilder:validation:Minimum=1024
-	// +kubebuilder:validation:Maximum=65535
-	// +kubebuilder:default=50001
-	// +optional
-	NodeAgent *int32 `json:"nodeAgent,omitempty"`
 }
 
 // DeviceSelection is the explicit list of storage devices a group's workers hand

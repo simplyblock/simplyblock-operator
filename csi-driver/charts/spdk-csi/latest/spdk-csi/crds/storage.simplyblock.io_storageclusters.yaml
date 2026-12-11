@@ -183,14 +183,6 @@ spec:
                   the cluster.
                 format: int32
                 type: integer
-              rpcBasePort:
-                description: RpcBasePort defines the base RPC service port.
-                format: int32
-                type: integer
-              snodeApiPort:
-                description: SnodeApiPort defines the storage-node API port.
-                format: int32
-                type: integer
               strictNodeAntiAffinity:
                 description: StrictNodeAntiAffinity enforces strict anti-affinity
                   between storage nodes.

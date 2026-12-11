@@ -319,8 +319,6 @@ func TestStorageClusterRoundTripsThroughTheHub(t *testing.T) {
 			FabricType:                  "tcp",
 			ClientDataIfname:            "eth1",
 			NvmfBasePort:                ptr.To(int32(4420)),
-			RpcBasePort:                 ptr.To(int32(8080)),
-			SnodeApiPort:                ptr.To(int32(50001)),
 			EnableFailureDomains:        ptr.To(true),
 			EnableNodeAffinity:          ptr.To(true),
 			EnableChecksumValidation:    ptr.To(true),
