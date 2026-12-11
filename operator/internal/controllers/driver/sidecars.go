@@ -49,7 +49,9 @@ const (
 	// defaultSnapshotMetadataImage is upstream's external-snapshot-metadata
 	// v1.2.0 (registry.k8s.io/sig-storage/csi-snapshot-metadata), the first
 	// release that honors --audience, copied to quay.io/simplyblock-io like
-	// the rest of the set.
+	// the rest of the set with `skopeo copy --all`, which keeps every
+	// architecture and the upstream digest. `make check-sidecar-images`
+	// fails until the copy exists.
 	defaultSnapshotMetadataImage = "quay.io/simplyblock-io/csi-snapshot-metadata:v1.2.0"
 )
 
