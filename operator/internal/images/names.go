@@ -44,5 +44,6 @@ const (
 const (
 	NodeAgent  ClusterScoped = "node-agent"
 	Rebalancer ClusterScoped = "rebalancer"
+	SPDKProxy  ClusterScoped = "spdk-proxy"
 	Ultra      ClusterScoped = "ultra"
 )

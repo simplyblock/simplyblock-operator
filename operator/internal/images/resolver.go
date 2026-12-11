@@ -307,8 +307,8 @@ func (r *Resolver) resolve(ctx context.Context, name Name, extra map[Name]Refere
 	if !ok {
 		return Resolution{}, fmt.Errorf("the image list has no entry %s", name)
 	}
-	if o.controlPlane != nil && name != Name(NodeAgent) {
-		return Resolution{}, fmt.Errorf("image %s: DefaultFrom applies to %s alone", name, NodeAgent)
+	if o.controlPlane != nil && !TakesControlPlaneImage(name) {
+		return Resolution{}, fmt.Errorf("image %s: DefaultFrom applies to %s and %s alone", name, NodeAgent, SPDKProxy)
 	}
 	m, err := entry.Match(ctx, r.env, r.newest, r.served)
 	if err != nil {
@@ -352,7 +352,8 @@ func (r *Resolver) resolve(ctx context.Context, name Name, extra map[Name]Refere
 		return r.finish(ref, Resolution{From: SourceOverride, Rollout: rollout}, mirrors(entry, nil)), nil
 	}
 
-	// The control plane's image, node-agent's default below every override.
+	// The control plane's image, the default of node-agent and spdk-proxy
+	// below every override.
 	if o.controlPlane != nil {
 		image, err := controlPlaneImage(o.controlPlane)
 		if err != nil {

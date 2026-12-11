@@ -835,6 +835,13 @@ func (r *StorageNodeReconciler) postNode(
 	cluster *simplyblockv1alpha2.StorageCluster,
 ) error {
 	params := r.addParams(ctx, node, cluster)
+	// The node starts on the images resolved.yaml records for it, never on
+	// the defaults the control plane would pick itself.
+	spdk, proxy, err := r.nodeImages(ctx, node, cluster)
+	if err != nil {
+		return fmt.Errorf("add node %s on worker %s: resolve its images: %w", node.Name, node.Spec.WorkerNode, err)
+	}
+	params.SPDKImage, params.SPDKProxyImage = spdk, proxy
 	networks, err := r.networkParams(node, cluster)
 	if err != nil {
 		return fmt.Errorf("add node %s on worker %s: %w", node.Name, node.Spec.WorkerNode, err)
@@ -1109,7 +1116,7 @@ func (r *StorageNodeReconciler) syncStatus(
 	previous, previousStatus := node.Status.Phase, node.Status.Status
 	sample, sampled := r.capacitySample(ctx, cluster.Status.UUID, node.Status.UUID)
 
-	ultra, err := r.ultraImage(ctx, node, cluster)
+	spdk, proxy, err := r.nodeImages(ctx, node, cluster)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -1119,7 +1126,7 @@ func (r *StorageNodeReconciler) syncStatus(
 	var fenceChange problems.Change
 	err = r.writeStatus(ctx, node, func(status *simplyblockv1alpha2.StorageNodeStatus) {
 		applyReading(status, reading)
-		outOfDate = applyImages(status, node, cluster, reading, ultra)
+		outOfDate = applyImages(status, reading, spdk, proxy)
 		status.Phase = phaseOf(reading)
 		// The write may be retried on a conflict; the last attempt's change is
 		// the one written.

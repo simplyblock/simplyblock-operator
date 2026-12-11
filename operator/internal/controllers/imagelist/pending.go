@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Which rollout: Upgrade entries wait for the upgrade operation
-// (design-image-list.md §8.5). ultra is pending where the cluster's storage
-// nodes report another SPDK image than its resolution. node-agent is not: its
+// (design-image-list.md §8.5). ultra and spdk-proxy are pending where the
+// cluster's storage nodes report another SPDK or SPDK proxy image than their
+// resolution. node-agent is not: its
 // DaemonSet rolls a new image itself, so a difference there is a rollout in
 // progress, as for an entry of rollout: Auto.
 
@@ -28,6 +29,9 @@ type observed struct {
 	// nodeSpdk are the SPDK images its storage nodes report, of the nodes
 	// that follow the cluster's resolution rather than a field of their own.
 	nodeSpdk []string
+	// nodeProxy are the SPDK proxy images its storage nodes report, of the
+	// nodes without a proxy image of their own.
+	nodeProxy []string
 }
 
 // pendingKey is one pending entry, for the installation where cluster is
@@ -58,11 +62,15 @@ func markPending(all *images.Resolutions, clusters []observed) []pendingKey {
 			}
 			set[key] = true
 		}
-		check(images.Name(images.Ultra), func(res images.Resolution) bool {
-			return !slices.ContainsFunc(obs.nodeSpdk, func(reported string) bool {
-				return reported != "" && !res.SameImage(resolutionOf(reported))
-			})
-		})
+		runsAll := func(reports []string) func(images.Resolution) bool {
+			return func(res images.Resolution) bool {
+				return !slices.ContainsFunc(reports, func(reported string) bool {
+					return reported != "" && !res.SameImage(resolutionOf(reported))
+				})
+			}
+		}
+		check(images.Name(images.Ultra), runsAll(obs.nodeSpdk))
+		check(images.Name(images.SPDKProxy), runsAll(obs.nodeProxy))
 	}
 
 	out := make([]pendingKey, 0, len(set))
@@ -94,8 +102,8 @@ func resolutionOf(image string) images.Resolution {
 	return res
 }
 
-// observe reads the SPDK image each StorageCluster's nodes report, of the nodes
-// without an image of their own.
+// observe reads the SPDK and SPDK proxy images each StorageCluster's nodes
+// report, of the nodes without an image of their own.
 //
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=storageclusters;storagenodes,verbs=get;list;watch
 func (r *Reconciler) observe(ctx context.Context) ([]observed, error) {
@@ -113,9 +121,14 @@ func (r *Reconciler) observe(ctx context.Context) ([]observed, error) {
 		obs := observed{cluster: client.ObjectKeyFromObject(cluster).String()}
 		for j := range nodes.Items {
 			node := &nodes.Items[j]
-			if node.Namespace == cluster.Namespace && node.Spec.ClusterRef == cluster.Name &&
-				node.Spec.Config.SpdkImage == "" {
+			if node.Namespace != cluster.Namespace || node.Spec.ClusterRef != cluster.Name {
+				continue
+			}
+			if node.Spec.Config.SpdkImage == "" {
 				obs.nodeSpdk = append(obs.nodeSpdk, node.Status.SpdkImage)
+			}
+			if node.Spec.Config.SpdkProxyImage == "" {
+				obs.nodeProxy = append(obs.nodeProxy, node.Status.SpdkProxyImage)
 			}
 		}
 		out = append(out, obs)

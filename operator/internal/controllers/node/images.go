@@ -2,21 +2,25 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The SPDK images a storage node should run and whether it runs them. A node's
-// desired SPDK image is the image list's ultra for its cluster, which puts the
-// node's own spec and the cluster's first, then the cluster's keys, then
-// overrides.yaml, then the list's entry (design-image-list.md §8.7). The
-// control plane's default decides only without a resolver, and the proxy
-// image, which the list has no entry for, still falls back to it. Every
-// restart the operator asks for carries the desired images, which is what
-// moves a fleet onto new images (design-release-upgrade.md §5). This
-// lives beside the status sync because the status is where both halves meet:
-// what the control plane reports and what the objects ask for.
+// desired images are the image list's ultra and spdk-proxy for its cluster,
+// which put the node's own spec and the cluster's first, then the cluster's
+// keys, then overrides.yaml, then the list's entry, and for the proxy the
+// ControlPlane's image (design-image-list.md §8.7). The control plane's
+// reported defaults decide only without a resolver. The node-add call and every
+// restart the operator asks for carry the desired images, so a node never
+// starts on an image resolved.yaml does not record, and a fleet moves onto new
+// images through its restarts (design-release-upgrade.md §5). This lives
+// beside the status sync because the status is where both halves meet: what
+// the control plane reports and what the objects ask for.
 
 package node
 
 import (
 	"context"
 	"errors"
+	"fmt"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -35,17 +39,12 @@ import (
 // agrees with whatever runs.
 func applyImages(
 	status *simplyblockv1alpha2.StorageNodeStatus,
-	node *simplyblockv1alpha2.StorageNode,
-	cluster *simplyblockv1alpha2.StorageCluster,
 	reading NodeReading,
-	ultra string,
+	spdk, proxy string,
 ) bool {
 	wasCurrent := status.ImagesCurrent == nil || *status.ImagesCurrent
 
-	status.DesiredSpdkImage, status.DesiredSpdkProxyImage = desiredImages(node, cluster)
-	if ultra != "" {
-		status.DesiredSpdkImage = ultra
-	}
+	status.DesiredSpdkImage, status.DesiredSpdkProxyImage = spdk, proxy
 	if reading.SpdkImage == "" && reading.SpdkProxyImage == "" {
 		status.ImagesCurrent = nil
 		return false
@@ -117,6 +116,51 @@ func (r *StorageNodeReconciler) ultraImage(
 	}
 	res, err := r.Images.ResolveForCluster(ctx, client.ObjectKeyFromObject(cluster), images.Ultra,
 		images.For(node), images.For(cluster))
+	if errors.Is(err, images.ErrRejected) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return res.Image, nil
+}
+
+// nodeImages are the SPDK and SPDK proxy images the node should run: the
+// list's ultra and spdk-proxy for its cluster, the proxy defaulting to the
+// ControlPlane's image. Without a resolver they are desiredImages, the
+// control plane's reported defaults included.
+func (r *StorageNodeReconciler) nodeImages(
+	ctx context.Context, node *simplyblockv1alpha2.StorageNode, cluster *simplyblockv1alpha2.StorageCluster,
+) (spdk, proxy string, err error) {
+	if r.Images == nil || cluster == nil {
+		spdk, proxy = desiredImages(node, cluster)
+		return spdk, proxy, nil
+	}
+	if spdk, err = r.ultraImage(ctx, node, cluster); err != nil {
+		return "", "", err
+	}
+	if proxy, err = r.proxyImage(ctx, node, cluster); err != nil {
+		return "", "", err
+	}
+	return spdk, proxy, nil
+}
+
+// proxyImage is the image list's spdk-proxy for the node, defaulting to the
+// image of the ControlPlane in the cluster's namespace, empty where the list
+// rejects the entry.
+func (r *StorageNodeReconciler) proxyImage(
+	ctx context.Context, node *simplyblockv1alpha2.StorageNode, cluster *simplyblockv1alpha2.StorageCluster,
+) (string, error) {
+	opts := []images.Option{images.For(node), images.For(cluster)}
+	var controlPlane simplyblockv1alpha2.ControlPlane
+	key := client.ObjectKey{Namespace: cluster.Namespace, Name: SingletonControlPlaneName}
+	switch err := r.Get(ctx, key, &controlPlane); {
+	case err == nil:
+		opts = append(opts, images.DefaultFrom(&controlPlane))
+	case !apierrors.IsNotFound(err):
+		return "", fmt.Errorf("read ControlPlane %s for the SPDK proxy's image: %w", key, err)
+	}
+	res, err := r.Images.ResolveForCluster(ctx, client.ObjectKeyFromObject(cluster), images.SPDKProxy, opts...)
 	if errors.Is(err, images.ErrRejected) {
 		return "", nil
 	}

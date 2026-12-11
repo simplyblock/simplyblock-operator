@@ -172,7 +172,7 @@ func (r *Resolver) installation(
 			continue
 		}
 		var opts []Option
-		if name == Name(NodeAgent) && controlPlane != nil {
+		if TakesControlPlaneImage(name) && controlPlane != nil {
 			opts = append(opts, DefaultFrom(controlPlane))
 		}
 		res, err := r.record(ctx, name, extra, opts...)
@@ -278,7 +278,7 @@ func (r *Resolver) clusterResolutions(
 			// node agent takes the control plane's image below the keys, as
 			// the node controller resolves it.
 			opts := []Option{inCluster(cluster)}
-			if name == Name(NodeAgent) && controlPlane != nil {
+			if TakesControlPlaneImage(name) && controlPlane != nil {
 				opts = append(opts, DefaultFrom(controlPlane))
 			}
 			res, err := r.resolve(ctx, name, extra, opts...)

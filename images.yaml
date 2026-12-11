@@ -111,6 +111,15 @@ images:
     scope: StorageCluster
     repositories:
       OpenShiftCertified: registry.connect.redhat.com/simplyblock/control-plane
+  # The SPDK proxy beside each node's SPDK container is the control plane's
+  # image, and takes the ControlPlane's image as its default, as node-agent
+  # does, so it always speaks the control plane's version.
+  spdk-proxy:
+    image: quay.io/simplyblock-io/simplyblock:${version}
+    rollout: Upgrade
+    scope: StorageCluster
+    repositories:
+      OpenShiftCertified: registry.connect.redhat.com/simplyblock/control-plane
   ultra:
     image: quay.io/simplyblock-io/ultra:${version}
     rollout: Upgrade

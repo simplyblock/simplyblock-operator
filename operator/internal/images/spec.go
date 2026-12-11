@@ -136,3 +136,10 @@ func (r *Resolver) ResolveForCluster(
 func inCluster(cluster client.ObjectKey) Option {
 	return func(o *resolveOptions) { o.cluster = &cluster }
 }
+
+// TakesControlPlaneImage reports whether the entry defaults to the
+// ControlPlane's image through DefaultFrom: the node agent and the SPDK proxy,
+// which run the control plane's own image beside every storage node.
+func TakesControlPlaneImage(name Name) bool {
+	return name == Name(NodeAgent) || name == Name(SPDKProxy)
+}

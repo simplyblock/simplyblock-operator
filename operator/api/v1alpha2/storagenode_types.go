@@ -203,7 +203,7 @@ type StorageNodeConfig struct {
 	// SpdkProxyImage overrides the SPDK proxy image for this node.
 	// +optional
 	// +simplyblock:invisible
-	// +simplyblock:image=-
+	// +simplyblock:image=spdk-proxy
 	SpdkProxyImage string `json:"spdkProxyImage,omitempty"`
 
 	// SpdkProxyImagePullPolicy controls when that image is pulled. It is stated

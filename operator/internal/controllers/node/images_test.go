@@ -62,7 +62,7 @@ func TestTheDesiredImageIsTheNodesThenTheClustersThenTheDefault(t *testing.T) {
 			cluster.Spec.StorageNodes.SpdkImage = simplyblockImage(tc.cluster)
 
 			status := &simplyblockv1alpha2.StorageNodeStatus{}
-			applyImages(status, node, cluster, NodeReading{SpdkImage: tc.want}, "")
+			applyWithoutResolver(status, node, cluster, NodeReading{SpdkImage: tc.want})
 			if status.DesiredSpdkImage != tc.want {
 				t.Errorf("desiredSpdkImage = %q, want %q", status.DesiredSpdkImage, tc.want)
 			}
@@ -77,7 +77,7 @@ func TestTheProxyImageResolvesOnItsOwn(t *testing.T) {
 	cluster.Spec.StorageNodes = &simplyblockv1alpha2.StorageNodesSpec{SpdkProxyImage: simplyblockImage(clusterProxyImage)}
 
 	status := &simplyblockv1alpha2.StorageNodeStatus{}
-	applyImages(status, node, cluster, NodeReading{}, "")
+	applyWithoutResolver(status, node, cluster, NodeReading{})
 	if status.DesiredSpdkImage != nodeSpdkImage || status.DesiredSpdkProxyImage != clusterProxyImage {
 		t.Errorf("desired = %q, %q, want the node's SPDK image and the cluster's proxy image",
 			status.DesiredSpdkImage, status.DesiredSpdkProxyImage)
@@ -86,8 +86,8 @@ func TestTheProxyImageResolvesOnItsOwn(t *testing.T) {
 
 func TestNothingAskedForLeavesTheDesiredImagesEmpty(t *testing.T) {
 	status := &simplyblockv1alpha2.StorageNodeStatus{}
-	applyImages(status, &simplyblockv1alpha2.StorageNode{}, &simplyblockv1alpha2.StorageCluster{},
-		NodeReading{SpdkImage: oldSpdkImage, SpdkProxyImage: oldSpdkProxyImage}, "")
+	applyWithoutResolver(status, &simplyblockv1alpha2.StorageNode{}, &simplyblockv1alpha2.StorageCluster{},
+		NodeReading{SpdkImage: oldSpdkImage, SpdkProxyImage: oldSpdkProxyImage})
 	if status.DesiredSpdkImage != "" || status.DesiredSpdkProxyImage != "" {
 		t.Errorf("desired = %q, %q, want none", status.DesiredSpdkImage, status.DesiredSpdkProxyImage)
 	}
@@ -98,8 +98,8 @@ func TestNothingAskedForLeavesTheDesiredImagesEmpty(t *testing.T) {
 
 func TestANodeOnItsDesiredImagesIsCurrent(t *testing.T) {
 	status := &simplyblockv1alpha2.StorageNodeStatus{}
-	became := applyImages(status, &simplyblockv1alpha2.StorageNode{}, imagesCluster(),
-		NodeReading{SpdkImage: defaultSpdkImage, SpdkProxyImage: defaultProxyImage}, "")
+	became := applyWithoutResolver(status, &simplyblockv1alpha2.StorageNode{}, imagesCluster(),
+		NodeReading{SpdkImage: defaultSpdkImage, SpdkProxyImage: defaultProxyImage})
 
 	if status.SpdkImage != defaultSpdkImage || status.SpdkProxyImage != defaultProxyImage {
 		t.Errorf("reported images = %q, %q, want the reading's", status.SpdkImage, status.SpdkProxyImage)
@@ -124,13 +124,13 @@ func TestANodeOnOtherImagesIsOutOfDateOnce(t *testing.T) {
 			status := &simplyblockv1alpha2.StorageNodeStatus{ImagesCurrent: ptr.To(true)}
 			reading := NodeReading{SpdkImage: tc.spdk, SpdkProxyImage: tc.proxy}
 
-			if !applyImages(status, &simplyblockv1alpha2.StorageNode{}, imagesCluster(), reading, "") {
+			if !applyWithoutResolver(status, &simplyblockv1alpha2.StorageNode{}, imagesCluster(), reading) {
 				t.Error("the node going out of date was not reported")
 			}
 			if status.ImagesCurrent == nil || *status.ImagesCurrent {
 				t.Errorf("imagesCurrent = %v, want false", status.ImagesCurrent)
 			}
-			if applyImages(status, &simplyblockv1alpha2.StorageNode{}, imagesCluster(), reading, "") {
+			if applyWithoutResolver(status, &simplyblockv1alpha2.StorageNode{}, imagesCluster(), reading) {
 				t.Error("a node already out of date was reported again")
 			}
 		})
@@ -139,7 +139,7 @@ func TestANodeOnOtherImagesIsOutOfDateOnce(t *testing.T) {
 
 func TestANodeWhoseImagesAreNotReportedIsUnknown(t *testing.T) {
 	status := &simplyblockv1alpha2.StorageNodeStatus{}
-	if applyImages(status, &simplyblockv1alpha2.StorageNode{}, imagesCluster(), NodeReading{}, "") {
+	if applyWithoutResolver(status, &simplyblockv1alpha2.StorageNode{}, imagesCluster(), NodeReading{}) {
 		t.Error("an unknown node was reported as out of date")
 	}
 	if status.ImagesCurrent != nil {
@@ -320,7 +320,7 @@ func TestTheListsUltraComesBeforeTheControlPlanesDefault(t *testing.T) { // U-17
 	}
 
 	status := &simplyblockv1alpha2.StorageNodeStatus{}
-	applyImages(status, &simplyblockv1alpha2.StorageNode{}, imagesCluster(), NodeReading{}, listed)
+	applyImages(status, NodeReading{}, listed, defaultProxyImage)
 	if status.DesiredSpdkImage != listed {
 		t.Errorf("desiredSpdkImage = %q, want the list's %q", status.DesiredSpdkImage, listed)
 	}
@@ -331,4 +331,14 @@ type staticOverrides map[string]string
 
 func (s staticOverrides) Read(context.Context) (images.OverrideData, error) {
 	return images.OverrideData{OverridesPresent: true, Overrides: s}, nil
+}
+
+// applyWithoutResolver is applyImages for a reconciler without a resolver,
+// whose desired images are desiredImages.
+func applyWithoutResolver(
+	status *simplyblockv1alpha2.StorageNodeStatus, node *simplyblockv1alpha2.StorageNode,
+	cluster *simplyblockv1alpha2.StorageCluster, reading NodeReading,
+) bool {
+	spdk, proxy := desiredImages(node, cluster)
+	return applyImages(status, reading, spdk, proxy)
 }

@@ -197,3 +197,20 @@ func TestAPendingEntryIsRecordedReportedAndCounted(t *testing.T) { // I-09, I-19
 		t.Error("an entry still pending was reported again")
 	}
 }
+
+// The SPDK proxy is pending as ultra is: on the proxy images the nodes report,
+// of the nodes that state no proxy image of their own.
+func TestASPDKProxyTheNodesDoNotRunIsPending(t *testing.T) {
+	all := resolutions()
+	all.Images[images.Name(images.SPDKProxy)] = upgradeEntry(agentNew)
+	markPending(&all, []observed{{cluster: "storage/a", nodeSpdk: []string{ultraNew}, nodeProxy: []string{agentOld}}})
+	if !all.Images[images.Name(images.SPDKProxy)].Pending {
+		t.Error("spdk-proxy is not pending although a node runs another proxy image")
+	}
+	all = resolutions()
+	all.Images[images.Name(images.SPDKProxy)] = upgradeEntry(agentNew)
+	markPending(&all, []observed{{cluster: "storage/a", nodeSpdk: []string{ultraNew}, nodeProxy: []string{agentNew}}})
+	if all.Images[images.Name(images.SPDKProxy)].Pending {
+		t.Error("spdk-proxy is pending although every node runs it")
+	}
+}

@@ -385,11 +385,14 @@ and `node-agent` run on the storage nodes of one cluster, and `talosctl` and
 control plane (`simplyblock`) are `Installation`, since one of each serves every
 cluster.
 
-`spdk-proxy` and `talosctl` have no default image in the repository: the
-control plane's `status.defaultSpdkProxyImage` names the proxy's, and the node
-agent chooses its own `talosctl`. Their entries are added once their images are
-named (§15, question 11). Until then their spec fields carry
-`+simplyblock:image=-` and resolve as they do without the list.
+`spdk-proxy` runs the control plane's own image beside each node's SPDK
+container, so its entry names the control plane's image and, like
+`node-agent`, takes the ControlPlane's image as its default below every
+override (§8.7). The proxy then always speaks the control plane's version, and
+the control plane's `status.defaultSpdkProxyImage` no longer decides.
+`talosctl` has no default image in the repository: the node agent chooses its
+own. Its entry is added once its image is named (§15, question 11), and until
+then its spec field carries `+simplyblock:image=-`.
 
 Every image the operator deploys has an entry with a default. The object store
 gateway (`objectstore-gateway`) has none today: `ObjectStore.spec.image` is
@@ -1006,8 +1009,8 @@ every image an object's spec sets. These are the fields, by kind:
 | `StorageNode`       | `spec.config.spdkImage`, `spec.config.spdkProxyImage`             | `ultra`, `spdk-proxy` |
 | `ObjectStore`       | `spec.image`, optional from Phase 1 (§4.2)                        | `objectstore-gateway` |
 
-The proxy and talosctl fields carry `+simplyblock:image=-` until the list
-holds their entries (§4.2), so the table maps them to nothing yet.
+The talosctl field carries `+simplyblock:image=-` until the list holds its
+entry (§4.2), so the table maps it to nothing yet.
 
 The control plane's image is also the default of the storage node agent, which
 the API documents today: a node agent runs `spec.source.local.image`, or a
@@ -1595,7 +1598,15 @@ an `ultra` image, so the control plane's default no longer decides once the list
 is in place. An upgrade of the control plane alone therefore leaves the storage
 nodes on their image, and the release that ships a control plane moves them,
 through its `ultra` entry. `spdk-proxy` resolves the same way from the proxy
-fields and `defaultSpdkProxyImage` once it has an entry (§4.2).
+fields, with the ControlPlane's image in place of `defaultSpdkProxyImage`
+(§4.2).
+
+A storage node starts on these images. The node-add call carries the resolved
+`ultra` and `spdk-proxy`, so the control plane never picks a default of its
+own, and a node is current from its first reading. A node added while a change
+is pending starts on the pending image, since `resolved.yaml` is the only
+record of what the operator deploys; the cluster runs both images until its
+upgrade operation restarts the older nodes.
 
 The list's entry takes this place in Phase 3, with the per-cluster keys. In
 Phases 1 and 2 it sits below `status.defaultSpdkImage`, which keeps deciding
@@ -1970,7 +1981,7 @@ and the seal job's output with one identity:
 | 8   | ~~**Re-hosted third-party images**~~ **Resolved.** Every third-party image an OpenShift installation runs is rebuilt on UBI from a fork of its upstream repository and certified, so every entry under `OpenShiftCertified` carries `repositories` or a Red Hat `channel` alternative (§4.4, §5.5).                                                                                                                                                    | Resolved |
 | 9   | ~~**Signing the images simplyblock builds**~~ **Resolved.** The release signs, with a key held in a key service, since OpenShift cannot match a keyless GitHub Actions identity. Signing, the signed sealed file, and the generated policies are Phase 4, blocked by the unified release workflow (§14)                                                                                                                                                | Resolved |
 | 10  | ~~**`tag@digest` in `relatedImages`**~~ **Resolved.** `pullByTag` is removed. The FoundationDB image, the only one pulled by tag, is pulled by digest: `baseImage` ends in `@sha256` and `tag` holds the digest's hex part (§5.4).                                                                                                                                                                                                                     | Resolved |
-| 11  | **Default images of `spdk-proxy` and `talosctl`.** Neither has an operator-side default today. Which images the list names for them, and where they are built or re-hosted, is undecided, so they have no entry and their fields are exempt (§4.2).                                                                                                                                                                                                    | Open     |
+| 11  | **Default image of `talosctl`.** It has no operator-side default today. Which image the list names for it, and where it is built or re-hosted, is undecided, so it has no entry and its field is exempt (§4.2). `spdk-proxy` has its entry, defaulting to the ControlPlane's image.                                                                                                                                                                    | Open     |
 | 12  | **Third-party images an OpenShift installation runs.** Besides the FoundationDB images, the certified channel names thirteen third-party images. OpenShift brings its own monitoring and may install cert-manager from the catalog, and `local-path-provisioner` and `busybox` may not run there at all. Which of the thirteen are rebuilt and certified, and which are dropped from the channel or come from a catalog operator, is undecided (§5.5). | Open     |
 | 13  | **The node agent in the upgrade walk.** The storage-node DaemonSet rolls a new `node-agent` image as soon as it resolves, although the entry is `rollout: Upgrade`. Applying it between each node's shutdown and restart instead needs the walk to plan nodes whose agent is out of date, which `selection: OutOfDate` does not, and every other template change to keep rolling ([`design-release-upgrade.md`](design-release-upgrade.md) §5.4).      | Open     |
 
