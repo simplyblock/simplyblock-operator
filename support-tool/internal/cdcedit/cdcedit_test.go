@@ -316,8 +316,8 @@ func TestTheEnvironmentsAreTheAPIs(t *testing.T) {
 }
 
 func TestThePrefillProposesAStripeTheWorkersCarry(t *testing.T) {
-	// Three workers carry 1+1 and not 2+1, which needs a fourth to rebuild
-	// onto, so a proposal of 2+1 is one the operator refuses.
+	// The operator accepts 2+1 on three workers, but 2+1 keeps its full fault
+	// tolerance while it rebalances only from four, so the prefill proposes 1+1.
 	req := Prefill(fixture(t, withoutCDC))
 	if len(req.Workers) != 3 {
 		t.Fatalf("%d workers", len(req.Workers))
