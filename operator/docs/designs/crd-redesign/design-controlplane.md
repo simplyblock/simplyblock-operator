@@ -1644,6 +1644,12 @@ type ControlPlaneOpsStatus struct {
 	// +optional
 	BackupRef string `json:"backupRef,omitempty"`
 
+	// UpgradeImage is the image an Upgrade moves the control plane to, recorded
+	// when the operation starts: spec.upgrade.image, or the image the
+	// ControlPlane resolved to then. Every later step uses it.
+	// +optional
+	UpgradeImage string `json:"upgradeImage,omitempty"`
+
 	// ObservedGeneration is the generation the rest of this status was computed
 	// from, so a stale status can be told from a current one.
 	// +optional

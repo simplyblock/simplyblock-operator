@@ -188,9 +188,11 @@ type UpgradeSpec struct {
 	// Image is the version to move to. When omitted, the operation moves the
 	// control plane onto the image the ControlPlane resolves to: its own
 	// spec.source.local.image, else an installation override, else the
-	// operator's release image. The operation records the image in the
-	// ControlPlane's status.image, and in spec.source.local.image where that
-	// names one, so the entity keeps describing what is running.
+	// operator's release image. A ControlPlane that names its image resolves to
+	// it, so such an operation finds it already running and fails: name the
+	// image instead. The operation records the image in the ControlPlane's
+	// status.image, and in spec.source.local.image where that names one, so
+	// the entity keeps describing what is running.
 	// +optional
 	// +simplyblock:image=-
 	Image crdtypes.ImageReference `json:"image,omitempty"`
@@ -365,6 +367,13 @@ type ControlPlaneOpsStatus struct {
 	// must not delete the backup's configuration.
 	// +optional
 	BackupRef string `json:"backupRef,omitempty"`
+
+	// UpgradeImage is the image an Upgrade moves the control plane to, recorded
+	// when the operation starts: spec.upgrade.image, or the image the
+	// ControlPlane resolved to then. Every later step uses it, so an override
+	// edited while the operation runs does not change its target.
+	// +optional
+	UpgradeImage string `json:"upgradeImage,omitempty"`
 
 	// HostMaintenance is what a HostMaintenance window did, written as it goes.
 	// +optional

@@ -482,21 +482,58 @@ func TestTheStoragePlaneWaitsForTheListsProxy(t *testing.T) {
 	}
 }
 
-// A ControlPlane naming no image runs what its status records, so one already
-// on the target needs no operation, and the plan names that image.
-func TestAControlPlaneOnTheTargetByItsStatusIsSkipped(t *testing.T) {
+// A ControlPlane pinning its image moves to the chart's target, compared with
+// what runs: its status's record, which an upgrade moves before the spec.
+func TestAPinnedControlPlaneComparesItsRunningImage(t *testing.T) {
 	target := MustVersion("26.4.0-beta7")
 	o := fastOptions()
 	cp := sourceControlPlane()
-	cp.Spec.Source.Local.Image = ""
 	cp.Status.Image = o.SimplyblockImage
 	st := upgradeControlPlane(target, o)
 	if action, err := st.Describe(context.Background(), scopeWith(t, cp), upgrade.TheUpgrade(ns)); err != nil || action != nil {
-		t.Errorf("action = %+v, %v; want none for a control plane already on the target", action, err)
+		t.Errorf("action = %+v, %v; want none for a control plane already running the target", action, err)
 	}
-	cp.Status.Image = "quay.io/simplyblock-io/simplyblock:26.4.0-beta6.1"
+	cp.Status.Image = "quay.io/simplyblock-io/simplyblock:26.4.0-beta6.2"
 	action, err := st.Describe(context.Background(), scopeWith(t, cp), upgrade.TheUpgrade(ns))
 	if err != nil || action == nil || !strings.HasPrefix(action.Detail, cp.Status.Image+" -> ") {
 		t.Errorf("action = %+v, %v; want it to name the running image", action, err)
+	}
+}
+
+// A ControlPlane naming no image follows the image list, so the release
+// upgrade moves it to what the target release's operator records for it, with
+// the digest, channel, mirror, and override that record carries, never to the
+// chart's repository and tag.
+func TestAControlPlaneFollowingTheListMovesToItsRecordedImage(t *testing.T) {
+	target := MustVersion("26.4.0-beta7")
+	o := fastOptions()
+	recorded := "registry.connect.redhat.com/simplyblock/control-plane:26.4.0@sha256:" + strings.Repeat("d", 64)
+	record := &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "simplyblock-images"},
+		Data:       map[string]string{"resolved.yaml": "release: v26.4.0-beta7\nimages:\n  simplyblock:\n    image: " + recorded + "\n"},
+	}
+	cp := sourceControlPlane()
+	cp.Spec.Source.Local.Image = ""
+	cp.Status.Image = recorded
+	st := upgradeControlPlane(target, o)
+	if action, err := st.Describe(context.Background(), scopeWith(t, cp, record), upgrade.TheUpgrade(ns)); err != nil || action != nil {
+		t.Errorf("action = %+v, %v; want none for a control plane on its recorded image", action, err)
+	}
+
+	cp.Status.Image = "quay.io/simplyblock-io/simplyblock:26.4.0-beta6.1"
+	action, err := st.Describe(context.Background(), scopeWith(t, cp, record), upgrade.TheUpgrade(ns))
+	if err != nil || action == nil || action.Detail != cp.Status.Image+" -> "+recorded {
+		t.Errorf("action = %+v, %v; want a move to the recorded image", action, err)
+	}
+
+	cp.Status.Phase = simplyblockv1alpha2.ControlPlanePhaseAvailable
+	s := scopeWith(t, cp, record)
+	_ = upgradeControlPlane(target, o).Apply(context.Background(), s, upgrade.TheUpgrade(ns))
+	ops := &simplyblockv1alpha2.ControlPlaneOps{}
+	if err := s.Client.Get(context.Background(), client.ObjectKey{Namespace: ns, Name: OperationName(target)}, ops); err != nil {
+		t.Fatalf("the operation was not created: %v", err)
+	}
+	if ops.Spec.Upgrade != nil && ops.Spec.Upgrade.Image != "" {
+		t.Errorf("spec.upgrade.image = %q, want none, so the operator moves to its own resolution", ops.Spec.Upgrade.Image)
 	}
 }

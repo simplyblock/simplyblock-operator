@@ -1059,8 +1059,11 @@ plane controller records the result in `status.image` at the first install and
 builds every workload from that record, so a changed resolution is pending
 rather than rolled (§8.5). A `ControlPlaneOps` `Upgrade` moves the record: to
 `spec.upgrade.image` where the operation names one, else to the resolution, and
-it rewrites `spec.source.local.image` only where the spec names an image. A
-fresh install writes no image into the spec, so an override decides.
+it rewrites `spec.source.local.image` only where the spec names an image. The
+operation records its target when it starts (`status.upgradeImage`), so an
+override edited while it runs does not change it. A fresh install writes no
+image into the spec, so an override decides. An upgrade of the chart renders
+the image an existing `ControlPlane` has, so it never drops one.
 
 That running image is also the default of the storage node agent and the SPDK
 proxy: a node agent runs the `ControlPlane`'s `status.image`, or a managed

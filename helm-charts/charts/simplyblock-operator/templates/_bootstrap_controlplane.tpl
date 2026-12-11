@@ -67,12 +67,13 @@ spec:
       A new install names no image: the control plane runs the image the
       operator's image list resolves (an override in
       simplyblock-image-overrides, else the release's own), records it in
-      status.image, and moves only through an Upgrade operation. A live
-      ControlPlane that names one keeps it.
+      status.image, and moves only through an Upgrade operation. An upgrade
+      renders what it always has, so an existing ControlPlane's image is never
+      dropped: the live one with the release upgrade on, the value without.
       */}}
       {{- $liveImage := dig "spec" "source" "local" "image" "" ($live | default dict) }}
-      {{- if $liveImage }}
-      image: {{ $liveImage | quote }}
+      {{- if .Release.IsUpgrade }}
+      image: {{ $liveImage | default (printf "%s:%s" .Values.image.simplyblock.repository .Values.image.simplyblock.tag) | quote }}
       {{- end }}
       imagePullPolicy: "{{ .Values.image.simplyblock.pullPolicy }}"
       foundationDB:

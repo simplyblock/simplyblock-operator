@@ -97,3 +97,38 @@ func TestTheStorageNodeImagesFollowTheRecordedImage(t *testing.T) {
 		t.Errorf("node-agent = %s, want the image the control plane runs, %s", res.Image, overriddenControlPlane)
 	}
 }
+
+// Preflight records the image an Upgrade naming none moves to, and the later
+// steps use that record: an override edited mid-operation changes nothing, and
+// the rollout is verified against the recorded image even from a stale read of
+// the ControlPlane.
+func TestAnUpgradeKeepsTheTargetPreflightRecorded(t *testing.T) {
+	ctx := context.Background()
+	cp := localControlPlane()
+	cp.Spec.Source.Local.Image = ""
+	cp.Status.Image = testImage
+	cp.Status.Phase = simplyblockv1alpha2.ControlPlanePhaseAvailable
+	ops := opsFor(simplyblockv1alpha2.ControlPlaneOpsActionUpgrade)
+	ops.Spec.Upgrade = &simplyblockv1alpha2.UpgradeSpec{}
+	c := newClient(t, cp, ops)
+	r := &ControlPlaneOpsReconciler{Client: c, Scheme: testScheme(t), Images: resolverOverriding(t, overriddenControlPlane)}
+
+	if ok, held, err := r.preflight(ctx, ops, cp); err != nil || !ok {
+		t.Fatalf("preflight = %v, %q, %v", ok, held, err)
+	}
+	if ops.Status.UpgradeImage != overriddenControlPlane {
+		t.Fatalf("status.upgradeImage = %q, want %q recorded at preflight", ops.Status.UpgradeImage, overriddenControlPlane)
+	}
+
+	r.Images = resolverOverriding(t, "registry.example.com/simplyblock:edited")
+	stale := cp.DeepCopy()
+	if _, _, err := r.applyUpgrade(ctx, ops, cp); err != nil {
+		t.Fatalf("applyUpgrade: %v", err)
+	}
+	if cp.Status.Image != overriddenControlPlane {
+		t.Errorf("applied %q, want the target preflight recorded, %q", cp.Status.Image, overriddenControlPlane)
+	}
+	if got := rolloutImage(ops, stale); got != overriddenControlPlane {
+		t.Errorf("the rollout is verified against %q, want the recorded %q", got, overriddenControlPlane)
+	}
+}

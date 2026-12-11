@@ -174,9 +174,11 @@ spec:
                       Image is the version to move to. When omitted, the operation moves the
                       control plane onto the image the ControlPlane resolves to: its own
                       spec.source.local.image, else an installation override, else the
-                      operator's release image. The operation records the image in the
-                      ControlPlane's status.image, and in spec.source.local.image where that
-                      names one, so the entity keeps describing what is running.
+                      operator's release image. A ControlPlane that names its image resolves to
+                      it, so such an operation finds it already running and fails: name the
+                      image instead. The operation records the image in the ControlPlane's
+                      status.image, and in spec.source.local.image where that names one, so
+                      the entity keeps describing what is running.
                     pattern: ^($|(([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)*|\[[a-fA-F0-9:]+\])(:[0-9]+)?/)?[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*)*(:[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}(@sha256:[a-f0-9]{64})?|@sha256:[a-f0-9]{64}))$
                     type: string
                 type: object
@@ -361,6 +363,13 @@ spec:
                 x-kubernetes-validations:
                 - message: unknown step
                   rule: '!has(self.state) || self.state in [''Draining'',''Restarting'',''Awaiting'',''Preflight'',''Applying'',''Verifying'',''Requesting'',''Holding'',''EnteringMaintenance'',''MovingCoordinators'',''ExcludingProcesses'',''Releasing'',''AwaitingHost'',''IncludingProcesses'',''LeavingMaintenance'',''Cleanup'',''Completed'']'
+              upgradeImage:
+                description: |-
+                  UpgradeImage is the image an Upgrade moves the control plane to, recorded
+                  when the operation starts: spec.upgrade.image, or the image the
+                  ControlPlane resolved to then. Every later step uses it, so an override
+                  edited while the operation runs does not change its target.
+                type: string
             type: object
         type: object
     served: true

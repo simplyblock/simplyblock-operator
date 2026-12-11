@@ -281,10 +281,18 @@ func upgradeControlPlane(target Version, o Options) upgrade.Step {
 			// What runs is the status's record, which a spec naming no image
 			// leaves the only answer.
 			running := firstSet(cp.Status.Image, string(cp.Spec.Source.Local.Image))
-			if ops == nil && o.SimplyblockImage != "" && running == o.SimplyblockImage {
+			want, waiting, err := controlPlaneTarget(ctx, s, cp, target, o)
+			if err != nil {
+				return nil, err
+			}
+			if ops == nil && waiting != "" {
+				return &upgrade.Action{Rule: IDUpgradeControlPlane, Verb: upgrade.VerbAwait,
+					Object: upgrade.ObjectRef{Namespace: s.Namespace, Name: name}, Detail: waiting}, nil
+			}
+			if ops == nil && want != "" && running == want {
 				return nil, nil
 			}
-			verb, detail := upgrade.VerbCreate, fmt.Sprintf("%s -> %s", running, o.SimplyblockImage)
+			verb, detail := upgrade.VerbCreate, fmt.Sprintf("%s -> %s", running, want)
 			if ops != nil {
 				verb, detail = upgrade.VerbAwait, fmt.Sprintf("%s is %s", name, phaseOrPending(string(ops.Status.Phase)))
 			}
@@ -303,12 +311,18 @@ func upgradeControlPlane(target Version, o Options) upgrade.Step {
 				}
 				return nil
 			}
-			if o.SimplyblockImage == "" {
+			// A ControlPlane naming no image moves to what the operator records,
+			// so only a pinned one needs the target named.
+			if cp.Spec.Source.Local != nil && cp.Spec.Source.Local.Image != "" && o.SimplyblockImage == "" {
 				return fmt.Errorf("the target control-plane image is not known: pass --simplyblock-image")
 			}
 			return nil
 		},
 		apply: func(ctx context.Context, s *upgrade.Scope) error {
+			cp, err := readControlPlane(ctx, s)
+			if err != nil {
+				return err
+			}
 			ops, err := readOps[simplyblockv1alpha2.ControlPlaneOps](ctx, s, name)
 			if err != nil {
 				return err
@@ -328,7 +342,7 @@ func upgradeControlPlane(target Version, o Options) upgrade.Step {
 					Spec: simplyblockv1alpha2.ControlPlaneOpsSpec{
 						ControlPlaneRef: controlPlaneName,
 						Action:          simplyblockv1alpha2.ControlPlaneOpsActionUpgrade,
-						Upgrade:         &simplyblockv1alpha2.UpgradeSpec{Image: crdtypes.ImageReference(o.SimplyblockImage)},
+						Upgrade:         &simplyblockv1alpha2.UpgradeSpec{Image: crdtypes.ImageReference(upgradeTargetOf(cp, o))},
 					},
 				}
 				if err := s.Client.Create(ctx, ops); err != nil && !apierrors.IsAlreadyExists(err) {
@@ -712,4 +726,70 @@ func firstSet(values ...string) string {
 		}
 	}
 	return ""
+}
+
+// upgradeTargetOf is the image a release upgrade's ControlPlaneOps names: the
+// chart's target for a ControlPlane that pins its image, and none for one that
+// follows the image list, which the operator then resolves itself.
+func upgradeTargetOf(cp *simplyblockv1alpha2.ControlPlane, o Options) string {
+	if cp != nil && cp.Spec.Source.Local != nil && cp.Spec.Source.Local.Image != "" {
+		return o.SimplyblockImage
+	}
+	return ""
+}
+
+// controlPlaneTarget is the image the release upgrade moves a local control
+// plane to. A ControlPlane pinning its image moves to the chart's target. One
+// following the image list moves to what the target release's operator
+// records for it in resolved.yaml, with the digest, channel, mirror, and
+// override that record carries; waiting says why there is no target yet.
+func controlPlaneTarget(
+	ctx context.Context, s *upgrade.Scope, cp *simplyblockv1alpha2.ControlPlane, target Version, o Options,
+) (want, waiting string, err error) {
+	if cp.Spec.Source.Local.Image != "" {
+		return o.SimplyblockImage, "", nil
+	}
+	listed, recordedBy, err := listedControlPlaneImage(ctx, s, cp)
+	if err != nil {
+		return "", "", err
+	}
+	if listed == "" {
+		return "", "the operator has not recorded the control plane's image yet", nil
+	}
+	if recordedBy != "" && strings.TrimPrefix(recordedBy, "v") != strings.TrimPrefix(target.Original(), "v") {
+		return "", fmt.Sprintf("the operator's image record is still release %s's", recordedBy), nil
+	}
+	return listed, "", nil
+}
+
+// listedControlPlaneImage is the simplyblock image the operator records for the
+// ControlPlane in resolved.yaml: its own resolution, else the installation's,
+// with the release the record was written by.
+func listedControlPlaneImage(
+	ctx context.Context, s *upgrade.Scope, cp *simplyblockv1alpha2.ControlPlane,
+) (image, release string, err error) {
+	var cm corev1.ConfigMap
+	err = s.Client.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: images.ImagesConfigMap}, &cm)
+	if apierrors.IsNotFound(err) {
+		return "", "", nil
+	}
+	if err != nil {
+		return "", "", fmt.Errorf("read ConfigMap %s: %w", images.ImagesConfigMap, err)
+	}
+	type record struct {
+		Image string `json:"image"`
+	}
+	var resolved struct {
+		Release string                       `json:"release"`
+		Images  map[string]record            `json:"images"`
+		Objects map[string]map[string]record `json:"objects"`
+	}
+	if err := yaml.Unmarshal([]byte(cm.Data[images.ResolvedKey]), &resolved); err != nil {
+		return "", "", fmt.Errorf("%s of ConfigMap %s: %w", images.ResolvedKey, images.ImagesConfigMap, err)
+	}
+	key := "ControlPlane/" + cp.Namespace + "/" + cp.Name
+	if own, ok := resolved.Objects[key][string(images.Simplyblock)]; ok {
+		return own.Image, resolved.Release, nil
+	}
+	return resolved.Images[string(images.Simplyblock)].Image, resolved.Release, nil
 }

@@ -412,6 +412,15 @@ func (r *ControlPlaneOpsReconciler) preflight(
 		return false, "", &terminalStepError{message: fmt.Sprintf(
 			"the control plane already runs %s, so there is no rollout to verify", image)}
 	}
+	// The target is recorded before any later step reads it, so they all move
+	// to the image this check passed.
+	if ops.Status.UpgradeImage != image {
+		base := ops.DeepCopy()
+		ops.Status.UpgradeImage = image
+		if err := r.Status().Patch(ctx, ops, client.MergeFrom(base)); err != nil {
+			return false, "", err
+		}
+	}
 	return true, "", nil
 }
 
@@ -1188,11 +1197,15 @@ func (r *ControlPlaneOpsReconciler) restartedWorkloadsSettled(
 	return true, "", nil
 }
 
-// upgradeImage is the image an Upgrade moves the control plane to: the one the
-// operation names, else the image the ControlPlane resolves to.
+// upgradeImage is the image an Upgrade moves the control plane to: the one
+// preflight recorded, else the one the operation names, else the image the
+// ControlPlane resolves to.
 func (r *ControlPlaneOpsReconciler) upgradeImage(
 	ctx context.Context, ops *simplyblockv1alpha2.ControlPlaneOps, target *simplyblockv1alpha2.ControlPlane,
 ) (string, error) {
+	if ops.Status.UpgradeImage != "" {
+		return ops.Status.UpgradeImage, nil
+	}
 	if ops.Spec.Upgrade != nil && ops.Spec.Upgrade.Image != "" {
 		return string(ops.Spec.Upgrade.Image), nil
 	}
@@ -1200,8 +1213,12 @@ func (r *ControlPlaneOpsReconciler) upgradeImage(
 }
 
 // rolloutImage is the image an Upgrade's rollout is verified against: the one
-// the operation names, else the one its apply step recorded.
+// preflight recorded, else the one the operation names, else the one its apply
+// step recorded on the ControlPlane.
 func rolloutImage(ops *simplyblockv1alpha2.ControlPlaneOps, target *simplyblockv1alpha2.ControlPlane) string {
+	if ops.Status.UpgradeImage != "" {
+		return ops.Status.UpgradeImage
+	}
 	if ops.Spec.Upgrade != nil && ops.Spec.Upgrade.Image != "" {
 		return string(ops.Spec.Upgrade.Image)
 	}

@@ -249,3 +249,30 @@ func TestAHostMaintenanceWindowWithoutAWorkerIsRefused(t *testing.T) {
 		t.Errorf("the refusal is %q, want it to name the missing field", resp.Result.Message)
 	}
 }
+
+// An Upgrade naming no image moves the control plane onto the image it
+// resolves to, so it is admitted; one without the upgrade block too.
+func TestAnUpgradeNamingNoImageIsAdmitted(t *testing.T) {
+	local := &simplyblockv1alpha2.ControlPlane{
+		ObjectMeta: metav1.ObjectMeta{Name: "simplyblock", Namespace: "simplyblock"},
+		Spec: simplyblockv1alpha2.ControlPlaneSpec{
+			Source: simplyblockv1alpha2.ControlPlaneSource{Local: &simplyblockv1alpha2.LocalControlPlane{}},
+		},
+	}
+	v := &ControlPlaneOpsValidator{
+		Client: fake.NewClientBuilder().WithScheme(cpOpsScheme(t)).WithObjects(local).Build(),
+	}
+	for name, block := range map[string]*simplyblockv1alpha2.UpgradeSpec{"an empty block": {}, "no block": nil} {
+		upgrade := &simplyblockv1alpha2.ControlPlaneOps{
+			ObjectMeta: metav1.ObjectMeta{Name: "an-upgrade", Namespace: "simplyblock"},
+			Spec: simplyblockv1alpha2.ControlPlaneOpsSpec{
+				ControlPlaneRef: "simplyblock",
+				Action:          simplyblockv1alpha2.ControlPlaneOpsActionUpgrade,
+				Upgrade:         block,
+			},
+		}
+		if resp := v.Handle(context.Background(), createRequestIn(t, upgrade)); !resp.Allowed {
+			t.Errorf("%s: refused: %s", name, resp.Result.Message)
+		}
+	}
+}

@@ -610,11 +610,14 @@ successful upgrade.
 
 **The chart stops moving the control plane after install.** With
 `upgrade.enabled` on, `_bootstrap_controlplane.tpl` renders
-`spec.source.local.image` on an upgrade from the live `ControlPlane` (`lookup`)
-where it names one. An install renders no image: the control plane runs the
-image list's `simplyblock` and records it in `status.image`
-(design-image-list.md §6.4), and `image.simplyblock` is the image the rollout
-Job's `ControlPlaneOps` moves it to. After install, the
+`spec.source.local.image` on an upgrade from the live `ControlPlane` (`lookup`),
+and without the release upgrade from `image.simplyblock`, as it always has. An
+install renders no image: the control plane runs the image list's
+`simplyblock` and records it in `status.image` (design-image-list.md §6.4). The
+rollout Job's `ControlPlaneOps` moves a `ControlPlane` that names its image to
+`image.simplyblock`, and one that names none to what the target release's
+operator records for it in `resolved.yaml`, with the digest, channel, mirror,
+and override that record carries, through an `Upgrade` naming no image. After install, the
 control plane moves only through a `ControlPlaneOps` `Upgrade`, which is the
 rollout Job's step 5, and a `helm upgrade` can no longer roll the management API
 behind the operator's back or move it back with a stale value.
