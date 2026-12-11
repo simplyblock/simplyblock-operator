@@ -22,7 +22,7 @@
 // somebody's provisioning contract to let a pool go is not a trade this operator
 // gets to make. Refusing is the honest alternative: the class is one object,
 // whoever wrote it can delete it, and the pool then goes. The class the operator
-// wrote for a default pool does not hold, because deleting that one is cleanup
+// wrote for the pool does not hold, because deleting that one is cleanup
 // rather than a decision — the operator deletes what it created and refuses on
 // what it did not, which is why one label is enough to tell the two apart.
 //

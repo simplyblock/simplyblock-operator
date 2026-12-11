@@ -107,6 +107,22 @@ spec:
                   x-kubernetes-validations:
                     - message: field is immutable
                       rule: self == oldSelf
+                enableS3:
+                  description: |-
+                    EnableS3 makes the pool one that S3 buckets are provisioned from. Every
+                    volume of the pool is a pNFS export, which the gateway pods of an
+                    ObjectStore mount together, so the pool's class selects the pnfs fstype
+                    in place of volumeDefaults.filesystem.
+
+                    An S3 pool always gets a class from the operator, as if spec.storageClass
+                    were present. The class binds Immediate, because no pod mounts a
+                    bucket's claim and WaitForFirstConsumer would never bind it, so an
+                    explicit WaitForFirstConsumer is refused. A pNFS export cannot be
+                    striped, so a stripeWidth of 2 or more is refused too.
+
+                    Fixed at creation: the class is written once, so a pool that became S3
+                    later would keep a class that provisions block volumes.
+                  type: boolean
                 limits:
                   description: |-
                     Limits are the ceilings the pool as a whole is held to. Mutable: raising a
@@ -171,6 +187,70 @@ spec:
                       rule: '!has(oldSelf.throughput) || has(self.throughput)'
                     - message: limits.iops and limits.throughput are not yet supported in beta1
                       rule: '!has(self.iops) && !has(self.throughput)'
+                storageClass:
+                  description: |-
+                    StorageClass asks the operator to write a StorageClass for this pool, and
+                    says how. Present, even as `{}`, the class is written once the pool exists
+                    in the control plane, named simplyblock-<namespace>-<cluster>-<pool> and
+                    carrying volumeDefaults as its parameters, the DHCHAP node selector
+                    included. Absent, no class is written, and classes are assigned to the
+                    pool by label instead. A cluster's default pool gets a class either way,
+                    named simplyblock-<namespace>-<cluster>.
+
+                    The class is written once and deleted with the pool. A class deleted by
+                    hand is not written again, which is how a pool gives its class up.
+                    Immutable once set, because a StorageClass's parameters, reclaim policy,
+                    and binding mode cannot be changed after it is written. Adding the block
+                    to a pool that has none is allowed.
+                  properties:
+                    disableVolumeExpansion:
+                      description: |-
+                        DisableVolumeExpansion stops claims of the class from being resized.
+                        Omitted or false, the class allows volume expansion.
+                      type: boolean
+                    enableClusterDefault:
+                      description: |-
+                        EnableClusterDefault marks the class as the Kubernetes cluster's default
+                        StorageClass, so that a claim naming no class is provisioned from this
+                        pool. When several classes are marked default, Kubernetes uses the most
+                        recently created one, so set it on one pool at most, and only when no
+                        other provisioner's class is the default.
+                      type: boolean
+                    mountOptions:
+                      description: |-
+                        MountOptions are passed to the mount of every volume of the class, for
+                        example `noatime`. Omitted, the class carries none.
+                      items:
+                        type: string
+                      type: array
+                      x-kubernetes-list-type: atomic
+                    reclaimPolicy:
+                      default: Delete
+                      description: |-
+                        ReclaimPolicy is what happens to a volume's data when its claim is
+                        deleted: Delete removes the volume, and Retain keeps it until an
+                        administrator deletes the PersistentVolume.
+                      enum:
+                        - Delete
+                        - Retain
+                      type: string
+                    volumeBindingMode:
+                      description: |-
+                        VolumeBindingMode is when a claim is bound. WaitForFirstConsumer creates
+                        the volume once a pod using it is scheduled, so it is placed where the
+                        pod runs. Immediate creates it as soon as the claim is written. Omitted,
+                        the class uses WaitForFirstConsumer, or Immediate for an S3 pool. The
+                        default is applied when the class is written rather than in the schema,
+                        so that an S3 pool's `storageClass: {}` does not arrive stating
+                        WaitForFirstConsumer.
+                      enum:
+                        - WaitForFirstConsumer
+                        - Immediate
+                      type: string
+                  type: object
+                  x-kubernetes-validations:
+                    - message: field is immutable
+                      rule: self == oldSelf
                 volumeDefaults:
                   description: |-
                     VolumeDefaults are what every volume in the pool is created with.
@@ -318,8 +398,16 @@ spec:
               x-kubernetes-validations:
                 - message: field volumeDefaults is immutable once set
                   rule: '!has(oldSelf.volumeDefaults) || has(self.volumeDefaults)'
+                - message: field storageClass is immutable once set
+                  rule: '!has(oldSelf.storageClass) || has(self.storageClass)'
                 - message: allowedNodes requires volumeDefaults.enableDHCHAP to be true
                   rule: '!has(self.allowedNodes) || size(self.allowedNodes) == 0 || (has(self.volumeDefaults) && has(self.volumeDefaults.enableDHCHAP) && self.volumeDefaults.enableDHCHAP)'
+                - message: 'an S3 pool''s class binds Immediate, because no pod mounts a bucket''s claim: leave storageClass.volumeBindingMode out or set it to Immediate'
+                  rule: '!(has(self.enableS3) && self.enableS3) || !has(self.storageClass) || !has(self.storageClass.volumeBindingMode) || self.storageClass.volumeBindingMode == ''Immediate'''
+                - message: an S3 pool cannot be striped, because its volumes are pNFS exports
+                  rule: '!(has(self.enableS3) && self.enableS3) || !has(self.volumeDefaults) || !has(self.volumeDefaults.stripeWidth) || self.volumeDefaults.stripeWidth < 2'
+                - message: spec.enableS3 is fixed at creation, because the pool's class is written once
+                  rule: (has(self.enableS3) && self.enableS3) == (has(oldSelf.enableS3) && oldSelf.enableS3)
             status:
               description: StoragePoolStatus is the observed state of one pool.
               properties:
@@ -341,10 +429,10 @@ spec:
                   x-kubernetes-list-type: set
                 defaultStorageClassName:
                   description: |-
-                    DefaultStorageClassName is the class the operator wrote for the default
-                    pool, set on that pool only. It records that the class was created, so a
-                    class missing while this is set was deleted deliberately and is not
-                    written again.
+                    DefaultStorageClassName is the class the operator wrote for this pool:
+                    the default pool's, or the one spec.storageClass asked for. It records
+                    that the class was created, so a class missing while this is set was
+                    deleted deliberately and is not written again.
                   type: string
                 limits:
                   description: Limits is what the control plane reports the ceilings to be.

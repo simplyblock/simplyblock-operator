@@ -125,3 +125,16 @@ spec:
   #
   # allowedNodes:
   #   - worker-node-1
+  #
+  # Have the operator write a StorageClass for this pool, named
+  # simplyblock-<namespace>-<cluster>-<pool>, with volumeDefaults as its
+  # parameters and the DHCHAP node selector when DHCHAP is enabled and
+  # allowedNodes is set. Without this block, a class is assigned to the pool by
+  # its three storage.simplyblock.io labels instead. Every field is optional,
+  # and the block is immutable once set: a StorageClass cannot be edited.
+  # storageClass:
+  #   reclaimPolicy: Delete                # or Retain
+  #   volumeBindingMode: WaitForFirstConsumer  # or Immediate
+  #   disableVolumeExpansion: false
+  #   mountOptions: []
+  #   enableClusterDefault: false          # mark it the Kubernetes default class

@@ -68,12 +68,13 @@ File: `operator/internal/controllers/pool/storagepool_controller_test.go`
 ### The StorageClass (design §5)
 
 File: `operator/internal/controllers/pool/storagepool_controller_test.go`,
+`storageclass_test.go` for the class a pool asks for through `spec.storageClass`,
 `agreement_test.go` for a class read against the pool's volume defaults, and
 `dhchap_test.go` for the node selector and the ownership.
 
 | #     | Scenario                                                                                                                                                        | Type       | Test                                                                           |
 |-------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------|------------|--------------------------------------------------------------------------------|
-| U-15  | A non-default pool: no class is created by its reconcile, ever                                                                                                  | Negative   | TestANonDefaultPoolGetsNoGeneratedClass                                        |
+| U-15  | A non-default pool without `spec.storageClass`: no class is created by its reconcile, ever                                                                      | Negative   | TestANonDefaultPoolGetsNoGeneratedClass                                        |
 | U-16  | A class assigned to the pool sets `cluster_id` and `pool_name` consistently                                                                                     | Positive   | TestGeneratedParametersInventNothing                                           |
 | U-17  | A class whose `parameters` disagree with its labels is reported, not rewritten                                                                                  | Negative   | TestNeverRewritesAnAssignedClass, TestWarnsOfAClassThatProvisionsSomewhereElse |
 | U-18  | The default pool: one class is written, labeled `managed-by`, and not repeated                                                                                  | Positive   | TestTheDefaultPoolsClassIsWrittenOnceAndNotRecreated                           |
@@ -87,6 +88,19 @@ File: `operator/internal/controllers/pool/storagepool_controller_test.go`,
 | U-120 | A class reaching another cluster or pool than its labels: `StorageClassDisagreesWithPool`                                                                       | Negative   | TestWarnsOfAClassThatProvisionsSomewhereElse                                   |
 | U-121 | A class naming the pool by its UUID reaches it as well as by its name                                                                                           | Boundary   | TestAClassNamingThePoolByItsUUIDAgrees                                         |
 | U-122 | A class overriding the filesystem: a `Normal` `StorageClassOverridesPoolDefault`, no warning                                                                    | Positive   | TestReportsAnOverriddenDefaultAsInformation                                    |
+| U-128 | A pool stating `spec.storageClass: {}`: one class, every omitted field defaulted, `managed-by`, parameters from the pool                                        | Positive   | TestAPoolAskingForAClassGetsOneWithTheDefaults                                 |
+| U-129 | Every field of `spec.storageClass` reaches the class, `enableClusterDefault` as the Kubernetes annotation                                                       | Positive   | TestThePoolsClassSettingsReachTheClass                                         |
+| U-130 | The default pool keeps its class name and takes the settings of `spec.storageClass`                                                                             | Positive   | TestTheDefaultPoolsClassTakesItsSettings                                       |
+| U-131 | A requested class deleted out of band is not recreated                                                                                                          | Negative   | TestARequestedClassIsNotRecreatedOnceDeleted                                   |
+| U-132 | A requested class of a DHCHAP pool with allowed nodes carries `dhchap_node_selector`                                                                            | Positive   | TestARequestedClassCarriesTheDHCHAPSelector                                    |
+| U-133 | A supercluster DHCHAP pool: the class is not written before its selector key exists                                                                             | Regression | TestASuperclusterPoolsClassWaitsForTheDHCHAPSelector                           |
+| U-134 | An S3 pool without `spec.storageClass`: a class is written, with `fstype: pnfs` instead of the pool's filesystem and `Immediate` binding                        | Positive   | TestAnS3PoolGetsAPNFSClassWithoutAskingForOne                                  |
+| U-135 | An S3 pool with `spec.storageClass`: the stated fields reach the class, and an omitted binding mode is `Immediate`                                              | Positive   | TestAnS3PoolsClassKeepsItsOtherSettings                                        |
+| U-136 | `ClassParameters` of an S3 pool selects `pnfs`, so an authored class is checked against it                                                                      | Positive   | TestTheParametersOfAnS3PoolSelectPNFS                                          |
+| U-137 | Schema: an S3 pool is admitted bare, with `{}`, with `Immediate`, and with a width of 1; a block pool may still wait for its first consumer                     | Positive   | TestS3PoolRulesInTheSchema                                                     |
+| U-138 | Schema: an S3 pool with `WaitForFirstConsumer` or a `stripeWidth` of 2 or more is refused                                                                       | Negative   | TestS3PoolRulesInTheSchema                                                     |
+| U-139 | Schema: `enableS3` turned on or off after creation is refused                                                                                                   | Negative   | TestS3PoolRulesInTheSchema                                                     |
+| U-140 | `spec.enableS3` survives a trip through v1alpha1                                                                                                                | Positive   | TestStoragePoolEnableS3SurvivesTheTrip                                         |
 
 ### The Allowed-Node Label (today's controller)
 
