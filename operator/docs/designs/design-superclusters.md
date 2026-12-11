@@ -809,13 +809,13 @@ and the draft carries the finding `PlacementGroupLabelIncomplete`, naming them.
 
 **Missing topology is reported, never guessed.**
 
-| Workers in one partition           | Draft                                                                                                 |
-|------------------------------------|-------------------------------------------------------------------------------------------------------|
-| All carry the failure-domain label | Failure domains set, and `enableFailureDomains` set on the template when the layout activates (below) |
-| None carries it                    | Failure domains unset, `enableFailureDomains` unset, members dealt by name only                       |
-| Some carry it                      | Drafted, with the finding `TopologyIncomplete` naming the unlabeled workers                           |
-| All that carry it share one value  | Failure domains unset, `enableFailureDomains` unset, with the finding `SingleFailureDomain`           |
-| None carries the region label      | One unnamed region, which is today's behavior                                                         |
+| Workers in one partition            | Draft                                                                                                 |
+|-------------------------------------|-------------------------------------------------------------------------------------------------------|
+| All carry it, in two or more values | Failure domains set, and `enableFailureDomains` set on the template when the layout activates (below) |
+| None carries it                     | Failure domains unset, `enableFailureDomains` unset, members dealt by name only                       |
+| Some carry it                       | Drafted, with the finding `TopologyIncomplete` naming the unlabeled workers                           |
+| All that carry it share one value   | Failure domains unset, `enableFailureDomains` unset, with the finding `SingleFailureDomain`           |
+| None carries the region label       | One unnamed region, which is today's behavior                                                         |
 
 A partial labeling is a finding rather than a refusal, because the draft is a
 proposal for a reviewer to correct, and labeling the missing workers and running
@@ -825,15 +825,20 @@ One value shared by every labeled worker separates nothing, so it is no failure
 domain. The CSI node plugin labels every worker it runs on
 `topology.kubernetes.io/zone=default`, so a cluster without real zones would
 otherwise draft every group into domain `default`, which the approval check
-refuses for every stripe that needs more than one domain.
+refuses for every stripe that needs more than one domain. The rule applies to a
+run drafting a new cluster that leaves `enableFailureDomains` to discovery. A
+growth run keeps the value, because the workers join a cluster whose nodes carry
+domains of their own and the approval check counts those too. A run that sets
+`enableFailureDomains: true` keeps it as well, and gets the activation note
+below.
 
 **Failure-domain mode is proposed only for a layout the control plane
 activates.** The control plane activates a new cluster in failure-domain mode
 only with at least max(parity+2, data+parity) distinct domains (five for 4+1,
 six for 4+2) and the same number of workers in each, and it checks this after the cluster is created and every node added.
 A fleet labeled otherwise keeps its failure domains on the groups, and the draft
-leaves `enableFailureDomains` off with a note giving the reason. Four workers
-sharing one zone, as a single-zone lab labels them, is the common case.
+leaves `enableFailureDomains` off with a note giving the reason. Workers in two
+zones under a 2+1 stripe are the common case.
 Approval holds a document that creates a cluster to the same rule, per member,
 with the finding `FailureDomainLayout`. A growth document is not held to it,
 because the control plane checks it at a fresh activation alone.

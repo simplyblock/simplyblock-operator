@@ -212,8 +212,10 @@ func TestFailureDomainsDisabledWritesFalseOnTheDraft(t *testing.T) {
 }
 
 // Forcing the mode on where the topology cannot support it — one shared zone,
-// so one failure domain — writes the mode on as the run states, and a note that
-// the control plane will refuse to activate it until there are enough domains.
+// so one failure domain — writes the mode on as the run states, keeps the zone
+// on every group, and notes that the control plane will refuse to activate it
+// until there are enough domains. The single-domain rule does not override a
+// run that states the mode.
 func TestFailureDomainsForcedOnWithoutEnoughDomainsIsNoted(t *testing.T) {
 	plan := zonedPlanFD(ptr.To(true), map[string]map[string]string{
 		"worker-1": {corev1.LabelTopologyZone: "a"},
@@ -221,6 +223,14 @@ func TestFailureDomainsForcedOnWithoutEnoughDomainsIsNoted(t *testing.T) {
 		"worker-3": {corev1.LabelTopologyZone: "a"},
 	})
 
+	for worker, domain := range domainsByWorker(plan) {
+		if domain != "a" {
+			t.Errorf("%s's failure domain = %q, want a, as labeled", worker, domain)
+		}
+	}
+	if found := findingUnder(plan, SingleFailureDomain); found != nil {
+		t.Errorf("%s = %+v on a run that forces the mode on", SingleFailureDomain, found)
+	}
 	template, err := ClusterTemplateFor("c", plan, TemplateOptions{EnableFailureDomains: ptr.To(true)})
 	if err != nil {
 		t.Fatalf("ClusterTemplateFor: %v", err)
@@ -467,8 +477,8 @@ func TestASingleFailureDomainIsNone(t *testing.T) {
 }
 
 // Workers sharing one value beside unlabeled ones are still in one domain:
-// the draft declares none and reports the single domain, not the unlabeled
-// workers, whose labels would not make a second domain.
+// the draft declares none and reports the single domain, whose message already
+// asks for at least two distinct values, rather than TopologyIncomplete.
 func TestASingleFailureDomainBesideUnlabeledWorkersIsNone(t *testing.T) {
 	plan := zonedPlan("", map[string]map[string]string{
 		"worker-1": {corev1.LabelTopologyZone: "default"}, "worker-2": {corev1.LabelTopologyZone: "default"},
@@ -482,5 +492,43 @@ func TestASingleFailureDomainBesideUnlabeledWorkersIsNone(t *testing.T) {
 	}
 	if found := findingUnder(plan, TopologyIncomplete); found != nil {
 		t.Errorf("%s = %+v, want the single domain reported instead", TopologyIncomplete, found)
+	}
+}
+
+// A growth run adds workers to a cluster whose existing nodes carry their own
+// domains, so one value among the new workers is a domain of that cluster:
+// every group keeps it, and the approval check counts the cluster's domains.
+func TestAGrowthRunKeepsASingleFailureDomain(t *testing.T) {
+	nodes := []corev1.Node{
+		withLabels("worker-1", map[string]string{corev1.LabelTopologyZone: "c"}),
+		withLabels("worker-2", map[string]string{corev1.LabelTopologyZone: "c"}),
+	}
+	run := &simplyblockv1alpha2.DiscoverSpec{ClusterRef: "existing"}
+	plan := Planner{KubeNodes: KubeNodesOf(nodes)}.Plan(uniformFleet(2), run)
+
+	for worker, domain := range domainsByWorker(plan) {
+		if domain != "c" {
+			t.Errorf("%s's failure domain = %q, want c, as labeled", worker, domain)
+		}
+	}
+	if found := findingUnder(plan, SingleFailureDomain); found != nil {
+		t.Errorf("%s = %+v on a growth run", SingleFailureDomain, found)
+	}
+}
+
+// A worker whose value the field refuses still carries a label, so the
+// finding counts only the workers whose label is a failure domain and does
+// not claim every labeled worker shares the value.
+func TestASingleFailureDomainBesideAnInvalidLabelSaysWhichWorkers(t *testing.T) {
+	plan := zonedPlan("", map[string]map[string]string{
+		"worker-1": {corev1.LabelTopologyZone: "a"}, "worker-2": {corev1.LabelTopologyZone: "a"},
+		"worker-3": {corev1.LabelTopologyZone: "-bad-"},
+	})
+	found := findingUnder(plan, SingleFailureDomain)
+	if found == nil {
+		t.Fatalf("findings = %+v, want %s", plan.Findings, SingleFailureDomain)
+	}
+	if strings.Contains(found.Message, "every labeled worker") {
+		t.Errorf("%s = %q, claims every labeled worker shares the value", SingleFailureDomain, found.Message)
 	}
 }

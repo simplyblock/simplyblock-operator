@@ -706,7 +706,7 @@ func (p Planner) plan(reports []nodeprobe.Report, run *simplyblockv1alpha2.Disco
 	// workers carry no domain and the grouping that follows merges them by
 	// hardware rather than splitting them per domain.
 	if run == nil || run.EnableFailureDomains == nil || *run.EnableFailureDomains {
-		plan.assignFailureDomains(failureDomainLabelOf(run))
+		plan.assignFailureDomains(failureDomainLabelOf(run), singleDomainIsNone(run))
 	}
 	plan.findSlotNames()
 	plan.noteMultipath()
