@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The CR view honors the field markers the operator's CRDs carry as
 // annotations (operator/hack/fieldmarkers): a field marked operatorManaged is
 // badged and locked like an immutable one, one marked advanced is shown in

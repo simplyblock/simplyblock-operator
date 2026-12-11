@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The harness the browser tests share: serves this checkout over loopback and
 // opens the console in the system Chrome through playwright-core, on the
 // in-browser fixture backend (config.js has mock: true). React is answered

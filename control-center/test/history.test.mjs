@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Browser-history behavior of the console shell: Back and Forward move between
 // views, and a view's URL opens that view in a fresh browser. It drives the
 // system Chrome against the checked-in page and its in-browser fixture

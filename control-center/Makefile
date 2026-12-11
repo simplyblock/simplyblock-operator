@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
 # The Control Center's everyday operations: install the toolchain, compile the
 # JSX into dist/, serve the console against the mock backend or a real cluster,
 # test the mock, and build the images. It lives here rather than in the root

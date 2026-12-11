@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests of the CRD directory sync: a regenerated CRD file reaches the store,
 // and its watchers, without restarting the mock.
 
