@@ -5057,7 +5057,18 @@ function normDRConfig(o) {
     st = o.status || {};
   const ramen = drCondOK(o, "RamenConfigured");
   const agents = st.agents || [];
+  // With a hub per site, only the activated hub acts. The other is held until
+  // an Activate order. Without spec.activation.required the hub is always active.
+  const act = st.activation || {};
+  const activation = {
+    required: !!(sp.activation || {}).required,
+    active: act.active === true,
+    message: act.message || "",
+    activatedAt: act.activatedAt || ""
+  };
+  activation.held = activation.required && !activation.active;
   return reg(Object.assign(base(o, "drconfig"), {
+    activation,
     status: sp.recoveryMode ? "Suspended" : ramen === false ? "NotReady" : ramen === true ? "Ready" : "Unknown",
     executor: sp.executor || {},
     agent: sp.agent || {},
@@ -35157,12 +35168,19 @@ function DrHubHome({
   });
   const inbox = openFindings(as);
   const mappingOpen = as.filter(a => a.siteMapping === "Open").length;
-  const gate = (ok, el, why) => ok ? el : React.cloneElement(el, {
+  // A held hub (a hub per site, not activated) does not act: it takes no new
+  // plan, path or protection until an Activate order makes it the active one.
+  const act = c && c.activation,
+    held = !!(act && act.held);
+  const heldWhy = "This site's DR hub is held: it acts only after it is activated";
+  const gate = (ok, el, why) => ok && !held ? el : React.cloneElement(el, {
     disabled: true,
-    title: why,
+    title: held ? heldWhy : why,
     onClick: undefined
   });
-  return /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+  return /*#__PURE__*/React.createElement("div", {
+    className: "scroll"
+  }, /*#__PURE__*/React.createElement("div", {
     className: "dhead"
   }, /*#__PURE__*/React.createElement("div", {
     style: {
@@ -35241,7 +35259,12 @@ function DrHubHome({
   }, /*#__PURE__*/React.createElement(Icon, {
     n: "alert",
     s: 15
-  }), /*#__PURE__*/React.createElement("span", null, /*#__PURE__*/React.createElement("b", null, c.counts.agents - c.counts.agentsAvailable, " site", c.counts.agents - c.counts.agentsAvailable === 1 ? "" : "s", " without dr-agent."), " ", c.agents.filter(a => !a.available).map(a => a.cluster).join(", "), " \u2014 hooks, probes, tests and zone moves cannot run there.")), c && c.recoveryMode && /*#__PURE__*/React.createElement("div", {
+  }), /*#__PURE__*/React.createElement("span", null, /*#__PURE__*/React.createElement("b", null, c.counts.agents - c.counts.agentsAvailable, " site", c.counts.agents - c.counts.agentsAvailable === 1 ? "" : "s", " without dr-agent."), " ", c.agents.filter(a => !a.available).map(a => a.cluster).join(", "), " \u2014 hooks, probes, tests and zone moves cannot run there.")), held && /*#__PURE__*/React.createElement("div", {
+    className: "banner info"
+  }, /*#__PURE__*/React.createElement(Icon, {
+    n: "alert",
+    s: 15
+  }), /*#__PURE__*/React.createElement("span", null, /*#__PURE__*/React.createElement("b", null, "This site's DR hub is held."), " It does not act until an Activate order makes it the active hub: plans, paths and protected applications are changed on the active hub.", act.message ? ` Status: ${act.message}.` : "")), c && c.recoveryMode && /*#__PURE__*/React.createElement("div", {
     className: "banner",
     style: {
       color: "var(--warn)",
@@ -35262,7 +35285,12 @@ function DrHubHome({
     onClick: () => nav.detail(a)
   })))), /*#__PURE__*/React.createElement("div", {
     className: "stats"
-  }, /*#__PURE__*/React.createElement(Stat, {
+  }, act && act.required && /*#__PURE__*/React.createElement(Stat, {
+    k: "This DR hub",
+    v: held ? "Held" : "Active",
+    s: held ? "waiting for an Activate order" : act.activatedAt ? `since ${fmtDate(act.activatedAt)}` : "",
+    c: held ? "var(--warn)" : null
+  }), /*#__PURE__*/React.createElement(Stat, {
     k: "Plans",
     v: ps.length,
     s: `${ps.filter(p => p.status === "Ready").length} ready`,
@@ -36694,7 +36722,9 @@ function DiscoveryHome({
     n: "plus",
     s: 12
   }), "Run discovery");
-  return /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+  return /*#__PURE__*/React.createElement("div", {
+    className: "scroll"
+  }, /*#__PURE__*/React.createElement("div", {
     className: "dhead"
   }, /*#__PURE__*/React.createElement("div", {
     style: {
@@ -36997,7 +37027,9 @@ function ProposalsView({
   const [f, setF] = React.useState("open");
   const [props, cfg] = r.data || [[], {}];
   const shown = props.filter(PROP_FILTERS[f]);
-  return /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+  return /*#__PURE__*/React.createElement("div", {
+    className: "scroll"
+  }, /*#__PURE__*/React.createElement("div", {
     className: "dhead"
   }, /*#__PURE__*/React.createElement("div", {
     style: {

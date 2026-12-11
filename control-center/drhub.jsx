@@ -2588,9 +2588,13 @@ function DrHubHome({nav}) {
   const mayApp = acc.can("create", "drhub", {kind: "papp", namespace: DR_NS()});
   const inbox = openFindings(as);
   const mappingOpen = as.filter(a => a.siteMapping === "Open").length;
-  const gate = (ok, el, why) => ok ? el : React.cloneElement(el, {disabled: true, title: why, onClick: undefined});
+  // A held hub (a hub per site, not activated) does not act: it takes no new
+  // plan, path or protection until an Activate order makes it the active one.
+  const act = c && c.activation, held = !!(act && act.held);
+  const heldWhy = "This site's DR hub is held: it acts only after it is activated";
+  const gate = (ok, el, why) => ok && !held ? el : React.cloneElement(el, {disabled: true, title: held ? heldWhy : why, onClick: undefined});
   return (
-    <div>
+    <div className="scroll">
       <div className="dhead"><div style={{minWidth: 0, flex: 1}}>
         <h1>Disaster recovery</h1>
         <div className="dsub">Plans declare sites and replication; DR paths declare directions; applications are protected along them. Every screen is a CR on the hub, every write a CR write with your RBAC.</div>
@@ -2604,9 +2608,11 @@ function DrHubHome({nav}) {
         </div></div>
       {err && <div className="banner"><Icon n="alert" s={15} /><span><b>Cannot read the DR hub.</b> {err.message}{err.status === 404 ? " — the dr.simplyblock.io CRDs are not installed on this cluster." : err.status === 403 ? " — the console's identity lacks list on dr.simplyblock.io; bind dr-viewer or a wider role." : ""}</span></div>}
       {c && c.counts.agents > 0 && c.counts.agentsAvailable < c.counts.agents && <div className="banner"><Icon n="alert" s={15} /><span><b>{c.counts.agents - c.counts.agentsAvailable} site{c.counts.agents - c.counts.agentsAvailable === 1 ? "" : "s"} without dr-agent.</b> {c.agents.filter(a => !a.available).map(a => a.cluster).join(", ")} — hooks, probes, tests and zone moves cannot run there.</span></div>}
+      {held && <div className="banner info"><Icon n="alert" s={15} /><span><b>This site's DR hub is held.</b> It does not act until an Activate order makes it the active hub: plans, paths and protected applications are changed on the active hub.{act.message ? ` Status: ${act.message}.` : ""}</span></div>}
       {c && c.recoveryMode && <div className="banner" style={{color: "var(--warn)", borderColor: "color-mix(in srgb,var(--warn) 35%,transparent)", background: "color-mix(in srgb,var(--warn) 8%,var(--panel))"}}><Icon n="alert" s={15} /><span><b>Recovery mode.</b> The hub's controllers are held while the DR state is restored.</span></div>}
       {!!failed.length && <div className="banner"><Icon n="alert" s={15} /><span><b>{failed.length} action{failed.length === 1 ? "" : "s"} failed in the last 7 days:</b> {failed.slice(0, 4).map(a => <Ref key={a.id} label={a.name} onClick={() => nav.detail(a)} />)}</span></div>}
       <div className="stats">
+        {act && act.required && <Stat k="This DR hub" v={held ? "Held" : "Active"} s={held ? "waiting for an Activate order" : act.activatedAt ? `since ${fmtDate(act.activatedAt)}` : ""} c={held ? "var(--warn)" : null} />}
         <Stat k="Plans" v={ps.length} s={`${ps.filter(p => p.status === "Ready").length} ready`} c={ps.some(p => p.status === "NotReady") ? "var(--bad)" : null} />
         <Stat k="DR paths" v={dp.length} s={`${dp.filter(p => p.status === "Invalid").length} invalid · ${dp.filter(p => p.profileConsistency === "Inconsistent").length} inconsistent`} />
         <Stat k="Applications" v={as.length} s={`${byV("Ready")} ready · ${byV("Degraded")} degraded · ${byV("NotReady")} not ready`} c={byV("NotReady") ? "var(--bad)" : byV("Degraded") ? "var(--warn)" : null} />
