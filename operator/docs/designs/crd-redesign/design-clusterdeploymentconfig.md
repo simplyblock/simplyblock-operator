@@ -541,9 +541,14 @@ the cluster needs `ndcs+2*npcs` data devices in all, the stripe's width plus a
 spare device per tolerated failure to rebuild onto, which is `ndcs+npcs` when
 `spec.cluster.raidDevices` declares every device protected below simplyblock by
 a hardware RAID LUN or an md or dm array, so that a disk failure never costs the
-stripe a chunk; and where the groups declare failure domains, `ndcs+npcs`
-distinct domains are needed, one per chunk, so that losing a domain costs a
-stripe one chunk and never two. A device `enableJournalDevice` dedicates to the
+stripe a chunk; and where a cluster in failure-domain mode
+(`enableFailureDomains`) has groups or nodes that declare failure domains,
+`ndcs+npcs` distinct domains are needed, one per chunk, so that losing a domain
+costs a stripe one chunk and never two. Without the mode, the control plane is
+never told a node's domain, so a declared one places nothing and is held to no
+floor: discovery writes the zones it reads whether or not they are enough for
+the mode, and a fleet labeled by zone to split it into clusters is one such
+case. A device `enableJournalDevice` dedicates to the
 journal is one per storage node and carries no data, so it is counted out
 first. Devices are counted from the groups that name them and from the device
 names or the control plane's report of the nodes the cluster already has; a

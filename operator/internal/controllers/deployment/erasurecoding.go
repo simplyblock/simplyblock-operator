@@ -403,6 +403,12 @@ func deviceChecks(
 // a cluster whose nodes declare none, is not spread over domains and is not held
 // to it.
 //
+// Only a cluster in failure-domain mode places by its domains. The node
+// controller sends a node's domain to the control plane for such a cluster
+// alone, so with the mode off a declared domain is a label that decides nothing,
+// which discovery writes whenever it reads zones too few for the mode. A
+// document for a cluster without the mode is not held to this floor.
+//
 // A cluster created in failure-domain mode (enableFailureDomains) answers to the
 // control plane's activation rule instead, Scheme.MinimumFailureDomains: the
 // higher of parity plus two and one per chunk, in domains equal in size, which
@@ -412,6 +418,9 @@ func deviceChecks(
 func failureDomainCheck(
 	config *simplyblockv1alpha2.ClusterDeploymentConfig, subject stripeSubject,
 ) *StripeCheck {
+	if !subject.failureDomains {
+		return nil
+	}
 	domains := map[string]struct{}{}
 	declared := true
 	for _, set := range config.Spec.NodeSets {
@@ -423,8 +432,9 @@ func failureDomainCheck(
 			domains[group.FailureDomain] = struct{}{}
 		}
 	}
-	if template := config.Spec.Cluster; config.Spec.ClusterRef == "" && template != nil &&
-		ptr.BoolFromOrFalse(template.EnableFailureDomains) && declared {
+	if config.Spec.ClusterRef == "" && config.Spec.Cluster != nil && declared {
+		// A new cluster in the mode with every group in a domain answers to
+		// FailureDomainLayout instead.
 		return nil
 	}
 	minimum := subject.scheme.DataChunks + subject.scheme.ParityChunks
@@ -546,6 +556,9 @@ type stripeSubject struct {
 	// protected below simplyblock, which lowers the device floor to the
 	// stripe's width.
 	raidDevices bool
+	// failureDomains is enableFailureDomains: the cluster places a stripe's
+	// chunks by its nodes' failure domains, which it is told of only then.
+	failureDomains bool
 	// journalDevice is enableJournalDevice: every storage node dedicates one of
 	// its devices to the journal, and that device carries no data.
 	journalDevice bool
@@ -591,6 +604,7 @@ func stripeSubjectOf(
 			name:                 "spec.cluster.stripe",
 			topology:             erasurecoding.TopologyOf(template.ClusterMode),
 			raidDevices:          ptr.BoolFromOrFalse(template.RaidDevices),
+			failureDomains:       ptr.BoolFromOrFalse(template.EnableFailureDomains),
 			journalDevice:        ptr.BoolFromOrFalse(template.EnableJournalDevice),
 			multiAttachFTT:       multiAttachFTT(template.MultiAttach),
 			multiAttachArrayOnly: template.MultiAttach.JournalOnLUN(),
@@ -617,6 +631,7 @@ func stripeSubjectOf(
 		name:                 fmt.Sprintf("the stripe of cluster %s", cluster.Name),
 		topology:             erasurecoding.TopologyOf(cluster.Spec.ClusterMode),
 		raidDevices:          ptr.BoolFromOrFalse(cluster.Spec.RaidDevices),
+		failureDomains:       ptr.BoolFromOrFalse(cluster.Spec.EnableFailureDomains),
 		multiAttachFTT:       multiAttachFTT(cluster.Spec.MultiAttach),
 		multiAttachArrayOnly: cluster.Spec.MultiAttach.JournalOnLUN(),
 		journalDevice: cluster.Spec.StorageNodes != nil &&

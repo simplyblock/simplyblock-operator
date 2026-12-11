@@ -106,19 +106,19 @@ func TestADraftIsHeldToTheDeviceAndFailureDomainFloors(t *testing.T) {
 			dual: true, raid: true},
 		{name: "two-node 1+1, two devices each", stripe: stripe(1, 1), workers: 2, devices: 2, dual: true},
 		{name: "2+1 on four workers, devices unnamed", stripe: stripe(2, 1), workers: 4},
-		{name: "2+1 on four workers in two failure domains", stripe: stripe(2, 1), workers: 4, devices: 1,
-			domains: []string{"rack-a", "rack-b"}, reason: StripeBelowMinimumFailureDomains,
-			mentions: []string{"3", "rack-a, rack-b", "produces 2"}},
+		// Without enableFailureDomains the domains are labels the control plane
+		// is never told of, so no count of them is a floor.
+		{name: "2+1 on four workers in two failure domains, the mode off", stripe: stripe(2, 1), workers: 4,
+			devices: 1, domains: []string{"rack-a", "rack-b"}},
 		{name: "2+1 on four workers in three failure domains", stripe: stripe(2, 1), workers: 4, devices: 1,
 			domains: []string{"rack-a", "rack-b", "rack-c"}},
 		{name: "2+1 on four workers, no failure domains", stripe: stripe(2, 1), workers: 4, devices: 1},
-		{name: "1+1 on three workers in one failure domain", stripe: stripe(1, 1), workers: 3, devices: 1,
-			domains: []string{"rack-a"}, reason: StripeBelowMinimumFailureDomains},
+		{name: "1+1 on three workers in one failure domain, the mode off", stripe: stripe(1, 1), workers: 3,
+			devices: 1, domains: []string{"rack-a"}},
 		{name: "1+1 on three workers in two failure domains", stripe: stripe(1, 1), workers: 3, devices: 1,
 			domains: []string{"rack-a", "rack-b"}},
-		{name: "4+2 on eight workers in five failure domains", stripe: stripe(4, 2), workers: 8, devices: 1,
-			domains: []string{"a", "b", "c", "d", "e"}, reason: StripeBelowMinimumFailureDomains,
-			mentions: []string{"6"}},
+		{name: "4+2 on eight workers in five failure domains, the mode off", stripe: stripe(4, 2), workers: 8,
+			devices: 1, domains: []string{"a", "b", "c", "d", "e"}},
 		{name: "4+2 on eight workers in six failure domains", stripe: stripe(4, 2), workers: 8, devices: 1,
 			domains: []string{"a", "b", "c", "d", "e", "f"}},
 		{name: "2+1 on three workers in two failure domains is short of nodes first", stripe: stripe(2, 1),
@@ -188,7 +188,11 @@ func TestAGrowthDocumentCountsTheDevicesAndDomainsTheClusterHas(t *testing.T) {
 			c.Spec.NodeSets[0].Groups = groupsOf([]string{"worker-3", "worker-4"}, 1, domains)
 		})
 	}
-	cluster := aCluster(func(c *simplyblockv1alpha2.StorageCluster) { c.Spec.Stripe = twoOne })
+	// In failure-domain mode, the one mode in which the domains place anything.
+	cluster := aCluster(func(c *simplyblockv1alpha2.StorageCluster) {
+		c.Spec.Stripe = twoOne
+		c.Spec.EnableFailureDomains = ptr.To(true)
+	})
 	all := workers("worker-1", "worker-2", "worker-3", "worker-4")
 
 	t.Run("the existing domains count toward the floor", func(t *testing.T) {
