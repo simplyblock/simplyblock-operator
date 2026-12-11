@@ -278,10 +278,13 @@ func upgradeControlPlane(target Version, o Options) upgrade.Step {
 			if ops != nil && ops.Status.Phase == simplyblockv1alpha2.ControlPlaneOpsPhaseSucceeded {
 				return nil, nil
 			}
-			if ops == nil && o.SimplyblockImage != "" && string(cp.Spec.Source.Local.Image) == o.SimplyblockImage {
+			// What runs is the status's record, which a spec naming no image
+			// leaves the only answer.
+			running := firstSet(cp.Status.Image, string(cp.Spec.Source.Local.Image))
+			if ops == nil && o.SimplyblockImage != "" && running == o.SimplyblockImage {
 				return nil, nil
 			}
-			verb, detail := upgrade.VerbCreate, fmt.Sprintf("%s -> %s", cp.Spec.Source.Local.Image, o.SimplyblockImage)
+			verb, detail := upgrade.VerbCreate, fmt.Sprintf("%s -> %s", running, o.SimplyblockImage)
 			if ops != nil {
 				verb, detail = upgrade.VerbAwait, fmt.Sprintf("%s is %s", name, phaseOrPending(string(ops.Status.Phase)))
 			}

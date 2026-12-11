@@ -116,6 +116,11 @@ func controlPlaneImage(obj client.Object) (string, error) {
 	}
 	switch {
 	case cp.Spec.Source.Local != nil:
+		// The image the control plane runs, which an upgrade moves, rather than
+		// its spec, which may name none.
+		if cp.Status.Image != "" {
+			return cp.Status.Image, nil
+		}
 		return string(cp.Spec.Source.Local.Image), nil
 	case cp.Spec.Source.Managed != nil:
 		return string(cp.Spec.Source.Managed.StorageNodeImage), nil

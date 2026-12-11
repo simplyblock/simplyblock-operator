@@ -361,16 +361,21 @@ spec:
                           type: object
                         image:
                           description: |-
-                            Image is the management API and control-plane image.
-                            Any registry is accepted, mirrors included, as long as the value is a
-                            well-formed reference carrying a tag, a digest, or both. Digest pinning
+                            Image pins the management API and control-plane image. Any registry is
+                            accepted, mirrors included, as long as the value is a well-formed
+                            reference carrying a tag, a digest, or both. Digest pinning
                             (@sha256:...) is recommended.
 
-                            It is set when the ControlPlane is created. Afterward, the operator writes
-                            it: a ControlPlaneOps of action Upgrade, which checks the control plane is
-                            Available and drains before it applies the image, or the chart's
-                            bootstrap apply of a changed image value. An edit by anyone else would
-                            skip that check and that drain, so it is refused.
+                            When omitted, the control plane runs the operator's own image for its
+                            release, or the image an installation override names, as the operator's
+                            simplyblock-images ConfigMap records it. status.image reports the image
+                            the control plane runs.
+
+                            When set, it is set when the ControlPlane is created. Afterward, the
+                            operator writes it: a ControlPlaneOps of action Upgrade, which checks the
+                            control plane is Available and drains before it applies the image, or the
+                            chart's bootstrap apply of a changed image value. An edit by anyone else
+                            would skip that check and that drain, so it is refused.
                           pattern: ^($|(([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)*|\[[a-fA-F0-9:]+\])(:[0-9]+)?/)?[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*)*(:[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}(@sha256:[a-f0-9]{64})?|@sha256:[a-f0-9]{64}))$
                           type: string
                         imagePullPolicy:
@@ -626,8 +631,6 @@ spec:
                                 type: string
                             type: object
                           type: array
-                      required:
-                        - image
                       type: object
                       x-kubernetes-validations:
                         - message: 'spec.source.local.foundationDB.storageClassName is immutable: it is in the claim templates of the control plane''s StatefulSets, which the API server refuses to change, so a new class would fail every later apply'
@@ -764,6 +767,13 @@ spec:
                     case and echoed in the managed one. It is what every controller in the
                     operator reads to reach the control plane, so that one object answers
                     where it is.
+                  type: string
+                image:
+                  description: |-
+                    Image is the control-plane image the control plane's workloads run. The
+                    first install sets it from the image the ControlPlane resolves to, and
+                    only a ControlPlaneOps of action Upgrade moves it afterward, so a changed
+                    override or a new release's default waits for that operation.
                   type: string
                 lastChecked:
                   description: LastChecked is when the readiness probe last ran.

@@ -481,3 +481,22 @@ func TestTheStoragePlaneWaitsForTheListsProxy(t *testing.T) {
 		t.Errorf("settled = %v, %q, %v; want it settled on the recorded proxy", ok, why, err)
 	}
 }
+
+// A ControlPlane naming no image runs what its status records, so one already
+// on the target needs no operation, and the plan names that image.
+func TestAControlPlaneOnTheTargetByItsStatusIsSkipped(t *testing.T) {
+	target := MustVersion("26.4.0-beta7")
+	o := fastOptions()
+	cp := sourceControlPlane()
+	cp.Spec.Source.Local.Image = ""
+	cp.Status.Image = o.SimplyblockImage
+	st := upgradeControlPlane(target, o)
+	if action, err := st.Describe(context.Background(), scopeWith(t, cp), upgrade.TheUpgrade(ns)); err != nil || action != nil {
+		t.Errorf("action = %+v, %v; want none for a control plane already on the target", action, err)
+	}
+	cp.Status.Image = "quay.io/simplyblock-io/simplyblock:26.4.0-beta6.1"
+	action, err := st.Describe(context.Background(), scopeWith(t, cp), upgrade.TheUpgrade(ns))
+	if err != nil || action == nil || !strings.HasPrefix(action.Detail, cp.Status.Image+" -> ") {
+		t.Errorf("action = %+v, %v; want it to name the running image", action, err)
+	}
+}

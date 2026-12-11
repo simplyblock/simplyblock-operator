@@ -1052,10 +1052,20 @@ every image an object's spec sets. These are the fields, by kind:
 The talosctl field carries `+simplyblock:image=-` until the list holds its
 entry (§4.2), so the table maps it to nothing yet.
 
-The control plane's image is also the default of the storage node agent, which
-the API documents today: a node agent runs `spec.source.local.image`, or a
-managed control plane's `spec.source.managed.storageNodeImage`, where its
-cluster names no image. That default sits below every key and override rather
+The control plane's own image is `simplyblock` resolved for the `ControlPlane`:
+`spec.source.local.image` where the spec names one, which is optional, else an
+override, else the release's or the development build's default. The control
+plane controller records the result in `status.image` at the first install and
+builds every workload from that record, so a changed resolution is pending
+rather than rolled (§8.5). A `ControlPlaneOps` `Upgrade` moves the record: to
+`spec.upgrade.image` where the operation names one, else to the resolution, and
+it rewrites `spec.source.local.image` only where the spec names an image. A
+fresh install writes no image into the spec, so an override decides.
+
+That running image is also the default of the storage node agent and the SPDK
+proxy: a node agent runs the `ControlPlane`'s `status.image`, or a managed
+control plane's `spec.source.managed.storageNodeImage`, where its cluster names
+no image. That default sits below every key and override rather
 than among the spec images, so `managed.storageNodeImage` carries
 `+simplyblock:image=-`, and the node agent resolves it as described below.
 
@@ -1127,7 +1137,7 @@ above it, which gives this order from the highest precedence down.
 2. The installation's per-cluster key
 3. The deployment document's per-cluster key
 4. `overrides.yaml`
-5. The control plane's `source.local.image` or `source.managed.storageNodeImage`
+5. The image the control plane runs (`status.image`) or `source.managed.storageNodeImage`
 6. The list's entry
 
 A node agent therefore follows the control plane's release unless a field, a
@@ -1156,8 +1166,8 @@ field that is not a source carries `+simplyblock:image=-`, which two kinds of
 field carry. The `DeploymentImages` block of a deployment document reaches a
 cluster only through the expansion, which records it (§8.8). And
 `ControlPlaneOps.spec.upgrade.image` is the input of a one-time operation, which
-writes it to the `ControlPlane` when it succeeds, so the `ControlPlane`'s field
-records it. Status fields such as `StorageCluster.status.defaultSpdkImage`
+writes it to the `ControlPlane`'s `status.image` when it succeeds, and to its
+spec where the spec names an image, so the `ControlPlane` records it. Status fields such as `StorageCluster.status.defaultSpdkImage`
 report what runs and are not sources.
 
 ### 6.5 Rejection in Callers

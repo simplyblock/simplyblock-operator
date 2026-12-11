@@ -12,17 +12,26 @@
 package controlplane
 
 import (
+	"context"
+	"fmt"
+
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/images"
 )
 
-// localImage is the control plane's own image, empty when the object names an
-// remote control plane. The workload builders call it rather than reaching
-// through the source themselves.
+// localImage is the image the control plane's workloads run: status.image,
+// which recordImage sets at the first install and an upgrade moves, else the
+// spec's own, and empty for a remote control plane. The workload builders call
+// it rather than reaching through the source themselves.
 func localImage(cp *simplyblockv1alpha2.ControlPlane) string {
-	if local := cp.Spec.Source.Local; local != nil {
-		return string(local.Image)
+	local := cp.Spec.Source.Local
+	if local == nil {
+		return ""
 	}
-	return ""
+	if cp.Status.Image != "" {
+		return cp.Status.Image
+	}
+	return string(local.Image)
 }
 
 // foundationDBSpecOf is the sizing block, which is optional inside an optional
@@ -66,4 +75,42 @@ func isLocal(cp *simplyblockv1alpha2.ControlPlane) bool {
 // what the reconciler reports rather than guessing at.
 func isManaged(cp *simplyblockv1alpha2.ControlPlane) bool {
 	return cp.Spec.Source.Managed != nil
+}
+
+// recordImage records the image a local control plane runs, once: the
+// simplyblock entry resolved for the ControlPlane, its spec first, then an
+// installation override, then the release's default. Afterward, only an
+// upgrade operation moves it, because the entry is rollout: Upgrade and a
+// changed resolution is pending rather than rolled (design-image-list.md §8.5).
+func (r *ControlPlaneReconciler) recordImage(ctx context.Context, cp *simplyblockv1alpha2.ControlPlane) error {
+	if cp.Spec.Source.Local == nil || cp.Status.Image != "" {
+		return nil
+	}
+	image, err := resolvedControlPlaneImage(ctx, r.Images, cp)
+	if err != nil {
+		return err
+	}
+	return r.writeStatus(ctx, cp, func(status *simplyblockv1alpha2.ControlPlaneStatus) {
+		if status.Image == "" {
+			status.Image = image
+		}
+	})
+}
+
+// resolvedControlPlaneImage is the simplyblock entry resolved for cp. Without a
+// resolver it is the spec's own image, as it was before the list.
+func resolvedControlPlaneImage(
+	ctx context.Context, r *images.Resolver, cp *simplyblockv1alpha2.ControlPlane,
+) (string, error) {
+	if r == nil {
+		if image := string(cp.Spec.Source.Local.Image); image != "" {
+			return image, nil
+		}
+		return "", fmt.Errorf("ControlPlane %s names no image and no image resolver is configured", cp.Name)
+	}
+	res, err := r.Resolve(ctx, images.Simplyblock, images.For(cp))
+	if err != nil {
+		return "", fmt.Errorf("resolve the control plane's image: %w", err)
+	}
+	return res.Image, nil
 }

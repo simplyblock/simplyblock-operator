@@ -33,8 +33,9 @@ image:
   simplyblock:
     # The branch installs the main builds from the internal registry. A release
     # names quay.io, where release builds are published, and stamps the tag.
-    # -- Control plane image, written to `ControlPlane.spec.source.local.image`. It is also the default
-    # storage node image.
+    # -- Control plane image the release upgrade moves the control plane to. A new install writes no
+    # image into the ControlPlane: the operator's image list decides it, and an override in
+    # `simplyblock-image-overrides` pins another.
     repository: registry.simplyblock.ai/simplyblock/simplyblock
     # -- Control plane image tag.
     tag: "main"

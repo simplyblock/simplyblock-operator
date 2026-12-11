@@ -185,12 +185,15 @@ const (
 
 // UpgradeSpec parameterizes the Upgrade action and is ignored by the others.
 type UpgradeSpec struct {
-	// Image is the version to move to. It replaces
-	// ControlPlane.spec.source.managed.image when the operation succeeds, so the
-	// entity keeps describing what is running.
-	// +kubebuilder:validation:Required
+	// Image is the version to move to. When omitted, the operation moves the
+	// control plane onto the image the ControlPlane resolves to: its own
+	// spec.source.local.image, else an installation override, else the
+	// operator's release image. The operation records the image in the
+	// ControlPlane's status.image, and in spec.source.local.image where that
+	// names one, so the entity keeps describing what is running.
+	// +optional
 	// +simplyblock:image=-
-	Image crdtypes.ImageReference `json:"image"`
+	Image crdtypes.ImageReference `json:"image,omitempty"`
 }
 
 // RestartSpec parameterizes the Restart action and is ignored by the others.
