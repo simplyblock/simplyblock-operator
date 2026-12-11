@@ -16,9 +16,13 @@ import (
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 )
 
-// fsTypeKey is the class parameter the CSI driver reads the fstype from,
-// spelled out here rather than taken from the code under test.
-const fsTypeKey = "csi.storage.k8s.io/fstype"
+// fsTypeKey is the class parameter the CSI driver reads the fstype from, and
+// fsTypePNFS the value that selects a pNFS export, both spelled out here
+// rather than taken from the code under test.
+const (
+	fsTypeKey  = "csi.storage.k8s.io/fstype"
+	fsTypePNFS = "pnfs"
+)
 
 // An S3 pool gets a class without asking for one, and the class provisions
 // pNFS exports that bind as soon as the bucket's claim is written.
@@ -38,7 +42,7 @@ func TestAnS3PoolGetsAPNFSClassWithoutAskingForOne(t *testing.T) {
 		t.Fatalf("status.defaultStorageClassName = %q, want %q", p.Status.DefaultStorageClassName, name)
 	}
 	class := readClass(t, r, name)
-	if got := class.Parameters[fsTypeKey]; got != "pnfs" {
+	if got := class.Parameters[fsTypeKey]; got != fsTypePNFS {
 		t.Errorf("%s = %q, want pnfs", fsTypeKey, got)
 	}
 	if got := ptr.From(class.VolumeBindingMode, ""); got != storagev1.VolumeBindingImmediate {
@@ -72,7 +76,7 @@ func TestAnS3PoolsClassKeepsItsOtherSettings(t *testing.T) {
 	if len(class.MountOptions) != 1 || class.MountOptions[0] != "nconnect=4" {
 		t.Errorf("mountOptions = %v, want [nconnect=4]", class.MountOptions)
 	}
-	if got := class.Parameters[fsTypeKey]; got != "pnfs" {
+	if got := class.Parameters[fsTypeKey]; got != fsTypePNFS {
 		t.Errorf("%s = %q, want pnfs", fsTypeKey, got)
 	}
 }
@@ -87,7 +91,7 @@ func TestTheParametersOfAnS3PoolSelectPNFS(t *testing.T) {
 
 	params := ClassParameters(pool, testClusterUUID)
 
-	if got := params[fsTypeKey]; got != "pnfs" {
+	if got := params[fsTypeKey]; got != fsTypePNFS {
 		t.Errorf("%s = %q, want pnfs", fsTypeKey, got)
 	}
 }
