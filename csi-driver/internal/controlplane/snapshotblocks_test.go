@@ -44,7 +44,8 @@ func TestSnapshotBlocksAllocated(t *testing.T) {
 		t.Fatalf("snapshotBlocks: %v", err)
 	}
 
-	wantPath := "/api/v2/clusters/cluster-id/storage-pools/" + testPool1UUID + "/snapshots/" + testSnapUUID + "/allocated-blocks"
+	wantPath := "/api/v2/clusters/cluster-id/storage-pools/" + testPool1UUID +
+		"/snapshots/" + testSnapUUID + "/allocated-blocks"
 	if got.Method != http.MethodGet || got.URL.Path != wantPath {
 		t.Errorf("request = %s %s, want GET %s", got.Method, got.URL.Path, wantPath)
 	}

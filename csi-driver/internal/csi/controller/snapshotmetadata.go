@@ -120,7 +120,8 @@ func parseMetadataSnapshotID(field, id string) (*spdkSnapshot, error) {
 		return nil, status.Errorf(codes.InvalidArgument, "%s is required", field)
 	}
 	if _, width, ok := lvol.SplitStripeMarker(id); ok && width > 1 {
-		return nil, status.Errorf(codes.Unimplemented, "%s %s is a striped snapshot; snapshot metadata is not supported for those", field, id)
+		return nil, status.Errorf(codes.Unimplemented,
+			"%s %s is a striped snapshot; snapshot metadata is not supported for those", field, id)
 	}
 	snap, err := parseSnapshotID(id)
 	if err != nil {
