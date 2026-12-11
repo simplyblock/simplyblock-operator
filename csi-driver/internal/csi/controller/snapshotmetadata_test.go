@@ -215,6 +215,13 @@ func TestGetMetadataDeltaLegacyTargetUsesTheBasePool(t *testing.T) {
 
 func TestSnapshotMetadataErrors(t *testing.T) {
 	good := smID(smCluster, smPool, smSnap)
+	base := smID(smCluster, smPool, smBase)
+	delta := func(base, target string) *csi.GetMetadataDeltaRequest {
+		return &csi.GetMetadataDeltaRequest{BaseSnapshotId: base, TargetSnapshotId: target}
+	}
+	refused := func(code int) error { return &controlplane.HTTPError{Method: "GET", StatusCode: code} }
+	negative := delta(base, good)
+	negative.StartingOffset = -1
 	cases := []struct {
 		name      string
 		req       *csi.GetMetadataDeltaRequest
@@ -222,21 +229,21 @@ func TestSnapshotMetadataErrors(t *testing.T) {
 		clientErr error
 		want      codes.Code
 	}{
-		{"no target", &csi.GetMetadataDeltaRequest{BaseSnapshotId: good}, nil, nil, codes.InvalidArgument},
-		{"no base", &csi.GetMetadataDeltaRequest{TargetSnapshotId: good}, nil, nil, codes.InvalidArgument},
-		{"malformed target", &csi.GetMetadataDeltaRequest{BaseSnapshotId: good, TargetSnapshotId: "x"}, nil, nil, codes.InvalidArgument},
-		{"negative offset", &csi.GetMetadataDeltaRequest{BaseSnapshotId: smID(smCluster, smPool, smBase), TargetSnapshotId: good, StartingOffset: -1}, nil, nil, codes.InvalidArgument},
-		{"other cluster", &csi.GetMetadataDeltaRequest{BaseSnapshotId: smID(smPool, smPool, smBase), TargetSnapshotId: good}, nil, nil, codes.InvalidArgument},
-		{"other pool", &csi.GetMetadataDeltaRequest{BaseSnapshotId: smID(smCluster, smCluster, smBase), TargetSnapshotId: good}, nil, nil, codes.InvalidArgument},
-		{"base is target", &csi.GetMetadataDeltaRequest{BaseSnapshotId: good, TargetSnapshotId: good}, nil, nil, codes.InvalidArgument},
-		{"striped", &csi.GetMetadataDeltaRequest{BaseSnapshotId: smID(smCluster, smPool, smBase), TargetSnapshotId: good + ":s3"}, nil, nil, codes.Unimplemented},
-		{"not found", &csi.GetMetadataDeltaRequest{BaseSnapshotId: smID(smCluster, smPool, smBase), TargetSnapshotId: good}, controlplane.ErrSnapshotNotFound, nil, codes.NotFound},
-		{"not an ancestor", &csi.GetMetadataDeltaRequest{BaseSnapshotId: smID(smCluster, smPool, smBase), TargetSnapshotId: good}, &controlplane.HTTPError{Method: "GET", StatusCode: http.StatusBadRequest}, nil, codes.InvalidArgument},
-		{"being created", &csi.GetMetadataDeltaRequest{BaseSnapshotId: smID(smCluster, smPool, smBase), TargetSnapshotId: good}, &controlplane.HTTPError{Method: "GET", StatusCode: http.StatusConflict}, nil, codes.FailedPrecondition},
-		{"no leader", &csi.GetMetadataDeltaRequest{BaseSnapshotId: smID(smCluster, smPool, smBase), TargetSnapshotId: good}, &controlplane.HTTPError{Method: "GET", StatusCode: http.StatusServiceUnavailable}, nil, codes.Unavailable},
-		{"server error", &csi.GetMetadataDeltaRequest{BaseSnapshotId: smID(smCluster, smPool, smBase), TargetSnapshotId: good}, &controlplane.HTTPError{Method: "GET", StatusCode: http.StatusInternalServerError}, nil, codes.Internal},
-		{"unreachable", &csi.GetMetadataDeltaRequest{BaseSnapshotId: smID(smCluster, smPool, smBase), TargetSnapshotId: good}, errors.New("GET: dial tcp: refused"), nil, codes.Unavailable},
-		{"cluster gone", &csi.GetMetadataDeltaRequest{BaseSnapshotId: smID(smCluster, smPool, smBase), TargetSnapshotId: good}, nil, controlplane.ErrClusterNotFound, codes.NotFound},
+		{"no target", delta(good, ""), nil, nil, codes.InvalidArgument},
+		{"no base", delta("", good), nil, nil, codes.InvalidArgument},
+		{"malformed target", delta(good, "x"), nil, nil, codes.InvalidArgument},
+		{"negative offset", negative, nil, nil, codes.InvalidArgument},
+		{"other cluster", delta(smID(smPool, smPool, smBase), good), nil, nil, codes.InvalidArgument},
+		{"other pool", delta(smID(smCluster, smCluster, smBase), good), nil, nil, codes.InvalidArgument},
+		{"base is target", delta(good, good), nil, nil, codes.InvalidArgument},
+		{"striped", delta(base, good+":s3"), nil, nil, codes.Unimplemented},
+		{"not found", delta(base, good), controlplane.ErrSnapshotNotFound, nil, codes.NotFound},
+		{"not an ancestor", delta(base, good), refused(http.StatusBadRequest), nil, codes.InvalidArgument},
+		{"being created", delta(base, good), refused(http.StatusConflict), nil, codes.FailedPrecondition},
+		{"no leader", delta(base, good), refused(http.StatusServiceUnavailable), nil, codes.Unavailable},
+		{"server error", delta(base, good), refused(http.StatusInternalServerError), nil, codes.Internal},
+		{"unreachable", delta(base, good), errors.New("GET: dial tcp: refused"), nil, codes.Unavailable},
+		{"cluster gone", delta(base, good), nil, controlplane.ErrClusterNotFound, codes.NotFound},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

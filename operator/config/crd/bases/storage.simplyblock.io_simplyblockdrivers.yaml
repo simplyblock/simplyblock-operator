@@ -695,7 +695,7 @@ spec:
                       SnapshotMetadata is external-snapshot-metadata, on the controller
                       plugin, present when enableSnapshotMetadata is set. It serves the
                       Kubernetes SnapshotMetadata API that backup tools read changed blocks
-                      from, and forwards each request to the plugin's CSI SnapshotMetadata
+                      from, and passes each request on to the plugin's CSI SnapshotMetadata
                       service.
                     pattern: ^($|(([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)*|\[[a-fA-F0-9:]+\])(:[0-9]+)?/)?[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*)*(:[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}(@sha256:[a-f0-9]{64})?|@sha256:[a-f0-9]{64}))$
                     type: string
