@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Tests for the DH-HMAC-CHAP key refresh, replayed over the healthy sysfs
 // snapshot. The snapshot's controllers were captured from an open pool and hold
 // no secret, so each test first gives the controllers it is about the secrets a

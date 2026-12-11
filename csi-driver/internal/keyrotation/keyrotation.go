@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package keyrotation makes the NVMe-oF controllers attached on this node follow
 // the rotation of their pool's DH-HMAC-CHAP keys.
 //

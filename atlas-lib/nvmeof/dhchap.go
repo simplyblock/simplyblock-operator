@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // DH-HMAC-CHAP key refresh for controllers that are already attached.
 //
 // It lives beside the connectors because it is the other half of the same

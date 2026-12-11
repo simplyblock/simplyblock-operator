@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // Package test rebuilds a sysfs tree captured from a live node, for tests of
 // whatever reads or writes NVMe state through package nvme.
 //

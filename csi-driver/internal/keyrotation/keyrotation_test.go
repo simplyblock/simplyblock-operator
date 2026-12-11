@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
 // The watcher against a node replayed from atlas's healthy sysfs snapshot and a
 // fake control plane that rotates one pool's keys at a time.
 //
