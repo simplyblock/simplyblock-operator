@@ -1,0 +1,13 @@
+# Written on site-a when it returns after a failover in the split layout. It
+# fences the consistency group site-a served before the failover: replication
+# from site-a stops and the members are marked demoted, with no final
+# snapshot. Their paths stay up, so a copy of the application still running on
+# site-a can shut down cleanly.
+apiVersion: storage.simplyblock.io/v1alpha2
+kind: VolumeGroupReplicationOps
+metadata:
+  name: fence-orders
+  namespace: shop
+spec:
+  volumeGroupReplicationRef: orders-vgr
+  action: Fence

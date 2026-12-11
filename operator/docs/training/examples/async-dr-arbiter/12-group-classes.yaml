@@ -1,0 +1,49 @@
+# Consistency groups for the split layout, on site-a. Site-b has the same
+# objects with its own storageid, cluster, and pool. The groupreplicationid
+# label on the StorageClass makes Ramen protect the application's claims as
+# one VolumeGroupReplication. Only a group can fail over on site-b's control
+# plane while site-a's control plane is down.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: simplyblock-dr-group
+  labels:
+    ramendr.openshift.io/storageid: 7c2e9d41-3b6f-4a0e-8d5c-1f9a2b3c4d5e
+    ramendr.openshift.io/replicationid: simplyblock-site-a-site-b
+    ramendr.openshift.io/groupreplicationid: simplyblock-site-a-site-b-group
+provisioner: csi.simplyblock.io
+parameters:
+  cluster_id: 7c2e9d41-3b6f-4a0e-8d5c-1f9a2b3c4d5e
+  pool_name: site-a-default
+reclaimPolicy: Delete
+volumeBindingMode: Immediate
+allowVolumeExpansion: true
+---
+apiVersion: replication.storage.openshift.io/v1alpha1
+kind: VolumeGroupReplicationClass
+metadata:
+  name: simplyblock-dr-group-5m
+  labels:
+    ramendr.openshift.io/groupreplicationid: simplyblock-site-a-site-b-group
+    ramendr.openshift.io/storageid: 7c2e9d41-3b6f-4a0e-8d5c-1f9a2b3c4d5e
+spec:
+  provisioner: csi.simplyblock.io
+  parameters:
+    schedulingInterval: 5m
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: orders-db
+  namespace: shop
+  labels:
+    app: orders
+    storage.simplyblock.io/consistency-group: orders
+    ramendr.openshift.io/consistency-group: orders
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: simplyblock-dr-group
+  resources:
+    requests:
+      storage: 50Gi

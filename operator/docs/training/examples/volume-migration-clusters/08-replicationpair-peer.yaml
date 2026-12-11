@@ -1,0 +1,29 @@
+# A pair toward site-b when site-b runs its own control plane, the peer.
+# Use it in place of 01. The Secret holds site-b's cluster secret, read on
+# site b, and optionally the CA that signs the peer's API certificate.
+# Replication runs over this pair, but a migration over it fails:
+# migration plans need both clusters on one control plane.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: site-b-peer
+  namespace: simplyblock
+type: Opaque
+stringData:
+  secret: replace-with-the-cluster-secret-of-site-b
+  ca.crt: |
+    -----BEGIN CERTIFICATE-----
+    replace-with-the-pem-of-the-ca-that-signs-the-peer-api
+    -----END CERTIFICATE-----
+---
+apiVersion: storage.simplyblock.io/v1alpha1
+kind: ReplicationPair
+metadata:
+  name: site-a-to-site-b
+  namespace: simplyblock
+spec:
+  sourceCluster: site-a
+  targetCluster: 7c1e2f3a-4b5d-4e6f-8a9b-0c1d2e3f4a5b
+  peer:
+    endpoint: https://sb-mgmt.site-b.example.com
+    credentialsSecretRef: site-b-peer

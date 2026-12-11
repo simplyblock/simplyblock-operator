@@ -1,0 +1,29 @@
+# Helm values of the DR site site-a in the split layout: the site runs its own
+# control plane, so losing site-b leaves site-a's control plane up, and the
+# other way around. Site-b uses the same file. The third site runs only the
+# OCM hub and Ramen's hub operator.
+#
+#   helm install simplyblock-operator simplyblock/simplyblock-operator \
+#     --namespace simplyblock --create-namespace --values 10-helm-values-split-site.yaml
+deployment:
+  profile: standalone
+
+csiaddons:
+  create: true
+
+ramen:
+  drCluster:
+    enabled: true
+  s3StoreProfiles:
+    - s3ProfileName: site-a-s3
+      s3Bucket: ramen-site-a
+      s3CompatibleEndpoint: https://s3.offsite.example.com
+      s3Region: us-east-1
+      s3SecretRef:
+        name: ramen-s3
+    - s3ProfileName: site-b-s3
+      s3Bucket: ramen-site-b
+      s3CompatibleEndpoint: https://s3.offsite.example.com
+      s3Region: us-east-1
+      s3SecretRef:
+        name: ramen-s3

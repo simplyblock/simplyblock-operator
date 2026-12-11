@@ -1,0 +1,16 @@
+# The pair for a split layout: site-a and site-b each run their own control
+# plane. Written on site-a. The peer block names site-b's control plane and
+# the Secret with its credential. targetCluster must be a UUID, because no
+# StorageCluster for site-b exists on site-a. The operator also gives site-a's
+# CSI driver an entry for site-b's cluster through that control plane.
+apiVersion: storage.simplyblock.io/v1alpha1
+kind: ReplicationPair
+metadata:
+  name: site-a-to-site-b
+  namespace: shop
+spec:
+  sourceCluster: 7c2e9d41-3b6f-4a0e-8d5c-1f9a2b3c4d5e
+  targetCluster: 2b7f3a9e-5c1d-4e8a-9f20-6d4c1b0a7e55
+  peer:
+    endpoint: https://control.site-b.example.com
+    credentialsSecretRef: site-b-control-plane

@@ -1,0 +1,35 @@
+# The reverse pair on site-b in the split layout, with the Secret it reads.
+# The peer is site-a's control plane. The pair registers site-a's cluster with
+# site-b's CSI driver, so the PersistentVolumes Ramen restores on site-b after
+# a failover, whose handles name site-a's cluster, resolve. Site-a has the
+# mirror image: a pair toward site-b with site-b's control plane as the peer.
+# Create both while both sites are up.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: site-a-control-plane
+  namespace: simplyblock
+type: Opaque
+stringData:
+  secret: <site-a cluster secret>
+---
+apiVersion: storage.simplyblock.io/v1alpha1
+kind: ReplicationPair
+metadata:
+  name: site-b-to-site-a
+  namespace: simplyblock
+spec:
+  sourceCluster: site-b
+  targetCluster: 7c2e9d41-3b6f-4a0e-8d5c-1f9a2b3c4d5e
+  peer:
+    endpoint: https://control.site-a.example.com
+    credentialsSecretRef: site-a-control-plane
+---
+apiVersion: storage.simplyblock.io/v1alpha1
+kind: ReplicationPolicy
+metadata:
+  name: dr-policy
+  namespace: simplyblock
+spec:
+  pairRef: site-b-to-site-a
+  interval: 5m
