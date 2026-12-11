@@ -103,7 +103,8 @@ func resolutionOf(image string) images.Resolution {
 }
 
 // observe reads the SPDK and SPDK proxy images each StorageCluster's nodes
-// report, of the nodes without an image of their own.
+// report, of the nodes that neither state an image of their own nor belong to
+// a cluster stating one.
 //
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=storageclusters;storagenodes,verbs=get;list;watch
 func (r *Reconciler) observe(ctx context.Context) ([]observed, error) {
@@ -119,15 +120,21 @@ func (r *Reconciler) observe(ctx context.Context) ([]observed, error) {
 	for i := range clusters.Items {
 		cluster := &clusters.Items[i]
 		obs := observed{cluster: client.ObjectKeyFromObject(cluster).String()}
+		// A cluster stating its own image runs it by its own choice, so its
+		// nodes say nothing about the installation's resolution.
+		var ownSpdk, ownProxy bool
+		if workload := cluster.Spec.StorageNodes; workload != nil {
+			ownSpdk, ownProxy = workload.SpdkImage != "", workload.SpdkProxyImage != ""
+		}
 		for j := range nodes.Items {
 			node := &nodes.Items[j]
 			if node.Namespace != cluster.Namespace || node.Spec.ClusterRef != cluster.Name {
 				continue
 			}
-			if node.Spec.Config.SpdkImage == "" {
+			if !ownSpdk && node.Spec.Config.SpdkImage == "" {
 				obs.nodeSpdk = append(obs.nodeSpdk, node.Status.SpdkImage)
 			}
-			if node.Spec.Config.SpdkProxyImage == "" {
+			if !ownProxy && node.Spec.Config.SpdkProxyImage == "" {
 				obs.nodeProxy = append(obs.nodeProxy, node.Status.SpdkProxyImage)
 			}
 		}

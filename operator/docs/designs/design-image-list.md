@@ -387,9 +387,15 @@ cluster.
 
 `spdk-proxy` runs the control plane's own image beside each node's SPDK
 container, so its entry names the control plane's image and, like
-`node-agent`, takes the ControlPlane's image as its default below every
-override (§8.7). The proxy then always speaks the control plane's version, and
-the control plane's `status.defaultSpdkProxyImage` no longer decides.
+`node-agent`, takes the image of the ControlPlane singleton in the operator's
+namespace as its default below every override (§8.7). The proxy then always
+speaks the control plane's version, and the control plane's
+`status.defaultSpdkProxyImage` no longer decides. As for the node agent, the
+list's own entry is never the proxy's image, since it moves with every operator
+release: where no field, override, or ControlPlane names one, the node is not
+started. A change of the ControlPlane's image wakes every storage node, and the
+upgrade operation's gate waits until each node's desired proxy is the recorded
+one before it restarts any.
 `talosctl` has no default image in the repository: the node agent chooses its
 own. Its entry is added once its image is named (§15, question 11), and until
 then its spec field carries `+simplyblock:image=-`.
@@ -578,6 +584,9 @@ built:
   named version served, or one of them the newest served) resolves to one image
   or one rejection without two image-carrying winners of equal specificity. A
   rejection that holds settles the combination, so it ties with nothing.
+- **No shadowed image.** An image alternative naming every matcher a rejection
+  names, with the same values, holds only where the rejection holds and can
+  never be chosen, so it is refused.
 - **Channel completeness.** Under each declared channel, every entry that is
   deployed and not rejected resolves, on the channel's `environment` in every
   served state, to an image on one of the channel's `registries`: through a
@@ -1600,6 +1609,9 @@ nodes on their image, and the release that ships a control plane moves them,
 through its `ultra` entry. `spdk-proxy` resolves the same way from the proxy
 fields, with the ControlPlane's image in place of `defaultSpdkProxyImage`
 (§4.2).
+
+A cluster stating `spec.storageNodes.spdkImage` or `spdkProxyImage` runs that
+image by its own choice, so its nodes make neither entry pending.
 
 A storage node starts on these images. The node-add call carries the resolved
 `ultra` and `spdk-proxy`, so the control plane never picks a default of its

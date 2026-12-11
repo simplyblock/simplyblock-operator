@@ -1213,13 +1213,14 @@ func main() {
 		os.Exit(1)
 	}
 	storageNodeReconciler := &nodecontroller.StorageNodeReconciler{
-		Client:   mgr.GetClient(),
-		Scheme:   mgr.GetScheme(),
-		Images:   imageResolver,
-		Recorder: mgr.GetEventRecorder("storagenode-controller"),
-		API:      nodecontroller.NewControlPlane(controlPlaneEndpoint),
-		Nodes:    nodeSubscription,
-		Clusters: clusterSubscription,
+		Client:    mgr.GetClient(),
+		Scheme:    mgr.GetScheme(),
+		Images:    imageResolver,
+		Namespace: operatorNamespace,
+		Recorder:  mgr.GetEventRecorder("storagenode-controller"),
+		API:       nodecontroller.NewControlPlane(controlPlaneEndpoint),
+		Nodes:     nodeSubscription,
+		Clusters:  clusterSubscription,
 		Registries: []nodecontroller.NodeObjectRegistry{
 			deviceSubscription, nodeSubscription,
 		},

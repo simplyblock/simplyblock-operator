@@ -520,11 +520,11 @@ func clusterSettled(
 	if err := s.Client.List(ctx, &nodes, client.InNamespace(s.Namespace)); err != nil {
 		return false, "", fmt.Errorf("list the storage nodes: %w", err)
 	}
-	var clusterSpdk crdtypes.ImageReference
+	var clusterSpdk, clusterProxy crdtypes.ImageReference
 	if cluster.Spec.StorageNodes != nil {
-		clusterSpdk = cluster.Spec.StorageNodes.SpdkImage
+		clusterSpdk, clusterProxy = cluster.Spec.StorageNodes.SpdkImage, cluster.Spec.StorageNodes.SpdkProxyImage
 	}
-	listed, recordedBy, err := listedUltra(ctx, s, client.ObjectKeyFromObject(&cluster))
+	listed, listedProxy, recordedBy, err := listedImages(ctx, s, client.ObjectKeyFromObject(&cluster))
 	if err != nil {
 		return false, "", err
 	}
@@ -541,6 +541,13 @@ func clusterSettled(
 		want := firstSet(node.Spec.Config.SpdkImage, string(clusterSpdk), listed, cluster.Status.DefaultSpdkImage)
 		if node.Status.DesiredSpdkImage != want {
 			return false, fmt.Sprintf("node %s has not resolved its desired image yet", node.Name), nil
+		}
+		// The proxy follows the ControlPlane's image, which the upgrade has
+		// just changed: a restart before the node resolved it carries the old.
+		wantProxy := firstSet(node.Spec.Config.SpdkProxyImage, string(clusterProxy), listedProxy,
+			cluster.Status.DefaultSpdkProxyImage)
+		if wantProxy != "" && node.Status.DesiredSpdkProxyImage != wantProxy {
+			return false, fmt.Sprintf("node %s has not resolved its desired proxy image yet", node.Name), nil
 		}
 	}
 	return true, "", nil
@@ -633,20 +640,22 @@ func listClusters(ctx context.Context, s *upgrade.Scope) ([]simplyblockv1alpha2.
 	return list.Items, nil
 }
 
-// listedUltra is the ultra image the operator records for a cluster in
-// resolved.yaml of simplyblock-images: the cluster's own resolution, else the
-// installation's (design-image-list.md §8.1, §8.7), with the release the
-// record was written by, empty for a development build. The image is empty
-// where the operator records none, as before Phase 3, and the control plane's
-// default then decides as it did.
-func listedUltra(ctx context.Context, s *upgrade.Scope, cluster client.ObjectKey) (image, release string, err error) {
+// listedImages are the ultra and spdk-proxy images the operator records for a
+// cluster in resolved.yaml of simplyblock-images: the cluster's own
+// resolution, else the installation's (design-image-list.md §8.1, §8.7), with
+// the release the record was written by, empty for a development build. An
+// image is empty where the operator records none, as before Phase 3, and the
+// control plane's default then decides as it did.
+func listedImages(
+	ctx context.Context, s *upgrade.Scope, cluster client.ObjectKey,
+) (ultra, proxy, release string, err error) {
 	var cm corev1.ConfigMap
 	err = s.Client.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: images.ImagesConfigMap}, &cm)
 	if apierrors.IsNotFound(err) {
-		return "", "", nil
+		return "", "", "", nil
 	}
 	if err != nil {
-		return "", "", fmt.Errorf("read ConfigMap %s: %w", images.ImagesConfigMap, err)
+		return "", "", "", fmt.Errorf("read ConfigMap %s: %w", images.ImagesConfigMap, err)
 	}
 	type record struct {
 		Image string `json:"image"`
@@ -657,13 +666,15 @@ func listedUltra(ctx context.Context, s *upgrade.Scope, cluster client.ObjectKey
 		Clusters map[string]map[string]record `json:"clusters"`
 	}
 	if err := yaml.Unmarshal([]byte(cm.Data[images.ResolvedKey]), &resolved); err != nil {
-		return "", "", fmt.Errorf("%s of ConfigMap %s: %w", images.ResolvedKey, images.ImagesConfigMap, err)
+		return "", "", "", fmt.Errorf("%s of ConfigMap %s: %w", images.ResolvedKey, images.ImagesConfigMap, err)
 	}
-	ultra := string(images.Ultra)
-	if own, ok := resolved.Clusters[cluster.String()][ultra]; ok {
-		return own.Image, resolved.Release, nil
+	of := func(name images.ClusterScoped) string {
+		if own, ok := resolved.Clusters[cluster.String()][string(name)]; ok {
+			return own.Image
+		}
+		return resolved.Images[string(name)].Image
 	}
-	return resolved.Images[ultra].Image, resolved.Release, nil
+	return of(images.Ultra), of(images.SPDKProxy), resolved.Release, nil
 }
 
 // imageTag is the tag of an image reference, empty for a digest-only one.

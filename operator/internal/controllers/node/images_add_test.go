@@ -12,6 +12,8 @@ import (
 	"context"
 	"testing"
 
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
 	"github.com/simplyblock/atlas/crdtypes"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
@@ -75,5 +77,58 @@ func TestTheDesiredImagesNeverFallBackToTheControlPlanesDefaults(t *testing.T) {
 	}
 	if spdk != overriddenUltra || proxy != controlPlaneImage {
 		t.Errorf("desired = %q, %q, want %q, %q", spdk, proxy, overriddenUltra, controlPlaneImage)
+	}
+}
+
+// The ControlPlane lives in the operator's namespace, not in the cluster's: a
+// cluster in another namespace still takes the proxy from it.
+func TestTheProxyFollowsTheControlPlaneOfTheOperatorsNamespace(t *testing.T) {
+	r, _ := aSteadyNode(t, aControlPlane(), theControlPlane())
+	r.Namespace = opsNamespace
+	r.Images = imagestest.Resolver(t)
+	cluster := anOpsCluster()
+	cluster.Namespace = "storage"
+
+	_, proxy, err := r.nodeImages(context.Background(), &simplyblockv1alpha2.StorageNode{}, cluster)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if proxy != controlPlaneImage {
+		t.Errorf("proxy = %q, want the operator namespace's ControlPlane image %q", proxy, controlPlaneImage)
+	}
+}
+
+// As for the node agent, the list's own entry is never the proxy: it moves
+// with every operator release. Without a ControlPlane image the node is not
+// started rather than started on the operator's release.
+func TestTheProxyNeverFallsToTheListsOwnEntry(t *testing.T) {
+	managed := theControlPlane()
+	managed.Spec.Source.Local = nil
+	managed.Spec.Source.Managed = &simplyblockv1alpha2.ManagedControlPlane{}
+	for name, objects := range map[string][]client.Object{
+		"no ControlPlane":                      nil,
+		"a managed ControlPlane without image": {managed},
+	} {
+		r, _ := aSteadyNode(t, aControlPlane(), objects...)
+		r.Namespace = opsNamespace
+		r.Images = imagestest.Resolver(t)
+		if _, proxy, err := r.nodeImages(context.Background(), &simplyblockv1alpha2.StorageNode{}, anOpsCluster()); err == nil {
+			t.Errorf("%s: proxy = %q, want an error rather than the list's own entry", name, proxy)
+		}
+	}
+}
+
+// A change of the ControlPlane's image changes every node's desired proxy, so
+// the ControlPlane singleton wakes every storage node, and another ControlPlane
+// wakes none.
+func TestTheControlPlaneSingletonWakesEveryNode(t *testing.T) {
+	r, _ := aSteadyNode(t, aControlPlane())
+	if got := r.nodesForControlPlane(context.Background(), theControlPlane()); len(got) != 1 {
+		t.Errorf("requests = %v, want the one storage node", got)
+	}
+	other := theControlPlane()
+	other.Name = "another"
+	if got := r.nodesForControlPlane(context.Background(), other); len(got) != 0 {
+		t.Errorf("requests = %v, want none for another ControlPlane", got)
 	}
 }

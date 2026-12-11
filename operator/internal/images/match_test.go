@@ -66,9 +66,6 @@ const snapshotterList = `version: 1` + certifiedChannel + `images:
     alternatives:
       - environment: OpenShift
         reject: true
-      - environment: OpenShift
-        apiVersion: snapshot.storage.k8s.io/v1beta1
-        image: quay.io/simplyblock-io/snapshot-controller:v6.3.0
     repositories:
       OpenShiftCertified: registry.connect.redhat.com/simplyblock/snapshot-controller
   ebs-csi-provisioner:
@@ -216,10 +213,17 @@ func TestARejection(t *testing.T) { // U-93 (matching)
 
 // A rejection that holds wins over every image alternative, however many
 // matchers that one names: the platform owns the component there.
+// Validation refuses such an entry (TestAnImageARejectionAlwaysShadowsIsRefused),
+// so the entry is built here without it.
 func TestARejectionBeatsAMoreSpecificImage(t *testing.T) { // U-96
-	m := match(t, "snapshot-controller", openshift, serving("snapshot.storage.k8s.io/v1beta1"))
-	if !m.Rejected || m.Image != "" {
-		t.Errorf("got %+v, want the rejection", m)
+	e := Entry{Image: "quay.io/simplyblock-io/snapshot-controller:v8.2.0", Alternatives: []Alternative{
+		{Environment: inventory.DistributionOpenShift, Reject: true},
+		{Environment: inventory.DistributionOpenShift, APIVersion: "snapshot.storage.k8s.io/v1beta1",
+			Image: "quay.io/simplyblock-io/snapshot-controller:v6.3.0"},
+	}}
+	m, err := e.match(openshift, map[string]string{"snapshot.storage.k8s.io": "v1beta1"})
+	if err != nil || !m.Rejected || m.Image != "" {
+		t.Errorf("got %+v, %v, want the rejection", m, err)
 	}
 }
 

@@ -89,9 +89,13 @@ type StorageNodeReconciler struct {
 	Scheme *runtime.Scheme
 	// Images resolves the node's desired SPDK image (design-image-list.md
 	// §8.7). Without it the control plane's default decides.
-	Images   *images.Resolver
-	Recorder events.EventRecorder
-	API      ControlPlane
+	Images *images.Resolver
+
+	// Namespace is where the operator runs, which is where the ControlPlane
+	// singleton the SPDK proxy takes its image from lives.
+	Namespace string
+	Recorder  events.EventRecorder
+	API       ControlPlane
 
 	// HostCheck asks the CSI node plugins, which run on the host network of
 	// their worker, to read a NIC's address and to test a connection to the SPDK
@@ -178,7 +182,9 @@ func (r *StorageNodeReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&simplyblockv1alpha2.StorageCluster{},
 			handler.EnqueueRequestsFromMapFunc(r.nodesOf)).
 		Watches(&corev1.Node{},
-			handler.EnqueueRequestsFromMapFunc(r.nodesOn))
+			handler.EnqueueRequestsFromMapFunc(r.nodesOn)).
+		Watches(&simplyblockv1alpha2.ControlPlane{},
+			handler.EnqueueRequestsFromMapFunc(r.nodesForControlPlane))
 
 	if pushed := r.pushedNodeChanges(); pushed != nil {
 		builder = builder.WatchesRawSource(pushed)
@@ -222,6 +228,27 @@ func (r *StorageNodeReconciler) nodesOf(
 		requests = append(requests, reconcile.Request{
 			NamespacedName: client.ObjectKeyFromObject(&nodes.Items[i]),
 		})
+	}
+	return requests
+}
+
+// nodesForControlPlane enqueues every storage node when the ControlPlane
+// singleton changes: its image is every node's default SPDK proxy image, so a
+// control-plane upgrade changes each node's desired proxy, and a restart that
+// ran before the node resolved it would carry the old one.
+func (r *StorageNodeReconciler) nodesForControlPlane(
+	ctx context.Context, controlPlane client.Object,
+) []reconcile.Request {
+	if controlPlane.GetName() != SingletonControlPlaneName {
+		return nil
+	}
+	var nodes simplyblockv1alpha2.StorageNodeList
+	if err := r.List(ctx, &nodes); err != nil {
+		return nil
+	}
+	requests := make([]reconcile.Request, 0, len(nodes.Items))
+	for i := range nodes.Items {
+		requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&nodes.Items[i])})
 	}
 	return requests
 }

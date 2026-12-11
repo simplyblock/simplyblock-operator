@@ -457,3 +457,27 @@ func TestTheStoragePlaneWaitsForTheTargetReleasesRecord(t *testing.T) {
 		t.Errorf("settled = %v, %q, %v; want it waiting for the target release's record", ok, why, err)
 	}
 }
+
+// The proxy is held to its record as ultra is: a node whose desired proxy is
+// not yet the recorded spdk-proxy has not resolved, and a restart now would
+// carry the old proxy.
+func TestTheStoragePlaneWaitsForTheListsProxy(t *testing.T) {
+	target := MustVersion("26.4.0-beta7")
+	cluster := aCluster("prod", simplyblockv1alpha2.StorageClusterPhaseOnline)
+	node := aNode("n1", "prod", simplyblockv1alpha2.StorageNodePhaseOnline)
+	listed := "quay.io/simplyblock-io/ultra:26.4.0@sha256:" + strings.Repeat("a", 64)
+	proxy := "quay.io/simplyblock-io/simplyblock:26.4.0@sha256:" + strings.Repeat("c", 64)
+	node.Status.DesiredSpdkImage = listed
+	node.Status.DesiredSpdkProxyImage = "quay.io/simplyblock-io/simplyblock:26.3.0"
+	record := resolvedImages(listed, "")
+	record.Data["resolved.yaml"] += "  spdk-proxy:\n    image: " + proxy + "\n"
+
+	ok, why, err := clusterSettled(t.Context(), scopeWith(t, cluster, node, record), target, fastOptions(), "prod")
+	if err != nil || ok || !strings.Contains(why, "n1") {
+		t.Errorf("settled = %v, %q, %v; want it waiting for the node to resolve the recorded proxy", ok, why, err)
+	}
+	node.Status.DesiredSpdkProxyImage = proxy
+	if ok, why, err := clusterSettled(t.Context(), scopeWith(t, cluster, node, record), target, fastOptions(), "prod"); err != nil || !ok {
+		t.Errorf("settled = %v, %q, %v; want it settled on the recorded proxy", ok, why, err)
+	}
+}

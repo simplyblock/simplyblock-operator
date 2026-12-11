@@ -113,6 +113,12 @@ File: `operator/internal/controllers/node/images_add_test.go`
 | U-196 | A storage node is added on the resolved `ultra` and `spdk-proxy`, never empty for the control plane to fill                                     | Regression | `TestANodeIsAddedOnTheResolvedImages`                         |
 | U-197 | With a resolver, a node's desired images never fall back to the control plane's reported defaults, and the proxy takes the ControlPlane's image | Negative   | `TestTheDesiredImagesNeverFallBackToTheControlPlanesDefaults` |
 | U-198 | `spdk-proxy` is pending where a node without a proxy image of its own reports another proxy image, and not where every such node runs it        | Positive   | `TestASPDKProxyTheNodesDoNotRunIsPending`                     |
+| U-199 | The proxy takes the image of the ControlPlane in the operator's namespace for a cluster in another namespace                                    | Regression | `TestTheProxyFollowsTheControlPlaneOfTheOperatorsNamespace`   |
+| U-200 | Without a ControlPlane image, the proxy fails rather than resolving to the list's own entry                                                     | Negative   | `TestTheProxyNeverFallsToTheListsOwnEntry`                    |
+| U-201 | The ControlPlane singleton wakes every storage node, and another ControlPlane wakes none                                                        | Positive   | `TestTheControlPlaneSingletonWakesEveryNode`                  |
+| U-202 | The upgrade gate waits until each node's desired proxy is the recorded `spdk-proxy`                                                             | Regression | `TestTheStoragePlaneWaitsForTheListsProxy`                    |
+| U-203 | A cluster stating its own SPDK or proxy image makes neither `ultra` nor `spdk-proxy` pending                                                    | Regression | `TestAClusterStatingItsOwnImagesIsNotObserved`                |
+| U-204 | An image alternative a rejection always shadows is refused by validation                                                                        | Negative   | `TestAnImageARejectionAlwaysShadowsIsRefused`                 |
 
 ### Resolver Precedence (design §6.1, §6.2, §6.4)
 
@@ -665,7 +671,7 @@ Live clusters, installed from a release candidate.
 
 | Class       | Scenarios | Covered | Not covered                                                                                                                               |
 |-------------|-----------|---------|-------------------------------------------------------------------------------------------------------------------------------------------|
-| Unit        | 198       | 164     | U-31, U-39, U-81, U-92, U-95, U-101, U-102, U-127, U-134, U-137, U-139, U-184                                                             |
+| Unit        | 204       | 170     | U-31, U-39, U-81, U-92, U-95, U-101, U-102, U-127, U-134, U-137, U-139, U-184                                                             |
 | Integration | 61        | 21      | I-03, I-06 … I-08, I-10 … I-12, I-14, I-15, I-18, I-21 … I-25, I-27, I-29, I-33 … I-35, I-37, I-39 … I-46, I-49 … I-51, I-54 … I-59, I-61 |
 | Pipeline    | 12        | 0       | P-01 … P-12                                                                                                                               |
 | E2E         | 8         | 0       | E-01 … E-08                                                                                                                               |

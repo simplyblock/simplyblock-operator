@@ -214,3 +214,28 @@ func TestASPDKProxyTheNodesDoNotRunIsPending(t *testing.T) {
 		t.Error("spdk-proxy is pending although every node runs it")
 	}
 }
+
+// A cluster stating its own SPDK or proxy image runs it by its own choice, and
+// its nodes are not on the installation's resolution: they make neither entry
+// pending.
+func TestAClusterStatingItsOwnImagesIsNotObserved(t *testing.T) {
+	cluster := &simplyblockv1alpha2.StorageCluster{ObjectMeta: metav1.ObjectMeta{Namespace: "storage", Name: "a"}}
+	cluster.Spec.StorageNodes = &simplyblockv1alpha2.StorageNodesSpec{
+		SpdkImage: "registry.example.com/ultra:cluster", SpdkProxyImage: "registry.example.com/proxy:cluster",
+	}
+	node := &simplyblockv1alpha2.StorageNode{ObjectMeta: metav1.ObjectMeta{Namespace: "storage", Name: "n1"}}
+	node.Spec.ClusterRef = "a"
+	node.Status.SpdkImage, node.Status.SpdkProxyImage = "registry.example.com/ultra:cluster", "registry.example.com/proxy:cluster"
+	scheme := runtime.NewScheme()
+	if err := simplyblockv1alpha2.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	r := &Reconciler{Client: fake.NewClientBuilder().WithScheme(scheme).WithObjects(cluster, node).Build()}
+	got, err := r.observe(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || len(got[0].nodeSpdk) != 0 || len(got[0].nodeProxy) != 0 {
+		t.Errorf("observed = %+v, want no node images for a cluster stating its own", got)
+	}
+}

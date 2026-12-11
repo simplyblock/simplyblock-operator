@@ -106,8 +106,7 @@ func observeImages(node *simplyblockv1alpha2.StorageNode) {
 }
 
 // ultraImage is the image list's ultra for the node, empty without a resolver
-// or where the list rejects the entry, which leaves the decision to the
-// control plane's default.
+// or where the list rejects the entry.
 func (r *StorageNodeReconciler) ultraImage(
 	ctx context.Context, node *simplyblockv1alpha2.StorageNode, cluster *simplyblockv1alpha2.StorageCluster,
 ) (string, error) {
@@ -146,14 +145,16 @@ func (r *StorageNodeReconciler) nodeImages(
 }
 
 // proxyImage is the image list's spdk-proxy for the node, defaulting to the
-// image of the ControlPlane in the cluster's namespace, empty where the list
-// rejects the entry.
+// image of the ControlPlane singleton in the operator's namespace, empty where
+// the list rejects the entry. As for the node agent, the list's own entry is
+// never the answer, since it moves with every operator release: without a
+// ControlPlane image the proxy fails rather than following the operator.
 func (r *StorageNodeReconciler) proxyImage(
 	ctx context.Context, node *simplyblockv1alpha2.StorageNode, cluster *simplyblockv1alpha2.StorageCluster,
 ) (string, error) {
 	opts := []images.Option{images.For(node), images.For(cluster)}
 	var controlPlane simplyblockv1alpha2.ControlPlane
-	key := client.ObjectKey{Namespace: cluster.Namespace, Name: SingletonControlPlaneName}
+	key := client.ObjectKey{Namespace: r.Namespace, Name: SingletonControlPlaneName}
 	switch err := r.Get(ctx, key, &controlPlane); {
 	case err == nil:
 		opts = append(opts, images.DefaultFrom(&controlPlane))
@@ -166,6 +167,9 @@ func (r *StorageNodeReconciler) proxyImage(
 	}
 	if err != nil {
 		return "", err
+	}
+	if res.From == images.SourceDefault {
+		return "", fmt.Errorf("no SPDK proxy image is set and ControlPlane %s states none", key)
 	}
 	return res.Image, nil
 }

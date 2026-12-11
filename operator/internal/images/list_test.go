@@ -360,3 +360,19 @@ images:
 }
 
 func hex64(c string) string { return strings.Repeat(c, 64) }
+
+// An image alternative naming every matcher a rejection names holds only where
+// the rejection holds too, so it can never be chosen, and is refused.
+func TestAnImageARejectionAlwaysShadowsIsRefused(t *testing.T) {
+	refused(t, `version: 1
+images:
+  snapshot-controller:
+    image: quay.io/simplyblock-io/snapshot-controller:v8.2.0
+    alternatives:
+      - environment: OpenShift
+        reject: true
+      - environment: OpenShift
+        apiVersion: snapshot.storage.k8s.io/v1
+        image: quay.io/simplyblock-io/snapshot-controller:v8.7.0
+`, "snapshot-controller", "environment=OpenShift,apiVersion=snapshot.storage.k8s.io/v1", "never")
+}

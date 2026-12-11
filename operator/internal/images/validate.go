@@ -115,6 +115,7 @@ func (l *List) validateEntry(name Name) []error {
 		errs = append(errs, l.validateAlternative(a)...)
 	}
 	errs = append(errs, sameResourcesPerVersion(e)...)
+	errs = append(errs, shadowedImages(e)...)
 	if len(errs) > 0 {
 		// The enumeration below assumes well-formed alternatives.
 		return errs
@@ -383,4 +384,29 @@ func mapKeys[K comparable, V any](m map[K]V) func(func(K) bool) {
 			}
 		}
 	}
+}
+
+// shadowedImages refuses an image alternative that names every matcher a
+// rejection names, with the same values: it holds only where the rejection
+// holds too, and a rejection that holds wins, so it can never be chosen.
+func shadowedImages(e Entry) []error {
+	var errs []error
+	for _, a := range e.Alternatives {
+		if a.Reject {
+			continue
+		}
+		for _, r := range e.Alternatives {
+			if !r.Reject {
+				continue
+			}
+			if (r.Environment == "" || r.Environment == a.Environment) &&
+				(r.Channel == "" || r.Channel == a.Channel) &&
+				(r.APIVersion == "" || r.APIVersion == a.APIVersion) {
+				errs = append(errs, fmt.Errorf("alternative %s is never chosen: the rejection %s holds wherever it does",
+					a.Matchers(), r.Matchers()))
+				break
+			}
+		}
+	}
+	return errs
 }

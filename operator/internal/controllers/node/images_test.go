@@ -319,10 +319,19 @@ func TestTheListsUltraComesBeforeTheControlPlanesDefault(t *testing.T) { // U-17
 		t.Errorf("a node pinning its SPDK image desires %q, want %q", got, nodeSpdkImage)
 	}
 
+	// The status sync records what nodeImages resolves, the list's ultra,
+	// rather than the control plane's default the cluster reports.
+	synced, _ := aSteadyNode(t, aControlPlane(), theControlPlane())
+	synced.Images = r.Images
+	spdk, _, err := synced.nodeImages(t.Context(), &simplyblockv1alpha2.StorageNode{}, imagesCluster())
+	if err != nil {
+		t.Fatal(err)
+	}
 	status := &simplyblockv1alpha2.StorageNodeStatus{}
-	applyImages(status, NodeReading{}, listed, defaultProxyImage)
+	applyImages(status, NodeReading{}, spdk, "")
 	if status.DesiredSpdkImage != listed {
-		t.Errorf("desiredSpdkImage = %q, want the list's %q", status.DesiredSpdkImage, listed)
+		t.Errorf("desiredSpdkImage = %q, want the list's %q above the control plane's default %q",
+			status.DesiredSpdkImage, listed, defaultSpdkImage)
 	}
 }
 
