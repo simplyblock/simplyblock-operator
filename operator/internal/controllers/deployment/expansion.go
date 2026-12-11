@@ -391,13 +391,12 @@ func openShiftOf(template *simplyblockv1alpha2.ClusterTemplate) *simplyblockv1al
 	return template.OpenShift.DeepCopy()
 }
 
-// buildWorkload resolves spec.environment into the distribution flags and
-// carries the first group's interfaces onto the cluster.
+// buildWorkload resolves the cluster template and spec.environment into the
+// workload every storage node of the cluster runs as.
 //
-// A DaemonSet is one object for every node it schedules, so its pod template
-// cannot differ per group: the interfaces are the cluster's whichever group states
-// them. Taking the first stated is what makes a document that repeats them in
-// every group, which is how discovery writes one, mean what it looks like.
+// The groups' NICs are not part of it. They differ between machines, and each
+// node carries its own group's in spec.config, which the node-add sends (see
+// buildNode).
 func (r *ClusterDeploymentConfigReconciler) buildWorkload(
 	config *simplyblockv1alpha2.ClusterDeploymentConfig,
 ) *simplyblockv1alpha2.StorageNodesSpec {

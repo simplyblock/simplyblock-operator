@@ -131,7 +131,7 @@ func (r *ClusterDeploymentConfigReconciler) validate(
 
 	// What spans one cluster spans one node set of a supercluster's document,
 	// since each node set becomes a member cluster (design-superclusters.md
-	// §5.1): its stripe, its interfaces, and its limits.
+	// §5.1): its stripe, its network attachments, and its limits.
 	stripe, err := ClusterStripeChecks(ctx, r.Client, config.Namespace, config)
 	if err != nil {
 		return nil, err
@@ -140,7 +140,7 @@ func (r *ClusterDeploymentConfigReconciler) validate(
 		findings = append(findings, finding{reason: check.Reason, message: check.Message})
 	}
 	for _, scope := range clusterScopes(config, members) {
-		if found := conflictingInterfaces(scope.document); found != "" {
+		if found := conflictingAttachments(scope.document); found != "" {
 			findings = append(findings, finding{reason: WorkerNotFound, message: scope.prefix + found})
 		}
 		if found := failureDomainLayoutRefusal(scope.document); found != "" {
@@ -229,47 +229,26 @@ func duplicateWorkers(config *simplyblockv1alpha2.ClusterDeploymentConfig) []str
 	return sortedKeys(repeated)
 }
 
-// conflictingInterfaces reports groups that name different network interfaces.
+// conflictingAttachments reports groups that attach their storage nodes through
+// different NetworkAttachmentDefinitions.
 //
-// A DaemonSet is one object for every node it schedules and its pod template
-// cannot differ per group, so the interfaces are the cluster's whichever group
-// states them. A document whose groups disagree therefore describes something the
-// expansion cannot build, and taking the first silently would bind every node to
-// one group's network while the document said otherwise.
-func conflictingInterfaces(config *simplyblockv1alpha2.ClusterDeploymentConfig) string {
-	mgmt := map[string]struct{}{}
-	data := map[string]struct{}{}
+// The groups of one cluster attach through the same definitions, as the API's
+// networkAttachment field states. Host NICs are not held to that: each storage
+// node is added with its own group's mgmtInterface and dataInterfaces, so
+// groups whose machines name their NICs differently share a cluster.
+func conflictingAttachments(config *simplyblockv1alpha2.ClusterDeploymentConfig) string {
 	attachments := map[string]struct{}{}
 	for _, set := range config.Spec.NodeSets {
 		for _, group := range set.Groups {
 			if attachment := group.NetworkAttachment; attachment != nil {
 				attachments[attachmentLabel(attachment)] = struct{}{}
 			}
-			if group.MgmtInterface != "" {
-				mgmt[group.MgmtInterface] = struct{}{}
-			}
-			if len(group.DataInterfaces) > 0 {
-				data[strings.Join(group.DataInterfaces, ",")] = struct{}{}
-			}
 		}
-	}
-
-	if len(mgmt) > 1 {
-		return fmt.Sprintf(
-			"the groups name different management interfaces (%s), and one DaemonSet "+
-				"serves every node of a cluster, so they cannot differ",
-			strings.Join(sortedKeys(mgmt), ", "))
-	}
-	if len(data) > 1 {
-		return fmt.Sprintf(
-			"the groups name different data interfaces (%s), and one DaemonSet serves "+
-				"every node of a cluster, so they cannot differ",
-			strings.Join(sortedKeys(data), "; "))
 	}
 	if len(attachments) > 1 {
 		return fmt.Sprintf(
-			"the groups name different network attachments (%s), and one DaemonSet serves "+
-				"every node of a cluster, so they cannot differ",
+			"the groups name different network attachments (%s), and the groups of a "+
+				"cluster attach through the same definitions",
 			strings.Join(sortedKeys(attachments), "; "))
 	}
 	return ""

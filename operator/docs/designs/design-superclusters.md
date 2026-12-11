@@ -190,12 +190,13 @@ document.** `operator/internal/webhook/storagecluster_validator.go` refuses a
 second `StorageCluster` in a namespace, because the storage-node workload carries
 constant names (`simplyblock-storage-node-api`, the SPDK proxy
 Service, and their certificate Secrets). A `ClusterDeploymentConfig` may list several node sets with several
-groups each, but every group expands into one cluster, and validation refuses
-groups that disagree on interfaces (`conflictingInterfaces` in
-`operator/internal/controllers/deployment/validation.go`) or on device class
-(the CEL rule on `ClusterDeploymentConfigSpec`). A fleet with two kinds of
-machine is therefore two documents, two namespaces, and two clusters that
-Kubernetes sees as unrelated.
+groups each, but every group expands into one cluster, and validation refused
+groups that disagreed on interfaces (`conflictingInterfaces` in
+`operator/internal/controllers/deployment/validation.go`, since removed: each
+node is added with its own group's NICs) and refuses groups that disagree on
+device class (the CEL rule on `ClusterDeploymentConfigSpec`). A fleet with two
+kinds of machine is therefore two documents, two namespaces, and two clusters
+that Kubernetes sees as unrelated.
 
 **The CSI driver can already route between clusters.** `resolveClusterSelection`
 (`csi-driver/internal/csi/controller/placement.go`) picks a cluster from an
@@ -688,8 +689,10 @@ The split runs after grouping and after the role split
 once per role tier:
 
 1. **Partition by what a member must share.** Workers in different regions, or
-   whose groups differ in management interface name, data interfaces, or device
-   class, cannot share a cluster, so each such class is split separately (§5.7).
+   of different device classes, cannot share a cluster, so each such class is
+   split separately (§5.7). Workers that name their NICs differently can share
+   one: the grouper puts them in different groups, and each storage node is
+   added with its own group's `mgmtInterface` and `dataInterfaces`.
 2. **Count the members.** With `s` slots per worker and `n` workers in a
    partition, a member holds at most `c = floor(32 / s)` workers, and the
    partition needs `k = ceil(n / c)` members.

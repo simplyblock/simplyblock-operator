@@ -10,7 +10,10 @@ package deployment
 
 import (
 	"context"
+	"fmt"
 	"testing"
+
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 )
@@ -130,5 +133,60 @@ func TestEachNodeCarriesItsGroupsInterfaces(t *testing.T) {
 	if cluster.Spec.StorageNodes.MgmtInterface != "" || len(cluster.Spec.StorageNodes.DataInterfaces) != 0 {
 		t.Errorf("the cluster carries %q %v, want the nodes to", cluster.Spec.StorageNodes.MgmtInterface,
 			cluster.Spec.StorageNodes.DataInterfaces)
+	}
+}
+
+// The initial deployment adds its first nodes the way a growth adds later ones:
+// one node-add per node, each naming its own NICs. A cluster whose groups name
+// different NICs therefore expands into nodes that keep their group's names, and
+// the cluster it creates carries none of them.
+func TestTheNodesOfTwoGroupsKeepTheirOwnInterfaces(t *testing.T) {
+	config := aDocument(func(c *simplyblockv1alpha2.ClusterDeploymentConfig) {
+		c.Spec.NodeSets[0].Groups = append(c.Spec.NodeSets[0].Groups, simplyblockv1alpha2.NodeGroup{
+			Name:           "jupiter",
+			Workers:        []string{"worker-3"},
+			MgmtInterface:  "ens1f0",
+			DataInterfaces: []string{"ens1f1", "ens2f1"},
+			Devices:        &simplyblockv1alpha2.DeviceSelection{NVMe: []string{"0000:88:00.0"}},
+		})
+	})
+	objects := append(workers("worker-1", "worker-2", "worker-3"), config)
+	r := reconcilerFor(t, objects...)
+
+	if done, err := r.createCluster(context.Background(), config); err != nil || !done {
+		t.Fatalf("createCluster: done=%v err=%v", done, err)
+	}
+	var cluster simplyblockv1alpha2.StorageCluster
+	if err := r.Get(context.Background(), client.ObjectKey{Namespace: theNamespace, Name: theCluster}, &cluster); err != nil {
+		t.Fatalf("the cluster was not created: %v", err)
+	}
+	if workload := cluster.Spec.StorageNodes; workload != nil &&
+		(workload.MgmtInterface != "" || len(workload.DataInterfaces) != 0) {
+		t.Errorf("the cluster carries %q %v, want the nodes to", workload.MgmtInterface, workload.DataInterfaces)
+	}
+
+	config.Status.ClusterRef = theCluster
+	if done, err := r.createNodes(context.Background(), config); err != nil || !done {
+		t.Fatalf("createNodes: done=%v err=%v", done, err)
+	}
+	var nodes simplyblockv1alpha2.StorageNodeList
+	if err := r.List(context.Background(), &nodes); err != nil {
+		t.Fatalf("listing the nodes: %v", err)
+	}
+
+	want := map[string]string{
+		"worker-1": "eth1 [eth2]",
+		"worker-2": "eth1 [eth2]",
+		"worker-3": "ens1f0 [ens1f1 ens2f1]",
+	}
+	if len(nodes.Items) != len(want) {
+		t.Fatalf("created %d nodes, want one per worker", len(nodes.Items))
+	}
+	for i := range nodes.Items {
+		node := &nodes.Items[i]
+		got := fmt.Sprintf("%s %v", node.Spec.Config.MgmtInterface, node.Spec.Config.DataInterfaces)
+		if got != want[node.Spec.WorkerNode] {
+			t.Errorf("the node on %s carries %s, want its group's %s", node.Spec.WorkerNode, got, want[node.Spec.WorkerNode])
+		}
 	}
 }

@@ -162,19 +162,35 @@ func workerSets(sets []simplyblockv1alpha2.NodeSet) map[string]string {
 	return out
 }
 
-func TestWorkersOnDifferentManagementInterfacesAreNeverOneNodeSet(t *testing.T) {
-	workers := fleetOf(12, func(i int, w *Worker) {
-		if i%2 == 1 {
-			w.Mgmt.Name = "eth1"
-		}
-	})
-	placed := workerSets(split(workers, 1))
-	for _, a := range workers {
-		for _, b := range workers {
-			if a.Mgmt.Name != b.Mgmt.Name && placed[a.Name] == placed[b.Name] {
-				t.Fatalf("%s on %s and %s on %s share node set %s", a.Name, a.Mgmt.Name, b.Name, b.Mgmt.Name, placed[a.Name])
+// Workers that name their NICs differently share a member: each storage node is
+// added with its own group's interfaces, so the names are a group's and not the
+// cluster's. They land in different groups of one node set.
+func TestWorkersOnDifferentInterfacesShareANodeSet(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mutate func(i int, w *Worker)
+	}{
+		{"management interfaces", func(i int, w *Worker) {
+			if i%2 == 1 {
+				w.Mgmt.Name = "eth1"
 			}
-		}
+		}},
+		{"data interfaces", func(i int, w *Worker) {
+			w.Data = []string{"ens6f0"}
+			if i%2 == 1 {
+				w.Data = []string{"ens1f0", "ens1f1"}
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sets := split(fleetOf(12, tc.mutate), 1)
+			if len(sets) != 1 || sizes(sets)[DefaultNodeSetName] != 12 {
+				t.Fatalf("sets = %v, want one %s of 12", sizes(sets), DefaultNodeSetName)
+			}
+			if len(sets[0].Groups) != 2 {
+				t.Errorf("the node set holds %d groups, want one per interface naming", len(sets[0].Groups))
+			}
+		})
 	}
 }
 
@@ -183,7 +199,7 @@ func TestWorkersOnDifferentManagementInterfacesAreNeverOneNodeSet(t *testing.T) 
 func TestASmallPartitionIsNotPadded(t *testing.T) {
 	workers := fleetOf(32, func(i int, w *Worker) {
 		if i >= 30 {
-			w.Mgmt.Name = "eth1"
+			w.Class = ClassNVMe
 		}
 	})
 	if got := sortedSizes(split(workers, 1)); !slices.Equal(got, []int{30, 2}) {
