@@ -62,8 +62,9 @@ const (
 	// not name exactly one local device per storage node: that device is the
 	// node's journal, and its data device is the LUN created on the array.
 	MultiAttachJournalDevice = "MultiAttachJournalDevice"
-	// StripeBelowMinimumFailureDomains is a document whose groups declare
-	// failure domains, fewer distinct ones than the stripe has chunks.
+	// StripeBelowMinimumFailureDomains is a document for a cluster in
+	// failure-domain mode whose groups declare failure domains, fewer distinct
+	// ones than the stripe has chunks.
 	StripeBelowMinimumFailureDomains = "StripeBelowMinimumFailureDomains"
 
 	// AwaitingNodes is the expansion waiting for a node it created to come
