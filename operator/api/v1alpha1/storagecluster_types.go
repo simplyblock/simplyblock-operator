@@ -286,7 +286,8 @@ type BackupSpec struct {
 // +kubebuilder:validation:XValidation:rule="!(has(self.enableAtomic4kWrites) && self.enableAtomic4kWrites) || (has(self.enableChecksumValidation) && self.enableChecksumValidation)",message="enableAtomic4kWrites requires enableChecksumValidation to be true"
 type StorageClusterSpec struct {
 	// +operator-sdk:csv:customresourcedefinitions:type=spec,displayName="Enable Node Affinity"
-	// EnableNodeAffinity enables node-affinity placement for storage components.
+	// EnableNodeAffinity keeps a volume's data on the storage node that owns the
+	// volume, on a best-effort basis. It is not Kubernetes pod affinity.
 	// +k8s:immutable
 	// +optional
 	EnableNodeAffinity *bool `json:"enableNodeAffinity,omitempty"`

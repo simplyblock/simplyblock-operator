@@ -592,6 +592,24 @@ checkDiscovery() {
     ok=0
   fi
 
+  # The operator names the draft's StorageCluster
+  # discovered-<name>-<8 characters of the kube-system UID>-cluster, at most 63
+  # characters. The longest run name that fits whole, 35 characters, renders, and
+  # one character more fails the render.
+  local longest
+  longest="$(printf 'a%.0s' {1..35})"
+  doc="$(operatorOps standalone --set discovery.name="$longest")"
+  got="$("$yq" '.metadata.name' <<<"$doc")"
+  if [ "$got" != "$longest" ]; then
+    echo "  discovery: a run name of ${#longest} characters rendered [${got}], want it rendered"
+    ok=0
+  fi
+  doc="$(operatorOps standalone --set discovery.name="${longest}a")"
+  if [ -n "$doc" ]; then
+    echo "  discovery: a run name of $((${#longest} + 1)) characters rendered a run"
+    ok=0
+  fi
+
   # A logical-block-device run refuses PCI filters, even empty ones, so the empty
   # lists of the defaults must not reach the spec.
   doc="$(operatorOps standalone --set discovery.enableLogicalBlockDevices=true \

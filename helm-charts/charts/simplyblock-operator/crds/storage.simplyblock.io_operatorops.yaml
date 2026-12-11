@@ -128,9 +128,10 @@ spec:
                       type: string
                     configName:
                       description: |-
-                        ConfigName is the ClusterDeploymentConfig to write. Absent generates one
-                        from the run's timestamp, so that a second discovery never overwrites the
-                        first, which may have been reviewed and corrected.
+                        ConfigName is the ClusterDeploymentConfig to write. Absent names it
+                        `discovered-<run name>`. A run never overwrites a document: when one of
+                        that name already exists, the run leaves it as it is and reports it in
+                        status.configRef, so a fresh draft needs a new run name or ConfigName.
                       type: string
                     deviceFilter:
                       description: |-

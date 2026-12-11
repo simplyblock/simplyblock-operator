@@ -123,8 +123,9 @@ spec:
                     type: integer
                 type: object
               enableNodeAffinity:
-                description: EnableNodeAffinity enables node-affinity placement for
-                  storage components.
+                description: |-
+                  EnableNodeAffinity keeps a volume's data on the storage node that owns the
+                  volume, on a best-effort basis. It is not Kubernetes pod affinity.
                 type: boolean
               fabricType:
                 description: FabricType defines the storage fabric type.

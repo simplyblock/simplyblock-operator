@@ -210,9 +210,11 @@ type BackupSpec struct {
 	// +kubebuilder:validation:Required
 	BlobStore string `json:"blobStore"`
 
-	// BackupName is the FoundationDBBackup to create or trigger. Absent uses the
-	// one already configured for the cluster, and fails when there is none and
-	// no name to create.
+	// BackupName is the FoundationDBBackup to create or trigger, in the control
+	// plane's namespace. Absent is `simplyblock-fdb-cluster`. A backup of that
+	// name that exists is set running if it is not already; one that does not is
+	// created for the control plane's FoundationDB cluster with BlobStore as its
+	// destination.
 	// +optional
 	BackupName string `json:"backupName,omitempty"`
 }
