@@ -25,14 +25,21 @@ const (
 
 	// StorageClassAssigned says a class now names this pool.
 	StorageClassAssigned = "StorageClassAssigned"
-	// StorageClassCreated says the operator wrote the class for a default pool.
+	// StorageClassCreated says the operator wrote the pool's class: the
+	// default pool's, or the one spec.storageClass asked for.
 	StorageClassCreated = "StorageClassCreated"
-	// StorageClassNameTaken says the name the default pool's class would have
-	// had belongs to somebody else's class. A StorageClass is cluster-scoped, so
+	// StorageClassNameTaken says the name the pool's class would have had
+	// belongs to somebody else's class. A StorageClass is cluster-scoped, so
 	// this is reachable without anybody touching this namespace, and the pool is
-	// left without a default class rather than credited with one that
+	// left without a class of its own rather than credited with one that
 	// provisions elsewhere.
 	StorageClassNameTaken = "StorageClassNameTaken"
+	// StorageClassReplaced says the pool's class was written for an earlier
+	// cluster of the same name, which a reinstall leaves behind because a
+	// StorageClass is cluster-scoped, and was deleted and written again for
+	// this one. Its parameters are immutable, so nothing short of that changes
+	// the cluster its claims are provisioned on.
+	StorageClassReplaced = "StorageClassReplaced"
 	// QoSParameterConflict says an assigned class states one ceiling under two
 	// spellings. The pool controller raises it when it indexes the class, which
 	// is usually well before anybody's claim reaches it, and the CSI driver

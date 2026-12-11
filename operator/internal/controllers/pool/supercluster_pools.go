@@ -128,8 +128,8 @@ func (r *StoragePoolReconciler) reconcileSuperclusterPool(
 		}
 	}
 	if supercluster.Status.UUID != "" {
-		if err := r.ensureDefaultClass(ctx, p, supercluster.Status.UUID); err != nil {
-			log.Error(err, "writing the default pool's storage class")
+		if err := r.ensurePoolClass(ctx, p, supercluster.Status.UUID); err != nil {
+			log.Error(err, "writing the pool's storage class")
 			return ctrl.Result{RequeueAfter: requeueNotReady}, nil
 		}
 	}
