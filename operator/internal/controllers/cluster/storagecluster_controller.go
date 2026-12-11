@@ -872,7 +872,7 @@ func (r *StorageClusterReconciler) sync(
 		return ctrl.Result{RequeueAfter: clusterResync}, nil
 	}
 	r.recordLeaderSite(readCtx, cluster, reading)
-	r.recordBackupConfig(readCtx, cluster)
+	r.recordBackupConfig(readCtx, cluster, reading)
 	before := cluster.Status.Stretched.DeepCopy()
 	previousStatus := cluster.Status.Status
 
@@ -1001,6 +1001,9 @@ func (r *StorageClusterReconciler) reading(
 		WriteProtectionV2:     response.WriteProtectionV2,
 		DefaultSpdkImage:      response.DefaultSpdkImage,
 		DefaultSpdkProxyImage: response.DefaultSpdkProxyImage,
+
+		BackupConfigured:    response.BackupConfigured,
+		BackupStoreChanging: response.BackupStoreChanging,
 	}, nil
 }
 
@@ -1378,19 +1381,28 @@ func (r *StorageClusterReconciler) backupConfig(
 	}, nil
 }
 
-// recordBackupConfig sends spec.backup to the control plane. Whether that is
-// still necessary is not tracked anywhere of this reconciler's own: spec.backup
-// is settable once, so its presence already says everything there is to say --
-// set, or not -- and a cluster that had it sent already (at creation, or by an
-// earlier pass of this one) answers with errs.ErrAlreadyExists, which is the
-// ordinary outcome of every such pass and carries nothing to report.
+// recordBackupConfig sends spec.backup to the control plane on every pass.
+// Whether that is still necessary is not tracked anywhere of this reconciler's
+// own: the control plane compares it with the store it holds and answers
+// whether this send started anything. The cluster's own store again -- every
+// pass after the one that set it -- changes nothing and is no news.
 //
-// The StorageCluster validating webhook refuses a content change to an
-// already-configured spec.backup before it ever reaches here, so a 400 past
-// that point is a genuine refusal -- an invalid location or credentials, not
-// a change the webhook let through -- and is reported rather than swallowed.
+// A send that starts something is reported once: a first store as
+// BackupConfigured, an edited one on a cluster that already has a store as
+// BackupStoreChangeStarted, the control plane then moving the store in the
+// background (status.tasks shows the move). A control plane that predates
+// moves answers a first store as "nothing changed", which reading -- taken
+// before the send -- tells apart: the cluster had no store, so this send set
+// it.
+//
+// A conflict (errs.ErrAlreadyExists) is a move already in progress, or a
+// control plane that predates moves and holds a store; the webhook refuses
+// the edits that would meet either, so the conflict is a pass's ordinary
+// answer and silent. A 400 past the webhook is a genuine refusal -- an invalid
+// location or credentials, or a store that changes how the existing objects
+// are read -- and is reported rather than swallowed.
 func (r *StorageClusterReconciler) recordBackupConfig(
-	ctx context.Context, cluster *simplyblockv1alpha2.StorageCluster,
+	ctx context.Context, cluster *simplyblockv1alpha2.StorageCluster, reading subscriptions.ClusterDTO,
 ) {
 	if cluster.Spec.Backup == nil {
 		return
@@ -1405,7 +1417,8 @@ func (r *StorageClusterReconciler) recordBackupConfig(
 	if backup == nil {
 		return
 	}
-	if err := r.API.SetClusterBackupConfig(ctx, cluster.Status.UUID, *backup); err != nil {
+	started, err := r.API.SetClusterBackupConfig(ctx, cluster.Status.UUID, *backup)
+	if err != nil {
 		if errors.Is(err, errs.ErrAlreadyExists) {
 			return
 		}
@@ -1413,8 +1426,16 @@ func (r *StorageClusterReconciler) recordBackupConfig(
 			"the backup location was refused: %s", err)
 		return
 	}
-	r.Recorder.Eventf(cluster, nil, corev1.EventTypeNormal, BackupConfigured, BackupConfigured,
-		"the cluster's backup location is now configured")
+	switch {
+	case started && reading.BackupConfigured:
+		r.Recorder.Eventf(cluster, nil, corev1.EventTypeNormal, BackupStoreChangeStarted, BackupStoreChangeStarted,
+			"moving the backup store to bucket %s: the objects of the old bucket are copied there, and "+
+				"backups, restores, and deletes wait until the move ends; the old bucket is left as it is",
+			backup.BucketName)
+	case started || !reading.BackupConfigured:
+		r.Recorder.Eventf(cluster, nil, corev1.EventTypeNormal, BackupConfigured, BackupConfigured,
+			"the cluster's backup location is now configured")
+	}
 }
 
 // kmsConfig is the key store's endpoint. The regrouping under spec.kms is

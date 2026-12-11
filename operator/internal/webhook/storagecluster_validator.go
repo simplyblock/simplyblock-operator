@@ -192,14 +192,15 @@ func (v *StorageClusterValidator) admitSupercluster(req admission.Request) admis
 		name, strings.Join(refused, ", ")))
 }
 
-// admitBackupConfigChange refuses a content change to an already-configured
-// spec.backup. spec.backup cannot be cleared once set -- a CEL rule on
-// StorageClusterSpec, a fact about the object's own fields that needs no
-// external read. Whether a *content* change (bucket, region, credentials)
-// would still be accepted is a different question: the control plane settles
-// it once, at the first successful PUT, and nothing about that acceptance is
-// recorded on the CR, so answering it needs the control plane's own record --
-// exactly the kind of fact CEL cannot reach.
+// admitBackupConfigChange refuses a content change to spec.backup that the
+// control plane would refuse. spec.backup cannot be cleared once set -- a CEL
+// rule on StorageClusterSpec, a fact about the object's own fields that needs no
+// external read. Whether a *content* change (bucket, region, credentials) would
+// be accepted needs the control plane's own record, exactly the kind of fact
+// CEL cannot reach: a cluster with a store moves it to the new one, unless a
+// move is already in progress, or the control plane predates moves and refuses
+// to change a store it holds. Refusing those here says so while the user is
+// looking, instead of leaving an edit on the object that is never applied.
 func (v *StorageClusterValidator) admitBackupConfigChange(
 	ctx context.Context, req admission.Request, newCluster *simplyblockv1alpha2.StorageCluster,
 ) admission.Response {
@@ -237,10 +238,17 @@ func (v *StorageClusterValidator) admitBackupConfigChange(
 	if err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
 	}
-	if reading.BackupConfigured {
+	switch {
+	case !reading.BackupConfigured:
+		return admission.Allowed("")
+	case reading.BackupStoreChanging == nil:
 		return admission.Denied(
 			"spec.backup cannot be changed: the control plane already holds a backup configuration " +
-				"for this cluster")
+				"for this cluster, and its version cannot move a backup store")
+	case *reading.BackupStoreChanging:
+		return admission.Denied(
+			"spec.backup cannot be changed while a backup store change is in progress: edit it again " +
+				"once the s3_backup_store_change task has left status.tasks")
 	}
 	return admission.Allowed("")
 }
