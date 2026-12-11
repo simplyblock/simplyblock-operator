@@ -55,6 +55,7 @@ spec:
   # The sidecar publishes a CSIAddonsNode, so it runs only where the chart (or
   # the cluster) provides the csiaddons.openshift.io CRDs.
   enableCSIAddons: {{ .Values.csiaddons.create }}
+  enableSnapshotMetadata: {{ .Values.driver.enableSnapshotMetadata | default false }}
   # Loads nvme-tcp on Ubuntu workers before the node plugin starts.
   enableNVMeTCPModuleInstall: {{ .Values.driver.enableNVMeTCPModuleInstall | default false }}
   # Reported to the scheduler by the node plugin; 0 is no limit.

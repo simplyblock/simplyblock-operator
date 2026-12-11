@@ -140,6 +140,7 @@ func TestSidecarsDefaultToTheOperatorsRelease(t *testing.T) {
 		healthMonitor:       defaultHealthMonitorImage,
 		nodeDriverRegistrar: defaultNodeDriverRegistrarImage,
 		csiAddons:           defaultCSIAddonsImage,
+		snapshotMetadata:    defaultSnapshotMetadataImage,
 	}
 	if got != want {
 		t.Errorf("sidecars = %+v, want %+v", got, want)
@@ -172,6 +173,7 @@ func TestEveryDefaultSidecarComesFromTheSimplyblockRegistry(t *testing.T) {
 		"healthMonitor":       s.healthMonitor,
 		"nodeDriverRegistrar": s.nodeDriverRegistrar,
 		"csiAddons":           s.csiAddons,
+		"snapshotMetadata":    s.snapshotMetadata,
 	} {
 		if !strings.HasPrefix(image, registry) {
 			t.Errorf("%s default = %q, want an image under %s", name, image, registry)

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
-// The seven CSI sidecar images, and which of them a deployment gets.
+// The eight CSI sidecar images, and which of them a deployment gets.
 //
 // The versions below are this operator release's, meaning the combination it was
 // tested against, and spec.sidecarImages overrides one at a time. The field
@@ -46,6 +46,13 @@ const (
 	// quay.io/simplyblock-io, so an air-gapped installation mirrors one
 	// registry namespace for every image the driver runs.
 	defaultCSIAddonsImage = "quay.io/simplyblock-io/csi-addons-k8s-sidecar:v0.15.0"
+	// defaultSnapshotMetadataImage is upstream's external-snapshot-metadata
+	// v1.2.0 (registry.k8s.io/sig-storage/csi-snapshot-metadata), the first
+	// release that honors --audience, copied to quay.io/simplyblock-io like
+	// the rest of the set with `skopeo copy --all`, which keeps every
+	// architecture and the upstream digest. `make check-sidecar-images`
+	// fails until the copy exists.
+	defaultSnapshotMetadataImage = "quay.io/simplyblock-io/csi-snapshot-metadata:v1.2.0"
 )
 
 // The csi-snapshotter releases for the newer versions of
@@ -107,6 +114,7 @@ type resolvedSidecars struct {
 	healthMonitor       string
 	nodeDriverRegistrar string
 	csiAddons           string
+	snapshotMetadata    string
 }
 
 func sidecars(d *simplyblockv1alpha2.SimplyblockDriver) resolvedSidecars {
@@ -119,6 +127,7 @@ func sidecars(d *simplyblockv1alpha2.SimplyblockDriver) resolvedSidecars {
 		healthMonitor:       orDefault(string(o.HealthMonitor), defaultHealthMonitorImage),
 		nodeDriverRegistrar: orDefault(string(o.NodeDriverRegistrar), defaultNodeDriverRegistrarImage),
 		csiAddons:           orDefault(string(o.CSIAddons), defaultCSIAddonsImage),
+		snapshotMetadata:    orDefault(string(o.SnapshotMetadata), defaultSnapshotMetadataImage),
 	}
 }
 

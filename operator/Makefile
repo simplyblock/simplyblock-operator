@@ -167,6 +167,13 @@ vet: ## Run go vet against code.
 test: manifests generate fmt vet setup-envtest ## Run tests.
 	KUBEBUILDER_ASSETS="$(ENVTEST_ASSETS)" go test $$(go list ./... | grep -v /e2e) -coverprofile cover.out
 
+# The unit suite stays offline, so the check that every default sidecar image
+# exists in its registry is a target of its own. Run it after moving a sidecar
+# default in internal/controllers/driver/sidecars.go.
+.PHONY: check-sidecar-images
+check-sidecar-images: ## Check that every default CSI sidecar image can be pulled.
+	SB_CHECK_REGISTRY=1 go test ./internal/controllers/driver -run '^TestEveryDefaultSidecarImageIsPullable$$' -count=1 -v
+
 # TODO(user): To use a different vendor for e2e tests, modify the setup under 'tests/e2e'.
 # The default setup assumes Kind is pre-installed and builds/loads the Manager Docker image locally.
 # CertManager is installed by default; skip with:
