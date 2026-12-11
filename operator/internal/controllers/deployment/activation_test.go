@@ -607,15 +607,6 @@ func TestALateActivationIsNotObservedAsAnExpansion(t *testing.T) {
 	}
 }
 
-func raisedOps(t *testing.T, c client.Client) int {
-	t.Helper()
-	var ops simplyblockv1alpha2.StorageClusterOpsList
-	if err := c.List(context.Background(), &ops); err != nil {
-		t.Fatalf("listing the operations: %v", err)
-	}
-	return len(ops.Items)
-}
-
 func emitted(r *ClusterDeploymentConfigReconciler, reason string) bool {
 	recorder, ok := r.Recorder.(*events.FakeRecorder)
 	if !ok {

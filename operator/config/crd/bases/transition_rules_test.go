@@ -346,23 +346,6 @@ func TestOperatorOpsUpdateRules(t *testing.T) {
 	})
 }
 
-func siteDeployment() *simplyblockv1alpha2.StorageSiteDeployment {
-	return &simplyblockv1alpha2.StorageSiteDeployment{
-		Spec: simplyblockv1alpha2.StorageSiteDeploymentSpec{Cluster: "site-a", SiteNamespace: "simplyblock"},
-	}
-}
-
-func asSiteDeployment(f func(*simplyblockv1alpha2.StorageSiteDeploymentSpec)) func(client.Object) {
-	return func(o client.Object) { f(&o.(*simplyblockv1alpha2.StorageSiteDeployment).Spec) }
-}
-
-func approvedSiteDeployment() *simplyblockv1alpha2.StorageSiteDeployment {
-	d := siteDeployment()
-	d.Spec.Approved = true
-	d.Spec.Sizing = &simplyblockv1alpha2.StorageSiteSizing{VCPUCount: ptr.To(int32(4))}
-	return d
-}
-
 func TestStorageBackupPolicyUpdateRules(t *testing.T) {
 	policy := func(group string, selector *metav1.LabelSelector) *simplyblockv1alpha2.StorageBackupPolicy {
 		return &simplyblockv1alpha2.StorageBackupPolicy{Spec: simplyblockv1alpha2.StorageBackupPolicySpec{

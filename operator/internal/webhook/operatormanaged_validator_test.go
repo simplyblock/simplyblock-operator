@@ -23,6 +23,9 @@ import (
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 )
 
+// csiWriter is the writer name the CSI driver is known by.
+const csiWriter = "csi"
+
 const (
 	testOperator = "system:serviceaccount:simplyblock:simplyblock-operator"
 	testUser     = "alice"
@@ -103,7 +106,7 @@ func TestAWriterIsAdmittedOnlyWhereItIsNamed(t *testing.T) {
 	const csiController = "system:serviceaccount:simplyblock:simplyblock-csi-controller-sa"
 	v := operatorManagedValidator(t)
 	v.ResolveWriter = func(_ context.Context, writer string) ([]string, error) {
-		if writer == "csi" {
+		if writer == csiWriter {
 			return []string{csiController}, nil
 		}
 		return nil, nil
@@ -266,10 +269,10 @@ func TestAWriterResolvedAtRequestTimeIsAdmitted(t *testing.T) {
 	const csiController = "system:serviceaccount:simplyblock:simplyblock-csi-controller-sa"
 	v := operatorManagedValidator(t)
 	v.Fields = map[schema.GroupVersionKind][]OperatorManagedField{gvk: {
-		{Path: "spec.sizeBytes", Segments: []string{"spec", "sizeBytes"}, Writers: []string{"csi"}},
+		{Path: "spec.sizeBytes", Segments: []string{"spec", "sizeBytes"}, Writers: []string{csiWriter}},
 	}}
 	v.ResolveWriter = func(_ context.Context, writer string) ([]string, error) {
-		if writer == "csi" {
+		if writer == csiWriter {
 			return []string{csiController}, nil
 		}
 		return nil, nil
@@ -290,7 +293,7 @@ func TestOnlyTheCSIControllerResizesAnExport(t *testing.T) {
 	gvk := simplyblockv1alpha2.GroupVersion.WithKind("NFSExport")
 	v := operatorManagedValidator(t)
 	v.ResolveWriter = func(_ context.Context, writer string) ([]string, error) {
-		if writer == "csi" {
+		if writer == csiWriter {
 			return []string{csiController}, nil
 		}
 		return nil, nil
