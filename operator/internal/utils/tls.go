@@ -55,6 +55,8 @@ func BuildServiceServingCertificate(namespace, serviceName, secretName string) *
 					"name": CertManagerClusterIssuerName,
 				},
 				"dnsNames": dnsNames,
+				// Stated, because cert-manager's default adds key encipherment.
+				"usages": []any{"digital signature"},
 			},
 		},
 	}

@@ -106,7 +106,7 @@ func EnsureCertManagerIssuerChain(ctx context.Context, c client.Client, namespac
 			"secretName": caBundleSecretName,
 			"commonName": caBundleCertificateName,
 			"issuerRef":  map[string]any{"kind": "ClusterIssuer", "name": CAIssuerName},
-			"usages":     []any{"digital signature", "key encipherment"},
+			"usages":     []any{"digital signature"},
 		}),
 		// The operator's own client certificate for mutual TLS. cert-manager
 		// puts the CA beside it, so this one Secret is all the operator mounts.
@@ -114,7 +114,7 @@ func EnsureCertManagerIssuerChain(ctx context.Context, c client.Client, namespac
 			"secretName": OperatorClientSecretName,
 			"commonName": "simplyblock-operator",
 			"issuerRef":  map[string]any{"kind": "ClusterIssuer", "name": CAIssuerName},
-			"usages":     []any{"digital signature", "key encipherment", "client auth"},
+			"usages":     []any{"digital signature", "client auth"},
 		}),
 		// The CSI link's serving certificate, on every install: OLM has no
 		// chart to issue it. The plugins verify it with the chain's CA.
@@ -127,7 +127,7 @@ func EnsureCertManagerIssuerChain(ctx context.Context, c client.Client, namespac
 				csiLinkServiceName + "." + namespace + ".svc",
 			},
 			"issuerRef": map[string]any{"kind": "ClusterIssuer", "name": CAIssuerName},
-			"usages":    []any{"digital signature", "key encipherment", "server auth"},
+			"usages":    []any{"digital signature", "server auth"},
 		}),
 	})
 }

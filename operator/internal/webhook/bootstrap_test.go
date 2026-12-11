@@ -162,6 +162,11 @@ func TestBootstrapIssuesACertForTheWebhookServiceName(t *testing.T) {
 	if err := cert.VerifyHostname(b.dnsName); err != nil {
 		t.Errorf("serving cert is not valid for %q: %v", b.dnsName, err)
 	}
+	// Nothing negotiates RSA key transport, and ML-DSA keys reject the usage
+	// (RFC 9881).
+	if cert.KeyUsage&x509.KeyUsageKeyEncipherment != 0 {
+		t.Error("serving cert requests key encipherment")
+	}
 }
 
 // Running twice must not issue a second CA: the operator restarts, and a fresh CA
