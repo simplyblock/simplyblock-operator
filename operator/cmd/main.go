@@ -494,7 +494,7 @@ func main() {
 	// bundle, and the operator stops (design-image-list.md §11).
 	// The overrides are read from the manager's cache, and from the API server
 	// until it has started, as when the install's images are resolved below.
-	imageConfig := imageConfigFromEnv(distribution, servedAPIs.NewestVersion)
+	imageConfig := imageConfigFromEnv(distribution, servedAPIs.NewestVersion, servedAPIs.ResourceServed)
 	imageConfig.Overrides = &images.ConfigMapOverrides{
 		Reader: mgr.GetClient(), Fallback: mgr.GetAPIReader(), Namespace: operatorNamespace,
 	}

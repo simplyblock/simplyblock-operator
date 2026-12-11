@@ -428,19 +428,32 @@ An alternative names one or more of three matchers:
   so the matcher names the version the component should talk to there. A
   built-in group version qualifies as much as a CRD, since what decides an image
   is the API the component talks to, not who installed it.
+- **`resources`** narrows `apiVersion` to the versions at which the cluster
+  serves every resource named, by its plural. A group serves a version as soon
+  as one of its CRDs does, and a CRD an earlier release left behind is enough:
+  a cluster keeping only `volumegroupsnapshotclasses` at `v1` serves
+  `groupsnapshot.storage.k8s.io/v1`, while the snapshotter at that version
+  finds no `VolumeGroupSnapshot` CRD and turns group snapshots off. A version
+  serving only some of the resources is passed over, and the next older
+  version the entry names is asked. Every alternative naming one `apiVersion`
+  names the same resources, because whether a version is usable is one answer
+  for the entry. `csi-snapshotter` and `snapshot-controller` carry the same
+  versions and the same three resources, so the sidecar and the controller
+  always run one external-snapshotter release, and the driver's group snapshot
+  gate asks the same question (§7).
 
-An alternative matches when every matcher it names holds. Among the matching
-alternatives, the one naming more matchers wins. Where none matches, `image`
-applies.
+An alternative matches when every matcher it names holds. A matching rejection
+wins outright. Otherwise, among the matching alternatives, the one naming more
+matchers wins. Where none matches, `image` applies.
 
 ```
 match(entry, cluster):
     candidates = [a for a in entry.alternatives if all(m holds for m in a.matchers)]
+    if any(a.reject for a in candidates): return REJECTED
     if empty(candidates): return entry.image
     best = max(len(a.matchers) for a in candidates)
     winners = [a for a in candidates if len(a.matchers) == best]
     # validation (§4.4) guarantees len(winners) == 1
-    if winners[0].reject: return REJECTED
     return winners[0].image
 ```
 
@@ -524,8 +537,10 @@ rewritten whenever the variable is set.
 An alternative with `reject: true` carries no image. Where it wins, the
 component is not deployed. The snapshot controller of §4.1 is rejected on
 OpenShift, which runs its own through the cluster storage operator. A rejecting
-alternative takes part in matching like any other, so a more specific
-alternative still beats it, and the tie check of §4.4 counts it.
+alternative that holds wins over every image alternative, however many matchers
+that one names, so one `environment: OpenShift` rejection covers every
+`apiVersion` alternative of the entry, and the tie check of §4.4 never counts
+it against an image.
 
 A rejection is final for the cluster. Neither `overrides.yaml` nor a per-cluster
 key deploys a rejected component (§8.4). An object field does not either, since
@@ -558,8 +573,8 @@ built:
   (each `inventory.Distribution` value), channel (`Upstream` and each declared
   channel), and served state of each group the entry's alternatives name (no
   named version served, or one of them the newest served) resolves to one image
-  or one rejection without two winners of equal specificity. A rejecting and an
-  image-carrying winner of equal specificity are a tie.
+  or one rejection without two image-carrying winners of equal specificity. A
+  rejection that holds settles the combination, so it ties with nothing.
 - **Channel completeness.** Under each declared channel, every entry that is
   deployed and not rejected resolves, on the channel's `environment` in every
   served state, to an image on one of the channel's `registries`: through a
@@ -1284,17 +1299,21 @@ asked once.
 
 ### 7.4 Callers After the Move
 
-| Today                                                  | After                                                                                                                                                                                                                           |
-|--------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `serverHasGroup`, `serverHasResource` in `cmd/main.go` | `served.GroupServed`, `served.ResourceServed`. Both helpers and their getter interfaces are deleted                                                                                                                             |
-| `serverGroups`, `kindServed` in `atlas-lib/inventory`  | `served.Groups`, `served.ResourceServed`                                                                                                                                                                                        |
-| `DiscoveredSnapshotAPI` in the driver controller       | The `SnapshotAPI` interface stays as the driver's seam. Its implementation is `Cache.GroupVersionServed` for `snapshot.storage.k8s.io/v1` and `Cache.NewestVersion` over `groupsnapshot.Versions`, and its own cache is deleted |
-| `groupsnapshot.get`, `address` in `upgrade/discover`   | `served.KindMapping`                                                                                                                                                                                                            |
-| `Prerequisite.Present`, `servedPrometheusKinds`        | `served.KindServed`. `servedPrometheusKinds` keeps its per-reconcile map                                                                                                                                                        |
+| Today                                                  | After                                                                                                                                                                                                                                                                |
+|--------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `serverHasGroup`, `serverHasResource` in `cmd/main.go` | `served.GroupServed`, `served.ResourceServed`. Both helpers and their getter interfaces are deleted                                                                                                                                                                  |
+| `serverGroups`, `kindServed` in `atlas-lib/inventory`  | `served.Groups`, `served.ResourceServed`                                                                                                                                                                                                                             |
+| `DiscoveredSnapshotAPI` in the driver controller       | The `SnapshotAPI` interface stays as the driver's seam. Its implementation is `Cache.GroupVersionServed` for `snapshot.storage.k8s.io/v1` and `Cache.NewestVersionServing` over `groupsnapshot.Versions` and `groupsnapshot.Resources`, and its own cache is deleted |
+| `groupsnapshot.get`, `address` in `upgrade/discover`   | `served.KindMapping`                                                                                                                                                                                                                                                 |
+| `Prerequisite.Present`, `servedPrometheusKinds`        | `served.KindServed`. `servedPrometheusKinds` keeps its per-reconcile map                                                                                                                                                                                             |
 
 The resolver's `apiVersion` matcher is `Cache.NewestVersion`, asked with the
 versions the entry's alternatives name for the group, in version priority
-order. The tie check of §4.4 enumerates the served states of a group as the
+order. Where the alternatives name `resources` for the version it answers,
+`Cache.ResourceServed` is asked for each, and a version missing one is passed
+over for the next. `Cache.NewestVersionServing` is the same question asked in
+one call, for a caller that knows its resources, such as the driver's group
+snapshot gate. The tie check of §4.4 enumerates the served states of a group as the
 answers of that one function, so the check and the runtime read the same
 question.
 
@@ -2095,6 +2114,11 @@ type Alternative struct {
 	// APIVersion holds where this group version is the newest the cluster
 	// serves among those the entry names for its group.
 	APIVersion string `json:"apiVersion,omitempty"`
+
+	// Resources narrows APIVersion: the version holds only where the cluster
+	// serves every resource named, by its plural, at that version. Every
+	// alternative naming the same apiVersion names the same resources.
+	Resources []string `json:"resources,omitempty"`
 
 	// Image is written as the entry's Image is. Empty when Reject is set.
 	Image string `json:"image,omitempty"`

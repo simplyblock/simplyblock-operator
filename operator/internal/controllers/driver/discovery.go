@@ -41,13 +41,17 @@ type DiscoveredSnapshotAPI struct {
 }
 
 // GroupSnapshotAPIVersion reports the newest version of
-// groupsnapshot.storage.k8s.io the cluster serves, or the empty string when it
-// serves none. Every error other than a version that is not served is returned.
+// groupsnapshot.storage.k8s.io at which the cluster serves every group
+// snapshot resource, or the empty string when there is none. A version serving
+// only some of them, such as a class CRD left behind by an earlier release, is
+// passed over, as the image list's snapshot entries pass it over. Every error
+// other than a version that is not served is returned.
 func (d *DiscoveredSnapshotAPI) GroupSnapshotAPIVersion(ctx context.Context) (string, error) {
 	if d.Served == nil {
 		return "", errNoServedCache
 	}
-	return d.Served.NewestVersion(ctx, groupsnapshotapi.Group, groupsnapshotapi.Versions...)
+	return d.Served.NewestVersionServing(ctx, groupsnapshotapi.Group, groupsnapshotapi.Resources,
+		groupsnapshotapi.Versions...)
 }
 
 // SnapshotAPIServed reports whether the cluster serves

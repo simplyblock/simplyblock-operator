@@ -191,7 +191,7 @@ func (r *Resolver) record(ctx context.Context, name Name, extra map[Name]Referen
 	if !errors.Is(err, ErrRejected) {
 		return res, err
 	}
-	m, merr := r.list.Images[name].Match(ctx, r.env, r.newest)
+	m, merr := r.list.Images[name].Match(ctx, r.env, r.newest, r.served)
 	if merr != nil {
 		return Resolution{}, merr
 	}

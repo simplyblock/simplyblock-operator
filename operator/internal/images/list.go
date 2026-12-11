@@ -129,6 +129,13 @@ type Alternative struct {
 	// APIVersion holds where the cluster serves this group version.
 	APIVersion string `json:"apiVersion,omitempty"`
 
+	// Resources narrows APIVersion: the version holds only where the cluster
+	// serves every resource named, by its plural, at that version. A group
+	// can serve a version through one CRD left behind by an earlier release
+	// while the resources a component needs are missing. Every alternative
+	// naming the same apiVersion names the same resources.
+	Resources []string `json:"resources,omitempty"`
+
 	// Image is written as the entry's Image is. Empty when Reject is set.
 	Image string `json:"image,omitempty"`
 

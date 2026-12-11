@@ -30,6 +30,11 @@ type Environment struct {
 // the empty string. At runtime it is served.Cache.NewestVersion.
 type NewestFunc func(ctx context.Context, group string, versions ...string) (string, error)
 
+// ServedFunc reports whether the cluster serves a resource at a group
+// version. At runtime it is served.Cache.ResourceServed. Nil counts every
+// resource as served wherever its version is.
+type ServedFunc func(ctx context.Context, gvr schema.GroupVersionResource) (bool, error)
+
 // Matched is the outcome of matching one entry.
 type Matched struct {
 	// Image is the winning alternative's image, or the entry's. Empty when
@@ -126,29 +131,107 @@ func (e *TieError) Error() string {
 	return msg
 }
 
-// Match matches the entry against the environment and the newest served
-// version of every group its alternatives name. newest is asked only when an
-// alternative names an apiVersion, and once per group.
-func (e Entry) Match(ctx context.Context, env Environment, newest NewestFunc) (Matched, error) {
+// Match matches the entry against the environment and the newest usable
+// version of every group its alternatives name: the newest served version at
+// which every resource the alternatives name for it is served as well. newest
+// is asked only when an alternative names an apiVersion.
+func (e Entry) Match(ctx context.Context, env Environment, newest NewestFunc, served ServedFunc) (Matched, error) {
 	answers := map[string]string{}
 	for group, versions := range e.Groups() {
-		v, err := newest(ctx, group, versions...)
+		v, err := e.newestUsable(ctx, group, versions, newest, served)
 		if err != nil {
-			return Matched{}, fmt.Errorf("ask which version of %s is served: %w", group, err)
+			return Matched{}, err
 		}
 		answers[group] = v
 	}
 	return e.match(env, answers)
 }
 
+// newestUsable asks for the newest served of versions, and passes over each
+// whose named resources are not all served, the empty string where none is
+// left.
+func (e Entry) newestUsable(
+	ctx context.Context, group string, versions []string, newest NewestFunc, served ServedFunc,
+) (string, error) {
+	remaining := slices.Clone(versions)
+	for len(remaining) > 0 {
+		v, err := newest(ctx, group, remaining...)
+		if err != nil {
+			return "", fmt.Errorf("ask which version of %s is served: %w", group, err)
+		}
+		if v == "" {
+			return "", nil
+		}
+		complete, err := e.resourcesServed(ctx, schema.GroupVersion{Group: group, Version: v}, served)
+		if err != nil {
+			return "", err
+		}
+		if complete {
+			return v, nil
+		}
+		remaining = slices.DeleteFunc(remaining, func(r string) bool { return r == v })
+	}
+	return "", nil
+}
+
+// resourcesServed reports whether the cluster serves every resource the
+// entry's alternatives name at gv.
+func (e Entry) resourcesServed(ctx context.Context, gv schema.GroupVersion, served ServedFunc) (bool, error) {
+	if served == nil {
+		return true, nil
+	}
+	for _, resource := range e.Resources(gv) {
+		ok, err := served(ctx, gv.WithResource(resource))
+		if err != nil {
+			return false, fmt.Errorf("ask whether %s is served at %s: %w", resource, gv, err)
+		}
+		if !ok {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// Resources lists the resources the entry's alternatives name at gv.
+// Validation holds every alternative naming gv to the same list.
+func (e Entry) Resources(gv schema.GroupVersion) []string {
+	for _, a := range e.Alternatives {
+		if a.APIVersion == gv.String() && len(a.Resources) > 0 {
+			return a.Resources
+		}
+	}
+	return nil
+}
+
+// NamesResources reports whether any alternative of the list names resources.
+func (l *List) NamesResources() bool {
+	for _, e := range l.Images {
+		for _, a := range e.Alternatives {
+			if len(a.Resources) > 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // match is Match over the newest served version of every group the entry
 // names, the empty string where none is served.
+//
+// A rejection that holds wins outright, whatever an image alternative names:
+// it states that the platform owns the component, which no more specific
+// image overrides. Among image alternatives, the most specific wins.
 func (e Entry) match(env Environment, served map[string]string) (Matched, error) {
+	for i := range e.Alternatives {
+		if a := &e.Alternatives[i]; a.Reject && a.holds(env, served) {
+			return Matched{Rejected: true, Alternative: a}, nil
+		}
+	}
 	var winner *Alternative
 	tie := false
 	for i := range e.Alternatives {
 		a := &e.Alternatives[i]
-		if !a.holds(env, served) {
+		if a.Reject || !a.holds(env, served) {
 			continue
 		}
 		switch {
@@ -164,13 +247,10 @@ func (e Entry) match(env Environment, served map[string]string) (Matched, error)
 	if tie {
 		for i := range e.Alternatives {
 			a := &e.Alternatives[i]
-			if a != winner && a.holds(env, served) && a.specificity() == winner.specificity() {
+			if a != winner && !a.Reject && a.holds(env, served) && a.specificity() == winner.specificity() {
 				return Matched{}, &TieError{A: winner.Matchers(), B: a.Matchers()}
 			}
 		}
-	}
-	if winner.Reject {
-		return Matched{Rejected: true, Alternative: winner}, nil
 	}
 	return Matched{Image: winner.Image, Alternative: winner}, nil
 }

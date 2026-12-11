@@ -114,6 +114,7 @@ func (l *List) validateEntry(name Name) []error {
 		seen[matchers] = true
 		errs = append(errs, l.validateAlternative(a)...)
 	}
+	errs = append(errs, sameResourcesPerVersion(e)...)
 	if len(errs) > 0 {
 		// The enumeration below assumes well-formed alternatives.
 		return errs
@@ -145,6 +146,38 @@ func (l *List) validateAlternative(a *Alternative) []error {
 	if a.APIVersion != "" {
 		if gv, err := schema.ParseGroupVersion(a.APIVersion); err != nil || gv.Group == "" || gv.Version == "" {
 			errs = append(errs, fmt.Errorf("alternative %s: apiVersion %q is not group/version", matchers, a.APIVersion))
+		}
+	}
+	if len(a.Resources) > 0 && a.APIVersion == "" {
+		errs = append(errs, fmt.Errorf("alternative %s names resources without an apiVersion", matchers))
+	}
+	for _, r := range a.Resources {
+		if r == "" || strings.ContainsAny(r, "/. ") || strings.ToLower(r) != r {
+			errs = append(errs, fmt.Errorf("alternative %s: resources entry %q is not a resource's plural", matchers, r))
+		}
+	}
+	return errs
+}
+
+// sameResourcesPerVersion refuses two alternatives that name one apiVersion
+// with different resources, since whether a version is usable is one answer
+// for the entry.
+func sameResourcesPerVersion(e Entry) []error {
+	var errs []error
+	first := map[string][]string{}
+	for _, a := range e.Alternatives {
+		if a.APIVersion == "" {
+			continue
+		}
+		want := slices.Sorted(slices.Values(a.Resources))
+		got, ok := first[a.APIVersion]
+		if !ok {
+			first[a.APIVersion] = want
+			continue
+		}
+		if !slices.Equal(got, want) {
+			errs = append(errs, fmt.Errorf("alternatives naming apiVersion %s name different resources (%v and %v)",
+				a.APIVersion, got, want))
 		}
 	}
 	return errs

@@ -134,3 +134,35 @@ func resources(ctx context.Context, d ResourceLister, gv schema.GroupVersion) (*
 	}
 	return list, true, nil
 }
+
+// NewestVersionServing returns the first of versions, in the caller's order of
+// preference, at which the server serves every one of names for group, or
+// the empty string when there is none. A version serving only some of them,
+// such as one CRD an earlier release left behind, is passed over, since the
+// component asking needs them all. It reads one resource list per version and
+// stops at the first error, as NewestVersion does. Without names it is
+// NewestVersion.
+func NewestVersionServing(
+	ctx context.Context, d ResourceLister, group string, names []string, versions ...string,
+) (string, error) {
+	for _, version := range versions {
+		list, served, err := resources(ctx, d, schema.GroupVersion{Group: group, Version: version})
+		if err != nil {
+			return "", err
+		}
+		if served && listsAll(list, names) {
+			return version, nil
+		}
+	}
+	return "", nil
+}
+
+// listsAll reports whether the resource list names every one of names.
+func listsAll(list *metav1.APIResourceList, names []string) bool {
+	for _, name := range names {
+		if !slices.ContainsFunc(list.APIResources, func(r metav1.APIResource) bool { return r.Name == name }) {
+			return false
+		}
+	}
+	return true
+}

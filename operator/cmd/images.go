@@ -52,7 +52,9 @@ import (
 
 // imageConfigFromEnv is the resolver configuration the manager runs with,
 // from its environment, on the given distribution.
-func imageConfigFromEnv(distribution inventory.Distribution, newest images.NewestFunc) images.Config {
+func imageConfigFromEnv(
+	distribution inventory.Distribution, newest images.NewestFunc, resourceServed images.ServedFunc,
+) images.Config {
 	return images.Config{
 		ListPath:       os.Getenv("SB_IMAGE_LIST"),
 		Distribution:   distribution,
@@ -60,6 +62,7 @@ func imageConfigFromEnv(distribution inventory.Distribution, newest images.Newes
 		MirrorRegistry: os.Getenv("SB_IMAGE_MIRROR_REGISTRY"),
 		OperatorImage:  os.Getenv(ownimage.Env),
 		Newest:         newest,
+		Served:         resourceServed,
 		// Until the image ConfigMaps exist, the image environment variables an
 		// installation sets are the overrides of their entries.
 		EnvOverrides: map[images.Name]string{
@@ -128,6 +131,11 @@ func imagesList(args []string, stdout io.Writer) error {
 				}
 			}
 			return "", nil
+		},
+		// A version --served names serves every resource an alternative names
+		// at it.
+		Served: func(_ context.Context, gvr schema.GroupVersionResource) (bool, error) {
+			return servedVersions[gvr.GroupVersion().String()], nil
 		},
 	})
 	if err != nil {
@@ -232,7 +240,7 @@ func imagesResolve(ctx context.Context, args []string, stdin io.Reader, stdout i
 	if err != nil {
 		return err
 	}
-	imageConfig := imageConfigFromEnv(distribution, cache.NewestVersion)
+	imageConfig := imageConfigFromEnv(distribution, cache.NewestVersion, cache.ResourceServed)
 	imageConfig.Overrides = &images.ConfigMapOverrides{Reader: c, Namespace: operatorNamespace}
 	r, err := images.NewResolver(imageConfig)
 	if err != nil {

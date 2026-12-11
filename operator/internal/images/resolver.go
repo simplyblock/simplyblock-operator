@@ -134,6 +134,11 @@ type Config struct {
 	// served.Cache's NewestVersion.
 	Newest NewestFunc
 
+	// Served answers whether a resource is served at a group version, the
+	// shared served.Cache's ResourceServed. A list whose alternatives name
+	// resources needs it.
+	Served ServedFunc
+
 	// EnvOverrides are the images the environment variables of design §10 set
 	// before Phase 3, by entry. An empty value sets nothing.
 	EnvOverrides map[Name]string
@@ -151,6 +156,7 @@ type Resolver struct {
 	mirrorIgnored bool
 	operatorImage string
 	newest        NewestFunc
+	served        ServedFunc
 	ignored       []string
 
 	// envOverrides are the environment variables' images, which apply while
@@ -189,6 +195,9 @@ func NewResolver(cfg Config) (*Resolver, error) {
 	if cfg.Newest == nil {
 		return nil, fmt.Errorf("the image resolver needs a way to ask which API versions are served")
 	}
+	if cfg.Served == nil && list.NamesResources() {
+		return nil, fmt.Errorf("the image list names resources, and the image resolver has no way to ask whether they are served")
+	}
 	channel := Channel(cfg.Channel)
 	if channel == "" {
 		channel = ChannelUpstream
@@ -203,6 +212,7 @@ func NewResolver(cfg Config) (*Resolver, error) {
 		mirror:        cfg.MirrorRegistry,
 		operatorImage: cfg.OperatorImage,
 		newest:        cfg.Newest,
+		served:        cfg.Served,
 		envOverrides:  map[Name]Reference{},
 		envRaw:        map[Name]string{},
 		source:        cfg.Overrides,
@@ -300,7 +310,7 @@ func (r *Resolver) resolve(ctx context.Context, name Name, extra map[Name]Refere
 	if o.controlPlane != nil && name != Name(NodeAgent) {
 		return Resolution{}, fmt.Errorf("image %s: DefaultFrom applies to %s alone", name, NodeAgent)
 	}
-	m, err := entry.Match(ctx, r.env, r.newest)
+	m, err := entry.Match(ctx, r.env, r.newest, r.served)
 	if err != nil {
 		return Resolution{}, fmt.Errorf("image %s: %w", name, err)
 	}
