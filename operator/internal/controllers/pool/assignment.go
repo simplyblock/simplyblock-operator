@@ -173,6 +173,13 @@ func ClassParameters(p *simplyblockv1alpha2.StoragePool, clusterUUID string) map
 		kube.ParamPool:      p.Name,
 	}
 
+	// An S3 pool's volumes are pNFS exports, which the gateway pods of an
+	// ObjectStore mount together. The export's own filesystem is fixed by the
+	// metadata server, so the pool's filesystem is not the class's fstype.
+	if p.Spec.EnableS3 {
+		params[paramFSType] = kube.FSTypePNFS
+	}
+
 	defaults := p.Spec.VolumeDefaults
 	if defaults == nil {
 		return params
@@ -203,13 +210,13 @@ func ClassParameters(p *simplyblockv1alpha2.StoragePool, clusterUUID string) map
 	if defaults.PriorityClass != "" {
 		params[kube.ParamPriorityClass] = defaults.PriorityClass
 	}
-	if defaults.Filesystem != "" {
+	if defaults.Filesystem != "" && !p.Spec.EnableS3 {
 		params[paramFSType] = defaults.Filesystem
 	}
 	if defaults.Fabric != "" {
 		params[kube.ParamFabric] = defaults.Fabric
 	}
-	if defaults.Tune2fsReservedBlocks != "" {
+	if defaults.Tune2fsReservedBlocks != "" && !p.Spec.EnableS3 {
 		params[paramTune2fsReservedBlocks] = defaults.Tune2fsReservedBlocks
 	}
 	// A width of 0 or 1 is an ordinary volume, and the class then says nothing

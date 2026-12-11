@@ -229,9 +229,12 @@ type PoolStorageClass struct {
 
 	// VolumeBindingMode is when a claim is bound. WaitForFirstConsumer creates
 	// the volume once a pod using it is scheduled, so it is placed where the
-	// pod runs. Immediate creates it as soon as the claim is written.
+	// pod runs. Immediate creates it as soon as the claim is written. Omitted,
+	// the class uses WaitForFirstConsumer, or Immediate for an S3 pool. The
+	// default is applied when the class is written rather than in the schema,
+	// so that an S3 pool's `storageClass: {}` does not arrive stating
+	// WaitForFirstConsumer.
 	// +kubebuilder:validation:Enum=WaitForFirstConsumer;Immediate
-	// +kubebuilder:default=WaitForFirstConsumer
 	// +optional
 	VolumeBindingMode storagev1.VolumeBindingMode `json:"volumeBindingMode,omitempty"`
 
@@ -257,6 +260,9 @@ type PoolStorageClass struct {
 
 // StoragePoolSpec is the desired state of one tenancy unit within a cluster.
 // +kubebuilder:validation:XValidation:rule="!has(self.allowedNodes) || size(self.allowedNodes) == 0 || (has(self.volumeDefaults) && has(self.volumeDefaults.enableDHCHAP) && self.volumeDefaults.enableDHCHAP)",message="allowedNodes requires volumeDefaults.enableDHCHAP to be true"
+// +kubebuilder:validation:XValidation:rule="!(has(self.enableS3) && self.enableS3) || !has(self.storageClass) || !has(self.storageClass.volumeBindingMode) || self.storageClass.volumeBindingMode == 'Immediate'",message="an S3 pool's class binds Immediate, because no pod mounts a bucket's claim: leave storageClass.volumeBindingMode out or set it to Immediate"
+// +kubebuilder:validation:XValidation:rule="!(has(self.enableS3) && self.enableS3) || !has(self.volumeDefaults) || !has(self.volumeDefaults.stripeWidth) || self.volumeDefaults.stripeWidth < 2",message="an S3 pool cannot be striped, because its volumes are pNFS exports"
+// +kubebuilder:validation:XValidation:rule="(has(self.enableS3) && self.enableS3) == (has(oldSelf.enableS3) && oldSelf.enableS3)",message="spec.enableS3 is fixed at creation, because the pool's class is written once"
 type StoragePoolSpec struct {
 	// ClusterRef names the StorageCluster this pool is carved out of, in this
 	// pool's own namespace. The cluster owns this object by controller
@@ -322,6 +328,22 @@ type StoragePoolSpec struct {
 	// +optional
 	// +k8s:immutable
 	StorageClass *PoolStorageClass `json:"storageClass,omitempty"`
+
+	// EnableS3 makes the pool one that S3 buckets are provisioned from. Every
+	// volume of the pool is a pNFS export, which the gateway pods of an
+	// ObjectStore mount together, so the pool's class selects the pnfs fstype
+	// in place of volumeDefaults.filesystem.
+	//
+	// An S3 pool always gets a class from the operator, as if spec.storageClass
+	// were present. The class binds Immediate, because no pod mounts a
+	// bucket's claim and WaitForFirstConsumer would never bind it, so an
+	// explicit WaitForFirstConsumer is refused. A pNFS export cannot be
+	// striped, so a stripeWidth of 2 or more is refused too.
+	//
+	// Fixed at creation: the class is written once, so a pool that became S3
+	// later would keep a class that provisions block volumes.
+	// +optional
+	EnableS3 bool `json:"enableS3,omitempty"`
 }
 
 // PoolLimitsStatus is what the control plane reports the pool's ceilings

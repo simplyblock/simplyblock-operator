@@ -330,6 +330,30 @@ func TestStoragePoolStorageClassSurvivesTheTrip(t *testing.T) {
 	}
 }
 
+// An S3 pool stored as v1alpha1 is still an S3 pool when read back. Losing the
+// flag would make its class, if not yet written, one for block volumes.
+func TestStoragePoolEnableS3SurvivesTheTrip(t *testing.T) {
+	hub := &v1alpha2.StoragePool{
+		ObjectMeta: metav1.ObjectMeta{Name: "buckets", Namespace: "simplyblock"},
+		Spec:       v1alpha2.StoragePoolSpec{ClusterRef: "production", EnableS3: true},
+	}
+
+	var stored StoragePool
+	if err := stored.ConvertFrom(hub); err != nil {
+		t.Fatalf("ConvertFrom: %v", err)
+	}
+	var back v1alpha2.StoragePool
+	if err := stored.ConvertTo(&back); err != nil {
+		t.Fatalf("ConvertTo: %v", err)
+	}
+	if !back.Spec.EnableS3 {
+		t.Error("spec.enableS3 did not survive the trip")
+	}
+	if len(back.Annotations) != 0 {
+		t.Errorf("the object read back still carries conversion state: %v", back.Annotations)
+	}
+}
+
 // An empty block is a request for a class with every default, and not the
 // same as no block, so it survives as an empty block rather than as nothing.
 func TestStoragePoolEmptyStorageClassSurvivesTheTrip(t *testing.T) {

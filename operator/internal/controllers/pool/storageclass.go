@@ -51,7 +51,7 @@ func PoolStorageClassName(p *simplyblockv1alpha2.StoragePool) string {
 // wantsClass reports whether the operator writes a class for pool p: always for
 // a cluster's default pool, and for any other pool that states spec.storageClass.
 func wantsClass(p *simplyblockv1alpha2.StoragePool) bool {
-	return p.Spec.StorageClass != nil || p.Name == DefaultPoolName(p.Spec.ClusterRef)
+	return p.Spec.StorageClass != nil || p.Spec.EnableS3 || p.Name == DefaultPoolName(p.Spec.ClusterRef)
 }
 
 // dhchapSelectorPending reports whether pool p's class has to carry the DHCHAP
@@ -136,7 +136,13 @@ func poolClass(p *simplyblockv1alpha2.StoragePool, clusterUUID string) *storagev
 		reclaim = corev1.PersistentVolumeReclaimDelete
 	}
 	binding := settings.VolumeBindingMode
-	if binding == "" {
+	switch {
+	case binding != "":
+	case p.Spec.EnableS3:
+		// No pod mounts a bucket's claim, so it would never get a first
+		// consumer and never bind.
+		binding = storagev1.VolumeBindingImmediate
+	default:
 		binding = storagev1.VolumeBindingWaitForFirstConsumer
 	}
 
