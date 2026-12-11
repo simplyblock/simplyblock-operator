@@ -393,12 +393,12 @@ func (r *StorageClusterOpsReconciler) stripeLayout(
 // in it, which would leave the walk holding with a node down.
 //
 // The control plane also refuses a planned shutdown that leaves fewer failure
-// domains with an online node than a stripe has chunks. A failure domain is
-// therefore the unit only when the failure domains that remain keep that
-// floor: domains - tolerance >= ndcs + npcs. With exactly as many failure
-// domains as chunks the shutdown of the last node of a failure domain is
-// refused while the others of the domain are down, and the batch was cut
-// there every time.
+// domains with an online node than its failure-domain floor, the data chunks
+// plus one. A failure domain is therefore the unit only when the failure
+// domains that remain keep that floor: domains - tolerance >= ndcs + 1
+// (utils.FailureDomainIsTheUnit). Below it the shutdown of the last node of a
+// failure domain is refused while the others of the domain are down, and the
+// batch was cut there every time.
 //
 // The control plane still decides every shutdown when it is asked for. This
 // only keeps the walk from asking for one it can see will be refused.

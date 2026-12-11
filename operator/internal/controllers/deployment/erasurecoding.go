@@ -4,19 +4,20 @@
 // What a document's erasure coding is answered against, and the counting the
 // answer needs.
 //
-// The scheme decides how many storage nodes the deployment must have: ndcs+npcs
-// of them to place a stripe across, plus one spare per tolerated failure for the
-// rebuild to land on. Nothing below this operator checks it. The control plane
-// validates the scheme itself on the cluster create and counts devices at
-// activation, never nodes, so a four-worker fleet configured 4+2 activates, and
-// what it has bought is a cluster that loses data on the second failure it was
-// configured to survive.
+// The scheme decides how many storage nodes the deployment must have: the
+// control plane's activation floor, ndcs+1 and at least three
+// (erasurecoding.Scheme.MinimumNodes). The control plane holds the floor at
+// activation, after every node has been created, so it is checked here first,
+// where the document can still be edited. With two parity chunks the floor
+// tolerates one failure only, and the cluster reports degraded until it has
+// ndcs+npcs nodes.
 //
 // The same scheme decides what those nodes hand over: at least one data device
 // each, ndcs+2*npcs data devices across the cluster (ndcs+npcs when the
 // cluster declares raidDevices, since a RAID-protected device absorbs a disk
-// failure without costing the stripe a chunk), and, where the groups declare
-// failure domains, ndcs+npcs distinct domains to spread a stripe's chunks over.
+// failure without costing the stripe a chunk), and, where the groups of a
+// cluster outside failure-domain mode declare failure domains, ndcs+npcs
+// distinct domains to spread a stripe's chunks over.
 // A journal device is one per storage node and carries no data, so it is
 // counted out first.
 //
@@ -426,10 +427,9 @@ func deviceChecks(
 //
 // A cluster created in failure-domain mode (enableFailureDomains) answers to the
 // control plane's activation rule instead, Scheme.MinimumFailureDomains: the
-// higher of parity plus two and one per chunk, in domains equal in size, which
-// FailureDomainLayout reports. That floor is never below this one, so where the
-// document's groups all declare a domain the count is left to that finding
-// rather than reported twice under two names for one shortage.
+// data chunks plus one, in domains equal in size, which FailureDomainLayout
+// reports. Where the document's groups all declare a domain the count is left
+// to that finding rather than reported twice under two names.
 func failureDomainCheck(
 	config *simplyblockv1alpha2.ClusterDeploymentConfig, subject stripeSubject,
 ) *StripeCheck {
@@ -517,15 +517,13 @@ func nameWorkers(workers []string) string {
 }
 
 // placementPhrase accounts for the minimum, because a number a reviewer cannot
-// account for is a number they cannot act on: it is the stripe's own width plus
-// a spare for each failure the stripe survives.
+// account for is a number they cannot act on: the activation floor and the
+// node counts of the full fault tolerance.
 func placementPhrase(scheme erasurecoding.Scheme) string {
 	if scheme.ParityChunks == 0 {
 		return ""
 	}
-	return fmt.Sprintf(" (%d to place a stripe across and %d %s to rebuild onto)",
-		scheme.DataChunks+scheme.ParityChunks, scheme.ParityChunks,
-		plural(scheme.ParityChunks, "spare", "spares"))
+	return " (" + erasurecoding.NodeTiersPhrase(scheme) + ")"
 }
 
 // devicePlacementPhrase is placementPhrase for the device floor, which

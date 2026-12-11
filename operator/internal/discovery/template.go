@@ -449,8 +449,12 @@ func enabled(on bool) string {
 //
 // The ladder is deliberately short. 2+1 is the widest stripe the product
 // documentation recommends without knowing the workload, and it is proposed
-// wherever the fleet meets its minimum; 1+1 is what a fleet of exactly three
-// carries; 1+0 is what is left, and it protects nothing, which the note says in
+// wherever the fleet keeps its full fault tolerance while it rebalances after
+// an outage (RebalanceTolerantNodes, four nodes); 1+1 is what a fleet of
+// exactly three carries that way. A scheme is proposed by that count rather
+// than by its activation minimum: below it the cluster reports degraded while
+// it rebalances, and with two parity chunks at the minimum it tolerates one
+// failure only, which is a trade for the reviewer, not for the draft; 1+0 is what is left, and it protects nothing, which the note says in
 // those words. Everything beyond that — the tolerance of two failures that 1+2,
 // 2+2, and 4+2 buy, and the capacity 4+1 saves — is a trade the reviewer makes
 // against a workload this run knows nothing about, so the note names the
@@ -485,7 +489,7 @@ func stripeFor(plan Plan, journalDevice bool) (*simplyblockv1alpha2.StripeSpec, 
 		scheme = erasurecoding.Scheme{DataChunks: 1, ParityChunks: 0}
 		note = memberStripeNote(scheme, nodes)
 	case members:
-		if nodes < scheme.MinimumNodes() {
+		if nodes < scheme.RebalanceTolerantNodes() {
 			scheme = erasurecoding.Scheme{DataChunks: 1, ParityChunks: 1}
 		}
 		note = memberStripeNote(scheme, nodes)
@@ -513,7 +517,7 @@ func stripeFor(plan Plan, journalDevice bool) (*simplyblockv1alpha2.StripeSpec, 
 	case nodes < 3:
 		scheme = erasurecoding.Scheme{DataChunks: 1, ParityChunks: 0}
 		note = stripeNote(scheme, nodes)
-	case nodes < scheme.MinimumNodes():
+	case nodes < scheme.RebalanceTolerantNodes():
 		scheme = erasurecoding.Scheme{DataChunks: 1, ParityChunks: 1}
 		note = stripeNote(scheme, nodes)
 	default:
@@ -590,25 +594,28 @@ func stripeNote(scheme erasurecoding.Scheme, nodes int) string {
 	alternatives := alternativesFor(scheme, nodes)
 	if len(alternatives) == 0 {
 		return fmt.Sprintf(
-			"stripe is %s, the only redundant scheme a fleet of %d carries: it needs %d "+
-				"storage nodes and the next scheme up needs more. A cluster's stripe cannot "+
+			"stripe is %s, the only redundant scheme a fleet of %d carries with its full "+
+				"fault tolerance while it rebalances after an outage: it needs %d storage "+
+				"nodes for that and the next scheme up needs more. A cluster's stripe cannot "+
 				"be changed afterward",
-			scheme, nodes, scheme.MinimumNodes())
+			scheme, nodes, scheme.RebalanceTolerantNodes())
 	}
 	return fmt.Sprintf(
-		"stripe is %s, which needs %d storage nodes and this fleet of %d has them: it is "+
-			"the widest stripe to propose without knowing the workload. This fleet could "+
-			"also carry %s, which trade capacity for a second tolerated failure or the "+
-			"other way about, and a cluster's stripe cannot be changed afterward",
-		scheme, scheme.MinimumNodes(), nodes, strings.Join(alternatives, ", "))
+		"stripe is %s, which keeps its full fault tolerance while it rebalances after an "+
+			"outage from %d storage nodes, and this fleet of %d has them: it is the widest "+
+			"stripe to propose without knowing the workload. This fleet could also carry %s "+
+			"that way, which trade capacity for a second tolerated failure or the other way "+
+			"about, and a cluster's stripe cannot be changed afterward",
+		scheme, scheme.RebalanceTolerantNodes(), nodes, strings.Join(alternatives, ", "))
 }
 
-// alternativesFor is every other supported scheme the fleet is large enough for,
-// in the documentation's order.
+// alternativesFor is every other supported scheme the fleet keeps its full fault
+// tolerance with while it rebalances after an outage, in the documentation's
+// order.
 func alternativesFor(chosen erasurecoding.Scheme, nodes int) []string {
 	var out []string
 	for _, scheme := range erasurecoding.Supported() {
-		if scheme == chosen || scheme.ParityChunks == 0 || scheme.MinimumNodes() > nodes {
+		if scheme == chosen || scheme.ParityChunks == 0 || scheme.RebalanceTolerantNodes() > nodes {
 			continue
 		}
 		out = append(out, scheme.String())

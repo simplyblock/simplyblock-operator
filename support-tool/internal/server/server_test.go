@@ -218,7 +218,7 @@ func TestTheStripeOptionsAreTheEditorsChoices(t *testing.T) {
 	for _, o := range out.Options {
 		valid[o.Name] = o.Valid
 	}
-	if !valid["1+1"] || valid["2+1"] {
+	if !valid["1+1"] || !valid["2+1"] || valid["4+1"] {
 		t.Errorf("for three workers the options are %v", valid)
 	}
 }

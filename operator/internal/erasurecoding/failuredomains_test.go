@@ -12,7 +12,7 @@ import (
 	"testing"
 )
 
-func TestAFailureDomainLayoutNeedsParityPlusTwoDomains(t *testing.T) {
+func TestAFailureDomainLayoutNeedsDataPlusOneDomains(t *testing.T) {
 	for _, tc := range []struct {
 		scheme Scheme
 		hosts  map[string]int
@@ -21,7 +21,9 @@ func TestAFailureDomainLayoutNeedsParityPlusTwoDomains(t *testing.T) {
 		{Scheme{2, 1}, map[string]int{"default": 4}, "at least 3"},
 		{Scheme{2, 1}, map[string]int{"a": 2, "b": 2}, "at least 3"},
 		{Scheme{1, 0}, map[string]int{"a": 1}, "at least 2"},
-		{Scheme{2, 2}, map[string]int{"a": 1, "b": 1, "c": 1}, "at least 4"},
+		{Scheme{2, 2}, map[string]int{"a": 1, "b": 1}, "at least 3"},
+		{Scheme{2, 2}, map[string]int{"a": 1, "b": 1, "c": 1}, ""},
+		{Scheme{1, 1}, map[string]int{"a": 2, "b": 2}, ""},
 		{Scheme{2, 1}, map[string]int{"a": 2, "b": 1, "c": 1}, "equal"},
 		{Scheme{2, 1}, map[string]int{"a": 1, "b": 1, "c": 1}, ""},
 		{Scheme{1, 0}, map[string]int{"a": 2, "b": 2}, ""},
@@ -34,24 +36,23 @@ func TestAFailureDomainLayoutNeedsParityPlusTwoDomains(t *testing.T) {
 	}
 }
 
-// A wide stripe needs a domain for each of its chunks as well: fresh activation
-// requires the higher of parity plus two and data plus parity
-// (planner.fd_activation_min_domains), so 4+1 needs five domains and 4+2 six.
+// A wide stripe needs a domain for each of its data chunks plus one
+// (planner.fd_activation_min_domains), so 4+1 and 4+2 need five domains.
 //
 // Regression: 2026-11-26-fd-floor-ignores-data-chunks — the operator checked
-// parity plus two alone, so a 4+1 document over four domains and a 4+2 over
-// five were approved, created, and then refused by the control plane at
-// activation, with every node already added.
-func TestAWideStripeNeedsADomainForEachChunk(t *testing.T) {
+// parity plus two alone, so a 4+1 document over four domains was approved,
+// created, and then refused by the control plane at activation, with every
+// node already added.
+func TestAWideStripeNeedsADomainForEachDataChunkPlusOne(t *testing.T) {
 	for _, tc := range []struct {
 		scheme Scheme
 		hosts  map[string]int
 		want   string
 	}{
 		{Scheme{4, 1}, map[string]int{"a": 2, "b": 2, "c": 2, "d": 2}, "at least 5"},
-		{Scheme{4, 2}, map[string]int{"a": 2, "b": 2, "c": 2, "d": 2, "e": 2}, "at least 6"},
+		{Scheme{4, 2}, map[string]int{"a": 2, "b": 2, "c": 2, "d": 2}, "at least 5"},
 		{Scheme{4, 1}, map[string]int{"a": 2, "b": 2, "c": 2, "d": 2, "e": 2}, ""},
-		{Scheme{4, 2}, map[string]int{"a": 2, "b": 2, "c": 2, "d": 2, "e": 2, "f": 2}, ""},
+		{Scheme{4, 2}, map[string]int{"a": 2, "b": 2, "c": 2, "d": 2, "e": 2}, ""},
 	} {
 		got := FailureDomainViolation(tc.scheme, tc.hosts)
 		if tc.want == "" && got != "" || tc.want != "" && !strings.Contains(got, tc.want) {
