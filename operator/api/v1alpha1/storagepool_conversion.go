@@ -80,6 +80,7 @@ const (
 	annoStripeWidth               = "storage.simplyblock.io/conversion-spec.volumeDefaults.stripeWidth"
 	annoStripeSize                = "storage.simplyblock.io/conversion-spec.volumeDefaults.stripeSize"
 	annoStorageClass              = "storage.simplyblock.io/conversion-spec.storageClass"
+	annoEnableS3                  = "storage.simplyblock.io/conversion-spec.enableS3"
 	annoStatusPhase               = "storage.simplyblock.io/conversion-status.phase"
 	annoStatusClassNames          = "storage.simplyblock.io/conversion-status.storageClassNames"
 	annoStatusDefaultClassName    = "storage.simplyblock.io/conversion-status.defaultStorageClassName"
@@ -201,6 +202,9 @@ func stashHubOnly(meta *metav1.ObjectMeta, src *v1alpha2.StoragePool) error {
 	if err := stash(meta, annoStorageClass, src.Spec.StorageClass); err != nil {
 		return err
 	}
+	if err := stash(meta, annoEnableS3, src.Spec.EnableS3); err != nil {
+		return err
+	}
 
 	status := src.Status
 	for _, field := range []struct {
@@ -285,6 +289,9 @@ func restoreHubOnly(meta *metav1.ObjectMeta, dst *v1alpha2.StoragePool) error {
 	}
 
 	if err := unstash(meta, annoStorageClass, &dst.Spec.StorageClass); err != nil {
+		return err
+	}
+	if err := unstash(meta, annoEnableS3, &dst.Spec.EnableS3); err != nil {
 		return err
 	}
 
