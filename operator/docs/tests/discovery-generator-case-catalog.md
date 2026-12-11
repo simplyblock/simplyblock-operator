@@ -34,6 +34,7 @@ operator/internal/controllers/deployment/testdata/discovery/
       expected.yaml         # the ClusterDeploymentConfig the run should write, as a merge patch against baseline.yaml
       expected-notes.txt    # the notes on fields the case sets differently from baseline.yaml
       expected-refusals.txt # Plan.RefusalLines(), one per line, absent when there are none
+      expected-findings.txt # the approval findings on the document, as written and with enableJournalDevice flipped, absent when there are none
     net-14-.../
   numa/
   size/

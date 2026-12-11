@@ -61,7 +61,7 @@ func TestASingleNodeDraftRunsEverySchemeOnOneWorker(t *testing.T) {
 					c.Spec.Cluster.EnableJournalDevice = ptr.To(true)
 				}
 			})
-			found := findingsOf(t, config, workers(tc.workers...)...)
+			found := findingsOf(t, config, append(workers(tc.workers...), oneNamespaceEach(t, config)...)...)
 			stripeFinding := func(reason string) bool {
 				switch reason {
 				case StripeBelowMinimumNodes, StripeBelowMinimumWorkers, StripeSingleNodeCount,
