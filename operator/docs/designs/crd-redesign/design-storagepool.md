@@ -526,6 +526,18 @@ recognizably the class this operator would have written. Otherwise
 `StorageClassNameTaken` (§9.1) says so and names the two remedies, which are
 assigning a class by label or deleting the occupant.
 
+**A class of the operator's that provisions on another cluster is replaced.** It is
+what an earlier cluster of the same name in the same namespace left behind: deleting
+the namespace, which is how the operator is reinstalled, does not delete a
+cluster-scoped class. Adopting it as it stands would bind every new claim to the old
+`cluster_id`, where provisioning fails, and its parameters are immutable. The operator
+deletes it, on the condition of its UID, and writes the class again for this cluster,
+and `StorageClassReplaced` (§9.1) says so. A pool that adopted such a class before
+this rule recorded it in `status.defaultStorageClassName`, so a recorded class is
+checked for the same mismatch. A recorded class that is gone stays gone. Volumes
+provisioned through the old class keep what they were provisioned with, since a class
+is read only when a volume is provisioned or expanded.
+
 ```yaml
 kind: StorageClass
 metadata:
@@ -1030,32 +1042,33 @@ The pool controller emits no events and exports no metric. Both tables are new.
 Events land on the `StoragePool`, which is what an administrator managing tenancy
 has open, and on the `StoragePoolOps` for an operation.
 
-| Event                                                    | Type      | Reason                             | On               |
-|----------------------------------------------------------|-----------|------------------------------------|------------------|
-| The pool was created in the control plane                | `Normal`  | `PoolCreated`                      | `StoragePool`    |
-| Creation was rejected by the control plane               | `Warning` | `PoolCreationFailed`               | `StoragePool`    |
-| The cluster is not ready, so creation is held            | `Normal`  | `ClusterNotReady`                  | `StoragePool`    |
-| A `StorageClass` was assigned to this pool               | `Normal`  | `StorageClassAssigned`             | `StoragePool`    |
-| The default class was created with the default pool      | `Normal`  | `StorageClassCreated`              | `StoragePool`    |
-| The default class's name is taken by another class       | `Warning` | `StorageClassNameTaken`            | `StoragePool`    |
-| A class assigned to this pool sets both QoS spellings    | `Warning` | `QoSParameterConflict`             | `StoragePool`    |
-| A class assigned to this pool departs from it (§5)       | `Warning` | `StorageClassDisagreesWithPool`    | `StoragePool`    |
-| A class assigned to this pool overrides a default (§5)   | `Normal`  | `StorageClassOverridesPoolDefault` | `StoragePool`    |
-| An entry in `spec.allowedNodes` resolves to no node      | `Warning` | `AllowedNodeMissing`               | `StoragePool`    |
-| Deletion is held because a class is still assigned       | `Warning` | `StorageClassStillAssigned`        | `StoragePool`    |
-| Deletion is held because volumes are still bound         | `Warning` | `VolumesStillBound`                | `StoragePool`    |
-| The control plane refused to delete the pool             | `Warning` | `PoolDeletionFailed`               | `StoragePool`    |
-| The pool's capacity limit has been reached               | `Warning` | `CapacityExhausted`                | `StoragePool`    |
-| The operation is waiting for another to release the lock | `Normal`  | `OperationQueued`                  | `StoragePoolOps` |
-| The operation acquired the lock and started              | `Normal`  | `OperationStarted`                 | `StoragePoolOps` |
-| The operation finished successfully                      | `Normal`  | `OperationSucceeded`               | `StoragePoolOps` |
-| The operation failed                                     | `Warning` | `OperationFailed`                  | `StoragePoolOps` |
-| The operation was aborted and its unwind finished        | `Normal`  | `OperationAborted`                 | `StoragePoolOps` |
-| A step's deadline expired                                | `Warning` | `StepDeadlineExceeded`             | `StoragePoolOps` |
-| The control plane disabled the pool: no volume can be created in it | `Warning` | `PoolInactive` | `StoragePool` |
-| The control plane enabled the pool again | `Normal`  | `PoolActive` | `StoragePool` |
-| Every node in `spec.allowedNodes` resolves to nothing, so the pool can place no volume | `Warning` | `AllowedNodesUnresolved` | `StoragePool` |
-| `spec.allowedNodes` resolves to a node again | `Normal`  | `AllowedNodesResolved` | `StoragePool` |
+| Event                                                                                  | Type      | Reason                             | On               |
+|----------------------------------------------------------------------------------------|-----------|------------------------------------|------------------|
+| The pool was created in the control plane                                              | `Normal`  | `PoolCreated`                      | `StoragePool`    |
+| Creation was rejected by the control plane                                             | `Warning` | `PoolCreationFailed`               | `StoragePool`    |
+| The cluster is not ready, so creation is held                                          | `Normal`  | `ClusterNotReady`                  | `StoragePool`    |
+| A `StorageClass` was assigned to this pool                                             | `Normal`  | `StorageClassAssigned`             | `StoragePool`    |
+| The default class was created with the default pool                                    | `Normal`  | `StorageClassCreated`              | `StoragePool`    |
+| The default class's name is taken by another class                                     | `Warning` | `StorageClassNameTaken`            | `StoragePool`    |
+| The pool's class named another cluster and was rewritten                               | `Normal`  | `StorageClassReplaced`             | `StoragePool`    |
+| A class assigned to this pool sets both QoS spellings                                  | `Warning` | `QoSParameterConflict`             | `StoragePool`    |
+| A class assigned to this pool departs from it (§5)                                     | `Warning` | `StorageClassDisagreesWithPool`    | `StoragePool`    |
+| A class assigned to this pool overrides a default (§5)                                 | `Normal`  | `StorageClassOverridesPoolDefault` | `StoragePool`    |
+| An entry in `spec.allowedNodes` resolves to no node                                    | `Warning` | `AllowedNodeMissing`               | `StoragePool`    |
+| Deletion is held because a class is still assigned                                     | `Warning` | `StorageClassStillAssigned`        | `StoragePool`    |
+| Deletion is held because volumes are still bound                                       | `Warning` | `VolumesStillBound`                | `StoragePool`    |
+| The control plane refused to delete the pool                                           | `Warning` | `PoolDeletionFailed`               | `StoragePool`    |
+| The pool's capacity limit has been reached                                             | `Warning` | `CapacityExhausted`                | `StoragePool`    |
+| The operation is waiting for another to release the lock                               | `Normal`  | `OperationQueued`                  | `StoragePoolOps` |
+| The operation acquired the lock and started                                            | `Normal`  | `OperationStarted`                 | `StoragePoolOps` |
+| The operation finished successfully                                                    | `Normal`  | `OperationSucceeded`               | `StoragePoolOps` |
+| The operation failed                                                                   | `Warning` | `OperationFailed`                  | `StoragePoolOps` |
+| The operation was aborted and its unwind finished                                      | `Normal`  | `OperationAborted`                 | `StoragePoolOps` |
+| A step's deadline expired                                                              | `Warning` | `StepDeadlineExceeded`             | `StoragePoolOps` |
+| The control plane disabled the pool: no volume can be created in it                    | `Warning` | `PoolInactive`                     | `StoragePool`    |
+| The control plane enabled the pool again                                               | `Normal`  | `PoolActive`                       | `StoragePool`    |
+| Every node in `spec.allowedNodes` resolves to nothing, so the pool can place no volume | `Warning` | `AllowedNodesUnresolved`           | `StoragePool`    |
+| `spec.allowedNodes` resolves to a node again                                           | `Normal`  | `AllowedNodesResolved`             | `StoragePool`    |
 
 **`VolumesStillBound` is the load-bearing one**, because it is the only thing
 that explains a `kubectl delete storagecluster` that does not finish (§6). Without

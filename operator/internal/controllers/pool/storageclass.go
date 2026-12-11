@@ -22,6 +22,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/simplyblock/atlas/kube"
 	"github.com/simplyblock/atlas/ptr"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
@@ -72,14 +73,24 @@ func dhchapSelectorPending(p *simplyblockv1alpha2.StoragePool) bool {
 // absent while the field is set was deleted deliberately and is not written
 // again: recreating it would be the operator arguing with an administrator about
 // a class the pool does not need in order to work.
+//
+// A class of the operator's that provisions on another cluster is replaced,
+// whether it is found when the class is first written or after the pool already
+// recorded it. That is the class an earlier cluster of the same name wrote: a
+// StorageClass is cluster-scoped, so it outlives the namespace a reinstall
+// deletes, and its parameters are immutable.
 func (r *StoragePoolReconciler) ensurePoolClass(
 	ctx context.Context, p *simplyblockv1alpha2.StoragePool, clusterUUID string,
 ) error {
-	if !wantsClass(p) || p.Status.DefaultStorageClassName != "" || dhchapSelectorPending(p) {
+	if !wantsClass(p) || dhchapSelectorPending(p) {
 		return nil
+	}
+	if p.Status.DefaultStorageClassName != "" {
+		return r.replaceStaleClass(ctx, p, clusterUUID)
 	}
 
 	class := poolClass(p, clusterUUID)
+	replaced := false
 	err := r.Create(ctx, class)
 	switch {
 	case apierrors.IsAlreadyExists(err):
@@ -100,6 +111,12 @@ func (r *StoragePoolReconciler) ensurePoolClass(
 				class.Name)
 			return nil
 		}
+		if writtenForAnotherCluster(existing, clusterUUID) {
+			if err := r.replaceClass(ctx, p, existing, class); err != nil {
+				return err
+			}
+			replaced = true
+		}
 	case err != nil:
 		return fmt.Errorf("create the storage class %q: %w", class.Name, err)
 	}
@@ -109,9 +126,65 @@ func (r *StoragePoolReconciler) ensurePoolClass(
 	if err := r.Status().Patch(ctx, p, client.MergeFrom(base)); err != nil {
 		return fmt.Errorf("record the storage class on pool %s/%s: %w", p.Namespace, p.Name, err)
 	}
-	r.event(p, corev1.EventTypeNormal, StorageClassCreated,
-		"wrote storage class %q for pool %q", class.Name, p.Name)
+	if !replaced {
+		r.event(p, corev1.EventTypeNormal, StorageClassCreated,
+			"wrote storage class %q for pool %q", class.Name, p.Name)
+	}
 	return nil
+}
+
+// replaceStaleClass replaces the class pool p already recorded when it
+// provisions on another cluster. A pool that adopted such a class before the
+// replacement existed holds the name in its status, which otherwise stops the
+// class from being looked at again. A class that is gone stays gone.
+func (r *StoragePoolReconciler) replaceStaleClass(
+	ctx context.Context, p *simplyblockv1alpha2.StoragePool, clusterUUID string,
+) error {
+	name := p.Status.DefaultStorageClassName
+	existing := &storagev1.StorageClass{}
+	if err := r.Get(ctx, client.ObjectKey{Name: name}, existing); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil
+		}
+		return fmt.Errorf("read the storage class %q of pool %s/%s: %w", name, p.Namespace, p.Name, err)
+	}
+	if !isOurClass(existing, p) || !writtenForAnotherCluster(existing, clusterUUID) {
+		return nil
+	}
+	class := poolClass(p, clusterUUID)
+	class.Name = name
+	return r.replaceClass(ctx, p, existing, class)
+}
+
+// replaceClass deletes the stale class and writes the fresh one under its name.
+// The delete is conditional on the stale object's UID, so a class somebody wrote
+// in between is not the one removed. Claims and volumes provisioned through the
+// old class keep what they were provisioned with: a class is read only when a
+// volume is provisioned or expanded.
+func (r *StoragePoolReconciler) replaceClass(
+	ctx context.Context, p *simplyblockv1alpha2.StoragePool, stale, fresh *storagev1.StorageClass,
+) error {
+	err := r.Delete(ctx, stale, client.Preconditions{UID: &stale.UID})
+	if err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("delete the storage class %q written for cluster %s: %w",
+			stale.Name, stale.Parameters[kube.ParamClusterID], err)
+	}
+	if err := r.Create(ctx, fresh); err != nil {
+		return fmt.Errorf("write the storage class %q again: %w", fresh.Name, err)
+	}
+	r.event(p, corev1.EventTypeNormal, StorageClassReplaced,
+		"storage class %q provisioned on cluster %s, which an earlier cluster of this name left "+
+			"behind; it was written again for cluster %s",
+		fresh.Name, stale.Parameters[kube.ParamClusterID], fresh.Parameters[kube.ParamClusterID])
+	return nil
+}
+
+// writtenForAnotherCluster reports whether a class provisions on a cluster other
+// than clusterUUID. A class stating no cluster_id is not judged: it is not one
+// the operator wrote, whatever its labels say.
+func writtenForAnotherCluster(class *storagev1.StorageClass, clusterUUID string) bool {
+	id := class.Parameters[kube.ParamClusterID]
+	return id != "" && id != clusterUUID
 }
 
 // poolClass builds the class the operator writes for pool p.
