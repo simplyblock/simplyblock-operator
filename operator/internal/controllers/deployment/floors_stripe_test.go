@@ -145,7 +145,8 @@ func TestADraftIsHeldToTheDeviceAndFailureDomainFloors(t *testing.T) {
 					c.Spec.Cluster.RaidDevices = ptr.To(true)
 				}
 			})
-			found := stripeFindings(findingsOf(t, config, workers(names...)...))
+			objects := append(workers(names...), oneNamespaceEach(t, config)...)
+			found := stripeFindings(findingsOf(t, config, objects...))
 			if tc.reason == "" {
 				if len(found) != 0 {
 					t.Fatalf("stripe findings = %+v, want none", found)

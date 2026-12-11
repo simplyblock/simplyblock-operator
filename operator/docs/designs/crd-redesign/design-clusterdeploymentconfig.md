@@ -550,10 +550,18 @@ floor: discovery writes the zones it reads whether or not they are enough for
 the mode, and a fleet labeled by zone to split it into clusters is one such
 case. A device `enableJournalDevice` dedicates to the
 journal is one per storage node and carries no data, so it is counted out
-first. Devices are counted from the groups that name them and from the device
-names or the control plane's report of the nodes the cluster already has; a
-worker nobody can count is held to neither device floor, and the total is not
-asserted while one is unknown. `StripeBelowMinimumDevices` names the group, or
+first. A device is what the control plane takes as one: an NVMe namespace, or a
+logical block device. A group names an NVMe controller once, by its PCI address,
+and the controller hands over every namespace on it, read from the probe report
+of the discovery run the document carries the label of. Claiming a controller
+detaches it from the kernel whole, so a controller with any namespace in use,
+or one something holds, hands over none. A controller whose namespaces the
+report cannot show (no report, or one already detached from the kernel) counts
+as one, as a lower bound. The nodes the cluster already has are counted from
+the control plane's report of their storage devices, which counts namespaces,
+and failing that from their device names. A worker nobody can count is held to
+neither device floor, a lower bound is held only to a floor it already clears,
+and the total is not asserted while either is in it. `StripeBelowMinimumDevices` names the group, or
 the node, that is short, and `StripeBelowMinimumFailureDomains` the domains the
 document ends up with. A declared single-node cluster keeps its own rule, a
 device per chunk on its one node, and is not held to the domain floor. These are
