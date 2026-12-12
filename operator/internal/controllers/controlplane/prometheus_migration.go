@@ -27,6 +27,7 @@ import (
 	"github.com/simplyblock/atlas/kube/served"
 	"github.com/simplyblock/atlas/ptr"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/images"
 )
 
 const (
@@ -242,7 +243,7 @@ func prometheusCopyJobObject(cp *simplyblockv1alpha2.ControlPlane) *batchv1.Job 
 		},
 		Containers: []corev1.Container{{
 			Name:            "copy",
-			Image:           image(prometheusImage),
+			Image:           image(images.Prometheus),
 			ImagePullPolicy: pullPolicyOf(local),
 			Command: []string{"sh", "-ec",
 				"cp -R /old/. /new/ && rm -f /new/lock /new/queries.active"},

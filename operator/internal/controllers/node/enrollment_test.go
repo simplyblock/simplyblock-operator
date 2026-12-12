@@ -37,6 +37,7 @@ import (
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/testsupport"
+	"github.com/simplyblock/simplyblock-operator/internal/images/imagestest"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
@@ -66,7 +67,7 @@ func aWorkloadReconcilerWith(
 		WithInterceptorFuncs(funcs).
 		Build()
 
-	return &StorageNodeWorkloadReconciler{
+	return &StorageNodeWorkloadReconciler{Images: imagestest.Resolver(t),
 		Client:    apiClient,
 		Scheme:    scheme,
 		Recorder:  events.NewFakeRecorder(64),

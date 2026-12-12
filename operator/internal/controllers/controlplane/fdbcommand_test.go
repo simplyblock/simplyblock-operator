@@ -56,8 +56,8 @@ func TestACommandJobRunsFdbcliAgainstTheMountedClusterFile(t *testing.T) {
 		fdbCommandMaintenanceOn, "maintenance on vm11 14400", false)
 
 	c := job.Spec.Template.Spec.Containers[0]
-	if c.Image != image(fdbMonitorImage) {
-		t.Errorf("image = %s, want the FoundationDB image %s", c.Image, image(fdbMonitorImage))
+	if c.Image != testMonitorImage {
+		t.Errorf("image = %s, want the FoundationDB image %s", c.Image, testMonitorImage)
 	}
 	script := strings.Join(c.Command, " ")
 	for _, want := range []string{"fdbcli", "-C " + clusterFilePath, `--timeout "${FDBCLI_TIMEOUT:-30}"`, "--exec"} {
@@ -234,7 +234,7 @@ func TestTheSentinelIsAPinnedPauseJobNothingRecreates(t *testing.T) {
 	if spec.NodeName != "vm13" {
 		t.Errorf("nodeName = %q, want the worker", spec.NodeName)
 	}
-	if spec.Containers[0].Image != image(fdbMonitorImage) {
+	if spec.Containers[0].Image != testMonitorImage {
 		t.Errorf("image = %s, want the FoundationDB image every host has", spec.Containers[0].Image)
 	}
 	if strings.Join(spec.Containers[0].Command, " ") != "sleep infinity" {

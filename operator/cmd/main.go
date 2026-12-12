@@ -505,6 +505,12 @@ func main() {
 		setupLog.Error(err, "unable to read the image list")
 		os.Exit(1)
 	}
+	// The control-plane install's images are resolved once, before any
+	// reconciler that builds a workload from them is set up.
+	if err := controlplanecontroller.SetImageResolver(context.Background(), imageResolver); err != nil {
+		setupLog.Error(err, "unable to resolve the control-plane install's images")
+		os.Exit(1)
+	}
 	if imageResolver.MirrorIgnored() {
 		setupLog.Info("SB_IMAGE_MIRROR_REGISTRY is ignored: the image channel leaves mirroring to the nodes",
 			"channel", imageResolver.Channel())
@@ -787,6 +793,7 @@ func main() {
 	// (design-objectstore.md), in this manager rather than one of its own
 	// (0005-s3bucket-joins-the-main-operator-manager.md).
 	if err := (&objectstorecontrollers.ObjectStoreReconciler{
+		Images:   imageResolver,
 		Client:   mgr.GetClient(),
 		Scheme:   mgr.GetScheme(),
 		Recorder: mgr.GetEventRecorder("objectstore-controller"),
@@ -902,11 +909,9 @@ func main() {
 		Client:   mgr.GetClient(),
 		Scheme:   mgr.GetScheme(),
 		Recorder: mgr.GetEventRecorder("controlplane-controller"),
-		// Air-gapped clusters pull every image the install deploys from this mirror.
-		ImageMirrorRegistry: os.Getenv("SB_IMAGE_MIRROR_REGISTRY"),
 
-		NUMAPluginImage: os.Getenv(controlplanecontroller.NUMAPluginImageEnv),
-		OpenShift:       isOpenShift,
+		Images:    imageResolver,
+		OpenShift: isOpenShift,
 	}).SetupWithManager(ctrlMgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "ControlPlane")
 		os.Exit(1)
@@ -1007,6 +1012,7 @@ func main() {
 		os.Exit(1)
 	}
 	if err := (&nodecontroller.StorageNodeWorkloadReconciler{
+		Images:    imageResolver,
 		Client:    mgr.GetClient(),
 		Scheme:    mgr.GetScheme(),
 		Recorder:  mgr.GetEventRecorder("storagenode-workload-controller"),

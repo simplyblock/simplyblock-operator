@@ -18,6 +18,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/images/imagestest"
 	"github.com/simplyblock/simplyblock-operator/internal/prerequisites"
 )
 
@@ -100,7 +101,7 @@ func TestOpenShiftLabelsTheNamespaceOutOfUserMonitoring(t *testing.T) {
 	ns := &corev1.Namespace{}
 	ns.Name = cp.Namespace
 	c := newClient(t, ns)
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t), OpenShift: true}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t), OpenShift: true}
 
 	if err := r.reconcileOpenShiftMonitoring(context.Background(), cp); err != nil {
 		t.Fatalf("reconcile: %v", err)
@@ -149,7 +150,7 @@ func TestNoPlatformPrometheusOperatorIsNotAnError(t *testing.T) {
 	cp := localControlPlane()
 	ns := &corev1.Namespace{}
 	ns.Name = cp.Namespace
-	r := &ControlPlaneReconciler{Client: newClient(t, ns), Scheme: testScheme(t), OpenShift: true}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: newClient(t, ns), Scheme: testScheme(t), OpenShift: true}
 	if err := r.reconcileOpenShiftMonitoring(context.Background(), cp); err != nil {
 		t.Errorf("reconcile: %v", err)
 	}

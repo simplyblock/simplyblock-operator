@@ -38,6 +38,7 @@ import (
 
 	"github.com/simplyblock/atlas/statemachine"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/images"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
@@ -105,6 +106,10 @@ type ObjectStoreReconciler struct {
 	client.Client
 	Scheme   *runtime.Scheme
 	Recorder events.EventRecorder
+
+	// Images resolves the gateway image where the store names none
+	// (images.yaml).
+	Images *images.Resolver
 }
 
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=objectstores,verbs=get;list;watch;update;patch
@@ -345,7 +350,11 @@ func (r *ObjectStoreReconciler) applyOwnedObjects(
 			return fmt.Errorf("%s: %w", owned.what, err)
 		}
 	}
-	if err := r.apply(ctx, buildDeployment(store), store); err != nil {
+	image, err := r.gatewayImage(ctx, store)
+	if err != nil {
+		return fmt.Errorf("the Deployment: %w", err)
+	}
+	if err := r.apply(ctx, buildDeployment(store, image), store); err != nil {
 		return fmt.Errorf("the Deployment: %w", err)
 	}
 	if err := r.applyService(ctx, store); err != nil {
@@ -864,4 +873,17 @@ func storeOfBucket(_ context.Context, obj client.Object) []ctrl.Request {
 		return nil
 	}
 	return []ctrl.Request{{NamespacedName: client.ObjectKey{Namespace: bucket.Namespace, Name: bucket.Spec.ObjectStoreRef}}}
+}
+
+// gatewayImage is the gateway image: the store's spec.image where it names
+// one, and the image list's objectstore-gateway entry otherwise.
+func (r *ObjectStoreReconciler) gatewayImage(ctx context.Context, store *simplyblockv1alpha2.ObjectStore) (string, error) {
+	if r.Images == nil {
+		return "", fmt.Errorf("no image resolver is configured")
+	}
+	res, err := r.Images.Resolve(ctx, images.ObjectStoreGateway, images.For(store))
+	if err != nil {
+		return "", err
+	}
+	return res.Image, nil
 }

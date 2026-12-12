@@ -23,7 +23,9 @@ import (
 	"k8s.io/client-go/tools/events"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/simplyblock/atlas/crdtypes"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/images/imagestest"
 )
 
 func testObjectStoreFixture(name string) *simplyblockv1alpha2.ObjectStore {
@@ -118,7 +120,7 @@ func TestObjectStoreCreatesItsOwnedObjects(t *testing.T) {
 		t.Fatalf("creating the ObjectStore: %v", err)
 	}
 
-	r := &ObjectStoreReconciler{Client: cli, Scheme: cli.Scheme()}
+	r := &ObjectStoreReconciler{Images: imagestest.Resolver(t), Client: cli, Scheme: cli.Scheme()}
 	key := client.ObjectKeyFromObject(store)
 	reconcileStoreUntil(t, r, key, func(o *simplyblockv1alpha2.ObjectStore) bool {
 		return o.Status.Phase == osPhaseProvisioning
@@ -168,7 +170,7 @@ func TestObjectStoreReachesReadyOnceDeploymentAndCertificateAreReady(t *testing.
 	}
 
 	recorder := events.NewFakeRecorder(16)
-	r := &ObjectStoreReconciler{Client: cli, Scheme: cli.Scheme(), Recorder: recorder}
+	r := &ObjectStoreReconciler{Images: imagestest.Resolver(t), Client: cli, Scheme: cli.Scheme(), Recorder: recorder}
 	key := client.ObjectKeyFromObject(store)
 	reconcileStoreUntil(t, r, key, func(o *simplyblockv1alpha2.ObjectStore) bool {
 		return o.Status.Phase == osPhaseProvisioning
@@ -198,7 +200,7 @@ func TestObjectStoreReplicaChangeUpdatesTheDeploymentInPlace(t *testing.T) {
 		t.Fatalf("creating the ObjectStore: %v", err)
 	}
 
-	r := &ObjectStoreReconciler{Client: cli, Scheme: cli.Scheme()}
+	r := &ObjectStoreReconciler{Images: imagestest.Resolver(t), Client: cli, Scheme: cli.Scheme()}
 	key := client.ObjectKeyFromObject(store)
 	reconcileStoreUntil(t, r, key, func(o *simplyblockv1alpha2.ObjectStore) bool {
 		return o.Status.Phase == osPhaseProvisioning
@@ -254,7 +256,7 @@ func TestObjectStoreDeletionWithNoBucketsCompletes(t *testing.T) {
 	if err := cli.Create(ctx, store); err != nil {
 		t.Fatalf("creating the ObjectStore: %v", err)
 	}
-	r := &ObjectStoreReconciler{Client: cli, Scheme: cli.Scheme()}
+	r := &ObjectStoreReconciler{Images: imagestest.Resolver(t), Client: cli, Scheme: cli.Scheme()}
 	key := client.ObjectKeyFromObject(store)
 	reconcileStoreUntil(t, r, key, func(o *simplyblockv1alpha2.ObjectStore) bool {
 		return o.Status.Phase == osPhaseProvisioning
@@ -300,7 +302,7 @@ func TestObjectStoreDeletionIsHeldWhileABucketReferencesIt(t *testing.T) {
 	if err := cli.Create(ctx, bucket); err != nil {
 		t.Fatalf("creating the bucket: %v", err)
 	}
-	r := &ObjectStoreReconciler{Client: cli, Scheme: cli.Scheme()}
+	r := &ObjectStoreReconciler{Images: imagestest.Resolver(t), Client: cli, Scheme: cli.Scheme()}
 	key := client.ObjectKeyFromObject(store)
 	reconcileStoreUntil(t, r, key, func(o *simplyblockv1alpha2.ObjectStore) bool {
 		return o.Status.Phase == osPhaseProvisioning
@@ -348,7 +350,7 @@ func TestObjectStoreResumesMidProvisioningWithoutRecreatingTheDeployment(t *test
 		t.Fatalf("creating the ObjectStore: %v", err)
 	}
 	key := client.ObjectKeyFromObject(store)
-	first := &ObjectStoreReconciler{Client: cli, Scheme: cli.Scheme()}
+	first := &ObjectStoreReconciler{Images: imagestest.Resolver(t), Client: cli, Scheme: cli.Scheme()}
 	reconcileStoreUntil(t, first, key, func(o *simplyblockv1alpha2.ObjectStore) bool {
 		return o.Status.Phase == osPhaseProvisioning
 	})
@@ -361,7 +363,7 @@ func TestObjectStoreResumesMidProvisioningWithoutRecreatingTheDeployment(t *test
 	// A freshly built reconciler, standing in for the process restarting:
 	// nothing carried in memory, the way the real one is scoped per
 	// manager.Start anyway.
-	second := &ObjectStoreReconciler{Client: cli, Scheme: cli.Scheme()}
+	second := &ObjectStoreReconciler{Images: imagestest.Resolver(t), Client: cli, Scheme: cli.Scheme()}
 	if _, err := second.Reconcile(ctx, ctrlRequestKey(key)); err != nil {
 		t.Fatalf("Reconcile: %v", err)
 	}
@@ -391,7 +393,7 @@ func TestObjectStoreProvisioningReconcileIsANoOpWhenNothingChanged(t *testing.T)
 		t.Fatalf("creating the ObjectStore: %v", err)
 	}
 	key := client.ObjectKeyFromObject(store)
-	r := &ObjectStoreReconciler{Client: cli, Scheme: cli.Scheme()}
+	r := &ObjectStoreReconciler{Images: imagestest.Resolver(t), Client: cli, Scheme: cli.Scheme()}
 	reconcileStoreUntil(t, r, key, func(o *simplyblockv1alpha2.ObjectStore) bool {
 		return o.Status.Phase == osPhaseProvisioning
 	})
@@ -420,3 +422,37 @@ func TestObjectStoreProvisioningReconcileIsANoOpWhenNothingChanged(t *testing.T)
 // which only a real apiserver enforces. A fake client applies no OpenAPI
 // schema validation at all, so this cannot be proven as a pure unit test the
 // way the test plan first scoped it.
+
+// I-52: an ObjectStore without spec.image runs the image list's gateway entry,
+// and one with spec.image runs its own.
+func TestAGatewayWithoutAnImageRunsTheListsDefault(t *testing.T) {
+	cli := apiServer(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+
+	for name, tc := range map[string]struct {
+		image crdtypes.ImageReference
+		want  string
+	}{
+		"os-i52-default": {want: "docker.io/simplyblock/gateway:s3"},
+		"os-i52-own":     {image: "registry.example.com/gateway:v2", want: "registry.example.com/gateway:v2"},
+	} {
+		store := testObjectStoreFixture(name)
+		store.Spec.Image = tc.image
+		if err := cli.Create(ctx, store); err != nil {
+			t.Fatalf("creating the ObjectStore: %v", err)
+		}
+		r := &ObjectStoreReconciler{Client: cli, Scheme: cli.Scheme(), Images: imagestest.Resolver(t)}
+		key := client.ObjectKeyFromObject(store)
+		reconcileStoreUntil(t, r, key, func(o *simplyblockv1alpha2.ObjectStore) bool {
+			return o.Status.Phase == osPhaseProvisioning
+		})
+		var d appsv1.Deployment
+		if err := cli.Get(ctx, key, &d); err != nil {
+			t.Fatalf("%s: no Deployment: %v", name, err)
+		}
+		if got := d.Spec.Template.Spec.Containers[0].Image; got != tc.want {
+			t.Errorf("%s: gateway image = %q, want %q", name, got, tc.want)
+		}
+	}
+}

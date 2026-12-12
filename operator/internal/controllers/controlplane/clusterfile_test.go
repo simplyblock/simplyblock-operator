@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/simplyblock/simplyblock-operator/internal/images/imagestest"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -52,7 +53,7 @@ func stampOf(t *testing.T, c client.Client, name string) string {
 func TestEveryWorkloadMountingTheClusterFileCarriesItsHash(t *testing.T) {
 	cp := monitoredControlPlane()
 	c := newClient(t, cp, clusterFileConfigMap("sb:abc@10.0.0.1:4500"))
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t)}
 
 	if err := r.applyEverything(context.Background(), cp, tasksHold{}); err != nil {
 		t.Fatalf("apply: %v", err)
@@ -72,7 +73,7 @@ func TestAChangedClusterFileChangesTheStampAndAnUnchangedOneDoesNot(t *testing.T
 	cp := localControlPlane()
 	cm := clusterFileConfigMap("sb:abc@10.0.0.1:4500")
 	c := newClient(t, cp, cm)
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t)}
 
 	if err := r.applyEverything(ctx, cp, tasksHold{}); err != nil {
 		t.Fatalf("first apply: %v", err)
@@ -107,7 +108,7 @@ func TestAChangedClusterFileChangesTheStampAndAnUnchangedOneDoesNot(t *testing.T
 func TestAMissingClusterFileIsNotAnErrorAndStampsNothing(t *testing.T) {
 	cp := monitoredControlPlane()
 	c := newClient(t, cp)
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t)}
 
 	if err := r.applyEverything(context.Background(), cp, tasksHold{}); err != nil {
 		t.Fatalf("apply without the file: %v", err)
@@ -127,7 +128,7 @@ func TestAFileThatVanishesLeavesTheStampItsWorkloadsCarry(t *testing.T) {
 	cp := monitoredControlPlane()
 	cm := clusterFileConfigMap("sb:abc@10.0.0.1:4500")
 	c := newClient(t, cp, cm)
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t)}
 
 	if err := r.applyEverything(ctx, cp, tasksHold{}); err != nil {
 		t.Fatalf("first apply: %v", err)
@@ -167,7 +168,7 @@ func TestAFileThatVanishesLeavesTheStampItsWorkloadsCarry(t *testing.T) {
 func TestNoWorkloadCarriesAReloaderAnnotation(t *testing.T) {
 	cp := localControlPlane()
 	c := newClient(t, cp, clusterFileConfigMap("sb:abc@10.0.0.1:4500"))
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t)}
 
 	if err := r.applyEverything(context.Background(), cp, tasksHold{}); err != nil {
 		t.Fatalf("apply: %v", err)
@@ -191,7 +192,7 @@ func TestNoWorkloadCarriesAReloaderAnnotation(t *testing.T) {
 func TestAClusterFileChangeWakesTheControlPlaneInItsNamespaceOnly(t *testing.T) {
 	cp := localControlPlane()
 	c := newClient(t, cp)
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t)}
 
 	got := r.clusterFileRequests(context.Background(), clusterFileConfigMap("x"))
 	want := reconcile.Request{NamespacedName: client.ObjectKeyFromObject(cp)}

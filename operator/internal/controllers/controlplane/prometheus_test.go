@@ -11,7 +11,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -34,6 +33,7 @@ import (
 	"github.com/simplyblock/atlas/ptr"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/images/imagestest"
 )
 
 func findTyped[T client.Object](t *testing.T, objects []client.Object, name string) T {
@@ -166,22 +166,6 @@ func TestPrometheusIsANonEssentialComponent(t *testing.T) {
 	t.Error("Prometheus is not in the component table")
 }
 
-// Both images are pinned and listed for mirroring.
-func TestPrometheusImagesAreListedForMirroring(t *testing.T) {
-	raw, err := os.ReadFile("../../prerequisites/related-images.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, ref := range []string{prometheusImage} {
-		if !strings.Contains(ref, "@sha256:") {
-			t.Errorf("%s is not pinned by digest", ref)
-		}
-		if !strings.Contains(string(raw), ref) {
-			t.Errorf("%s is missing from related-images.yaml", ref)
-		}
-	}
-}
-
 // Regression: 2026-11-10-prometheus-borrowed-identity. Under mutual TLS every
 // client presents its own certificate, and Prometheus presented the management
 // API's serving certificate, so it held the server's key and the server could
@@ -268,7 +252,7 @@ func TestAnUpgradeCopiesTheOldPrometheusBeforeReplacingIt(t *testing.T) {
 	oldPod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "simplyblock-prometheus-0", Namespace: testNamespace}}
 	oldSet := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: ComponentPrometheus, Namespace: testNamespace}}
 	c := monitoringClient(t, cp, oldClaim, oldPod, oldSet)
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t)}
 	apply := func() {
 		t.Helper()
 		if err := r.applyEverything(ctx, cp, tasksHold{}); err != nil {
@@ -330,7 +314,7 @@ func TestAnUpgradeRemovesTheObjectStore(t *testing.T) {
 		&corev1.PersistentVolumeClaim{ObjectMeta: named("minio-data-simplyblock-minio-0")},
 	}
 	c := monitoringClient(t, append([]client.Object{cp}, leftovers...)...)
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t)}
 
 	if err := r.applyEverything(ctx, cp, tasksHold{}); err != nil {
 		t.Fatalf("apply: %v", err)
@@ -396,7 +380,7 @@ func servingCertificateApplied(t *testing.T, c client.Client) bool {
 func TestAKindTheClusterDoesNotServeIsLeftOutOfTheInstall(t *testing.T) {
 	cp := monitoredControlPlane()
 	c := openShiftMonitoringClient(t, "", cp)
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t)}
 
 	if err := r.applyEverything(context.Background(), cp, tasksHold{}); err != nil {
 		t.Fatalf("apply on a cluster without ScrapeConfig: %v", err)
@@ -418,7 +402,7 @@ func TestAKindTheClusterDoesNotServeIsLeftOutOfTheInstall(t *testing.T) {
 func TestARefusedMonitoringObjectDoesNotHoldBackTheServingCertificate(t *testing.T) {
 	cp := monitoredControlPlane()
 	c := openShiftMonitoringClient(t, "ServiceMonitor", cp)
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t)}
 
 	if err := r.applyEverything(context.Background(), cp, tasksHold{}); err == nil {
 		t.Error("the refused ServiceMonitor was not reported")

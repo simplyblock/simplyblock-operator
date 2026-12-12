@@ -35,12 +35,12 @@ const (
 // ObjectStoreSpec is the desired state of one S3 gateway's workload.
 type ObjectStoreSpec struct {
 	// Image is the gateway image: embedgw plus the simplyblock POSIX backend.
-	// Required: unlike the CSI driver and the operator, this repository and
-	// the gateway's are not released together, so there is no sensible
-	// default.
-	// +kubebuilder:validation:Required
+	// When unset, the gateway runs the image the operator's release names for
+	// it, and moves with the operator's upgrades. Set it to run another image
+	// for this store alone.
+	// +optional
 	// +simplyblock:image=objectstore-gateway
-	Image crdtypes.ImageReference `json:"image"`
+	Image crdtypes.ImageReference `json:"image,omitempty"`
 
 	// ImagePullPolicy controls when that image is pulled. Defaults to Always:
 	// the default tag is a moving one, and IfNotPresent against a tag that

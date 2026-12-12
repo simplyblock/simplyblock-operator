@@ -24,10 +24,12 @@ import (
 	"sigs.k8s.io/yaml"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/images"
 )
 
 // NUMAPluginImageEnv names the image the plugin runs, so a disconnected
-// installation points it at a mirror.
+// installation points it at a mirror. The image list's resolver reads it as
+// the override of the numa-plugin entry.
 const NUMAPluginImageEnv = "SB_NUMA_PLUGIN_IMAGE"
 
 // numaPluginSELinuxType is the SELinux type the plugin runs with off OpenShift.
@@ -62,11 +64,8 @@ func (r *ControlPlaneReconciler) numaPluginObjects(
 		return nil, errors.New("the NUMA plugin manifest is not an account followed by a daemon set")
 	}
 	account.Namespace, daemonSet.Namespace = cp.Namespace, cp.Namespace
-	if r.NUMAPluginImage != "" {
-		daemonSet.Spec.Template.Spec.Containers[0].Image = r.NUMAPluginImage
-	}
 	container := &daemonSet.Spec.Template.Spec.Containers[0]
-	container.Image = image(container.Image)
+	container.Image = image(images.NUMAPlugin)
 	if !r.OpenShift {
 		if container.SecurityContext == nil {
 			container.SecurityContext = &corev1.SecurityContext{}

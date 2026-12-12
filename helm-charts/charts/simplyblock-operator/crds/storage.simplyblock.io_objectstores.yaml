@@ -136,9 +136,9 @@ spec:
               image:
                 description: |-
                   Image is the gateway image: embedgw plus the simplyblock POSIX backend.
-                  Required: unlike the CSI driver and the operator, this repository and
-                  the gateway's are not released together, so there is no sensible
-                  default.
+                  When unset, the gateway runs the image the operator's release names for
+                  it, and moves with the operator's upgrades. Set it to run another image
+                  for this store alone.
                 pattern: ^($|(([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)*|\[[a-fA-F0-9:]+\])(:[0-9]+)?/)?[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*)*(:[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}(@sha256:[a-f0-9]{64})?|@sha256:[a-f0-9]{64}))$
                 type: string
               imagePullPolicy:
@@ -285,7 +285,6 @@ spec:
                 type: array
             required:
             - buckets
-            - image
             - port
             type: object
           status:

@@ -10,6 +10,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/simplyblock/simplyblock-operator/internal/images/imagestest"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -35,7 +36,7 @@ func leftoverAnyUIDBinding(namespace string) *rbacv1.RoleBinding {
 func TestOnOpenShiftTheLeftoverAnyUIDBindingIsDeleted(t *testing.T) {
 	cp := localControlPlane()
 	c := newClient(t, cp, leftoverAnyUIDBinding(cp.Namespace))
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t), OpenShift: true}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: c, Scheme: testScheme(t), OpenShift: true}
 
 	if err := r.applyEverything(context.Background(), cp, tasksHold{}); err != nil {
 		t.Fatalf("apply: %v", err)
@@ -52,7 +53,7 @@ func TestOnOpenShiftTheLeftoverAnyUIDBindingIsDeleted(t *testing.T) {
 // Without a leftover binding the cleanup is a no-op, not an error.
 func TestOnOpenShiftNoAnyUIDBindingIsNotAnError(t *testing.T) {
 	cp := localControlPlane()
-	r := &ControlPlaneReconciler{Client: newClient(t, cp), Scheme: testScheme(t), OpenShift: true}
+	r := &ControlPlaneReconciler{Images: imagestest.Resolver(t), Client: newClient(t, cp), Scheme: testScheme(t), OpenShift: true}
 
 	if err := r.applyEverything(context.Background(), cp, tasksHold{}); err != nil {
 		t.Fatalf("apply: %v", err)

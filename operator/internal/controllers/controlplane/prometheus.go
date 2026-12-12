@@ -22,6 +22,7 @@ import (
 	"github.com/simplyblock/atlas/ptr"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/images"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
@@ -33,7 +34,6 @@ var (
 )
 
 const (
-	prometheusImage = "quay.io/simplyblock-io/prometheus:v2.51.0@sha256:5ccad477d0057e62a7cd1981ffcc43785ac10c5a35522dc207466ff7e7ec845f"
 
 	// prometheusServiceAccount is the account the management API trusts for
 	// scrapes, through SB_K8S_METRICS_SERVICE_ACCOUNTS.
@@ -228,7 +228,7 @@ func prometheusResource(cp *simplyblockv1alpha2.ControlPlane) *unstructured.Unst
 	spec := map[string]any{
 		"replicas":           int64(2),
 		"affinity":           toUnstructured(spreadAcrossHosts(ComponentPrometheus)),
-		"image":              image(prometheusImage),
+		"image":              image(images.Prometheus),
 		"version":            "v2.51.0",
 		"imagePullPolicy":    string(pullPolicyOf(local)),
 		"serviceAccountName": prometheusServiceAccount,
