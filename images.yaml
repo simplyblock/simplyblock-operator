@@ -1,0 +1,190 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
+# The base file: every image the operator deploys, with its alternatives
+# (operator/docs/designs/design-image-list.md §4). It sits at the repository
+# root because it lists the images of every component, not only the
+# operator's. build-operator copies it to /etc/simplyblock/images.yaml in the
+# operator image, the seal job of a release replaces it with the sealed file,
+# and operator/internal/images parses and validates it. Entry names are the
+# contract with the generated constants (operator/internal/images/names.go)
+# and with every installation's overrides, so renaming one is a breaking
+# change.
+#
+# An image this repository builds names ${release}, the operator's release tag.
+# The control plane and SPDK images name ${version}, the same release as they
+# are tagged. Every other image is pinned as the cluster runs it today.
+
+version: 1
+
+channels:
+  OpenShiftCertified:
+    environment: OpenShift
+    registries: [registry.connect.redhat.com, registry.redhat.io]
+    mirror: false
+
+images:
+  # The CSI sidecars. The certified catalog runs Red Hat's builds of four of
+  # them from the OpenShift 4.22 release. The snapshotter follows the group
+  # snapshot API version the cluster serves, and the health monitor and the
+  # csi-addons sidecar have no Red Hat build.
+  csi-provisioner:
+    image: quay.io/simplyblock-io/csi-provisioner:v5.1.0
+    alternatives:
+      - channel: OpenShiftCertified
+        image: registry.redhat.io/openshift4/ose-csi-external-provisioner-rhel9:v4.22@sha256:a98c005d267bad6283399c087e8ef763cb1475f100f0dd95af1bacfc506eacb4
+  csi-attacher:
+    image: quay.io/simplyblock-io/csi-attacher:v4.7.0
+    alternatives:
+      - channel: OpenShiftCertified
+        image: registry.redhat.io/openshift4/ose-csi-external-attacher-rhel9:v4.22@sha256:15249e46272479dccdc009bf785213b318da14d279dbb968b0468da0bb2935e8
+  csi-resizer:
+    image: quay.io/simplyblock-io/csi-resizer:v1.14.0
+    alternatives:
+      - channel: OpenShiftCertified
+        image: registry.redhat.io/openshift4/ose-csi-external-resizer-rhel9:v4.22@sha256:13d557b88ef9feb803f3b79bf8a4ad37b1038564e4aa2700ffe360de9584d94c
+  csi-node-driver-registrar:
+    image: quay.io/simplyblock-io/csi-node-driver-registrar:v2.12.0
+    alternatives:
+      - channel: OpenShiftCertified
+        image: registry.redhat.io/openshift4/ose-csi-node-driver-registrar-rhel9:v4.22@sha256:f94e2e21bb13248391e902e543e9a6fdb637070128ec9c68a0e06da43b5a3bf6
+  csi-snapshotter:
+    image: quay.io/simplyblock-io/csi-snapshotter:v8.2.0
+    alternatives:
+      - apiVersion: groupsnapshot.storage.k8s.io/v1beta2
+        image: quay.io/simplyblock-io/csi-snapshotter:v8.4.0
+      - apiVersion: groupsnapshot.storage.k8s.io/v1
+        image: quay.io/simplyblock-io/csi-snapshotter:v8.7.0
+    repositories:
+      OpenShiftCertified: registry.connect.redhat.com/simplyblock/csi-snapshotter
+  csi-external-health-monitor-controller:
+    image: quay.io/simplyblock-io/csi-external-health-monitor-controller:v0.14.0
+    repositories:
+      OpenShiftCertified: registry.connect.redhat.com/simplyblock/csi-external-health-monitor-controller
+  csi-addons:
+    image: quay.io/simplyblock-io/csi-addons-k8s-sidecar:v0.15.0
+    repositories:
+      OpenShiftCertified: registry.connect.redhat.com/simplyblock/csi-addons-k8s-sidecar
+
+  # The images this repository builds.
+  spdkcsi:
+    image: quay.io/simplyblock-io/spdkcsi:${release}
+    repositories:
+      OpenShiftCertified: registry.connect.redhat.com/simplyblock/csi-driver
+  pnfs-mds:
+    image: quay.io/simplyblock-io/spdkcsi:pnfs-mds-${release}
+    repositories:
+      OpenShiftCertified: registry.connect.redhat.com/simplyblock/csi-driver
+  rebalancer:
+    image: quay.io/simplyblock-io/simplyblock-rebalancer:${release}
+    scope: StorageCluster
+    repositories:
+      OpenShiftCertified: registry.connect.redhat.com/simplyblock/simplyblock-rebalancer
+  objectstore-gateway:
+    image: docker.io/simplyblock/gateway:s3
+    repositories:
+      OpenShiftCertified: registry.connect.redhat.com/simplyblock/gateway
+
+  # The control plane and the storage plane, built in other repositories.
+  simplyblock:
+    image: quay.io/simplyblock-io/simplyblock:${version}
+    rollout: Upgrade
+    repositories:
+      OpenShiftCertified: registry.connect.redhat.com/simplyblock/control-plane
+  node-agent:
+    image: quay.io/simplyblock-io/simplyblock:${version}
+    rollout: Upgrade
+    scope: StorageCluster
+    repositories:
+      OpenShiftCertified: registry.connect.redhat.com/simplyblock/control-plane
+  ultra:
+    image: quay.io/simplyblock-io/ultra:${version}
+    rollout: Upgrade
+    scope: StorageCluster
+    repositories:
+      OpenShiftCertified: registry.connect.redhat.com/simplyblock/storage-plane
+  numa-plugin:
+    image: quay.io/simplyblock-io/numa-resource-plugin:v1.0.0
+    repositories:
+      OpenShiftCertified: registry.connect.redhat.com/simplyblock/numa-resource-plugin
+
+  # The control-plane install's own components.
+  fdb-kubernetes-operator:
+    image: quay.io/simplyblock-io/fdb-kubernetes-operator:v2.13.0@sha256:880d19f6d15198c54b5b03073768d1f8231430c7bbcb4fcb7247eece8e0b7687
+    repositories:
+      OpenShiftCertified: registry.connect.redhat.com/simplyblock/fdb-kubernetes-operator
+  # The tag is the FoundationDB version the control plane writes (§5.4).
+  fdb-kubernetes-monitor:
+    image: quay.io/simplyblock-io/fdb-kubernetes-monitor:7.3.63@sha256:348929437e4203dcf38f7788b85b86723c4250c2a5981213a73b8c6fe238fcd2
+    repositories:
+      OpenShiftCertified: registry.connect.redhat.com/simplyblock/fdb-kubernetes-monitor
+  foundationdb-exporter:
+    image: quay.io/simplyblock-io/foundationdb-exporter:3.1.0
+    repositories:
+      OpenShiftCertified: registry.connect.redhat.com/simplyblock/foundationdb-exporter
+  prometheus:
+    image: quay.io/simplyblock-io/prometheus:v2.51.0@sha256:5ccad477d0057e62a7cd1981ffcc43785ac10c5a35522dc207466ff7e7ec845f
+    repositories:
+      OpenShiftCertified: registry.connect.redhat.com/simplyblock/prometheus
+
+  # The prerequisites the operator installs where a cluster lacks them.
+  prometheus-operator:
+    image: quay.io/simplyblock-io/prometheus-operator:v0.95.2@sha256:7986c2afa118c9dea07d01c5e1a29555824582e92f6ee8607591d1a7178acf29
+    repositories:
+      OpenShiftCertified: registry.connect.redhat.com/simplyblock/prometheus-operator
+  prometheus-config-reloader:
+    image: quay.io/simplyblock-io/prometheus-config-reloader:v0.95.2@sha256:cc74ddedad4ab1c49446971f6d51302ad4303d8660a2018af925c7f62c114304
+    repositories:
+      OpenShiftCertified: registry.connect.redhat.com/simplyblock/prometheus-config-reloader
+  # OpenShift runs its own through the cluster storage operator.
+  snapshot-controller:
+    image: quay.io/simplyblock-io/snapshot-controller:v8.2.0@sha256:9dade8f2f3ab29e3919c41b343f8d77b12178ac51f25574d7ed2d45a3e3ef69d
+    alternatives:
+      - environment: OpenShift
+        reject: true
+    repositories:
+      OpenShiftCertified: registry.connect.redhat.com/simplyblock/snapshot-controller
+  cert-manager-controller:
+    image: quay.io/simplyblock-io/cert-manager-controller:v1.16.2@sha256:0eec9c89554011c9aa16eea88ab89a91b32dc8d6eb96307b7fc2dcd6bbbc7fcf
+    repositories:
+      OpenShiftCertified: registry.connect.redhat.com/simplyblock/cert-manager-controller
+  cert-manager-cainjector:
+    image: quay.io/simplyblock-io/cert-manager-cainjector:v1.16.2@sha256:593abc7bf8b926d6fcb9c63b91504ad85e1379b25056aa5dee90b35505ab3211
+    repositories:
+      OpenShiftCertified: registry.connect.redhat.com/simplyblock/cert-manager-cainjector
+  cert-manager-webhook:
+    image: quay.io/simplyblock-io/cert-manager-webhook:v1.16.2@sha256:64c4d5dd55d7d00e5b162e21887f9bffbf1e531ee0668eaf801fae9bd54e536d
+    repositories:
+      OpenShiftCertified: registry.connect.redhat.com/simplyblock/cert-manager-webhook
+  cert-manager-acmesolver:
+    image: quay.io/simplyblock-io/cert-manager-acmesolver:v1.16.2@sha256:6ea8176c5baa6a7f6b1262ac7b51f5888006b4c57ec574b708e3bc11c8fe441c
+    repositories:
+      OpenShiftCertified: registry.connect.redhat.com/simplyblock/cert-manager-acmesolver
+  local-path-provisioner:
+    image: quay.io/simplyblock-io/local-path-provisioner:v0.0.30@sha256:9b914881170048f80ae9302f36e5b99b4a6b18af73a38adc1c66d12f65d360be
+    repositories:
+      OpenShiftCertified: registry.connect.redhat.com/simplyblock/local-path-provisioner
+  busybox:
+    image: quay.io/simplyblock-io/busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+    repositories:
+      OpenShiftCertified: registry.connect.redhat.com/simplyblock/busybox
+
+  # Amazon EKS only: the AWS EBS CSI driver, where the cluster has none.
+  ebs-csi-driver:
+    image: public.ecr.aws/ebs-csi-driver/aws-ebs-csi-driver:v1.67.1@sha256:96f37d60fdd966c319e39ce41e2a13256d67b52ae3e6202b7de713d38ea1085f
+    environment: EKS
+  ebs-csi-provisioner:
+    image: public.ecr.aws/csi-components/csi-provisioner:v6.4.0-eksbuild.2@sha256:f52a6698f1ca5d3f422c3e0f1a242f819a1b2f47e24aaf88c3c7e961b0463522
+    environment: EKS
+  ebs-csi-attacher:
+    image: public.ecr.aws/csi-components/csi-attacher:v4.13.0-eksbuild.2@sha256:cadd3f0523aa96f1eb829ca2ec50163e6c76df8957fa3b5461a5fa49ea1125d3
+    environment: EKS
+  ebs-csi-resizer:
+    image: public.ecr.aws/csi-components/csi-resizer:v2.3.0-eksbuild.2@sha256:46410bcf1b45a9bc42edb64db7b52b2792edb4582653373d7d04a48cbf1b890a
+    environment: EKS
+  ebs-csi-node-driver-registrar:
+    image: public.ecr.aws/csi-components/csi-node-driver-registrar:v2.18.0-eksbuild.2@sha256:18cc159a05a6522323d782ec3fbd9db6a75d39ffcb4862959731dde37b5e7a5c
+    environment: EKS
+  ebs-livenessprobe:
+    image: public.ecr.aws/csi-components/livenessprobe:v2.20.0-eksbuild.2@sha256:8e6b3565bfce2e20a7e0e19a16f174f3ff270a43cd70386febafac715cc4a703
+    environment: EKS
