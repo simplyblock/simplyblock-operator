@@ -22,7 +22,8 @@
 // The managed install applies the objects a base control plane consists of,
 // which is what the chart rendered with observability disabled:
 //
-//   - The FoundationDB operator, its RBAC, and the FoundationDBCluster itself.
+//   - The FoundationDB operator, its RBAC, a NetworkPolicy that admits only
+//     the namespace's pods to the database, and the FoundationDBCluster itself.
 //     The operator half is skipped where the Kubernetes cluster already serves
 //     apps.foundationdb.org, since a second one reconciling the same objects is
 //     worse than depending on the first.
