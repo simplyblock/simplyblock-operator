@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
+# The released operator image (design-image-list.md §5.2): the image
+# build-operator pushed, with the sealed image list as one more layer over the
+# base file it carries. The binary is not rebuilt. The build context holds the
+# sealed images.yaml alone, and BASE names the build image by digest, which
+# the labels record so that a rerun of the seal layers onto the build image
+# again rather than onto its own output.
+ARG BASE
+FROM ${BASE}
+ARG BASE
+ARG RELEASE
+LABEL io.simplyblock.image-list.base="${BASE}" \
+      io.simplyblock.image-list.release="${RELEASE}"
+COPY images.yaml /etc/simplyblock/images.yaml

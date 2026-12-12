@@ -604,10 +604,9 @@ A tag can move. A release tag is pushed only by the release workflow, and a
 rerun of a release rebuilds and pushes it again. The rerun's seal runs after the
 rerun's own builds, so it resolves the digests they pushed, and the sealed file
 and the images agree. Only two runs of one release tag at once could interleave
-a push between another run's push and seal. A concurrency group per release tag
-over the build and seal jobs, which the workflow does not have today, rules that
-out. After the seal a moved tag changes nothing, since the sealed file holds the
-digest.
+a push between another run's push and seal. The release workflow's concurrency
+group per release tag queues every later run, which rules that out. After the
+seal a moved tag changes nothing, since the sealed file holds the digest.
 
 A build pushes the same manifest list to several registries (quay.io, ECR,
 docker.io, and the internal registry), so the digest is the same in each. The
@@ -620,7 +619,8 @@ the same digest on quay.io and on `registry.connect.redhat.com`.
 
 ### 5.2 The Seal Job
 
-The seal job runs after every build job of a release (`repo_release.yaml`):
+The seal job (`image_list_seal.yaml`) runs after every build job of a release
+(`repo_release.yaml`):
 
 1. Resolve every image without a digest (§5.1) and write the sealed file: the
    base file with every image `repo:tag@digest`, and `release` set to the
@@ -635,9 +635,30 @@ The seal job runs after every build job of a release (`repo_release.yaml`):
    ```
 
    The binary is not rebuilt or relinked. The layer replaces the base file
-   `build-operator` copied to the same path, and nothing else.
+   `build-operator` copied to the same path, and nothing else. The sealed image
+   is pushed by digest, checked to carry the sealed file, and only then tagged
+   with the release tag in every repository the build image was pushed to, so
+   the tag names the released image. A label records the build image's digest,
+   and the build image keeps the tag `<release>-build`, so a rerun of the seal
+   alone layers onto it again, not onto its own earlier output. The seal checks
+   out the commit the build jobs built, so the sealed file is the base file of
+   the binary below it.
 4. Run the release end-to-end suite against the sealed operator image, so the
    digests a release is tested with are the digests it ships.
+
+The job reads every registry the list names and pushes the released operator
+image to four, so it needs these repository secrets:
+
+| Secret                                                 | Used for                                                                                                                                                                                                                                     |
+|--------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `QUAY_USERNAME`, `QUAY_PASSWORD`                       | Reading the list's images on quay.io, and pushing the released operator image there                                                                                                                                                          |
+| `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`                | Reading the list's images on Docker Hub without its anonymous rate limit, and pushing the released operator image there                                                                                                                      |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`           | Pushing the released operator image to ECR Public                                                                                                                                                                                            |
+| `INTERNAL_USERNAME`, `INTERNAL_PASSWORD`               | Pushing the released operator image to registry.simplyblock.ai                                                                                                                                                                               |
+| `REDHAT_REGISTRY_USERNAME`, `REDHAT_REGISTRY_PASSWORD` | Reading the certified channel's Red Hat sidecars on registry.redhat.io, which serves only a logged-in client. A registry service account from the Red Hat Customer Portal (terms-based registry), which can pull and nothing else, is enough |
+
+The first four pairs are the ones the build jobs already use. The workflow's
+own `GITHUB_TOKEN` attaches `images.yaml` and `images.txt` to the release.
 
 ### 5.3 Seal Checks
 

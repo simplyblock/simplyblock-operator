@@ -8,10 +8,13 @@ name: "Repo: Release"
 # actually depends on:
 #
 #   setup
-#     ├─ build-atlas ──┬─ build-csi ────────────────────────────┐
-#     │                └─ build-operator ─┬─ release-operator ──┤ (OLM bundle)
-#     │                                   └─ package-operator-chart ─┐
-#     └─ package-csi-chart ─────────────────────────────────────────┴─ release-helm (charts branch, FTPS publish)
+#     ├─ build-atlas ──┬─ build-csi ──────┬─ seal ─┬─ release-operator ──┐ (OLM bundle)
+#     │                └─ build-operator ─┘        └─ package-operator-chart ─┐
+#     └─ package-csi-chart ──────────────────────────────────────────────────┴─ release-helm (charts branch, FTPS publish)
+#
+#   seal resolves every image of images.yaml to its digest, once every image
+#   this repository builds is pushed, and replaces the operator image under the
+#   release tag with one carrying the sealed file (design-image-list.md §5.2).
 #
 #   build-operator ─ release-control-center (Control Center image; nothing waits on it)
 #   build-atlas ─ release-upgrade-tool (simplyblock-upgrade binaries; nothing waits on it)
@@ -30,6 +33,15 @@ on:
 
 permissions:
   contents: write       # the OLM bundle upload and the push to the charts branch
+
+# Two runs of one release tag at once could push a build between the other
+# run's build and its seal, so the sealed file would name an image the release
+# does not ship. Every run of one tag queues, and runs of different tags do
+# not wait.
+concurrency:
+  group: repo-release-${{ inputs.version || github.ref_name }}
+  cancel-in-progress: false
+  queue: max
 
 jobs:
   setup:
@@ -95,11 +107,21 @@ jobs:
       version: ${{ needs.setup.outputs.version }}
     secrets: inherit
 
-  # Bundles the OLM manifests against build-operator's Quay images, so it
-  # waits on build-operator.
+  # Seals the image list once every image this repository builds is pushed,
+  # and pushes the released operator image under the release tag.
+  seal:
+    name: Seal the image list
+    needs: [setup, build-csi, build-operator]
+    uses: ./.github/workflows/image_list_seal.yaml
+    with:
+      version: ${{ needs.setup.outputs.version }}
+    secrets: inherit
+
+  # Bundles the OLM manifests against the sealed operator image on Quay, so it
+  # waits on the seal.
   release-operator:
     name: Release operator
-    needs: [setup, build-operator]
+    needs: [setup, seal]
     uses: ./.github/workflows/operator_release.yaml
     with:
       version: ${{ needs.setup.outputs.version }}
@@ -132,10 +154,10 @@ jobs:
     uses: ./.github/workflows/csi_chart_release.yaml
     secrets: inherit
 
-  # Waits on build-operator: the packaged chart names the images that job pushes.
+  # Waits on the seal: the packaged chart names the sealed operator image.
   package-operator-chart:
     name: Package operator chart
-    needs: [setup, build-operator]
+    needs: [setup, seal]
     uses: ./.github/workflows/helm_release.yaml
     with:
       version: ${{ needs.setup.outputs.version }}
@@ -152,7 +174,7 @@ jobs:
   # replacing the pending one.
   release-helm:
     name: Release helm charts
-    needs: [setup, package-csi-chart, package-operator-chart, build-csi, build-operator, release-operator]
+    needs: [setup, package-csi-chart, package-operator-chart, build-csi, build-operator, seal, release-operator]
     runs-on: ubuntu-latest
     concurrency:
       group: helm-charts-publish
