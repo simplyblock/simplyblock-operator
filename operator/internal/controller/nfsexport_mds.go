@@ -186,7 +186,11 @@ func (r *NFSExportReconciler) ensureMDS(
 	if err != nil {
 		return false, err
 	}
-	sa, sts, err := driver.MDSObjects(d, clusterID, data)
+	image, err := driver.MDSImage(ctx, r.Images, d)
+	if err != nil {
+		return false, err
+	}
+	sa, sts, err := driver.MDSObjects(d, image, clusterID, data)
 	if err != nil {
 		return false, err
 	}
@@ -217,7 +221,11 @@ func (r *NFSExportReconciler) updateMDS(
 	if err != nil {
 		return false, err
 	}
-	return driver.UpdateMDS(ctx, r.Client, d, existing, data)
+	image, err := driver.MDSImage(ctx, r.Images, d)
+	if err != nil {
+		return false, err
+	}
+	return driver.UpdateMDS(ctx, r.Client, d, image, existing, data)
 }
 
 // mdsDataAttachment is the metadata server's attachment to the storage data

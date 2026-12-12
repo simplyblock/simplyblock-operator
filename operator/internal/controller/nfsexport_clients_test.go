@@ -22,6 +22,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+
+	"github.com/simplyblock/simplyblock-operator/internal/images/imagestest"
 )
 
 // testNodeIP is the address the baseline Kubernetes node publishes, and so the
@@ -155,7 +157,7 @@ func exportReconcilerWithOpenShiftNetwork(
 	scheme.AddKnownTypeWithName(openShiftNetworkGVK, &unstructured.Unstructured{})
 	scheme.AddKnownTypeWithName(openShiftNetworkGVK.GroupVersion().WithKind("NetworkList"), &unstructured.UnstructuredList{})
 	cl := newTestClient(t, scheme, []client.Object{&simplyblockv1alpha2.NFSExport{}}, append(objects, network)...)
-	return &NFSExportReconciler{Client: cl, Scheme: scheme, Recorder: &fakeRecorder{}, OperatorNamespace: testOperatorNS}
+	return &NFSExportReconciler{Images: imagestest.Resolver(t), Client: cl, Scheme: scheme, Recorder: &fakeRecorder{}, OperatorNamespace: testOperatorNS}
 }
 
 // Regression: pnfs-1791984348 on OpenShift. A node plugin mounts from the

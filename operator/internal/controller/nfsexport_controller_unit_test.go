@@ -32,6 +32,7 @@ import (
 	"github.com/simplyblock/atlas/statemachine"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/images/imagestest"
 	"github.com/simplyblock/simplyblock-operator/internal/mdsstate"
 )
 
@@ -130,6 +131,7 @@ func newExportReconciler(
 		objects...,
 	)
 	return &NFSExportReconciler{
+		Images:            imagestest.Resolver(t),
 		Client:            cl,
 		Scheme:            scheme,
 		Recorder:          &fakeRecorder{},

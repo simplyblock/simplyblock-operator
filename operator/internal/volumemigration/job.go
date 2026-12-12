@@ -27,6 +27,7 @@ import (
 	"github.com/simplyblock/atlas/ptr"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/images"
 )
 
 // JobParams holds the caller-specific knobs for BuildJob.
@@ -225,26 +226,29 @@ func pinnedNodeTolerations(cluster []corev1.Toleration) []corev1.Toleration {
 // gets. That is a Job that runs on an untainted node and stays Pending on a
 // tainted one, and it is the behavior every such Job had before the cluster's
 // tolerations were read at all.
-func JobPlacementOf(ctx context.Context, c client.Client, namespace, clusterUUID string) (JobPlacement, error) {
+func JobPlacementOf(
+	ctx context.Context, c client.Client, r *images.Resolver, namespace, clusterUUID string,
+) (JobPlacement, error) {
 	var clusters simplyblockv1alpha2.StorageClusterList
 	if err := c.List(ctx, &clusters, client.InNamespace(namespace)); err != nil {
 		return JobPlacement{}, fmt.Errorf("list StorageClusters: %w", err)
 	}
 
-	var settings *simplyblockv1alpha2.VolumeMigrationSettings
+	var cluster *simplyblockv1alpha2.StorageCluster
 	var placement JobPlacement
-	for _, cr := range clusters.Items {
+	for i := range clusters.Items {
+		cr := &clusters.Items[i]
 		if cr.Status.UUID != clusterUUID {
 			continue
 		}
-		settings = cr.Spec.VolumeMigrationSettings
+		cluster = cr
 		if wl := cr.Spec.StorageNodes; wl != nil {
 			placement.Tolerations = wl.Tolerations
 		}
 		break
 	}
 
-	image, err := RebalancerImage(settings)
+	image, err := RebalancerImage(ctx, r, cluster)
 	if err != nil {
 		return JobPlacement{}, err
 	}
@@ -253,8 +257,8 @@ func JobPlacementOf(ctx context.Context, c client.Client, namespace, clusterUUID
 }
 
 // JobImage is JobPlacementOf's image alone, for a caller that builds no pod.
-func JobImage(ctx context.Context, c client.Client, namespace, clusterUUID string) (string, error) {
-	placement, err := JobPlacementOf(ctx, c, namespace, clusterUUID)
+func JobImage(ctx context.Context, c client.Client, r *images.Resolver, namespace, clusterUUID string) (string, error) {
+	placement, err := JobPlacementOf(ctx, c, r, namespace, clusterUUID)
 	return placement.Image, err
 }
 

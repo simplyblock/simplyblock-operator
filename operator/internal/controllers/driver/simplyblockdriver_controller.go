@@ -42,6 +42,7 @@ import (
 	"github.com/simplyblock/atlas/lvol"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/controlplane"
+	"github.com/simplyblock/simplyblock-operator/internal/images"
 	"github.com/simplyblock/simplyblock-operator/internal/mdsstate"
 )
 
@@ -135,6 +136,9 @@ type SimplyblockDriverReconciler struct {
 	// OnHosts receives each pass's allowed-hosts result, which the takeover
 	// reads to hold a promotion for a volume whose hosts are not all allowed.
 	OnHosts func(mdsstate.HostResult)
+
+	// Images resolves every image the deployment runs (images.yaml).
+	Images *images.Resolver
 }
 
 func (r *SimplyblockDriverReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
@@ -235,7 +239,7 @@ func (r *SimplyblockDriverReconciler) Reconcile(ctx context.Context, req ctrl.Re
 	// An image that cannot be resolved is a deployment nothing can apply, and
 	// it is a configuration rather than a transient failure, so it is reported
 	// on the object rather than retried against the backoff.
-	if _, err := driverImage(&d); err != nil {
+	if _, err := pluginImage(ctx, r.Images, &d); err != nil {
 		r.event(&d, corev1.EventTypeWarning, reasonNoImage, err.Error())
 		return ctrl.Result{RequeueAfter: driverResyncInterval},
 			r.setStatus(ctx, &d, simplyblockv1alpha2.SimplyblockDriverPhaseInstalling, err.Error())
@@ -345,7 +349,11 @@ func (r *SimplyblockDriverReconciler) refreshMDS(
 				fmt.Sprintf("cannot update the metadata server StatefulSet %s: %s", sts.Name, problem))
 			return wait, nil
 		}
-		updated, err := UpdateMDS(ctx, r.Client, d, sts, data)
+		image, err := MDSImage(ctx, r.Images, d)
+		if err != nil {
+			return wait, err
+		}
+		updated, err := UpdateMDS(ctx, r.Client, d, image, sts, data)
 		if err != nil {
 			return wait, err
 		}
@@ -488,7 +496,7 @@ func (r *SimplyblockDriverReconciler) event(
 // the accounts and configuration first, then the RBAC that names the accounts,
 // then the workloads that mount the configuration, and the registration last.
 func (r *SimplyblockDriverReconciler) desired(
-	ctx context.Context, d *simplyblockv1alpha2.SimplyblockDriver, image string,
+	ctx context.Context, d *simplyblockv1alpha2.SimplyblockDriver, imgs driverImages,
 ) ([]client.Object, error) {
 	objects := make([]client.Object, 0, 18)
 
@@ -512,8 +520,8 @@ func (r *SimplyblockDriverReconciler) desired(
 	if err != nil {
 		return nil, err
 	}
-	controller := withGroupSnapshotAPI(withSiteLink(controllerStatefulSet(d, image), r.SiteLink), d, groupVersion)
-	objects = append(objects, nodeDaemonSet(d, image), controller, csiDriver(d))
+	controller := withGroupSnapshotAPI(withSiteLink(controllerStatefulSet(d, imgs), r.SiteLink), groupVersion)
+	objects = append(objects, nodeDaemonSet(d, imgs), controller, csiDriver(d))
 
 	// The class is this deployment's and is applied wherever the kinds exist,
 	// but only where they exist: a cluster serving no snapshot API has no kind
@@ -546,11 +554,11 @@ func (r *SimplyblockDriverReconciler) desired(
 func (r *SimplyblockDriverReconciler) apply(
 	ctx context.Context, d *simplyblockv1alpha2.SimplyblockDriver,
 ) (metExisting bool, err error) {
-	image, err := driverImage(d)
+	imgs, err := resolveImages(ctx, r.Images, d)
 	if err != nil {
 		return false, err
 	}
-	objects, err := r.desired(ctx, d, image)
+	objects, err := r.desired(ctx, d, imgs)
 	if err != nil {
 		return false, err
 	}

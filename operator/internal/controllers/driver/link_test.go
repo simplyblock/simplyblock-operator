@@ -58,9 +58,9 @@ func TestLinkReachesBothPlugins(t *testing.T) {
 	name := linkServiceName + ".simplyblock.svc"
 	want := name + ":" + strconv.Itoa(linkPort)
 
-	node := containerNamed(nodeDaemonSet(d, testImage).Spec.Template.Spec.Containers, "csi-node")
+	node := containerNamed(nodeDaemonSet(d, testImages).Spec.Template.Spec.Containers, "csi-node")
 	controller := containerNamed(
-		controllerStatefulSet(d, testImage).Spec.Template.Spec.Containers, controllerPluginName)
+		controllerStatefulSet(d, testImages).Spec.Template.Spec.Containers, controllerPluginName)
 
 	for _, c := range []*corev1.Container{node, controller} {
 		if !hasArg(c, "--link") {
@@ -81,7 +81,7 @@ func TestLinkReachesBothPlugins(t *testing.T) {
 // refuses a link that disagrees, so both halves come from the downward API.
 func TestLinkedPluginsCarryTheirDownwardIdentity(t *testing.T) {
 	d := testDriver("simplyblock")
-	node := containerNamed(nodeDaemonSet(d, testImage).Spec.Template.Spec.Containers, "csi-node")
+	node := containerNamed(nodeDaemonSet(d, testImages).Spec.Template.Spec.Containers, "csi-node")
 
 	for _, name := range []string{"POD_UID", "POD_NAME"} {
 		e := envNamed(node, name)
@@ -98,7 +98,7 @@ func TestLinkedPluginsCarryTheirDownwardIdentity(t *testing.T) {
 // the operator, which is the whole reason the link authenticates.
 func TestLinkTokenIsAudienceBound(t *testing.T) {
 	d := testDriver("simplyblock")
-	v := volumeNamed(nodeDaemonSet(d, testImage).Spec.Template.Spec.Volumes, linkTokenVolumeName)
+	v := volumeNamed(nodeDaemonSet(d, testImages).Spec.Template.Spec.Volumes, linkTokenVolumeName)
 	if v == nil || v.Projected == nil || len(v.Projected.Sources) == 0 {
 		t.Fatal("the node plugin carries no projected token")
 	}
@@ -115,8 +115,8 @@ func linkedContainers(t *testing.T, d *simplyblockv1alpha2.SimplyblockDriver) []
 	d = withMDS(d)
 	_, sts := mdsObjects(t, d)
 	return []*corev1.Container{
-		containerNamed(nodeDaemonSet(d, testImage).Spec.Template.Spec.Containers, "csi-node"),
-		containerNamed(controllerStatefulSet(d, testImage).Spec.Template.Spec.Containers, "csi-controller"),
+		containerNamed(nodeDaemonSet(d, testImages).Spec.Template.Spec.Containers, "csi-node"),
+		containerNamed(controllerStatefulSet(d, testImages).Spec.Template.Spec.Containers, "csi-controller"),
 		runnerContainer(t, sts),
 	}
 }
@@ -180,8 +180,8 @@ func TestLinkVolumesReachOnlyThePluginContainers(t *testing.T) {
 	d := testDriver("simplyblock")
 
 	for _, pod := range []corev1.PodSpec{
-		nodeDaemonSet(d, testImage).Spec.Template.Spec,
-		controllerStatefulSet(d, testImage).Spec.Template.Spec,
+		nodeDaemonSet(d, testImages).Spec.Template.Spec,
+		controllerStatefulSet(d, testImages).Spec.Template.Spec,
 	} {
 		for _, c := range pod.Containers {
 			plugin := c.Name == "csi-node" || c.Name == controllerPluginName

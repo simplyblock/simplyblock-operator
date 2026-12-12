@@ -62,7 +62,7 @@ func subnetKey(t *testing.T) string {
 // storage node stays reachable, and tells the runner which interface it is.
 func TestMDSPodAttachesToTheDataNetwork(t *testing.T) {
 	d := withDataNetwork(testDriver("simplyblock"))
-	_, sts, err := MDSObjects(d, testClusterID,
+	_, sts, err := MDSObjects(d, mdsImageOf(t, d), testClusterID,
 		&MDSDataAttachment{Network: "simplyblock-mds-data", Interface: testDataIface})
 	if err != nil {
 		t.Fatalf("MDSObjects: %v", err)
@@ -116,7 +116,7 @@ func TestMDSPodTemplateChangesWithTheAddressRange(t *testing.T) {
 		t.Helper()
 		d := withDataNetwork(testDriver("simplyblock"))
 		d.Spec.PNFS.MDS.DataNetwork.RangeStart, d.Spec.PNFS.MDS.DataNetwork.RangeEnd = start, end
-		_, sts, err := MDSObjects(d, testClusterID, attachment)
+		_, sts, err := MDSObjects(d, mdsImageOf(t, d), testClusterID, attachment)
 		if err != nil {
 			t.Fatalf("MDSObjects: %v", err)
 		}

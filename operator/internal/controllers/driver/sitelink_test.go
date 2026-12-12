@@ -12,7 +12,7 @@ import "testing"
 
 func TestTheControllerJoinsTheSiteLinkWhenTheOperatorRunsOne(t *testing.T) {
 	cfg := &SiteLinkConfig{Address: "agent.example:9443", AgentNamespace: "agent-ns"}
-	sts := withSiteLink(controllerStatefulSet(testDriver("d"), "image"), cfg)
+	sts := withSiteLink(controllerStatefulSet(testDriver("d"), testImages), cfg)
 	pod := sts.Spec.Template.Spec
 	var plugin = &pod.Containers[0]
 	for i := range pod.Containers {
@@ -41,7 +41,7 @@ func TestTheControllerJoinsTheSiteLinkWhenTheOperatorRunsOne(t *testing.T) {
 }
 
 func TestTheControllerIsUnchangedWithoutASiteLink(t *testing.T) {
-	sts := withSiteLink(controllerStatefulSet(testDriver("d"), "image"), nil)
+	sts := withSiteLink(controllerStatefulSet(testDriver("d"), testImages), nil)
 	if volumeNamed(sts.Spec.Template.Spec.Volumes, siteLinkTokenVolumeName) != nil {
 		t.Error("a controller without a site link got its token")
 	}

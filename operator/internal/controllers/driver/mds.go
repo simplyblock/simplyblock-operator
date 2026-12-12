@@ -23,9 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"os"
 	"slices"
-	"strings"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -36,7 +34,6 @@ import (
 	"github.com/simplyblock/atlas/kube"
 	"github.com/simplyblock/atlas/ptr"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
-	"github.com/simplyblock/simplyblock-operator/internal/ownimage"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
@@ -62,9 +59,6 @@ const (
 	// kubelet restarts it, which is how a guest that crashed and came back in the
 	// same pod is told apart from the one that was running.
 	MDSContainerName = "mds-runner"
-	// mdsImageTagPrefix sets the metadata server apart from the driver in the
-	// repository both ship in.
-	mdsImageTagPrefix = "pnfs-mds-"
 
 	// The address the runner's probes are served on, which the pod spec has to
 	// match.
@@ -143,10 +137,10 @@ func MDSResourcesProblem(spec *simplyblockv1alpha2.DriverPNFSMDS) string {
 // count is the scale step's. A template edited by hand keeps its hash, and is
 // left as it is.
 func UpdateMDS(
-	ctx context.Context, c client.Client, d *simplyblockv1alpha2.SimplyblockDriver,
+	ctx context.Context, c client.Client, d *simplyblockv1alpha2.SimplyblockDriver, image string,
 	existing *appsv1.StatefulSet, data *MDSDataAttachment,
 ) (bool, error) {
-	_, desired, err := MDSObjects(d, existing.Labels[MDSClusterLabel], data)
+	_, desired, err := MDSObjects(d, image, existing.Labels[MDSClusterLabel], data)
 	if err != nil {
 		return false, err
 	}
@@ -190,15 +184,11 @@ func MDSStandbys(spec *simplyblockv1alpha2.DriverPNFSMDS) int32 {
 // storage data network, and is nil for pods on the pod network alone; see
 // EnsureMDSDataNetwork.
 func MDSObjects(
-	d *simplyblockv1alpha2.SimplyblockDriver, clusterID string, data *MDSDataAttachment,
+	d *simplyblockv1alpha2.SimplyblockDriver, image, clusterID string, data *MDSDataAttachment,
 ) (*corev1.ServiceAccount, *appsv1.StatefulSet, error) {
 	spec := d.Spec.PNFS.MDS
 	if spec == nil {
 		return nil, nil, errors.New("spec.pnfs.mds is unset, so the metadata server runs on nodes, not in a pod")
-	}
-	image, err := mdsImage(d)
-	if err != nil {
-		return nil, nil, err
 	}
 
 	n := names(d)
@@ -403,30 +393,4 @@ func resourceEnv(name, resourceName, divisor string) corev1.EnvVar {
 			},
 		},
 	}
-}
-
-// mdsImage is spec.pnfs.mds.image, or the operator's own registry in the
-// driver's repository, tagged with the operator's tag prefixed pnfs-mds-.
-func mdsImage(d *simplyblockv1alpha2.SimplyblockDriver) (string, error) {
-	if image := d.Spec.PNFS.MDS.Image; image != "" {
-		return string(image), nil
-	}
-	operator := os.Getenv(OperatorImageEnv)
-	if operator == "" {
-		return "", fmt.Errorf(
-			"spec.pnfs.mds.image is unset and nothing says which image to default to: "+
-				"set it on the object, or set %s on the operator's deployment to the operator's own image",
-			OperatorImageEnv)
-	}
-	driver, err := ownimage.Sibling(operator, csiDriverRepository)
-	if err != nil {
-		return "", fmt.Errorf(
-			"spec.pnfs.mds.image is unset and the operator's own image %q cannot be turned into a "+
-				"metadata server image: %w; set spec.pnfs.mds.image on the object instead",
-			operator, err)
-	}
-	// ownimage.Sibling leaves exactly one tag and no digest, so the last colon
-	// separates it.
-	colon := strings.LastIndex(driver, ":")
-	return driver[:colon+1] + mdsImageTagPrefix + driver[colon+1:], nil
 }

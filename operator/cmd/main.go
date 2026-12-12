@@ -30,7 +30,9 @@ import (
 	"github.com/simplyblock/simplyblock-operator/internal/autoplacement"
 	"github.com/simplyblock/simplyblock-operator/internal/cpinformer"
 	"github.com/simplyblock/simplyblock-operator/internal/cpinformer/subscriptions"
+	"github.com/simplyblock/simplyblock-operator/internal/images"
 	"github.com/simplyblock/simplyblock-operator/internal/metricsapi"
+	"github.com/simplyblock/simplyblock-operator/internal/ownimage"
 	"github.com/simplyblock/simplyblock-operator/internal/prerequisites"
 	"github.com/simplyblock/simplyblock-operator/internal/sitelink"
 	"github.com/simplyblock/simplyblock-operator/internal/sitesvc"
@@ -446,6 +448,73 @@ func main() {
 		os.Exit(1)
 	}
 
+	// The distribution is read from the API groups the cluster serves. A wrong
+	// answer gives the NUMA device plugin an SELinux type it cannot register
+	// with, or one OpenShift does not admit, and matches the image list's
+	// alternatives, so a cluster that cannot be asked stops the operator
+	// rather than being guessed at.
+	controlPlaneDiscovery, err := discovery.NewDiscoveryClientForConfig(cfg)
+	if err != nil {
+		setupLog.Error(err, "unable to build a discovery client")
+		os.Exit(1)
+	}
+	nodeClient, err := kubernetes.NewForConfig(cfg)
+	if err != nil {
+		setupLog.Error(err, "unable to build a client to read the nodes")
+		os.Exit(1)
+	}
+	listNodes := func(ctx context.Context) ([]corev1.Node, error) {
+		list, err := nodeClient.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
+		if err != nil {
+			return nil, err
+		}
+		return list.Items, nil
+	}
+	distribution, err := clusterDistribution(context.Background(), controlPlaneDiscovery, listNodes)
+	if err != nil {
+		setupLog.Error(err, "unable to tell which Kubernetes distribution this cluster runs")
+		os.Exit(1)
+	}
+	setupLog.Info("detected the Kubernetes distribution", "distribution", distribution)
+	isOpenShift := distribution == inventory.DistributionOpenShift
+
+	// servedAPIs is the cache of served-API answers the reconcilers share, so
+	// one question is one discovery request per window for all of them: the
+	// driver's snapshot questions and the image list's apiVersion matchers.
+	servedAPIs := &served.Cache{Discovery: controlPlaneDiscovery, TTL: served.DefaultTTL}
+
+	// imageResolver resolves every image the operator deploys from the image
+	// list in the operator image (SB_IMAGE_LIST). A list that is missing or
+	// does not parse, or a channel it does not declare, is a broken build or
+	// bundle, and the operator stops (design-image-list.md §11).
+	imageResolver, err := images.NewResolver(images.Config{
+		ListPath:       os.Getenv("SB_IMAGE_LIST"),
+		Distribution:   distribution,
+		Channel:        os.Getenv("SB_IMAGE_CHANNEL"),
+		MirrorRegistry: os.Getenv("SB_IMAGE_MIRROR_REGISTRY"),
+		OperatorImage:  os.Getenv(ownimage.Env),
+		Newest:         servedAPIs.NewestVersion,
+		// Until the image ConfigMaps exist, the image environment variables
+		// an installation sets are the overrides of their entries.
+		EnvOverrides: map[images.Name]string{
+			images.NUMAPlugin:              os.Getenv(controlplanecontroller.NUMAPluginImageEnv),
+			images.Name(images.Rebalancer): os.Getenv(volumemigration.RebalancerImageEnvVar),
+		},
+	})
+	if err != nil {
+		setupLog.Error(err, "unable to read the image list")
+		os.Exit(1)
+	}
+	if imageResolver.MirrorIgnored() {
+		setupLog.Info("SB_IMAGE_MIRROR_REGISTRY is ignored: the image channel leaves mirroring to the nodes",
+			"channel", imageResolver.Channel())
+	}
+	for _, ignored := range imageResolver.IgnoredOverrides() {
+		setupLog.Info("an image override is ignored", "reason", ignored)
+	}
+	setupLog.Info("read the image list", "sealed", imageResolver.Sealed(), "release", imageResolver.Release(),
+		"channel", imageResolver.Channel())
+
 	// SwitchoverService (design-stretched-sync-replication-ramen.md §9.3): the
 	// operator moves a sync volume's leadership to the site a pod stages on,
 	// for its own node plugins over the CSI link and for the other site's
@@ -670,6 +739,7 @@ func main() {
 	// way: with the link off an export binds a host and then waits, visibly,
 	// rather than the kind disappearing.
 	nfsExportReconciler := &controller.NFSExportReconciler{
+		Images:            imageResolver,
 		Client:            mgr.GetClient(),
 		Scheme:            mgr.GetScheme(),
 		Recorder:          mgr.GetEventRecorder("nfsexport-controller"),
@@ -827,35 +897,6 @@ func main() {
 	// credential to create its backend identity with.
 	controlPlaneCredential := controlplanecontroller.NewCredentialResolver(
 		mgr.GetClient(), operatorNamespace)
-
-	// The distribution is read from the API groups the cluster serves. A wrong
-	// answer gives the NUMA device plugin an SELinux type it cannot register
-	// with, or one OpenShift does not admit, so a cluster that cannot be asked
-	// stops the operator rather than being guessed at.
-	controlPlaneDiscovery, err := discovery.NewDiscoveryClientForConfig(cfg)
-	if err != nil {
-		setupLog.Error(err, "unable to build a discovery client")
-		os.Exit(1)
-	}
-	nodeClient, err := kubernetes.NewForConfig(cfg)
-	if err != nil {
-		setupLog.Error(err, "unable to build a client to read the nodes")
-		os.Exit(1)
-	}
-	listNodes := func(ctx context.Context) ([]corev1.Node, error) {
-		list, err := nodeClient.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
-		if err != nil {
-			return nil, err
-		}
-		return list.Items, nil
-	}
-	distribution, err := clusterDistribution(context.Background(), controlPlaneDiscovery, listNodes)
-	if err != nil {
-		setupLog.Error(err, "unable to tell which Kubernetes distribution this cluster runs")
-		os.Exit(1)
-	}
-	setupLog.Info("detected the Kubernetes distribution", "distribution", distribution)
-	isOpenShift := distribution == inventory.DistributionOpenShift
 
 	if err := (&controlplanecontroller.ControlPlaneReconciler{
 		Client:   mgr.GetClient(),
@@ -1114,6 +1155,7 @@ func main() {
 		swapPeers = volumecontrollers.LinkSwapPeers(csiPeers)
 	}
 	if err := (&volumecontrollers.PersistentVolumeOpsReconciler{
+		Images:   imageResolver,
 		Client:   mgr.GetClient(),
 		Scheme:   mgr.GetScheme(),
 		Recorder: mgr.GetEventRecorder("persistentvolumeops-controller"),
@@ -1131,6 +1173,7 @@ func main() {
 	// otherwise driving the redesigned kind.
 	if legacyVolumeMigration {
 		if err := (&volumecontrollers.VolumeMigrationReconciler{
+			Images:   imageResolver,
 			Client:   mgr.GetClient(),
 			Scheme:   mgr.GetScheme(),
 			Recorder: mgr.GetEventRecorder("volumemigration-controller"),
@@ -1202,14 +1245,6 @@ func main() {
 	if err != nil {
 		setupLog.Error(err, "unable to build a discovery client; "+
 			"a discovery run will read the distribution from the nodes alone")
-	}
-	// servedAPIs is the cache of served-API answers the reconcilers share, so
-	// one question is one discovery request per window for all of them. The
-	// driver's snapshot questions go to it. Without a client it refuses every
-	// question rather than answering one.
-	servedAPIs := &served.Cache{TTL: served.DefaultTTL}
-	if err == nil {
-		servedAPIs.Discovery = operatorOpsDiscovery
 	}
 
 	// The discovery run's probe Jobs run the operator's own image, so that a Job
@@ -1317,6 +1352,7 @@ func main() {
 		Scheme:    mgr.GetScheme(),
 		Recorder:  mgr.GetEventRecorder("simplyblockdriver-controller"),
 		Snapshots: &driver.DiscoveredSnapshotAPI{Served: servedAPIs},
+		Images:    imageResolver,
 		SiteLink:  driverSiteLink,
 		MDSState:  mdsStateCoordinator,
 		OnHosts:   mdsHosts.Update,
@@ -1376,6 +1412,7 @@ func main() {
 		os.Exit(1)
 	}
 	if err := (&controller.StorageNodeLatencyReconciler{
+		Images: imageResolver,
 		Client: mgr.GetClient(),
 		Scheme: mgr.GetScheme(),
 		// FIXME: test environments use the WebAPI provisioner to explicitly create the
@@ -1439,6 +1476,7 @@ func main() {
 		os.Exit(1)
 	}
 	if err := (&controller.ReplicationSlotReconciler{
+		Images:   imageResolver,
 		Client:   mgr.GetClient(),
 		Scheme:   mgr.GetScheme(),
 		Recorder: mgr.GetEventRecorder("replicationslot-controller"),
@@ -1626,7 +1664,9 @@ func main() {
 	go func() {
 		<-webhookReady
 		mgr.GetWebhookServer().Register("/mutate-v1-pod-simplyblock-rebalancer",
-			&webhook.Admission{Handler: &internalwebhook.SimplyblockRebalancerInjector{Client: mgr.GetClient()}})
+			&webhook.Admission{Handler: &internalwebhook.SimplyblockRebalancerInjector{
+				Client: mgr.GetClient(), Images: imageResolver,
+			}})
 		setupLog.Info("registered simplyblock-rebalancer mutating webhook")
 
 		mgr.GetWebhookServer().Register("/validate-storage-simplyblock-io-v1alpha2-storagenode",

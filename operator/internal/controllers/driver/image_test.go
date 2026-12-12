@@ -4,8 +4,9 @@
 // The image both plugins run, and where it comes from when the spec is silent.
 //
 // The default is the pairing every release is tested as: the operator's own
-// registry and tag, with the CSI driver's repository. A deployment that states
-// nothing therefore follows the operator it is running under.
+// registry and tag, with the CSI driver's repository, which the image list's
+// spdkcsi entry resolves to. A deployment that states nothing therefore follows
+// the operator it is running under.
 
 package driver
 
@@ -15,6 +16,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 )
 
 // imagePattern is the pattern the generated CRD enforces on spec.image,
@@ -39,15 +42,20 @@ var imagePattern = func() *regexp.Regexp {
 	return regexp.MustCompile(strings.TrimSpace(line))
 }()
 
-func TestDriverImagePrefersTheSpec(t *testing.T) {
-	t.Setenv(OperatorImageEnv, "quay.io/simplyblock-io/simplyblock-operator:v26.2.6")
+// pluginImageUnder resolves the plugin image of d under the operator image operator.
+func pluginImageUnder(t *testing.T, d *simplyblockv1alpha2.SimplyblockDriver, operator string) (string, error) {
+	t.Helper()
+	imgs, err := resolvedFor(t, d, operator, "")
+	return imgs.plugin, err
+}
 
+func TestDriverImagePrefersTheSpec(t *testing.T) {
 	d := testDriver("simplyblock")
 	d.Spec.Image = "public.ecr.aws/simply-block/spdkcsi:some-branch"
 
-	got, err := driverImage(d)
+	got, err := pluginImageUnder(t, d, "quay.io/simplyblock-io/simplyblock-operator:v26.2.6")
 	if err != nil {
-		t.Fatalf("driverImage: %v", err)
+		t.Fatalf("pluginImageUnder: %v", err)
 	}
 	if got != string(d.Spec.Image) {
 		t.Errorf("image = %q, want the spec's %q", got, d.Spec.Image)
@@ -87,14 +95,12 @@ func TestDriverImageDefaultsToTheOperatorsBuild(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv(OperatorImageEnv, tc.operator)
-
 			d := testDriver("simplyblock")
 			d.Spec.Image = ""
 
-			got, err := driverImage(d)
+			got, err := pluginImageUnder(t, d, tc.operator)
 			if err != nil {
-				t.Fatalf("driverImage: %v", err)
+				t.Fatalf("pluginImageUnder: %v", err)
 			}
 			if got != tc.want {
 				t.Errorf("image = %q, want %q", got, tc.want)
@@ -121,16 +127,14 @@ func TestDriverImageWithoutAnAnswer(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv(OperatorImageEnv, tc.operator)
-
 			d := testDriver("simplyblock")
 			d.Spec.Image = ""
 
-			got, err := driverImage(d)
+			got, err := pluginImageUnder(t, d, tc.operator)
 			if err == nil {
 				t.Fatalf("image = %q, want an error naming what to set", got)
 			}
-			if !contains(err.Error(), OperatorImageEnv) && !contains(err.Error(), "spec.image") {
+			if !contains(err.Error(), "SB_OPERATOR_IMAGE") && !contains(err.Error(), "spec.image") {
 				t.Errorf("the error names neither the field nor the variable: %v", err)
 			}
 		})
@@ -146,14 +150,12 @@ func TestTheDefaultSatisfiesTheRegistryPattern(t *testing.T) {
 		"public.ecr.aws/simply-block/simplyblock-operator:feat-simplyblockdriver",
 		"docker.io/simplyblock/simplyblock-operator:v1",
 	} {
-		t.Setenv(OperatorImageEnv, operator)
-
 		d := testDriver("simplyblock")
 		d.Spec.Image = ""
 
-		got, err := driverImage(d)
+		got, err := pluginImageUnder(t, d, operator)
 		if err != nil {
-			t.Fatalf("driverImage: %v", err)
+			t.Fatalf("pluginImageUnder: %v", err)
 		}
 		if !imagePattern.MatchString(got) {
 			t.Errorf("the default %q does not satisfy the pattern the CRD enforces", got)

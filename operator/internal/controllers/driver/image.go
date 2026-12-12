@@ -1,64 +1,93 @@
 // SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
-// Which image the two plugins run when the spec does not say.
-//
-// The driver ships from the same build as the operator that reconciles it, so
-// the default is the operator's own registry and tag with the CSI driver's
-// repository in place of the operator's. A deployment that states nothing
-// therefore runs the driver belonging to the operator it is running under,
-// which is the pairing every release is tested as.
-//
-// The operator's image comes from the environment rather than from its own pod.
-// A pod's spec names whatever tag it was deployed with and a registry may have
-// moved that tag since, which is the same reason the probe Jobs read theirs
-// from SB_NODEPROBE_IMAGE rather than looking themselves up.
-//
-// Specified by operator/docs/designs/crd-redesign/design-simplyblockdriver.md
-// §3.1.
+// The images a driver deployment runs: the plugin, the seven sidecars, and
+// the pNFS metadata server, resolved once per reconcile through the image list
+// (operator/docs/designs/design-image-list.md §6). An image the driver's spec
+// sets wins through images.For. Otherwise, the list decides, and the images
+// this repository builds follow the operator's own registry and tag, which is
+// the pairing every release is tested as.
 
 package driver
 
 import (
+	"context"
 	"fmt"
-	"os"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
-	"github.com/simplyblock/simplyblock-operator/internal/ownimage"
+	"github.com/simplyblock/simplyblock-operator/internal/images"
 )
 
-const (
-	// OperatorImageEnv names the operator's own image. The chart sets it to
-	// exactly what it deploys the manager from.
-	OperatorImageEnv = ownimage.Env
+// driverImages is every image one deployment runs.
+type driverImages struct {
+	// plugin is the CSI plugin both workloads run, and the node's
+	// nvme-tcp module init container.
+	plugin string
+	// sidecars are the CSI sidecars of the two workloads.
+	sidecars resolvedSidecars
+}
 
-	// csiDriverRepository is the repository the driver ships in, beside the
-	// operator's in the same registry.
-	csiDriverRepository = "spdkcsi"
-)
+// resolvedSidecars is the image each sidecar runs.
+type resolvedSidecars struct {
+	provisioner         string
+	attacher            string
+	resizer             string
+	snapshotter         string
+	healthMonitor       string
+	nodeDriverRegistrar string
+	csiAddons           string
+}
 
-// driverImage is the image both plugins run: the spec's where it states one,
-// and the operator's own registry and tag with the CSI repository otherwise.
-func driverImage(d *simplyblockv1alpha2.SimplyblockDriver) (string, error) {
-	if d.Spec.Image != "" {
-		return string(d.Spec.Image), nil
+// resolveImages resolves the plugin and the sidecars of d. The snapshotter
+// follows the newest group snapshot version the cluster serves, which the
+// list's alternatives choose by.
+func resolveImages(ctx context.Context, r *images.Resolver, d *simplyblockv1alpha2.SimplyblockDriver) (driverImages, error) {
+	if r == nil {
+		return driverImages{}, fmt.Errorf("no image resolver is configured")
 	}
-
-	operator := os.Getenv(OperatorImageEnv)
-	if operator == "" {
-		return "", fmt.Errorf(
-			"spec.image is unset and nothing says which image to default to: "+
-				"set it on the object, or set %s on the operator's deployment to the "+
-				"operator's own image, which is where the default's registry and tag come from",
-			OperatorImageEnv)
+	var out driverImages
+	for name, dst := range map[images.Name]*string{
+		images.SPDKCSI:                            &out.plugin,
+		images.CSIProvisioner:                     &out.sidecars.provisioner,
+		images.CSIAttacher:                        &out.sidecars.attacher,
+		images.CSIResizer:                         &out.sidecars.resizer,
+		images.CSISnapshotter:                     &out.sidecars.snapshotter,
+		images.CSIExternalHealthMonitorController: &out.sidecars.healthMonitor,
+		images.CSINodeDriverRegistrar:             &out.sidecars.nodeDriverRegistrar,
+		images.CSIAddons:                          &out.sidecars.csiAddons,
+	} {
+		res, err := r.Resolve(ctx, name, images.For(d))
+		if err != nil {
+			return driverImages{}, err
+		}
+		*dst = res.Image
 	}
+	return out, nil
+}
 
-	derived, err := ownimage.Sibling(operator, csiDriverRepository)
+// pluginImage is the CSI plugin's image alone. It asks the cluster nothing,
+// so an error is a configuration nothing can deploy rather than a passing
+// failure of the API server, which the snapshotter's resolution can be.
+func pluginImage(ctx context.Context, r *images.Resolver, d *simplyblockv1alpha2.SimplyblockDriver) (string, error) {
+	if r == nil {
+		return "", fmt.Errorf("no image resolver is configured")
+	}
+	res, err := r.Resolve(ctx, images.SPDKCSI, images.For(d))
 	if err != nil {
-		return "", fmt.Errorf(
-			"spec.image is unset and the operator's own image %q cannot be turned into a "+
-				"driver image: %w; set spec.image on the object instead",
-			operator, err)
+		return "", err
 	}
-	return derived, nil
+	return res.Image, nil
+}
+
+// MDSImage is the pNFS metadata server's image, which the MDS StatefulSet and
+// the mds-proxy DaemonSet run.
+func MDSImage(ctx context.Context, r *images.Resolver, d *simplyblockv1alpha2.SimplyblockDriver) (string, error) {
+	if r == nil {
+		return "", fmt.Errorf("no image resolver is configured")
+	}
+	res, err := r.Resolve(ctx, images.PNFSMDS, images.For(d))
+	if err != nil {
+		return "", err
+	}
+	return res.Image, nil
 }

@@ -75,11 +75,11 @@ func TestTLSOffAddsNothing(t *testing.T) {
 		t.Errorf("tlsVolumeMount = %v, want nil", m)
 	}
 
-	node := containerNamed(nodeDaemonSet(d, testImage).Spec.Template.Spec.Containers, "csi-node")
+	node := containerNamed(nodeDaemonSet(d, testImages).Spec.Template.Spec.Containers, "csi-node")
 	if _, found := envValue(node.Env, "SB_TLS_SERVE"); found {
 		t.Error("csi-node carries SB_TLS_SERVE with TLS off")
 	}
-	for _, v := range nodeDaemonSet(d, testImage).Spec.Template.Spec.Volumes {
+	for _, v := range nodeDaemonSet(d, testImages).Spec.Template.Spec.Volumes {
 		if v.Name == tlsVolumeName {
 			t.Error("the node DaemonSet carries a tls volume with TLS off")
 		}
@@ -134,13 +134,13 @@ func TestTLSReachesOnlyThePluginContainers(t *testing.T) {
 	d := testDriver("simplyblock")
 	d.Spec.TLS = simplyblockv1alpha2.DriverTLS{EnableTLS: ptr.To(true)}
 
-	registrar := containerNamed(nodeDaemonSet(d, testImage).Spec.Template.Spec.Containers, "csi-registrar")
+	registrar := containerNamed(nodeDaemonSet(d, testImages).Spec.Template.Spec.Containers, "csi-registrar")
 	if _, found := envValue(registrar.Env, "SB_TLS_SERVE"); found {
 		t.Error("csi-registrar carries SB_TLS_SERVE")
 	}
 
 	for _, name := range []string{"csi-provisioner", "csi-snapshotter", "csi-attacher", "csi-resizer", "csi-health-monitor"} {
-		sidecar := containerNamed(controllerStatefulSet(d, testImage).Spec.Template.Spec.Containers, name)
+		sidecar := containerNamed(controllerStatefulSet(d, testImages).Spec.Template.Spec.Containers, name)
 		if sidecar == nil {
 			t.Fatalf("%s is not applied", name)
 		}
