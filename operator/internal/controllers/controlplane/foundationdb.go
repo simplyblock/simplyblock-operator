@@ -34,6 +34,7 @@ package controlplane
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -586,15 +587,34 @@ func redundancyMode(processes int64) string {
 	}
 }
 
-// fdbMonitorImageRepository is the monitor image without its tag or digest,
-// which is the form mainContainer.imageConfigs takes: the FoundationDB operator
-// appends the version it is running, so this one image is pulled by tag.
-func fdbMonitorImageRepository() string {
-	ref, _, _ := strings.Cut(image(images.FDBKubernetesMonitor), "@")
-	if i := strings.LastIndex(ref, ":"); i > strings.LastIndex(ref, "/") {
-		ref = ref[:i]
+// fdbImageConfig is the mainContainer.imageConfigs entry of the monitor image
+// the list resolves. The FoundationDB operator builds the processes' image as
+// <baseImage>:<tag> and refuses a whole reference in the pod template, so a
+// digest is split at its colon: the repository with "@sha256" appended is the
+// base image, and the digest's hex part is the tag, which makes the processes
+// run repo@sha256:<hex>. An image without a digest, a development build's or
+// an override's, is the bare repository and its tag. The config names the
+// database version, so it applies to that version alone.
+func fdbImageConfig() map[string]any {
+	resolved := image(images.FDBKubernetesMonitor)
+	config := map[string]any{"version": fdbVersionString}
+	ref, err := images.ParseReference(resolved)
+	if err != nil {
+		// A reference the grammar refuses is passed on as written, by tag:
+		// split at the tag's colon, the last one after the last slash.
+		repo, tag := resolved, ""
+		if i := strings.LastIndex(resolved, ":"); i > strings.LastIndex(resolved, "/") {
+			repo, tag = resolved[:i], resolved[i+1:]
+		}
+		config["baseImage"], config["tag"] = repo, tag
+		return config
 	}
-	return ref
+	if algorithm, hex, ok := strings.Cut(ref.Digest, ":"); ok {
+		config["baseImage"], config["tag"] = ref.Repository+"@"+algorithm, hex
+		return config
+	}
+	config["baseImage"], config["tag"] = ref.Repository, ref.Tag
+	return config
 }
 
 // toAnyMap converts a string map to the shape an unstructured object holds.
@@ -727,7 +747,7 @@ func (h fdbHealth) waitingOn() string {
 // in the clear while every certificate is mounted and current.
 func mainContainerSpec(peerTLS bool) map[string]any {
 	spec := map[string]any{
-		"imageConfigs": []any{map[string]any{"baseImage": fdbMonitorImageRepository()}},
+		"imageConfigs": []any{fdbImageConfig()},
 	}
 	if peerTLS {
 		spec["enableTls"] = true
@@ -765,4 +785,79 @@ func peerMountIf(peerTLS bool) []corev1.VolumeMount {
 		return nil
 	}
 	return fdbClientMount()
+}
+
+// desiredFoundationDBObjects is the database's set as it is applied: the spread
+// decided from the cluster as it is, and the running version's image kept
+// through a version change.
+func desiredFoundationDBObjects(
+	ctx context.Context, c client.Reader, cp *simplyblockv1alpha2.ControlPlane,
+) ([]client.Object, error) {
+	live, err := liveFoundationDBCluster(ctx, c, cp.Namespace)
+	if err != nil {
+		return nil, err
+	}
+	spread, err := decideFDBSpreadFrom(ctx, c, cp, live)
+	if err != nil {
+		return nil, err
+	}
+	objects := foundationDBObjects(cp, spread)
+	for _, obj := range objects {
+		if u, ok := obj.(*unstructured.Unstructured); ok && u.GroupVersionKind() == fdbClusterGVK {
+			keepRunningVersionImage(u, live)
+		}
+	}
+	return objects, nil
+}
+
+// liveFoundationDBCluster reads the applied cluster, nil where there is none.
+func liveFoundationDBCluster(ctx context.Context, c client.Reader, namespace string) (*unstructured.Unstructured, error) {
+	obj := &unstructured.Unstructured{}
+	obj.SetGroupVersionKind(fdbClusterGVK)
+	key := client.ObjectKey{Namespace: namespace, Name: ComponentFDBCluster}
+	if err := c.Get(ctx, key, obj); err != nil {
+		if errors.IsNotFound(err) || meta.IsNoMatchError(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("read FoundationDBCluster %s: %w", ComponentFDBCluster, err)
+	}
+	return obj, nil
+}
+
+// keepRunningVersionImage adds to desired the image configs live holds for the
+// version its processes run, when that is not the version desired names. A
+// config without a version, which a release before the image list wrote and
+// which applies to every version, is kept named for the running version, so
+// it stops applying to the new one.
+// During a version change the FoundationDB operator needs the image of the
+// running version as well as the new one, and the config the previous release
+// wrote pins it by the digest that release shipped, which a disconnected
+// installation mirrored with it. A database not created yet, or one running
+// the desired version, keeps the desired configs alone.
+func keepRunningVersionImage(desired, live *unstructured.Unstructured) {
+	if live == nil {
+		return
+	}
+	running, _, _ := unstructured.NestedString(live.Object, "status", "runningVersion")
+	wanted, _, _ := unstructured.NestedString(desired.Object, "spec", "version")
+	if running == "" || running == wanted {
+		return
+	}
+	liveConfigs, _, _ := unstructured.NestedSlice(live.Object, "spec", "mainContainer", "imageConfigs")
+	configs, _, _ := unstructured.NestedSlice(desired.Object, "spec", "mainContainer", "imageConfigs")
+	for _, c := range liveConfigs {
+		config, ok := c.(map[string]any)
+		if !ok {
+			continue
+		}
+		switch config["version"] {
+		case running:
+			configs = append(configs, config)
+		case nil, "":
+			kept := maps.Clone(config)
+			kept["version"] = running
+			configs = append(configs, kept)
+		}
+	}
+	_ = unstructured.SetNestedSlice(desired.Object, configs, "spec", "mainContainer", "imageConfigs")
 }

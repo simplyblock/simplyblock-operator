@@ -35,8 +35,6 @@ import (
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -80,10 +78,19 @@ const transientTaintPrefix = "node.kubernetes.io/"
 func decideFDBSpread(
 	ctx context.Context, c client.Reader, cp *simplyblockv1alpha2.ControlPlane,
 ) (fdbSpread, error) {
-	live, err := liveFDBSpread(ctx, c, cp.Namespace)
+	live, err := liveFoundationDBCluster(ctx, c, cp.Namespace)
 	if err != nil {
 		return fdbSpread{}, err
 	}
+	return decideFDBSpreadFrom(ctx, c, cp, live)
+}
+
+// decideFDBSpreadFrom is decideFDBSpread over a cluster already read, nil
+// where none exists.
+func decideFDBSpreadFrom(
+	ctx context.Context, c client.Reader, cp *simplyblockv1alpha2.ControlPlane, liveCluster *unstructured.Unstructured,
+) (fdbSpread, error) {
+	live := spreadOf(liveCluster)
 	eligible, err := eligibleFDBWorkers(ctx, c, cp)
 	if err != nil {
 		return fdbSpread{}, err
@@ -104,17 +111,11 @@ func decideFDBSpread(
 	return fdbSpread{log: choose("log"), storage: choose("storage")}, nil
 }
 
-// liveFDBSpread is the rule the applied cluster carries. A cluster not created
-// yet carries none.
-func liveFDBSpread(ctx context.Context, c client.Reader, namespace string) (fdbSpread, error) {
-	obj := &unstructured.Unstructured{}
-	obj.SetGroupVersionKind(fdbClusterGVK)
-	key := client.ObjectKey{Namespace: namespace, Name: ComponentFDBCluster}
-	if err := c.Get(ctx, key, obj); err != nil {
-		if errors.IsNotFound(err) || meta.IsNoMatchError(err) {
-			return fdbSpread{}, nil
-		}
-		return fdbSpread{}, fmt.Errorf("read FoundationDBCluster %s: %w", ComponentFDBCluster, err)
+// spreadOf is the rule the applied cluster carries. A cluster not created yet
+// carries none.
+func spreadOf(obj *unstructured.Unstructured) fdbSpread {
+	if obj == nil {
+		return fdbSpread{}
 	}
 	isRequired := func(class string) bool {
 		_, found, _ := unstructured.NestedSlice(obj.Object, "spec", "processes", class,
@@ -122,7 +123,7 @@ func liveFDBSpread(ctx context.Context, c client.Reader, namespace string) (fdbS
 			"requiredDuringSchedulingIgnoredDuringExecution")
 		return found
 	}
-	return fdbSpread{log: isRequired("log"), storage: isRequired("storage")}, nil
+	return fdbSpread{log: isRequired("log"), storage: isRequired("storage")}
 }
 
 // eligibleFDBWorkers counts the Nodes the database may be placed on: those its
