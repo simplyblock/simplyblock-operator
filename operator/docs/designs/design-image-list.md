@@ -668,8 +668,11 @@ The sealed file is published in five forms, all generated, none edited by hand:
 The sealed file states every image with its tag and digest, its alternatives and
 their matchers, and its channel repositories, so the documentation shows which
 image runs where without a second source. `images.txt` lists every image of
-every alternative and every channel repository, one `repo@digest` per line, with
-the operator image added, so one file serves every installation.
+every entry and alternative, the copies each channel's repositories hold of the
+images that channel resolves to on its environment, and the released operator
+image, one `repo@digest` per line, so one file serves every installation. The
+seal writes it without the operator image, which is built after the seal from
+the sealed file, and the seal job adds that image's digest once it is pushed.
 
 The CSV's `relatedImages` list what resolves on the channel's `environment`
 for the channel the bundle states, in every served state: for the certified bundle, the images on
@@ -1554,7 +1557,7 @@ expansion records it in the key.
 | Generated names      | `operator/internal/images/names.go`                                     |
 | Generated spec table | `operator/internal/images/zz_generated.spec.go`, from the field markers |
 | ConfigMap reconciler | `operator/internal/controllers/images/imagelist_controller.go`          |
-| Seal tool            | `operator/cmd/simplyblock-seal-images`                                  |
+| Seal tool            | `operator/cmd/simplyblock-seal-images`, `internal/images/seal`          |
 | Served-API questions | `atlas-lib/kube/served` (§7)                                            |
 | Inspection command   | `operator/cmd/images.go`, the `images` subcommand of `/manager` (§6.6)  |
 
@@ -1566,7 +1569,11 @@ the tests of `operator/internal/images` reach across the module boundary for it,
 through one helper that holds the relative path.
 
 The seal tool is a Go command that imports `operator/internal/images`, so the
-tag resolution, the checks, and the matching are the resolver's own code.
+tag resolution, the checks, and the matching are the resolver's own code. The
+registry client lives in `operator/internal/images/seal`, which the manager
+binary does not import, so the operator never reaches a registry. The tool
+reads registry credentials from the Docker configuration that `docker login`
+writes.
 
 ### 9.2 Reconciliation Trigger
 
@@ -1685,17 +1692,17 @@ release runs: an override, a served group version, or a spec image.
 
 ### Prometheus Metrics
 
-| Metric                                 | Labels                                       | Description                                                                                                                                                                                                                                                                                                          |
-|----------------------------------------|----------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `simplyblock_images_info`              | `name`, `cluster`, `object`, `image`, `from` | One series per entry, value 1, naming the resolved image and where it came from. `from` is the `Source` value. A rejected entry has an empty `image`. `cluster` is `<namespace>/<name>` for a per-cluster resolution and empty otherwise. `object` is `<Kind>/<namespace>/<name>` for an image an object's spec sets |
-| `simplyblock_images_overrides_ignored` | none                                         | The number of overrides currently ignored                                                                                                                                                                                                                                                                            |
-| `simplyblock_images_pending`           | `name`, `cluster`                            | 1 while a `rollout: Upgrade` entry waits for the upgrade operation, per cluster for a per-cluster override                                                                                                                                                                                                           |
-| `simplyblock_images_sealed`            | none                                         | 1 when the resolver reads a sealed file, 0 when it reads the base file                                                                                                                                                                                                                                               |
+| Metric                                       | Labels                                       | Description                                                                                                                                                                                                                                                                                                          |
+|----------------------------------------------|----------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `simplyblock_images_info`                    | `name`, `cluster`, `object`, `image`, `from` | One series per entry, value 1, naming the resolved image and where it came from. `from` is the `Source` value. A rejected entry has an empty `image`. `cluster` is `<namespace>/<name>` for a per-cluster resolution and empty otherwise. `object` is `<Kind>/<namespace>/<name>` for an image an object's spec sets |
+| `simplyblock_images_overrides_ignored_count` | none                                         | The number of overrides currently ignored                                                                                                                                                                                                                                                                            |
+| `simplyblock_images_pending_state`           | `name`, `cluster`                            | 1 while a `rollout: Upgrade` entry waits for the upgrade operation, per cluster for a per-cluster override                                                                                                                                                                                                           |
+| `simplyblock_images_sealed_state`            | none                                         | 1 when the resolver reads a sealed file, 0 when it reads the base file                                                                                                                                                                                                                                               |
 
-`simplyblock_images_overrides_ignored` above zero is the alert for an override
-an administrator believes is in force and is not. `simplyblock_images_sealed` at
+`simplyblock_images_overrides_ignored_count` above zero is the alert for an override
+an administrator believes is in force and is not. `simplyblock_images_sealed_state` at
 zero on a release is the alert for an operator that pulls by tag and fails on
-the first air-gapped node. `simplyblock_images_pending` that stays at one is an
+the first air-gapped node. `simplyblock_images_pending_state` that stays at one is an
 upgrade nobody started.
 
 ---

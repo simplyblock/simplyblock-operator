@@ -139,28 +139,28 @@ File: `operator/internal/images/overrides_test.go`
 
 ### Seal Tool (design §5.2, §5.3)
 
-File: `operator/cmd/simplyblock-seal-images/main_test.go`
+File: `operator/internal/images/seal/seal_test.go`
 
-| #        | Scenario                                                                                                                | Type     | Test |
-|----------|-------------------------------------------------------------------------------------------------------------------------|----------|------|
-| ~~U-47~~ | Superseded by U-154: the seal resolves tags, no fragment exists (design §5.1)                                           | Positive | —    |
-| ~~U-48~~ | Superseded by U-155: a tag that does not resolve stops the seal                                                         | Negative | —    |
-| ~~U-49~~ | Obsolete: no fragments exist (design §5.1)                                                                              | Negative | —    |
-| ~~U-50~~ | Obsolete: no fragments exist (design §5.1)                                                                              | Negative | —    |
-| ~~U-51~~ | Superseded by U-156: an image given with a digest the registry lacks stops the seal                                     | Negative | —    |
-| U-52     | A digest that is a single-platform manifest, not a manifest list, stops the seal                                        | Negative | —    |
-| U-53     | A manifest list covering only `linux/amd64` stops the seal                                                              | Boundary | —    |
-| U-54     | `images.txt` lists every image of every alternative, every channel repository, and the operator image, as `repo@digest` | Positive | —    |
+| #        | Scenario                                                                                                                | Type     | Test                                            |
+|----------|-------------------------------------------------------------------------------------------------------------------------|----------|-------------------------------------------------|
+| ~~U-47~~ | Superseded by U-154: the seal resolves tags, no fragment exists (design §5.1)                                           | Positive | —                                               |
+| ~~U-48~~ | Superseded by U-155: a tag that does not resolve stops the seal                                                         | Negative | —                                               |
+| ~~U-49~~ | Obsolete: no fragments exist (design §5.1)                                                                              | Negative | —                                               |
+| ~~U-50~~ | Obsolete: no fragments exist (design §5.1)                                                                              | Negative | —                                               |
+| ~~U-51~~ | Superseded by U-156: an image given with a digest the registry lacks stops the seal                                     | Negative | —                                               |
+| U-52     | A digest that is a single-platform manifest, not a manifest list, stops the seal                                        | Negative | `TestASinglePlatformImageStopsTheSeal`          |
+| U-53     | A manifest list covering only `linux/amd64` stops the seal                                                              | Boundary | `TestAManifestListMissingAPlatformStopsTheSeal` |
+| U-54     | `images.txt` lists every image of every alternative, every channel repository, and the operator image, as `repo@digest` | Positive | `TestTheMirrorListHoldsEveryImage`              |
 
 ### Publication (design §5.4)
 
 File: `operator/internal/images/publish_test.go`
 
-| #    | Scenario                                                                                                                                                     | Type     | Test |
-|------|--------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
-| U-55 | The CSV's `relatedImages` generated from a sealed file name every image that can resolve on OpenShift, across every served state                             | Positive | —    |
-| U-56 | The chart's image defaults generated from a sealed file match the sealed file's entries                                                                      | Positive | —    |
-| U-57 | `images.txt` lists every image of every entry, including an EKS-only entry and the snapshot controller's default, and the CSV's `relatedImages` list neither | Boundary | —    |
+| #    | Scenario                                                                                                                                                     | Type     | Test                               |
+|------|--------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------------------------------------|
+| U-55 | The CSV's `relatedImages` generated from a sealed file name every image that can resolve on OpenShift, across every served state                             | Positive | —                                  |
+| U-56 | The chart's image defaults generated from a sealed file match the sealed file's entries                                                                      | Positive | —                                  |
+| U-57 | `images.txt` lists every image of every entry, including an EKS-only entry and the snapshot controller's default, and the CSV's `relatedImages` list neither | Boundary | `TestTheMirrorListHoldsEveryImage` |
 
 ### Served-API Questions (design §7.1, §7.2)
 
@@ -347,19 +347,19 @@ File: `operator/internal/images/match_test.go`, `list_test.go`, and
 ### Tags, Placeholders, and the File in the Image (design §4.2, §5.1–§5.4, §6.1, §11)
 
 File: `operator/internal/images/list_test.go`, `resolver_test.go`, and
-`operator/cmd/simplyblock-seal-images/main_test.go`
+`operator/internal/images/seal/seal_test.go`
 
-| #     | Scenario                                                                                                                                                                                    | Type     | Test                                                  |
-|-------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|-------------------------------------------------------|
-| U-153 | The base-file check accepts `repo:tag` and `repo:tag@digest`, and rejects an image without a tag, a placeholder outside the tag, and a placeholder other than `${release}` and `${version}` | Negative | `TestTheReferenceRules`                               |
-| U-154 | The seal resolves every `repo:tag` to the manifest-list digest the fixture registry holds, writes `repo:tag@digest`, keeps an image given with a digest, and sets `release`                 | Positive | —                                                     |
-| U-155 | A tag the registry does not hold stops the seal, naming the entry                                                                                                                           | Negative | —                                                     |
-| U-156 | An image given with a digest the registry does not hold stops the seal                                                                                                                      | Negative | —                                                     |
-| U-157 | For the release tag `v26.4.0`, `${release}` is `v26.4.0` and `${version}` is `26.4.0`. For the hotfix tag `v26.4.0-1`, `${version}` is `26.4.0.1`                                           | Boundary | —                                                     |
-| U-158 | The resolver reads the file at `SB_IMAGE_LIST`: a file with `release` is sealed, and one without is the base file                                                                           | Positive | `TestTheResolverReadsTheFileAtTheListPath`            |
-| U-159 | With the base file, a placeholder resolves to the binary's development tag, and an image named by tag alone resolves with an empty `Digest`                                                 | Boundary | `TestPlaceholdersInTheBaseFileFollowTheOperatorImage` |
-| U-160 | No file at `SB_IMAGE_LIST` stops the operator at startup                                                                                                                                    | Negative | `TestNoFileAtTheListPathStopsTheResolver`             |
-| U-161 | Each related image is `repo@digest` with the `name` `<entry>-<tag>`                                                                                                                         | Positive | —                                                     |
+| #     | Scenario                                                                                                                                                                                    | Type     | Test                                                                   |
+|-------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------------------------------------------------------------------------|
+| U-153 | The base-file check accepts `repo:tag` and `repo:tag@digest`, and rejects an image without a tag, a placeholder outside the tag, and a placeholder other than `${release}` and `${version}` | Negative | `TestTheReferenceRules`                                                |
+| U-154 | The seal resolves every `repo:tag` to the manifest-list digest the fixture registry holds, writes `repo:tag@digest`, keeps an image given with a digest, and sets `release`                 | Positive | `TestTheSealResolvesEveryTag`                                          |
+| U-155 | A tag the registry does not hold stops the seal, naming the entry                                                                                                                           | Negative | `TestATagTheRegistryLacksStopsTheSeal`                                 |
+| U-156 | An image given with a digest the registry does not hold stops the seal                                                                                                                      | Negative | `TestADigestTheRegistryLacksStopsTheSeal`                              |
+| U-157 | For the release tag `v26.4.0`, `${release}` is `v26.4.0` and `${version}` is `26.4.0`. For the hotfix tag `v26.4.0-1`, `${version}` is `26.4.0.1`                                           | Boundary | `TestTheSealResolvesEveryTag`, `TestAHotfixTagNamesTheVersionWithADot` |
+| U-158 | The resolver reads the file at `SB_IMAGE_LIST`: a file with `release` is sealed, and one without is the base file                                                                           | Positive | `TestTheResolverReadsTheFileAtTheListPath`                             |
+| U-159 | With the base file, a placeholder resolves to the binary's development tag, and an image named by tag alone resolves with an empty `Digest`                                                 | Boundary | `TestPlaceholdersInTheBaseFileFollowTheOperatorImage`                  |
+| U-160 | No file at `SB_IMAGE_LIST` stops the operator at startup                                                                                                                                    | Negative | `TestNoFileAtTheListPathStopsTheResolver`                              |
+| U-161 | Each related image is `repo@digest` with the `name` `<entry>-<tag>`                                                                                                                         | Positive | —                                                                      |
 
 ### Generated Spec Table (design §6.4)
 
@@ -459,12 +459,12 @@ against `envtest`, with a resolver built from fixture files.
 
 ### Metrics (design §12)
 
-| #    | Scenario                                                                                            | Type     | Test |
-|------|-----------------------------------------------------------------------------------------------------|----------|------|
-| I-16 | `simplyblock_images_info` carries one series per deployed entry, with `from` set correctly          | Positive | —    |
-| I-17 | `simplyblock_images_overrides_ignored` counts the ignored overrides, and returns to zero when fixed | Positive | —    |
-| I-18 | `simplyblock_images_sealed` reads 1 with a sealed file and 0 without                                | Positive | —    |
-| I-19 | `simplyblock_images_pending` reads 1 for a pending `rollout: Upgrade` entry and 0 otherwise         | Positive | —    |
+| #    | Scenario                                                                                                  | Type     | Test |
+|------|-----------------------------------------------------------------------------------------------------------|----------|------|
+| I-16 | `simplyblock_images_info` carries one series per deployed entry, with `from` set correctly                | Positive | —    |
+| I-17 | `simplyblock_images_overrides_ignored_count` counts the ignored overrides, and returns to zero when fixed | Positive | —    |
+| I-18 | `simplyblock_images_sealed_state` reads 1 with a sealed file and 0 without                                | Positive | —    |
+| I-19 | `simplyblock_images_pending_state` reads 1 for a pending `rollout: Upgrade` entry and 0 otherwise         | Positive | —    |
 
 ### Per-Cluster Overrides (design §8.5, §8.7, §9.2)
 
@@ -474,7 +474,7 @@ against `envtest`, with a resolver built from fixture files.
 | I-21 | A key for a cluster that does not exist emits `ImageOverrideUnused`, and applies once that `StorageCluster` is created                                                   | Negative | —    |
 | I-22 | Deleting a `StorageCluster` leaves its key unchanged, removes the cluster from `clusters` in `resolved.yaml`, and emits `ImageOverrideUnused`                            | Negative | —    |
 | I-23 | A change to a cluster key enqueues that cluster's objects alone, and a change to `overrides.yaml` enqueues every cluster's (enqueue count)                               | Boundary | —    |
-| I-24 | `simplyblock_images_info` and `simplyblock_images_pending` carry the `cluster` label for a per-cluster resolution, and an empty one for the installation's               | Positive | —    |
+| I-24 | `simplyblock_images_info` and `simplyblock_images_pending_state` carry the `cluster` label for a per-cluster resolution, and an empty one for the installation's         | Positive | —    |
 
 ### Rejection in `simplyblock-images` (design §8.1, §8.4)
 
@@ -631,26 +631,26 @@ Live clusters, installed from a release candidate.
 
 ## 7. Coverage Summary
 
-| Class       | Scenarios | Covered | Not covered                                                                                                                                                                                |
-|-------------|-----------|---------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Unit        | 184       | 116     | U-26, U-27, U-31, U-39 … U-46, U-52 … U-57, U-81 … U-89, U-91, U-92, U-95, U-101, U-102, U-117, U-118, U-120, U-127, U-130, U-134, U-137, U-139, U-154 … U-157, U-161, U-173, U-183, U-184 |
-| Integration | 61        | 1       | I-01 … I-51, I-53 … I-61                                                                                                                                                                   |
-| Pipeline    | 12        | 0       | P-01 … P-12                                                                                                                                                                                |
-| E2E         | 8         | 0       | E-01 … E-08                                                                                                                                                                                |
-| Manual      | 1         | 0       | M-01                                                                                                                                                                                       |
+| Class       | Scenarios | Covered | Not covered                                                                                                                                                                |
+|-------------|-----------|---------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Unit        | 184       | 124     | U-26, U-27, U-31, U-39 … U-46, U-55, U-56, U-81 … U-89, U-91, U-92, U-95, U-101, U-102, U-117, U-118, U-120, U-127, U-130, U-134, U-137, U-139, U-161, U-173, U-183, U-184 |
+| Integration | 61        | 1       | I-01 … I-51, I-53 … I-61                                                                                                                                                   |
+| Pipeline    | 12        | 0       | P-01 … P-12                                                                                                                                                                |
+| E2E         | 8         | 0       | E-01 … E-08                                                                                                                                                                |
+| Manual      | 1         | 0       | M-01                                                                                                                                                                       |
 
 ---
 
 ## 8. What Is Not Yet Covered
 
-| #                                                                                                                                                                                          | Gap                                                   | Reason                                                                                                                                                                                 |
-|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| U-26, U-27, U-31, U-39 … U-46, U-52 … U-57, U-81 … U-89, U-91, U-92, U-95, U-101, U-102, U-117, U-118, U-120, U-127, U-130, U-134, U-137, U-139, U-154 … U-157, U-161, U-173, U-183, U-184 | Every unit scenario not yet implemented               | Phases 1 to 3 hold them: the seal and publication (Phase 2), the image ConfigMaps, per-cluster keys, and the upgrade comparison (Phase 3), and the cases that need a live upgrade path |
-| I-01 … I-51, I-53 … I-61                                                                                                                                                                   | Every integration scenario not yet implemented        | The image ConfigMaps and their reconciler come with Phase 3, and the startup tests need the manager run                                                                                |
-| P-01 … P-12                                                                                                                                                                                | Every pipeline scenario                               | The seal job does not exist. Needs a workflow test harness with a local registry                                                                                                       |
-| E-01 … E-08                                                                                                                                                                                | Every end-to-end scenario                             | Needs a release candidate and air-gapped lab clusters                                                                                                                                  |
-| M-01                                                                                                                                                                                       | Helm upgrade beside the operator's ConfigMap          | Needs a Helm installation on a lab cluster                                                                                                                                             |
-| —                                                                                                                                                                                          | Signing and signature verification (design Phase 4)   | Blocked by the unified release workflow. Scenarios follow with it                                                                                                                      |
-| —                                                                                                                                                                                          | Talos and EKS end to end                              | Their resolution differs only in which alternatives match, which U-11 enumerates                                                                                                       |
-| —                                                                                                                                                                                          | A served version removed while the operator runs      | Removing a CRD version a workload depends on is outside what the design handles                                                                                                        |
-| —                                                                                                                                                                                          | Air-gapped vanilla cluster without the mirror rewrite | Needs a cluster-wide registry redirect (containerd mirror) in the lab                                                                                                                  |
+| #                                                                                                                                                                          | Gap                                                   | Reason                                                                                                                                                                                 |
+|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| U-26, U-27, U-31, U-39 … U-46, U-55, U-56, U-81 … U-89, U-91, U-92, U-95, U-101, U-102, U-117, U-118, U-120, U-127, U-130, U-134, U-137, U-139, U-161, U-173, U-183, U-184 | Every unit scenario not yet implemented               | Phases 1 to 3 hold them: the seal and publication (Phase 2), the image ConfigMaps, per-cluster keys, and the upgrade comparison (Phase 3), and the cases that need a live upgrade path |
+| I-01 … I-51, I-53 … I-61                                                                                                                                                   | Every integration scenario not yet implemented        | The image ConfigMaps and their reconciler come with Phase 3, and the startup tests need the manager run                                                                                |
+| P-01 … P-12                                                                                                                                                                | Every pipeline scenario                               | The seal job does not exist. Needs a workflow test harness with a local registry                                                                                                       |
+| E-01 … E-08                                                                                                                                                                | Every end-to-end scenario                             | Needs a release candidate and air-gapped lab clusters                                                                                                                                  |
+| M-01                                                                                                                                                                       | Helm upgrade beside the operator's ConfigMap          | Needs a Helm installation on a lab cluster                                                                                                                                             |
+| —                                                                                                                                                                          | Signing and signature verification (design Phase 4)   | Blocked by the unified release workflow. Scenarios follow with it                                                                                                                      |
+| —                                                                                                                                                                          | Talos and EKS end to end                              | Their resolution differs only in which alternatives match, which U-11 enumerates                                                                                                       |
+| —                                                                                                                                                                          | A served version removed while the operator runs      | Removing a CRD version a workload depends on is outside what the design handles                                                                                                        |
+| —                                                                                                                                                                          | Air-gapped vanilla cluster without the mirror rewrite | Needs a cluster-wide registry redirect (containerd mirror) in the lab                                                                                                                  |
