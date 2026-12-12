@@ -34,6 +34,8 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/discovery"
+
+	"github.com/simplyblock/atlas/kube/served"
 )
 
 // Distribution is the Kubernetes distribution a cluster runs.
@@ -244,29 +246,11 @@ var nodeKeyExactMarkers = map[string]Distribution{
 // nodes alone still support a conclusion — so the error is returned beside an
 // Environment that was drawn from whatever was readable.
 func CollectEnvironment(ctx context.Context, disco discovery.DiscoveryInterface, nodes []corev1.Node) (Environment, error) {
-	groups, err := serverGroups(ctx, disco)
-	return DetectEnvironment(groups, nodes), err
-}
-
-// serverGroups lists the API groups the server registers, by name.
-func serverGroups(ctx context.Context, disco discovery.DiscoveryInterface) ([]string, error) {
 	if disco == nil {
-		return nil, nil
+		return DetectEnvironment(nil, nodes), nil
 	}
-	// ServerGroups takes no context, so the cancellation this call has to
-	// respect is checked around it rather than inside it.
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	list, err := disco.ServerGroups()
-	if err != nil {
-		return nil, err
-	}
-	names := make([]string, 0, len(list.Groups))
-	for _, group := range list.Groups {
-		names = append(names, group.Name)
-	}
-	return names, nil
+	groups, err := served.Groups(ctx, disco)
+	return DetectEnvironment(groups, nodes), err
 }
 
 // DetectEnvironment concludes a distribution from the API groups a server

@@ -19,7 +19,7 @@ import (
 // restarting the operator.
 func TestTheStorageProfileControllerStartsOnceCDIIsInstalled(t *testing.T) {
 	served := func() (*metav1.APIResourceList, error) {
-		return &metav1.APIResourceList{APIResources: []metav1.APIResource{{Name: cdiStorageProfileResource}}}, nil
+		return &metav1.APIResourceList{APIResources: []metav1.APIResource{{Name: cdiStorageProfiles.Resource}}}, nil
 	}
 	disc := &scriptedDiscovery{answers: []func() (*metav1.APIResourceList, error){notServed, served}}
 	registered := 0
