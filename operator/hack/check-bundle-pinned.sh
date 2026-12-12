@@ -4,8 +4,8 @@
 
 # Checks a generated OLM bundle before it is published: every image the CSV
 # names is pinned by digest, the simplyblock and ultra images are the ones the
-# release tag ships, and the CSV carries the olm.skipRange that makes OLM offer
-# it as an update, ending at the bundle's own version.
+# release's sealed image list pins, and the CSV carries the olm.skipRange that
+# makes OLM offer it as an update, ending at the bundle's own version.
 #
 # Red Hat's certification pipeline fails a bundle that names any image by tag
 # alone, and the CSV carries images in places `make bundle` does not rewrite on
@@ -13,21 +13,18 @@
 # initialization-resource annotation). Catching both here fails the release
 # instead of the certified-operators PR.
 #
-# Usage: check-bundle-pinned.sh <bundle-dir> <release-tag>
-# SIMPLYBLOCK_IMAGE_TAG and ULTRA_IMAGE_TAG (release-images.env) override the tags.
+# Usage: check-bundle-pinned.sh <bundle-dir> <sealed-image-list>
 set -euo pipefail
 
 if [ "$#" -ne 2 ]; then
-  echo "usage: $(basename "$0") <bundle-dir> <release-tag>" >&2
+  echo "usage: $(basename "$0") <bundle-dir> <sealed-image-list>" >&2
   exit 2
 fi
 CSV="$1/manifests/simplyblock-operator.clusterserviceversion.yaml"
-TAG="$2"
-# The simplyblock and ultra images drop the "v" and write a hotfix dash as a
-# dot, the same mapping helm-charts/scripts/stamp-release-version.sh applies.
-VERSION="$(printf '%s' "${TAG#v}" | sed -E 's/-([0-9]+)$/.\1/')"
-SIMPLYBLOCK_VERSION="${SIMPLYBLOCK_IMAGE_TAG:-$VERSION}"
-ULTRA_VERSION="${ULTRA_IMAGE_TAG:-$VERSION}"
+SEALED="$2"
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+YQ="${YQ:-$REPO/.bin/yq}"
+command -v "$YQ" >/dev/null 2>&1 || YQ=yq
 
 if [ ! -f "$CSV" ]; then
   echo "$(basename "$0"): no CSV at $CSV" >&2
@@ -51,16 +48,19 @@ while IFS= read -r ref; do
     *@sha256:*) ;;
     *) fail "not pinned by digest: $ref" ;;
   esac
-  case "$ref" in
-    */simplyblock-io/simplyblock:* | */simplyblock-io/ultra:*)
-      tag="${ref#*:}"
-      tag="${tag%%@*}"
-      want="$SIMPLYBLOCK_VERSION"
-      case "$ref" in */simplyblock-io/ultra:*) want="$ULTRA_VERSION" ;; esac
-      [ "$tag" = "$want" ] || fail "$ref: tag '$tag' is not the release's '$want'"
-      ;;
-  esac
 done <<<"$refs"
+
+# The release's control-plane and SPDK images are the digests the sealed list
+# pins, in whichever repository the bundle's channel moves them to: the
+# certified channel names them control-plane and storage-plane, so only the
+# digest is compared.
+for entry in simplyblock ultra; do
+  sealed_ref="$("$YQ" -r ".images.$entry.image" "$SEALED")"
+  digest="${sealed_ref#*@}"
+  case "$sealed_ref" in *@sha256:*) ;; *) fail "$SEALED: $entry is not sealed: $sealed_ref" ;; esac
+  grep -qF "@$digest" "$CSV" ||
+    fail "the CSV names no $entry image at the sealed digest $digest"
+done
 
 # Without a skipRange, OLM offers the bundle to no installed release: no
 # published bundle names the one it replaces.
@@ -76,4 +76,4 @@ if [ "$failures" -gt 0 ]; then
   echo "$failures failure(s) in $CSV"
   exit 1
 fi
-echo "check-bundle-pinned: every image in $CSV is pinned, simplyblock at $SIMPLYBLOCK_VERSION, ultra at $ULTRA_VERSION, skipRange '$skip_range'"
+echo "check-bundle-pinned: every image in $CSV is pinned, simplyblock and ultra at the sealed digests, skipRange '$skip_range'"

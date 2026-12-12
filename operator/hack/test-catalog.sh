@@ -300,9 +300,10 @@ require_cluster() {
 
 # Generates the bundle manifests around the operator image under test.
 #
-# This is `make bundle` without its digest resolution. That target pins every
-# image by a digest it looks up on quay, which is right for a release and wrong
-# here: the image being tested is wherever it was pushed, frequently not quay,
+# This is `make bundle` without its sealed image list. That target pins every
+# image by the digest a release's sealed list holds, and the operator by the
+# digest it looks up on quay, which is right for a release and wrong here: the
+# image being tested is wherever it was pushed, frequently not quay,
 # and a digest lookup against the wrong registry would silently pin a reference
 # that resolves to nothing. A test bundle names the image it was given.
 #

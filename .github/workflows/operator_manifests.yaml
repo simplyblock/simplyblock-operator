@@ -54,6 +54,12 @@ jobs:
       - name: Check every generated CRD is listed in the CRD kustomization
         run: make verify-crd-kustomization
 
+      # The release runs the check on every bundle it publishes.
+      - name: Test the bundle pin check
+        run: |
+          make yq
+          hack/test-check-bundle-pinned.sh
+
       - name: Build installer
         run: |
           make build-installer

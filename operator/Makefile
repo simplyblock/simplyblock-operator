@@ -25,8 +25,17 @@ CLUSTER_IMAGE_BASE ?= quay.io/simplyblock-io/simplyblock
 CLUSTER_IMAGE_TAG  ?= $(RELEASE_IMAGE_TAG)
 SPDK_IMAGE_BASE    ?= quay.io/simplyblock-io/ultra
 SPDK_IMAGE_TAG     ?= $(RELEASE_IMAGE_TAG)
-NUMA_PLUGIN_IMAGE_BASE ?= quay.io/simplyblock-io/numa-resource-plugin
-NUMA_PLUGIN_IMAGE_TAG  ?= v1.0.0
+
+# The release bundle is generated from the sealed image list (design-image-list.md
+# §5.4), the images.yaml the seal job attaches to the release. IMAGE_CHANNEL is
+# the channel the bundle states: OpenShiftCertified for the certified catalog,
+# which moves every image to that channel's registries and sets SB_IMAGE_CHANNEL
+# on the operator. Empty is Upstream.
+SEALED_IMAGE_LIST ?=
+IMAGE_CHANNEL     ?=
+# The certified catalog's copy of the operator image, the same digest as on Quay.
+CERTIFIED_IMG_BASE ?= registry.connect.redhat.com/simplyblock/simplyblock-operator
+SEAL_IMAGES = go run ./cmd/simplyblock-seal-images
 
 # OLM offers a bundle as the update of every installed release in its
 # olm.skipRange, and of no other: no published bundle names the one it replaces.
@@ -36,16 +45,15 @@ NUMA_PLUGIN_IMAGE_TAG  ?= v1.0.0
 OLM_SKIP_RANGE_FROM ?= 26.4.0-beta6
 OLM_SKIP_RANGE      ?= >=$(OLM_SKIP_RANGE_FROM) <$(VERSION)
 
+# RELATED_IMAGES and CHANNEL_ENV are JSON lists: the images the sealed file
+# resolves to for the bundle's channel, and the SB_IMAGE_CHANNEL variable when
+# the bundle states one.
 YQ_CSV_EXPR = .metadata.annotations.containerImage = strenv(OPERATOR_IMG) \
-  | .spec.relatedImages = [{"name": "simplyblock-operator", "image": strenv(OPERATOR_IMG)}, \
-    {"name": "simplyblock", "image": strenv(CLUSTER_IMG)}, \
-    {"name": "ultra-spdk", "image": strenv(SPDK_IMG)}, \
-    {"name": "simplyblock-rebalancer", "image": strenv(REBALANCER_IMG)}] \
+  | .spec.relatedImages = [{"name": "simplyblock-operator", "image": strenv(OPERATOR_IMG)}] + env(RELATED_IMAGES) \
   | .spec.install.spec.deployments[0].spec.template.spec.containers[0].image = strenv(OPERATOR_IMG) \
   | (.spec.install.spec.deployments[0].spec.template.spec.containers[0].env[] | select(.name == "SB_NODEPROBE_IMAGE")).value = strenv(OPERATOR_IMG) \
   | (.spec.install.spec.deployments[0].spec.template.spec.containers[0].env[] | select(.name == "SB_OPERATOR_IMAGE")).value = strenv(OPERATOR_TAGGED_IMG) \
-  | (.spec.install.spec.deployments[0].spec.template.spec.containers[0].env[] | select(.name == "SB_NUMA_PLUGIN_IMAGE")).value = strenv(NUMA_PLUGIN_IMG) \
-  | .spec.install.spec.deployments[0].spec.template.spec.containers[0].env += [{"name": "SIMPLYBLOCK_REBALANCER_IMAGE", "value": strenv(REBALANCER_IMG)}] \
+  | .spec.install.spec.deployments[0].spec.template.spec.containers[0].env += env(CHANNEL_ENV) \
   | .metadata.annotations."operatorframework.io/initialization-resource" |= (from_json | .spec.source.local.image = strenv(CLUSTER_IMG) | to_json(0)) \
   | .metadata.annotations."alm-examples" |= (from_json | (.[] | select(.kind == "ControlPlane") | .spec.source.local.image) = strenv(CLUSTER_IMG) | to_json)
 YQ_ANNOTATIONS_EXPR = .annotations."com.redhat.openshift.versions" = strenv(OPENSHIFT_VERSION)
@@ -359,8 +367,10 @@ verify-crd-kustomization: ## Check that every generated CRD is listed in config/
 	@hack/check-crd-kustomization.sh
 
 .PHONY: bundle
-bundle: yq kustomize verify-config-yaml verify-crd-kustomization ## Generate bundle manifests with digest-pinned images (operator image must be pushed first)
+bundle: yq kustomize verify-config-yaml verify-crd-kustomization ## Generate the release bundle from SEALED_IMAGE_LIST, digest-pinned (operator image must be pushed first)
 	@set -e; export PATH="$(BIN_DIR):$$PATH"; \
+	test -n "$(SEALED_IMAGE_LIST)" \
+	  || { echo "ERROR: SEALED_IMAGE_LIST names no sealed image list (the release asset images.yaml)"; exit 1; }; \
 	operator-sdk generate kustomize manifests -q; \
 	OPERATOR_DIGEST=$$(curl -sI \
 	  "https://quay.io/v2/simplyblock-io/simplyblock-operator/manifests/$(IMG_TAG)" \
@@ -368,46 +378,20 @@ bundle: yq kustomize verify-config-yaml verify-crd-kustomization ## Generate bun
 	  | grep -i "docker-content-digest" | awk '{print $$2}' | tr -d '\r\n'); \
 	test -n "$$OPERATOR_DIGEST" \
 	  || { echo "ERROR: could not fetch digest for $(IMG_BASE):$(IMG_TAG) — is the image pushed?"; exit 1; }; \
-	CLUSTER_DIGEST=$$(curl -sI \
-	  "https://quay.io/v2/simplyblock-io/simplyblock/manifests/$(CLUSTER_IMAGE_TAG)" \
-	  -H "Accept: $(MANIFEST_ACCEPT)" \
-	  | grep -i "docker-content-digest" | awk '{print $$2}' | tr -d '\r\n'); \
-	test -n "$$CLUSTER_DIGEST" \
-	  || { echo "ERROR: could not fetch digest for $(CLUSTER_IMAGE_BASE):$(CLUSTER_IMAGE_TAG)"; exit 1; }; \
-	SPDK_HOST=$$(printf %s "$(SPDK_IMAGE_BASE)" | cut -d/ -f1); \
-	SPDK_REPO=$$(printf %s "$(SPDK_IMAGE_BASE)" | cut -d/ -f2-); \
-	SPDK_AUTH=""; \
-	if [ "$$SPDK_HOST" = public.ecr.aws ]; then \
-	  SPDK_AUTH="Authorization: Bearer $$(curl -s "https://public.ecr.aws/token/?scope=repository:$$SPDK_REPO:pull" \
-	    | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')"; \
+	OPERATOR_BASE="$(IMG_BASE)"; CHANNEL_ENV='[]'; \
+	if [ -n "$(IMAGE_CHANNEL)" ]; then \
+	  CHANNEL_ENV='[{"name": "SB_IMAGE_CHANNEL", "value": "$(IMAGE_CHANNEL)"}]'; \
+	  if [ "$(IMAGE_CHANNEL)" = OpenShiftCertified ]; then OPERATOR_BASE="$(CERTIFIED_IMG_BASE)"; fi; \
 	fi; \
-	SPDK_DIGEST=$$(curl -sI \
-	  "https://$$SPDK_HOST/v2/$$SPDK_REPO/manifests/$(SPDK_IMAGE_TAG)" \
-	  $${SPDK_AUTH:+-H "$$SPDK_AUTH"} \
-	  -H "Accept: $(MANIFEST_ACCEPT)" \
-	  | grep -i "docker-content-digest" | awk '{print $$2}' | tr -d '\r\n'); \
-	test -n "$$SPDK_DIGEST" \
-	  || { echo "ERROR: could not fetch digest for $(SPDK_IMAGE_BASE):$(SPDK_IMAGE_TAG)"; exit 1; }; \
-	REBALANCER_DIGEST=$$(curl -sI \
-	  "https://quay.io/v2/simplyblock-io/simplyblock-rebalancer/manifests/$(IMG_TAG)" \
-	  -H "Accept: $(MANIFEST_ACCEPT)" \
-	  | grep -i "docker-content-digest" | awk '{print $$2}' | tr -d '\r\n'); \
-	test -n "$$REBALANCER_DIGEST" \
-	  || { echo "ERROR: could not fetch digest for $(REBALANCER_IMG_BASE):$(IMG_TAG) — is the image pushed?"; exit 1; }; \
-	NUMA_PLUGIN_DIGEST=$$(curl -sI \
-	  "https://quay.io/v2/simplyblock-io/numa-resource-plugin/manifests/$(NUMA_PLUGIN_IMAGE_TAG)" \
-	  -H "Accept: $(MANIFEST_ACCEPT)" \
-	  | grep -i "docker-content-digest" | awk '{print $$2}' | tr -d '\r\n'); \
-	test -n "$$NUMA_PLUGIN_DIGEST" \
-	  || { echo "ERROR: could not fetch digest for $(NUMA_PLUGIN_IMAGE_BASE):$(NUMA_PLUGIN_IMAGE_TAG)"; exit 1; }; \
-	(cd config/manager && "$(KUSTOMIZE)" edit set image controller=$(IMG_BASE)@$$OPERATOR_DIGEST); \
+	RELATED_IMAGES=$$($(SEAL_IMAGES) related-images --list "$(SEALED_IMAGE_LIST)" \
+	  --environment OpenShift --channel "$(or $(IMAGE_CHANNEL),Upstream)"); \
+	CLUSTER_IMG=$$($(SEAL_IMAGES) image --list "$(SEALED_IMAGE_LIST)" \
+	  --environment OpenShift --channel "$(or $(IMAGE_CHANNEL),Upstream)" simplyblock); \
+	(cd config/manager && "$(KUSTOMIZE)" edit set image controller=$$OPERATOR_BASE@$$OPERATOR_DIGEST); \
 	"$(KUSTOMIZE)" build config/manifests | operator-sdk generate bundle -q --overwrite --version $(VERSION); \
-	OPERATOR_IMG="$(IMG_BASE)@$$OPERATOR_DIGEST" \
-	OPERATOR_TAGGED_IMG="$(IMG_BASE):$(IMG_TAG)@$$OPERATOR_DIGEST" \
-	CLUSTER_IMG="$(CLUSTER_IMAGE_BASE):$(CLUSTER_IMAGE_TAG)@$$CLUSTER_DIGEST" \
-	SPDK_IMG="$(SPDK_IMAGE_BASE):$(SPDK_IMAGE_TAG)@$$SPDK_DIGEST" \
-	REBALANCER_IMG="$(REBALANCER_IMG_BASE)@$$REBALANCER_DIGEST" \
-	NUMA_PLUGIN_IMG="$(NUMA_PLUGIN_IMAGE_BASE):$(NUMA_PLUGIN_IMAGE_TAG)@$$NUMA_PLUGIN_DIGEST" \
+	OPERATOR_IMG="$$OPERATOR_BASE@$$OPERATOR_DIGEST" \
+	OPERATOR_TAGGED_IMG="$$OPERATOR_BASE:$(IMG_TAG)@$$OPERATOR_DIGEST" \
+	CLUSTER_IMG="$$CLUSTER_IMG" RELATED_IMAGES="$$RELATED_IMAGES" CHANNEL_ENV="$$CHANNEL_ENV" \
 	"$(YQ)" e '$(YQ_CSV_EXPR)' -i bundle/manifests/simplyblock-operator.clusterserviceversion.yaml; \
 	OLM_SKIP_RANGE='$(OLM_SKIP_RANGE)' \
 	"$(YQ)" e '.metadata.annotations."olm.skipRange" = strenv(OLM_SKIP_RANGE)' \
@@ -428,9 +412,7 @@ bundle-dev: yq kustomize ## Generate a bundle that references images by tag, for
 	OPERATOR_IMG="$(IMG_BASE):$(IMG_TAG)" \
 	OPERATOR_TAGGED_IMG="$(IMG_BASE):$(IMG_TAG)" \
 	CLUSTER_IMG="$(CLUSTER_IMAGE_BASE):$(CLUSTER_IMAGE_TAG)" \
-	SPDK_IMG="$(SPDK_IMAGE_BASE):$(SPDK_IMAGE_TAG)" \
-	REBALANCER_IMG="$(REBALANCER_IMG_BASE):$(IMG_TAG)" \
-	NUMA_PLUGIN_IMG="$(NUMA_PLUGIN_IMAGE_BASE):$(NUMA_PLUGIN_IMAGE_TAG)" \
+	RELATED_IMAGES='[]' CHANNEL_ENV='[]' \
 	"$(YQ)" e '$(YQ_CSV_EXPR)' -i bundle/manifests/simplyblock-operator.clusterserviceversion.yaml
 
 .PHONY: bundle-build

@@ -88,3 +88,58 @@ func TestTheCommandRequiresARelease(t *testing.T) {
 		t.Error("a seal without --release ran")
 	}
 }
+
+// writeSealed writes a sealed file with one entry and a channel repository.
+func writeSealed(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "images.yaml")
+	d := "sha256:" + strings.Repeat("7", 64)
+	doc := "version: 1\nrelease: v26.4.0\nchannels:\n  OpenShiftCertified:\n    environment: OpenShift\n" +
+		"    registries: [registry.connect.redhat.com]\n    mirror: false\nimages:\n  simplyblock:\n" +
+		"    image: quay.io/simplyblock-io/simplyblock:26.4.0@" + d + "\n    repositories:\n" +
+		"      OpenShiftCertified: registry.connect.redhat.com/simplyblock/simplyblock\n"
+	if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestTheCommandPrintsTheRelatedImages(t *testing.T) { // U-55, U-161
+	var out, stderr bytes.Buffer
+	err := runTo(t.Context(), []string{"related-images", "--list", writeSealed(t),
+		"--environment", "OpenShift", "--channel", "OpenShiftCertified"}, &out, &stderr)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, stderr.String())
+	}
+	want := `[{"name":"simplyblock-26.4.0","image":"registry.connect.redhat.com/simplyblock/simplyblock@sha256:` +
+		strings.Repeat("7", 64) + `"}]` + "\n"
+	if out.String() != want {
+		t.Errorf("related-images printed\n%s\nwant\n%s", out.String(), want)
+	}
+}
+
+func TestTheCommandPrintsAnEntrysImage(t *testing.T) {
+	var out, stderr bytes.Buffer
+	err := runTo(t.Context(), []string{"image", "--list", writeSealed(t), "simplyblock"}, &out, &stderr)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, stderr.String())
+	}
+	if want := "quay.io/simplyblock-io/simplyblock:26.4.0@sha256:" + strings.Repeat("7", 64) + "\n"; out.String() != want {
+		t.Errorf("image printed %q, want %q", out.String(), want)
+	}
+}
+
+// A bundle with no related image besides the operator is a broken bundle, so
+// the command refuses to print an empty list.
+func TestTheCommandRefusesAnEmptyRelatedImagesList(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "images.yaml")
+	doc := "version: 1\nrelease: v26.4.0\nimages:\n  ebs-csi-driver:\n    environment: EKS\n" +
+		"    image: public.ecr.aws/ebs-csi-driver/aws-ebs-csi-driver:v1.40.0@sha256:" + strings.Repeat("6", 64) + "\n"
+	if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	if err := runTo(t.Context(), []string{"related-images", "--list", path}, &out, &stderr); err == nil {
+		t.Errorf("related-images printed %q for a list with nothing on OpenShift", out.String())
+	}
+}
