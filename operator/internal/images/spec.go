@@ -44,6 +44,8 @@ type resolveOptions struct {
 	controlPlane client.Object
 	// cluster is the StorageCluster ResolveForCluster resolves for.
 	cluster *client.ObjectKey
+	// releaseOnly leaves out every override, for defaults.yaml.
+	releaseOnly bool
 }
 
 // For names an object being reconciled. An image its spec sets for the entry

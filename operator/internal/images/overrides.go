@@ -92,6 +92,8 @@ const (
 
 // OverrideIssue is one override that is ignored, or applied with a warning.
 type OverrideIssue struct {
+	// ConfigMap is the ConfigMap that holds it.
+	ConfigMap string
 	// Key is the ConfigMap key that holds it.
 	Key string
 	// Entry is the entry it names, empty for an issue of the whole key.
@@ -166,36 +168,35 @@ type overrideSet struct {
 	clusters     map[client.ObjectKey]map[Name]Reference
 	documents    map[client.ObjectKey]map[Name]Reference
 	issues       []OverrideIssue
-	// envRead reports whether the environment variables stand in for
-	// overrides.yaml, which they do while simplyblock-image-overrides does
-	// not exist.
-	envRead bool
 }
 
-// parseOverrides validates the data of both ConfigMaps against the list. env
-// stands in for overrides.yaml while simplyblock-image-overrides does not
-// exist.
-func parseOverrides(list *List, data OverrideData, env map[Name]Reference) *overrideSet {
+// parseOverrides validates the data of both ConfigMaps against the list. env,
+// whose invalid values envIssues reports, stands in for overrides.yaml while
+// simplyblock-image-overrides does not exist and Phase 3 has not yet run.
+func parseOverrides(list *List, data OverrideData, env map[Name]Reference, envIssues []OverrideIssue) *overrideSet {
 	set := &overrideSet{
 		installation: map[Name]Reference{},
 		clusters:     map[client.ObjectKey]map[Name]Reference{},
 		documents:    map[client.ObjectKey]map[Name]Reference{},
 	}
-	if !data.OverridesPresent {
+	// The variables stand in for overrides.yaml until Phase 3 first runs,
+	// which defaults.yaml records. After that, deleting the ConfigMap returns
+	// to the release defaults (§8.2).
+	if !data.OverridesPresent && data.Images[DefaultsKey] == "" {
 		maps.Copy(set.installation, env)
-		set.envRead = true
+		set.issues = append(set.issues, envIssues...)
 	}
 	for _, key := range slices.Sorted(maps.Keys(data.Overrides)) {
 		if key == OverridesKey {
-			set.installation = set.parse(list, key, data.Overrides[key], false)
+			set.installation = set.parse(list, OverridesConfigMap, key, data.Overrides[key], false)
 			continue
 		}
 		cluster, ok := ParseClusterKey(key)
 		if !ok {
-			set.issues = append(set.issues, OverrideIssue{Key: key, Reason: IssueUnknownKey})
+			set.issues = append(set.issues, OverrideIssue{ConfigMap: OverridesConfigMap, Key: key, Reason: IssueUnknownKey})
 			continue
 		}
-		set.clusters[cluster] = set.parse(list, key, data.Overrides[key], true)
+		set.clusters[cluster] = set.parse(list, OverridesConfigMap, key, data.Overrides[key], true)
 	}
 	for _, key := range slices.Sorted(maps.Keys(data.Images)) {
 		// defaults.yaml and resolved.yaml are the operator's records, not
@@ -204,17 +205,21 @@ func parseOverrides(list *List, data OverrideData, env map[Name]Reference) *over
 		if !ok {
 			continue
 		}
-		set.documents[cluster] = set.parse(list, key, data.Images[key], true)
+		set.documents[cluster] = set.parse(list, ImagesConfigMap, key, data.Images[key], true)
 	}
 	return set
 }
 
 // parse validates one key, recording an issue for each override it ignores or
 // applies with a warning.
-func (set *overrideSet) parse(list *List, key, raw string, perCluster bool) map[Name]Reference {
+func (set *overrideSet) parse(list *List, configMap, key, raw string, perCluster bool) map[Name]Reference {
+	report := func(i OverrideIssue) {
+		i.ConfigMap, i.Key = configMap, key
+		set.issues = append(set.issues, i)
+	}
 	var file overrideFile
 	if err := yaml.UnmarshalStrict([]byte(raw), &file); err != nil {
-		set.issues = append(set.issues, OverrideIssue{Key: key, Reason: IssueInvalidKey, Detail: err.Error()})
+		report(OverrideIssue{Reason: IssueInvalidKey, Detail: err.Error()})
 		return nil
 	}
 	out := map[Name]Reference{}
@@ -223,21 +228,19 @@ func (set *overrideSet) parse(list *List, key, raw string, perCluster bool) map[
 		e, ok := list.Images[name]
 		switch {
 		case !ok:
-			set.issues = append(set.issues, OverrideIssue{Key: key, Entry: name, Reason: IssueNoEntry})
+			report(OverrideIssue{Entry: name, Reason: IssueNoEntry})
 			continue
 		case perCluster && e.Scope != ScopeStorageCluster:
-			set.issues = append(set.issues, OverrideIssue{Key: key, Entry: name, Reason: IssueInstallationEntry})
+			report(OverrideIssue{Entry: name, Reason: IssueInstallationEntry})
 			continue
 		}
 		ref, err := ParseReference(file.Images[entry])
 		if err != nil {
-			set.issues = append(set.issues, OverrideIssue{
-				Key: key, Entry: name, Reason: IssueInvalidReference, Detail: err.Error(),
-			})
+			report(OverrideIssue{Entry: name, Reason: IssueInvalidReference, Detail: err.Error()})
 			continue
 		}
 		if ref.Digest == "" {
-			set.issues = append(set.issues, OverrideIssue{Key: key, Entry: name, Reason: IssueUnpinned})
+			report(OverrideIssue{Entry: name, Reason: IssueUnpinned})
 		}
 		out[name] = ref
 	}
@@ -311,7 +314,7 @@ func (r *Resolver) overrides(ctx context.Context) (*overrideSet, error) {
 	if data.Version != "" && data.Version == r.parsedVersion && r.parsed != nil {
 		return r.parsed, nil
 	}
-	set := parseOverrides(r.list, data, r.envOverrides)
+	set := parseOverrides(r.list, data, r.envOverrides, r.envIssues)
 	r.parsed, r.parsedVersion = set, data.Version
 	return set, nil
 }
@@ -322,7 +325,7 @@ func (r *Resolver) overrides(ctx context.Context) (*overrideSet, error) {
 func (r *Resolver) OverrideIssues(ctx context.Context) []OverrideIssue {
 	set, err := r.overrides(ctx)
 	if err != nil {
-		return []OverrideIssue{{Key: OverridesConfigMap, Reason: IssueReadFailed, Detail: err.Error()}}
+		return []OverrideIssue{{ConfigMap: OverridesConfigMap, Reason: IssueReadFailed, Detail: err.Error()}}
 	}
 	return slices.Clone(set.issues)
 }
