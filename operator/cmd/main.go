@@ -32,7 +32,6 @@ import (
 	"github.com/simplyblock/simplyblock-operator/internal/cpinformer/subscriptions"
 	"github.com/simplyblock/simplyblock-operator/internal/images"
 	"github.com/simplyblock/simplyblock-operator/internal/metricsapi"
-	"github.com/simplyblock/simplyblock-operator/internal/ownimage"
 	"github.com/simplyblock/simplyblock-operator/internal/prerequisites"
 	"github.com/simplyblock/simplyblock-operator/internal/sitelink"
 	"github.com/simplyblock/simplyblock-operator/internal/sitesvc"
@@ -194,6 +193,11 @@ func validateTLSConfiguration(
 
 // nolint:gocyclo
 func main() {
+	// The images subcommand inspects what the operator deploys and exits.
+	if len(os.Args) > 1 && os.Args[1] == "images" {
+		os.Exit(runImages(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	}
+
 	var metricsAddr string
 	var metricsCertPath, metricsCertName, metricsCertKey string
 	var webhookCertPath, webhookCertName, webhookCertKey string
@@ -487,20 +491,7 @@ func main() {
 	// list in the operator image (SB_IMAGE_LIST). A list that is missing or
 	// does not parse, or a channel it does not declare, is a broken build or
 	// bundle, and the operator stops (design-image-list.md §11).
-	imageResolver, err := images.NewResolver(images.Config{
-		ListPath:       os.Getenv("SB_IMAGE_LIST"),
-		Distribution:   distribution,
-		Channel:        os.Getenv("SB_IMAGE_CHANNEL"),
-		MirrorRegistry: os.Getenv("SB_IMAGE_MIRROR_REGISTRY"),
-		OperatorImage:  os.Getenv(ownimage.Env),
-		Newest:         servedAPIs.NewestVersion,
-		// Until the image ConfigMaps exist, the image environment variables
-		// an installation sets are the overrides of their entries.
-		EnvOverrides: map[images.Name]string{
-			images.NUMAPlugin:              os.Getenv(controlplanecontroller.NUMAPluginImageEnv),
-			images.Name(images.Rebalancer): os.Getenv(volumemigration.RebalancerImageEnvVar),
-		},
-	})
+	imageResolver, err := images.NewResolver(imageConfigFromEnv(distribution, servedAPIs.NewestVersion))
 	if err != nil {
 		setupLog.Error(err, "unable to read the image list")
 		os.Exit(1)

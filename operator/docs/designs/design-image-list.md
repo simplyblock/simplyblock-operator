@@ -711,8 +711,13 @@ mirroring the new release's `images.txt` beside the previous release's, which
 already holds the running version's digest.
 
 A development build's image carries the base file. The resolver then deploys
-each image as the base file writes it, with a placeholder resolved to the
-build's development tag, and an image named by tag alone is pulled by tag.
+each image as the base file writes it, with a placeholder resolved to the tag
+of `SB_OPERATOR_IMAGE`, and an image named by tag alone is pulled by tag. An
+image naming `${release}` also takes the registry and namespace of
+`SB_OPERATOR_IMAGE`, since a development build pushes the operator and the
+images built beside it to one registry, which is not the release's. An
+operator image naming no registry or no tag leaves those images unresolved
+rather than guessed.
 
 ---
 
@@ -745,7 +750,7 @@ func (r *Resolver) ResolveForCluster(ctx context.Context, cluster client.ObjectK
 // All resolves every entry deployed on this cluster's environment, every
 // per-cluster resolution, and every image an object's spec sets, for the
 // ConfigMap (§8). It is Inspect with an empty query (§6.6).
-func (r *Resolver) All(ctx context.Context) (Resolutions, error)
+func (r *Resolver) All(ctx context.Context, c client.Reader) (Resolutions, error)
 ```
 
 `Resolve` performs, in order:
@@ -1029,7 +1034,7 @@ the live sources and writes nothing:
 // Inspect resolves every entry as All does, with the query's objects and
 // overrides layered over the live ones. It writes nothing and changes no
 // state, so it answers what a change would deploy before the change is made.
-func (r *Resolver) Inspect(ctx context.Context, q Query) (Resolutions, error)
+func (r *Resolver) Inspect(ctx context.Context, c client.Reader, q Query) (Resolutions, error)
 ```
 
 `Query` (Appendix A) carries objects, which replace a live object of the same
@@ -1058,7 +1063,10 @@ kubectl -n simplyblock exec -i deploy/simplyblock-operator -- /manager images re
 | `images check`   | The ConfigMap's override keys, or a file given with `--file`                                               | The outcome of §8.4 for each override. Exits non-zero when §8.4 ignores any override, so a pipeline checks an override before applying it                                                                                                  |
 | `images list`    | The sealed file alone, with `--environment`, `--channel`, and `--served`                                   | What the release deploys on a stated environment and set of served group versions, without a cluster. It runs from the operator image directly (`podman run --entrypoint /manager`), which prepares a mirror before an installation exists |
 
-`images resolve` computes pending (§8.5) as `ImageListReconciler` does. A
+The per-cluster view (`--cluster`, `--cluster-override`, and the query's
+`Cluster` and `ClusterOverrides`), `images check`, and pending arrive with the
+per-cluster keys and `ImageListReconciler` (Phase 3). `images resolve` then
+computes pending (§8.5) as `ImageListReconciler` does. A
 rejected entry is listed as rejected, and an override the query layers in is
 validated by §8.4 like a live one, so an ignored override shows as ignored
 rather than as applied.
