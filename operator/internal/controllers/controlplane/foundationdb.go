@@ -3,7 +3,8 @@
 
 // The FoundationDB half of the install: the operator that reconciles
 // FoundationDBClusters, the accounts and roles it and the database pods need,
-// and the FoundationDBCluster itself.
+// the NetworkPolicy that confines the database to its namespace, and the
+// FoundationDBCluster itself.
 //
 // Nothing here is a Go type, because this repository has no dependency on the
 // FoundationDB operator's API module and taking one would pull its whole
@@ -38,6 +39,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -93,7 +95,9 @@ const fdbCoordinatorDisk = "10G"
 
 // foundationDBObjects is everything the ApplyingFoundationDB step writes, in the
 // order it depends on itself: the accounts, then the roles that name them, then
-// the controller, then the cluster the controller reconciles.
+// the controller, then the NetworkPolicy, then the cluster the controller
+// reconciles. The policy precedes the cluster so no database pod starts
+// reachable from other namespaces.
 //
 // spread is whether each class may share a worker with another of its class
 // (decideFDBSpread).
@@ -110,6 +114,7 @@ func foundationDBObjects(cp *simplyblockv1alpha2.ControlPlane, spread fdbSpread)
 		fdbPodRoleObject(ns),
 		fdbPodRoleBindingObject(ns),
 		fdbOperatorDeployment(cp),
+		fdbNetworkPolicy(ns),
 		foundationDBCluster(cp, spread),
 	}
 	return append(objects, fdbPeerCertificate(cp)...)
@@ -238,6 +243,31 @@ func fdbPodRoleBindingObject(namespace string) *rbacv1.RoleBinding {
 		Subjects: []rbacv1.Subject{{
 			Kind: "ServiceAccount", Name: fdbPodServiceAccount, Namespace: namespace,
 		}},
+	}
+}
+
+// fdbNetworkPolicy admits connections to the database pods only from pods in
+// their own namespace. FoundationDB authenticates no client: the cluster ID in
+// the cluster file is the only thing a coordinator checks, and that file is a
+// ConfigMap the namespace's readers can see. Every client the install runs is in
+// this namespace, including the FoundationDB operator, its maintenance jobs, and
+// the backup agents it starts, so the policy names no labels beyond the
+// database's own.
+//
+// A pod on the host network connects from its node's address rather than as a
+// pod, so the policy does not admit it.
+func fdbNetworkPolicy(namespace string) *networkingv1.NetworkPolicy {
+	return &networkingv1.NetworkPolicy{
+		ObjectMeta: metav1.ObjectMeta{Name: fdbNetworkPolicyName, Namespace: namespace},
+		Spec: networkingv1.NetworkPolicySpec{
+			PodSelector: metav1.LabelSelector{
+				MatchLabels: map[string]string{fdbClusterNameLabel: ComponentFDBCluster},
+			},
+			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress},
+			Ingress: []networkingv1.NetworkPolicyIngressRule{{
+				From: []networkingv1.NetworkPolicyPeer{{PodSelector: &metav1.LabelSelector{}}},
+			}},
+		},
 	}
 }
 

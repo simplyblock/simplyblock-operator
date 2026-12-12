@@ -12,18 +12,23 @@ package controlplane
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/managedfields"
+	clientgoapplyconfigurations "k8s.io/client-go/applyconfigurations"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/tools/events"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/structured-merge-diff/v6/typed"
 
 	"github.com/simplyblock/atlas/ptr"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
@@ -127,7 +132,7 @@ func (p *stubProber) Version(context.Context, string) (string, error) {
 // subresource enabled for the two kinds this package writes one on.
 func newClient(t *testing.T, objects ...client.Object) client.Client {
 	t.Helper()
-	return fake.NewClientBuilder().
+	return fakeClientBuilder(t).
 		WithScheme(testScheme(t)).
 		WithObjects(objects...).
 		WithStatusSubresource(
@@ -288,3 +293,37 @@ func (r *recordingRecorder) count(reason string) int {
 }
 
 var _ events.EventRecorder = (*recordingRecorder)(nil)
+
+// fakeClientBuilder is fake.NewClientBuilder with the fake client's default
+// type converters, except that a NetworkPolicy is typed by the deduced
+// converter. With the client-go schema, every server-side apply of one fails
+// to merge, reporting objects with types from different schemas. A real API
+// server applies one without error.
+func fakeClientBuilder(t *testing.T) *fake.ClientBuilder {
+	t.Helper()
+	clientGoScheme := runtime.NewScheme()
+	if err := clientgoscheme.AddToScheme(clientGoScheme); err != nil {
+		t.Fatalf("build the client-go scheme: %v", err)
+	}
+	return fake.NewClientBuilder().WithTypeConverters(
+		skipNetworkPolicy{clientgoapplyconfigurations.NewTypeConverter(clientGoScheme)},
+		managedfields.NewDeducedTypeConverter(),
+	)
+}
+
+// errNetworkPolicy makes the fake client fall through to its next converter.
+var errNetworkPolicy = errors.New("NetworkPolicy is typed by the deduced converter")
+
+// skipNetworkPolicy is a type converter that declines NetworkPolicy and hands
+// every other kind to the converter it wraps.
+type skipNetworkPolicy struct{ managedfields.TypeConverter }
+
+func (s skipNetworkPolicy) ObjectToTyped(
+	obj runtime.Object, opts ...typed.ValidationOptions,
+) (*typed.TypedValue, error) {
+	_, typedPolicy := obj.(*networkingv1.NetworkPolicy)
+	if typedPolicy || obj.GetObjectKind().GroupVersionKind().Kind == "NetworkPolicy" {
+		return nil, errNetworkPolicy
+	}
+	return s.TypeConverter.ObjectToTyped(obj, opts...)
+}

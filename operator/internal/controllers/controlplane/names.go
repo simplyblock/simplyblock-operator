@@ -116,6 +116,10 @@ const (
 	fdbPodServiceAccount = "simplyblock-fdb-cluster-pods"
 	fdbPodRoleName       = "simplyblock-fdb-cluster-pods"
 	fdbPodRoleBinding    = "simplyblock-fdb-cluster-pods"
+
+	// fdbNetworkPolicyName confines the database pods to clients in their own
+	// namespace.
+	fdbNetworkPolicyName = "simplyblock-fdb-cluster"
 )
 
 // The ports the install publishes.

@@ -28,7 +28,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/simplyblock/atlas/ptr"
@@ -241,7 +240,7 @@ func monitoringClient(t *testing.T, objects ...client.Object) client.Client {
 	for _, gvk := range []schema.GroupVersionKind{prometheusGVK, serviceMonitorGVK, podMonitorGVK} {
 		mapper.Add(gvk, meta.RESTScopeNamespace)
 	}
-	return fake.NewClientBuilder().WithScheme(testScheme(t)).WithRESTMapper(mapper).WithObjects(objects...).Build()
+	return fakeClientBuilder(t).WithScheme(testScheme(t)).WithRESTMapper(mapper).WithObjects(objects...).Build()
 }
 
 func prometheusApplied(t *testing.T, c client.Client) bool {
@@ -358,7 +357,7 @@ func openShiftMonitoringClient(t *testing.T, refusedKind string, objects ...clie
 		mapper.Add(gvk, meta.RESTScopeNamespace)
 	}
 	scheme := testScheme(t)
-	base := fake.NewClientBuilder().WithScheme(scheme).WithRESTMapper(mapper).WithObjects(objects...).Build()
+	base := fakeClientBuilder(t).WithScheme(scheme).WithRESTMapper(mapper).WithObjects(objects...).Build()
 	return interceptor.NewClient(base, interceptor.Funcs{
 		Apply: func(ctx context.Context, c client.WithWatch, obj runtime.ApplyConfiguration, opts ...client.ApplyOption) error {
 			raw, err := json.Marshal(obj)
