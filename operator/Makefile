@@ -129,6 +129,7 @@ manifests: controller-gen yq ## Generate WebhookConfiguration, ClusterRole and C
 generate: controller-gen openapi ## Generate code containing DeepCopy, DeepCopyInto, and DeepCopyObject method implementations.
 	"$(CONTROLLER_GEN)" object:headerFile="hack/boilerplate.go.txt" paths="./..."
 	go run ./hack/imagenames ../images.yaml internal/images/names.go
+	go run ./hack/fieldmarkers -images internal/images/zz_generated.spec.go -list ../images.yaml ./api/v1alpha2/...
 
 # The versions of the metrics group that openapi-gen runs over. There is one
 # today, and the loop is what a second one would need: the generator writes one
@@ -226,7 +227,7 @@ build: manifests generate fmt vet ## Build manager binary.
 
 .PHONY: run
 run: manifests generate fmt vet ## Run a controller from your host.
-	go run ./cmd
+	SB_IMAGE_LIST="$(CURDIR)/../images.yaml" go run ./cmd
 
 # The API upgrade tool, built on its own and not in the operator image: it is a
 # prerequisite for running the new operator, so shipping it inside that

@@ -37,5 +37,9 @@
 # Re-include LICENSE file
 !LICENSE
 
+# Re-include the image list the operator image carries at
+# /etc/simplyblock/images.yaml (operator/internal/images).
+!images.yaml
+
 # Re-include the MDS image's ssh wrapper (Dockerfile.mds copies it in)
 !csi-driver/deploy/image/mds-ssh.sh

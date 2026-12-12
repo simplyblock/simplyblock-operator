@@ -203,6 +203,31 @@ func TestPlaceholdersInTheBaseFileFollowTheOperatorImage(t *testing.T) { // U-15
 	}
 }
 
+// The images this repository builds move to the operator image's registry, so
+// an operator image naming no registry, or no tag, leaves them unresolved
+// rather than guessed.
+func TestAnOperatorImageWithoutARegistryOrATagResolvesNoBuiltImage(t *testing.T) {
+	for _, operator := range []string{
+		"simplyblock-operator:v1",
+		"quay.io/simplyblock-io/simplyblock-operator",
+		"quay.io/simplyblock-io/simplyblock-operator@" + digestA,
+	} {
+		r := newResolver(t, Config{OperatorImage: operator})
+		if res, err := r.Resolve(t.Context(), SPDKCSI); err == nil {
+			t.Errorf("SB_OPERATOR_IMAGE=%s: spdkcsi resolved to %s", operator, res.Image)
+		}
+	}
+}
+
+// A Docker Hub operator image names its registry implicitly, and the images
+// built beside it follow it there, as ownimage.Sibling had them.
+func TestAnOperatorImageOnDockerHubKeepsItsNamespace(t *testing.T) {
+	r := newResolver(t, Config{OperatorImage: "simplyblock/simplyblock-operator:dev"})
+	if got := resolve(t, r, SPDKCSI).Image; got != "simplyblock/spdkcsi:dev" {
+		t.Errorf("spdkcsi = %s, want simplyblock/spdkcsi:dev", got)
+	}
+}
+
 func TestAPlaceholderWithoutAnOperatorImageFailsThatEntryAlone(t *testing.T) {
 	r, err := NewResolver(Config{ListPath: writeList(t, resolverList), Distribution: inventory.DistributionVanilla, Newest: serving().newest})
 	if err != nil {
