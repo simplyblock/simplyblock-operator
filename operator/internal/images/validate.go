@@ -78,6 +78,9 @@ func (l *List) validateEntry(name Name) []error {
 	if err := validImage(e.Image); err != nil {
 		errs = append(errs, err)
 	}
+	if e.Development != "" {
+		errs = append(errs, validDevelopment(e.Development)...)
+	}
 	switch e.Rollout {
 	case "", RolloutAuto, RolloutUpgrade:
 	default:
@@ -114,6 +117,8 @@ func (l *List) validateEntry(name Name) []error {
 		seen[matchers] = true
 		errs = append(errs, l.validateAlternative(a)...)
 	}
+	errs = append(errs, sameResourcesPerVersion(e)...)
+	errs = append(errs, shadowedImages(e)...)
 	if len(errs) > 0 {
 		// The enumeration below assumes well-formed alternatives.
 		return errs
@@ -145,6 +150,38 @@ func (l *List) validateAlternative(a *Alternative) []error {
 	if a.APIVersion != "" {
 		if gv, err := schema.ParseGroupVersion(a.APIVersion); err != nil || gv.Group == "" || gv.Version == "" {
 			errs = append(errs, fmt.Errorf("alternative %s: apiVersion %q is not group/version", matchers, a.APIVersion))
+		}
+	}
+	if len(a.Resources) > 0 && a.APIVersion == "" {
+		errs = append(errs, fmt.Errorf("alternative %s names resources without an apiVersion", matchers))
+	}
+	for _, r := range a.Resources {
+		if r == "" || strings.ContainsAny(r, "/. ") || strings.ToLower(r) != r {
+			errs = append(errs, fmt.Errorf("alternative %s: resources entry %q is not a resource's plural", matchers, r))
+		}
+	}
+	return errs
+}
+
+// sameResourcesPerVersion refuses two alternatives that name one apiVersion
+// with different resources, since whether a version is usable is one answer
+// for the entry.
+func sameResourcesPerVersion(e Entry) []error {
+	var errs []error
+	first := map[string][]string{}
+	for _, a := range e.Alternatives {
+		if a.APIVersion == "" {
+			continue
+		}
+		want := slices.Sorted(slices.Values(a.Resources))
+		got, ok := first[a.APIVersion]
+		if !ok {
+			first[a.APIVersion] = want
+			continue
+		}
+		if !slices.Equal(got, want) {
+			errs = append(errs, fmt.Errorf("alternatives naming apiVersion %s name different resources (%v and %v)",
+				a.APIVersion, got, want))
 		}
 	}
 	return errs
@@ -350,4 +387,49 @@ func mapKeys[K comparable, V any](m map[K]V) func(func(K) bool) {
 			}
 		}
 	}
+}
+
+// shadowedImages refuses an image alternative that names every matcher a
+// rejection names, with the same values: it holds only where the rejection
+// holds too, and a rejection that holds wins, so it can never be chosen.
+func shadowedImages(e Entry) []error {
+	var errs []error
+	for _, a := range e.Alternatives {
+		if a.Reject {
+			continue
+		}
+		for _, r := range e.Alternatives {
+			if !r.Reject {
+				continue
+			}
+			if (r.Environment == "" || r.Environment == a.Environment) &&
+				(r.Channel == "" || r.Channel == a.Channel) &&
+				(r.APIVersion == "" || r.APIVersion == a.APIVersion) {
+				errs = append(errs, fmt.Errorf("alternative %s is never chosen: the rejection %s holds wherever it does",
+					a.Matchers(), r.Matchers()))
+				break
+			}
+		}
+	}
+	return errs
+}
+
+// DevelopmentRegistry is where every repository pushes its branch builds, and
+// where a development reference points.
+const DevelopmentRegistry = "registry.simplyblock.ai"
+
+// validDevelopment checks a development reference: a plain image on
+// DevelopmentRegistry, without a placeholder.
+func validDevelopment(image string) []error {
+	if placeholder.MatchString(image) {
+		return []error{fmt.Errorf("development %q holds a placeholder, and names a fixed image", image)}
+	}
+	ref, err := ParseReference(image)
+	if err != nil {
+		return []error{fmt.Errorf("development %q: %w", image, err)}
+	}
+	if !strings.HasPrefix(ref.Repository, DevelopmentRegistry+"/") {
+		return []error{fmt.Errorf("development %q is not on %s", image, DevelopmentRegistry)}
+	}
+	return nil
 }

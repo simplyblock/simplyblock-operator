@@ -258,6 +258,11 @@ func (r *ControlPlaneReconciler) reconcileLocal(
 		return ctrl.Result{}, err
 	}
 
+	// The image the workloads run is recorded before anything is built from it.
+	if err := r.recordImage(ctx, cp); err != nil {
+		return ctrl.Result{}, err
+	}
+
 	if cp.Status.Phase != simplyblockv1alpha2.ControlPlanePhaseInstalling &&
 		cp.Status.Phase != "" {
 		return r.steadyState(ctx, cp, hold)

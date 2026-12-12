@@ -96,6 +96,14 @@ type Entry struct {
 	// resolves. The tag may hold ${release} or ${version}.
 	Image string `json:"image"`
 
+	// Development is the image a development build deploys where the entry's
+	// own image applies: an operator running the unsealed base file, whose
+	// placeholders would otherwise name a tag the entry's repository never
+	// pushes. It is on registry.simplyblock.ai, where every repository pushes
+	// its branches, and names the main branch's image. A sealed file never
+	// uses it.
+	Development string `json:"development,omitempty"`
+
 	// Alternatives replace Image where their matchers hold.
 	Alternatives []Alternative `json:"alternatives,omitempty"`
 
@@ -128,6 +136,13 @@ type Alternative struct {
 
 	// APIVersion holds where the cluster serves this group version.
 	APIVersion string `json:"apiVersion,omitempty"`
+
+	// Resources narrows APIVersion: the version holds only where the cluster
+	// serves every resource named, by its plural, at that version. A group
+	// can serve a version through one CRD left behind by an earlier release
+	// while the resources a component needs are missing. Every alternative
+	// naming the same apiVersion names the same resources.
+	Resources []string `json:"resources,omitempty"`
 
 	// Image is written as the entry's Image is. Empty when Reject is set.
 	Image string `json:"image,omitempty"`

@@ -668,7 +668,7 @@ type StorageNodesSpec struct {
 	// runs, unless the node's own spec.config.spdkProxyImage overrides it. It
 	// resolves like SpdkImage, against status.defaultSpdkProxyImage.
 	// +optional
-	// +simplyblock:image=-
+	// +simplyblock:image=spdk-proxy
 	SpdkProxyImage crdtypes.ImageReference `json:"spdkProxyImage,omitempty"`
 
 	// MgmtInterface is the management network interface storage nodes bind.

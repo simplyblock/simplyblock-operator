@@ -96,7 +96,7 @@ precedence down:
 | 3          | The same key in the `simplyblock-images` ConfigMap                                                                            | A deployment document (§8.8) |
 | 4          | `overrides.yaml` in the `simplyblock-image-overrides` ConfigMap                                                               | The installation             |
 | 5          | The sealed file in the operator image                                                                                         | The release                  |
-| 6          | The base file in the operator image                                                                                           | The development build        |
+| 6          | The base file in the operator image, with an entry's `development` reference in place of its image (§4.2)                     | The development build        |
 
 The first source that names the entry decides. The last two are one level in
 practice: both are the file at `/etc/simplyblock/images.yaml`, which a release
@@ -378,6 +378,37 @@ earlier control plane or SPDK image writes that image's tag into its entry,
 which replaces `release-images.env`. In a development build, a placeholder
 resolves to the build's own development tag.
 
+A development build runs the base file, and its placeholders name the
+operator's branch as a tag. That tag exists for the images this repository
+builds, which `${release}` moves to the operator image's registry and namespace,
+and nowhere else: `ultra` and `simplyblock` come from other repositories, which
+never build the operator's branch. Such an entry names a `development`
+reference, the image a development build deploys where the entry's own image
+applies:
+
+```yaml
+  ultra:
+    image: quay.io/simplyblock-io/ultra:${version}
+    development: registry.simplyblock.ai/ultra:main-latest
+  simplyblock:
+    image: quay.io/simplyblock-io/simplyblock:${version}
+    development: registry.simplyblock.ai/simplyblock/simplyblock:main
+```
+
+Every repository pushes its branches to `registry.simplyblock.ai`, so a
+development reference is on that registry and names the main branch's image,
+each with the tag its repository's push workflow writes: ultra tags
+`<branch>-latest` on the registry's root, sbcli tags `<branch>` under
+`simplyblock/`. Validation refuses a development reference elsewhere or holding a
+placeholder. The resolver takes it only from the base file, never from a sealed
+one, and only where neither an alternative nor a declared channel's
+`repositories` moves the entry, since a channel states the registries its
+images come from. Overrides, keys, spec fields, and the ControlPlane's image
+for `node-agent` and `spdk-proxy` all still decide above it, so one image can
+still follow a feature branch. The third-party images name no development
+reference: their pinned upstream images are as available to a development build
+as to a release. Resolutions record the source as `Development`.
+
 `scope: StorageCluster` fits an entry only where every workload running it
 belongs to one `StorageCluster`. Five entries are such: `ultra`, `spdk-proxy`,
 and `node-agent` run on the storage nodes of one cluster, and `talosctl` and
@@ -385,11 +416,20 @@ and `node-agent` run on the storage nodes of one cluster, and `talosctl` and
 control plane (`simplyblock`) are `Installation`, since one of each serves every
 cluster.
 
-`spdk-proxy` and `talosctl` have no default image in the repository: the
-control plane's `status.defaultSpdkProxyImage` names the proxy's, and the node
-agent chooses its own `talosctl`. Their entries are added once their images are
-named (§15, question 11). Until then their spec fields carry
-`+simplyblock:image=-` and resolve as they do without the list.
+`spdk-proxy` runs the control plane's own image beside each node's SPDK
+container, so its entry names the control plane's image and, like
+`node-agent`, takes the image of the ControlPlane singleton in the operator's
+namespace as its default below every override (§8.7). The proxy then always
+speaks the control plane's version, and the control plane's
+`status.defaultSpdkProxyImage` no longer decides. As for the node agent, the
+list's own entry is never the proxy's image, since it moves with every operator
+release: where no field, override, or ControlPlane names one, the node is not
+started. A change of the ControlPlane's image wakes every storage node, and the
+upgrade operation's gate waits until each node's desired proxy is the recorded
+one before it restarts any.
+`talosctl` has no default image in the repository: the node agent chooses its
+own. Its entry is added once its image is named (§15, question 11), and until
+then its spec field carries `+simplyblock:image=-`.
 
 Every image the operator deploys has an entry with a default. The object store
 gateway (`objectstore-gateway`) has none today: `ObjectStore.spec.image` is
@@ -428,19 +468,32 @@ An alternative names one or more of three matchers:
   so the matcher names the version the component should talk to there. A
   built-in group version qualifies as much as a CRD, since what decides an image
   is the API the component talks to, not who installed it.
+- **`resources`** narrows `apiVersion` to the versions at which the cluster
+  serves every resource named, by its plural. A group serves a version as soon
+  as one of its CRDs does, and a CRD an earlier release left behind is enough:
+  a cluster keeping only `volumegroupsnapshotclasses` at `v1` serves
+  `groupsnapshot.storage.k8s.io/v1`, while the snapshotter at that version
+  finds no `VolumeGroupSnapshot` CRD and turns group snapshots off. A version
+  serving only some of the resources is passed over, and the next older
+  version the entry names is asked. Every alternative naming one `apiVersion`
+  names the same resources, because whether a version is usable is one answer
+  for the entry. `csi-snapshotter` and `snapshot-controller` carry the same
+  versions and the same three resources, so the sidecar and the controller
+  always run one external-snapshotter release, and the driver's group snapshot
+  gate asks the same question (§7).
 
-An alternative matches when every matcher it names holds. Among the matching
-alternatives, the one naming more matchers wins. Where none matches, `image`
-applies.
+An alternative matches when every matcher it names holds. A matching rejection
+wins outright. Otherwise, among the matching alternatives, the one naming more
+matchers wins. Where none matches, `image` applies.
 
 ```
 match(entry, cluster):
     candidates = [a for a in entry.alternatives if all(m holds for m in a.matchers)]
+    if any(a.reject for a in candidates): return REJECTED
     if empty(candidates): return entry.image
     best = max(len(a.matchers) for a in candidates)
     winners = [a for a in candidates if len(a.matchers) == best]
     # validation (§4.4) guarantees len(winners) == 1
-    if winners[0].reject: return REJECTED
     return winners[0].image
 ```
 
@@ -524,8 +577,10 @@ rewritten whenever the variable is set.
 An alternative with `reject: true` carries no image. Where it wins, the
 component is not deployed. The snapshot controller of §4.1 is rejected on
 OpenShift, which runs its own through the cluster storage operator. A rejecting
-alternative takes part in matching like any other, so a more specific
-alternative still beats it, and the tie check of §4.4 counts it.
+alternative that holds wins over every image alternative, however many matchers
+that one names, so one `environment: OpenShift` rejection covers every
+`apiVersion` alternative of the entry, and the tie check of §4.4 never counts
+it against an image.
 
 A rejection is final for the cluster. Neither `overrides.yaml` nor a per-cluster
 key deploys a rejected component (§8.4). An object field does not either, since
@@ -558,8 +613,11 @@ built:
   (each `inventory.Distribution` value), channel (`Upstream` and each declared
   channel), and served state of each group the entry's alternatives name (no
   named version served, or one of them the newest served) resolves to one image
-  or one rejection without two winners of equal specificity. A rejecting and an
-  image-carrying winner of equal specificity are a tie.
+  or one rejection without two image-carrying winners of equal specificity. A
+  rejection that holds settles the combination, so it ties with nothing.
+- **No shadowed image.** An image alternative naming every matcher a rejection
+  names, with the same values, holds only where the rejection holds and can
+  never be chosen, so it is refused.
 - **Channel completeness.** Under each declared channel, every entry that is
   deployed and not rejected resolves, on the channel's `environment` in every
   served state, to an image on one of the channel's `registries`: through a
@@ -991,13 +1049,26 @@ every image an object's spec sets. These are the fields, by kind:
 | `StorageNode`       | `spec.config.spdkImage`, `spec.config.spdkProxyImage`             | `ultra`, `spdk-proxy` |
 | `ObjectStore`       | `spec.image`, optional from Phase 1 (§4.2)                        | `objectstore-gateway` |
 
-The proxy and talosctl fields carry `+simplyblock:image=-` until the list
-holds their entries (§4.2), so the table maps them to nothing yet.
+The talosctl field carries `+simplyblock:image=-` until the list holds its
+entry (§4.2), so the table maps it to nothing yet.
 
-The control plane's image is also the default of the storage node agent, which
-the API documents today: a node agent runs `spec.source.local.image`, or a
-managed control plane's `spec.source.managed.storageNodeImage`, where its
-cluster names no image. That default sits below every key and override rather
+The control plane's own image is `simplyblock` resolved for the `ControlPlane`:
+`spec.source.local.image` where the spec names one, which is optional, else an
+override, else the release's or the development build's default. The control
+plane controller records the result in `status.image` at the first install and
+builds every workload from that record, so a changed resolution is pending
+rather than rolled (§8.5). A `ControlPlaneOps` `Upgrade` moves the record: to
+`spec.upgrade.image` where the operation names one, else to the resolution, and
+it rewrites `spec.source.local.image` only where the spec names an image. The
+operation records its target when it starts (`status.upgradeImage`), so an
+override edited while it runs does not change it. A fresh install writes no
+image into the spec, so an override decides. An upgrade of the chart renders
+the image an existing `ControlPlane` has, so it never drops one.
+
+That running image is also the default of the storage node agent and the SPDK
+proxy: a node agent runs the `ControlPlane`'s `status.image`, or a managed
+control plane's `spec.source.managed.storageNodeImage`, where its cluster names
+no image. That default sits below every key and override rather
 than among the spec images, so `managed.storageNodeImage` carries
 `+simplyblock:image=-`, and the node agent resolves it as described below.
 
@@ -1069,7 +1140,7 @@ above it, which gives this order from the highest precedence down.
 2. The installation's per-cluster key
 3. The deployment document's per-cluster key
 4. `overrides.yaml`
-5. The control plane's `source.local.image` or `source.managed.storageNodeImage`
+5. The image the control plane runs (`status.image`) or `source.managed.storageNodeImage`
 6. The list's entry
 
 A node agent therefore follows the control plane's release unless a field, a
@@ -1098,8 +1169,8 @@ field that is not a source carries `+simplyblock:image=-`, which two kinds of
 field carry. The `DeploymentImages` block of a deployment document reaches a
 cluster only through the expansion, which records it (§8.8). And
 `ControlPlaneOps.spec.upgrade.image` is the input of a one-time operation, which
-writes it to the `ControlPlane` when it succeeds, so the `ControlPlane`'s field
-records it. Status fields such as `StorageCluster.status.defaultSpdkImage`
+writes it to the `ControlPlane`'s `status.image` when it succeeds, and to its
+spec where the spec names an image, so the `ControlPlane` records it. Status fields such as `StorageCluster.status.defaultSpdkImage`
 report what runs and are not sources.
 
 ### 6.5 Rejection in Callers
@@ -1284,17 +1355,21 @@ asked once.
 
 ### 7.4 Callers After the Move
 
-| Today                                                  | After                                                                                                                                                                                                                           |
-|--------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `serverHasGroup`, `serverHasResource` in `cmd/main.go` | `served.GroupServed`, `served.ResourceServed`. Both helpers and their getter interfaces are deleted                                                                                                                             |
-| `serverGroups`, `kindServed` in `atlas-lib/inventory`  | `served.Groups`, `served.ResourceServed`                                                                                                                                                                                        |
-| `DiscoveredSnapshotAPI` in the driver controller       | The `SnapshotAPI` interface stays as the driver's seam. Its implementation is `Cache.GroupVersionServed` for `snapshot.storage.k8s.io/v1` and `Cache.NewestVersion` over `groupsnapshot.Versions`, and its own cache is deleted |
-| `groupsnapshot.get`, `address` in `upgrade/discover`   | `served.KindMapping`                                                                                                                                                                                                            |
-| `Prerequisite.Present`, `servedPrometheusKinds`        | `served.KindServed`. `servedPrometheusKinds` keeps its per-reconcile map                                                                                                                                                        |
+| Today                                                  | After                                                                                                                                                                                                                                                                |
+|--------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `serverHasGroup`, `serverHasResource` in `cmd/main.go` | `served.GroupServed`, `served.ResourceServed`. Both helpers and their getter interfaces are deleted                                                                                                                                                                  |
+| `serverGroups`, `kindServed` in `atlas-lib/inventory`  | `served.Groups`, `served.ResourceServed`                                                                                                                                                                                                                             |
+| `DiscoveredSnapshotAPI` in the driver controller       | The `SnapshotAPI` interface stays as the driver's seam. Its implementation is `Cache.GroupVersionServed` for `snapshot.storage.k8s.io/v1` and `Cache.NewestVersionServing` over `groupsnapshot.Versions` and `groupsnapshot.Resources`, and its own cache is deleted |
+| `groupsnapshot.get`, `address` in `upgrade/discover`   | `served.KindMapping`                                                                                                                                                                                                                                                 |
+| `Prerequisite.Present`, `servedPrometheusKinds`        | `served.KindServed`. `servedPrometheusKinds` keeps its per-reconcile map                                                                                                                                                                                             |
 
 The resolver's `apiVersion` matcher is `Cache.NewestVersion`, asked with the
 versions the entry's alternatives name for the group, in version priority
-order. The tie check of §4.4 enumerates the served states of a group as the
+order. Where the alternatives name `resources` for the version it answers,
+`Cache.ResourceServed` is asked for each, and a version missing one is passed
+over for the next. `Cache.NewestVersionServing` is the same question asked in
+one call, for a caller that knows its resources, such as the driver's group
+snapshot gate. The tie check of §4.4 enumerates the served states of a group as the
 answers of that one function, so the check and the runtime read the same
 question.
 
@@ -1505,10 +1580,16 @@ image the next upgrade operation moves the storage plane onto
 `ImageListReconciler` sets `pending` on an entry of `rollout: Upgrade` whose
 resolution is not the same image (`SameImage`, §6.2) as the one its workloads
 run. For `ultra` and `spdk-proxy` that is `StorageNode.status.spdkImage` and
-`spdkProxyImage`, which the control plane reports. For `simplyblock` and
-`node-agent` it is the image the pod templates of their Deployments and
-DaemonSet request, counted only once the rollout of that template is complete:
-every replica updated, ready, and available. The image ID a container runtime
+`spdkProxyImage`, which the control plane reports, of the nodes that state no
+image of their own. For `simplyblock` it is the image the pod templates of the
+control plane's Deployments request (webappapi, tasks, monitoring, and admin
+control), counted only once the rollout of that template is complete: every
+replica updated, ready, and available. They are compared with the ControlPlane's
+own resolution, its spec's image where `resolved.yaml` records one under
+`objects`, and the installation's otherwise, and `pending` is set on that
+resolution: the installation's default does not decide for a ControlPlane whose
+spec names its image, since nothing deploys it there. The image
+ID a container runtime
 reports for a running pod is not read, because it may name a platform manifest
 or an image configuration rather than the manifest list the release pins. The
 comparison is by digest where both sides carry one, and by reference otherwise,
@@ -1518,6 +1599,13 @@ difference there is a rollout in progress, which its workload's status reports.
 A controller deploying an entry of `rollout: Upgrade` reads `Rollout` from the
 resolution and never rolls on a changed `Image`: it records the image as the
 desired one, and the upgrade operation applies it.
+
+For `ultra` the record is each node's `status.desiredSpdkImage`, which every
+restart carries. `node-agent` is the exception: the storage-node DaemonSet
+rolls a new image itself, one pod at a time, as it rolls every other change of
+its template, so the node agent is never recorded as pending. Applying a new
+agent image in the upgrade operation's walk instead is open (§15, question
+13).
 
 `simplyblock`, `ultra`, `spdk-proxy`, and `node-agent` carry `rollout: Upgrade`.
 A per-cluster override of `ultra`, `spdk-proxy`, or `node-agent` is pending for
@@ -1568,7 +1656,18 @@ an `ultra` image, so the control plane's default no longer decides once the list
 is in place. An upgrade of the control plane alone therefore leaves the storage
 nodes on their image, and the release that ships a control plane moves them,
 through its `ultra` entry. `spdk-proxy` resolves the same way from the proxy
-fields and `defaultSpdkProxyImage` once it has an entry (§4.2).
+fields, with the ControlPlane's image in place of `defaultSpdkProxyImage`
+(§4.2).
+
+A cluster stating `spec.storageNodes.spdkImage` or `spdkProxyImage` runs that
+image by its own choice, so its nodes make neither entry pending.
+
+A storage node starts on these images. The node-add call carries the resolved
+`ultra` and `spdk-proxy`, so the control plane never picks a default of its
+own, and a node is current from its first reading. A node added while a change
+is pending starts on the pending image, since `resolved.yaml` is the only
+record of what the operator deploys; the cluster runs both images until its
+upgrade operation restarts the older nodes.
 
 The list's entry takes this place in Phase 3, with the per-cluster keys. In
 Phases 1 and 2 it sits below `status.defaultSpdkImage`, which keeps deciding
@@ -1943,8 +2042,9 @@ and the seal job's output with one identity:
 | 8   | ~~**Re-hosted third-party images**~~ **Resolved.** Every third-party image an OpenShift installation runs is rebuilt on UBI from a fork of its upstream repository and certified, so every entry under `OpenShiftCertified` carries `repositories` or a Red Hat `channel` alternative (§4.4, §5.5).                                                                                                                                                    | Resolved |
 | 9   | ~~**Signing the images simplyblock builds**~~ **Resolved.** The release signs, with a key held in a key service, since OpenShift cannot match a keyless GitHub Actions identity. Signing, the signed sealed file, and the generated policies are Phase 4, blocked by the unified release workflow (§14)                                                                                                                                                | Resolved |
 | 10  | ~~**`tag@digest` in `relatedImages`**~~ **Resolved.** `pullByTag` is removed. The FoundationDB image, the only one pulled by tag, is pulled by digest: `baseImage` ends in `@sha256` and `tag` holds the digest's hex part (§5.4).                                                                                                                                                                                                                     | Resolved |
-| 11  | **Default images of `spdk-proxy` and `talosctl`.** Neither has an operator-side default today. Which images the list names for them, and where they are built or re-hosted, is undecided, so they have no entry and their fields are exempt (§4.2).                                                                                                                                                                                                    | Open     |
+| 11  | **Default image of `talosctl`.** It has no operator-side default today. Which image the list names for it, and where it is built or re-hosted, is undecided, so it has no entry and its field is exempt (§4.2). `spdk-proxy` has its entry, defaulting to the ControlPlane's image.                                                                                                                                                                    | Open     |
 | 12  | **Third-party images an OpenShift installation runs.** Besides the FoundationDB images, the certified channel names thirteen third-party images. OpenShift brings its own monitoring and may install cert-manager from the catalog, and `local-path-provisioner` and `busybox` may not run there at all. Which of the thirteen are rebuilt and certified, and which are dropped from the channel or come from a catalog operator, is undecided (§5.5). | Open     |
+| 13  | **The node agent in the upgrade walk.** The storage-node DaemonSet rolls a new `node-agent` image as soon as it resolves, although the entry is `rollout: Upgrade`. Applying it between each node's shutdown and restart instead needs the walk to plan nodes whose agent is out of date, which `selection: OutOfDate` does not, and every other template change to keep rolling ([`design-release-upgrade.md`](design-release-upgrade.md) §5.4).      | Open     |
 
 ---
 
@@ -2042,6 +2142,11 @@ type Entry struct {
 	// seal resolves (§5.1). The tag may hold ${release} or ${version}.
 	Image string `json:"image"`
 
+	// Development is the image a development build, running the base file,
+	// deploys where Image applies and no channel moves it: on
+	// registry.simplyblock.ai, without a placeholder (§4.2).
+	Development string `json:"development,omitempty"`
+
 	// Alternatives replace Image where their matchers hold (§4.3).
 	Alternatives []Alternative `json:"alternatives,omitempty"`
 
@@ -2086,6 +2191,11 @@ type Alternative struct {
 	// APIVersion holds where this group version is the newest the cluster
 	// serves among those the entry names for its group.
 	APIVersion string `json:"apiVersion,omitempty"`
+
+	// Resources narrows APIVersion: the version holds only where the cluster
+	// serves every resource named, by its plural, at that version. Every
+	// alternative naming the same apiVersion names the same resources.
+	Resources []string `json:"resources,omitempty"`
 
 	// Image is written as the entry's Image is. Empty when Reject is set.
 	Image string `json:"image,omitempty"`

@@ -7,11 +7,14 @@
 package images
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/simplyblock/atlas/inventory"
 )
@@ -96,6 +99,10 @@ func newResolver(t *testing.T, cfg Config) *Resolver {
 	}
 	if cfg.Newest == nil {
 		cfg.Newest = serving().newest
+	}
+	if cfg.Served == nil {
+		// Every resource of a version Newest answers, so the version decides.
+		cfg.Served = func(context.Context, schema.GroupVersionResource) (bool, error) { return true, nil }
 	}
 	if cfg.OperatorImage == "" {
 		cfg.OperatorImage = "quay.io/simplyblock-io/simplyblock-operator:v26.4.0"

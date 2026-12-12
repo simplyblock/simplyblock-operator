@@ -48,6 +48,12 @@ const (
 // first. A cluster serving several is read at the first of them it serves.
 var Versions = []string{"v1", "v1beta2", "v1beta1"}
 
+// Resources are the plurals of the three kinds, all of which a version has to
+// serve to be usable. A version serving fewer is a CRD left behind, and the
+// snapshotter turns group snapshots off on it. The image list's
+// csi-snapshotter and snapshot-controller alternatives name the same list.
+var Resources = []string{"volumegroupsnapshots", "volumegroupsnapshotcontents", "volumegroupsnapshotclasses"}
+
 // VolumeGroupSnapshot is the part of a VolumeGroupSnapshot the operator reads.
 type VolumeGroupSnapshot struct {
 	metav1.TypeMeta   `json:",inline"`

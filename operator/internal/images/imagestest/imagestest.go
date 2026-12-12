@@ -12,6 +12,8 @@ import (
 	"runtime"
 	"testing"
 
+	"k8s.io/apimachinery/pkg/runtime/schema"
+
 	"github.com/simplyblock/atlas/inventory"
 
 	"github.com/simplyblock/simplyblock-operator/internal/images"
@@ -30,6 +32,12 @@ func BaseFile() string {
 // NothingServed is a NewestFunc for a cluster that serves no version of any
 // group an entry names.
 func NothingServed(context.Context, string, ...string) (string, error) { return "", nil }
+
+// EveryResourceServed is a ServedFunc for a cluster that serves every resource
+// of each version it serves, so the version Newest answers decides alone.
+func EveryResourceServed(context.Context, schema.GroupVersionResource) (bool, error) {
+	return true, nil
+}
 
 // Resolver returns a resolver over the base file on Vanilla, Upstream,
 // serving nothing, with OperatorImage, after edit adjusts the configuration.
@@ -58,6 +66,7 @@ func newResolver(edit ...func(*images.Config)) (*images.Resolver, error) {
 		Distribution:  inventory.DistributionVanilla,
 		OperatorImage: OperatorImage,
 		Newest:        NothingServed,
+		Served:        EveryResourceServed,
 	}
 	for _, e := range edit {
 		e(&cfg)

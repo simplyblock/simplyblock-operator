@@ -65,6 +65,11 @@ rules:
   - apiGroups: ["storage.simplyblock.io"]
     resources: ["controlplaneops"]
     verbs: ["delete"]
+  # The rollout removes a local ControlPlane's pinned image once the operator
+  # records what runs, so the control plane follows the image list.
+  - apiGroups: ["storage.simplyblock.io"]
+    resources: ["controlplanes"]
+    verbs: ["patch"]
   # The CRDs the prepare stage applies.
   - apiGroups: ["apiextensions.k8s.io"]
     resources: ["customresourcedefinitions"]
@@ -77,6 +82,11 @@ rules:
   - apiGroups: [""]
     resources: ["secrets"]
     verbs: ["get", "list"]
+  # resolved.yaml of simplyblock-images names the ultra image each cluster's
+  # nodes are to run, which the storage-plane step waits for.
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get"]
   - apiGroups: [""]
     resources: ["persistentvolumeclaims"]
     verbs: ["get", "list", "delete"]

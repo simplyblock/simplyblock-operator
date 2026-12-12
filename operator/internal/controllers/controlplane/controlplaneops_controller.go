@@ -36,8 +36,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 
+	"github.com/simplyblock/atlas/crdtypes"
 	"github.com/simplyblock/atlas/statemachine"
+
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/images"
 )
 
 const (
@@ -63,6 +66,9 @@ const (
 
 // ControlPlaneOpsReconciler reconciles a ControlPlaneOps.
 type ControlPlaneOpsReconciler struct {
+	// Images resolves the image an Upgrade moves to when the operation names
+	// none (images.yaml).
+	Images *images.Resolver
 	client.Client
 	Scheme   *runtime.Scheme
 	Recorder events.EventRecorder
@@ -389,24 +395,31 @@ func (r *ControlPlaneOpsReconciler) perform(
 // running, because rolling a Deployment to its current image produces no change
 // to verify.
 func (r *ControlPlaneOpsReconciler) preflight(
-	_ context.Context,
+	ctx context.Context,
 	ops *simplyblockv1alpha2.ControlPlaneOps,
 	target *simplyblockv1alpha2.ControlPlane,
 ) (bool, string, error) {
-	if ops.Spec.Upgrade == nil || ops.Spec.Upgrade.Image == "" {
-		return false, "", &terminalStepError{
-			message: "action Upgrade needs spec.upgrade.image, which names the version to move to",
-		}
+	image, err := r.upgradeImage(ctx, ops, target)
+	if err != nil {
+		return false, "", &terminalStepError{message: err.Error()}
 	}
 	if target.Status.Phase != simplyblockv1alpha2.ControlPlanePhaseAvailable {
 		return false, fmt.Sprintf(
 			"the control plane is %s; an upgrade starts from Available so that what it verifies "+
 				"afterward is a change rather than a recovery", target.Status.Phase), nil
 	}
-	if localImage(target) == string(ops.Spec.Upgrade.Image) {
+	if localImage(target) == image {
 		return false, "", &terminalStepError{message: fmt.Sprintf(
-			"the control plane already runs %s, so there is no rollout to verify",
-			string(ops.Spec.Upgrade.Image))}
+			"the control plane already runs %s, so there is no rollout to verify", image)}
+	}
+	// The target is recorded before any later step reads it, so they all move
+	// to the image this check passed.
+	if ops.Status.UpgradeImage != image {
+		base := ops.DeepCopy()
+		ops.Status.UpgradeImage = image
+		if err := r.Status().Patch(ctx, ops, client.MergeFrom(base)); err != nil {
+			return false, "", err
+		}
 	}
 	return true, "", nil
 }
@@ -597,18 +610,22 @@ func (r *ControlPlaneOpsReconciler) applyUpgrade(
 	ops *simplyblockv1alpha2.ControlPlaneOps,
 	target *simplyblockv1alpha2.ControlPlane,
 ) (bool, string, error) {
-	// Preflight read this block, and the CEL rule on the spec freezes it after
-	// admission, so reaching here without one means an object written before that
-	// rule shipped. It is a terminal failure rather than a panic.
-	if ops.Spec.Upgrade == nil || ops.Spec.Upgrade.Image == "" {
-		return false, "", &terminalStepError{
-			message: "spec.upgrade.image is gone, so there is no version to move to",
+	image, err := r.upgradeImage(ctx, ops, target)
+	if err != nil {
+		return false, "", &terminalStepError{message: err.Error()}
+	}
+	// A spec naming its image keeps describing what runs. A spec naming none
+	// stays so, and the control plane keeps following the image list.
+	if target.Spec.Source.Local.Image != "" {
+		base := target.DeepCopy()
+		target.Spec.Source.Local.Image = crdtypes.ImageReference(image)
+		if err := r.Patch(ctx, target, client.MergeFrom(base)); err != nil {
+			return false, "", err
 		}
 	}
-
 	base := target.DeepCopy()
-	target.Spec.Source.Local.Image = ops.Spec.Upgrade.Image
-	if err := r.Patch(ctx, target, client.MergeFrom(base)); err != nil {
+	target.Status.Image = image
+	if err := r.Status().Patch(ctx, target, client.MergeFrom(base)); err != nil {
 		return false, "", err
 	}
 	return true, "", nil
@@ -625,10 +642,10 @@ func (r *ControlPlaneOpsReconciler) await(
 		return r.awaitBackup(ctx, ops, target)
 	}
 
-	if ops.Spec.Action == simplyblockv1alpha2.ControlPlaneOpsActionUpgrade && ops.Spec.Upgrade != nil {
+	if ops.Spec.Action == simplyblockv1alpha2.ControlPlaneOpsActionUpgrade {
 		// A bad image leaves the old replica serving, so the component counts
 		// below would hold for the whole step budget. The Deployment says sooner.
-		if _, _, err := r.webAPIRolledTo(ctx, target.Namespace, string(ops.Spec.Upgrade.Image)); err != nil {
+		if _, _, err := r.webAPIRolledTo(ctx, target.Namespace, rolloutImage(ops, target)); err != nil {
 			return false, "", err
 		}
 	}
@@ -671,12 +688,7 @@ func (r *ControlPlaneOpsReconciler) verify(
 	ops *simplyblockv1alpha2.ControlPlaneOps,
 	target *simplyblockv1alpha2.ControlPlane,
 ) (bool, string, error) {
-	if ops.Spec.Upgrade == nil {
-		return false, "", &terminalStepError{
-			message: "spec.upgrade.image is gone, so there is nothing to verify the rollout against",
-		}
-	}
-	if done, held, err := r.webAPIRolledTo(ctx, target.Namespace, string(ops.Spec.Upgrade.Image)); !done || err != nil {
+	if done, held, err := r.webAPIRolledTo(ctx, target.Namespace, rolloutImage(ops, target)); !done || err != nil {
 		return false, held, err
 	}
 
@@ -1183,4 +1195,32 @@ func (r *ControlPlaneOpsReconciler) restartedWorkloadsSettled(
 		}
 	}
 	return true, "", nil
+}
+
+// upgradeImage is the image an Upgrade moves the control plane to: the one
+// preflight recorded, else the one the operation names, else the image the
+// ControlPlane resolves to.
+func (r *ControlPlaneOpsReconciler) upgradeImage(
+	ctx context.Context, ops *simplyblockv1alpha2.ControlPlaneOps, target *simplyblockv1alpha2.ControlPlane,
+) (string, error) {
+	if ops.Status.UpgradeImage != "" {
+		return ops.Status.UpgradeImage, nil
+	}
+	if ops.Spec.Upgrade != nil && ops.Spec.Upgrade.Image != "" {
+		return string(ops.Spec.Upgrade.Image), nil
+	}
+	return resolvedControlPlaneImage(ctx, r.Images, target)
+}
+
+// rolloutImage is the image an Upgrade's rollout is verified against: the one
+// preflight recorded, else the one the operation names, else the one its apply
+// step recorded on the ControlPlane.
+func rolloutImage(ops *simplyblockv1alpha2.ControlPlaneOps, target *simplyblockv1alpha2.ControlPlane) string {
+	if ops.Status.UpgradeImage != "" {
+		return ops.Status.UpgradeImage
+	}
+	if ops.Spec.Upgrade != nil && ops.Spec.Upgrade.Image != "" {
+		return string(ops.Spec.Upgrade.Image)
+	}
+	return localImage(target)
 }

@@ -48,6 +48,9 @@ const (
 	SourceAlternative Source = "Alternative"
 	// SourceDefault is the entry's image.
 	SourceDefault Source = "Default"
+	// SourceDevelopment is the entry's development reference, which an
+	// operator running the unsealed base file takes in place of its image.
+	SourceDevelopment Source = "Development"
 )
 
 // Resolution is one entry's resolved image, as Resolve returns it and as
@@ -134,6 +137,11 @@ type Config struct {
 	// served.Cache's NewestVersion.
 	Newest NewestFunc
 
+	// Served answers whether a resource is served at a group version, the
+	// shared served.Cache's ResourceServed. A list whose alternatives name
+	// resources needs it.
+	Served ServedFunc
+
 	// EnvOverrides are the images the environment variables of design §10 set
 	// before Phase 3, by entry. An empty value sets nothing.
 	EnvOverrides map[Name]string
@@ -151,6 +159,7 @@ type Resolver struct {
 	mirrorIgnored bool
 	operatorImage string
 	newest        NewestFunc
+	served        ServedFunc
 	ignored       []string
 
 	// envOverrides are the environment variables' images, which apply while
@@ -189,6 +198,9 @@ func NewResolver(cfg Config) (*Resolver, error) {
 	if cfg.Newest == nil {
 		return nil, fmt.Errorf("the image resolver needs a way to ask which API versions are served")
 	}
+	if cfg.Served == nil && list.NamesResources() {
+		return nil, fmt.Errorf("the image list names resources, and the image resolver has no way to ask whether they are served")
+	}
 	channel := Channel(cfg.Channel)
 	if channel == "" {
 		channel = ChannelUpstream
@@ -203,6 +215,7 @@ func NewResolver(cfg Config) (*Resolver, error) {
 		mirror:        cfg.MirrorRegistry,
 		operatorImage: cfg.OperatorImage,
 		newest:        cfg.Newest,
+		served:        cfg.Served,
 		envOverrides:  map[Name]Reference{},
 		envRaw:        map[Name]string{},
 		source:        cfg.Overrides,
@@ -297,10 +310,10 @@ func (r *Resolver) resolve(ctx context.Context, name Name, extra map[Name]Refere
 	if !ok {
 		return Resolution{}, fmt.Errorf("the image list has no entry %s", name)
 	}
-	if o.controlPlane != nil && name != Name(NodeAgent) {
-		return Resolution{}, fmt.Errorf("image %s: DefaultFrom applies to %s alone", name, NodeAgent)
+	if o.controlPlane != nil && !TakesControlPlaneImage(name) {
+		return Resolution{}, fmt.Errorf("image %s: DefaultFrom applies to %s and %s alone", name, NodeAgent, SPDKProxy)
 	}
-	m, err := entry.Match(ctx, r.env, r.newest)
+	m, err := entry.Match(ctx, r.env, r.newest, r.served)
 	if err != nil {
 		return Resolution{}, fmt.Errorf("image %s: %w", name, err)
 	}
@@ -342,7 +355,8 @@ func (r *Resolver) resolve(ctx context.Context, name Name, extra map[Name]Refere
 		return r.finish(ref, Resolution{From: SourceOverride, Rollout: rollout}, mirrors(entry, nil)), nil
 	}
 
-	// The control plane's image, node-agent's default below every override.
+	// The control plane's image, the default of node-agent and spdk-proxy
+	// below every override.
 	if o.controlPlane != nil {
 		image, err := controlPlaneImage(o.controlPlane)
 		if err != nil {
@@ -351,6 +365,18 @@ func (r *Resolver) resolve(ctx context.Context, name Name, extra map[Name]Refere
 		if image != "" {
 			return asWritten(image, Resolution{From: SourceControlPlane, Rollout: rollout}), nil
 		}
+	}
+
+	// A development build takes the entry's development reference where the
+	// entry's own image applies and no declared channel moves it, since a
+	// channel states the registries its images come from.
+	_, channelMoves := entry.Repositories[r.env.Channel]
+	if entry.Development != "" && m.Alternative == nil && !channelMoves && !r.Sealed() {
+		ref, err := ParseReference(entry.Development)
+		if err != nil {
+			return Resolution{}, fmt.Errorf("image %s: %w", name, err)
+		}
+		return r.finish(ref, Resolution{From: SourceDevelopment, Rollout: rollout}, mirrors(entry, nil)), nil
 	}
 
 	ref, err := r.releaseImage(m.Image)

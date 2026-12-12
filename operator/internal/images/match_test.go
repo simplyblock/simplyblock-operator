@@ -66,9 +66,6 @@ const snapshotterList = `version: 1` + certifiedChannel + `images:
     alternatives:
       - environment: OpenShift
         reject: true
-      - environment: OpenShift
-        apiVersion: snapshot.storage.k8s.io/v1beta1
-        image: quay.io/simplyblock-io/snapshot-controller:v6.3.0
     repositories:
       OpenShiftCertified: registry.connect.redhat.com/simplyblock/snapshot-controller
   ebs-csi-provisioner:
@@ -89,7 +86,7 @@ const snapshotterList = `version: 1` + certifiedChannel + `images:
 func match(t *testing.T, name Name, env Environment, s *servedSet) Matched {
 	t.Helper()
 	l := parse(t, snapshotterList)
-	m, err := l.Images[name].Match(t.Context(), env, s.newest)
+	m, err := l.Images[name].Match(t.Context(), env, s.newest, nil)
 	if err != nil {
 		t.Fatalf("Match(%s, %+v): %v", name, env, err)
 	}
@@ -214,10 +211,19 @@ func TestARejection(t *testing.T) { // U-93 (matching)
 	}
 }
 
-func TestAMoreSpecificImageBeatsARejection(t *testing.T) { // U-96
-	m := match(t, "snapshot-controller", openshift, serving("snapshot.storage.k8s.io/v1beta1"))
-	if m.Rejected || m.Image != "quay.io/simplyblock-io/snapshot-controller:v6.3.0" {
-		t.Errorf("got %+v, want the two-matcher image", m)
+// A rejection that holds wins over every image alternative, however many
+// matchers that one names: the platform owns the component there.
+// Validation refuses such an entry (TestAnImageARejectionAlwaysShadowsIsRefused),
+// so the entry is built here without it.
+func TestARejectionBeatsAMoreSpecificImage(t *testing.T) { // U-96
+	e := Entry{Image: "quay.io/simplyblock-io/snapshot-controller:v8.2.0", Alternatives: []Alternative{
+		{Environment: inventory.DistributionOpenShift, Reject: true},
+		{Environment: inventory.DistributionOpenShift, APIVersion: "snapshot.storage.k8s.io/v1beta1",
+			Image: "quay.io/simplyblock-io/snapshot-controller:v6.3.0"},
+	}}
+	m, err := e.match(openshift, map[string]string{"snapshot.storage.k8s.io": "v1beta1"})
+	if err != nil || !m.Rejected || m.Image != "" {
+		t.Errorf("got %+v, %v, want the rejection", m, err)
 	}
 }
 
@@ -238,7 +244,7 @@ func TestATieErrorNamesItsEntryOnlyWhereItKnowsIt(t *testing.T) {
 func TestAServedErrorIsReturned(t *testing.T) { // U-30 (matching)
 	l := parse(t, snapshotterList)
 	boom := errors.New("connection refused")
-	if _, err := l.Images["csi-snapshotter"].Match(t.Context(), vanilla, (&servedSet{err: boom}).newest); !errors.Is(err, boom) {
+	if _, err := l.Images["csi-snapshotter"].Match(t.Context(), vanilla, (&servedSet{err: boom}).newest, nil); !errors.Is(err, boom) {
 		t.Errorf("err = %v, want the served error", err)
 	}
 }

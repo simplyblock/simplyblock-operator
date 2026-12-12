@@ -391,9 +391,183 @@ func TestTheUpgradeRoleCoversWhatTheRolloutWrites(t *testing.T) {
 		{"services", "update"}, {"services", "delete"},
 		{"endpointslices", "update"}, {"endpointslices", "delete"},
 		{"controlplaneops", "create"}, {"controlplaneops", "delete"},
+		{"configmaps", "get"}, // resolved.yaml of simplyblock-images, which the storage-plane gate reads
 	} {
 		if verbs := upgradeRoleVerbs(t, c.resource); !strings.Contains(verbs, `"`+c.verb+`"`) {
 			t.Errorf("the upgrade role grants [%s] on %s, want %s among them", verbs, c.resource, c.verb)
 		}
+	}
+}
+
+// resolvedImages is simplyblock-images with resolved.yaml naming ultra for the
+// installation, and for the cluster prod when prodUltra is set.
+func resolvedImages(installationUltra, prodUltra string) *corev1.ConfigMap {
+	return resolvedImagesOf("v26.4.0-beta7", installationUltra, prodUltra)
+}
+
+// resolvedImagesOf is resolvedImages as the given release's operator wrote it.
+func resolvedImagesOf(release, installationUltra, prodUltra string) *corev1.ConfigMap {
+	resolved := "release: " + release + "\nimages:\n  ultra:\n    image: " + installationUltra + "\n"
+	if prodUltra != "" {
+		resolved += "clusters:\n  " + ns + "/prod:\n    ultra:\n      image: " + prodUltra + "\n"
+	}
+	return &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "simplyblock-images"},
+		Data:       map[string]string{"resolved.yaml": resolved},
+	}
+}
+
+// From Phase 3 the image list's ultra decides above the control plane's
+// default, so the gate waits for every node to resolve the image the operator
+// records for its cluster (design-image-list.md §8.7).
+func TestTheStoragePlaneWaitsForTheListsUltra(t *testing.T) {
+	target := MustVersion("26.4.0-beta7")
+	o := fastOptions()
+	cluster := aCluster("prod", simplyblockv1alpha2.StorageClusterPhaseOnline)
+	cluster.Status.DefaultSpdkImage = "quay.io/simplyblock-io/ultra:26.4.0-beta6.1"
+	node := aNode("n1", "prod", simplyblockv1alpha2.StorageNodePhaseOnline)
+	node.Status.DesiredSpdkImage = cluster.Status.DefaultSpdkImage
+	listed := "quay.io/simplyblock-io/ultra:26.4.0@sha256:" + strings.Repeat("a", 64)
+	keyed := "quay.io/simplyblock-io/ultra:26.4.1@sha256:" + strings.Repeat("b", 64)
+
+	ok, why, err := clusterSettled(t.Context(), scopeWith(t, cluster, node, resolvedImages(listed, "")), target, o, "prod")
+	if err != nil || ok || !strings.Contains(why, "n1") {
+		t.Errorf("settled = %v, %q, %v; want it waiting for the node to resolve the list's ultra", ok, why, err)
+	}
+	node.Status.DesiredSpdkImage = listed
+	if ok, why, err := clusterSettled(t.Context(), scopeWith(t, cluster, node, resolvedImages(listed, "")), target, o, "prod"); err != nil || !ok {
+		t.Errorf("settled = %v, %q, %v; want it settled on the list's ultra", ok, why, err)
+	}
+	if ok, _, err := clusterSettled(t.Context(), scopeWith(t, cluster, node, resolvedImages(listed, keyed)), target, o, "prod"); err != nil || ok {
+		t.Errorf("settled = %v, %v; want it waiting for the cluster's own ultra", ok, err)
+	}
+}
+
+// resolved.yaml from the previous release's operator does not decide: the gate
+// waits until the target release's operator has recorded its images.
+func TestTheStoragePlaneWaitsForTheTargetReleasesRecord(t *testing.T) {
+	target := MustVersion("26.4.0-beta7")
+	cluster := aCluster("prod", simplyblockv1alpha2.StorageClusterPhaseOnline)
+	node := aNode("n1", "prod", simplyblockv1alpha2.StorageNodePhaseOnline)
+	listed := "quay.io/simplyblock-io/ultra:26.4.0@sha256:" + strings.Repeat("a", 64)
+	node.Status.DesiredSpdkImage = listed
+	old := resolvedImagesOf("v26.4.0-beta6", listed, "")
+	ok, why, err := clusterSettled(t.Context(), scopeWith(t, cluster, node, old), target, fastOptions(), "prod")
+	if err != nil || ok || !strings.Contains(why, "26.4.0-beta6") {
+		t.Errorf("settled = %v, %q, %v; want it waiting for the target release's record", ok, why, err)
+	}
+}
+
+// The proxy is held to its record as ultra is: a node whose desired proxy is
+// not yet the recorded spdk-proxy has not resolved, and a restart now would
+// carry the old proxy.
+func TestTheStoragePlaneWaitsForTheListsProxy(t *testing.T) {
+	target := MustVersion("26.4.0-beta7")
+	cluster := aCluster("prod", simplyblockv1alpha2.StorageClusterPhaseOnline)
+	node := aNode("n1", "prod", simplyblockv1alpha2.StorageNodePhaseOnline)
+	listed := "quay.io/simplyblock-io/ultra:26.4.0@sha256:" + strings.Repeat("a", 64)
+	proxy := "quay.io/simplyblock-io/simplyblock:26.4.0@sha256:" + strings.Repeat("c", 64)
+	node.Status.DesiredSpdkImage = listed
+	node.Status.DesiredSpdkProxyImage = "quay.io/simplyblock-io/simplyblock:26.3.0"
+	record := resolvedImages(listed, "")
+	record.Data["resolved.yaml"] += "  spdk-proxy:\n    image: " + proxy + "\n"
+
+	ok, why, err := clusterSettled(t.Context(), scopeWith(t, cluster, node, record), target, fastOptions(), "prod")
+	if err != nil || ok || !strings.Contains(why, "n1") {
+		t.Errorf("settled = %v, %q, %v; want it waiting for the node to resolve the recorded proxy", ok, why, err)
+	}
+	node.Status.DesiredSpdkProxyImage = proxy
+	if ok, why, err := clusterSettled(t.Context(), scopeWith(t, cluster, node, record), target, fastOptions(), "prod"); err != nil || !ok {
+		t.Errorf("settled = %v, %q, %v; want it settled on the recorded proxy", ok, why, err)
+	}
+}
+
+// A ControlPlane pinning its image moves to the chart's target, compared with
+// what runs: its status's record, which an upgrade moves before the spec.
+func TestAPinnedControlPlaneComparesItsRunningImage(t *testing.T) {
+	target := MustVersion("26.4.0-beta7")
+	o := fastOptions()
+	cp := sourceControlPlane()
+	cp.Status.Image = o.SimplyblockImage
+	st := upgradeControlPlane(target, o)
+	if action, err := st.Describe(context.Background(), scopeWith(t, cp), upgrade.TheUpgrade(ns)); err != nil || action != nil {
+		t.Errorf("action = %+v, %v; want none for a control plane already running the target", action, err)
+	}
+	cp.Status.Image = "quay.io/simplyblock-io/simplyblock:26.4.0-beta6.2"
+	action, err := st.Describe(context.Background(), scopeWith(t, cp), upgrade.TheUpgrade(ns))
+	if err != nil || action == nil || !strings.HasPrefix(action.Detail, cp.Status.Image+" -> ") {
+		t.Errorf("action = %+v, %v; want it to name the running image", action, err)
+	}
+}
+
+// A ControlPlane naming no image follows the image list, so the release
+// upgrade moves it to what the target release's operator records for it, with
+// the digest, channel, mirror, and override that record carries, never to the
+// chart's repository and tag.
+func TestAControlPlaneFollowingTheListMovesToItsRecordedImage(t *testing.T) {
+	target := MustVersion("26.4.0-beta7")
+	o := fastOptions()
+	recorded := "registry.connect.redhat.com/simplyblock/control-plane:26.4.0@sha256:" + strings.Repeat("d", 64)
+	record := &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "simplyblock-images"},
+		Data:       map[string]string{"resolved.yaml": "release: v26.4.0-beta7\nimages:\n  simplyblock:\n    image: " + recorded + "\n"},
+	}
+	cp := sourceControlPlane()
+	cp.Spec.Source.Local.Image = ""
+	cp.Status.Image = recorded
+	st := upgradeControlPlane(target, o)
+	if action, err := st.Describe(context.Background(), scopeWith(t, cp, record), upgrade.TheUpgrade(ns)); err != nil || action != nil {
+		t.Errorf("action = %+v, %v; want none for a control plane on its recorded image", action, err)
+	}
+
+	cp.Status.Image = "quay.io/simplyblock-io/simplyblock:26.4.0-beta6.1"
+	action, err := st.Describe(context.Background(), scopeWith(t, cp, record), upgrade.TheUpgrade(ns))
+	if err != nil || action == nil || action.Detail != cp.Status.Image+" -> "+recorded {
+		t.Errorf("action = %+v, %v; want a move to the recorded image", action, err)
+	}
+
+	cp.Status.Phase = simplyblockv1alpha2.ControlPlanePhaseAvailable
+	s := scopeWith(t, cp, record)
+	_ = upgradeControlPlane(target, o).Apply(context.Background(), s, upgrade.TheUpgrade(ns))
+	ops := &simplyblockv1alpha2.ControlPlaneOps{}
+	if err := s.Client.Get(context.Background(), client.ObjectKey{Namespace: ns, Name: OperationName(target)}, ops); err != nil {
+		t.Fatalf("the operation was not created: %v", err)
+	}
+	if ops.Spec.Upgrade != nil && ops.Spec.Upgrade.Image != "" {
+		t.Errorf("spec.upgrade.image = %q, want none, so the operator moves to its own resolution", ops.Spec.Upgrade.Image)
+	}
+}
+
+// A ControlPlane pinning its image is unpinned once the target release's
+// operator has recorded what runs, so the control plane keeps running it and
+// follows the image list from then on. Before the record, the step waits:
+// dropping the pin first would let the operator resolve another image.
+func TestAPinnedControlPlaneIsUnpinnedOnceItsImageIsRecorded(t *testing.T) {
+	target := MustVersion("26.4.0-beta7")
+	st := unpinControlPlane(target, fastOptions())
+	cp := sourceControlPlane()
+	if action, err := st.Describe(context.Background(), scopeWith(t, cp), upgrade.TheUpgrade(ns)); err != nil || action == nil {
+		t.Fatalf("action = %+v, %v; want the pin to be removed", action, err)
+	}
+
+	s := scopeWith(t, cp)
+	if err := st.Apply(context.Background(), s, upgrade.TheUpgrade(ns)); err == nil {
+		t.Error("the pin was removed before the operator recorded what runs")
+	}
+	cp.Status.Image = string(cp.Spec.Source.Local.Image)
+	s = scopeWith(t, cp)
+	if err := st.Apply(context.Background(), s, upgrade.TheUpgrade(ns)); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	var after simplyblockv1alpha2.ControlPlane
+	if err := s.Client.Get(context.Background(), client.ObjectKeyFromObject(cp), &after); err != nil {
+		t.Fatal(err)
+	}
+	if after.Spec.Source.Local.Image != "" || after.Status.Image != cp.Status.Image {
+		t.Errorf("spec image = %q, status.image = %q, want no pin and the recorded image kept",
+			after.Spec.Source.Local.Image, after.Status.Image)
+	}
+	if action, err := st.Describe(context.Background(), s, upgrade.TheUpgrade(ns)); err != nil || action != nil {
+		t.Errorf("action = %+v, %v; want none once unpinned", action, err)
 	}
 }

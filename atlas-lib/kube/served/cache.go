@@ -189,3 +189,13 @@ func (c *Cache) now() time.Time {
 	}
 	return time.Now()
 }
+
+// NewestVersionServing is [NewestVersionServing], cached.
+func (c *Cache) NewestVersionServing(
+	ctx context.Context, group string, resources []string, versions ...string,
+) (string, error) {
+	key := "newest-serving " + group + " " + strings.Join(resources, ",") + " " + strings.Join(versions, ",")
+	return cached(ctx, c, key, func() (string, error) {
+		return NewestVersionServing(ctx, c.Discovery, group, resources, versions...)
+	})
+}

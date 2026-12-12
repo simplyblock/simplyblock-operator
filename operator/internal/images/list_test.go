@@ -203,8 +203,10 @@ images:
 `)
 }
 
-func TestARejectionTiesWithAnImageOfEqualSpecificity(t *testing.T) { // U-97
-	refused(t, `version: 1
+// A rejection and an image of equal specificity that both hold are no tie,
+// because the rejection wins.
+func TestARejectionBesideAnImageOfEqualSpecificityIsNoTie(t *testing.T) { // U-97
+	l := parse(t, `version: 1
 images:
   snapshot-controller:
     image: quay.io/simplyblock-io/snapshot-controller:v8.2.0
@@ -213,7 +215,16 @@ images:
         reject: true
       - apiVersion: snapshot.storage.k8s.io/v1
         image: quay.io/simplyblock-io/snapshot-controller:v8.7.0
-`, "snapshot-controller", "environment=OpenShift", "apiVersion=snapshot.storage.k8s.io/v1")
+`)
+	served := map[string]string{"snapshot.storage.k8s.io": "v1"}
+	m, err := l.Images["snapshot-controller"].match(openshift, served)
+	if err != nil || !m.Rejected {
+		t.Errorf("OpenShift serving v1: %+v, %v, want the rejection", m, err)
+	}
+	m, err = l.Images["snapshot-controller"].match(vanilla, served)
+	if err != nil || m.Rejected || !strings.HasSuffix(m.Image, ":v8.7.0") {
+		t.Errorf("Vanilla serving v1: %+v, %v, want v8.7.0", m, err)
+	}
 }
 
 func TestTheTieCheckEnumeratesEveryCombination(t *testing.T) { // U-14, U-15, U-150, U-178
@@ -349,3 +360,19 @@ images:
 }
 
 func hex64(c string) string { return strings.Repeat(c, 64) }
+
+// An image alternative naming every matcher a rejection names holds only where
+// the rejection holds too, so it can never be chosen, and is refused.
+func TestAnImageARejectionAlwaysShadowsIsRefused(t *testing.T) {
+	refused(t, `version: 1
+images:
+  snapshot-controller:
+    image: quay.io/simplyblock-io/snapshot-controller:v8.2.0
+    alternatives:
+      - environment: OpenShift
+        reject: true
+      - environment: OpenShift
+        apiVersion: snapshot.storage.k8s.io/v1
+        image: quay.io/simplyblock-io/snapshot-controller:v8.7.0
+`, "snapshot-controller", "environment=OpenShift,apiVersion=snapshot.storage.k8s.io/v1", "never")
+}

@@ -56,6 +56,7 @@ import (
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/cpinformer"
+	"github.com/simplyblock/simplyblock-operator/internal/images"
 	"github.com/simplyblock/simplyblock-operator/internal/problems"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
@@ -85,9 +86,16 @@ const (
 // StorageNodeReconciler reconciles a StorageNode.
 type StorageNodeReconciler struct {
 	client.Client
-	Scheme   *runtime.Scheme
-	Recorder events.EventRecorder
-	API      ControlPlane
+	Scheme *runtime.Scheme
+	// Images resolves the node's desired SPDK image (design-image-list.md
+	// §8.7). Without it the control plane's default decides.
+	Images *images.Resolver
+
+	// Namespace is where the operator runs, which is where the ControlPlane
+	// singleton the SPDK proxy takes its image from lives.
+	Namespace string
+	Recorder  events.EventRecorder
+	API       ControlPlane
 
 	// HostCheck asks the CSI node plugins, which run on the host network of
 	// their worker, to read a NIC's address and to test a connection to the SPDK
@@ -174,7 +182,9 @@ func (r *StorageNodeReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&simplyblockv1alpha2.StorageCluster{},
 			handler.EnqueueRequestsFromMapFunc(r.nodesOf)).
 		Watches(&corev1.Node{},
-			handler.EnqueueRequestsFromMapFunc(r.nodesOn))
+			handler.EnqueueRequestsFromMapFunc(r.nodesOn)).
+		Watches(&simplyblockv1alpha2.ControlPlane{},
+			handler.EnqueueRequestsFromMapFunc(r.nodesForControlPlane))
 
 	if pushed := r.pushedNodeChanges(); pushed != nil {
 		builder = builder.WatchesRawSource(pushed)
@@ -218,6 +228,27 @@ func (r *StorageNodeReconciler) nodesOf(
 		requests = append(requests, reconcile.Request{
 			NamespacedName: client.ObjectKeyFromObject(&nodes.Items[i]),
 		})
+	}
+	return requests
+}
+
+// nodesForControlPlane enqueues every storage node when the ControlPlane
+// singleton changes: its image is every node's default SPDK proxy image, so a
+// control-plane upgrade changes each node's desired proxy, and a restart that
+// ran before the node resolved it would carry the old one.
+func (r *StorageNodeReconciler) nodesForControlPlane(
+	ctx context.Context, controlPlane client.Object,
+) []reconcile.Request {
+	if controlPlane.GetName() != SingletonControlPlaneName {
+		return nil
+	}
+	var nodes simplyblockv1alpha2.StorageNodeList
+	if err := r.List(ctx, &nodes); err != nil {
+		return nil
+	}
+	requests := make([]reconcile.Request, 0, len(nodes.Items))
+	for i := range nodes.Items {
+		requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&nodes.Items[i])})
 	}
 	return requests
 }
@@ -831,6 +862,13 @@ func (r *StorageNodeReconciler) postNode(
 	cluster *simplyblockv1alpha2.StorageCluster,
 ) error {
 	params := r.addParams(ctx, node, cluster)
+	// The node starts on the images resolved.yaml records for it, never on
+	// the defaults the control plane would pick itself.
+	spdk, proxy, err := r.nodeImages(ctx, node, cluster)
+	if err != nil {
+		return fmt.Errorf("add node %s on worker %s: resolve its images: %w", node.Name, node.Spec.WorkerNode, err)
+	}
+	params.SPDKImage, params.SPDKProxyImage = spdk, proxy
 	networks, err := r.networkParams(node, cluster)
 	if err != nil {
 		return fmt.Errorf("add node %s on worker %s: %w", node.Name, node.Spec.WorkerNode, err)
@@ -1105,13 +1143,17 @@ func (r *StorageNodeReconciler) syncStatus(
 	previous, previousStatus := node.Status.Phase, node.Status.Status
 	sample, sampled := r.capacitySample(ctx, cluster.Status.UUID, node.Status.UUID)
 
+	spdk, proxy, err := r.nodeImages(ctx, node, cluster)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
 	outOfDate := false
 	now := metav1.Now()
 	loops := r.fenceLoops(cluster.Status.UUID)
 	var fenceChange problems.Change
 	err = r.writeStatus(ctx, node, func(status *simplyblockv1alpha2.StorageNodeStatus) {
 		applyReading(status, reading)
-		outOfDate = applyImages(status, node, cluster, reading)
+		outOfDate = applyImages(status, reading, spdk, proxy)
 		status.Phase = phaseOf(reading)
 		// The write may be retried on a conflict; the last attempt's change is
 		// the one written.

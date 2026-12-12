@@ -56,8 +56,15 @@ func (v *versionedDiscovery) ServerResourcesForGroupVersion(gv string) (*metav1.
 		return nil, v.err
 	}
 	parsed, _ := schema.ParseGroupVersion(gv)
-	if parsed.Group == groupsnapshotapi.Group && !v.groupVersions[parsed.Version] {
-		return nil, apierrors.NewNotFound(schema.GroupResource{Group: parsed.Group}, "")
+	if parsed.Group == groupsnapshotapi.Group {
+		if !v.groupVersions[parsed.Version] {
+			return nil, apierrors.NewNotFound(schema.GroupResource{Group: parsed.Group}, "")
+		}
+		list := &metav1.APIResourceList{GroupVersion: gv}
+		for _, r := range groupsnapshotapi.Resources {
+			list.APIResources = append(list.APIResources, metav1.APIResource{Name: r})
+		}
+		return list, nil
 	}
 	return &metav1.APIResourceList{}, nil
 }

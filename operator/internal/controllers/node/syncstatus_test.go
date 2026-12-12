@@ -87,11 +87,12 @@ func aSteadyNode(
 		Build()
 
 	return &StorageNodeReconciler{
-		Client:   apiClient,
-		Scheme:   scheme,
-		Recorder: events.NewFakeRecorder(64),
-		API:      api,
-		Workload: &Workload{Client: apiClient},
+		Client:    apiClient,
+		Scheme:    scheme,
+		Recorder:  events.NewFakeRecorder(64),
+		API:       api,
+		Workload:  &Workload{Client: apiClient},
+		Namespace: opsNamespace,
 	}, apiClient
 }
 

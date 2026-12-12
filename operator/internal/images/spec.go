@@ -116,6 +116,11 @@ func controlPlaneImage(obj client.Object) (string, error) {
 	}
 	switch {
 	case cp.Spec.Source.Local != nil:
+		// The image the control plane runs, which an upgrade moves, rather than
+		// its spec, which may name none.
+		if cp.Status.Image != "" {
+			return cp.Status.Image, nil
+		}
 		return string(cp.Spec.Source.Local.Image), nil
 	case cp.Spec.Source.Managed != nil:
 		return string(cp.Spec.Source.Managed.StorageNodeImage), nil
@@ -135,4 +140,11 @@ func (r *Resolver) ResolveForCluster(
 // inCluster resolves for one StorageCluster, applying its keys.
 func inCluster(cluster client.ObjectKey) Option {
 	return func(o *resolveOptions) { o.cluster = &cluster }
+}
+
+// TakesControlPlaneImage reports whether the entry defaults to the
+// ControlPlane's image through DefaultFrom: the node agent and the SPDK proxy,
+// which run the control plane's own image beside every storage node.
+func TakesControlPlaneImage(name Name) bool {
+	return name == Name(NodeAgent) || name == Name(SPDKProxy)
 }

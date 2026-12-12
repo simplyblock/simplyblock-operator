@@ -77,6 +77,10 @@ var specSources = map[schema.GroupKind]SpecSource{
 			if p1 := o.Spec.StorageNodes; p1 != nil {
 				set(out, string(p1.SpdkImage), "ultra")
 			}
+			// spec.storageNodes.spdkProxyImage
+			if p1 := o.Spec.StorageNodes; p1 != nil {
+				set(out, string(p1.SpdkProxyImage), "spdk-proxy")
+			}
 			// spec.volumeMigrationSettings.rebalancerImage
 			if p1 := o.Spec.VolumeMigrationSettings; p1 != nil {
 				if p2 := p1.RebalancerImage; p2 != nil {
@@ -93,6 +97,8 @@ var specSources = map[schema.GroupKind]SpecSource{
 			out := map[Name]string{}
 			// spec.config.spdkImage
 			set(out, string(o.Spec.Config.SpdkImage), "ultra")
+			// spec.config.spdkProxyImage
+			set(out, string(o.Spec.Config.SpdkProxyImage), "spdk-proxy")
 			return out
 		},
 	},

@@ -181,20 +181,25 @@ func (l *LocalControlPlane) RequiresClientCertificate() bool {
 // so the ownership spine starts at a real edge rather than at a Helm release.
 // +kubebuilder:validation:XValidation:rule="(has(self.foundationDB) && has(self.foundationDB.storageClassName)) == (has(oldSelf.foundationDB) && has(oldSelf.foundationDB.storageClassName)) && (!(has(self.foundationDB) && has(self.foundationDB.storageClassName)) || self.foundationDB.storageClassName == oldSelf.foundationDB.storageClassName)",message="spec.source.local.foundationDB.storageClassName is immutable: it is in the claim templates of the control plane's StatefulSets, which the API server refuses to change, so a new class would fail every later apply"
 type LocalControlPlane struct {
-	// Image is the management API and control-plane image.
-	// Any registry is accepted, mirrors included, as long as the value is a
-	// well-formed reference carrying a tag, a digest, or both. Digest pinning
+	// Image pins the management API and control-plane image. Any registry is
+	// accepted, mirrors included, as long as the value is a well-formed
+	// reference carrying a tag, a digest, or both. Digest pinning
 	// (@sha256:...) is recommended.
 	//
-	// It is set when the ControlPlane is created. Afterward, the operator writes
-	// it: a ControlPlaneOps of action Upgrade, which checks the control plane is
-	// Available and drains before it applies the image, or the chart's
-	// bootstrap apply of a changed image value. An edit by anyone else would
-	// skip that check and that drain, so it is refused.
-	// +kubebuilder:validation:Required
-	// +simplyblock:operatorManaged
+	// When omitted, the control plane runs the operator's own image for its
+	// release, or the image an installation override names, as the operator's
+	// simplyblock-images ConfigMap records it. status.image reports the image
+	// the control plane runs.
+	//
+	// When set, it is set when the ControlPlane is created. Afterward, the
+	// operator writes it: a ControlPlaneOps of action Upgrade, which checks the
+	// control plane is Available and drains before it applies the image, or the
+	// chart's bootstrap apply of a changed image value. An edit by anyone else
+	// would skip that check and that drain, so it is refused.
+	// +optional
+	// +simplyblock:operatorManaged:writers=upgrade
 	// +simplyblock:image=simplyblock
-	Image crdtypes.ImageReference `json:"image"`
+	Image crdtypes.ImageReference `json:"image,omitempty"`
 
 	// ImagePullPolicy controls when that image is pulled.
 	// +kubebuilder:validation:Enum=Always;Never;IfNotPresent
@@ -545,6 +550,13 @@ type ControlPlaneComponentStatus struct {
 
 // ControlPlaneStatus is the observed state of the control plane.
 type ControlPlaneStatus struct {
+	// Image is the control-plane image the control plane's workloads run. The
+	// first install sets it from the image the ControlPlane resolves to, and
+	// only a ControlPlaneOps of action Upgrade moves it afterward, so a changed
+	// override or a new release's default waits for that operation.
+	// +optional
+	Image string `json:"image,omitempty"`
+
 	// Phase is the operator's own view of the control plane.
 	// +optional
 	Phase ControlPlanePhase `json:"phase,omitempty"`

@@ -196,7 +196,7 @@ func TestAManifestImageTwoEntriesNameIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	r, err := images.NewResolver(images.Config{ListPath: path, Distribution: inventory.DistributionVanilla,
-		Newest: imagestest.NothingServed})
+		Newest: imagestest.NothingServed, Served: imagestest.EveryResourceServed})
 	if err != nil {
 		t.Fatal(err)
 	}

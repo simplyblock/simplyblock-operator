@@ -151,7 +151,7 @@ func TestModuleStepsLandAtTheirHookPointsInReleaseOrder(t *testing.T) {
 		t.Errorf("prepare = %v, want %v", prepare, want)
 	}
 	rollout := stepIDs(t, c, upgrade.StageReleaseRollout)
-	want := []upgrade.ID{IDAwaitOperator, "b8-after-operator", IDUpgradeControlPlane, IDRollStoragePlane,
+	want := []upgrade.ID{IDAwaitOperator, "b8-after-operator", IDUnpinControlPlane, IDUpgradeControlPlane, IDRollStoragePlane,
 		"b7-after-storage", "b8-after-storage", IDVerify}
 	if !slices.Equal(rollout, want) {
 		t.Errorf("rollout = %v, want %v", rollout, want)

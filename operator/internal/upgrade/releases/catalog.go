@@ -44,6 +44,7 @@ func Build(selection Selection, o Options) *upgrade.Catalog {
 	sequence = append(sequence, at(AfterCRDs)...)
 	sequence = append(sequence, awaitOperator(selection.Target, o))
 	sequence = append(sequence, at(AfterOperator)...)
+	sequence = append(sequence, unpinControlPlane(selection.Target, o))
 	sequence = append(sequence, upgradeControlPlane(selection.Target, o))
 	sequence = append(sequence, at(AfterControlPlane)...)
 	sequence = append(sequence, rollStoragePlane(selection.Target, o))

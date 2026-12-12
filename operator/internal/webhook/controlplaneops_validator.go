@@ -181,10 +181,8 @@ func (v *ControlPlaneOpsValidator) admitCreate(
 func actionBlockPresent(ops *simplyblockv1alpha2.ControlPlaneOps) admission.Response {
 	switch ops.Spec.Action {
 	case simplyblockv1alpha2.ControlPlaneOpsActionUpgrade:
-		if ops.Spec.Upgrade == nil || ops.Spec.Upgrade.Image == "" {
-			return admission.Denied(
-				"action Upgrade needs spec.upgrade.image, which names the version to move to")
-		}
+		// An Upgrade naming no image moves the control plane onto the image
+		// the ControlPlane resolves to, so it needs no block.
 	case simplyblockv1alpha2.ControlPlaneOpsActionBackup:
 		if ops.Spec.Backup == nil || ops.Spec.Backup.BlobStore == "" {
 			return admission.Denied(

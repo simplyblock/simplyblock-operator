@@ -494,7 +494,7 @@ func main() {
 	// bundle, and the operator stops (design-image-list.md §11).
 	// The overrides are read from the manager's cache, and from the API server
 	// until it has started, as when the install's images are resolved below.
-	imageConfig := imageConfigFromEnv(distribution, servedAPIs.NewestVersion)
+	imageConfig := imageConfigFromEnv(distribution, servedAPIs.NewestVersion, servedAPIs.ResourceServed)
 	imageConfig.Overrides = &images.ConfigMapOverrides{
 		Reader: mgr.GetClient(), Fallback: mgr.GetAPIReader(), Namespace: operatorNamespace,
 	}
@@ -934,6 +934,7 @@ func main() {
 		Client:   mgr.GetClient(),
 		Scheme:   mgr.GetScheme(),
 		Recorder: mgr.GetEventRecorder("controlplaneops-controller"),
+		Images:   imageResolver,
 	}).SetupWithManager(ctrlMgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "ControlPlaneOps")
 		os.Exit(1)
@@ -1213,12 +1214,14 @@ func main() {
 		os.Exit(1)
 	}
 	storageNodeReconciler := &nodecontroller.StorageNodeReconciler{
-		Client:   mgr.GetClient(),
-		Scheme:   mgr.GetScheme(),
-		Recorder: mgr.GetEventRecorder("storagenode-controller"),
-		API:      nodecontroller.NewControlPlane(controlPlaneEndpoint),
-		Nodes:    nodeSubscription,
-		Clusters: clusterSubscription,
+		Client:    mgr.GetClient(),
+		Scheme:    mgr.GetScheme(),
+		Images:    imageResolver,
+		Namespace: operatorNamespace,
+		Recorder:  mgr.GetEventRecorder("storagenode-controller"),
+		API:       nodecontroller.NewControlPlane(controlPlaneEndpoint),
+		Nodes:     nodeSubscription,
+		Clusters:  clusterSubscription,
 		Registries: []nodecontroller.NodeObjectRegistry{
 			deviceSubscription, nodeSubscription,
 		},
@@ -1700,8 +1703,13 @@ func main() {
 			&webhook.Admission{Handler: &internalwebhook.OperatorManagedValidator{
 				Scheme:           mgr.GetScheme(),
 				OperatorUsername: operatorUsername,
-				Writers:          map[string][]string{"hub": {hubWorkAgentUsername}},
-				ResolveWriter:    csiControllerWriter(mgr.GetClient()),
+				Writers: map[string][]string{
+					"hub": {hubWorkAgentUsername},
+					// The release upgrade's rollout Job, which unpins the control
+					// plane's image (templates/upgrade.yaml names its account).
+					"upgrade": {"system:serviceaccount:" + operatorNamespace + ":simplyblock-upgrade-rollout"},
+				},
+				ResolveWriter: csiControllerWriter(mgr.GetClient()),
 			}})
 		setupLog.Info("registered operator-managed-fields validating webhook", "operator", operatorUsername)
 

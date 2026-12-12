@@ -582,9 +582,11 @@ ownership spine starts at a real edge rather than at a Helm release.
 // LocalControlPlane is a control plane this cluster hosts, installed and owned
 // by the operator.
 type LocalControlPlane struct {
-	// Image is the management API and control-plane image.
-	// +kubebuilder:validation:Required
-	Image crdtypes.ImageReference `json:"image"`
+	// Image pins the management API and control-plane image. When omitted, the
+	// control plane runs the image list's simplyblock, and status.image reports
+	// it (design-image-list.md §6.4).
+	// +optional
+	Image crdtypes.ImageReference `json:"image,omitempty"`
 	// ...
 }
 ```
@@ -1262,9 +1264,11 @@ type FoundationDBSpec struct {
 // by the operator. Its objects carry a controller reference to the ControlPlane,
 // so the ownership spine starts at a real edge rather than at a Helm release.
 type LocalControlPlane struct {
-	// Image is the management API and control-plane image.
-	// +kubebuilder:validation:Required
-	Image crdtypes.ImageReference `json:"image"`
+	// Image pins the management API and control-plane image. When omitted, the
+	// control plane runs the image list's simplyblock, and status.image reports
+	// it (design-image-list.md §6.4).
+	// +optional
+	Image crdtypes.ImageReference `json:"image,omitempty"`
 
 	// ImagePullPolicy controls when that image is pulled.
 	// +kubebuilder:validation:Enum=Always;Never;IfNotPresent
@@ -1407,6 +1411,12 @@ type ControlPlaneComponentStatus struct {
 }
 
 type ControlPlaneStatus struct {
+	// Image is the control-plane image the control plane's workloads run. The
+	// first install sets it from the image the ControlPlane resolves to, and
+	// only a ControlPlaneOps of action Upgrade moves it afterward.
+	// +optional
+	Image string `json:"image,omitempty"`
+
 	// Phase is the operator's own view of the control plane.
 	// +optional
 	Phase ControlPlanePhase `json:"phase,omitempty"`
@@ -1545,11 +1555,12 @@ const (
 
 // UpgradeSpec parameterizes the Upgrade action and is ignored by the others.
 type UpgradeSpec struct {
-	// Image is the version to move to. It replaces
-	// ControlPlane.spec.source.managed.image when the operation succeeds, so the
-	// entity keeps describing what is running.
-	// +kubebuilder:validation:Required
-	Image crdtypes.ImageReference `json:"image"`
+	// Image is the version to move to. When omitted, the operation moves the
+	// control plane onto the image the ControlPlane resolves to. The operation
+	// records it in the ControlPlane's status.image, and in
+	// spec.source.local.image where that names one.
+	// +optional
+	Image crdtypes.ImageReference `json:"image,omitempty"`
 }
 
 // RestartSpec parameterizes the Restart action and is ignored by the others.
@@ -1632,6 +1643,12 @@ type ControlPlaneOpsStatus struct {
 	// not delete the backup's configuration.
 	// +optional
 	BackupRef string `json:"backupRef,omitempty"`
+
+	// UpgradeImage is the image an Upgrade moves the control plane to, recorded
+	// when the operation starts: spec.upgrade.image, or the image the
+	// ControlPlane resolved to then. Every later step uses it.
+	// +optional
+	UpgradeImage string `json:"upgradeImage,omitempty"`
 
 	// ObservedGeneration is the generation the rest of this status was computed
 	// from, so a stale status can be told from a current one.
