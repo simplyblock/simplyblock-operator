@@ -31,6 +31,10 @@ type Resolutions struct {
 	// its spec sets an image for.
 	Objects map[string]map[Name]Resolution `json:"objects,omitempty"`
 
+	// Clusters lists, per StorageCluster as `<namespace>/<name>`, the entries
+	// its keys resolve differently from the installation.
+	Clusters map[string]map[Name]Resolution `json:"clusters,omitempty"`
+
 	// Ignored describes every override that was ignored, and why.
 	Ignored []string `json:"ignored,omitempty"`
 }
@@ -43,7 +47,8 @@ type Query struct {
 	// declares.
 	Objects []client.Object
 
-	// Overrides replace the entries they name, above the installation's own.
+	// Overrides replace the entries they name in overrides.yaml, below a
+	// cluster's keys.
 	Overrides map[Name]string
 
 	// Object, when set, limits the result to the images that object's spec
@@ -65,10 +70,18 @@ func (r *Resolver) Inspect(ctx context.Context, c client.Reader, q Query) (Resol
 		Release: r.list.Release,
 		Images:  map[Name]Resolution{},
 		Objects: map[string]map[Name]Resolution{},
-		Ignored: slices.Clone(r.ignored),
+	}
+	// The environment variables' errors count only while they are read.
+	if set, err := r.overrides(ctx); err == nil && set.envRead {
+		out.Ignored = slices.Clone(r.ignored)
 	}
 	extra, ignored := r.queryOverrides(q.Overrides)
 	out.Ignored = append(out.Ignored, ignored...)
+	for _, issue := range r.OverrideIssues(ctx) {
+		if !issue.Applied() {
+			out.Ignored = append(out.Ignored, issue.String())
+		}
+	}
 
 	objects, err := r.objects(ctx, c, q.Objects)
 	if err != nil {
@@ -93,6 +106,12 @@ func (r *Resolver) Inspect(ctx context.Context, c client.Reader, q Query) (Resol
 	slices.Sort(out.Ignored)
 	out.Images = installation
 
+	clusters, err := r.clusterResolutions(ctx, extra, objects, installation)
+	if err != nil {
+		return Resolutions{}, err
+	}
+	out.Clusters = clusters
+
 	for _, key := range slices.Sorted(mapKeys(objects)) {
 		obj := objects[key]
 		source, _ := SpecSourceOf(obj)
@@ -116,6 +135,7 @@ func (r *Resolver) Inspect(ctx context.Context, c client.Reader, q Query) (Resol
 
 	if q.Object != "" {
 		out.Images = map[Name]Resolution{}
+		out.Clusters = nil
 		only := out.Objects[q.Object]
 		out.Objects = map[string]map[Name]Resolution{}
 		if only != nil {
@@ -222,6 +242,44 @@ func (r *Resolver) objects(ctx context.Context, c client.Reader, layered []clien
 			return nil, fmt.Errorf("%T declares no image fields, so it cannot be a query object", obj)
 		}
 		out[objectKey(gk.Kind, obj)] = obj
+	}
+	return out, nil
+}
+
+// clusterResolutions resolves every entry of scope StorageCluster for every
+// StorageCluster among objects, from its keys, and keeps, per cluster, the
+// entries whose image differs from the installation's. A cluster's own spec
+// image is recorded under objects.
+func (r *Resolver) clusterResolutions(
+	ctx context.Context, extra map[Name]Reference, objects map[string]client.Object, installation map[Name]Resolution,
+) (map[string]map[Name]Resolution, error) {
+	out := map[string]map[Name]Resolution{}
+	for _, key := range slices.Sorted(mapKeys(objects)) {
+		if !strings.HasPrefix(key, "StorageCluster/") {
+			continue
+		}
+		cluster := client.ObjectKeyFromObject(objects[key])
+		differs := map[Name]Resolution{}
+		for _, name := range slices.Sorted(mapKeys(r.list.Images)) {
+			e := r.list.Images[name]
+			if e.Scope != ScopeStorageCluster || !e.DeployedOn(r.env.Distribution) {
+				continue
+			}
+			// The cluster's keys alone: a spec image is under objects.
+			res, err := r.resolve(ctx, name, extra, inCluster(cluster))
+			if errors.Is(err, ErrRejected) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			if res.Image != installation[name].Image {
+				differs[name] = res
+			}
+		}
+		if len(differs) > 0 {
+			out[cluster.String()] = differs
+		}
 	}
 	return out, nil
 }

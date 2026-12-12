@@ -491,7 +491,13 @@ func main() {
 	// list in the operator image (SB_IMAGE_LIST). A list that is missing or
 	// does not parse, or a channel it does not declare, is a broken build or
 	// bundle, and the operator stops (design-image-list.md §11).
-	imageResolver, err := images.NewResolver(imageConfigFromEnv(distribution, servedAPIs.NewestVersion))
+	// The overrides are read from the manager's cache, and from the API server
+	// until it has started, as when the install's images are resolved below.
+	imageConfig := imageConfigFromEnv(distribution, servedAPIs.NewestVersion)
+	imageConfig.Overrides = &images.ConfigMapOverrides{
+		Reader: mgr.GetClient(), Fallback: mgr.GetAPIReader(), Namespace: operatorNamespace,
+	}
+	imageResolver, err := images.NewResolver(imageConfig)
 	if err != nil {
 		setupLog.Error(err, "unable to read the image list")
 		os.Exit(1)

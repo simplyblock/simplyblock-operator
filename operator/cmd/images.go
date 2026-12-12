@@ -140,8 +140,9 @@ func imagesList(args []string, stdout io.Writer) error {
 	return printYAML(stdout, defaults)
 }
 
-// resolveQuery builds the query of images resolve from its flags.
-func resolveQuery(args []string, stdin io.Reader) (images.Query, error) {
+// resolveQuery builds the query of images resolve from its flags, and names the
+// namespace whose image ConfigMaps it reads.
+func resolveQuery(args []string, stdin io.Reader) (images.Query, string, error) {
 	fs := flag.NewFlagSet("images resolve", flag.ContinueOnError)
 	var overrides, objectFiles stringList
 	fs.Var(&overrides, "override", "<entry>=<image>, an override layered over the installation's (repeatable)")
@@ -149,8 +150,10 @@ func resolveQuery(args []string, stdin io.Reader) (images.Query, error) {
 		"a manifest of objects layered over the live ones, - for standard input (repeatable)")
 	object := fs.String("object", "", "<Kind>/<namespace>/<name>: print only the images that object's spec sets")
 	namespace := fs.String("namespace", "", "the namespace of an object from --object-file that names none")
+	operatorNamespace := fs.String("operator-namespace", imagesNamespace(),
+		"the operator's namespace, whose image ConfigMaps are read")
 	if err := fs.Parse(args); err != nil {
-		return images.Query{}, err
+		return images.Query{}, "", err
 	}
 	stdinReads := 0
 	for _, f := range objectFiles {
@@ -159,24 +162,24 @@ func resolveQuery(args []string, stdin io.Reader) (images.Query, error) {
 		}
 	}
 	if stdinReads > 1 {
-		return images.Query{}, fmt.Errorf("--object-file - reads standard input, which can be read once")
+		return images.Query{}, "", fmt.Errorf("--object-file - reads standard input, which can be read once")
 	}
 	q := images.Query{Overrides: map[images.Name]string{}, Object: *object}
 	for _, o := range overrides {
 		name, image, ok := strings.Cut(o, "=")
 		if !ok || name == "" || image == "" {
-			return images.Query{}, fmt.Errorf("--override %q is not <entry>=<image>", o)
+			return images.Query{}, "", fmt.Errorf("--override %q is not <entry>=<image>", o)
 		}
 		q.Overrides[images.Name(name)] = image
 	}
 	for _, path := range objectFiles {
 		raw, err := readInput(path, stdin)
 		if err != nil {
-			return images.Query{}, err
+			return images.Query{}, "", err
 		}
 		objs, err := decodeObjects(raw)
 		if err != nil {
-			return images.Query{}, fmt.Errorf("%s: %w", path, err)
+			return images.Query{}, "", fmt.Errorf("%s: %w", path, err)
 		}
 		for _, obj := range objs {
 			if obj.GetNamespace() == "" {
@@ -185,13 +188,13 @@ func resolveQuery(args []string, stdin io.Reader) (images.Query, error) {
 		}
 		q.Objects = append(q.Objects, objs...)
 	}
-	return q, nil
+	return q, *operatorNamespace, nil
 }
 
 // imagesResolve prints every image in use on the cluster the process runs
 // against, with the flags' query layered over it.
 func imagesResolve(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer) error {
-	q, err := resolveQuery(args, stdin)
+	q, operatorNamespace, err := resolveQuery(args, stdin)
 	if err != nil {
 		return err
 	}
@@ -218,15 +221,20 @@ func imagesResolve(ctx context.Context, args []string, stdin io.Reader, stdout i
 		return err
 	}
 	cache := &served.Cache{Discovery: disco, TTL: served.DefaultTTL}
-	r, err := images.NewResolver(imageConfigFromEnv(distribution, cache.NewestVersion))
-	if err != nil {
-		return err
-	}
 	scheme := runtime.NewScheme()
 	if err := simplyblockv1alpha2.AddToScheme(scheme); err != nil {
 		return err
 	}
+	if err := corev1.AddToScheme(scheme); err != nil {
+		return err
+	}
 	c, err := client.New(cfg, client.Options{Scheme: scheme})
+	if err != nil {
+		return err
+	}
+	imageConfig := imageConfigFromEnv(distribution, cache.NewestVersion)
+	imageConfig.Overrides = &images.ConfigMapOverrides{Reader: c, Namespace: operatorNamespace}
+	r, err := images.NewResolver(imageConfig)
 	if err != nil {
 		return err
 	}
@@ -235,6 +243,16 @@ func imagesResolve(ctx context.Context, args []string, stdin io.Reader, stdout i
 		return err
 	}
 	return printYAML(stdout, resolutions)
+}
+
+// imagesNamespace is the default of --operator-namespace: the pod's own
+// namespace, run in the operator's pod, and simplyblock elsewhere.
+func imagesNamespace() string {
+	raw, err := os.ReadFile("/var/run/secrets/kubernetes.io/serviceaccount/namespace")
+	if err != nil || strings.TrimSpace(string(raw)) == "" {
+		return "simplyblock"
+	}
+	return strings.TrimSpace(string(raw))
 }
 
 // decodeObjects decodes every document of a manifest into its typed objects.

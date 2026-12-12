@@ -16,6 +16,9 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
+
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/simplyblock/atlas/inventory"
 )
@@ -134,6 +137,9 @@ type Config struct {
 	// EnvOverrides are the images the environment variables of design §10 set
 	// before Phase 3, by entry. An empty value sets nothing.
 	EnvOverrides map[Name]string
+
+	// Overrides reads the two image ConfigMaps.
+	Overrides OverrideReader
 }
 
 // Resolver resolves an entry of the list to the image a controller deploys. It
@@ -145,8 +151,20 @@ type Resolver struct {
 	mirrorIgnored bool
 	operatorImage string
 	newest        NewestFunc
-	overrides     map[Name]Reference
 	ignored       []string
+
+	// envOverrides are the environment variables' images, which apply while
+	// simplyblock-image-overrides does not exist, and envSet the override set
+	// they make without an OverrideReader.
+	envOverrides map[Name]Reference
+	envSet       *overrideSet
+
+	// source reads the image ConfigMaps, and parsed caches the last set it
+	// read, for the version parsedVersion.
+	source        OverrideReader
+	mu            sync.Mutex
+	parsed        *overrideSet
+	parsedVersion string
 }
 
 // NewResolver reads the list and fixes the environment. It fails when the
@@ -183,7 +201,8 @@ func NewResolver(cfg Config) (*Resolver, error) {
 		mirror:        cfg.MirrorRegistry,
 		operatorImage: cfg.OperatorImage,
 		newest:        cfg.Newest,
-		overrides:     map[Name]Reference{},
+		envOverrides:  map[Name]Reference{},
+		source:        cfg.Overrides,
 	}
 	if spec, ok := list.Channels[channel]; ok && spec.Mirror != nil && !*spec.Mirror && r.mirror != "" {
 		r.mirror, r.mirrorIgnored = "", true
@@ -198,8 +217,9 @@ func NewResolver(cfg Config) (*Resolver, error) {
 			r.ignored = append(r.ignored, fmt.Sprintf("the override of %s: %v", name, err))
 			continue
 		}
-		r.overrides[name] = ref
+		r.envOverrides[name] = ref
 	}
+	r.envSet = parseOverrides(list, OverrideData{}, r.envOverrides)
 	return r, nil
 }
 
@@ -276,10 +296,23 @@ func (r *Resolver) resolve(ctx context.Context, name Name, extra map[Name]Refere
 		return asWritten(image, Resolution{From: SourceSpec, Rollout: rollout}), nil
 	}
 
+	set, err := r.overrides(ctx)
+	if err != nil {
+		return Resolution{}, fmt.Errorf("image %s: read the overrides: %w", name, err)
+	}
+	// A StorageCluster's keys, the installation's before a document's (§8.7).
+	if o.cluster != nil {
+		for _, keys := range []map[client.ObjectKey]map[Name]Reference{set.clusters, set.documents} {
+			if ref, ok := keys[*o.cluster][name]; ok {
+				return r.finish(ref, Resolution{From: SourceClusterOverride, Rollout: rollout}, mirrors(entry, nil)), nil
+			}
+		}
+	}
+	// A query's override stands in for overrides.yaml (§6.6).
 	if ref, ok := extra[name]; ok {
 		return r.finish(ref, Resolution{From: SourceOverride, Rollout: rollout}, mirrors(entry, nil)), nil
 	}
-	if ref, ok := r.overrides[name]; ok {
+	if ref, ok := set.installation[name]; ok {
 		return r.finish(ref, Resolution{From: SourceOverride, Rollout: rollout}, mirrors(entry, nil)), nil
 	}
 

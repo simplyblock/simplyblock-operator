@@ -42,6 +42,8 @@ func set(out map[Name]string, image string, names ...Name) {
 type resolveOptions struct {
 	objects      []client.Object
 	controlPlane client.Object
+	// cluster is the StorageCluster ResolveForCluster resolves for.
+	cluster *client.ObjectKey
 }
 
 // For names an object being reconciled. An image its spec sets for the entry
@@ -121,9 +123,14 @@ func controlPlaneImage(obj client.Object) (string, error) {
 
 // ResolveForCluster is Resolve for an entry of scope StorageCluster, on the
 // named StorageCluster. Its per-cluster keys apply between the spec images and
-// overrides.yaml from Phase 3 (§8.7).
+// overrides.yaml: the installation's key, then a deployment document's (§8.7).
 func (r *Resolver) ResolveForCluster(
-	ctx context.Context, _ client.ObjectKey, name ClusterScoped, opts ...Option,
+	ctx context.Context, cluster client.ObjectKey, name ClusterScoped, opts ...Option,
 ) (Resolution, error) {
-	return r.Resolve(ctx, Name(name), opts...)
+	return r.Resolve(ctx, Name(name), append(opts, inCluster(cluster))...)
+}
+
+// inCluster resolves for one StorageCluster, applying its keys.
+func inCluster(cluster client.ObjectKey) Option {
+	return func(o *resolveOptions) { o.cluster = &cluster }
 }
