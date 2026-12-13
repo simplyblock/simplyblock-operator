@@ -103,8 +103,12 @@ YAML_HEADER := hack/boilerplate.yaml.txt
 manifests: controller-gen yq ## Generate WebhookConfiguration, ClusterRole and CustomResourceDefinition objects.
 	@# headerFile puts the license header into each generated manifest; the
 	@# yq edits below keep it.
+	@# maxDescLen=0 leaves the field descriptions out of the CRDs. The chart carries
+	@# every CRD in its Helm release Secret, which may not exceed 1 MiB, and the
+	@# descriptions were most of that (SFAM-2875). The Go doc comments stay the
+	@# reference for each field.
 	"$(CONTROLLER_GEN)" rbac:roleName=manager-role,headerFile="$(YAML_HEADER)" \
-		crd:allowDangerousTypes=true,headerFile="$(YAML_HEADER)" webhook:headerFile="$(YAML_HEADER)" \
+		crd:allowDangerousTypes=true,maxDescLen=0,headerFile="$(YAML_HEADER)" webhook:headerFile="$(YAML_HEADER)" \
 		paths="./..." output:crd:artifacts:config=config/crd/bases
 	@# The +simplyblock: field markers become CRD annotations the Control Center
 	@# reads; controller-gen cannot carry a custom marker into a CRD itself.
