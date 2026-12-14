@@ -249,12 +249,12 @@ func (r *StorageNodeOpsReconciler) runSimpleAction(
 		if ops.Spec.Force != nil && *ops.Spec.Force {
 			body["force"] = true
 		}
-		if action == "restart" && ops.Spec.ReattachVolume != nil {
+		if action == utils.NodeActionRestart && ops.Spec.ReattachVolume != nil {
 			body["reattach_volume"] = *ops.Spec.ReattachVolume
 		}
 		// Destroys the node's journal: sent only on the explicit request, and
 		// only for a restart (never for the restart a migration ends with).
-		if action == "restart" && ops.Spec.WipeCorruptJM {
+		if action == utils.NodeActionRestart && ops.Spec.WipeCorruptJM {
 			body["wipe_corrupt_jm"] = true
 		}
 		_, status, err := apiClient.Do(ctx, http.MethodPost, endpoint, body)

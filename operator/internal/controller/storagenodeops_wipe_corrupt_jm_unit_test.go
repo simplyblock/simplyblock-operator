@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	simplyblockv1alpha1 "github.com/simplyblock/simplyblock-operator/api/v1alpha1"
+	"github.com/simplyblock/simplyblock-operator/internal/utils"
 	"github.com/simplyblock/simplyblock-operator/internal/webapi"
 )
 
@@ -46,12 +47,12 @@ func restartRequestBody(t *testing.T, ops *simplyblockv1alpha1.StorageNodeOps) m
 // A restart wipes the node's journal only on the explicit request: the field
 // is sent when set, and never otherwise.
 func TestRestart_WipeCorruptJMIsSentOnlyWhenAskedFor(t *testing.T) {
-	ops := newTestStorageNodeOps(opsTestOpsName, opsTestNS, "sn-1", "restart")
+	ops := newTestStorageNodeOps(opsTestOpsName, opsTestNS, "sn-1", utils.NodeActionRestart)
 	if body := restartRequestBody(t, ops); body["wipe_corrupt_jm"] != nil {
 		t.Errorf("restart without wipeCorruptJM sent wipe_corrupt_jm=%v", body["wipe_corrupt_jm"])
 	}
 
-	ops = newTestStorageNodeOps(opsTestOpsName, opsTestNS, "sn-1", "restart")
+	ops = newTestStorageNodeOps(opsTestOpsName, opsTestNS, "sn-1", utils.NodeActionRestart)
 	ops.Spec.WipeCorruptJM = true
 	if body := restartRequestBody(t, ops); body["wipe_corrupt_jm"] != true {
 		t.Errorf("restart with wipeCorruptJM sent wipe_corrupt_jm=%v, want true", body["wipe_corrupt_jm"])
@@ -60,7 +61,7 @@ func TestRestart_WipeCorruptJMIsSentOnlyWhenAskedFor(t *testing.T) {
 
 // The field belongs to action=restart; another action does not carry it.
 func TestWipeCorruptJM_IsNotSentForAnotherAction(t *testing.T) {
-	ops := newTestStorageNodeOps(opsTestOpsName, opsTestNS, "sn-1", "shutdown")
+	ops := newTestStorageNodeOps(opsTestOpsName, opsTestNS, "sn-1", utils.NodeActionShutdown)
 	ops.Spec.WipeCorruptJM = true
 	if body := restartRequestBody(t, ops); body["wipe_corrupt_jm"] != nil {
 		t.Errorf("shutdown sent wipe_corrupt_jm=%v", body["wipe_corrupt_jm"])
