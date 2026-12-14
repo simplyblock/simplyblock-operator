@@ -157,6 +157,17 @@ func BuildStorageNodeDaemonSet(
 
 	perNodeConfigMapName := sn.Name + "-per-node-config"
 
+	// The host paths below are the ones the code in the containers reads or
+	// writes (INCIDENT-012, issue 191); what each is for is stated at its
+	// volume. None of them sets mountPropagation, because nothing in either
+	// container mounts below a host path and has to be seen by the host.
+	// Narrower mounts do not work here: /sys/class and /sys/block are symlinks
+	// into /sys/devices, and the device nodes in /dev appear while the pod
+	// runs, so a subtree or a single node would leave the containers without
+	// the ones they need. The host's /mnt is not mounted: node_configure.py
+	// creates the RPC socket ramdisk under it only outside Kubernetes, and the
+	// SPDK pod takes /mnt/ramdisk from an emptyDir of its own.
+
 	volumes := []corev1.Volume{
 		// per-node-config: ConfigMap with one key per worker hostname.
 		// Written by reconcilePerNodeConfigMap; read by node-env-writer init container.
@@ -175,6 +186,14 @@ func BuildStorageNodeDaemonSet(
 			Name:         "node-env",
 			VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}},
 		},
+		// The host's /dev, writable, in both containers. A bind mount and not
+		// the runtime's own /dev of a privileged container, which holds the
+		// device nodes present when the container starts: the agent connects
+		// NVMe-oF subsystems through nvme-cli's connect-all and rescans for
+		// SAN LUNs, then works on the /dev/nvme* and /dev/sd* nodes that
+		// appear afterward, and both containers resolve the /dev/disk/by-*
+		// links udev keeps on the host. The config generator formats and
+		// repartitions the disks it selects.
 		{
 			Name: "dev-vol",
 			VolumeSource: corev1.VolumeSource{
@@ -188,6 +207,9 @@ func BuildStorageNodeDaemonSet(
 			// storage node reads, at one path per worker rather than per
 			// cluster: the backend's own constant is
 			// /etc/simplyblock/sn_config_file, which this directory backs.
+			// Writable in both containers: the init container writes that file
+			// and the lblk serials it remembers beside it, and the agent keeps
+			// its DH-CHAP keys and, on Talos, its huge page baseline here.
 			//
 			// TODO: it is therefore shared by every storage node on the worker,
 			// and a second cluster's node regenerates the whole document rather
@@ -207,6 +229,13 @@ func BuildStorageNodeDaemonSet(
 				},
 			},
 		},
+		// The host's sysfs, writable, in both containers. The config
+		// generator unbinds NVMe devices from the kernel driver through
+		// /sys/bus/pci and reads the NUMA node of each network interface under
+		// /sys/class/net, which only the host's own sysfs lists for a pod off
+		// the host network. The agent binds devices to the kernel or the SPDK
+		// driver, rescans NVMe controllers and SCSI hosts, and sizes the huge
+		// page pool under /sys/devices/system/node.
 		{
 			Name: "host-sys",
 			VolumeSource: corev1.VolumeSource{
@@ -215,14 +244,10 @@ func BuildStorageNodeDaemonSet(
 				},
 			},
 		},
-		{
-			Name: "host-mnt",
-			VolumeSource: corev1.VolumeSource{
-				HostPath: &corev1.HostPathVolumeSource{
-					Path: "/mnt",
-				},
-			},
-		},
+		// The host's kernel modules, read-only, in the config generator alone:
+		// it loads vfio_pci and uio_pci_generic with modprobe on every start,
+		// because a host that rebooted keeps its configuration and loses the
+		// modules. The agent mounts no module directory.
 		{
 			Name: "host-modules",
 			VolumeSource: corev1.VolumeSource{
@@ -231,6 +256,9 @@ func BuildStorageNodeDaemonSet(
 				},
 			},
 		},
+		// The agent's huge page baseline: what the host carried before
+		// simplyblock sized the pool. On the host's /var/run, a tmpfs, so a
+		// reboot clears it together with the pool it describes.
 		{
 			Name: "var-run-simplyblock",
 			VolumeSource: corev1.VolumeSource{
@@ -247,9 +275,9 @@ func BuildStorageNodeDaemonSet(
 	initMounts := []corev1.VolumeMount{
 		{Name: "etc-simplyblock", MountPath: "/etc/simplyblock"},
 		{Name: "host-modules", MountPath: "/lib/modules", ReadOnly: true},
-		{Name: "host-mnt", MountPath: "/mnt"},
 		// node_configure.py's lblk eligibility check inspects /dev and
-		// /sys/block directly at config-generation time.
+		// /sys/block directly at config-generation time, and in NVMe mode it
+		// unbinds the selected devices through /sys/bus/pci.
 		{Name: "dev-vol", MountPath: "/dev"},
 		{Name: "host-sys", MountPath: "/sys"},
 		nodeEnvMount,
