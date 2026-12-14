@@ -19,6 +19,7 @@ import (
 
 	"github.com/simplyblock/atlas/controlplane"
 	"github.com/simplyblock/atlas/freeze/freezerpc"
+	"github.com/simplyblock/atlas/inventory"
 	atlaskube "github.com/simplyblock/atlas/kube"
 	"github.com/simplyblock/atlas/kube/served"
 	"github.com/simplyblock/atlas/link"
@@ -40,6 +41,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
@@ -138,6 +140,34 @@ func init() {
 	// recovery cluster through it (design-test-failover.md §7.6).
 	utilruntime.Must(workv1.Install(scheme))
 	// +kubebuilder:scaffold:scheme
+}
+
+// clusterDistribution is the Kubernetes distribution the cluster runs, as
+// atlas-lib concludes it from the API groups the server serves and from the
+// nodes listNodes returns. The managed services (EKS, GKE, AKS, OKE) leave no
+// API group of their own, so only their nodes tell them apart. listNodes reads
+// past the manager's cache, which is not up yet when this runs. Nodes that
+// cannot be read leave the API groups to decide.
+//
+// A server whose groups cannot be read is an error. atlas-lib would conclude
+// upstream Kubernetes from the empty group list, and that guess gives an
+// OpenShift cluster workloads it does not admit.
+func clusterDistribution(
+	ctx context.Context, disco discovery.DiscoveryInterface, listNodes func(context.Context) ([]corev1.Node, error),
+) (inventory.Distribution, error) {
+	var nodes []corev1.Node
+	if listNodes != nil {
+		if listed, err := listNodes(ctx); err == nil {
+			nodes = listed
+		} else {
+			setupLog.Info("the nodes cannot be read; the API groups alone decide the distribution", "error", err.Error())
+		}
+	}
+	env, err := inventory.CollectEnvironment(ctx, disco, nodes)
+	if err != nil {
+		return "", fmt.Errorf("discover API groups: %w", err)
+	}
+	return env.Distribution, nil
 }
 
 func validateTLSConfiguration(
@@ -798,20 +828,34 @@ func main() {
 	controlPlaneCredential := controlplanecontroller.NewCredentialResolver(
 		mgr.GetClient(), operatorNamespace)
 
-	// OpenShift is read from the API groups the cluster serves. A wrong answer
-	// gives the NUMA device plugin an SELinux type it cannot register with, or one
-	// OpenShift does not admit, so a cluster that cannot be asked stops the
-	// operator rather than being guessed at.
+	// The distribution is read from the API groups the cluster serves. A wrong
+	// answer gives the NUMA device plugin an SELinux type it cannot register
+	// with, or one OpenShift does not admit, so a cluster that cannot be asked
+	// stops the operator rather than being guessed at.
 	controlPlaneDiscovery, err := discovery.NewDiscoveryClientForConfig(cfg)
 	if err != nil {
 		setupLog.Error(err, "unable to build a discovery client")
 		os.Exit(1)
 	}
-	isOpenShift, err := served.GroupServed(context.Background(), controlPlaneDiscovery, openShiftConfigAPIGroup)
+	nodeClient, err := kubernetes.NewForConfig(cfg)
 	if err != nil {
-		setupLog.Error(err, "unable to tell whether this is an OpenShift cluster")
+		setupLog.Error(err, "unable to build a client to read the nodes")
 		os.Exit(1)
 	}
+	listNodes := func(ctx context.Context) ([]corev1.Node, error) {
+		list, err := nodeClient.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
+		if err != nil {
+			return nil, err
+		}
+		return list.Items, nil
+	}
+	distribution, err := clusterDistribution(context.Background(), controlPlaneDiscovery, listNodes)
+	if err != nil {
+		setupLog.Error(err, "unable to tell which Kubernetes distribution this cluster runs")
+		os.Exit(1)
+	}
+	setupLog.Info("detected the Kubernetes distribution", "distribution", distribution)
+	isOpenShift := distribution == inventory.DistributionOpenShift
 
 	if err := (&controlplanecontroller.ControlPlaneReconciler{
 		Client:   mgr.GetClient(),
