@@ -348,17 +348,24 @@ and zstd. So it reads the core there, before the container ends:
   SIGSEGV (status 132, 134, 135, 136, 139). A self-abort is read too: its cause
   is in the log, but the stack helps when the cause is `other`.
 - **Which core:** the newest `core*` file written since bdts started, in
-  `/etc/simplyblock` (a plain-path core the launcher moved there) or in
-  systemd-coredump's directory, which the SPDK pod mounts read-only. The kernel
+  `/etc/simplyblock` (a plain-path core the launcher moved there), `/var/crash`,
+  or systemd-coredump's directory, which the SPDK pod mounts read-only. In
+  Docker mode that directory is writable, and the launcher moves its cores to
+  `/etc/simplyblock` after reading them, where that mode's agent looks. The kernel
   pipes the core to systemd-coredump after the process dies, so the launcher
   waits up to 30 s for it to appear.
-- **Room:** a `.zst` core is decompressed next to it before gdb reads it, and
-  deleted after. It is decompressed only if the filesystem keeps 15 % free
-  afterwards; otherwise the launcher skips it and says why. The kubelet's
+- **Room:** a compressed core (`.zst`, `.lz4`, `.xz`) is decompressed into the
+  container's `/tmp` before gdb reads it, and deleted after. The decompression
+  stops at what leaves 15 % of that filesystem free, since the compressed file
+  need not say how large the core is; a core cut short there is skipped, and
+  the launcher says why. The kubelet's
   DiskPressure threshold is below that, so reading a core does not put the
   worker under DiskPressure.
-- **Work:** `gdb -batch -nx bdts <core>` with `bt 20` first (the summary), then
-  `info threads`, `thread apply all bt`, `bt full`, bounded to 60 s. The full
+- **Work:** one `gdb -batch -nx bdts <core>` run, bounded to 60 s: `bt 20`
+  first, between markers (the summary), then `info threads` and
+  `thread apply all bt`. The output is written as `<core>.txt.partial` and
+  renamed when gdb is done, so a reading cut off is told apart from a finished
+  one. The full
   output goes to `/var/simplyblock/spdk-core-analysis/<core>.txt`. The signal
   and the faulting thread's frames also go to the container log.
 - **The record:** the agent reads that file when it records the end (§7.1)
