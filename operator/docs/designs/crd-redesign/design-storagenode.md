@@ -1122,6 +1122,16 @@ UUID and slot ordinal, both of which are fixed for the slot, while the UUID that
 identifies which backend node currently occupies it is the value, which is always
 read fresh. A node replaced or relocated changes the value alone.
 
+The set of keys still changes when a worker gains its first slot, gains a second
+one, or loses one, and a node plugin that registered before the change keeps the
+old set until it restarts (#1090). The driver package's node topology controller
+(`operator/internal/controllers/driver/topology_refresh.go`) compares each
+worker's slot keys and allowed-pool keys with the keys its node plugin registered
+in the `CSINode`. Where they differ, it deletes the node plugin pod on that worker,
+and the DaemonSet's replacement registers the current set. It records the key set
+it restarted for in the worker's `storage.simplyblock.io/csi-topology-refreshed-for`
+annotation and does not restart the plugin again for the same set.
+
 Cluster-scoping the key, rather than only the value, is what lets one worker host
 nodes of two simplyblock clusters without one cluster's slot colliding with the
 other's.

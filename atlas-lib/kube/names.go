@@ -211,6 +211,21 @@ const (
 	// parameter is pinned to a node carrying this label (see
 	// ParamClientCompression, ParamClientDeduplication).
 	LabelVDOCapable = "storage.simplyblock.io/vdo-capable"
+	// LabelStorageNodeUUIDPrefix opens the per-slot label the operator puts on
+	// a worker for every storage node it hosts. The full key is
+	// "<prefix><clusterUUID>.<slot>" and the value is the storage node's UUID.
+	// The CSI node plugin publishes these labels as topology keys, which is
+	// what lets the controller place a volume's primary on its consumer's
+	// worker.
+	//
+	// The key leaves the UUID out so that a replaced or relocated storage node
+	// changes only the value: external-provisioner fails CreateVolume when the
+	// selected Node lacks a key its CSINode lists. The set of keys still
+	// changes when a worker gains or loses a slot, and the operator then
+	// restarts the node plugin on that worker so that it registers the new set.
+	// The key keeps the old simplyblock.io prefix until the upgrade tool's key
+	// rewrite moves it, in step with every reader.
+	LabelStorageNodeUUIDPrefix = "simplyblock.io/storage-node-uuid."
 	// AnnoRelocatedTo records, on a PersistentVolume moved to another member of
 	// its supercluster, the handle of the volume serving it now. The PV's own
 	// handle is immutable and names the deleted source. The CSI driver starts

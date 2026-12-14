@@ -159,8 +159,8 @@ func TestCoLocatedHostID(t *testing.T) {
 	t.Run("preferred segment matches", func(t *testing.T) {
 		req := &csi.TopologyRequirement{
 			Preferred: []*csi.Topology{topologyWithSegments(map[string]string{
-				csicommon.TopologyKeyZoneStable:                               testZone,
-				csicommon.TopologyKeyStorageNodeUUIDPrefix + clusterID + ".0": uuid,
+				csicommon.TopologyKeyZoneStable:                    testZone,
+				kube.LabelStorageNodeUUIDPrefix + clusterID + ".0": uuid,
 			})},
 		}
 		if got := coLocatedHostID(req, clusterID); got != uuid {
@@ -174,7 +174,7 @@ func TestCoLocatedHostID(t *testing.T) {
 				csicommon.TopologyKeyZoneStable: testZone,
 			})},
 			Requisite: []*csi.Topology{topologyWithSegments(map[string]string{
-				csicommon.TopologyKeyStorageNodeUUIDPrefix + clusterID + ".0": uuid,
+				kube.LabelStorageNodeUUIDPrefix + clusterID + ".0": uuid,
 			})},
 		}
 		if got := coLocatedHostID(req, clusterID); got != uuid {
@@ -186,10 +186,10 @@ func TestCoLocatedHostID(t *testing.T) {
 		const otherUUID = "429448c5-83c0-447d-9546-dd40ac2b20c1"
 		req := &csi.TopologyRequirement{
 			Preferred: []*csi.Topology{topologyWithSegments(map[string]string{
-				csicommon.TopologyKeyStorageNodeUUIDPrefix + clusterID + ".0": uuid,
+				kube.LabelStorageNodeUUIDPrefix + clusterID + ".0": uuid,
 			})},
 			Requisite: []*csi.Topology{topologyWithSegments(map[string]string{
-				csicommon.TopologyKeyStorageNodeUUIDPrefix + clusterID + ".0": otherUUID,
+				kube.LabelStorageNodeUUIDPrefix + clusterID + ".0": otherUUID,
 			})},
 		}
 		if got := coLocatedHostID(req, clusterID); got != uuid {
@@ -200,7 +200,7 @@ func TestCoLocatedHostID(t *testing.T) {
 	t.Run("segment from a different cluster is skipped", func(t *testing.T) {
 		req := &csi.TopologyRequirement{
 			Preferred: []*csi.Topology{topologyWithSegments(map[string]string{
-				csicommon.TopologyKeyStorageNodeUUIDPrefix + "some-other-cluster-uuid.0": uuid,
+				kube.LabelStorageNodeUUIDPrefix + "some-other-cluster-uuid.0": uuid,
 			})},
 		}
 		if got := coLocatedHostID(req, clusterID); got != "" {
@@ -214,8 +214,8 @@ func TestCoLocatedHostID(t *testing.T) {
 		valid := map[string]bool{socket0UUID: true, socket1UUID: true}
 		req := &csi.TopologyRequirement{
 			Preferred: []*csi.Topology{topologyWithSegments(map[string]string{
-				csicommon.TopologyKeyStorageNodeUUIDPrefix + clusterID + ".1": socket1UUID,
-				csicommon.TopologyKeyStorageNodeUUIDPrefix + clusterID + ".0": socket0UUID,
+				kube.LabelStorageNodeUUIDPrefix + clusterID + ".1": socket1UUID,
+				kube.LabelStorageNodeUUIDPrefix + clusterID + ".0": socket0UUID,
 			})},
 		}
 		// Run repeatedly to also confirm it is not always the same candidate,
@@ -237,7 +237,7 @@ func TestCoLocatedHostID(t *testing.T) {
 	t.Run("malformed ordinal is ignored", func(t *testing.T) {
 		req := &csi.TopologyRequirement{
 			Preferred: []*csi.Topology{topologyWithSegments(map[string]string{
-				csicommon.TopologyKeyStorageNodeUUIDPrefix + clusterID + ".not-a-number": uuid,
+				kube.LabelStorageNodeUUIDPrefix + clusterID + ".not-a-number": uuid,
 			})},
 		}
 		if got := coLocatedHostID(req, clusterID); got != "" {
@@ -250,7 +250,7 @@ func TestCoLocatedHostID(t *testing.T) {
 		// the key that CSINode has cached stays valid even after the storage
 		// node behind it is replaced, and only the value differs.
 		const newUUID = "33333333-3333-3333-3333-333333333333"
-		slotKey := csicommon.TopologyKeyStorageNodeUUIDPrefix + clusterID + ".0"
+		slotKey := kube.LabelStorageNodeUUIDPrefix + clusterID + ".0"
 		req := &csi.TopologyRequirement{
 			Preferred: []*csi.Topology{topologyWithSegments(map[string]string{
 				slotKey: newUUID,

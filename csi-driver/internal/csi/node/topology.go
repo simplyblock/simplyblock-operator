@@ -76,7 +76,7 @@ func (ns *Server) buildAccessibleTopology(ctx context.Context) map[string]string
 		if strings.HasPrefix(key, kube.LabelPoolPrefix) && val == kube.LabelPoolAllowed {
 			segments[key] = val
 		}
-		if strings.HasPrefix(key, csicommon.TopologyKeyStorageNodeUUIDPrefix) {
+		if strings.HasPrefix(key, kube.LabelStorageNodeUUIDPrefix) {
 			segments[key] = val
 		}
 	}

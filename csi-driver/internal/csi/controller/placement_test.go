@@ -55,7 +55,7 @@ func placementPVC(annotations map[string]string) *corev1.PersistentVolumeClaim {
 func colocationTopology() *csi.TopologyRequirement {
 	return &csi.TopologyRequirement{
 		Preferred: []*csi.Topology{{Segments: map[string]string{
-			csicommon.TopologyKeyStorageNodeUUIDPrefix + sanityClusterID + ".0": placementColocatedNode,
+			kube.LabelStorageNodeUUIDPrefix + sanityClusterID + ".0": placementColocatedNode,
 		}}},
 	}
 }

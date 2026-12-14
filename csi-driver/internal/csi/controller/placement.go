@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/container-storage-interface/spec/lib/go/csi"
+	"github.com/simplyblock/atlas/kube"
 	csicommon "github.com/simplyblock/csi-driver/internal/csi/common"
 )
 
@@ -131,7 +132,7 @@ func nodeNameFromTopology(topos []*csi.Topology) string {
 
 // coLocatedHostID extracts the storage-node UUID co-located with the consuming
 // Pod's scheduled worker, scoped to clusterID, from CSI topology requirements.
-// i.e., a csicommon.TopologyKeyStorageNodeUUIDPrefix-prefixed segment written by the
+// i.e., a kube.LabelStorageNodeUUIDPrefix-prefixed segment written by the
 // simplyblock-operator onto the Kubernetes Node the Pod was scheduled to (see
 // StorageNodeSetReconciler.labelWorkerNodes) and advertised via
 // nodeserver.buildAccessibleTopology. The segment KEY is
@@ -152,13 +153,13 @@ func coLocatedHostID(topoReq *csi.TopologyRequirement, clusterID string) string 
 		var candidates []string
 		for _, topo := range topologies {
 			for key, uuid := range topo.GetSegments() {
-				if !strings.HasPrefix(key, csicommon.TopologyKeyStorageNodeUUIDPrefix) {
+				if !strings.HasPrefix(key, kube.LabelStorageNodeUUIDPrefix) {
 					continue
 				}
 				if uuid == "" {
 					continue
 				}
-				slot := key[len(csicommon.TopologyKeyStorageNodeUUIDPrefix):]
+				slot := key[len(kube.LabelStorageNodeUUIDPrefix):]
 				sep := strings.LastIndex(slot, ".")
 				if sep < 0 {
 					continue

@@ -418,6 +418,15 @@ rules:
 - apiGroups:
   - storage.k8s.io
   resources:
+  - csinodes
+  - volumeattachments
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - storage.k8s.io
+  resources:
   - storageclasses
   verbs:
   - create
@@ -425,14 +434,6 @@ rules:
   - get
   - list
   - patch
-  - watch
-- apiGroups:
-  - storage.k8s.io
-  resources:
-  - volumeattachments
-  verbs:
-  - get
-  - list
   - watch
 - apiGroups:
   - storage.simplyblock.io
