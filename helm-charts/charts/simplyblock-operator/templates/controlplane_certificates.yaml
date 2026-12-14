@@ -1,13 +1,38 @@
 # SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 # SPDX-License-Identifier: Apache-2.0
 
+{{- /*
+The cert-manager Certificates only the chart issues.
+
+The root ClusterIssuer, the CA Certificate, and the CA ClusterIssuer are the
+operator's (--cert-manager-ca-chain): the CA must live in cert-manager's cluster
+resource namespace, which only a reader of the cluster can find.
+
+Most of what this file used to issue is the operator's as well, under the same
+names and specs:
+
+  - simplyblock-ca-bundle and simplyblock-operator-client, issued by the
+    ControlPlane controller in its namespace whenever a local control plane
+    serves TLS (prerequisites.EnsureCertManagerIssuerChain). The standalone
+    profile renders that ControlPlane, so the chart issues these two only for
+    the other profiles.
+  - simplyblock-csi-controller-client and simplyblock-csi-node-client, issued by
+    the SimplyblockDriver controller under mutual TLS in every profile
+    (driver.clientCertificates).
+  - The FoundationDB peer certificate, issued with the database it certifies.
+
+Leaving the operator's Certificates to the operator is what lets a release on a
+cluster without cert-manager render (validate-tls.yaml): the operator installs
+cert-manager and then issues them, and the release ends up with the same objects
+as one installed where cert-manager was there first. Rendering them here as well
+would make the next `helm upgrade` there fail, because Helm does not adopt an
+object it finds without its release annotations.
+*/}}
 {{- if .Values.tls.enabled }}
-# The root ClusterIssuer, the CA Certificate, and the CA ClusterIssuer are
-# the operator's (--cert-manager-ca-chain): the CA must live in cert-manager's
-# cluster resource namespace, which only a reader of the cluster can find.
+{{- if ne .Values.deployment.profile "standalone" }}
 ---
 # CA bundle certificate in the release namespace. Pods cannot mount secrets
-# across namespaces, so this certificate (issued by the ClusterIssuer above)
+# across namespaces, so this certificate (issued by the CA ClusterIssuer)
 # places a secret containing ca.crt into the release namespace for volume mounts.
 apiVersion: cert-manager.io/v1
 kind: Certificate
@@ -23,11 +48,6 @@ spec:
   usages:
     - digital signature
 {{- if .Values.tls.mutual_enabled }}
-# The FoundationDB peer certificate is not here. The database is the operator's
-# install, and its certificate went with it: the operator issues
-# simplyblock-foundationdb, under this name and with these usages, as part of
-# applying the cluster it certifies. Two Certificates naming one secretName are
-# two controllers writing into one Secret.
 ---
 apiVersion: cert-manager.io/v1
 kind: Certificate
@@ -43,37 +63,9 @@ spec:
   usages:
     - digital signature
     - client auth
----
-apiVersion: cert-manager.io/v1
-kind: Certificate
-metadata:
-  name: simplyblock-csi-node-client
-  namespace: {{ .Release.Namespace }}
-spec:
-  commonName: simplyblock-csi-node
-  secretName: simplyblock-csi-node-client-tls
-  issuerRef:
-    kind: ClusterIssuer
-    name: simplyblock-certificate-authority-issuer
-  usages:
-    - digital signature
-    - client auth
----
-apiVersion: cert-manager.io/v1
-kind: Certificate
-metadata:
-  name: simplyblock-csi-controller-client
-  namespace: {{ .Release.Namespace }}
-spec:
-  commonName: simplyblock-csi-controller
-  secretName: simplyblock-csi-controller-client-tls
-  issuerRef:
-    kind: ClusterIssuer
-    name: simplyblock-certificate-authority-issuer
-  usages:
-    - digital signature
-    - client auth
-{{- if and .Values.controlCenter.enabled (include "sbcc.controlPlaneUrl" .) }}
+{{- end }}
+{{- end }}
+{{- if include "simplyblock.controlCenterClientCertificate" . }}
 ---
 # The Control Center's proxy presents this to the management API when it reads
 # storage through it (controlCenter.controlPlane).
@@ -91,6 +83,5 @@ spec:
   usages:
     - digital signature
     - client auth
-{{- end }}
 {{- end }}
 {{- end }}

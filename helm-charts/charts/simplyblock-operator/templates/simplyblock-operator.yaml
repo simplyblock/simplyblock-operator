@@ -239,7 +239,8 @@ spec:
         # the rotator times out with "could not mount certs" and the manager exits.
         # optional:true lets the pod start before the operator creates/populates it.
         # In cert-manager mode the operator writes the issued cert to disk itself,
-        # so a writable emptyDir is required there instead.
+        # so a writable emptyDir is required there instead. The mode follows
+        # simplyblock.webhookCertManager, as SB_TLS_PROVIDER does.
         {{- if .Values.siteLink.enabled }}
         # Bound to this pod and to the site link's audience, so the fleet agent
         # can tell this operator from any other holder of its ServiceAccount.
@@ -261,7 +262,7 @@ spec:
             optional: true
         {{- end }}
         - name: webhook-certs
-          {{- if .Values.tls.enabled }}
+          {{- if include "simplyblock.webhookCertManager" . }}
           emptyDir: {}
           {{- else }}
           secret:

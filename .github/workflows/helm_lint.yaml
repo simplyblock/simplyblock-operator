@@ -37,9 +37,10 @@ jobs:
         run: helm lint helm-charts/charts/simplyblock-operator
 
       # --api-versions states a capability the render has no cluster to read.
-      # TLS is on by default and the chart refuses a cluster that does not serve
-      # cert-manager's API; a cluster-less render serves nothing, so the default
-      # values cannot be rendered at all without saying so here.
+      # TLS is on by default, and without cert-manager's API the chart renders
+      # the install that leaves cert-manager to the operator; stating it here
+      # renders the install most clusters get. test-tls-cert-manager.sh covers
+      # both.
       - name: Template
         run: >
           helm template simplyblock-operator helm-charts/charts/simplyblock-operator
@@ -75,6 +76,11 @@ jobs:
         run: |
           make -C operator yq
           helm-charts/scripts/test-hub-work-agent-values.sh
+
+      - name: TLS and cert-manager
+        run: |
+          make -C operator yq
+          helm-charts/scripts/test-tls-cert-manager.sh
 
       - name: KMS setup script
         run: helm-charts/scripts/test-setup-kms.sh

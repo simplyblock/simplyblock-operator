@@ -478,11 +478,12 @@ no cluster state at all (§4.3).
 **With `spec.tls.enableMutualTLS`, each plugin also mounts a client-certificate
 Secret this deployment does not own**, at the name `names.go` derives for it:
 `<object name>-csi-controller-client-tls` and `<object name>-csi-node-client-tls`.
-cert-manager mode has this chart's `controlplane_certificates.yaml` write it
-already; OpenShift mode has an administrator provision it, the same requirement
-as before `spec.tls` existed. Deriving rather than naming it in the spec is what
-lets an object named `simplyblock` land on exactly the Secret the chart already
-writes, with no field for the two to disagree over.
+cert-manager mode has this deployment issue it as a cert-manager `Certificate`
+(`clientCertificates`), which the chart's `controlplane_certificates.yaml` once
+did; OpenShift mode has an administrator provision it, the same requirement as
+before `spec.tls` existed. Deriving rather than naming it in the spec is what
+lets an object named `simplyblock` land on exactly the Secret the chart used to
+write, with no field for the two to disagree over.
 
 **One control plane is not one backend cluster.** That Secret carries a
 `clusters` list of `cluster_id`, `cluster_endpoint`, and `cluster_secret` triples,
@@ -1138,7 +1139,7 @@ const (
 // `<object name>-csi-controller-client-tls` and
 // `<object name>-csi-node-client-tls`, the same names names.go derives for
 // every other object, and the same ones this chart's
-// controlplane_certificates.yaml already writes for cert-manager. A field
+// controlplane_certificates.yaml used to write for cert-manager. A field
 // naming them again would be a second place for the two to disagree.
 type DriverTLS struct {
 	// EnableTLS turns on TLS between both plugins and the control plane.
