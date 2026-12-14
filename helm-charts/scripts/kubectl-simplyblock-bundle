@@ -5,8 +5,8 @@
 #
 # Collects everything support needs to explain a discovery run into one archive:
 # the OperatorOps and its events, every probe report, the probe pods' logs, the
-# draft ClusterDeploymentConfig, the namespace's events, the nodes, the
-# deployment's custom resources, and the operator's log since the run started.
+# draft ClusterDeploymentConfig, the namespace's events, the nodes, every
+# simplyblock custom resource, and the operator's log since the run started.
 #
 # It is what a customer runs instead of answering a list of kubectl commands one
 # round trip at a time. It runs with the customer's own kubeconfig, needs
@@ -165,6 +165,16 @@ fi
 
 # What the draft deployed, if it was approved: empty lists otherwise.
 collect deployment.yaml get controlplanes,storageclusters,storagenodes -n "$NAMESPACE" -o yaml
+
+# Every simplyblock custom resource, one file per kind. The kinds are listed
+# from the API server, so a CRD added later is collected without a change here.
+mkdir -p "$DIR/crs"
+for kind in $(enumerate api-resources --api-group=storage.simplyblock.io --namespaced=true -o name); do
+  collect "crs/${kind%%.*}.yaml" get "$kind" -n "$NAMESPACE" -o yaml
+done
+for kind in $(enumerate api-resources --api-group=storage.simplyblock.io --namespaced=false -o name); do
+  collect "crs/${kind%%.*}.yaml" get "$kind" -o yaml
+done
 
 # The operator may run in another namespace than the run. Its log is read from
 # the run's start, which is everything it said about the run and little else.
