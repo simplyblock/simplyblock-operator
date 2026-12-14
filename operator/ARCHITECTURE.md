@@ -113,7 +113,7 @@ Most controllers project an explicit `running/success/failed` action workflow in
 
 ## Operational Endpoints
 - Health probe: `--health-probe-bind-address` (default `:8081`)
-- Metrics endpoint: configurable secure/insecure binding via manager flags; the default Kustomize deployment serves secure metrics on `:8443` and enables `--leader-elect`.
+- Metrics endpoint: configurable secure/insecure binding via manager flags; the default Kustomize deployment serves secure metrics on `:8443` and enables `--leader-elect`. The reconcile lag alerts and dashboard read it, and `docs/runbooks/reconcile-lag.md` says which install paths scrape it.
 - Leader election: `--leader-elect` (enabled in the shipped manager manifest).
 - Rebalancer probe: Prometheus latency gauges on `:9199` (from the standalone `simplyblock-rebalancer` binary).
 

@@ -88,6 +88,7 @@ func prometheusObjects(cp *simplyblockv1alpha2.ControlPlane) []client.Object {
 		prometheusService(ns),
 		prometheusDisruptionBudget(ns),
 		problemRules(ns),
+		reconcileLagRules(ns),
 	}
 	if cp.Spec.Source.Local.MonitoringEnabled() {
 		objects = append(objects, fdbExporterMonitor(ns))
