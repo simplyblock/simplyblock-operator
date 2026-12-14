@@ -19,6 +19,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -112,6 +113,7 @@ type ObjectStoreReconciler struct {
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=objectstores/finalizers,verbs=update
 // +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=services,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=policy,resources=poddisruptionbudgets,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=cert-manager.io,resources=certificates,verbs=get;list;watch;create;update
 // +kubebuilder:rbac:groups="",resources=serviceaccounts,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=secrets;configmaps,verbs=get;list;watch
@@ -327,8 +329,8 @@ func (r *ObjectStoreReconciler) rolloutStuck(
 }
 
 // applyOwnedObjects creates or updates the gateway's ServiceAccount, Role,
-// and RoleBinding, the Deployment that runs as that ServiceAccount, the
-// Service, and the cert-manager Certificate that issues the Service's
+// and RoleBinding, the Deployment that runs as that ServiceAccount, its
+// PodDisruptionBudget, the Service, and the cert-manager Certificate that issues the Service's
 // serving certificate.
 func (r *ObjectStoreReconciler) applyOwnedObjects(
 	ctx context.Context, store *simplyblockv1alpha2.ObjectStore,
@@ -347,6 +349,9 @@ func (r *ObjectStoreReconciler) applyOwnedObjects(
 	}
 	if err := r.apply(ctx, buildDeployment(store), store); err != nil {
 		return fmt.Errorf("the Deployment: %w", err)
+	}
+	if err := r.apply(ctx, buildPodDisruptionBudget(store), store); err != nil {
+		return fmt.Errorf("the PodDisruptionBudget: %w", err)
 	}
 	if err := r.applyService(ctx, store); err != nil {
 		return fmt.Errorf("the Service: %w", err)
@@ -641,7 +646,8 @@ func unstructuredConditionTrue(obj *unstructured.Unstructured, condType string) 
 	return false
 }
 
-// SetupWithManager wires the controller. Owns the Deployment, the Service,
+// SetupWithManager wires the controller. Owns the Deployment, its
+// PodDisruptionBudget, the Service,
 // and the gateway's ServiceAccount, Role, and RoleBinding it creates, so a manual edit or delete of either is noticed and
 // repaired on the ObjectStore's own reconcile. Watches Secrets and ConfigMaps
 // and enqueues the ObjectStores whose envFrom names them, which is what lets
@@ -657,6 +663,7 @@ func (r *ObjectStoreReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&simplyblockv1alpha2.ObjectStore{}).
 		Owns(&appsv1.Deployment{}).
+		Owns(&policyv1.PodDisruptionBudget{}).
 		Owns(&corev1.Service{}).
 		Owns(&corev1.ServiceAccount{}).
 		Owns(&rbacv1.Role{}).
