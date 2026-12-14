@@ -513,10 +513,11 @@ func webAPIProbe(managed *simplyblockv1alpha2.LocalControlPlane, path string) *c
 // for them and runs them on a thread of its own, so they end with the pod. A
 // pod that had twenty seconds ended a node's restart, which takes three
 // quarters of a minute and longer, and left the node in_restart with nothing
-// working on it: every roll of this Deployment that met a restart did that,
-// and the cluster-file stamp rolls it each time a worker hosting FoundationDB
-// reboots, seconds before that worker's storage node is restarted (OpenShift,
-// 2026-12-01).
+// working on it: every roll of this Deployment that met a restart did that
+// (OpenShift, 2026-12-01, where a worker hosting FoundationDB rebooted, the
+// coordinator move rolled this Deployment, and the worker's storage node was
+// restarted seconds later). A coordinator move no longer rolls it (#466), and a
+// rollout or a drain still does.
 //
 // The wait is the pod's to end early: one with nothing in flight stops as fast
 // as before. It is handed to the management API in SB_OPERATION_WAIT_SECONDS,
@@ -835,8 +836,7 @@ func fdbExporterDeployment(cp *simplyblockv1alpha2.ControlPlane) *appsv1.Deploym
 				{Name: tmpVolume, MountPath: "/tmp"},
 				{
 					Name:      clusterFileVolume,
-					MountPath: clusterFilePath,
-					SubPath:   clusterFileSubURL,
+					MountPath: clusterFileDir,
 					ReadOnly:  true,
 				},
 			}, peerMountIf(peerTLS)...),
