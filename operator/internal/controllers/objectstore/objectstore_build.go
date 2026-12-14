@@ -19,6 +19,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
@@ -105,7 +106,7 @@ const (
 // defaultReplicas is spec.replicas' own +kubebuilder:default, read here too:
 // a build function has to pick a concrete number, and the default lives on
 // the field so the OpenAPI schema (and kubectl explain) state it once.
-const defaultReplicas = 1
+const defaultReplicas = 2
 
 // gatewayMountPrefix scopes GatewayMountRoot to one ObjectStore alone, so a
 // bucket delivered for it is invisible to any other ObjectStore's gateway
@@ -158,6 +159,24 @@ func gatewayAntiAffinity(store *simplyblockv1alpha2.ObjectStore) *corev1.Affinit
 				},
 				TopologyKey: "kubernetes.io/hostname",
 			}},
+		},
+	}
+}
+
+// buildPodDisruptionBudget lets an eviction take at most one gateway pod at a
+// time. Without it a drain wider than one node, such as a MachineConfigPool
+// rollout with maxUnavailable above 1, can evict every replica at once.
+// maxUnavailable rather than minAvailable so a single-replica store still
+// drains: the budget then allows its one eviction instead of blocking the
+// drain for good.
+func buildPodDisruptionBudget(store *simplyblockv1alpha2.ObjectStore) *policyv1.PodDisruptionBudget {
+	return &policyv1.PodDisruptionBudget{
+		ObjectMeta: metav1.ObjectMeta{Name: store.Name, Namespace: store.Namespace},
+		Spec: policyv1.PodDisruptionBudgetSpec{
+			MaxUnavailable: ptr.To(intstr.FromInt32(1)),
+			Selector: &metav1.LabelSelector{
+				MatchLabels: map[string]string{gatewayInstanceLabel: store.Name},
+			},
 		},
 	}
 }

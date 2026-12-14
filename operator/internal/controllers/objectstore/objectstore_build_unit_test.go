@@ -8,6 +8,7 @@
 package objectstore
 
 import (
+	"maps"
 	"slices"
 	"testing"
 
@@ -200,13 +201,32 @@ func TestBuildDeploymentCopiesEnvFromUnmodified(t *testing.T) {
 	}
 }
 
-// U-11: spec.replicas unset requests the default of 1.
-func TestBuildDeploymentDefaultsReplicasToOne(t *testing.T) {
+// U-11: spec.replicas unset requests the default of 2.
+func TestBuildDeploymentDefaultsReplicasToTwo(t *testing.T) {
 	store := testObjectStoreSpec()
 	deployment := buildDeployment(store)
 
-	if deployment.Spec.Replicas == nil || *deployment.Spec.Replicas != 1 {
-		t.Errorf("replicas = %v, want a pointer to 1", deployment.Spec.Replicas)
+	if deployment.Spec.Replicas == nil || *deployment.Spec.Replicas != 2 {
+		t.Errorf("replicas = %v, want a pointer to 2", deployment.Spec.Replicas)
+	}
+}
+
+// The PodDisruptionBudget allows one eviction at a time and selects exactly
+// the pods the Deployment's template labels.
+func TestBuildPodDisruptionBudgetAllowsOneEvictionOfTheGatewayPods(t *testing.T) {
+	store := testObjectStoreSpec()
+	pdb := buildPodDisruptionBudget(store)
+	deployment := buildDeployment(store)
+
+	if pdb.Spec.MaxUnavailable == nil || pdb.Spec.MaxUnavailable.IntValue() != 1 {
+		t.Errorf("maxUnavailable = %v, want 1", pdb.Spec.MaxUnavailable)
+	}
+	if pdb.Spec.MinAvailable != nil {
+		t.Errorf("minAvailable = %v, want unset", pdb.Spec.MinAvailable)
+	}
+	if !maps.Equal(pdb.Spec.Selector.MatchLabels, deployment.Spec.Template.Labels) {
+		t.Errorf("selector = %v, want the pod template's labels %v",
+			pdb.Spec.Selector.MatchLabels, deployment.Spec.Template.Labels)
 	}
 }
 
