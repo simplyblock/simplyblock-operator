@@ -168,7 +168,9 @@ func gatewayAntiAffinity(store *simplyblockv1alpha2.ObjectStore) *corev1.Affinit
 // rollout with maxUnavailable above 1, can evict every replica at once.
 // maxUnavailable rather than minAvailable so a single-replica store still
 // drains: the budget then allows its one eviction instead of blocking the
-// drain for good.
+// drain for good. AlwaysAllow for the same reason: gateway pods running but
+// never Ready, such as a crash loop on a bad envFrom, serve nothing, and
+// under the default policy they would hold the drain indefinitely.
 func buildPodDisruptionBudget(store *simplyblockv1alpha2.ObjectStore) *policyv1.PodDisruptionBudget {
 	return &policyv1.PodDisruptionBudget{
 		ObjectMeta: metav1.ObjectMeta{Name: store.Name, Namespace: store.Namespace},
@@ -177,6 +179,7 @@ func buildPodDisruptionBudget(store *simplyblockv1alpha2.ObjectStore) *policyv1.
 			Selector: &metav1.LabelSelector{
 				MatchLabels: map[string]string{gatewayInstanceLabel: store.Name},
 			},
+			UnhealthyPodEvictionPolicy: ptr.To(policyv1.AlwaysAllow),
 		},
 	}
 }

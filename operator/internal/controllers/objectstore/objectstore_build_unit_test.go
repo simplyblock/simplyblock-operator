@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
 
 	"github.com/simplyblock/atlas/bucketdelivery"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
@@ -211,8 +212,9 @@ func TestBuildDeploymentDefaultsReplicasToTwo(t *testing.T) {
 	}
 }
 
-// The PodDisruptionBudget allows one eviction at a time and selects exactly
-// the pods the Deployment's template labels.
+// U-37: the PodDisruptionBudget allows one eviction at a time, lets unhealthy
+// pods go regardless, and selects exactly the pods the Deployment's template
+// labels.
 func TestBuildPodDisruptionBudgetAllowsOneEvictionOfTheGatewayPods(t *testing.T) {
 	store := testObjectStoreSpec()
 	pdb := buildPodDisruptionBudget(store)
@@ -220,6 +222,9 @@ func TestBuildPodDisruptionBudgetAllowsOneEvictionOfTheGatewayPods(t *testing.T)
 
 	if pdb.Spec.MaxUnavailable == nil || pdb.Spec.MaxUnavailable.IntValue() != 1 {
 		t.Errorf("maxUnavailable = %v, want 1", pdb.Spec.MaxUnavailable)
+	}
+	if pdb.Spec.UnhealthyPodEvictionPolicy == nil || *pdb.Spec.UnhealthyPodEvictionPolicy != policyv1.AlwaysAllow {
+		t.Errorf("unhealthyPodEvictionPolicy = %v, want AlwaysAllow", pdb.Spec.UnhealthyPodEvictionPolicy)
 	}
 	if pdb.Spec.MinAvailable != nil {
 		t.Errorf("minAvailable = %v, want unset", pdb.Spec.MinAvailable)

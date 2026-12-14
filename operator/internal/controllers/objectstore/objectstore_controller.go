@@ -329,9 +329,11 @@ func (r *ObjectStoreReconciler) rolloutStuck(
 }
 
 // applyOwnedObjects creates or updates the gateway's ServiceAccount, Role,
-// and RoleBinding, the Deployment that runs as that ServiceAccount, its
-// PodDisruptionBudget, the Service, and the cert-manager Certificate that issues the Service's
-// serving certificate.
+// and RoleBinding, the Deployment that runs as that ServiceAccount, the
+// Service, the cert-manager Certificate that issues the Service's serving
+// certificate, and the Deployment's PodDisruptionBudget. The budget goes
+// last: it guards evictions and nothing the gateway serves with, so failing
+// to write it must not hold back the objects that do.
 func (r *ObjectStoreReconciler) applyOwnedObjects(
 	ctx context.Context, store *simplyblockv1alpha2.ObjectStore,
 ) error {
@@ -350,14 +352,26 @@ func (r *ObjectStoreReconciler) applyOwnedObjects(
 	if err := r.apply(ctx, buildDeployment(store), store); err != nil {
 		return fmt.Errorf("the Deployment: %w", err)
 	}
-	if err := r.apply(ctx, buildPodDisruptionBudget(store), store); err != nil {
-		return fmt.Errorf("the PodDisruptionBudget: %w", err)
-	}
 	if err := r.applyService(ctx, store); err != nil {
 		return fmt.Errorf("the Service: %w", err)
 	}
 	if err := r.applyCertificate(ctx, store); err != nil {
 		return fmt.Errorf("the certificate: %w", err)
+	}
+	return r.applyPodDisruptionBudget(ctx, store)
+}
+
+// applyPodDisruptionBudget writes the gateway's PodDisruptionBudget. A
+// failure is also an event on the ObjectStore: the error alone only reaches
+// the operator's log, and a store that times out in Provisioning would
+// otherwise report its Deployment or certificate as the cause.
+func (r *ObjectStoreReconciler) applyPodDisruptionBudget(
+	ctx context.Context, store *simplyblockv1alpha2.ObjectStore,
+) error {
+	if err := r.apply(ctx, buildPodDisruptionBudget(store), store); err != nil {
+		r.event(store, corev1.EventTypeWarning, "PodDisruptionBudgetNotApplied",
+			fmt.Sprintf("writing the gateway's PodDisruptionBudget %s: %v", store.Name, err))
+		return fmt.Errorf("the PodDisruptionBudget: %w", err)
 	}
 	return nil
 }
@@ -647,9 +661,9 @@ func unstructuredConditionTrue(obj *unstructured.Unstructured, condType string) 
 }
 
 // SetupWithManager wires the controller. Owns the Deployment, its
-// PodDisruptionBudget, the Service,
-// and the gateway's ServiceAccount, Role, and RoleBinding it creates, so a manual edit or delete of either is noticed and
-// repaired on the ObjectStore's own reconcile. Watches Secrets and ConfigMaps
+// PodDisruptionBudget, the Service, and the gateway's ServiceAccount, Role,
+// and RoleBinding it creates, so a manual edit or delete of any of them is
+// noticed and repaired on the ObjectStore's own reconcile. Watches Secrets and ConfigMaps
 // and enqueues the ObjectStores whose envFrom names them, which is what lets
 // a Degraded ObjectStore notice a missing reference being created. Watches
 // S3Buckets and enqueues the ObjectStore each names, so a held delete
@@ -694,6 +708,12 @@ const objectStoreDegradedCertificatePoll = time.Minute
 func (r *ObjectStoreReconciler) reconcileDegraded(
 	ctx context.Context, store *simplyblockv1alpha2.ObjectStore,
 ) (ctrl.Result, error) {
+	// The budget alone is kept current here: the pods a Degraded store
+	// already runs may still serve, and a drain should not take them all at
+	// once while the store waits on its cause.
+	if err := r.applyPodDisruptionBudget(ctx, store); err != nil {
+		return ctrl.Result{}, err
+	}
 	since, cause := degradedSince(store)
 	onCertificate := cause == conditionCertificateReady
 	recovered := store.Generation > store.Status.ObservedGeneration
