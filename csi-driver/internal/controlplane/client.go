@@ -120,12 +120,23 @@ type StoragePool struct {
 	// DHCHAP reports that the pool's subsystems authenticate their hosts with
 	// DH-HMAC-CHAP, under one key pair the pool shares.
 	DHCHAP bool `json:"dhchap,omitempty"`
-	// DHCHAPKeyGeneration counts the rotations of that key pair, and
-	// DHCHAPRotationPending holds while a rotation has not yet reached every
-	// storage node. A control plane that does not rotate reports neither, which
-	// reads as generation 0 forever.
-	DHCHAPKeyGeneration   int64 `json:"dhchap_key_generation,omitempty"`
-	DHCHAPRotationPending bool  `json:"dhchap_rotation_pending,omitempty"`
+	// DHCHAPKeys is where that key pair stands, null for a pool without DHCHAP
+	// and from a control plane that does not rotate keys. Read it through Keys.
+	DHCHAPKeys *PoolDHCHAPKeys `json:"dhchap_keys,omitempty"`
+}
+
+// PoolDHCHAPKeys is where a DHCHAP pool's shared key pair stands. Generation
+// counts the rotations of the pair, and RotationPending holds while a rotation
+// has not yet reached every storage node. The control plane also reports when
+// the pair last rotated and its rotation interval; the node needs neither.
+type PoolDHCHAPKeys struct {
+	Generation      int64 `json:"generation"`
+	RotationPending bool  `json:"rotation_pending"`
+}
+
+// Keys is the pool's key state, nil for a pool that has none to follow.
+func (p StoragePool) Keys() *PoolDHCHAPKeys {
+	return p.DHCHAPKeys
 }
 
 type LvolConnectResp struct {

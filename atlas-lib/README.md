@@ -1107,7 +1107,7 @@ and names no secret in its error. `nvmeof.HoldsDHCHAPSecret(ctrl)` answers which
 controllers authenticate at all without handing the caller the secret.
 
 *Today:* the CSI node plugin's `internal/keyrotation` watches each pool's
-`dhchap_key_generation` and calls it for the pool's attached subsystems.
+`dhchap_keys.generation` and calls it for the pool's attached subsystems.
 
 #### Find the other devices of one volume
 

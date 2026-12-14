@@ -115,7 +115,8 @@ the node's file-seeded default.
 ## Key rotation on the node
 
 The control plane rotates a DHCHAP pool's shared key pair on demand or at the
-pool's `dhchap_rotation_interval_sec`. It switches every subsystem of the pool
+pool's rotation interval (`dhchap_keys.rotation_interval` in the v2 pool API,
+an ISO 8601 duration). It switches every subsystem of the pool
 to the new pair first, and SPDK holds one key per host, so no window exists in
 which both pairs are accepted. A controller attached under the old pair stays
 connected, but its next authentication, the reconnect after a path flap
@@ -125,8 +126,9 @@ The CSI node plugin follows a rotation without a restage
 (`csi-driver/internal/keyrotation`):
 
 - Every 15 seconds it reads the pool list of each cluster it has a DHCHAP
-  subsystem attached from, and compares each pool's `dhchap_key_generation`
-  and `dhchap_rotation_pending` with what it last applied. The interval leaves
+  subsystem attached from, and compares each pool's `dhchap_keys.generation`
+  and `dhchap_keys.rotation_pending` with what it last applied. A pool whose
+  `dhchap_keys` is null has no keys to follow. The interval leaves
   most of the one-minute `ctrl_loss_tmo` for the reconnects that follow.
 - When they differ, it lists the pool's volumes, fetches the connect string of
   each attached subsystem of the pool for the host NQN its controllers present,
@@ -136,7 +138,7 @@ The CSI node plugin follows a rotation without a restage
   reconnect and re-authenticates the live controller at once. Other subsystems
   are not touched, and neither is a key a controller already holds.
 - The first sight of a pool is such a pass too, so a plugin that restarted
-  after a rotation catches up. A rotation that settles (`dhchap_rotation_pending`
+  after a rotation catches up. A rotation that settles (`rotation_pending`
   turning false) gets one more pass, for a volume staged while it was under
   way. A pass that fails is not recorded and runs again on the next tick.
 

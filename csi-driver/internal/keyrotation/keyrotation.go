@@ -16,8 +16,9 @@
 // thing to update.
 //
 // The watcher polls the pool list of every cluster this node has a DHCHAP
-// subsystem attached from, and compares each pool's dhchap_key_generation with
-// the one it last applied. It polls rather than watching the pool event stream
+// subsystem attached from, and compares each pool's dhchap_keys.generation and
+// dhchap_keys.rotation_pending with what it last applied. A pool whose
+// dhchap_keys is null has no keys to follow. It polls rather than watching the pool event stream
 // because the node plugin's control-plane client is request and response only,
 // and one pool list per cluster is the cheapest question that answers whether
 // a key changed. Comparing connect strings instead would have the control plane
@@ -217,11 +218,12 @@ func (w *Watcher) tickCluster(ctx context.Context, clusterID string, subs []atta
 
 	var failures []error
 	for _, pool := range pools {
-		if !pool.DHCHAP {
+		keys := pool.Keys()
+		if keys == nil {
 			continue
 		}
 		key := poolKey{cluster: clusterID, pool: pool.UUID}
-		state := rotationState{generation: pool.DHCHAPKeyGeneration, pending: pool.DHCHAPRotationPending}
+		state := rotationState{generation: keys.Generation, pending: keys.RotationPending}
 		last, seen := w.applied[key]
 		if seen && last == state {
 			continue

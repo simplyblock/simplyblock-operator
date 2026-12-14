@@ -78,11 +78,11 @@ type fakeControlPlane struct {
 func newFakeControlPlane() *fakeControlPlane {
 	return &fakeControlPlane{pools: []*fakePool{
 		{
-			pool:    controlplane.StoragePool{UUID: rotatingPool, Name: "rotating", DHCHAP: true, DHCHAPKeyGeneration: 1},
+			pool:    controlplane.StoragePool{UUID: rotatingPool, Name: "rotating", DHCHAP: true, DHCHAPKeys: &controlplane.PoolDHCHAPKeys{Generation: 1}},
 			volumes: []string{sharedLvol, "0000000c-0000-4000-8000-00000000000c", plainLvol},
 		},
 		{
-			pool:    controlplane.StoragePool{UUID: steadyPool, Name: "steady", DHCHAP: true, DHCHAPKeyGeneration: 1},
+			pool:    controlplane.StoragePool{UUID: steadyPool, Name: "steady", DHCHAP: true, DHCHAPKeys: &controlplane.PoolDHCHAPKeys{Generation: 1}},
 			volumes: []string{steadyLvol},
 		},
 		{
@@ -98,8 +98,8 @@ func (f *fakeControlPlane) rotate(pending bool) {
 	defer f.mu.Unlock()
 	for _, p := range f.pools {
 		if p.pool.UUID == rotatingPool {
-			p.pool.DHCHAPKeyGeneration++
-			p.pool.DHCHAPRotationPending = pending
+			p.pool.DHCHAPKeys.Generation++
+			p.pool.DHCHAPKeys.RotationPending = pending
 		}
 	}
 }
@@ -110,7 +110,7 @@ func (f *fakeControlPlane) settle() {
 	defer f.mu.Unlock()
 	for _, p := range f.pools {
 		if p.pool.UUID == rotatingPool {
-			p.pool.DHCHAPRotationPending = false
+			p.pool.DHCHAPKeys.RotationPending = false
 		}
 	}
 }
@@ -176,7 +176,7 @@ func (c *fakeClient) LvolConnections(
 		}
 		auth := "--hostnqn=" + host
 		if p.pool.DHCHAP {
-			secret, ctrlSecret := secrets(p.pool.UUID, p.pool.DHCHAPKeyGeneration)
+			secret, ctrlSecret := secrets(p.pool.UUID, p.pool.DHCHAPKeys.Generation)
 			auth += " --dhchap-secret=" + secret + " --dhchap-ctrl-secret=" + ctrlSecret
 		}
 		var out []*controlplane.LvolConnectResp
