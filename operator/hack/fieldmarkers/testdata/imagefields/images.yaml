@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
+# The image list the image-field fixtures name entries of.
+version: 1
+images:
+  spdkcsi:
+    image: quay.io/simplyblock-io/spdkcsi:v1.0.0
+  simplyblock:
+    image: quay.io/simplyblock-io/simplyblock:1.0.0
+  node-agent:
+    image: quay.io/simplyblock-io/simplyblock:1.0.0
+    scope: StorageCluster
+  rebalancer:
+    image: quay.io/simplyblock-io/simplyblock-rebalancer:v1.0.0
+    scope: StorageCluster
+  ultra:
+    image: quay.io/simplyblock-io/ultra:1.0.0
+    scope: StorageCluster
+  csi-provisioner:
+    image: quay.io/simplyblock-io/csi-provisioner:v5.1.0

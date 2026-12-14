@@ -891,6 +891,9 @@ every image an object's spec sets. These are the fields, by kind:
 | `StorageNode`       | `spec.config.spdkImage`, `spec.config.spdkProxyImage`             | `ultra`, `spdk-proxy` |
 | `ObjectStore`       | `spec.image`, optional from Phase 1 (§4.2)                        | `objectstore-gateway` |
 
+The proxy and talosctl fields carry `+simplyblock:image=-` until the list
+holds their entries (§4.2), so the table maps them to nothing yet.
+
 The control plane's image is also the default of the storage node agent, which
 the API documents today: a node agent runs `spec.source.local.image`, or a
 managed control plane's `spec.source.managed.storageNodeImage`, where its

@@ -189,6 +189,7 @@ type UpgradeSpec struct {
 	// ControlPlane.spec.source.managed.image when the operation succeeds, so the
 	// entity keeps describing what is running.
 	// +kubebuilder:validation:Required
+	// +simplyblock:image=-
 	Image crdtypes.ImageReference `json:"image"`
 }
 

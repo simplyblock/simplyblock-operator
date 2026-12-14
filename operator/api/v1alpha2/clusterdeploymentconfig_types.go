@@ -980,6 +980,7 @@ type ClusterDeploymentConfigSpec struct {
 	// Images are the container images this deployment pins. Unstated, each field
 	// the expansion would write keeps its own default.
 	// +optional
+	// +simplyblock:image=-
 	Images *DeploymentImages `json:"images,omitempty"`
 
 	// NodeSets are the nodes the deployment is made of. At least one, and at

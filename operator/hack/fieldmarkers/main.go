@@ -114,6 +114,10 @@ var (
 // parseMarker splits the text after +simplyblock: into the marker and its
 // arguments, and refuses a marker or a writer it does not know.
 func parseMarker(text string) (mark, error) {
+	// +simplyblock:image is the image table's (images.go), not an annotation.
+	if strings.HasPrefix(text, markerImage+"=") {
+		return mark{name: markerImage}, nil
+	}
 	name, args, hasArgs := strings.Cut(text, ":")
 	if _, known := annotationKeys[name]; !known {
 		return mark{}, fmt.Errorf("unknown marker +simplyblock:%s (known: +simplyblock:%s, +simplyblock:%s, +simplyblock:%s)",
@@ -395,6 +399,9 @@ func walk(t types.Type, prefix string, segs []string, modulePrefix string, marks
 			path = join(prefix, name)
 			fieldSegs = append(segs[:len(segs):len(segs)], name)
 			for _, m := range marks[field.Pos()] {
+				if m.name == markerImage {
+					continue
+				}
 				if f.paths[m.name] == nil {
 					f.paths[m.name] = map[string]bool{}
 				}
@@ -658,7 +665,17 @@ func run(crdDir string) error {
 func main() {
 	webhookOut := flag.String("webhook", "",
 		"write the operator-managed-fields table to this Go file instead of printing annotations")
+	imagesOut := flag.String("images", "",
+		"write the image table to this Go file from the API packages given as arguments")
+	listPath := flag.String("list", "", "the image list whose entries -images checks the markers against")
 	flag.Parse()
+	if *imagesOut != "" {
+		if err := writeImages(*imagesOut, *listPath, flag.Args()...); err != nil {
+			fmt.Fprintln(os.Stderr, "fieldmarkers:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if flag.NArg() != 1 {
 		fmt.Fprintln(os.Stderr, "usage: fieldmarkers [-webhook <file.go>] <crd-bases-dir>")
 		os.Exit(2)

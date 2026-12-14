@@ -39,6 +39,7 @@ type ObjectStoreSpec struct {
 	// the gateway's are not released together, so there is no sensible
 	// default.
 	// +kubebuilder:validation:Required
+	// +simplyblock:image=objectstore-gateway
 	Image crdtypes.ImageReference `json:"image"`
 
 	// ImagePullPolicy controls when that image is pulled. Defaults to Always:

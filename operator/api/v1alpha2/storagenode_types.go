@@ -183,6 +183,7 @@ type StorageNodeConfig struct {
 	// which is what makes a phased image rollout expressible per node.
 	// +optional
 	// +simplyblock:invisible
+	// +simplyblock:image=ultra
 	SpdkImage string `json:"spdkImage,omitempty"`
 
 	// SpdkImagePullPolicy controls when that image is pulled, and defaults to
@@ -202,6 +203,7 @@ type StorageNodeConfig struct {
 	// SpdkProxyImage overrides the SPDK proxy image for this node.
 	// +optional
 	// +simplyblock:invisible
+	// +simplyblock:image=-
 	SpdkProxyImage string `json:"spdkProxyImage,omitempty"`
 
 	// SpdkProxyImagePullPolicy controls when that image is pulled. It is stated

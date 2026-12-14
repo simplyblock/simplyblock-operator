@@ -146,6 +146,7 @@ type StretchedClusterSpec struct {
 	// so the images are stated once for both. Unstated, each site's expansion
 	// keeps its own defaults.
 	// +optional
+	// +simplyblock:image=-
 	Images *DeploymentImages `json:"images,omitempty"`
 
 	// Approved is the review gate for both drafts. One-way. The leader's draft

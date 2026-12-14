@@ -59,29 +59,35 @@ const (
 type SidecarImages struct {
 	// Provisioner is csi-provisioner, on the controller plugin.
 	// +optional
+	// +simplyblock:image=csi-provisioner
 	Provisioner crdtypes.ImageReference `json:"provisioner,omitempty"`
 
 	// Attacher is csi-attacher, on the controller plugin.
 	// +optional
+	// +simplyblock:image=csi-attacher
 	Attacher crdtypes.ImageReference `json:"attacher,omitempty"`
 
 	// Resizer is csi-resizer, on the controller plugin.
 	// +optional
+	// +simplyblock:image=csi-resizer
 	Resizer crdtypes.ImageReference `json:"resizer,omitempty"`
 
 	// Snapshotter is csi-snapshotter, on the controller plugin. It is this
 	// driver's sidecar and not the cluster's snapshot-controller, whose image
 	// is not overridable here because that component belongs to the cluster.
 	// +optional
+	// +simplyblock:image=csi-snapshotter
 	Snapshotter crdtypes.ImageReference `json:"snapshotter,omitempty"`
 
 	// HealthMonitor is csi-external-health-monitor-controller, on the
 	// controller plugin.
 	// +optional
+	// +simplyblock:image=csi-external-health-monitor-controller
 	HealthMonitor crdtypes.ImageReference `json:"healthMonitor,omitempty"`
 
 	// NodeDriverRegistrar is node-driver-registrar, on the node plugin.
 	// +optional
+	// +simplyblock:image=csi-node-driver-registrar
 	NodeDriverRegistrar crdtypes.ImageReference `json:"nodeDriverRegistrar,omitempty"`
 
 	// CSIAddons is the kubernetes-csi-addons sidecar, on the controller
@@ -94,6 +100,7 @@ type SidecarImages struct {
 	// Unlike the other sidecars above, this one's upstream home is the
 	// csi-addons project's own registry (quay.io/csiaddons), not simplyblock's.
 	// +optional
+	// +simplyblock:image=csi-addons
 	CSIAddons crdtypes.ImageReference `json:"csiAddons,omitempty"`
 }
 
@@ -145,6 +152,7 @@ type DriverPNFSMDS struct {
 	// pnfs-mds-, so a deployment that states nothing runs the image belonging
 	// to the operator reconciling it.
 	// +optional
+	// +simplyblock:image=pnfs-mds
 	Image crdtypes.ImageReference `json:"image,omitempty"`
 
 	// Resources are each pod's requests and limits, so every standby adds
@@ -234,6 +242,7 @@ type SimplyblockDriverSpec struct {
 	// deployment that states nothing runs the driver belonging to the operator
 	// reconciling it, which is the pairing the release was tested as.
 	// +optional
+	// +simplyblock:image=spdkcsi
 	Image crdtypes.ImageReference `json:"image,omitempty"`
 
 	// ImagePullPolicy controls when that image is pulled. It defaults to Always

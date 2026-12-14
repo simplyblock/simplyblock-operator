@@ -400,6 +400,7 @@ type VolumeMigrationSettings struct {
 	// +optional
 	// +k8s:immutable
 	// +simplyblock:advanced
+	// +simplyblock:image=rebalancer
 	RebalancerImage *string `json:"rebalancerImage,omitempty"`
 
 	// DataRealignment tunes the post-migration realignment.
@@ -637,6 +638,7 @@ type StorageNodesSpec struct {
 	// it hands the version back to the ControlPlane.
 	// +optional
 	// +simplyblock:advanced
+	// +simplyblock:image=node-agent
 	Image crdtypes.ImageReference `json:"image,omitempty"`
 
 	// ImagePullPolicy controls when that image is pulled. It defaults to Always
@@ -659,12 +661,14 @@ type StorageNodesSpec struct {
 	// effect at each node's next restart, and nothing restarts a node because
 	// it changed.
 	// +optional
+	// +simplyblock:image=ultra
 	SpdkImage crdtypes.ImageReference `json:"spdkImage,omitempty"`
 
 	// SpdkProxyImage is the SPDK proxy image every storage node of this cluster
 	// runs, unless the node's own spec.config.spdkProxyImage overrides it. It
 	// resolves like SpdkImage, against status.defaultSpdkProxyImage.
 	// +optional
+	// +simplyblock:image=-
 	SpdkProxyImage crdtypes.ImageReference `json:"spdkProxyImage,omitempty"`
 
 	// MgmtInterface is the management network interface storage nodes bind.
@@ -794,6 +798,7 @@ type StorageNodesSpec struct {
 	// +optional
 	// +k8s:immutable
 	// +simplyblock:advanced
+	// +simplyblock:image=-
 	TalosctlImage string `json:"talosctlImage,omitempty"`
 
 	// TalosMachineConfig is who writes a Talos worker's machine config: the
