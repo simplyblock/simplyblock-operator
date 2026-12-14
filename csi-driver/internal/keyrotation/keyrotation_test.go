@@ -78,11 +78,17 @@ type fakeControlPlane struct {
 func newFakeControlPlane() *fakeControlPlane {
 	return &fakeControlPlane{pools: []*fakePool{
 		{
-			pool:    controlplane.StoragePool{UUID: rotatingPool, Name: "rotating", DHCHAP: true, DHCHAPKeys: &controlplane.PoolDHCHAPKeys{Generation: 1}},
+			pool: controlplane.StoragePool{
+				UUID: rotatingPool, Name: "rotating", DHCHAP: true,
+				DHCHAPKeys: &controlplane.PoolDHCHAPKeys{Generation: 1},
+			},
 			volumes: []string{sharedLvol, "0000000c-0000-4000-8000-00000000000c", plainLvol},
 		},
 		{
-			pool:    controlplane.StoragePool{UUID: steadyPool, Name: "steady", DHCHAP: true, DHCHAPKeys: &controlplane.PoolDHCHAPKeys{Generation: 1}},
+			pool: controlplane.StoragePool{
+				UUID: steadyPool, Name: "steady", DHCHAP: true,
+				DHCHAPKeys: &controlplane.PoolDHCHAPKeys{Generation: 1},
+			},
 			volumes: []string{steadyLvol},
 		},
 		{
