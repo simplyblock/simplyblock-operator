@@ -78,6 +78,8 @@ func TestKustomizeReconcileLagRulesMatch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the Kustomize install has no reconcile lag rules: %v", err)
 	}
+	// A checkout with core.autocrlf writes the file with CRLF line endings.
+	got = bytes.ReplaceAll(got, []byte("\r\n"), []byte("\n"))
 	if !bytes.Equal(got, want) {
 		t.Errorf("%s is not what the reconcile lag rules make; rerun this test with -update-kustomize-rules",
 			kustomizeReconcileLagRulesFile)
