@@ -37,19 +37,16 @@ resources:
 # NodeHealthCheck's access to the storage fence remediation (two-node clusters
 # with host fencing).
 - storagefence_remediation_ext_role.yaml
-# The Kubebuilder scaffold also produces Admin, Editor, and Viewer ClusterRoles
-# for the remaining CRDs below. Those are not consumed by the operator itself.
-# They will be replaced with aggregation roles in a follow-up; until then they
-# remain installed for backward compatibility.
-- task_admin_role.yaml
+# Editor and Viewer ClusterRoles for the kinds the aggregation roles above do
+# not cover. The operator does not use them: a cluster administrator binds them
+# to grant a user one kind in a namespace. The editor role lists its verbs
+# explicitly. The scaffold's Admin roles granted every verb ('*') and were
+# removed (#192); bind the matching editor role instead.
 - task_editor_role.yaml
 - task_viewer_role.yaml
-- storagenodeset_admin_role.yaml
 - storagenodeset_editor_role.yaml
 - storagenodeset_viewer_role.yaml
-- storagebackup_admin_role.yaml
 - storagebackup_editor_role.yaml
 - storagebackup_viewer_role.yaml
-- storagegroupbackup_admin_role.yaml
 - storagegroupbackup_editor_role.yaml
 - storagegroupbackup_viewer_role.yaml
