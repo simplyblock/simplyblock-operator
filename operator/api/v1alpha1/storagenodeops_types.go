@@ -147,6 +147,14 @@ type StorageNodeOpsSpec struct {
 	// +optional
 	ReattachVolume *bool `json:"reattachVolume,omitempty"`
 
+	// WipeCorruptJM lets the restart wipe the node's journal (JM) if it cannot
+	// be loaded, and resync it from the other nodes. A restart never wipes the
+	// journal unless this is set, and the control plane still refuses unless
+	// every journal on the device has an online copy on another node. The wipe
+	// cannot be undone. Only applicable when action=restart.
+	// +optional
+	WipeCorruptJM bool `json:"wipeCorruptJM,omitempty"`
+
 	// NewSsdPcie lists additional NVMe PCIe addresses to bind on the target host
 	// during a migration. Passed through to the control-plane restart as
 	// new_ssd_pcie. Only applicable when action=migrate.
