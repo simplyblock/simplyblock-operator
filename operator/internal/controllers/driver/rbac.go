@@ -96,12 +96,13 @@ var clusterRoleRules = map[string][]rbacv1.PolicyRule{
 		rule(storage, []string{"csinodes"}, "get", "list", "watch"),
 		rule(core, []string{"nodes"}, "get", "list", "watch"),
 		rule(storage, []string{"volumeattachments"}, "get", "list", "watch"),
-		// The consistency-group watcher's pre-join live migration: a volume
-		// labeled into a group while it lives off the group's pinned node is
-		// moved there first through a VolumeMigration, which the operator
-		// runs (co-location design §5). It creates and reads its own
-		// requests; it never updates or deletes one.
-		rule(simplyblock, []string{"volumemigrations"}, "get", "create"),
+		// The consistency-group watcher's pre-join live migration, taken with
+		// the JoinConsistencyGroup operation turned off: a volume labeled into
+		// a group while it lives off the group's pinned node is moved there
+		// first through a Migrate PersistentVolumeOps, which the operator runs
+		// (co-location design §5). The operation names its target StorageNode,
+		// which the watcher finds by the backend UUID the node reports.
+		rule(simplyblock, []string{"storagenodes"}, "get", "list"),
 		// The consistency-group watcher's join: a label added to an existing
 		// volume becomes one JoinConsistencyGroup PersistentVolumeOps, which the
 		// operator runs and whose phase the watcher reports. It never updates

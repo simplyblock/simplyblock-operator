@@ -56,9 +56,9 @@ type membershipClient interface {
 }
 
 // migrationRequester asks the operator to live-migrate a PersistentVolume's
-// backing volume to a storage node, through a VolumeMigration: the operator
-// attaches the target paths on the consumer host before the backend moves the
-// data, which only it can do. Ensure creates the request once (by name) and
+// backing volume to a storage node, through a PersistentVolumeOps with action
+// Migrate: the operator attaches the target paths on the consumer host before
+// the backend moves the data, which only it can do. Ensure creates the request once (by name) and
 // reports its phase; "" while the operator has not picked it up.
 type migrationRequester interface {
 	Ensure(ctx context.Context, name, pvName, targetNodeUUID string) (string, error)
@@ -105,7 +105,7 @@ type cgMembershipWatcher struct {
 // the annotation helpers degrade without an in-cluster config.
 //
 // dyn, when non-nil, lets the watcher request the pre-join live migration of a
-// volume off its group's pinned node (a VolumeMigration); without it an
+// volume off its group's pinned node (a Migrate operation); without it an
 // off-pin join stays refused.
 func StartConsistencyGroupLabelWatcher(
 	ctx context.Context, kube kubernetes.Interface, dyn dynamic.Interface, driverName string,
@@ -296,7 +296,7 @@ func (w *cgMembershipWatcher) requestColocation(
 	return nil
 }
 
-// preJoinMigrationName is the VolumeMigration a late join requests for a
+// preJoinMigrationName is the Migrate operation a late join requests for a
 // volume: one per volume, so a resync finds the request it already made.
 func preJoinMigrationName(lvolID string) string { return "cg-join-" + lvolID }
 
@@ -472,32 +472,25 @@ func (w *cgMembershipWatcher) joinRefused(
 		return fmt.Errorf("request the pre-join migration of %s: %w", pvName, err)
 	}
 	switch phase {
-	case migrationCompleted:
+	case opsSucceeded:
 		// Moved: the placement precondition holds now. The resync or the next
 		// PVC event joins; joining here would race the backend's record switch
 		// of the last subsystem sibling.
 		w.recorder.Eventf(pvc, corev1.EventTypeNormal, "ConsistencyGroupMigrated",
 			"volume moved to the group's node %s; joining consistency group %q on the next pass",
 			plan.TargetNodeID, label)
-	case migrationFailed, migrationAborted:
+	case opsFailed, opsAborted:
 		w.recorder.Eventf(pvc, corev1.EventTypeWarning, "ConsistencyGroupMigrationFailed",
-			"the migration to consistency group %q's node %s ended %s; delete VolumeMigration %s to retry",
+			"the migration to consistency group %q's node %s ended %s; delete PersistentVolumeOps %s to retry",
 			label, plan.TargetNodeID, phase, name)
 	default:
 		w.recorder.Eventf(pvc, corev1.EventTypeNormal, "ConsistencyGroupMigrating",
 			"volume is off consistency group %q's node: migrating it (with %d volume(s) of its "+
-				"subsystem) to node %s through VolumeMigration %s before the join", label,
+				"subsystem) to node %s through PersistentVolumeOps %s before the join", label,
 			len(plan.MigrateLvolIDs), plan.TargetNodeID, name)
 	}
 	return nil
 }
-
-// The VolumeMigration phases the watcher acts on (operator api/v1alpha1).
-const (
-	migrationCompleted = "Completed"
-	migrationFailed    = "Failed"
-	migrationAborted   = "Aborted"
-)
 
 // colocateMember moves a current member into its group's subsystem when the
 // watcher is configured to; a refusal (moves disabled, or a connected host and

@@ -135,8 +135,9 @@ above follow for the new group. A volume never rejoins a group it has left
 provisioned. The CSI controller's membership watcher
 (`csi-driver/internal/csi/controller/cg_membership_watcher.go`) watches PVCs for
 the label and calls the control plane's members endpoint. A join refused for
-placement becomes a `VolumeMigration` named `cg-join-<lvol>` to the pinned
-node, and the watcher joins on the next pass once it completed. After the join
+placement becomes a `PersistentVolumeOps` with action `Migrate` named
+`cg-join-<lvol>` to the pinned node, and the watcher joins on the next pass once
+it succeeded. After the join
 it can call `POST .../members/{lvol}/colocate`, gated by `SPDKCSI_CG_COLOCATE`,
 which is off by default.
 
@@ -722,8 +723,8 @@ The watcher keeps its trigger: a PVC informer, Add and Update events, and a
 5-minute resync. Its `join` path changes. For a bound PVC whose label names a
 group and whose volume belongs to no group, it ensures a `PersistentVolumeOps`
 named `cg-join-<lvol>-<group>` exists, with action `JoinConsistencyGroup` and the
-label's group name, and reports its phase as an event, as it reports a
-`VolumeMigration` phase today. A failed operation is left in place, and the
+label's group name, and reports its phase as an event, as it reports the
+pre-join `Migrate` operation's phase. A failed operation is left in place, and the
 watcher does not recreate it until it is deleted, which is the retry a user asks
 for. Label removal still detaches directly.
 
@@ -762,7 +763,7 @@ volume whose operation failed after `Joining`: it is a member, so deleting the
 failed operation does not make the watcher retry it.
 
 The watcher's direct `JoinConsistencyGroupMember` and `ColocateConsistencyGroupMember`
-calls, and the `VolumeMigration` it requests, are no longer used when
+calls, and the pre-join `Migrate` operation it requests, are no longer used when
 `SPDKCSI_CG_JOIN_OPERATION` is on (§10).
 
 ### 8.2 The Reconciler
@@ -911,12 +912,12 @@ that root vanish anyway, the commit roots the subsystem on the first mover.
 
 ## 10. Configuration
 
-| Field                                                     | Type  | Default | Description                                                                                                              |
-|-----------------------------------------------------------|-------|---------|--------------------------------------------------------------------------------------------------------------------------|
-| `spec.joinConsistencyGroup.suspendTimeoutSeconds`         | int32 | 10      | Longest time any host holds I/O. 1 to 30. Immutable                                                                      |
-| `SPDKCSI_DM_INDIRECTION` (CSI node)                       | bool  | `true`  | Stage fresh volumes of every shape behind `dmLinear`. Read at stage time only                                            |
-| `spec.disableDeviceMapperIndirection` (SimplyblockDriver) | bool  | `false` | `true` renders `SPDKCSI_DM_INDIRECTION=false` on the node plugin                                                         |
-| `SPDKCSI_CG_JOIN_OPERATION` (CSI controller)              | bool  | `true`  | The watcher creates `JoinConsistencyGroup` operations. Off, it falls back to today's join and pre-join `VolumeMigration` |
+| Field                                                     | Type  | Default | Description                                                                                                                       |
+|-----------------------------------------------------------|-------|---------|-----------------------------------------------------------------------------------------------------------------------------------|
+| `spec.joinConsistencyGroup.suspendTimeoutSeconds`         | int32 | 10      | Longest time any host holds I/O. 1 to 30. Immutable                                                                               |
+| `SPDKCSI_DM_INDIRECTION` (CSI node)                       | bool  | `true`  | Stage fresh volumes of every shape behind `dmLinear`. Read at stage time only                                                     |
+| `spec.disableDeviceMapperIndirection` (SimplyblockDriver) | bool  | `false` | `true` renders `SPDKCSI_DM_INDIRECTION=false` on the node plugin                                                                  |
+| `SPDKCSI_CG_JOIN_OPERATION` (CSI controller)              | bool  | `true`  | The watcher creates `JoinConsistencyGroup` operations. Off, it falls back to the direct join and the pre-join `Migrate` operation |
 
 `SPDKCSI_CG_COLOCATE` and `SPDKCSI_CG_CLIENT_SWAP_READY` are removed once
 `SPDKCSI_CG_JOIN_OPERATION` is on by default, because the operation reads each
@@ -1027,9 +1028,10 @@ Those rows are not cut.
   be flipped. When it is attached and in a moving set, the operation fails at
   `AttachingPaths` and names the PVC. Restarting its pod restages it with the
   indirection, and deleting the failed operation lets the watcher retry.
-- **The pre-join `VolumeMigration` path.** With `SPDKCSI_CG_JOIN_OPERATION` on,
-  the watcher no longer creates `cg-join-*` `VolumeMigration` objects. Existing
-  ones run to completion and are left as they are.
+- **The pre-join migration path.** With `SPDKCSI_CG_JOIN_OPERATION` on, the
+  watcher no longer creates `cg-join-<lvol>` `Migrate` operations. With it off,
+  the watcher requests one, naming the `StorageNode` that reports the group's
+  node. It requested a `VolumeMigration` until that kind was retired (#269).
 - **The sbcli colocate endpoint.** `POST .../members/{id}/colocate` and the
   flip-victim logic stay for unattached volumes and are not called by this flow.
   `NAMESPACE_MOVES_ENABLED` stays off. The subsystem-move resource is the only
