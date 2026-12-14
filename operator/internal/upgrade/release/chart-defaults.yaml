@@ -93,7 +93,7 @@ externallyManagedSecret:
 csiConfig:
   simplybk:
     # -- UUID of the simplyblock cluster. The Secret carries credentials only when this and
-    # `csiSecret.simplybk.secret` are set.
+    # `csiSecret.simplybk.secret` are set. Required with `csiSecret.simplybk.credentialsSecretRef`.
     uuid:
     # -- Management API endpoint. Empty uses the in-cluster `simplyblock-webappapi` service.
     ip:
@@ -118,18 +118,34 @@ csiConfig:
 # Configuration for the csiSecret
 csiSecret:
   simplybk:
-    # -- Cluster secret.
+    # -- Cluster secret, written into the `simplyblock-csi-secret-v2` Secret. Set this or
+    # `credentialsSecretRef`, not both.
     secret:
+    # The cluster secret kept out of the values, for a GitOps tool such as Argo
+    # CD that should not hold it: the chart writes no entry for the cluster, and
+    # lists it in the SimplyblockDriver's spec.remoteClusters with this Secret,
+    # the endpoint csiConfig.simplybk.ip names, and csiConfig.simplybk.uuid. The
+    # operator reads the Secret, checks it against the management API, writes
+    # the entry into simplyblock-csi-secret-v2, and rewrites it when the Secret
+    # changes. Needs a profile that renders the SimplyblockDriver (standalone or
+    # managed).
+    # -- Secret in the release namespace holding the cluster secret under the key `cluster_secret`,
+    # in place of `secret`. The operator writes the cluster's entry from it, and the SimplyblockDriver
+    # reports the result in `status.remoteClusters`. Requires `csiConfig.simplybk.uuid` and
+    # `deployment.profile` `standalone` or `managed`.
+    credentialsSecretRef:
 
 multiCluster:
   # -- Writes one entry per item in `multiCluster.clusters` instead of the single cluster above.
   enable: false
   # -- Storage clusters the CSI driver connects to, when `multiCluster.enable` is `true`. Each entry
-  # has `cluster_id`, `secret`, `workers`, `pool`, `storageClassName`, `stripeWidth`, and
-  # `stripeSize`, with the same meaning as the matching `csiConfig` and `csiSecret` values.
+  # has `cluster_id`, `secret` or `credentialsSecretRef`, `workers`, `pool`, `storageClassName`,
+  # `stripeWidth`, and `stripeSize`, with the same meaning as the matching `csiConfig` and
+  # `csiSecret` values.
   clusters:
   - cluster_id:
     secret:
+    credentialsSecretRef:
     workers:
     # As csiConfig.simplybk.pool, storageClassName, stripeWidth, and stripeSize, for this cluster.
     pool:

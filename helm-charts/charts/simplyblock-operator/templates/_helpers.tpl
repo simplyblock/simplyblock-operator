@@ -33,6 +33,41 @@ http://simplyblock-webappapi.{{ .Release.Namespace }}.svc:5000
 {{- end -}}
 
 {{/*
+The clusters whose secret the values do not carry, as a JSON list of the
+SimplyblockDriver's spec.remoteClusters items: the single cluster when
+csiSecret.simplybk.credentialsSecretRef is set, or, with multiCluster.enable,
+each multiCluster.clusters item that sets one. multiCluster replaces the single
+cluster here as it does in secret.yaml.
+
+The CSI pods the operator builds mount simplyblock-csi-secret-v2 by that name,
+and the operator writes entries into it, so a Secret the installer owns cannot
+stand in for it. The operator resolves a remote cluster's credentialsSecretRef
+(key cluster_secret) into an entry of that Secret, checks it against the
+management API, and rewrites the entry when the named Secret changes; listing
+the cluster there is how the chart hands it over.
+*/}}
+{{- define "simplyblock.csiRemoteClusters" -}}
+{{- $endpoint := include "simplyblock.controlPlaneAddr" . -}}
+{{- $remote := list -}}
+{{- if .Values.multiCluster.enable -}}
+{{-   range (default (list) .Values.multiCluster.clusters) -}}
+{{-     if .credentialsSecretRef -}}
+{{-       if .secret -}}
+{{-         fail (printf "multiCluster.clusters[] entry %v sets both secret and credentialsSecretRef: set one, credentialsSecretRef to keep the cluster secret out of the values." .cluster_id) -}}
+{{-       end -}}
+{{-       $remote = append $remote (dict "clusterID" (required "multiCluster.clusters[].cluster_id is required" .cluster_id) "endpoint" $endpoint "credentialsSecretRef" (dict "name" .credentialsSecretRef)) -}}
+{{-     end -}}
+{{-   end -}}
+{{- else if .Values.csiSecret.simplybk.credentialsSecretRef -}}
+{{-   if .Values.csiSecret.simplybk.secret -}}
+{{-     fail "csiSecret.simplybk.secret and csiSecret.simplybk.credentialsSecretRef are both set: set one, credentialsSecretRef to keep the cluster secret out of the values." -}}
+{{-   end -}}
+{{-   $remote = append $remote (dict "clusterID" (required "csiConfig.simplybk.uuid is required with csiSecret.simplybk.credentialsSecretRef: it is the cluster the named Secret holds the secret of" .Values.csiConfig.simplybk.uuid) "endpoint" $endpoint "credentialsSecretRef" (dict "name" .Values.csiSecret.simplybk.credentialsSecretRef)) -}}
+{{- end -}}
+{{- toJson $remote -}}
+{{- end -}}
+
+{{/*
 Volume named "tls" holding only ca.crt, for client-only consumers without mTLS.
 Projects ca.crt out of simplyblock-ca-bundle-tls, a Certificate issued by the
 chart's ClusterIssuer into the release namespace. The root CA secret lives in

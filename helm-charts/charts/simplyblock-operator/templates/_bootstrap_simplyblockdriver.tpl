@@ -133,5 +133,12 @@ spec:
   tls:
     enableTLS: {{ .Values.tls.enabled }}
     enableMutualTLS: {{ .Values.tls.mutual_enabled }}
+  {{- with include "simplyblock.csiRemoteClusters" . | fromJsonArray }}
+  # The clusters whose secret a credentialsSecretRef names instead of the
+  # values. The operator writes their entries into simplyblock-csi-secret-v2
+  # and reports each one in status.remoteClusters.
+  remoteClusters:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 {{- end }}
 {{- end -}}

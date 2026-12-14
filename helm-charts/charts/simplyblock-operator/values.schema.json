@@ -755,6 +755,28 @@
         }
       }
     },
+    "csiSecret": {
+      "type": "object",
+      "properties": {
+        "simplybk": {
+          "$ref": "#/definitions/csiClusterCredentials"
+        }
+      }
+    },
+    "multiCluster": {
+      "type": "object",
+      "properties": {
+        "clusters": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/definitions/csiClusterCredentials"
+          }
+        }
+      }
+    },
     "controlCenter": {
       "type": "object",
       "properties": {
@@ -876,6 +898,43 @@
     }
   },
   "definitions": {
+    "csiClusterCredentials": {
+      "description": "Where the CSI driver gets one cluster's secret: inline in secret, or from the Secret credentialsSecretRef names, never both.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "credentialsSecretRef": {
+          "description": "Name of a Secret in the release namespace, a DNS-1123 subdomain.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 253,
+          "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*)?$"
+        }
+      },
+      "if": {
+        "properties": {
+          "secret": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "secret"
+        ]
+      },
+      "then": {
+        "properties": {
+          "credentialsSecretRef": {
+            "description": "Empty while secret is set: credentialsSecretRef replaces the inline secret.",
+            "maxLength": 0
+          }
+        }
+      }
+    },
     "imageReference": {
       "description": "A container image reference from any registry, mirrors included, carrying a tag, a digest, or both. Mirrors the crdtypes.ImageReference pattern in atlas-lib.",
       "type": "string",

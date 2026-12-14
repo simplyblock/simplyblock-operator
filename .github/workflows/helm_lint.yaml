@@ -71,6 +71,11 @@ jobs:
           make -C operator yq
           helm-charts/scripts/test-hub-work-agent-values.sh
 
+      - name: CSI credentials values
+        run: |
+          make -C operator yq
+          helm-charts/scripts/test-csi-credentials-values.sh
+
       - name: KMS setup script
         run: helm-charts/scripts/test-setup-kms.sh
 

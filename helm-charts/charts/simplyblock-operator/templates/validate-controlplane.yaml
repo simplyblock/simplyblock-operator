@@ -75,3 +75,14 @@ The lookup finds nothing on a fresh install, so only an upgrade can trip this.
 {{- end -}}
 
 
+
+{{/*
+A credentialsSecretRef reaches the CSI driver through the SimplyblockDriver the
+chart renders, and the empty profile renders none: the reference would be
+dropped and the cluster left out of simplyblock-csi-secret-v2 without a word.
+The administrator who writes the SimplyblockDriver lists the cluster in its
+spec.remoteClusters instead.
+*/}}
+{{- if and (ne (include "simplyblock.rendersCSIDriver" .) "true") (include "simplyblock.csiRemoteClusters" . | fromJsonArray) -}}
+{{- fail "csiSecret.simplybk.credentialsSecretRef and multiCluster.clusters[].credentialsSecretRef are handed to the operator through the SimplyblockDriver the chart renders, and deployment.profile=empty renders none. List the cluster in spec.remoteClusters of the SimplyblockDriver you write (clusterID, endpoint, credentialsSecretRef.name), or use deployment.profile standalone or managed." -}}
+{{- end -}}
