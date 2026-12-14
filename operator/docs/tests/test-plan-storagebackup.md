@@ -119,6 +119,8 @@ File: `operator/internal/controllers/backup/storagebackupops_restore_test.go`
 | U-48 | The restored claim's filesystem matches `status.source.fsType`                                                        | Positive   | —                                                       |
 | U-89 | A Block backup is restored as a Block volume and claim, not formatted on first mount (2026-10-28-restore-volume-mode) | Regression | `TestRestoreOfABlockBackupProducesABlockClaim`          |
 | U-90 | `spec.restore.volumeMode` sets the mode of a backup that recorded none (2026-10-28-restore-volume-mode)               | Regression | `TestRestoreVolumeModeFromTheRequestOverridesTheBackup` |
+| U-91 | A restored volume carries its StorageClass's mount options (#314)                                                     | Regression | `TestRestoredVolumeCarriesTheClassMountOptions`         |
+| U-92 | Every volume of a group restore carries its StorageClass's mount options (#314)                                       | Regression | `TestGroupRestoredVolumesCarryTheClassMountOptions`     |
 | U-49 | The backup is not `Available`: the restore is refused                                                                 | Negative   | —                                                       |
 | U-50 | `AwaitingVolume` holds until the control plane reports the volume restored                                            | Negative   | —                                                       |
 | U-51 | An abort during `Validating`: `Aborted`, and nothing was created                                                      | Positive   | —                                                       |

@@ -349,6 +349,10 @@ func (r *StorageBackupOpsReconciler) ensureMemberVolume(
 	if err != nil {
 		return err
 	}
+	mountOptions, err := r.classMountOptions(ctx, storageClass)
+	if err != nil {
+		return err
+	}
 	pv := &corev1.PersistentVolume{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:        name,
@@ -357,6 +361,7 @@ func (r *StorageBackupOpsReconciler) ensureMemberVolume(
 		},
 		Spec: corev1.PersistentVolumeSpec{
 			StorageClassName:              storageClass,
+			MountOptions:                  mountOptions,
 			Capacity:                      corev1.ResourceList{corev1.ResourceStorage: restoredSize(backup)},
 			AccessModes:                   []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
 			VolumeMode:                    restoredVolumeMode(ops, backup),
