@@ -50,7 +50,7 @@ func coordinatorFixture(t *testing.T, standbys int32, replicas int32, api *mdsst
 	scheme := reconcilerScheme(t)
 	objs := append([]client.Object{d, sts}, extra...)
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).WithStatusSubresource(d).Build()
-	r := &SimplyblockDriverReconciler{
+	r := &SimplyblockDriverReconciler{Images: testResolver(t),
 		Client: c, Scheme: scheme, Snapshots: fixedSnapshotAPI{served: true}, Recorder: events.NewFakeRecorder(50),
 		MDSState: &mdsstate.Coordinator{
 			APIFor:     func(context.Context, string) (mdsstate.VolumeAPI, error) { return api, nil },
@@ -133,7 +133,7 @@ func TestADriverReconcileFinalizesADeletedStatefulSet(t *testing.T) {
 
 	scheme := reconcilerScheme(t)
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(d, sts).WithStatusSubresource(d).Build()
-	r := &SimplyblockDriverReconciler{
+	r := &SimplyblockDriverReconciler{Images: testResolver(t),
 		Client: c, Scheme: scheme, Snapshots: fixedSnapshotAPI{served: true},
 		MDSState: &mdsstate.Coordinator{
 			Client: c,

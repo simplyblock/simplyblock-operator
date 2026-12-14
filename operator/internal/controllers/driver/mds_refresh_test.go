@@ -20,7 +20,7 @@ func reconcileWithMDS(t *testing.T, sts *appsv1.StatefulSet) *appsv1.StatefulSet
 	scheme := reconcilerScheme(t)
 	d := withMDS(testDriver("simplyblock"))
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(d, sts).WithStatusSubresource(d).Build()
-	r := &SimplyblockDriverReconciler{Client: c, Scheme: scheme, Snapshots: fixedSnapshotAPI{served: true}}
+	r := &SimplyblockDriverReconciler{Images: testResolver(t), Client: c, Scheme: scheme, Snapshots: fixedSnapshotAPI{served: true}}
 	if _, err := r.Reconcile(context.Background(), requestFor(d)); err != nil {
 		t.Fatalf("reconcile: %v", err)
 	}

@@ -39,6 +39,7 @@ import (
 	"github.com/simplyblock/atlas/nfsexport/nfsexportrpc"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/driver"
+	"github.com/simplyblock/simplyblock-operator/internal/images/imagestest"
 	"github.com/simplyblock/simplyblock-operator/internal/mdsfailover"
 	"github.com/simplyblock/simplyblock-operator/internal/mdsstate"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
@@ -196,6 +197,7 @@ func newFailoverWorld(t *testing.T, objects ...client.Object) *failoverWorld {
 	flows := &fakeFlows{}
 	guests := newFakeGuests()
 	exports := &NFSExportReconciler{
+		Images: imagestest.Resolver(t),
 		Client: cl, Scheme: scheme, Recorder: events, OperatorNamespace: testOperatorNS, Flows: flows,
 	}
 	return &failoverWorld{

@@ -29,7 +29,7 @@ import (
 
 func mdsProxy(t *testing.T) *appsv1.DaemonSet {
 	t.Helper()
-	ds, err := MDSProxyDaemonSet(withMDS(testDriver("simplyblock")), false)
+	ds, err := MDSProxyDaemonSet(withMDS(testDriver("simplyblock")), mdsImageOf(t, withMDS(testDriver("simplyblock"))), false)
 	if err != nil {
 		t.Fatalf("MDSProxyDaemonSet: %v", err)
 	}
@@ -138,7 +138,7 @@ func reconcileDriver(t *testing.T, d *simplyblockv1alpha2.SimplyblockDriver, obj
 	t.Helper()
 	scheme := reconcilerScheme(t)
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(append(objs, d)...).WithStatusSubresource(d).Build()
-	r := &SimplyblockDriverReconciler{Client: c, Scheme: scheme, Snapshots: fixedSnapshotAPI{served: true}}
+	r := &SimplyblockDriverReconciler{Images: testResolver(t), Client: c, Scheme: scheme, Snapshots: fixedSnapshotAPI{served: true}}
 	if _, err := r.Reconcile(context.Background(), requestFor(d)); err != nil {
 		t.Fatalf("reconcile: %v", err)
 	}
@@ -174,7 +174,7 @@ func TestADriverWithAMetadataServerRunsTheProxy(t *testing.T) {
 
 func TestADriverWithoutAMetadataServerRemovesTheProxy(t *testing.T) {
 	withProxy := withMDS(testDriver("simplyblock"))
-	stale, err := MDSProxyDaemonSet(withProxy, false)
+	stale, err := MDSProxyDaemonSet(withProxy, mdsImageOf(t, withProxy), false)
 	if err != nil {
 		t.Fatalf("MDSProxyDaemonSet: %v", err)
 	}
@@ -203,7 +203,7 @@ func TestADriverWithoutAMetadataServerRemovesTheProxy(t *testing.T) {
 }
 
 func TestAProxyDaemonSetTheDriverDoesNotOwnIsLeftAlone(t *testing.T) {
-	stale, err := MDSProxyDaemonSet(withMDS(testDriver("simplyblock")), false)
+	stale, err := MDSProxyDaemonSet(withMDS(testDriver("simplyblock")), mdsImageOf(t, withMDS(testDriver("simplyblock"))), false)
 	if err != nil {
 		t.Fatalf("MDSProxyDaemonSet: %v", err)
 	}

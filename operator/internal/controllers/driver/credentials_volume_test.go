@@ -18,8 +18,8 @@ import (
 func TestTheCredentialsSecretDoesNotHoldThePluginsBack(t *testing.T) {
 	d := testDriver("simplyblock")
 	plugins := map[string][]corev1.Volume{
-		"node":       nodeDaemonSet(d, testImage).Spec.Template.Spec.Volumes,
-		"controller": controllerStatefulSet(d, testImage).Spec.Template.Spec.Volumes,
+		"node":       nodeDaemonSet(d, testImages).Spec.Template.Spec.Volumes,
+		"controller": controllerStatefulSet(d, testImages).Spec.Template.Spec.Volumes,
 	}
 	for plugin, volumes := range plugins {
 		v := volumeNamed(volumes, "csi-secret")

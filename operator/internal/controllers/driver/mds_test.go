@@ -17,6 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/images"
 )
 
 const testClusterID = "0f2ac1d3-9b7e-4c21-8a55-6d4e3f1b2c90"
@@ -36,7 +37,7 @@ func withMDS(d *simplyblockv1alpha2.SimplyblockDriver) *simplyblockv1alpha2.Simp
 
 func mdsObjects(t *testing.T, d *simplyblockv1alpha2.SimplyblockDriver) (*corev1.ServiceAccount, *appsv1.StatefulSet) {
 	t.Helper()
-	sa, sts, err := MDSObjects(d, testClusterID, nil)
+	sa, sts, err := MDSObjects(d, mdsImageOf(t, d), testClusterID, nil)
 	if err != nil {
 		t.Fatalf("MDSObjects: %v", err)
 	}
@@ -52,31 +53,38 @@ func runnerContainer(t *testing.T, sts *appsv1.StatefulSet) *corev1.Container {
 	return &containers[0]
 }
 
+// mdsImageUnder resolves d's metadata server image under the operator image
+// operator.
+func mdsImageUnder(t *testing.T, d *simplyblockv1alpha2.SimplyblockDriver, operator string) (string, error) {
+	t.Helper()
+	r := testResolver(t, func(c *images.Config) { c.OperatorImage = operator })
+	return MDSImage(t.Context(), r, d)
+}
+
 func TestMDSImageDefaultsToTheOperatorsBuildInTheDriversRepository(t *testing.T) {
-	t.Setenv(OperatorImageEnv, "quay.io/simplyblock-io/simplyblock-operator:v26.2.6")
 	d := withMDS(testDriver("simplyblock"))
 	d.Spec.PNFS.MDS.Image = ""
 
-	got, err := mdsImage(d)
+	got, err := mdsImageUnder(t, d, "quay.io/simplyblock-io/simplyblock-operator:v26.2.6")
 	if want := "quay.io/simplyblock-io/spdkcsi:pnfs-mds-v26.2.6"; err != nil || got != want {
-		t.Errorf("mdsImage = %q, %v, want %q", got, err, want)
+		t.Errorf("MDSImage = %q, %v, want %q", got, err, want)
 	}
 	if !imagePattern.MatchString(got) {
 		t.Errorf("the default %q does not satisfy the pattern the CRD enforces", got)
 	}
 
 	d.Spec.PNFS.MDS.Image = "docker.io/simplyblock/spdkcsi:pnfs-mds-pinned"
-	if got, err := mdsImage(d); err != nil || got != string(d.Spec.PNFS.MDS.Image) {
-		t.Errorf("mdsImage = %q, %v, want the spec's", got, err)
+	if got, err := mdsImageUnder(t, d, "quay.io/simplyblock-io/simplyblock-operator:v26.2.6"); err != nil ||
+		got != string(d.Spec.PNFS.MDS.Image) {
+		t.Errorf("MDSImage = %q, %v, want the spec's", got, err)
 	}
 }
 
 func TestMDSImageWithoutAnAnswerIsAnError(t *testing.T) {
-	t.Setenv(OperatorImageEnv, "")
 	d := withMDS(testDriver("simplyblock"))
 	d.Spec.PNFS.MDS.Image = ""
-	if got, err := mdsImage(d); err == nil {
-		t.Errorf("mdsImage = %q, want an error naming what to set", got)
+	if got, err := mdsImageUnder(t, d, ""); err == nil {
+		t.Errorf("MDSImage = %q, want an error naming what to set", got)
 	}
 }
 
@@ -211,7 +219,7 @@ func TestMDSPodReadinessAndShutdownFollowTheGuest(t *testing.T) {
 }
 
 func TestMDSObjectsNeedTheMDSSpec(t *testing.T) {
-	if _, _, err := MDSObjects(testDriver("simplyblock"), testClusterID, nil); err == nil {
+	if _, _, err := MDSObjects(testDriver("simplyblock"), mdsImageOf(t, testDriver("simplyblock")), testClusterID, nil); err == nil {
 		t.Error("MDSObjects rendered a metadata server for a driver without spec.pnfs.mds")
 	}
 }

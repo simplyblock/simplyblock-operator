@@ -15,6 +15,8 @@ import (
 	"github.com/simplyblock/atlas/ptr"
 	simplyblockv1alpha1 "github.com/simplyblock/simplyblock-operator/api/v1alpha1"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+
+	"github.com/simplyblock/simplyblock-operator/internal/images/imagestest"
 )
 
 const (
@@ -33,7 +35,7 @@ func newVMReconcilerForRealign(t *testing.T, objs ...client.Object) (*VolumeMigr
 	t.Helper()
 	scheme := newTestScheme(t, simplyblockv1alpha1.AddToScheme, corev1.AddToScheme)
 	cl := newTestClient(t, scheme, []client.Object{&simplyblockv1alpha2.StorageCluster{}}, objs...)
-	return &VolumeMigrationReconciler{Client: cl, Scheme: scheme, Recorder: events.NewFakeRecorder(16)}, cl
+	return &VolumeMigrationReconciler{Images: imagestest.Resolver(t), Client: cl, Scheme: scheme, Recorder: events.NewFakeRecorder(16)}, cl
 }
 
 func getClusterByName(t *testing.T, cl client.Client) *simplyblockv1alpha2.StorageCluster {

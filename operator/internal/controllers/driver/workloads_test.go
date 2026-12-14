@@ -50,9 +50,9 @@ func TestOneImageReachesBothPlugins(t *testing.T) {
 	d := testDriver("simplyblock")
 	d.Spec.Image = "quay.io/simplyblock-io/spdkcsi:the-spec-says-something-else"
 
-	node := containerNamed(nodeDaemonSet(d, resolved).Spec.Template.Spec.Containers, "csi-node")
+	node := containerNamed(nodeDaemonSet(d, driverImages{plugin: resolved, sidecars: testSidecars}).Spec.Template.Spec.Containers, "csi-node")
 	controller := containerNamed(
-		controllerStatefulSet(d, resolved).Spec.Template.Spec.Containers, "csi-controller")
+		controllerStatefulSet(d, driverImages{plugin: resolved, sidecars: testSidecars}).Spec.Template.Spec.Containers, "csi-controller")
 	if node == nil || controller == nil {
 		t.Fatal("a plugin container is missing")
 	}
@@ -65,7 +65,7 @@ func TestOneImageReachesBothPlugins(t *testing.T) {
 // driver's own socket rather than to whatever else the cluster runs.
 func TestEverySidecarIsAppliedAndAddressedToThisDriver(t *testing.T) {
 	d := testDriver("simplyblock")
-	sts := controllerStatefulSet(d, testImage)
+	sts := controllerStatefulSet(d, testImages)
 
 	want := []string{"csi-provisioner", "csi-snapshotter", "csi-attacher", "csi-resizer", "csi-health-monitor"}
 	for _, name := range want {
@@ -80,7 +80,7 @@ func TestEverySidecarIsAppliedAndAddressedToThisDriver(t *testing.T) {
 		}
 	}
 
-	registrar := containerNamed(nodeDaemonSet(d, testImage).Spec.Template.Spec.Containers, "csi-registrar")
+	registrar := containerNamed(nodeDaemonSet(d, testImages).Spec.Template.Spec.Containers, "csi-registrar")
 	if registrar == nil {
 		t.Fatal("csi-registrar is not applied")
 	}
@@ -95,7 +95,7 @@ func TestSnapshotterSidecarIsAppliedRegardlessOfTheToggle(t *testing.T) {
 	d := testDriver("simplyblock")
 	d.Spec.EnableVolumeSnapshots = ptr.To(false)
 
-	if containerNamed(controllerStatefulSet(d, testImage).Spec.Template.Spec.Containers, "csi-snapshotter") == nil {
+	if containerNamed(controllerStatefulSet(d, testImages).Spec.Template.Spec.Containers, "csi-snapshotter") == nil {
 		t.Error("the snapshotter sidecar was dropped, which is the cluster's controller's toggle and not its own")
 	}
 }
@@ -106,7 +106,7 @@ func TestSnapshotterSidecarIsAppliedRegardlessOfTheToggle(t *testing.T) {
 // and health-monitor if nothing ahead of them shifts.
 func TestCSIAddonsSidecarIsAppliedAfterThePlugin(t *testing.T) {
 	d := withCSIAddons(testDriver("simplyblock"))
-	containers := controllerStatefulSet(d, testImage).Spec.Template.Spec.Containers
+	containers := controllerStatefulSet(d, testImages).Spec.Template.Spec.Containers
 
 	if len(containers) != 7 {
 		t.Fatalf("got %d containers, want 7", len(containers))
@@ -131,7 +131,7 @@ func TestCSIAddonsSidecarIsAppliedAfterThePlugin(t *testing.T) {
 // connection attempt and deleting the CSIAddonsNode in a tight loop.
 func TestCSIAddonsSidecarAdvertisesItsOwnPod(t *testing.T) {
 	d := withCSIAddons(testDriver("simplyblock"))
-	c := containerNamed(controllerStatefulSet(d, testImage).Spec.Template.Spec.Containers, "csi-addons")
+	c := containerNamed(controllerStatefulSet(d, testImages).Spec.Template.Spec.Containers, "csi-addons")
 	if c == nil {
 		t.Fatal("csi-addons is not applied")
 	}
@@ -176,7 +176,7 @@ func TestCSIAddonsSidecarAdvertisesItsOwnPod(t *testing.T) {
 func TestDriverNameReachesTheKubeletPaths(t *testing.T) {
 	d := testDriver("simplyblock")
 	d.Spec.DriverName = altDriverName
-	ds := nodeDaemonSet(d, testImage)
+	ds := nodeDaemonSet(d, testImages)
 
 	registrar := containerNamed(ds.Spec.Template.Spec.Containers, "csi-registrar")
 	got, ok := argValue(registrar, "--kubelet-registration-path")
@@ -200,7 +200,7 @@ func TestNoObjectCarriesTheDefaultAlongsideAnOverride(t *testing.T) {
 	d := testDriver("simplyblock")
 	d.Spec.DriverName = altDriverName
 
-	ds := nodeDaemonSet(d, testImage)
+	ds := nodeDaemonSet(d, testImages)
 	for _, c := range ds.Spec.Template.Spec.Containers {
 		for _, a := range c.Args {
 			if strings.Contains(a, DefaultDriverName) {
@@ -221,7 +221,7 @@ func TestReplicasReachTheControllerOnly(t *testing.T) {
 	d := testDriver("simplyblock")
 	d.Spec.ControllerReplicas = ptr.To(int32(3))
 
-	sts := controllerStatefulSet(d, testImage)
+	sts := controllerStatefulSet(d, testImages)
 	if sts.Spec.Replicas == nil || *sts.Spec.Replicas != 3 {
 		t.Errorf("replicas = %v, want 3", sts.Spec.Replicas)
 	}
@@ -237,8 +237,8 @@ func TestPlacementReachesItsOwnPluginOnly(t *testing.T) {
 	d.Spec.ControllerNodeSelector = map[string]string{"role": "control"}
 	d.Spec.ControllerTolerations = []corev1.Toleration{{Key: "control", Operator: corev1.TolerationOpExists}}
 
-	ds := nodeDaemonSet(d, testImage).Spec.Template.Spec
-	sts := controllerStatefulSet(d, testImage).Spec.Template.Spec
+	ds := nodeDaemonSet(d, testImages).Spec.Template.Spec
+	sts := controllerStatefulSet(d, testImages).Spec.Template.Spec
 
 	if ds.NodeSelector["storage"] != "yes" || len(ds.NodeSelector) != 1 {
 		t.Errorf("node plugin nodeSelector = %v, want only the node pair", ds.NodeSelector)
@@ -263,17 +263,17 @@ func TestResourcesReachTheirOwnPlugin(t *testing.T) {
 	d.Spec.NodeResources = nodeReq
 	d.Spec.ControllerResources = ctrlReq
 
-	node := containerNamed(nodeDaemonSet(d, testImage).Spec.Template.Spec.Containers, "csi-node")
+	node := containerNamed(nodeDaemonSet(d, testImages).Spec.Template.Spec.Containers, "csi-node")
 	if got := node.Resources.Limits.Cpu().String(); got != "2" {
 		t.Errorf("node plugin cpu limit = %s, want 2", got)
 	}
-	controller := containerNamed(controllerStatefulSet(d, testImage).Spec.Template.Spec.Containers, "csi-controller")
+	controller := containerNamed(controllerStatefulSet(d, testImages).Spec.Template.Spec.Containers, "csi-controller")
 	if got := controller.Resources.Limits.Cpu().String(); got != "1" {
 		t.Errorf("controller plugin cpu limit = %s, want 1", got)
 	}
 	// The registrar is the node plugin's sidecar and takes no resource block:
 	// the chart gives it none, and inventing one is a restart nobody asked for.
-	registrar := containerNamed(nodeDaemonSet(d, testImage).Spec.Template.Spec.Containers, "csi-registrar")
+	registrar := containerNamed(nodeDaemonSet(d, testImages).Spec.Template.Spec.Containers, "csi-registrar")
 	if len(registrar.Resources.Limits) != 0 {
 		t.Errorf("csi-registrar has limits it did not have before: %v", registrar.Resources.Limits)
 	}
@@ -284,7 +284,7 @@ func TestResourcesReachTheirOwnPlugin(t *testing.T) {
 // Losing that is losing every attach in the cluster, so it is asserted rather
 // than assumed.
 func TestNodePluginKeepsThePrivilegeItNeeds(t *testing.T) {
-	ds := nodeDaemonSet(testDriver("simplyblock"), testImage)
+	ds := nodeDaemonSet(testDriver("simplyblock"), testImages)
 	spec := ds.Spec.Template.Spec
 
 	node := containerNamed(spec.Containers, "csi-node")
@@ -308,7 +308,7 @@ func TestNodePluginKeepsThePrivilegeItNeeds(t *testing.T) {
 // The controller plugin speaks only to the control plane, the link hub, and the
 // API server, all of them Services, so it has no use for a worker's network.
 func TestTheControllerPluginRunsOnThePodNetwork(t *testing.T) {
-	spec := controllerStatefulSet(testDriver("simplyblock"), testImage).Spec.Template.Spec
+	spec := controllerStatefulSet(testDriver("simplyblock"), testImages).Spec.Template.Spec
 
 	if spec.HostNetwork || spec.DNSPolicy == corev1.DNSClusterFirstWithHostNet {
 		t.Errorf("hostNetwork = %v with dnsPolicy %q, want the pod network",
@@ -321,7 +321,7 @@ func TestTheControllerPluginRunsOnThePodNetwork(t *testing.T) {
 // where what it finds reaches the pod's log instead of nowhere
 // (csi-driver/internal/csi/node/capability.go).
 func TestNodePluginPostStartLoadsTheTransports(t *testing.T) {
-	ds := nodeDaemonSet(testDriver("simplyblock"), testImage)
+	ds := nodeDaemonSet(testDriver("simplyblock"), testImages)
 	spec := ds.Spec.Template.Spec
 
 	node := containerNamed(spec.Containers, "csi-node")
@@ -346,8 +346,8 @@ func TestBothPluginsMountThisDeploymentsConfiguration(t *testing.T) {
 	n := names(d)
 
 	for _, volumes := range [][]corev1.Volume{
-		nodeDaemonSet(d, testImage).Spec.Template.Spec.Volumes,
-		controllerStatefulSet(d, testImage).Spec.Template.Spec.Volumes,
+		nodeDaemonSet(d, testImages).Spec.Template.Spec.Volumes,
+		controllerStatefulSet(d, testImages).Spec.Template.Spec.Volumes,
 	} {
 		for _, v := range volumes {
 			switch v.Name {
@@ -377,7 +377,7 @@ func TestPullPolicyDefaultsAndOverrides(t *testing.T) {
 	if got := pullPolicy(d); got != corev1.PullIfNotPresent {
 		t.Errorf("pull policy = %q, want the spec's IfNotPresent", got)
 	}
-	for _, c := range nodeDaemonSet(d, testImage).Spec.Template.Spec.Containers {
+	for _, c := range nodeDaemonSet(d, testImages).Spec.Template.Spec.Containers {
 		if c.ImagePullPolicy != corev1.PullIfNotPresent {
 			t.Errorf("%s pull policy = %q, want the spec's IfNotPresent", c.Name, c.ImagePullPolicy)
 		}
@@ -391,7 +391,7 @@ func TestPullPolicyDefaultsAndOverrides(t *testing.T) {
 func TestSnapshotterSidecarEnablesGroupSnapshots(t *testing.T) {
 	d := testDriver("simplyblock")
 	snapshotter := containerNamed(
-		controllerStatefulSet(d, testImage).Spec.Template.Spec.Containers, "csi-snapshotter")
+		controllerStatefulSet(d, testImages).Spec.Template.Spec.Containers, "csi-snapshotter")
 	if snapshotter == nil {
 		t.Fatal("no csi-snapshotter sidecar")
 	}
@@ -408,7 +408,7 @@ func TestSnapshotterSidecarEnablesGroupSnapshots(t *testing.T) {
 func TestSnapshotterSidecarNamesTheContent(t *testing.T) {
 	d := testDriver("simplyblock")
 	snapshotter := containerNamed(
-		controllerStatefulSet(d, testImage).Spec.Template.Spec.Containers, "csi-snapshotter")
+		controllerStatefulSet(d, testImages).Spec.Template.Spec.Containers, "csi-snapshotter")
 	if snapshotter == nil {
 		t.Fatal("no csi-snapshotter sidecar")
 	}
@@ -427,8 +427,8 @@ func TestBothPluginsAreShippedToTheLogCollector(t *testing.T) {
 	d := testDriver("simplyblock")
 
 	for name, template := range map[string]map[string]string{
-		"node plugin":       nodeDaemonSet(d, testImage).Spec.Template.Annotations,
-		"controller plugin": controllerStatefulSet(d, testImage).Spec.Template.Annotations,
+		"node plugin":       nodeDaemonSet(d, testImages).Spec.Template.Annotations,
+		"controller plugin": controllerStatefulSet(d, testImages).Spec.Template.Annotations,
 	} {
 		if got := template[utils.AnnotationLogCollector]; got != "true" {
 			t.Errorf("%s pod template %s = %q, want \"true\"",
@@ -456,7 +456,7 @@ func TestNodePostStartScriptWritesTheDefaultHostNQN(t *testing.T) {
 // operator upgrade does not change the node plugin's template, and does not
 // restart it on every node.
 func TestDeviceMapperIndirectionIsTheNodePluginsDefault(t *testing.T) {
-	node := containerNamed(nodeDaemonSet(testDriver("simplyblock"), testImage).Spec.Template.Spec.Containers, "csi-node")
+	node := containerNamed(nodeDaemonSet(testDriver("simplyblock"), testImages).Spec.Template.Spec.Containers, "csi-node")
 	if e := envNamed(node, "SPDKCSI_DM_INDIRECTION"); e != nil {
 		t.Errorf("SPDKCSI_DM_INDIRECTION = %q on a driver that leaves the indirection on, want it unset", e.Value)
 	}
@@ -469,11 +469,11 @@ func TestDisablingDeviceMapperIndirectionReachesOnlyTheNodePlugin(t *testing.T) 
 	d := testDriver("simplyblock")
 	d.Spec.DisableDeviceMapperIndirection = true
 
-	node := containerNamed(nodeDaemonSet(d, testImage).Spec.Template.Spec.Containers, "csi-node")
+	node := containerNamed(nodeDaemonSet(d, testImages).Spec.Template.Spec.Containers, "csi-node")
 	if e := envNamed(node, "SPDKCSI_DM_INDIRECTION"); e == nil || e.Value != "false" {
 		t.Errorf("node plugin SPDKCSI_DM_INDIRECTION = %v, want \"false\"", e)
 	}
-	controller := containerNamed(controllerStatefulSet(d, testImage).Spec.Template.Spec.Containers, "csi-controller")
+	controller := containerNamed(controllerStatefulSet(d, testImages).Spec.Template.Spec.Containers, "csi-controller")
 	if e := envNamed(controller, "SPDKCSI_DM_INDIRECTION"); e != nil {
 		t.Errorf("the controller plugin carries SPDKCSI_DM_INDIRECTION = %q", e.Value)
 	}
@@ -486,11 +486,11 @@ func TestAttachedVolumeLimitReachesOnlyTheNodePlugin(t *testing.T) {
 	d := testDriver("simplyblock")
 	d.Spec.MaxAttachedVolumesPerWorker = 40
 
-	node := containerNamed(nodeDaemonSet(d, testImage).Spec.Template.Spec.Containers, "csi-node")
+	node := containerNamed(nodeDaemonSet(d, testImages).Spec.Template.Spec.Containers, "csi-node")
 	if v, ok := argValue(node, "--max-attached-volumes-per-worker"); !ok || v != "40" {
 		t.Errorf("node plugin --max-attached-volumes-per-worker = %q (set: %v), want \"40\"", v, ok)
 	}
-	controller := containerNamed(controllerStatefulSet(d, testImage).Spec.Template.Spec.Containers, "csi-controller")
+	controller := containerNamed(controllerStatefulSet(d, testImages).Spec.Template.Spec.Containers, "csi-controller")
 	if v, ok := argValue(controller, "--max-attached-volumes-per-worker"); ok {
 		t.Errorf("the controller plugin carries --max-attached-volumes-per-worker=%s", v)
 	}
@@ -499,7 +499,7 @@ func TestAttachedVolumeLimitReachesOnlyTheNodePlugin(t *testing.T) {
 // U-116: no limit renders no flag, so a driver that sets none keeps the node
 // plugin's template as it was and an operator upgrade restarts no node plugin.
 func TestNoAttachedVolumeLimitRendersNothing(t *testing.T) {
-	node := containerNamed(nodeDaemonSet(testDriver("simplyblock"), testImage).Spec.Template.Spec.Containers, "csi-node")
+	node := containerNamed(nodeDaemonSet(testDriver("simplyblock"), testImages).Spec.Template.Spec.Containers, "csi-node")
 	if v, ok := argValue(node, "--max-attached-volumes-per-worker"); ok {
 		t.Errorf("a driver with no limit renders --max-attached-volumes-per-worker=%s", v)
 	}
@@ -516,7 +516,7 @@ func TestNVMeTCPModuleInstallAddsTheInitContainer(t *testing.T) {
 	d.Spec.EnableNVMeTCPModuleInstall = ptr.To(true)
 	d.Spec.ImagePullPolicy = corev1.PullIfNotPresent
 
-	pod := nodeDaemonSet(d, resolved).Spec.Template.Spec
+	pod := nodeDaemonSet(d, driverImages{plugin: resolved, sidecars: testSidecars}).Spec.Template.Spec
 	init := containerNamed(pod.InitContainers, "nvme-tcp-module")
 	if init == nil {
 		t.Fatal("no nvme-tcp-module init container")
@@ -564,7 +564,7 @@ func TestNVMeTCPModuleInstallOffAddsNothing(t *testing.T) {
 		d := testDriver("simplyblock")
 		d.Spec.EnableNVMeTCPModuleInstall = enable
 
-		pod := nodeDaemonSet(d, "img").Spec.Template.Spec
+		pod := nodeDaemonSet(d, testImages).Spec.Template.Spec
 		if containerNamed(pod.InitContainers, "nvme-tcp-module") != nil {
 			t.Errorf("enable = %v: nvme-tcp-module init container present", enable)
 		}

@@ -223,7 +223,7 @@ func (r *PersistentVolumeOpsReconciler) startValidationJobs(
 		return 0, nil
 	}
 
-	placement, err := vmigration.JobPlacementOf(ctx, r.Client, subject.namespace(), subject.clusterUUID)
+	placement, err := vmigration.JobPlacementOf(ctx, r.Client, r.Images, subject.namespace(), subject.clusterUUID)
 	if err != nil {
 		return 0, err
 	}
@@ -437,7 +437,7 @@ func (r *PersistentVolumeOpsReconciler) releaseOnEveryValidatedNode(
 	if subject != nil {
 		namespace = subject.namespace()
 	}
-	placement, err := vmigration.JobPlacementOf(ctx, r.Client, namespace, clusterUUID)
+	placement, err := vmigration.JobPlacementOf(ctx, r.Client, r.Images, namespace, clusterUUID)
 	if err != nil {
 		return err
 	}
@@ -474,7 +474,7 @@ func (r *PersistentVolumeOpsReconciler) reapOnEveryValidatedNode(
 	ctx context.Context, ops *simplyblockv1alpha2.PersistentVolumeOps, subject *subject,
 ) (bool, error) {
 	migration := ops.Status.Migration
-	placement, err := vmigration.JobPlacementOf(ctx, r.Client, subject.namespace(), migration.ClusterUUID)
+	placement, err := vmigration.JobPlacementOf(ctx, r.Client, r.Images, subject.namespace(), migration.ClusterUUID)
 	if err != nil {
 		return false, err
 	}

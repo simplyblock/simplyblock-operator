@@ -153,7 +153,7 @@ func TestAnUnusableCABundleWritesNoEntry(t *testing.T) {
 func TestACABundleSecretEventReachesItsDriver(t *testing.T) {
 	d := withCA(withRemote(testDriver("simplyblock"), euClusterID, "https://eu.example.com", "eu-creds"))
 	c := fake.NewClientBuilder().WithScheme(reconcilerScheme(t)).WithObjects(d).Build()
-	r := &SimplyblockDriverReconciler{Client: c}
+	r := &SimplyblockDriverReconciler{Images: testResolver(t), Client: c}
 
 	reqs := r.driversReferencingSecret(context.Background(), caSecret("ca.crt", ""))
 	if len(reqs) != 1 || reqs[0].Name != d.Name {

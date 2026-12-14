@@ -12,6 +12,7 @@ import (
 	"github.com/go-logr/logr"
 	"github.com/simplyblock/atlas/ptr"
 	"github.com/simplyblock/simplyblock-operator/internal/autoplacement"
+	"github.com/simplyblock/simplyblock-operator/internal/images"
 	"github.com/simplyblock/simplyblock-operator/internal/volumemigration"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -39,6 +40,9 @@ const (
 // config/webhook/objectselector_patch.yaml limits the API server to sending only those pods.
 type SimplyblockRebalancerInjector struct {
 	Client client.Client
+
+	// Images resolves the rebalancer image (images.yaml).
+	Images *images.Resolver
 }
 
 func (h *SimplyblockRebalancerInjector) Handle(
@@ -123,7 +127,7 @@ func (h *SimplyblockRebalancerInjector) resolveConfig(
 			log.Info("Skipping: latency benchmark not enabled", "cluster", cr.Name)
 			return "", "", false
 		}
-		vms := volumemigration.GetConfig(cr.Spec.VolumeMigrationSettings)
+		vms := volumemigration.GetConfig(ctx, h.Images, &cr)
 		rebalancerImage := ptr.From(vms.RebalancerImage, "")
 		if rebalancerImage == "" {
 			log.Info("Skipping: rebalancerImage not configured", "cluster", cr.Name)

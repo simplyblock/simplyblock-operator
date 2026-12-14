@@ -74,7 +74,7 @@ func TestAdoptionKeepsTheObject(t *testing.T) {
 	existing := chartInstalledNodeDaemonSet(d, DefaultDriverName)
 
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(d, existing).WithStatusSubresource(d).Build()
-	r := &SimplyblockDriverReconciler{Client: c, Scheme: scheme}
+	r := &SimplyblockDriverReconciler{Images: testResolver(t), Client: c, Scheme: scheme}
 
 	fromHelm, existed, err := r.inspectExisting(context.Background(),
 		&appsv1.DaemonSet{ObjectMeta: metav1.ObjectMeta{
@@ -119,7 +119,7 @@ func TestOrigin(t *testing.T) {
 			}
 			c := fake.NewClientBuilder().WithScheme(scheme).
 				WithObjects(objects...).WithStatusSubresource(d).Build()
-			r := &SimplyblockDriverReconciler{Client: c, Scheme: scheme}
+			r := &SimplyblockDriverReconciler{Images: testResolver(t), Client: c, Scheme: scheme}
 
 			metExisting := tc.seeded != nil
 			if err := r.recordOrigin(context.Background(), d, metExisting); err != nil {
@@ -146,7 +146,7 @@ func TestOriginIsNotRevised(t *testing.T) {
 	d.Status.Origin = simplyblockv1alpha2.SimplyblockDriverOriginAdopted
 
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(d).WithStatusSubresource(d).Build()
-	r := &SimplyblockDriverReconciler{Client: c, Scheme: scheme}
+	r := &SimplyblockDriverReconciler{Images: testResolver(t), Client: c, Scheme: scheme}
 
 	if err := r.recordOrigin(context.Background(), d, false); err != nil {
 		t.Fatalf("recordOrigin: %v", err)
@@ -199,7 +199,7 @@ func TestAdoptionRefusesOnADriverNameItCannotChange(t *testing.T) {
 			c := fake.NewClientBuilder().WithScheme(scheme).
 				WithObjects(d, chartInstalledNodeDaemonSet(d, tc.runningDriver)).
 				WithStatusSubresource(d).Build()
-			r := &SimplyblockDriverReconciler{Client: c, Scheme: scheme}
+			r := &SimplyblockDriverReconciler{Images: testResolver(t), Client: c, Scheme: scheme}
 
 			message, refused, err := r.adoptionRefusal(context.Background(), d)
 			if err != nil {
@@ -280,7 +280,7 @@ func TestAdoptionRefusesOnATLSModeMismatch(t *testing.T) {
 
 			c := fake.NewClientBuilder().WithScheme(scheme).
 				WithObjects(d, node).WithStatusSubresource(d).Build()
-			r := &SimplyblockDriverReconciler{Client: c, Scheme: scheme}
+			r := &SimplyblockDriverReconciler{Images: testResolver(t), Client: c, Scheme: scheme}
 
 			message, refused, err := r.adoptionRefusal(context.Background(), d)
 			if err != nil {
@@ -298,7 +298,7 @@ func TestNothingToAdoptDoesNotRefuse(t *testing.T) {
 	scheme := reconcilerScheme(t)
 	d := testDriver("simplyblock")
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(d).WithStatusSubresource(d).Build()
-	r := &SimplyblockDriverReconciler{Client: c, Scheme: scheme}
+	r := &SimplyblockDriverReconciler{Images: testResolver(t), Client: c, Scheme: scheme}
 
 	if _, refused, err := r.adoptionRefusal(context.Background(), d); err != nil || refused {
 		t.Fatalf("refused = %v, err = %v, want a fresh install to proceed", refused, err)
@@ -407,7 +407,7 @@ func TestDeletingADuplicateLeavesTheHoldersObjects(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(scheme).
 		WithObjects(holder, duplicate, shared).
 		WithStatusSubresource(holder, duplicate).Build()
-	r := &SimplyblockDriverReconciler{Client: c, Scheme: scheme}
+	r := &SimplyblockDriverReconciler{Images: testResolver(t), Client: c, Scheme: scheme}
 
 	if err := r.finalize(context.Background(), duplicate); err != nil {
 		t.Fatalf("finalize: %v", err)
@@ -430,7 +430,7 @@ func TestAdoptionProceedsForALinkedDeployment(t *testing.T) {
 
 	c := fake.NewClientBuilder().WithScheme(scheme).
 		WithObjects(d, node).WithStatusSubresource(d).Build()
-	r := &SimplyblockDriverReconciler{Client: c, Scheme: scheme}
+	r := &SimplyblockDriverReconciler{Images: testResolver(t), Client: c, Scheme: scheme}
 
 	if message, refused, err := r.adoptionRefusal(context.Background(), d); err != nil || refused {
 		t.Fatalf("refused = %v (%s), err = %v; want a linked deployment adopted", refused, message, err)
@@ -445,7 +445,7 @@ func TestAdoptionProceedsForAnUnlinkedDeployment(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(scheme).
 		WithObjects(d, chartInstalledNodeDaemonSet(d, DefaultDriverName)).
 		WithStatusSubresource(d).Build()
-	r := &SimplyblockDriverReconciler{Client: c, Scheme: scheme}
+	r := &SimplyblockDriverReconciler{Images: testResolver(t), Client: c, Scheme: scheme}
 
 	if message, refused, err := r.adoptionRefusal(context.Background(), d); err != nil || refused {
 		t.Fatalf("refused = %v (%s), err = %v; want a plain deployment adopted", refused, message, err)
@@ -457,7 +457,7 @@ func TestAdoptionProceedsForAnUnlinkedDeployment(t *testing.T) {
 // would remove.
 func TestFinalizerReachesADisabledSnapshotClass(t *testing.T) {
 	scheme := reconcilerScheme(t)
-	r := &SimplyblockDriverReconciler{Scheme: scheme}
+	r := &SimplyblockDriverReconciler{Images: testResolver(t), Scheme: scheme}
 
 	off := false
 	d := testDriver("simplyblock")
@@ -481,7 +481,7 @@ func TestFinalizerReachesADisabledSnapshotClass(t *testing.T) {
 // collector never removes it. Left behind, it grants system:auth-delegator to
 // any later ServiceAccount that takes the controller plugin's name.
 func TestFinalizerReachesTheCSIAddonsAuthDelegatorBinding(t *testing.T) {
-	r := &SimplyblockDriverReconciler{Scheme: reconcilerScheme(t)}
+	r := &SimplyblockDriverReconciler{Images: testResolver(t), Scheme: reconcilerScheme(t)}
 	d := testDriver("simplyblock")
 	want := csiAddonsAuthDelegatorBinding(d).GetName()
 

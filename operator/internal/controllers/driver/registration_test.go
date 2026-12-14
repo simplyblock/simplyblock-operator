@@ -130,16 +130,16 @@ func TestSnapshotsEnabledDefaultsToTrue(t *testing.T) {
 
 // U-85: an unset override takes this operator release's version.
 func TestSidecarsDefaultToTheOperatorsRelease(t *testing.T) {
-	got := sidecars(testDriver("simplyblock"))
+	got := sidecarsOf(t, testDriver("simplyblock"))
 
 	want := resolvedSidecars{
-		provisioner:         defaultProvisionerImage,
-		attacher:            defaultAttacherImage,
-		resizer:             defaultResizerImage,
-		snapshotter:         defaultSnapshotterImage,
-		healthMonitor:       defaultHealthMonitorImage,
-		nodeDriverRegistrar: defaultNodeDriverRegistrarImage,
-		csiAddons:           defaultCSIAddonsImage,
+		provisioner:         wantProvisionerImage,
+		attacher:            wantAttacherImage,
+		resizer:             wantResizerImage,
+		snapshotter:         wantSnapshotterImage,
+		healthMonitor:       wantHealthMonitorImage,
+		nodeDriverRegistrar: wantNodeDriverRegistrarImage,
+		csiAddons:           wantCSIAddonsImage,
 	}
 	if got != want {
 		t.Errorf("sidecars = %+v, want %+v", got, want)
@@ -148,12 +148,10 @@ func TestSidecarsDefaultToTheOperatorsRelease(t *testing.T) {
 
 // The csi-addons sidecar's default names the quay.io/simplyblock-io copy of
 // the upstream image (quay.io/csiaddons/k8s-sidecar), like the other six
-// sidecars. TestSidecarsDefaultToTheOperatorsRelease checks
-// defaultCSIAddonsImage against itself, so a wrong constant would still pass
-// it; this pins the literal a pod actually pulls.
+// sidecars. This pins the literal a pod actually pulls.
 func TestTheCSIAddonsSidecarDefaultsToTheSimplyblockCopy(t *testing.T) {
 	const wantImage = "quay.io/simplyblock-io/csi-addons-k8s-sidecar:v0.15.0"
-	if got := sidecars(testDriver("simplyblock")).csiAddons; got != wantImage {
+	if got := sidecarsOf(t, testDriver("simplyblock")).csiAddons; got != wantImage {
 		t.Errorf("csiAddons default = %q, want the simplyblock copy %q", got, wantImage)
 	}
 }
@@ -163,7 +161,7 @@ func TestTheCSIAddonsSidecarDefaultsToTheSimplyblockCopy(t *testing.T) {
 // anywhere else is an image the mirror does not hold.
 func TestEveryDefaultSidecarComesFromTheSimplyblockRegistry(t *testing.T) {
 	const registry = "quay.io/simplyblock-io/"
-	s := sidecars(testDriver("simplyblock"))
+	s := sidecarsOf(t, testDriver("simplyblock"))
 	for name, image := range map[string]string{
 		"provisioner":         s.provisioner,
 		"attacher":            s.attacher,
@@ -187,15 +185,15 @@ func TestOneSidecarOverrideReachesOnlyItsOwn(t *testing.T) {
 	d := testDriver("simplyblock")
 	d.Spec.SidecarImages = simplyblockv1alpha2.SidecarImages{Attacher: pinned}
 
-	got := sidecars(d)
+	got := sidecarsOf(t, d)
 	if got.attacher != pinned {
 		t.Errorf("attacher = %q, want the pin %q", got.attacher, pinned)
 	}
-	if got.provisioner != defaultProvisionerImage ||
-		got.resizer != defaultResizerImage ||
-		got.snapshotter != defaultSnapshotterImage ||
-		got.healthMonitor != defaultHealthMonitorImage ||
-		got.nodeDriverRegistrar != defaultNodeDriverRegistrarImage {
+	if got.provisioner != wantProvisionerImage ||
+		got.resizer != wantResizerImage ||
+		got.snapshotter != wantSnapshotterImage ||
+		got.healthMonitor != wantHealthMonitorImage ||
+		got.nodeDriverRegistrar != wantNodeDriverRegistrarImage {
 		t.Errorf("a pin on one sidecar moved another: %+v", got)
 	}
 }
@@ -213,7 +211,7 @@ func TestSidecarsAreSixAndExcludeTheSnapshotController(t *testing.T) {
 		NodeDriverRegistrar: "quay.io/simplyblock-io/f:v1",
 	}
 
-	got := sidecars(d)
+	got := sidecarsOf(t, d)
 	distinct := map[string]bool{
 		got.provisioner: true, got.attacher: true, got.resizer: true,
 		got.snapshotter: true, got.healthMonitor: true, got.nodeDriverRegistrar: true,
@@ -244,7 +242,7 @@ func (f fixedSnapshotAPI) GroupSnapshotAPIVersion(context.Context) (string, erro
 // U-04: a cluster already serving the API is one the operator adds nothing to.
 func TestSnapshotSupportIsDetectedWhereTheAPIIsServed(t *testing.T) {
 	d := testDriver("simplyblock")
-	r := &SimplyblockDriverReconciler{Snapshots: fixedSnapshotAPI{served: true}}
+	r := &SimplyblockDriverReconciler{Images: testResolver(t), Snapshots: fixedSnapshotAPI{served: true}}
 
 	origin, err := r.snapshotOrigin(t.Context(), d)
 	if err != nil {
@@ -261,9 +259,9 @@ func TestSnapshotSupportIsDetectedWhereTheAPIIsServed(t *testing.T) {
 // node plugin and the controller plugin with it.
 func TestABareClusterGetsNoSnapshotClass(t *testing.T) {
 	d := testDriver("simplyblock")
-	r := &SimplyblockDriverReconciler{Snapshots: fixedSnapshotAPI{served: false}}
+	r := &SimplyblockDriverReconciler{Images: testResolver(t), Snapshots: fixedSnapshotAPI{served: false}}
 
-	objects, err := r.desired(t.Context(), d, "image:tag")
+	objects, err := r.desired(t.Context(), d, testImages)
 	if err != nil {
 		t.Fatalf("building the object set: %v", err)
 	}
@@ -279,9 +277,9 @@ func TestABareClusterGetsNoSnapshotClass(t *testing.T) {
 // case every adopted cluster is in.
 func TestASnapshotClassIsBuiltWhereTheAPIIsServed(t *testing.T) {
 	d := testDriver("simplyblock")
-	r := &SimplyblockDriverReconciler{Snapshots: fixedSnapshotAPI{served: true}}
+	r := &SimplyblockDriverReconciler{Images: testResolver(t), Snapshots: fixedSnapshotAPI{served: true}}
 
-	objects, err := r.desired(t.Context(), d, "image:tag")
+	objects, err := r.desired(t.Context(), d, testImages)
 	if err != nil {
 		t.Fatalf("building the object set: %v", err)
 	}
@@ -301,7 +299,7 @@ func TestASnapshotClassIsBuiltWhereTheAPIIsServed(t *testing.T) {
 func TestSnapshotsDisabledReportsNoOriginAndBuildsNoClass(t *testing.T) {
 	d := testDriver("simplyblock")
 	d.Spec.EnableVolumeSnapshots = ptr.To(false)
-	r := &SimplyblockDriverReconciler{Snapshots: fixedSnapshotAPI{served: true}}
+	r := &SimplyblockDriverReconciler{Images: testResolver(t), Snapshots: fixedSnapshotAPI{served: true}}
 
 	origin, err := r.snapshotOrigin(t.Context(), d)
 	if err != nil {
@@ -311,7 +309,7 @@ func TestSnapshotsDisabledReportsNoOriginAndBuildsNoClass(t *testing.T) {
 		t.Errorf("origin = %q, want none for a deployment that disabled snapshots", origin)
 	}
 
-	objects, err := r.desired(t.Context(), d, "image:tag")
+	objects, err := r.desired(t.Context(), d, testImages)
 	if err != nil {
 		t.Fatalf("building the object set: %v", err)
 	}
@@ -328,11 +326,11 @@ func TestSnapshotsDisabledReportsNoOriginAndBuildsNoClass(t *testing.T) {
 // working deployment on a transient discovery error.
 func TestADiscoveryFailureIsReportedRatherThanAssumed(t *testing.T) {
 	d := testDriver("simplyblock")
-	r := &SimplyblockDriverReconciler{
+	r := &SimplyblockDriverReconciler{Images: testResolver(t),
 		Snapshots: fixedSnapshotAPI{err: errors.New("the API server said no")},
 	}
 
-	if _, err := r.desired(t.Context(), d, "image:tag"); err == nil {
+	if _, err := r.desired(t.Context(), d, testImages); err == nil {
 		t.Error("a discovery failure was swallowed, so the object set is built on a guess")
 	}
 }
@@ -344,7 +342,7 @@ func TestReconcileRecordsWhereSnapshotSupportCameFrom(t *testing.T) {
 	scheme := reconcilerScheme(t)
 	d := testDriver("simplyblock")
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(d).WithStatusSubresource(d).Build()
-	r := &SimplyblockDriverReconciler{
+	r := &SimplyblockDriverReconciler{Images: testResolver(t),
 		Client: c, Scheme: scheme, Snapshots: fixedSnapshotAPI{served: true},
 	}
 
@@ -368,7 +366,7 @@ func TestReconcileSucceedsOnAClusterWithNoSnapshotAPI(t *testing.T) {
 	scheme := reconcilerScheme(t)
 	d := testDriver("simplyblock")
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(d).WithStatusSubresource(d).Build()
-	r := &SimplyblockDriverReconciler{
+	r := &SimplyblockDriverReconciler{Images: testResolver(t),
 		Client: c, Scheme: scheme, Snapshots: fixedSnapshotAPI{served: false},
 	}
 
@@ -395,7 +393,7 @@ func TestTurningSnapshotsOffClearsSnapshotSupport(t *testing.T) {
 	d.Spec.EnableVolumeSnapshots = ptr.To(false)
 	d.Status.SnapshotSupport = simplyblockv1alpha2.SnapshotSupportOriginDetected
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(d).WithStatusSubresource(d).Build()
-	r := &SimplyblockDriverReconciler{
+	r := &SimplyblockDriverReconciler{Images: testResolver(t),
 		Client: c, Scheme: scheme, Snapshots: fixedSnapshotAPI{served: true},
 	}
 

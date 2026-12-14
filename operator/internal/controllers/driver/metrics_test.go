@@ -30,7 +30,7 @@ func aDriverIn(t *testing.T, namespace string) (
 	d.Namespace = namespace
 	c := fake.NewClientBuilder().WithScheme(scheme).
 		WithObjects(d).WithStatusSubresource(d).Build()
-	return &SimplyblockDriverReconciler{Client: c, Scheme: scheme}, d
+	return &SimplyblockDriverReconciler{Images: testResolver(t), Client: c, Scheme: scheme}, d
 }
 
 // The ready count and the expected count are one signal in two series, and the

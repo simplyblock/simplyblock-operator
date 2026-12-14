@@ -31,6 +31,8 @@ import (
 
 	simplyblockv1alpha1 "github.com/simplyblock/simplyblock-operator/api/v1alpha1"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+
+	"github.com/simplyblock/simplyblock-operator/internal/images/imagestest"
 )
 
 const (
@@ -82,7 +84,7 @@ func testClient(t *testing.T, objs ...client.Object) client.Client {
 func testReconciler(t *testing.T, api MigrationClient, objs ...client.Object) *PersistentVolumeOpsReconciler {
 	t.Helper()
 	c := testClient(t, objs...)
-	return &PersistentVolumeOpsReconciler{
+	return &PersistentVolumeOpsReconciler{Images: imagestest.Resolver(t),
 		Client:   c,
 		Reader:   c,
 		Scheme:   testScheme(t),

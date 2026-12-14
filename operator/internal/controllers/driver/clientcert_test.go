@@ -17,7 +17,7 @@ import (
 
 func issuedSecrets(t *testing.T, d *simplyblockv1alpha2.SimplyblockDriver) map[string]bool {
 	t.Helper()
-	r := &SimplyblockDriverReconciler{Scheme: reconcilerScheme(t), Snapshots: servingCluster}
+	r := &SimplyblockDriverReconciler{Images: testResolver(t), Scheme: reconcilerScheme(t), Snapshots: servingCluster}
 	out := map[string]bool{}
 	for _, obj := range desiredSet(t, r, d) {
 		u, ok := obj.(*unstructured.Unstructured)

@@ -21,6 +21,9 @@ import (
 
 	simplyblockv1alpha1 "github.com/simplyblock/simplyblock-operator/api/v1alpha1"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+
+	"github.com/simplyblock/simplyblock-operator/internal/images"
+	"github.com/simplyblock/simplyblock-operator/internal/images/imagestest"
 )
 
 const (
@@ -209,7 +212,11 @@ func TestSimplyblockRebalancerInjector_Handle(t *testing.T) {
 				t.Fatalf("set cluster status: %v", err)
 			}
 
-			h := &SimplyblockRebalancerInjector{Client: c}
+			// No operator image, so a cluster naming no rebalancer image has
+			// none to run, which is the case the "no fio image" row needs.
+			h := &SimplyblockRebalancerInjector{Client: c, Images: imagestest.Resolver(t, func(c *images.Config) {
+				c.OperatorImage = ""
+			})}
 			resp := h.Handle(context.Background(), admissionRequest(t, tc.pod))
 
 			if resp.Allowed != tc.wantAllowed {
@@ -313,8 +320,6 @@ func extractImageAndConfigMap(t *testing.T, patches []jsonpatch.JsonPatchOperati
 func TestTheLatencyBenchmarkStaysOptIn(t *testing.T) {
 	const podName = "snode-spdk-pod-4420-c03e15"
 	spdkLabels := map[string]string{"app": "spdk-app-4420"}
-	t.Setenv("SB_OPERATOR_IMAGE", "quay.io/simplyblock-io/simplyblock-operator:v26.4.0-beta2")
-	t.Setenv("SIMPLYBLOCK_REBALANCER_IMAGE", "")
 
 	cases := []struct {
 		name      string
@@ -340,7 +345,10 @@ func TestTheLatencyBenchmarkStaysOptIn(t *testing.T) {
 				WithObjects(cluster).WithStatusSubresource(cluster).Build()
 
 			pod := makePod(podName, spdkLabels, nil)
-			resp := (&SimplyblockRebalancerInjector{Client: c}).
+			resolver := imagestest.Resolver(t, func(c *images.Config) {
+				c.OperatorImage = "quay.io/simplyblock-io/simplyblock-operator:v26.4.0-beta2"
+			})
+			resp := (&SimplyblockRebalancerInjector{Images: resolver, Client: c}).
 				Handle(context.Background(), admissionRequest(t, pod))
 			if !resp.Allowed {
 				t.Fatalf("the pod was refused: %v", resp.Result)

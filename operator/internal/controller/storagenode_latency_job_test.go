@@ -25,6 +25,7 @@ import (
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/autoplacement"
+	"github.com/simplyblock/simplyblock-operator/internal/images/imagestest"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
@@ -82,7 +83,7 @@ func TestTheProbeTargetIsFiledUnderTheWorkerHostingTheNode(t *testing.T) {
 		},
 	}
 	cluster := &simplyblockv1alpha2.StorageCluster{ObjectMeta: metav1.ObjectMeta{Name: "cluster", Namespace: "simplyblock"}}
-	r := &StorageNodeLatencyReconciler{Provisioner: &AutomaticBenchmarkProvisioner{}}
+	r := &StorageNodeLatencyReconciler{Images: imagestest.Resolver(t), Provisioner: &AutomaticBenchmarkProvisioner{}}
 
 	hostConfigs := map[string][]autoplacement.NodeConfig{}
 	r.processNodeBaseline(context.Background(), cluster, cluster, "", node, "rebalancer:test", hostConfigs)
@@ -120,7 +121,7 @@ func createdBaselineJob(t *testing.T, tolerations []corev1.Toleration) batchv1.J
 		},
 	}
 
-	r := &StorageNodeLatencyReconciler{
+	r := &StorageNodeLatencyReconciler{Images: imagestest.Resolver(t),
 		Client: fake.NewClientBuilder().WithScheme(scheme).WithObjects(cluster, node).Build(),
 		Scheme: scheme,
 	}

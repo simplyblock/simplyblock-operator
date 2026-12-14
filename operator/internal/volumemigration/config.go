@@ -4,47 +4,49 @@
 // The image the rebalancer runs, and the migration settings a cluster gets when
 // it states none.
 //
-// One resolver answers for every caller: the migration Jobs, the latency
-// benchmark, and the injected rebalancer. They used to carry two different
-// literal defaults, and neither was the operator's own release.
+// One resolution answers for every caller: the migration Jobs, the latency
+// benchmark, and the injected rebalancer. The image list's rebalancer entry
+// decides (images.yaml): the cluster's own rebalancerImage in
+// spec.volumeMigrationSettings, then SIMPLYBLOCK_REBALANCER_IMAGE where the
+// deployment sets it, then the rebalancer of the operator's own release.
 
 package volumemigration
 
 import (
+	"context"
 	"fmt"
-	"os"
+
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/simplyblock/atlas/ptr"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/images"
 	"github.com/simplyblock/simplyblock-operator/internal/ownimage"
 )
 
-// RebalancerImageEnvVar names the rebalancer image a deployment pins. The chart
-// sets it to the operator's tag unless told otherwise, so it is the way to run
-// a rebalancer from a different tag than the operator.
+// RebalancerImageEnvVar names the rebalancer image a deployment pins. The
+// chart sets it to the operator's tag unless told otherwise, so it is the way
+// to run a rebalancer from a different tag than the operator. The resolver
+// reads it as the override of the rebalancer entry.
 const RebalancerImageEnvVar = "SIMPLYBLOCK_REBALANCER_IMAGE"
 
-// rebalancerRepository is the repository the rebalancer ships in, beside the
-// operator's in the same registry and under the same tag.
-const rebalancerRepository = "simplyblock-rebalancer"
-
-// RebalancerImage is the image a rebalancer runs for a cluster with these
-// settings: the cluster's own pin, then the deployment's, then the rebalancer
-// of the operator's own release.
+// RebalancerImage is the image a rebalancer runs for cluster, which may be nil
+// for a namespace that has no StorageCluster yet.
 //
 // There is no literal fallback. A Job that cannot be given the operator's
 // release fails with a sentence naming what to set, rather than running a
 // binary from some other release against the host's fabric.
-func RebalancerImage(spec *simplyblockv1alpha2.VolumeMigrationSettings) (string, error) {
-	if spec != nil {
-		if image := ptr.From(spec.RebalancerImage, ""); image != "" {
-			return image, nil
-		}
+func RebalancerImage(ctx context.Context, r *images.Resolver, cluster *simplyblockv1alpha2.StorageCluster) (string, error) {
+	if r == nil {
+		return "", fmt.Errorf("no rebalancer image: no image resolver is configured")
 	}
-	if image := os.Getenv(RebalancerImageEnvVar); image != "" {
-		return image, nil
+	var key client.ObjectKey
+	var opts []images.Option
+	if cluster != nil {
+		key = client.ObjectKeyFromObject(cluster)
+		opts = append(opts, images.For(cluster))
 	}
-	image, err := ownimage.SiblingOfOperator(rebalancerRepository)
+	res, err := r.ResolveForCluster(ctx, key, images.Rebalancer, opts...)
 	if err != nil {
 		return "", fmt.Errorf(
 			"no rebalancer image: set spec.volumeMigrationSettings.rebalancerImage on the "+
@@ -52,17 +54,23 @@ func RebalancerImage(spec *simplyblockv1alpha2.VolumeMigrationSettings) (string,
 				"own image (%w)",
 			RebalancerImageEnvVar, ownimage.Env, err)
 	}
-	return image, nil
+	return res.Image, nil
 }
 
 // GetConfig is the cluster's migration settings with the rebalancer image
-// resolved where the cluster pins none.
+// resolved. cluster may be nil.
 //
 // An image that cannot be resolved is left unset, which the latency benchmark
 // and the rebalancer injector both read as the rebalancer not being configured.
-func GetConfig(spec *simplyblockv1alpha2.VolumeMigrationSettings) simplyblockv1alpha2.VolumeMigrationSettings {
+func GetConfig(
+	ctx context.Context, r *images.Resolver, cluster *simplyblockv1alpha2.StorageCluster,
+) simplyblockv1alpha2.VolumeMigrationSettings {
+	var spec *simplyblockv1alpha2.VolumeMigrationSettings
+	if cluster != nil {
+		spec = cluster.Spec.VolumeMigrationSettings
+	}
 	settings := ptr.From(spec, simplyblockv1alpha2.VolumeMigrationSettings{})
-	if image, err := RebalancerImage(spec); err == nil {
+	if image, err := RebalancerImage(ctx, r, cluster); err == nil {
 		settings.RebalancerImage = ptr.To(image)
 	}
 	return settings

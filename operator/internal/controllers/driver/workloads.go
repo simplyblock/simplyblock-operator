@@ -67,9 +67,9 @@ func nodePluginHostDir(driver string) string {
 	return kubeletPluginsDir + "/" + driver
 }
 
-func nodeDaemonSet(d *simplyblockv1alpha2.SimplyblockDriver, image string) *appsv1.DaemonSet {
+func nodeDaemonSet(d *simplyblockv1alpha2.SimplyblockDriver, imgs driverImages) *appsv1.DaemonSet {
 	n := names(d)
-	s := sidecars(d)
+	image, s := imgs.plugin, imgs.sidecars
 	driver := n.csiDriver
 	labels := map[string]string{"app": n.nodeDaemonSet}
 
@@ -232,9 +232,9 @@ func nodeVolumes(n objectNames, driver string) []corev1.Volume {
 	}
 }
 
-func controllerStatefulSet(d *simplyblockv1alpha2.SimplyblockDriver, image string) *appsv1.StatefulSet {
+func controllerStatefulSet(d *simplyblockv1alpha2.SimplyblockDriver, imgs driverImages) *appsv1.StatefulSet {
 	n := names(d)
-	s := sidecars(d)
+	image, s := imgs.plugin, imgs.sidecars
 	labels := map[string]string{"app": "csi-controller"}
 
 	sidecarMount := []corev1.VolumeMount{{Name: "socket-dir", MountPath: socketDir}}

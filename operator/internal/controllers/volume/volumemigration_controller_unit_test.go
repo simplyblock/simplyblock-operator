@@ -23,6 +23,7 @@ import (
 
 	simplyblockv1alpha1 "github.com/simplyblock/simplyblock-operator/api/v1alpha1"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/images/imagestest"
 	vmigration "github.com/simplyblock/simplyblock-operator/internal/volumemigration"
 	"github.com/simplyblock/simplyblock-operator/internal/webapi"
 )
@@ -59,7 +60,7 @@ func newVMReconciler(t *testing.T, apiURL string, objs ...client.Object) (*Volum
 	)
 	cl := newTestClient(t, scheme, []client.Object{&simplyblockv1alpha1.VolumeMigration{}}, objs...)
 
-	r := &VolumeMigrationReconciler{
+	r := &VolumeMigrationReconciler{Images: imagestest.Resolver(t),
 		Client:     cl,
 		Scheme:     scheme,
 		Recorder:   events.NewFakeRecorder(64),

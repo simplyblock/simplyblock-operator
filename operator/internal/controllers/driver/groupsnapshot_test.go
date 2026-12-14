@@ -12,8 +12,10 @@
 package driver
 
 import (
+	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -21,11 +23,17 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/discovery"
+	"k8s.io/client-go/tools/events"
 	"k8s.io/utils/ptr"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/simplyblock/atlas/kube/served"
 
+	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	groupsnapshotapi "github.com/simplyblock/simplyblock-operator/internal/groupsnapshot"
+	"github.com/simplyblock/simplyblock-operator/internal/images"
+	"github.com/simplyblock/simplyblock-operator/internal/images/imagestest"
 )
 
 const (
@@ -118,15 +126,19 @@ func TestTheSnapshotterMatchesTheServedGroupSnapshotVersion(t *testing.T) {
 		image   string
 		gate    string
 	}{
-		{version: "v1", image: snapshotterImageV1, gate: groupGateOn},
-		{version: "v1beta2", image: snapshotterImageV1beta2, gate: groupGateOn},
-		{version: "v1beta1", image: defaultSnapshotterImage, gate: groupGateOn},
+		{version: "v1", image: wantSnapshotterImageV1, gate: groupGateOn},
+		{version: "v1beta2", image: wantSnapshotterImageV1beta2, gate: groupGateOn},
+		{version: "v1beta1", image: wantSnapshotterImage, gate: groupGateOn},
 		// No group snapshot API: the sidecar still serves VolumeSnapshots, with
 		// the group watch off so it does not fail and log on every retry.
-		{version: "", image: defaultSnapshotterImage, gate: groupGateOff},
+		{version: "", image: wantSnapshotterImage, gate: groupGateOff},
 	} {
 		d := testDriver("simplyblock")
-		image, args := snapshotterOf(t, withGroupSnapshotAPI(controllerStatefulSet(d, testImage), d, tc.version))
+		imgs, err := resolvedFor(t, d, imagestest.OperatorImage, tc.version)
+		if err != nil {
+			t.Fatalf("%q: %v", tc.version, err)
+		}
+		image, args := snapshotterOf(t, withGroupSnapshotAPI(controllerStatefulSet(d, imgs), tc.version))
 		if image != tc.image {
 			t.Errorf("%q: image = %q, want %q", tc.version, image, tc.image)
 		}
@@ -152,7 +164,11 @@ func TestAnOverriddenSnapshotterIsKept(t *testing.T) {
 	} {
 		d := testDriver("simplyblock")
 		d.Spec.SidecarImages.Snapshotter = "registry.example.com/csi-snapshotter:custom"
-		image, args := snapshotterOf(t, withGroupSnapshotAPI(controllerStatefulSet(d, testImage), d, tc.version))
+		imgs, err := resolvedFor(t, d, imagestest.OperatorImage, tc.version)
+		if err != nil {
+			t.Fatalf("%q: %v", tc.version, err)
+		}
+		image, args := snapshotterOf(t, withGroupSnapshotAPI(controllerStatefulSet(d, imgs), tc.version))
 		if image != "registry.example.com/csi-snapshotter:custom" {
 			t.Errorf("%q: image = %q, want the override", tc.version, image)
 		}
@@ -165,16 +181,23 @@ func TestAnOverriddenSnapshotterIsKept(t *testing.T) {
 // The reconcile asks the cluster and builds the controller with the answer.
 func TestTheControllerIsBuiltForTheServedGroupSnapshotVersion(t *testing.T) {
 	d := testDriver("simplyblock")
-	r := &SimplyblockDriverReconciler{Snapshots: fixedSnapshotAPI{served: true, groupVersion: "v1"}}
+	r := &SimplyblockDriverReconciler{
+		Images:    testResolver(t, func(c *images.Config) { c.Newest = servingGroupSnapshot("v1") }),
+		Snapshots: fixedSnapshotAPI{served: true, groupVersion: "v1"},
+	}
 
-	objects, err := r.desired(t.Context(), d, testImage)
+	imgs, err := resolveImages(t.Context(), r.Images, d)
+	if err != nil {
+		t.Fatalf("resolving the images: %v", err)
+	}
+	objects, err := r.desired(t.Context(), d, imgs)
 	if err != nil {
 		t.Fatalf("building the object set: %v", err)
 	}
 	for _, obj := range objects {
 		if sts, ok := obj.(*appsv1.StatefulSet); ok {
-			if image, _ := snapshotterOf(t, sts); image != snapshotterImageV1 {
-				t.Errorf("snapshotter = %q on a cluster serving v1, want %q", image, snapshotterImageV1)
+			if image, _ := snapshotterOf(t, sts); image != wantSnapshotterImageV1 {
+				t.Errorf("snapshotter = %q on a cluster serving v1, want %q", image, wantSnapshotterImageV1)
 			}
 			return
 		}
@@ -189,9 +212,67 @@ func TestTheControllerIsBuiltForTheServedGroupSnapshotVersion(t *testing.T) {
 func TestAGroupSnapshotDiscoveryFailureFailsTheReconcile(t *testing.T) {
 	d := testDriver("simplyblock")
 	d.Spec.EnableVolumeSnapshots = ptr.To(false)
-	r := &SimplyblockDriverReconciler{Snapshots: fixedSnapshotAPI{served: true, groupErr: errors.New("timeout")}}
+	r := &SimplyblockDriverReconciler{Images: testResolver(t), Snapshots: fixedSnapshotAPI{served: true, groupErr: errors.New("timeout")}}
 
-	if _, err := r.desired(t.Context(), d, testImage); err == nil {
+	if _, err := r.desired(t.Context(), d, testImages); err == nil {
 		t.Error("the object set was built without knowing which group snapshot version is served")
+	}
+}
+
+// A discovery error while resolving the snapshotter is a passing failure of
+// the API server, not a configuration nothing can deploy: the reconcile
+// fails and retries, and a Ready driver stays Ready, with no NoImage event.
+func TestADiscoveryErrorLeavesAReadyDriverReady(t *testing.T) {
+	scheme := reconcilerScheme(t)
+	d := testDriver("simplyblock")
+	d.Status.Phase = simplyblockv1alpha2.SimplyblockDriverPhaseReady
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(d).WithStatusSubresource(d).Build()
+	recorder := events.NewFakeRecorder(50)
+	r := &SimplyblockDriverReconciler{
+		Client: c, Scheme: scheme, Recorder: recorder, Snapshots: fixedSnapshotAPI{served: true},
+		Images: testResolver(t, func(cfg *images.Config) {
+			cfg.Newest = func(context.Context, string, ...string) (string, error) {
+				return "", errors.New("the server is currently unable to handle the request")
+			}
+		}),
+	}
+
+	if _, err := r.Reconcile(t.Context(), requestFor(d)); err == nil {
+		t.Error("the reconcile succeeded without knowing which group snapshot version is served")
+	}
+	var got simplyblockv1alpha2.SimplyblockDriver
+	if err := c.Get(t.Context(), client.ObjectKeyFromObject(d), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Status.Phase != simplyblockv1alpha2.SimplyblockDriverPhaseReady {
+		t.Errorf("phase = %s, want Ready kept through a discovery error", got.Status.Phase)
+	}
+	close(recorder.Events)
+	for e := range recorder.Events {
+		if strings.Contains(e, reasonNoImage) {
+			t.Errorf("event %q reads a discovery error as a configuration nothing can deploy", e)
+		}
+	}
+}
+
+// The snapshotter's image and its gate are one answer: the image list asks
+// the same question about groupsnapshot.storage.k8s.io the gate asks, so the
+// shared cache answers both from one entry and they cannot disagree for a
+// window.
+func TestTheSnapshotterImageAndGateAskOneQuestion(t *testing.T) {
+	var asked []string
+	r := testResolver(t, func(cfg *images.Config) {
+		cfg.Newest = func(_ context.Context, group string, versions ...string) (string, error) {
+			if group == groupsnapshotapi.Group {
+				asked = versions
+			}
+			return "", nil
+		}
+	})
+	if _, err := resolveImages(t.Context(), r, testDriver("simplyblock")); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(asked, groupsnapshotapi.Versions) {
+		t.Errorf("the image list asks about %v, the gate about %v", asked, groupsnapshotapi.Versions)
 	}
 }

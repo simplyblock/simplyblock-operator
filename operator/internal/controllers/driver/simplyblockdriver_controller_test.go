@@ -53,7 +53,7 @@ func TestDesiredCoversTheWholeObjectSet(t *testing.T) {
 	// With csi-addons on, which is the largest set. TestCSIAddonsIsDeployedOnlyWhenEnabled
 	// has the set without it.
 	d := withCSIAddons(testDriver("simplyblock"))
-	r := &SimplyblockDriverReconciler{Scheme: reconcilerScheme(t), Snapshots: servingCluster}
+	r := &SimplyblockDriverReconciler{Images: testResolver(t), Scheme: reconcilerScheme(t), Snapshots: servingCluster}
 
 	counts := map[string]int{}
 	for _, obj := range desiredSet(t, r, d) {
@@ -101,7 +101,7 @@ func TestDesiredCoversTheWholeObjectSet(t *testing.T) {
 // alternate its contents.
 func TestTheCredentialsSecretIsNotOwnedHere(t *testing.T) {
 	d := testDriver("simplyblock")
-	r := &SimplyblockDriverReconciler{Scheme: reconcilerScheme(t), Snapshots: servingCluster}
+	r := &SimplyblockDriverReconciler{Images: testResolver(t), Scheme: reconcilerScheme(t), Snapshots: servingCluster}
 
 	for _, obj := range desiredSet(t, r, d) {
 		if _, isSecret := obj.(*corev1.Secret); isSecret {
@@ -113,7 +113,7 @@ func TestTheCredentialsSecretIsNotOwnedHere(t *testing.T) {
 // U-37: the snapshot class is in the set only when the deployment includes
 // snapshot support.
 func TestSnapshotClassFollowsTheToggle(t *testing.T) {
-	r := &SimplyblockDriverReconciler{Scheme: reconcilerScheme(t), Snapshots: servingCluster}
+	r := &SimplyblockDriverReconciler{Images: testResolver(t), Scheme: reconcilerScheme(t), Snapshots: servingCluster}
 
 	enabled := testDriver("simplyblock")
 	disabled := testDriver("simplyblock")
@@ -132,7 +132,7 @@ func TestSnapshotClassFollowsTheToggle(t *testing.T) {
 // that object and restarted in a loop (18 restarts in two hours on a test
 // cluster), with a Role and two bindings granted for nothing.
 func TestCSIAddonsIsDeployedOnlyWhenEnabled(t *testing.T) {
-	r := &SimplyblockDriverReconciler{Scheme: reconcilerScheme(t), Snapshots: servingCluster}
+	r := &SimplyblockDriverReconciler{Images: testResolver(t), Scheme: reconcilerScheme(t), Snapshots: servingCluster}
 
 	off := testDriver("simplyblock")
 	on := testDriver("simplyblock")
@@ -183,7 +183,7 @@ func desiredSet(
 ) []client.Object {
 	t.Helper()
 
-	objects, err := r.desired(t.Context(), d, testImage)
+	objects, err := r.desired(t.Context(), d, testImages)
 	if err != nil {
 		t.Fatalf("building the object set: %v", err)
 	}
@@ -195,7 +195,7 @@ func desiredSet(
 func TestEveryAppliedObjectIsOwned(t *testing.T) {
 	d := testDriver("simplyblock")
 	scheme := reconcilerScheme(t)
-	r := &SimplyblockDriverReconciler{Scheme: scheme, Snapshots: servingCluster}
+	r := &SimplyblockDriverReconciler{Images: testResolver(t), Scheme: scheme, Snapshots: servingCluster}
 
 	for _, obj := range desiredSet(t, r, d) {
 		if err := setOwnership(d, obj, scheme); err != nil {
@@ -226,7 +226,7 @@ func TestASecondDriverAppliesNothing(t *testing.T) {
 		WithObjects(older, younger).
 		WithStatusSubresource(older, younger).
 		Build()
-	r := &SimplyblockDriverReconciler{Client: c, Scheme: scheme}
+	r := &SimplyblockDriverReconciler{Images: testResolver(t), Client: c, Scheme: scheme}
 
 	if _, err := r.Reconcile(context.Background(), requestFor(younger)); err != nil {
 		t.Fatalf("reconcile: %v", err)
@@ -302,7 +302,7 @@ func TestFinalizerRemovesOnlyWhatThisControllerMarked(t *testing.T) {
 		WithObjects(d, ours, theirs).
 		WithStatusSubresource(d).
 		Build()
-	r := &SimplyblockDriverReconciler{Client: c, Scheme: scheme}
+	r := &SimplyblockDriverReconciler{Images: testResolver(t), Client: c, Scheme: scheme}
 
 	if err := r.finalize(context.Background(), d); err != nil {
 		t.Fatalf("finalize: %v", err)
@@ -339,7 +339,7 @@ func TestStatusCarriesTheCounts(t *testing.T) {
 		WithObjects(d, node, controller, registration).
 		WithStatusSubresource(d).
 		Build()
-	r := &SimplyblockDriverReconciler{Client: c, Scheme: scheme}
+	r := &SimplyblockDriverReconciler{Images: testResolver(t), Client: c, Scheme: scheme}
 
 	h, err := r.observe(context.Background(), d)
 	if err != nil {
@@ -388,7 +388,7 @@ func TestMissingRegistrationHoldsAtInstalling(t *testing.T) {
 			}).
 		WithStatusSubresource(d).
 		Build()
-	r := &SimplyblockDriverReconciler{Client: c, Scheme: scheme}
+	r := &SimplyblockDriverReconciler{Images: testResolver(t), Client: c, Scheme: scheme}
 
 	h, err := r.observe(context.Background(), d)
 	if err != nil {
@@ -412,7 +412,7 @@ func TestAnEmptyHolderIsNotADuplicate(t *testing.T) {
 	}
 
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(d).WithStatusSubresource(d).Build()
-	r := &SimplyblockDriverReconciler{Client: c, Scheme: scheme, Snapshots: servingCluster}
+	r := &SimplyblockDriverReconciler{Images: testResolver(t), Client: c, Scheme: scheme, Snapshots: servingCluster}
 
 	if _, err := r.Reconcile(context.Background(), requestFor(d)); err != nil {
 		t.Fatalf("reconcile: %v", err)
@@ -434,7 +434,7 @@ func TestTurningCSIAddonsOffRemovesItsRBAC(t *testing.T) {
 	scheme := reconcilerScheme(t)
 	d := withCSIAddons(testDriver("simplyblock"))
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(d).WithStatusSubresource(d).Build()
-	r := &SimplyblockDriverReconciler{Client: c, Scheme: scheme, Snapshots: servingCluster}
+	r := &SimplyblockDriverReconciler{Images: testResolver(t), Client: c, Scheme: scheme, Snapshots: servingCluster}
 	n := names(d)
 	objects := func() []client.Object {
 		return []client.Object{
@@ -505,7 +505,7 @@ func TestTurningSnapshotsOffRemovesTheSnapshotClass(t *testing.T) {
 	scheme := reconcilerScheme(t)
 	d := testDriver("simplyblock")
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(d).WithStatusSubresource(d).Build()
-	r := &SimplyblockDriverReconciler{Client: c, Scheme: scheme, Snapshots: servingCluster}
+	r := &SimplyblockDriverReconciler{Images: testResolver(t), Client: c, Scheme: scheme, Snapshots: servingCluster}
 
 	reconcileOnce(t, r, d)
 	if snapshotClassGone(t, c, d) {
@@ -528,7 +528,7 @@ func TestTurningSnapshotsOffKeepsAClassNotItsOwn(t *testing.T) {
 	d.Spec.EnableVolumeSnapshots = &off
 	foreign := volumeSnapshotClass(d)
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(d, foreign).WithStatusSubresource(d).Build()
-	r := &SimplyblockDriverReconciler{Client: c, Scheme: scheme, Snapshots: servingCluster}
+	r := &SimplyblockDriverReconciler{Images: testResolver(t), Client: c, Scheme: scheme, Snapshots: servingCluster}
 
 	reconcileOnce(t, r, d)
 

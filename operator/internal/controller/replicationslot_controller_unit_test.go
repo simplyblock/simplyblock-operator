@@ -21,7 +21,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	simplyblockv1alpha1 "github.com/simplyblock/simplyblock-operator/api/v1alpha1"
-	"github.com/simplyblock/simplyblock-operator/internal/ownimage"
+	"github.com/simplyblock/simplyblock-operator/internal/images/imagestest"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
 	"github.com/simplyblock/simplyblock-operator/internal/webapi"
 )
@@ -49,7 +49,7 @@ func newSlotReconciler(t *testing.T, objects ...client.Object) (*ReplicationSlot
 		},
 		objects...,
 	)
-	return &ReplicationSlotReconciler{
+	return &ReplicationSlotReconciler{Images: imagestest.Resolver(t),
 		Client:    cl,
 		Scheme:    scheme,
 		Recorder:  &fakeRecorder{},
@@ -670,7 +670,6 @@ func TestSlot_CutoverPending_NoConsumer_SignalsImmediately(t *testing.T) {
 
 func TestSlot_CutoverPending_CreatesJobForConsumer(t *testing.T) {
 	// The preconnect Job runs the rebalancer of the operator's own release.
-	t.Setenv(ownimage.Env, "quay.io/simplyblock-io/simplyblock-operator:v0.0.0-test")
 	pol := readyReplicationPolicy()
 	slot := newTestSlot(string(simplyblockv1alpha1.ReplicationSlotStateCutoverPending))
 
@@ -848,7 +847,6 @@ func TestSlot_CutoverPending_LateJobFromEarlierCutover_NotTrusted(t *testing.T) 
 // record is cutover_done with is_source=false, the volume is live here, and a
 // late preconnect would only park a Job under its name (see the test above).
 func TestSlot_ReconcileReplicating_PreviousLegCutoverDone_NoLatePreconnect(t *testing.T) {
-	t.Setenv(ownimage.Env, "quay.io/simplyblock-io/simplyblock-operator:v0.0.0-test")
 	pol := readyReplicationPolicy()
 	slot := newTestSlot(string(simplyblockv1alpha1.ReplicationSlotStateReplicating))
 	pod := &corev1.Pod{

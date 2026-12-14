@@ -31,6 +31,7 @@ import (
 
 	simplyblockv1alpha1 "github.com/simplyblock/simplyblock-operator/api/v1alpha1"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/images"
 	"github.com/simplyblock/simplyblock-operator/internal/webapi"
 )
 
@@ -76,6 +77,9 @@ type VolumeMigrationReconciler struct {
 	// otherwise miss a genuinely-running consumer and cause validation to be
 	// skipped for a live volume, breaking its I/O path after cutover.
 	apiReader client.Reader
+
+	// Images resolves the rebalancer image (images.yaml).
+	Images *images.Resolver
 }
 
 // migrationDeferredRetryDelay is how long to wait before re-submitting a migration
@@ -438,7 +442,7 @@ func (r *VolumeMigrationReconciler) startValidationJobs(
 	// The image the Job runs and the taints it has to tolerate both come from
 	// the StorageCluster: the image carries nvme-cli, and the tolerations are
 	// what lets the Job land on a node of a fleet that taints its storage plane.
-	placement, err := vmigration.JobPlacementOf(ctx, r.Client, vm.Namespace, vm.Status.ClusterUUID)
+	placement, err := vmigration.JobPlacementOf(ctx, r.Client, r.Images, vm.Namespace, vm.Status.ClusterUUID)
 	if err != nil {
 		log.Error(err, "Cannot resolve the simplyblock-rebalancer placement; requeuing")
 		return ctrl.Result{RequeueAfter: 15 * time.Second}, nil
@@ -634,7 +638,7 @@ func (r *VolumeMigrationReconciler) releaseMigrationPaths(
 		return
 	}
 
-	placement, err := vmigration.JobPlacementOf(ctx, r.Client, vm.Namespace, vm.Status.ClusterUUID)
+	placement, err := vmigration.JobPlacementOf(ctx, r.Client, r.Images, vm.Namespace, vm.Status.ClusterUUID)
 	if err != nil {
 		log.Error(err, "Cannot resolve the simplyblock-rebalancer placement; migration target paths are left connected",
 			"migration", vm.Status.MigrationUUID, "subsystem", vm.Status.SubsystemNQN)

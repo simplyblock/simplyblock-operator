@@ -24,6 +24,7 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	simplyblockv1alpha1 "github.com/simplyblock/simplyblock-operator/api/v1alpha1"
+	"github.com/simplyblock/simplyblock-operator/internal/images"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
 	vmigration "github.com/simplyblock/simplyblock-operator/internal/volumemigration"
 	"github.com/simplyblock/simplyblock-operator/internal/webapi"
@@ -112,6 +113,9 @@ type ReplicationSlotReconciler struct {
 	// apiReader is an uncached reader for consumer-pod lookups; a stale cache
 	// could miss a running pod and skip preconnect on an actively-used volume.
 	apiReader client.Reader
+
+	// Images resolves the rebalancer image (images.yaml).
+	Images *images.Resolver
 }
 
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=replicationslots,verbs=get;list;watch;create;update;patch;delete
@@ -709,7 +713,7 @@ func (r *ReplicationSlotReconciler) reconcileCutoverPending(
 		return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
 	}
 
-	placement, err := vmigration.JobPlacementOf(ctx, r.Client, slot.Namespace, clusterID)
+	placement, err := vmigration.JobPlacementOf(ctx, r.Client, r.Images, slot.Namespace, clusterID)
 	if err != nil {
 		log.Error(err, "Cannot resolve rebalancer placement for preconnect", "slot", slot.Name)
 		return ctrl.Result{RequeueAfter: replSlotRequeueError}, nil
@@ -906,7 +910,7 @@ func (r *ReplicationSlotReconciler) reconcilePreconnect(
 	if err != nil || node == "" {
 		return // no active consumer; nothing to connect
 	}
-	placement, err := vmigration.JobPlacementOf(ctx, r.Client, slot.Namespace, clusterID)
+	placement, err := vmigration.JobPlacementOf(ctx, r.Client, r.Images, slot.Namespace, clusterID)
 	if err != nil {
 		log.Error(err, "Preconnect: cannot resolve rebalancer placement", "slot", slot.Name)
 		return
