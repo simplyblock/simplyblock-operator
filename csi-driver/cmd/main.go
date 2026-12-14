@@ -76,6 +76,11 @@ func init() {
 		"This pod's UID (downward API), so a restart supersedes the previous link session")
 	flag.StringVar(&conf.PodName, "pod-name", os.Getenv("POD_NAME"),
 		"This pod's name (downward API), which identifies a controller plugin on the link")
+	flag.BoolVar(&conf.LeaderElection, "leader-election", false,
+		"Run the controller plugin's own background work on the replica holding a Lease, "+
+			"for a controller with more than one replica")
+	flag.StringVar(&conf.LeaderElectionNamespace, "leader-election-namespace", os.Getenv("POD_NAMESPACE"),
+		"Namespace of the controller plugin's Lease, normally its own (downward API)")
 
 	klog.InitFlags(nil)
 	if err := flag.Set("logtostderr", "true"); err != nil {

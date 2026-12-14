@@ -116,6 +116,12 @@ func StartConsistencyGroupLabelWatcher(
 	}
 	broadcaster := record.NewBroadcaster()
 	broadcaster.StartRecordingToSink(&typedcorev1.EventSinkImpl{Interface: kube.CoreV1().Events("")})
+	// The watcher restarts each time its replica wins the lease back, so the
+	// broadcaster goes with the context rather than outliving it.
+	go func() {
+		<-ctx.Done()
+		broadcaster.Shutdown()
+	}()
 	watcher := &cgMembershipWatcher{
 		kube:       kube,
 		driverName: driverName,

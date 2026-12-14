@@ -56,4 +56,13 @@ type Config struct {
 	// PodName is this pod's name, which is how a controller plugin is
 	// identified on the link (a node plugin is identified by NodeID).
 	PodName string
+
+	// LeaderElection holds the work the controller plugin starts by itself,
+	// the consistency-group label watcher, behind a Lease, so that of several
+	// controller replicas one does it. The CSI calls need no lease here: the
+	// sidecars elect their own leader and call only their own pod's plugin.
+	LeaderElection bool
+	// LeaderElectionNamespace is where that Lease lives, the pod's own
+	// namespace (downward API, POD_NAMESPACE).
+	LeaderElectionNamespace string
 }
