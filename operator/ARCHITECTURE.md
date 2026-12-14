@@ -115,6 +115,7 @@ Most controllers project an explicit `running/success/failed` action workflow in
 - Health probe: `--health-probe-bind-address` (default `:8081`)
 - Metrics endpoint: configurable secure/insecure binding via manager flags; the default Kustomize deployment serves secure metrics on `:8443` and enables `--leader-elect`. The reconcile lag alerts and dashboard read it, and `docs/runbooks/reconcile-lag.md` says which install paths scrape it.
 - Leader election: `--leader-elect` (enabled in the shipped manager manifest).
+- Reconcile concurrency: `--max-concurrent-reconciles` (default `4`, Helm value `operatorControllers.maxConcurrentReconciles`) is how many objects of one kind each controller reconciles at once, for every controller that sets no value of its own. StorageNodeOps, StorageDeviceOps, ReplicationOps, and TestFailover keep one worker, because each depends on running one reconcile at a time. The comment at each one's `SetupWithManager` says why. The volume rebalancer and the latency benchmark also keep one worker, since each reconciles StorageClusters, of which there is usually one. NFSExport, ObjectStore, and S3Bucket keep their own eight.
 - Rebalancer probe: Prometheus latency gauges on `:9199` (from the standalone `simplyblock-rebalancer` binary).
 
 ## Deployment Topology

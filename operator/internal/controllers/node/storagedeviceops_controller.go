@@ -34,6 +34,7 @@ import (
 	"k8s.io/client-go/util/retry"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
@@ -935,5 +936,10 @@ func (r *StorageDeviceOpsReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&simplyblockv1alpha2.StorageDeviceOps{}).
 		Named("storagedeviceops").
+		// One worker, whatever --max-concurrent-reconciles says. A CheckHealth
+		// action calls StorageDeviceHealthMonitor.CheckHealth, which writes its
+		// smartFail map without a lock, and two concurrent writes stop the
+		// process.
+		WithOptions(controller.Options{MaxConcurrentReconciles: 1}).
 		Complete(r)
 }

@@ -580,7 +580,7 @@ A `GenerationChangedPredicate` is also applied so configuration changes trigger 
 
 ### 8.3 Concurrency
 
-The controller uses `MaxConcurrentReconciles: 1`. Multiple `StorageCluster` CRs across namespaces can be evaluated in separate goroutines.
+The controller uses `MaxConcurrentReconciles: 1`, and keeps it when the operator raises the controller-wide default with `--max-concurrent-reconciles`. It reconciles StorageClusters, usually one, so a second worker would gain nothing. Several StorageClusters are evaluated one after another.
 
 ### 8.4 Interaction with Existing Drain Controller
 
