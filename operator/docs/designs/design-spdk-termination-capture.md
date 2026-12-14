@@ -29,6 +29,7 @@ stay on the workers rather than in the support bundle (§13, decided)
 11. [Testing](#11-testing)
     - [11.1 Live run, cluster_81, 2026-12-10](#111-live-run-cluster_81-2026-12-10)
     - [11.2 Live run, cluster_81, 2026-12-11](#112-live-run-cluster_81-2026-12-11)
+    - [11.3 Live run, cluster_81, 2026-12-14: the launcher reads the core](#113-live-run-cluster_81-2026-12-14-the-launcher-reads-the-core)
 12. [Implementation Phases](#12-implementation-phases)
 13. [Open Questions](#13-open-questions)
 
@@ -766,6 +767,36 @@ What the taxonomy now has live:
 A CPU limit throttles the process and does not end it, so "CPU" has no row.
 A liveness-probe kill has no cause of its own yet. It would read as a fatal
 signal.
+
+### 11.3 Live run, cluster_81, 2026-12-14: the launcher reads the core
+
+A fresh install with the launcher from simplyblock/ultra#261 and sbcli#1787.
+No core-analysis Job ran in any test.
+
+| Test | Node | Result |
+|---|---|---|
+| `kill -SEGV` | vm02 | The core reached systemd-coredump 9 s after the kill, and gdb took 10 s. Signal SIGSEGV, 11 symbolized frames, all 10 threads. Record `seg_fault`; status Analyzed; both events name frame #0 and the file. |
+| `kill -SEGV`, root disk 84 % used | vm03 | Skipped, with the reason: decompressing needed more than the 359 MB that leave 15 % free. Free disk unchanged; status Failed with that message. |
+| Kill while gdb reads the core | vm02 | The end is still `seg_fault` (the launcher's `bdts exited with status 139` line wins over the running container). |
+| `kill -ABRT` | vm02 | `self_abort` / `other`; Analyzed, SIGABRT in `msg_queue_run_batch`. |
+| Cleanup at start | vm04 | A 5-day-old core, the 4th-newest core and an old analysis removed; the 3 newest cores kept. |
+
+Two defects found, fixed in sbcli `41b32066`:
+
+- **The analysis was recorded as cut off.** The agent read the `.partial` file
+  right after the delete, and gdb finished 3 s later in the pod's grace
+  period. The agent now waits up to 35 s after a Kubernetes delete for the
+  final file. Re-run live: the record has the full analysis.
+- **A reinstall's new nodes announced the old cluster's ends.** The hosts keep
+  their records, the RPC ports were reused, and a node with no stored record
+  asked from the start. A node's first cursor is now its `create_dt`. Unit
+  tests only; not re-run live, which needs another reinstall.
+
+The install itself showed a gap outside this design. With the operator-managed
+fields on `main`, a node's SPDK image cannot be changed once its
+ClusterDeploymentConfig has expanded: the per-node override from the document
+wins over the cluster's image, and only the operator writes it. The run
+reinstalled the cluster to change images.
 
 ## 12. Implementation Phases
 
