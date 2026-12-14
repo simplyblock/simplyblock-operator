@@ -365,11 +365,28 @@ The tail and a JSON of the raw evidence go to the host, under
 `/var/simplyblock`), keeping the last 20 ends per node. The evidence goes to the
 control plane (§8). The delete proceeds whatever the capture managed: a capture
 failure is logged and recorded as missing evidence, never a blocked restart.
-Each read has a short timeout, so a capture adds at most a few seconds to a
-restart.
 
-Docker mode's `_preserve_exited_spdk_logs` writes the same layout and sends the
-same evidence.
+Only the pod read, and for a hung process its backtrace (§7.3), run before the
+delete: at most 23 s (`spdk_termination.KILL_CAPTURE_SEC`), which the kill's
+client read timeout budgets on top of the agent's 30 s wait for the pod to go
+(`kill_client_kwargs`: 30 + 23 + 15 s). The events, log tail and record are read
+and written in a thread of the agent after the delete, while the pod
+terminates. Reading them on the request's path took a kill for a hung RPC to
+about 66 s, past the client's 60 s, and the client then retried the kill while
+the first still ran.
+
+**One end, one record.** A second kill or cleanup can reach a process the first
+is recording or has recorded: a kill retried after a client timeout, or a
+shutdown followed by the restart's cleanup. Each end has a key, the pod's uid
+with the container's restart count and start (Kubernetes) or the container id
+with its start (Docker), which reads the same while the process runs, while the
+pod terminates and after. The first caller to claim the key records the end;
+later callers kill and delete as before and record nothing. The claims live in
+the agent, the only writer of its host's records, and the records on disk are
+checked too, so a restarted agent still knows what it recorded.
+
+Docker mode writes the same layout and sends the same evidence. It records the
+SPDK container only: the proxy's end is never read by the control plane.
 
 ### 7.2 The reason for a kill
 
@@ -431,7 +448,8 @@ since it can be all that is left of it. Rules apply in order, first match wins:
 | 7 | signal 6 / exit 134 without the lines above | `self_abort` / `other` |
 | 8 | signal 11 / exit 139 | `seg_fault` (stack from §9.3) |
 | 9 | signal 7, 4, 8 | `fatal_signal` / `sigbus`, `sigill`, `sigfpe` (core analysed as for a segfault) |
-| 10 | exit 1 with the SIGTERM line, or SIGKILL/SIGTERM, after a kill was asked for | `killed_by_snodeapi` / the caller's `reason`: it was dying, or already being torn down |
+| 10 | exit 1 with the SIGTERM line, or SIGKILL/SIGTERM, ending after a kill was asked for (`kill.requested_at`, to the second Kubernetes reports), and the kill was not the start's `pre_start` | `killed_by_snodeapi` / the caller's `reason`: it was dying, or already being torn down |
+| 10a | exit 1 with the SIGTERM line, or SIGKILL/SIGTERM, otherwise | `killed_by_kubernetes` (Docker: `killed_by_docker`) / `signal_<n>`: the kubelet, an OOM killer outside the cgroup, `docker stop`. The kill or start that found the process dead did not end it |
 | 11 | any other exit code | `exited` / `exit_code_<n>`. Telling a startup failure apart needs SPDK's startup messages, still to be listed (§13) |
 | 12 | anything else | `unknown`, with the missing evidence named |
 
@@ -447,8 +465,13 @@ ends in SIGKILL, and an eviction sends the SIGTERM of rule 3.
 ### 8.2 The record and the event
 
 A new model, `SpdkTermination` (`simplyblock_core/models/spdk_termination.py`),
-keyed by cluster, node and the agent's record id (`spdk_<port>-<UTC stamp>`,
-which sorts by time), kept for the last 20 ends per node:
+keyed by cluster, node and the agent's record id (`spdk_<port>-<UTC stamp>`),
+kept for the last 20 ends per node. Records are ordered by their stamp
+(`spdk_termination.record_order`), never by id: the id holds the RPC port, which
+a node can change (`node_ports_changed`), and `spdk_8080-…` sorts before
+`spdk_9090-…` as text whatever their times, as does `spdk_10000-…` before
+`spdk_9999-…`. The cursor, the latest end on the node and the pruning all use
+that order.
 
 ```
 cluster_id, node_id, record_id, mode, ended_at, captured_at,
@@ -463,8 +486,12 @@ what triage reads.
 
 **Collection.** The agent serves its records after a cursor
 (`GET /snode/spdk_terminations?rpc_port=&after=&limit=`, oldest first, without
-logs). The health-check service's per-node loop asks each node's agent at most
-every 30 s, from the newest record it has. Each record is written only if
+logs; records in the cursor's second are listed again, so none is skipped).
+The health-check service runs one collector thread per node, apart from the
+node's health-check loop, and asks each node's agent at most every 30 s, from
+the newest record it has. In the health-check loop, a collection against an
+agent that does not answer held up the 5 s polling of a node that is not online
+by 5 to 10 s. Each record is written only if
 absent, in one transaction (`DBController.create_if_absent`), and only the
 writer announces it, so several replicas never announce one end twice. The
 latest goes on the node record as `last_spdk_termination` (a summary: id, time,
