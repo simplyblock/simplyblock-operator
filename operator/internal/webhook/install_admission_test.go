@@ -182,6 +182,27 @@ func TestBootstrapDriverIsAdmittedWhileTheOperatorIsNotServing(t *testing.T) {
 	t.Cleanup(func() { _ = c.Delete(context.Background(), driver) })
 }
 
+// TestBootstrapControlPlaneIsAdmittedWhileTheOperatorIsNotServing covers the
+// other object the chart writes on a first install. The operator-namespace rule
+// (#204) routes ControlPlane creates to the operator, so the same failurePolicy
+// question the driver answers applies to it.
+func TestBootstrapControlPlaneIsAdmittedWhileTheOperatorIsNotServing(t *testing.T) {
+	c := apiServer(t)
+	registerGeneratedWebhooks(t, c)
+
+	controlPlane := &simplyblockv1alpha2.ControlPlane{
+		ObjectMeta: metav1.ObjectMeta{Name: "simplyblock", Namespace: "default"},
+		Spec: simplyblockv1alpha2.ControlPlaneSpec{
+			Source: simplyblockv1alpha2.ControlPlaneSource{Local: &simplyblockv1alpha2.LocalControlPlane{Image: "registry.example/cp:1"}},
+		},
+	}
+	if err := c.Create(context.Background(), controlPlane); err != nil {
+		t.Fatalf("the chart's ControlPlane was refused while the operator was not serving, "+
+			"which is every first install of the chart: %v", err)
+	}
+	t.Cleanup(func() { _ = c.Delete(context.Background(), controlPlane) })
+}
+
 // TestAStorageClusterIsDeletedWhileTheOperatorIsNotServing covers an uninstall
 // that removes the operator before the clusters. The delete check refuses
 // deleting a supercluster that members still name, and a delete refused for
