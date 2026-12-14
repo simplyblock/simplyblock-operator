@@ -8,14 +8,18 @@ import (
 	"time"
 
 	"github.com/go-logr/logr"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+
+	"github.com/simplyblock/atlas/kube/served"
 )
 
-const (
-	// ramenGroupVersion and ramenVRGResource are Ramen's VolumeReplicationGroup,
-	// which the VRG follower (internal/controllers/vrgfollow) watches.
-	ramenGroupVersion = "ramendr.openshift.io/v1alpha1"
-	ramenVRGResource  = "volumereplicationgroups"
+// ramenVRGs is Ramen's VolumeReplicationGroup resource, which the VRG follower
+// (internal/controllers/vrgfollow) watches.
+var ramenVRGs = schema.GroupVersionResource{
+	Group: "ramendr.openshift.io", Version: "v1alpha1", Resource: "volumereplicationgroups",
+}
 
+const (
 	// ramenPollInterval is how often the operator looks again for Ramen's kind
 	// when it was not served at start. It doubles after each miss up to
 	// ocmPollMaxInterval. Ramen is commonly installed minutes after the operator.
@@ -29,7 +33,7 @@ const (
 // waiting for a restart. Controllers added to a running manager start at once.
 type ramenLateStart struct {
 	log      logr.Logger
-	disc     serverResourcesGetter
+	disc     served.ResourceLister
 	register func() error
 	after    func(time.Duration) <-chan time.Time
 }
@@ -40,11 +44,11 @@ func (o *ramenLateStart) Start(ctx context.Context) error {
 	if after == nil {
 		after = time.After
 	}
-	if !waitForResource(ctx, o.log, o.disc, ramenGroupVersion, ramenVRGResource,
+	if !waitForResource(ctx, o.log, o.disc, ramenVRGs,
 		ramenPollInterval, ocmPollMaxInterval, after) {
 		return nil
 	}
 	o.log.Info("Ramen's VolumeReplicationGroup is now served; starting the VRG follower",
-		"groupVersion", ramenGroupVersion, "resource", ramenVRGResource)
+		"resource", ramenVRGs)
 	return o.register()
 }

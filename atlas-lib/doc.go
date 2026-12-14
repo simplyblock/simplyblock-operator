@@ -42,6 +42,8 @@
 //	volstack/plans  Which layers a kind of volume is brought up from, and in
 //	                what order: one constructor per plan the design names.
 //	kube            Map a logical volume to the Kubernetes objects representing it.
+//	kube/served     Whether the cluster serves an API group, group version,
+//	                resource, or kind, and a shared cache of the answers.
 //	controlplane    Client for the simplyblock control-plane API.
 //	nfsexport       Publish a pNFS export on its metadata-server host.
 //	bucketdelivery  GatewayMountRoot: the one hostPath the CSI node plugin's

@@ -15,6 +15,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/discovery"
+
+	"github.com/simplyblock/atlas/kube/served"
 )
 
 // answeringDiscovery is a discovery client that returns one answer, and counts
@@ -39,27 +41,27 @@ func (a *answeringDiscovery) ServerResourcesForGroupVersion(
 // and that is the answer rather than a failure: it is what "this cluster has no
 // snapshot support" looks like over discovery.
 func TestAGroupThatIsNotServedIsAnAnswerRatherThanAnError(t *testing.T) {
-	api := &DiscoveredSnapshotAPI{Discovery: &answeringDiscovery{
+	api := &DiscoveredSnapshotAPI{Served: &served.Cache{Discovery: &answeringDiscovery{
 		err: apierrors.NewNotFound(schema.GroupResource{Group: snapshotGroupVersion.Group}, ""),
-	}}
+	}}}
 
-	served, err := api.SnapshotAPIServed(t.Context())
+	isServed, err := api.SnapshotAPIServed(t.Context())
 	if err != nil {
 		t.Fatalf("a cluster with no snapshot CRDs reported an error: %v", err)
 	}
-	if served {
+	if isServed {
 		t.Error("a cluster with no snapshot CRDs was reported as serving the API")
 	}
 }
 
 func TestAServedGroupIsReported(t *testing.T) {
-	api := &DiscoveredSnapshotAPI{Discovery: &answeringDiscovery{}}
+	api := &DiscoveredSnapshotAPI{Served: &served.Cache{Discovery: &answeringDiscovery{}}}
 
-	served, err := api.SnapshotAPIServed(t.Context())
+	isServed, err := api.SnapshotAPIServed(t.Context())
 	if err != nil {
 		t.Fatalf("asking: %v", err)
 	}
-	if !served {
+	if !isServed {
 		t.Error("a cluster serving the snapshot API was reported as not serving it")
 	}
 }
@@ -68,9 +70,9 @@ func TestAServedGroupIsReported(t *testing.T) {
 // would either apply a class the cluster has no kind for or withdraw one an
 // adopted cluster is using.
 func TestAnUnreachableAPIServerIsReported(t *testing.T) {
-	api := &DiscoveredSnapshotAPI{Discovery: &answeringDiscovery{
+	api := &DiscoveredSnapshotAPI{Served: &served.Cache{Discovery: &answeringDiscovery{
 		err: errors.New("connection refused"),
-	}}
+	}}}
 
 	if _, err := api.SnapshotAPIServed(t.Context()); err == nil {
 		t.Error("an unreachable API server was read as an answer about the snapshot API")
@@ -82,7 +84,7 @@ func TestAnUnreachableAPIServerIsReported(t *testing.T) {
 func TestTheAnswerIsCachedAndThenAskedAgain(t *testing.T) {
 	clock := time.Now()
 	discovered := &answeringDiscovery{}
-	api := &DiscoveredSnapshotAPI{Discovery: discovered, nowFuncT: func() time.Time { return clock }}
+	api := &DiscoveredSnapshotAPI{Served: &served.Cache{Discovery: discovered, Now: func() time.Time { return clock }}}
 
 	for range 3 {
 		if _, err := api.SnapshotAPIServed(t.Context()); err != nil {
@@ -93,7 +95,7 @@ func TestTheAnswerIsCachedAndThenAskedAgain(t *testing.T) {
 		t.Errorf("asked the API server %d times within the window, want once", discovered.asked)
 	}
 
-	clock = clock.Add(snapshotAPITTL + time.Second)
+	clock = clock.Add(served.DefaultTTL + time.Second)
 	if _, err := api.SnapshotAPIServed(t.Context()); err != nil {
 		t.Fatalf("asking: %v", err)
 	}

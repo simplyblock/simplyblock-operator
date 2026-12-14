@@ -23,6 +23,8 @@ import (
 	"k8s.io/client-go/discovery"
 	"k8s.io/utils/ptr"
 
+	"github.com/simplyblock/atlas/kube/served"
+
 	groupsnapshotapi "github.com/simplyblock/simplyblock-operator/internal/groupsnapshot"
 )
 
@@ -63,11 +65,11 @@ func TestTheNewestServedGroupSnapshotVersionIsReported(t *testing.T) {
 		{served: []string{"v1beta1"}, want: "v1beta1"},
 		{served: nil, want: ""},
 	} {
-		served := map[string]bool{}
+		servedVersions := map[string]bool{}
 		for _, v := range tc.served {
-			served[v] = true
+			servedVersions[v] = true
 		}
-		api := &DiscoveredSnapshotAPI{Discovery: &versionedDiscovery{groupVersions: served}}
+		api := &DiscoveredSnapshotAPI{Served: &served.Cache{Discovery: &versionedDiscovery{groupVersions: servedVersions}}}
 
 		got, err := api.GroupSnapshotAPIVersion(t.Context())
 		if err != nil {
@@ -82,7 +84,7 @@ func TestTheNewestServedGroupSnapshotVersionIsReported(t *testing.T) {
 // As for the snapshot API: an unreachable API server is not a cluster without
 // group snapshots, and the reconcile refuses rather than turning them off.
 func TestAGroupSnapshotDiscoveryFailureIsReported(t *testing.T) {
-	api := &DiscoveredSnapshotAPI{Discovery: &versionedDiscovery{err: errors.New("connection refused")}}
+	api := &DiscoveredSnapshotAPI{Served: &served.Cache{Discovery: &versionedDiscovery{err: errors.New("connection refused")}}}
 	if _, err := api.GroupSnapshotAPIVersion(t.Context()); err == nil {
 		t.Error("an unreachable API server was read as an answer about the group snapshot API")
 	}
@@ -90,7 +92,7 @@ func TestAGroupSnapshotDiscoveryFailureIsReported(t *testing.T) {
 
 func TestTheGroupSnapshotVersionIsCached(t *testing.T) {
 	discovered := &versionedDiscovery{groupVersions: map[string]bool{"v1": true}}
-	api := &DiscoveredSnapshotAPI{Discovery: discovered}
+	api := &DiscoveredSnapshotAPI{Served: &served.Cache{Discovery: discovered}}
 	for range 3 {
 		if _, err := api.GroupSnapshotAPIVersion(t.Context()); err != nil {
 			t.Fatalf("asking: %v", err)

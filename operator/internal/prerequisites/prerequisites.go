@@ -29,6 +29,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/simplyblock/atlas/kube/served"
 )
 
 //go:embed manifests/*.yaml manifests/*.yaml.gz
@@ -226,15 +228,7 @@ func (p Prerequisite) Present(ctx context.Context, c client.Reader, mapper meta.
 	if p.present != nil {
 		return p.present(ctx, c)
 	}
-	_, err := mapper.RESTMapping(p.probe.GroupKind(), p.probe.Version)
-	switch {
-	case err == nil:
-		return true, nil
-	case meta.IsNoMatchError(err):
-		return false, nil
-	default:
-		return false, fmt.Errorf("looking up %s: %w", p.probe, err)
-	}
+	return served.KindServed(mapper, p.probe)
 }
 
 // Probe names what Present looks for, for a message that says what is missing.

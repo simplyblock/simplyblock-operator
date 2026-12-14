@@ -10,81 +10,44 @@
 // something else on the next, and nothing findable on a managed service that
 // runs it outside the cluster.
 //
-// The answer is cached for a while rather than asked per reconcile. Discovery
-// is a round trip against the API server's aggregated document, the driver
-// resyncs on a timer, and the set of served API groups changes when somebody
-// installs a CRD rather than continuously. The window is what bounds how long a
-// cluster that has just gained snapshot support waits to be told.
+// The answers come from the operator's shared served.Cache rather than a
+// question per reconcile. Discovery is a round trip against the API server's
+// aggregated document, the driver resyncs on a timer, and the set of served API
+// groups changes when somebody installs a CRD rather than continuously. The
+// cache's window bounds how long a cluster that has just gained snapshot
+// support waits to be told.
 
 package driver
 
 import (
 	"context"
-	"fmt"
-	"sync"
-	"time"
+	"errors"
 
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/client-go/discovery"
+	"github.com/simplyblock/atlas/kube/served"
 
 	groupsnapshotapi "github.com/simplyblock/simplyblock-operator/internal/groupsnapshot"
 )
 
-// snapshotAPITTL is how long a discovery answer is trusted.
-//
-// It is shorter than the driver's own resync, so a cluster that gains the
-// snapshot API is noticed on a reconcile rather than on the one after it, and
-// long enough that a fleet of drivers does not turn one question into a poll.
-const snapshotAPITTL = 2 * time.Minute
+// errNoServedCache is returned by a DiscoveredSnapshotAPI without a cache. The
+// zero value refuses rather than reporting a cluster with no snapshot support,
+// which would be indistinguishable from an answer.
+var errNoServedCache = errors.New("no served-API cache is configured")
 
 // DiscoveredSnapshotAPI answers [SnapshotAPI] from the API server's discovery
-// document.
+// document, through the operator's shared served.Cache.
 type DiscoveredSnapshotAPI struct {
-	// Discovery is the client the question goes to.
-	Discovery discovery.DiscoveryInterface
-
-	mu       sync.Mutex
-	served   bool
-	asked    bool
-	askedAt  time.Time
-	nowFuncT func() time.Time
-
-	groupVersion string
-	groupAsked   bool
-	groupAskedAt time.Time
+	// Served is the cache the questions go to.
+	Served *served.Cache
 }
 
 // GroupSnapshotAPIVersion reports the newest version of
 // groupsnapshot.storage.k8s.io the cluster serves, or the empty string when it
-// serves none. The answer is cached as SnapshotAPIServed's is, and every error
-// other than a version that is not served is returned.
-func (d *DiscoveredSnapshotAPI) GroupSnapshotAPIVersion(_ context.Context) (string, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-
-	if d.groupAsked && d.now().Sub(d.groupAskedAt) < snapshotAPITTL {
-		return d.groupVersion, nil
+// serves none. Every error other than a version that is not served is returned.
+func (d *DiscoveredSnapshotAPI) GroupSnapshotAPIVersion(ctx context.Context) (string, error) {
+	if d.Served == nil {
+		return "", errNoServedCache
 	}
-	if d.Discovery == nil {
-		return "", fmt.Errorf("no discovery client is configured")
-	}
-
-	served := ""
-	for _, version := range groupsnapshotapi.Versions {
-		gv := groupsnapshotapi.Group + "/" + version
-		_, err := d.Discovery.ServerResourcesForGroupVersion(gv)
-		if apierrors.IsNotFound(err) {
-			continue
-		}
-		if err != nil {
-			return "", fmt.Errorf("read the resources of %s: %w", gv, err)
-		}
-		served = version
-		break
-	}
-
-	d.groupVersion, d.groupAsked, d.groupAskedAt = served, true, d.now()
-	return served, nil
+	return d.Served.NewestVersion(ctx, groupsnapshotapi.Group, groupsnapshotapi.Versions...)
 }
 
 // SnapshotAPIServed reports whether the cluster serves
@@ -94,35 +57,9 @@ func (d *DiscoveredSnapshotAPI) GroupSnapshotAPIVersion(_ context.Context) (stri
 // list, and that is the ordinary answer here rather than a failure: it is what
 // a cluster without the snapshot CRDs says. Every other error is returned, so a
 // reconcile refuses rather than deciding from an API server it could not reach.
-func (d *DiscoveredSnapshotAPI) SnapshotAPIServed(_ context.Context) (bool, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-
-	if d.asked && d.now().Sub(d.askedAt) < snapshotAPITTL {
-		return d.served, nil
+func (d *DiscoveredSnapshotAPI) SnapshotAPIServed(ctx context.Context) (bool, error) {
+	if d.Served == nil {
+		return false, errNoServedCache
 	}
-	if d.Discovery == nil {
-		return false, fmt.Errorf("no discovery client is configured")
-	}
-
-	_, err := d.Discovery.ServerResourcesForGroupVersion(snapshotGroupVersion.String())
-	switch {
-	case apierrors.IsNotFound(err):
-		d.served = false
-	case err != nil:
-		return false, fmt.Errorf("read the resources of %s: %w", snapshotGroupVersion, err)
-	default:
-		d.served = true
-	}
-
-	d.asked, d.askedAt = true, d.now()
-	return d.served, nil
-}
-
-// now is the clock, which a test replaces to age the cache without waiting.
-func (d *DiscoveredSnapshotAPI) now() time.Time {
-	if d.nowFuncT != nil {
-		return d.nowFuncT()
-	}
-	return time.Now()
+	return d.Served.GroupVersionServed(ctx, snapshotGroupVersion)
 }

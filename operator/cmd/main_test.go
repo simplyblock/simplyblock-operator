@@ -11,6 +11,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
+	"github.com/simplyblock/atlas/kube/served"
+
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
@@ -63,12 +65,12 @@ func TestServerHasManifestWork(t *testing.T) {
 	}{
 		{
 			name:      "hub serves ManifestWork",
-			resources: map[string][]string{ocmWorkGroupVersion: {"manifestworks", "appliedmanifestworks"}},
+			resources: map[string][]string{ocmManifestWorks.GroupVersion().String(): {"manifestworks", "appliedmanifestworks"}},
 			want:      true,
 		},
 		{
 			name:      "managed cluster serves only AppliedManifestWork",
-			resources: map[string][]string{ocmWorkGroupVersion: {"appliedmanifestworks"}},
+			resources: map[string][]string{ocmManifestWorks.GroupVersion().String(): {"appliedmanifestworks"}},
 			want:      false,
 		},
 		{
@@ -79,13 +81,13 @@ func TestServerHasManifestWork(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := serverHasResource(
-				fakeServerResourcesGetter{resources: tc.resources}, ocmWorkGroupVersion, ocmManifestWorkResource)
+			got, err := served.ResourceServed(
+				t.Context(), fakeServerResourcesGetter{resources: tc.resources}, ocmManifestWorks)
 			if err != nil {
-				t.Fatalf("serverHasResource returned error: %v", err)
+				t.Fatalf("ResourceServed returned error: %v", err)
 			}
 			if got != tc.want {
-				t.Fatalf("serverHasResource = %v, want %v", got, tc.want)
+				t.Fatalf("ResourceServed = %v, want %v", got, tc.want)
 			}
 		})
 	}
@@ -104,12 +106,12 @@ func TestServerHasGroup(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := serverHasGroup(fakeServerGroupsGetter{groups: tc.groups}, openShiftConfigAPIGroup)
+			got, err := served.GroupServed(t.Context(), fakeServerGroupsGetter{groups: tc.groups}, openShiftConfigAPIGroup)
 			if err != nil {
-				t.Fatalf("serverHasGroup returned error: %v", err)
+				t.Fatalf("GroupServed returned error: %v", err)
 			}
 			if got != tc.want {
-				t.Fatalf("serverHasGroup = %v, want %v", got, tc.want)
+				t.Fatalf("GroupServed = %v, want %v", got, tc.want)
 			}
 		})
 	}
@@ -151,7 +153,8 @@ func TestValidateTLSConfiguration(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			err := validateTLSConfiguration(fakeServerGroupsGetter{groups: tc.groups}, tc.tlsEnabled, tc.tlsProvider)
+			err := validateTLSConfiguration(
+				t.Context(), fakeServerGroupsGetter{groups: tc.groups}, tc.tlsEnabled, tc.tlsProvider)
 			if tc.wantErr == "" {
 				if err != nil {
 					t.Fatalf("validateTLSConfiguration returned error: %v", err)

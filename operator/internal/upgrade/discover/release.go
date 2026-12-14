@@ -25,6 +25,8 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 
+	"github.com/simplyblock/atlas/kube/served"
+
 	"github.com/simplyblock/simplyblock-operator/internal/upgrade"
 	"github.com/simplyblock/simplyblock-operator/internal/upgrade/release"
 )
@@ -58,11 +60,8 @@ func (helmRelease) Description() string {
 // It reports false for a kind the cluster does not serve, which is a chart that
 // installed something whose CRD has since gone.
 func address(s *upgrade.Scope, ref release.ObjectRef, fallback string) (types.NamespacedName, bool, error) {
-	mapping, err := s.Client.RESTMapper().RESTMapping(ref.GVK.GroupKind(), ref.GVK.Version)
-	if meta.IsNoMatchError(err) {
-		return types.NamespacedName{}, false, nil
-	}
-	if err != nil {
+	mapping, err := served.KindMapping(s.Client.RESTMapper(), ref.GVK.GroupKind(), ref.GVK.Version)
+	if err != nil || mapping == nil {
 		return types.NamespacedName{}, false, err
 	}
 

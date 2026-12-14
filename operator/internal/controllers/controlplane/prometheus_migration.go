@@ -24,6 +24,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
+	"github.com/simplyblock/atlas/kube/served"
 	"github.com/simplyblock/atlas/ptr"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 )
@@ -51,17 +52,17 @@ const (
 func (r *ControlPlaneReconciler) prometheusGated(
 	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane, objects []client.Object,
 ) ([]client.Object, error) {
-	served, err := r.servedPrometheusKinds(objects)
+	kindServed, err := r.servedPrometheusKinds(objects)
 	if err != nil {
 		return nil, err
 	}
-	if !served[prometheusGVK] {
+	if !kindServed[prometheusGVK] {
 		return without(objects, func(u *unstructured.Unstructured) bool {
 			return u.GroupVersionKind().Group == prometheusGVK.Group
 		}), nil
 	}
 	objects = without(objects, func(u *unstructured.Unstructured) bool {
-		return u.GroupVersionKind().Group == prometheusGVK.Group && !served[u.GroupVersionKind()]
+		return u.GroupVersionKind().Group == prometheusGVK.Group && !kindServed[u.GroupVersionKind()]
 	})
 	copied, err := r.prometheusDataCopied(ctx, cp)
 	if err != nil || copied {
@@ -77,16 +78,16 @@ func (r *ControlPlaneReconciler) prometheusGated(
 func (r *ControlPlaneReconciler) servedPrometheusKinds(
 	objects []client.Object,
 ) (map[schema.GroupVersionKind]bool, error) {
-	served := map[schema.GroupVersionKind]bool{}
+	servedKinds := map[schema.GroupVersionKind]bool{}
 	check := func(gvk schema.GroupVersionKind) error {
-		if _, known := served[gvk]; known {
+		if _, known := servedKinds[gvk]; known {
 			return nil
 		}
-		_, err := r.RESTMapper().RESTMapping(gvk.GroupKind(), gvk.Version)
-		if err != nil && !meta.IsNoMatchError(err) {
+		isServed, err := served.KindServed(r.RESTMapper(), gvk)
+		if err != nil {
 			return err
 		}
-		served[gvk] = err == nil
+		servedKinds[gvk] = isServed
 		return nil
 	}
 	if err := check(prometheusGVK); err != nil {
@@ -99,7 +100,7 @@ func (r *ControlPlaneReconciler) servedPrometheusKinds(
 			}
 		}
 	}
-	return served, nil
+	return servedKinds, nil
 }
 
 func without(objects []client.Object, drop func(*unstructured.Unstructured) bool) []client.Object {
