@@ -71,6 +71,9 @@ spec:
         args:
           - --leader-elect
           - --health-probe-bind-address=:8081
+          # Workers per controller that sets no value of its own. Controllers
+          # that must run one reconcile at a time keep one worker regardless.
+          - --max-concurrent-reconciles=4
           - --csi-link
           # The link's serving certificate, which the operator issues once a
           # ControlPlane with TLS exists. Peers that dial plaintext, under a
