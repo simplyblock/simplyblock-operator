@@ -696,6 +696,10 @@ driver:
         rangeEnd: ""
 
 controlplane:
+  # Name of the ControlPlane the chart creates (profiles standalone and managed).
+  # The operator finds the ControlPlane by listing the namespace, so any name
+  # works; changing it on a live install creates a second, refused ControlPlane.
+  name: simplyblock
   # deployment.profile: standalone options -- this cluster's own control plane.
   local:
     # Secret in this namespace holding a static admin bearer token this
