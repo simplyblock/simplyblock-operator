@@ -42,6 +42,10 @@ var chartNames = map[string]string{
 	"resizer binding":        "simplyblock-csi-resizer-binding",
 	"health-monitor role":    "simplyblock-csi-health-monitor-role",
 	"health-monitor binding": "simplyblock-csi-health-monitor-binding",
+	// Issue #1136: the chart renders the controller's Lease Role under the
+	// same names.
+	"leader-election role":    "simplyblock-csi-leader-election-role",
+	"leader-election binding": "simplyblock-csi-leader-election-binding",
 }
 
 // testImage is what the builders are handed where the resolution itself is
@@ -69,17 +73,19 @@ func withCSIAddons(d *simplyblockv1alpha2.SimplyblockDriver) *simplyblockv1alpha
 func derivedNames(d *simplyblockv1alpha2.SimplyblockDriver) map[string]string {
 	n := names(d)
 	out := map[string]string{
-		"node daemonset":         n.nodeDaemonSet,
-		"controller statefulset": n.controllerStatefulSet,
-		"node sa":                n.nodeServiceAccount,
-		"controller sa":          n.controllerServiceAccount,
-		"config configmap":       n.configMap,
-		"nodeserver configmap":   n.nodeServerConfigMap,
-		"secret":                 n.secret,
-		"secret v2":              n.secretV2,
-		"snapshot class":         n.snapshotClass,
-		"controller client tls":  n.controllerClientSecret,
-		"node client tls":        n.nodeClientSecret,
+		"node daemonset":          n.nodeDaemonSet,
+		"controller statefulset":  n.controllerStatefulSet,
+		"node sa":                 n.nodeServiceAccount,
+		"controller sa":           n.controllerServiceAccount,
+		"config configmap":        n.configMap,
+		"nodeserver configmap":    n.nodeServerConfigMap,
+		"secret":                  n.secret,
+		"secret v2":               n.secretV2,
+		"snapshot class":          n.snapshotClass,
+		"controller client tls":   n.controllerClientSecret,
+		"node client tls":         n.nodeClientSecret,
+		"leader-election role":    n.leaderElectionRole,
+		"leader-election binding": n.roleBinding(leaderElectionComponent),
 	}
 	for _, r := range clusterRoleComponents {
 		out[r+" role"] = n.clusterRole(r)
