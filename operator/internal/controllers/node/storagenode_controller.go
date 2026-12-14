@@ -146,7 +146,6 @@ type NodeCapacitySource interface {
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=storageclusters,verbs=get;list;watch
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=storageclusters/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch
-// +kubebuilder:rbac:groups=batch,resources=jobs,verbs=get;list;watch;create;delete
 // +kubebuilder:rbac:groups="",resources=pods,verbs=get;list;watch
 
 // SetupWithManager registers the controller.
@@ -1093,6 +1092,7 @@ func (r *StorageNodeReconciler) syncStatus(
 	}
 
 	previous, previousStatus := node.Status.Phase, node.Status.Status
+	previousEnd := node.Status.LastTermination.DeepCopy()
 	sample, sampled := r.capacitySample(ctx, cluster.Status.UUID, node.Status.UUID)
 
 	outOfDate := false
@@ -1139,7 +1139,7 @@ func (r *StorageNodeReconciler) syncStatus(
 	}
 	r.announcePhase(node, previous, previousStatus, reading)
 	r.observePhase(node)
-	r.syncCoreAnalysis(ctx, node, cluster)
+	r.announceCoreAnalysis(node, previousEnd)
 
 	if err := r.syncNetwork(ctx, node, cluster); err != nil {
 		return ctrl.Result{RequeueAfter: nodeRetry}, err

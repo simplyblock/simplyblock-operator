@@ -65,12 +65,13 @@ const (
 	ImageOutOfDate = "ImageOutOfDate"
 
 	// SpdkCoreAnalyzed says what the core of a crashed SPDK shows: the signal
-	// and the faulting thread's top frames, read with gdb from the image that
-	// crashed.
+	// and the faulting thread's top frames, read with gdb by the SPDK launcher
+	// as the process ended.
 	SpdkCoreAnalyzed = "SpdkCoreAnalyzed"
 
 	// SpdkCoreAnalysisFailed says the core of a crashed SPDK could not be read,
-	// and why: no image, no zstd in it, or no stack in the core.
+	// and why: too little disk to decompress it, gdb stopped by the pod's
+	// delete, or no stack in the core.
 	SpdkCoreAnalysisFailed = "SpdkCoreAnalysisFailed"
 
 	// PodSchedulingFailed says the node's storage pod cannot be placed, which is

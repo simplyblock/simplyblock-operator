@@ -78,9 +78,9 @@ before the end, not as a way it ended.
   and Kubernetes already produce. No SPDK change is needed for the first
   version (§6.2 makes it sharper later).
 - A kill by SNodeAPI says which control-plane decision asked for it.
-- A segfault gets a stack trace. The operator runs a Job from the exact image
-  that crashed, which carries the matching binary and symbols, and runs gdb
-  over the core.
+- A segfault gets a stack trace. The SPDK launcher runs gdb over the core as
+  the process ends, in the container that crashed, which holds the matching
+  binary and symbols. Nothing else runs on the worker for it.
 - The record is visible where people look: on the StorageNode (status and
   event), through the control-plane API and CLI, and in the support bundle.
 
@@ -161,7 +161,7 @@ update. The rules for this row stay, for builds that reach it (§13 q8).
 There is no signal handler in either tree, so SIGSEGV (and SIGBUS, SIGILL,
 SIGFPE) takes the default action: the process dies and the kernel writes a
 core. Nothing about the fault reaches the log. The stack is only in the core.
-That is why the core is analysed (§9.3).
+That is why the core is read (§6.4).
 
 The binary keeps its symbols. `bdts` is built `CMAKE_BUILD_TYPE=Debug`
 (`docker/Dockerfile:189`, `-g -O2`), and the runtime stage never strips. gdb is
@@ -241,9 +241,12 @@ fourth way to end: the process never came up.
                termination msg │    before any pod delete:
  kernel ──► core on the host   └──► read container status,        collect (health-check  ──►  status.lastTermination
                                     pod events, log tail;          service, per node):       event SpdkTerminated
- caller decides to kill ─────────►  kill reason from caller;  ──►  store SpdkTermination,    segfault: Job from
-                                    locate the core; classify;     event                     the crashed image,
-                                    record to host disk            snode_spdk_terminated     gdb over the core
+ launcher: gdb over the core ──┐
+                               │
+ caller decides to kill ───────┴─►  kill reason from caller;  ──►  store SpdkTermination,    event SpdkCoreAnalyzed
+                                    locate the core and its        event                     (mirrors the record's
+                                    gdb output; classify;          snode_spdk_terminated     core analysis)
+                                    record to host disk
 ```
 
 One rule shapes it: **evidence is read before the pod is deleted, and every
@@ -253,8 +256,9 @@ too, where the log tail is, so what crosses to the control plane is a verdict an
 the lines it rests on, not 5000 lines per end. The classifier is one function in
 `simplyblock_core`, so the agent and the control plane share it, in both modes
 (§8). The control plane collects the records, keeps them, and announces each
-once. The operator owns what only Kubernetes can do from outside the node:
-showing the record on the CR and running the core-analysis Job (§9).
+once. The operator shows the record on the CR (§9). The launcher reads the core
+itself, in the container that crashed (§6.4): no other workload runs on the
+worker for an end.
 
 ### 5.1 Where an End Is Kept
 
@@ -268,13 +272,12 @@ worker.
 | StorageNode `status.lastTermination` | The node's latest end: category, cause, detail, exit code, kill reason, image digest, core path, and the core analysis (signal, frames, output path) | Until the next end replaces it |
 | Control plane, `SpdkTermination` in FDB (`sbctl sn list-spdk-terminations`, `get-spdk-termination`, `GET /api/v2/clusters/{c}/storage-nodes/{n}/spdk-terminations`) | The last ends per node: the verdict with its evidence lines and exhaustion signs, the kill reason, the core and host paths | 20 per node |
 | Control-plane event log (`sbctl cluster get-logs`) | The `snode_spdk_terminated` entry of every end | The event log's own retention |
-| The worker, `/var/simplyblock/spdk-terminations/<end id>/` | The raw evidence: `evidence.json` (the record and its verdict), `log.txt` (the log tail), `backtrace.txt` (a hung process's stacks), `core-analysis.txt` (the full gdb output) | 20 per node; a host path, so it survives pod and node restarts |
-| The worker, the core (`/var/lib/systemd/coredump/`, or `/var/crash`) | The dump gdb reads | The host's own cleanup: systemd-tmpfiles keeps `/var/lib/systemd/coredump` for 2 weeks on Rocky 9 |
+| The worker, `/var/simplyblock/spdk-terminations/<end id>/` | The raw evidence: `evidence.json` (the record and its verdict), `log.txt` (the log tail), `backtrace.txt` (a hung process's stacks) | 20 per node; a host path, so it survives pod and node restarts |
+| The worker, `/var/simplyblock/spdk-core-analysis/<core>.txt` | The full gdb output of a core, written by the launcher | 3 days, removed by the launcher at its next start (§6.4) |
+| The worker, the core (`/var/lib/systemd/coredump/`, `/var/crash`, or `/var/simplyblock/core.*`) | The dump gdb reads | systemd-coredump's directory and `/var/crash` are the host's, left to its own cleanup (systemd-tmpfiles, 3 days by default). The launcher's own `/var/simplyblock/core.*`: 3 days, and at most the 3 newest (§6.4) |
 
-The core-analysis Job and its pod are deleted an hour after they finish
-(`ttlSecondsAfterFinished`); their result is already in the StorageNode status
-and in `core-analysis.txt`. The support bundle carries the StorageNode YAML,
-so each node's latest end, and not the worker's files (§13, question 5).
+The support bundle carries the StorageNode YAML, so each node's latest end, and
+not the worker's files (§13, question 5).
 
 ## 6. Data Plane Changes (ultra)
 
@@ -295,6 +298,8 @@ In `scripts/run_distr_with_ssd.sh`:
 
 `coredump_filter` stays at the kernel default. DPDK maps its hugepages shared,
 and the default leaves shared hugetlb out of the core, which keeps cores small.
+
+The launcher also reads the core of a crash and prunes its own cores (§6.4).
 
 ### 6.2 A structured abort reason (later)
 
@@ -330,7 +335,58 @@ fork's existing logger and abort.
 ### 6.3 The image
 
 Add `zstd` to the runtime packages (`docker/Dockerfile:246`). systemd-coredump
-stores cores zstd-compressed, and the analysis Job (§9.3) runs from this image.
+stores cores zstd-compressed, and the launcher decompresses one to read it
+(§6.4).
+
+### 6.4 Reading the core, and keeping cores in bounds
+
+The launcher already knows when the process crashed and where its core goes,
+and the container it runs in holds the binary that crashed, its symbols, gdb
+and zstd. So it reads the core there, before the container ends:
+
+- **When:** bdts exits with a fatal signal: SIGILL, SIGABRT, SIGBUS, SIGFPE or
+  SIGSEGV (status 132, 134, 135, 136, 139). A self-abort is read too: its cause
+  is in the log, but the stack helps when the cause is `other`.
+- **Which core:** the newest `core*` file written since bdts started, in
+  `/etc/simplyblock` (a plain-path core the launcher moved there) or in
+  systemd-coredump's directory, which the SPDK pod mounts read-only. The kernel
+  pipes the core to systemd-coredump after the process dies, so the launcher
+  waits up to 30 s for it to appear.
+- **Room:** a `.zst` core is decompressed next to it before gdb reads it, and
+  deleted after. It is decompressed only if the filesystem keeps 15 % free
+  afterwards; otherwise the launcher skips it and says why. The kubelet's
+  DiskPressure threshold is below that, so reading a core does not put the
+  worker under DiskPressure.
+- **Work:** `gdb -batch -nx bdts <core>` with `bt 20` first (the summary), then
+  `info threads`, `thread apply all bt`, `bt full`, bounded to 60 s. The full
+  output goes to `/var/simplyblock/spdk-core-analysis/<core>.txt`. The signal
+  and the faulting thread's frames also go to the container log.
+- **The record:** the agent reads that file when it records the end (§7.1)
+  into the record's `core_analysis`: `state` (`analyzed` when gdb read a stack,
+  `failed` with a `message` otherwise), `signal`, up to 20 `frames`, and the
+  file. The control plane keeps it with the end, and the operator mirrors it
+  (§9.3).
+- **Retention:** at each start the launcher deletes its own cores
+  (`/var/simplyblock/core.*`) and analyses older than 3 days, and keeps at most
+  the 3 newest cores. systemd-coredump's directory and `/var/crash` are the
+  host's, and the host's own cleanup prunes them (systemd-tmpfiles, 3 days by
+  default).
+
+Limits:
+
+- If the pod is deleted while gdb runs (the next start, or a kill), the reading
+  is cut off, and the record says the analysis did not finish.
+- While the launcher reads the core, the container still runs. The classifier
+  therefore trusts the launcher's `bdts exited with status N` line over the
+  container's state (§8.1). Without that, an SPDK that crashed and is still
+  being read would count as a running process killed by SNodeAPI.
+
+This replaced a core-analysis Job the operator ran on the worker. In review
+(Chris Engelbert, Max Schettler), the Job added an unexpected workload on every
+storage worker. It ran as root with a writable host mount, so it was one more
+item to justify in an audit. It decompressed the 2.2 GiB core a second time on
+the worker's disk, and the launcher, which already knows the crash dump, can do
+the same work without any new permission.
 
 ## 7. Capture (SNodeAPI)
 
@@ -453,6 +509,11 @@ since it can be all that is left of it. Rules apply in order, first match wins:
 | 11 | any other exit code | `exited` / `exit_code_<n>`. Telling a startup failure apart needs SPDK's startup messages, still to be listed (§13) |
 | 12 | anything else | `unknown`, with the missing evidence named |
 
+The launcher's `bdts exited with status N` line, when the log has it, is read
+as the process's own end and is trusted over the container's state: a container
+that still runs while the launcher reads the core (§6.4) holds a process that
+has already ended, so rule 3 does not apply to it.
+
 In Docker mode, rules 1 and 2 read `killed_by_docker`. The "last before it"
 rule matters: an outage an hour earlier that healed is not why the process
 aborted now. The verdict keeps every line of the deciding cause within five
@@ -523,10 +584,11 @@ node's lasting state (offline, restarting) already has its own conditions.
 `StorageNode.status.lastTermination` mirrors `StorageNodeDTO.last_spdk_termination`,
 read from the node's reading (list or stream): `id`, `endedAt`, `category`,
 `cause`, `detail`, `planned`, `killReason`, `exitCode`, `imageDigest`, `core`,
-and the core analysis once it exists (§9.3). It is the latest end only; the
-history is in the control plane. A new end replaces it and starts without an
-analysis; the same end keeps its own. A reading without an end (an older
-control plane) leaves it as it is.
+and the core analysis when the end has one (§9.3). It is the latest end only;
+the history is in the control plane. A new end replaces it, with its own
+analysis or none. A reading without an end (an older control plane) leaves it as
+it is, and an older end than the one shown, which a stale control-plane write
+can put back for a while, is not followed.
 
 ### 9.2 Event
 
@@ -537,68 +599,18 @@ the process did to itself or Kubernetes did to it) becomes a Warning
 message. A planned end is logged at Info and, like a plain status change, is not
 forwarded: the shutdown or removal that caused it is the news.
 
-### 9.3 Core analysis Job
+### 9.3 Core analysis
 
-When `lastTermination` is a `seg_fault` or a `fatal_signal`, or a `self_abort`
-whose cause the control plane could not place (`other`), and names a core, the
-node controller creates one Job for that end (`internal/controllers/node/coreanalysis.go`).
-The name derives from the node and the end's id, so a retried reconcile finds it
-rather than creating a second one. The controller moves the analysis one step per
-pass (create, then read the result once the Job has finished); synced nodes are
-reconciled every 30 s, so it needs no watch on Jobs. A Job that cannot be created
-now is tried again on the next pass and never fails the node's sync.
-
-- **Image:** the digest the crashed container ran
-  (`lastTermination.imageDigest`, `<repository>@sha256:…`, a
-  `docker-pullable://` prefix dropped), not `status.spdkImage`. Tags such as
-  `main-latest` move under `imagePullPolicy: Always`, and symbols only match the
-  exact build that crashed. When the runtime reported only a local image id
-  (`sha256:…`, which cannot be pulled), the node's current SPDK image is used and
-  the analysis says its symbols match only if the image has not changed since.
-- **Placement:** `nodeName` is the node's worker, with the cluster's storage-node
-  tolerations, as the nodeprobe Job does (`nodeprobe/job.go:197`).
-- **Access:** the core's own directory on the worker, read-only. The agent's
-  path is mapped back to the worker's: `/host/var/crash` → `/var/crash`,
-  `/host/var/lib/systemd/coredump` → `/var/lib/systemd/coredump`,
-  `/etc/simplyblock` → `/var/simplyblock`; any other path, or one with `..`, is
-  refused. `/var/simplyblock/spdk-terminations` read-write for the output, and an
-  emptyDir to decompress into. It runs as root (`runAsUser: 0`), because the
-  image's user is `simplyblock` and cores are root-owned. It does not need
-  privileged mode.
-- **Work:** decompress if `.zst` (an image without `zstd`, from before
-  simplyblock/ultra#255, fails saying so), then
-  `gdb -batch -nx bdts <core> -ex "info sharedlibrary" -ex "info threads" -ex "thread apply all bt" -ex "bt full"`
-  into `/var/simplyblock/spdk-terminations/<id>/core-analysis.txt` on the worker,
-  beside the end's log. A second `gdb … -ex "bt 20"` writes the summary to the
-  termination message (4 KiB at most): the `Program terminated with signal …`
-  line and the faulting thread's frames. It exits non-zero when gdb read no
-  stack. The summary is read back from `State.Terminated.Message`, as the
-  rebalancer baseline does.
-- **Bounds:** `activeDeadlineSeconds: 600`, `backoffLimit: 0` (the core does not
-  change, so neither would a second reading), `ttlSecondsAfterFinished: 3600`,
-  owner reference to the StorageNode, 100m CPU and 512Mi requested, 2Gi memory
-  limit.
-- **A refused pod is retried.** The worker can refuse the pod before it runs,
-  and the crash's own core can be the reason: on cluster_81 the 2.2 GiB
-  uncompressed core of an abort put the worker under DiskPressure, and the
-  kubelet holds that condition for its five-minute transition period. A Job
-  whose every pod failed with a `status.reason` and no container ever started
-  read nothing, so it is not a failed analysis: it is deleted and a new one
-  (named with the attempt) started 6 minutes later, up to 4 attempts.
-  `coreAnalysis.attempts`, `retryAt` and `message` show the wait. A failed Job
-  that left no termination message is reported with the Job's own failure
-  reason, such as `DeadlineExceeded`.
-- **Result:** `status.lastTermination.coreAnalysis`: `state` (`Pending`,
-  `Analyzed`, `Failed`), the Job and image, the `signal`, up to 20 `frames`,
-  the `output` path, and a `message` for a failure or an inexact image.
-  `Analyzed` needs a successful Job and at least one frame. A Job gone before it
-  finished is `Failed`. Announced once as `SpdkCoreAnalyzed` (Normal: the
-  signal, the top three frames, where the full output is) or
-  `SpdkCoreAnalysisFailed` (Warning: why).
-
-The Job belongs in the operator, not SNodeAPI, because it needs the image the
-CR records and it creates a Kubernetes object outside the SPDK pod's lifetime.
-SNodeAPI only finds the core (§7.1).
+The operator runs nothing for a core. The launcher reads it (§6.4), and the node
+controller only mirrors the record's `core_analysis` into
+`status.lastTermination.coreAnalysis` (`internal/controllers/node/coreanalysis.go`):
+`state` (`Analyzed` or `Failed`), the `signal`, up to 20 `frames` of up to 300
+characters, the `output` path on the worker, and a `message` for a failure. The
+first pass that shows an end's analysis announces it once, as
+`SpdkCoreAnalyzed` (Normal: the signal, the top three frames, where the full
+output is) or `SpdkCoreAnalysisFailed` (Warning: why). An analysis that arrives
+after its end, because the agent recorded the end before the launcher had
+finished, is announced when it arrives.
 
 ## 10. Alternatives Considered
 
@@ -615,6 +627,13 @@ SNodeAPI only finds the core (§7.1).
   for every end, but gdb in the data path adds signal-handling overhead and
   changes timing. Rejected for production; the core gives the same stack after
   the fact.
+- **A core-analysis Job in the operator** (implemented first, then removed).
+  A Job on the worker, from the image the crashed container ran by digest,
+  decompressed the core into an emptyDir and ran gdb over it. It worked live,
+  but it ran as root with a writable host mount on every storage worker, a
+  second decompression could put the worker under DiskPressure (then the Job
+  had to wait out the kubelet's refusal and retry), and the launcher already
+  had everything it needed (§6.4).
 - **Set `core_pattern` from the launcher.** The pod is privileged and could, but
   the setting is host-wide and may override what a customer configured.
   Rejected; the record says where the core went instead (§6.1).
@@ -629,14 +648,16 @@ SNodeAPI only finds the core (§7.1).
   times out (the delete still happens).
 - **Kill reasons:** each caller in §7.2 passes its reason (a test per caller,
   asserting the parameter).
-- **Operator:** the Job builder (image digest pinned, nodeName, mounts, bounds),
-  one Job per record across reconciles, the summary read back, and status and
-  events announced once (as in the PR #1042 tests).
+- **Launcher:** the core is found, read within its bounds, skipped with a reason
+  when the disk is too full, and old cores are pruned.
+- **Operator:** the record's core analysis mirrored into status (analysed,
+  failed, absent, arriving late), a newer end replaces it, an older one is not
+  followed, events announced once, and no Job created.
 - **Live:** on a lab, end SPDK each way: `kill -ABRT`, `kill -SEGV`, an OOM via a
   low memory limit, a hung RPC (SIGSTOP the process), a JM network cut longer
   than 15 s for the JC's prolonged-outage abort, a short SIGSTOP (5–10 s, then
   SIGCONT) for the JC's thread-hang abort, and a kubelet eviction. Check each
-  record, event and status, and that the segfault's Job names the faulting
+  record, event and status, and that the segfault's analysis names the faulting
   frame.
 
 ### 11.1 Live run, cluster_81, 2026-12-10
@@ -671,8 +692,10 @@ Found by the run and fixed in the same PRs:
    exited 1 (the empty table is `""`).
 2. The abort's core put vm02 under DiskPressure, the kubelet refused the
    analysis pod at admission, and the analysis was recorded `Failed` "without
-   saying why". A refused pod is now retried (§9.3); the retry was seen live:
-   refused, waited, analysed on attempt 2.
+   saying why". A refused pod was then retried, and the retry was seen live:
+   refused, waited, analysed on attempt 2. The Job has since been replaced by
+   the launcher's own reading (§6.4), which checks free space before it
+   decompresses.
 3. The restart task wrote back a node it had read before the collector set
    `last_spdk_termination`, which reverted it to the previous end for good. The
    collector now puts the newest end back on every pass, and the operator never
@@ -744,7 +767,7 @@ signal.
 | 1 | Launcher keeps the exit status, `ulimit -c`, logs `core_pattern`, drops `coredumpctl`; `zstd` in the image; `terminationMessagePolicy: FallbackToLogsOnError` on the pod (implemented) | ultra, sbcli |
 | 2 | Capture before delete, kill reasons, tail and evidence on the host; Docker mode in the same layout; `events` list in the storage-node role and the host's core directories mounted read-only on SNodeAPI (implemented) | sbcli, operator |
 | 3 | Classifier (run by the agent), `SpdkTermination`, collection by the health-check service, `snode_spdk_terminated`, `StorageNodeDTO.last_spdk_termination`, API and CLI (implemented) | sbcli |
-| 4 | `status.lastTermination`, the core analysis Job and its events (implemented; the bridge needed no new rule) | operator |
+| 4 | `status.lastTermination` and the core analysis events (implemented; the bridge needed no new rule). The core is read by the launcher (§6.4), which replaced the operator's analysis Job after review | operator, ultra, sbcli |
 | 5 | Backtrace before killing a hung process (implemented); structured abort reason from the JC (implemented in simplyblock/ultra#255, no fork change); support bundle: the files stay on the worker (decided, §13) | sbcli, simplyblock/spdk, ultra, operator |
 
 Phases 1 to 3 are useful on their own. The record exists before the operator
@@ -756,9 +779,9 @@ shows it.
    2.2 GiB uncompressed and 1.6 MB compressed, complete under
    `ProcessSizeMax=10G`, `ExternalSizeMax=1G` (the limit applies to the
    compressed file). See question 7 for what writing it costs.
-2. **Analyse SIGABRT cores too?** A self-abort's cause is in the log, but the
-   stack helps for `self_abort/other`. Proposed: analyse those, not the
-   classified ones.
+2. **Analyse SIGABRT cores too? (decided: yes).** A self-abort's cause is in the
+   log, but the stack helps for `self_abort/other`. The launcher reads every
+   fatal-signal core, SIGABRT included; it does not know the verdict.
 3. **Deletes outside SNodeAPI.** A node reboot or a manual `kubectl delete`
    skips the capture, and so does an add-node abort in Kubernetes mode: the
    control plane deletes that pod through the API server itself
@@ -777,8 +800,9 @@ shows it.
    record names where its files are (`host_path`, the backtrace's and the
    analysis's paths), so support asks for them by path when the verdict is not
    enough.
-6. **Retention.** 20 ends per node on the host and in FDB, cores left to the
-   host's own cleanup. Is that the right default, and who prunes `/var/crash`?
+6. **Retention (decided).** 20 ends per node on the host and in FDB. The
+   launcher prunes its own cores and analyses (3 days, at most 3 cores, §6.4);
+   systemd-coredump's directory and `/var/crash` stay with the host's cleanup.
 7. **A core can hold the node's restart for five minutes.** systemd-coredump
    writes the core uncompressed to the host's root disk before compressing it.
    On cluster_81's 26 GiB root disks, full of images, that tripped the kubelet's
@@ -788,7 +812,9 @@ shows it.
    comes with phase 1's raised core limit; before it no core was written.
    Options: document the root-disk headroom a storage worker needs; cap the
    core in the launcher (`coredump_filter`, a smaller `ulimit -c`); have the
-   restart treat a DiskPressure refusal as a wait rather than a retry.
+   restart treat a DiskPressure refusal as a wait rather than a retry. Reading
+   the core no longer adds to it: the launcher decompresses only when 15 % of the
+   filesystem stays free (§6.4).
 8. **Is the lvstore failover abort still meant to fire? (for the SPDK
    team).** On fork commit `0b88dd01` a failed read during the failover update
    surfaces as `-EIO`, not the `-ENOTCONN` the update callbacks pass, and

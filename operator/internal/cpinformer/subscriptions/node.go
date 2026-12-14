@@ -81,6 +81,23 @@ type SpdkTermination struct {
 	ImageID string `json:"image_id"`
 	// Core is the core file the node agent found, as the agent sees it.
 	Core string `json:"core"`
+	// CoreAnalysis is what gdb read from the core, as the SPDK launcher ran it
+	// when the process ended; nil when the end left none.
+	CoreAnalysis *CoreAnalysis `json:"core_analysis,omitempty"`
+}
+
+// CoreAnalysis is what the SPDK launcher's gdb read from a crash's core.
+type CoreAnalysis struct {
+	// State is "analyzed" or "failed".
+	State string `json:"state"`
+	// Signal is the signal the process died of, such as SIGSEGV.
+	Signal string `json:"signal"`
+	// Frames are the faulting thread's top frames, innermost first.
+	Frames []string `json:"frames"`
+	// File is the full gdb output on the worker.
+	File string `json:"file"`
+	// Message says why nothing was read, for a failed analysis.
+	Message string `json:"message"`
 }
 
 // NodeSubscription streams a cluster's storage nodes, decodes them into an

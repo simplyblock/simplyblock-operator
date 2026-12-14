@@ -610,43 +610,24 @@ spec:
                     coreAnalysis:
                       description: CoreAnalysis is what gdb made of the core, for an end that crashed.
                       properties:
-                        attempts:
-                          description: |-
-                            Attempts is how many analysis Jobs were started. The worker can refuse
-                            the pod before it runs, as a worker under DiskPressure does, and the
-                            abort's own core can be what put it there; the analysis is then tried
-                            again, a few times.
-                          format: int32
-                          type: integer
                         frames:
                           description: Frames are the faulting thread's top frames, innermost first.
                           items:
                             type: string
                           maxItems: 20
                           type: array
-                        image:
-                          description: Image is the image the Job ran gdb from.
-                          type: string
-                        job:
-                          description: Job is the analysis Job's name.
-                          type: string
                         message:
-                          description: Message says why an analysis failed, or why a Pending one waits.
+                          description: Message says why nothing was read from the core, for a Failed analysis.
                           type: string
                         output:
                           description: Output is where the full gdb output is on the worker.
-                          type: string
-                        retryAt:
-                          description: RetryAt is when a refused analysis is started again.
-                          format: date-time
                           type: string
                         signal:
                           description: Signal is the signal the process died of, as gdb read it from the core.
                           type: string
                         state:
-                          description: State is Pending while the Job runs, then Analyzed or Failed.
+                          description: State is Analyzed when gdb read a stack, Failed when it read none.
                           enum:
-                            - Pending
                             - Analyzed
                             - Failed
                           type: string

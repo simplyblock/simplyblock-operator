@@ -778,26 +778,17 @@ type StorageNodeTermination struct {
 
 // The states of a core analysis.
 const (
-	CoreAnalysisPending  = "Pending"
 	CoreAnalysisAnalyzed = "Analyzed"
 	CoreAnalysisFailed   = "Failed"
 )
 
-// StorageNodeCoreAnalysis is the result of the Job that ran gdb over a crashed
-// SPDK's core, from the image that crashed (design-spdk-termination-capture.md
-// §9.3).
+// StorageNodeCoreAnalysis is what gdb read from a crashed SPDK's core. The SPDK
+// launcher runs gdb in the SPDK container as the process ends, with the
+// binary that crashed (design-spdk-termination-capture.md §9.3).
 type StorageNodeCoreAnalysis struct {
-	// State is Pending while the Job runs, then Analyzed or Failed.
-	// +kubebuilder:validation:Enum=Pending;Analyzed;Failed
+	// State is Analyzed when gdb read a stack, Failed when it read none.
+	// +kubebuilder:validation:Enum=Analyzed;Failed
 	State string `json:"state"`
-
-	// Job is the analysis Job's name.
-	// +optional
-	Job string `json:"job,omitempty"`
-
-	// Image is the image the Job ran gdb from.
-	// +optional
-	Image string `json:"image,omitempty"`
 
 	// Signal is the signal the process died of, as gdb read it from the core.
 	// +optional
@@ -812,20 +803,9 @@ type StorageNodeCoreAnalysis struct {
 	// +optional
 	Output string `json:"output,omitempty"`
 
-	// Message says why an analysis failed, or why a Pending one waits.
+	// Message says why nothing was read from the core, for a Failed analysis.
 	// +optional
 	Message string `json:"message,omitempty"`
-
-	// Attempts is how many analysis Jobs were started. The worker can refuse
-	// the pod before it runs, as a worker under DiskPressure does, and the
-	// abort's own core can be what put it there; the analysis is then tried
-	// again, a few times.
-	// +optional
-	Attempts int32 `json:"attempts,omitempty"`
-
-	// RetryAt is when a refused analysis is started again.
-	// +optional
-	RetryAt *metav1.Time `json:"retryAt,omitempty"`
 }
 
 // v1alpha2 is the storage version in the manifests this repository ships, which
