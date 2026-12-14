@@ -158,7 +158,7 @@ func TestTheLeaderElectionRoleCoversLeasesOnly(t *testing.T) {
 	want := []rbacv1.PolicyRule{{
 		APIGroups: []string{"coordination.k8s.io"},
 		Resources: []string{"leases"},
-		Verbs:     []string{"get", "list", "watch", "create", "update", "patch"},
+		Verbs:     []string{"get", "watch", "list", "delete", "update", "create"},
 	}}
 	if !slices.EqualFunc(role.Rules, want, func(a, b rbacv1.PolicyRule) bool {
 		return slices.Equal(a.APIGroups, b.APIGroups) && slices.Equal(a.Resources, b.Resources) &&

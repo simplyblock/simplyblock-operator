@@ -200,10 +200,11 @@ func csiAddonsRoleBinding(d *simplyblockv1alpha2.SimplyblockDriver) *rbacv1.Role
 // under the controller account, so one rule covers them.
 var leaderElectionRoleRules = []rbacv1.PolicyRule{
 	// rbac-justified: leader election among the controller replicas
-	// (issue #1136). csi-lib-utils creates, renews (update), and reads each
-	// sidecar's Lease, and client-go's LeaseLock patches it; scoped to this
-	// namespace.
-	rule(coordination, []string{"leases"}, "get", "list", "watch", "create", "update", "patch"),
+	// (issue #1136), scoped to this namespace. The verbs are the upstream
+	// sidecars' own RBAC for their Leases; client-go's LeaseLock, which the
+	// sidecars and the plugin both use, needs get, create, and update of
+	// them.
+	rule(coordination, []string{"leases"}, "get", "watch", "list", "delete", "update", "create"),
 }
 
 func leaderElectionRole(d *simplyblockv1alpha2.SimplyblockDriver) *rbacv1.Role {

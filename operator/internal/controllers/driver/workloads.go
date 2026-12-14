@@ -242,7 +242,7 @@ func nodeVolumes(n objectNames, driver string) []corev1.Volume {
 	}
 }
 
-// controllerLabels select the controller's pods: the Deployment's selector,
+// controllerLabels select the controller's pods: the StatefulSet's selector,
 // the anti-affinity, and the disruption budget. They are the chart's, and a
 // StatefulSet's selector cannot change after it is created.
 func controllerLabels() map[string]string {

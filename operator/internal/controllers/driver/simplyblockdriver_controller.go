@@ -112,10 +112,7 @@ const (
 // what it grants, capped by holding only these same resources itself.
 // +kubebuilder:rbac:groups=csiaddons.openshift.io,resources=csiaddonsnodes,verbs=get;list;watch;create;update;delete
 // +kubebuilder:rbac:groups=csiaddons.openshift.io,resources=csiaddonsnodes/status,verbs=get;update;patch
-// rbac-justified: patch, for the controller replicas' leader-election Role
-// (rbac.go's leaderElectionRoleRules), which the manager creates on their
-// behalf.
-// +kubebuilder:rbac:groups=coordination.k8s.io,resources=leases,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=coordination.k8s.io,resources=leases,verbs=get;list;watch;create;update;delete
 
 // SimplyblockDriverReconciler applies the CSI driver deployment.
 type SimplyblockDriverReconciler struct {
