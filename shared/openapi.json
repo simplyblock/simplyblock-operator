@@ -14606,16 +14606,6 @@
             "title": "Nvmf Base Port",
             "default": 4420
           },
-          "rpc_base_port": {
-            "type": "integer",
-            "title": "Rpc Base Port",
-            "default": 8080
-          },
-          "snode_api_port": {
-            "type": "integer",
-            "title": "Snode Api Port",
-            "default": 50001
-          },
           "backup_config": {
             "anyOf": [
               {

@@ -110,8 +110,6 @@ type CreateClusterParams struct {
 	CRPlural            string
 	ClientDataNIC       string
 	NvmfBasePort        int
-	RPCBasePort         int
-	SnodeAPIPort        int
 	Backup              *ClusterBackup
 	KMS                 *ClusterKMS
 	EnableFailureDomain bool
@@ -337,8 +335,6 @@ func clusterParamsOf(p CreateClusterParams) cpapi.ClusterParams {
 		CrPlural:            nonEmpty(p.CRPlural),
 		ClientDataNic:       nonEmpty(p.ClientDataNIC),
 		NvmfBasePort:        nonZero(p.NvmfBasePort),
-		RpcBasePort:         nonZero(p.RPCBasePort),
-		SnodeApiPort:        nonZero(p.SnodeAPIPort),
 		EnableFailureDomain: isTrue(p.EnableFailureDomain),
 		HugepagesMem:        nonZero(int(p.HugepagesMemBytes)),
 		InlineChecksum:      isTrue(p.InlineChecksum),
