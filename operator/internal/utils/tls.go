@@ -10,14 +10,8 @@ import (
 )
 
 const (
-	// TLSProviderOpenShift and OpenShiftServingCertAnnotation remain for
-	// ObjectStore (api/v1alpha2.ObjectStoreSpec.TLSProvider): its gateway
-	// Service can still have its serving certificate issued by the OpenShift
-	// service CA. The control plane's TLS provider is cert-manager only.
-	TLSProviderOpenShift           = "openshift"
-	TLSProviderCertManager         = "cert-manager"
-	OpenShiftServingCertAnnotation = "service.beta.openshift.io/serving-cert-secret-name"
-	CertManagerClusterIssuerName   = "simplyblock-certificate-authority-issuer"
+	TLSProviderCertManager       = "cert-manager"
+	CertManagerClusterIssuerName = "simplyblock-certificate-authority-issuer"
 )
 
 // NormalizeTLSProvider is the provider in the spelling sbcli's settings accept,
@@ -34,23 +28,8 @@ func TLSProviderSupported(provider string) bool {
 	return NormalizeTLSProvider(provider) == TLSProviderCertManager
 }
 
-func IsOpenShiftTLSProvider(provider string) bool {
-	return NormalizeTLSProvider(provider) == TLSProviderOpenShift
-}
-
 func IsCertManagerTLSProvider(provider string) bool {
 	return NormalizeTLSProvider(provider) == TLSProviderCertManager
-}
-
-// ServingCertServiceAnnotations is the OpenShift service CA's trigger for
-// issuing a Service's serving certificate into secretName (ObjectStore only).
-func ServingCertServiceAnnotations(tlsEnabled bool, tlsProvider, secretName string) map[string]string {
-	if !tlsEnabled || !IsOpenShiftTLSProvider(tlsProvider) {
-		return nil
-	}
-	return map[string]string{
-		OpenShiftServingCertAnnotation: secretName,
-	}
 }
 
 func BuildServiceServingCertificate(namespace, serviceName, secretName string) *unstructured.Unstructured {

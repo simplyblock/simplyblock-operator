@@ -161,6 +161,7 @@ const (
 // +kubebuilder:validation:XValidation:rule="(has(self.enableLogicalBlockDevices) && self.enableLogicalBlockDevices) || !has(self.deviceFilter) || !(has(self.deviceFilter.blockAllowList) || has(self.deviceFilter.blockDenyList))",message="blockAllowList and blockDenyList select logical block devices and require enableLogicalBlockDevices"
 // +kubebuilder:validation:XValidation:rule="!has(self.blockDeviceUnit) || (has(self.enableLogicalBlockDevices) && self.enableLogicalBlockDevices)",message="blockDeviceUnit chooses between whole disks and partitions of logical block devices and requires enableLogicalBlockDevices; remove it from an NVMe run, where enablePartitionedDevices is what takes a disk that carries a stale partition table"
 // +kubebuilder:validation:XValidation:rule="!(has(self.workers) && size(self.workers) > 0 && has(self.nodeSelector) && size(self.nodeSelector) > 0)",message="spec.discover names workers and also carries a nodeSelector; state one or the other"
+// +kubebuilder:validation:XValidation:rule="!has(self.multiAttach) || (has(self.enableLogicalBlockDevices) && self.enableLogicalBlockDevices && !has(self.clusterRef))",message="multiAttach drafts a new cluster on logical block devices: it requires enableLogicalBlockDevices and cannot be combined with clusterRef"
 // +kubebuilder:validation:XValidation:rule="!has(self.network) || !has(self.network.spdkOnHostNetwork) || !self.network.spdkOnHostNetwork || !has(self.networkAttachment)",message="network.spdkOnHostNetwork cannot be combined with networkAttachment, which attaches the storage nodes through Multus"
 type DiscoverSpec struct {
 	// ConfigName is the ClusterDeploymentConfig to write. Absent generates one
@@ -360,6 +361,16 @@ type DiscoverSpec struct {
 	// it boots from, which is what the approval gate then has to catch.
 	// +optional
 	DeviceFilter *DeviceFilter `json:"deviceFilter,omitempty"`
+
+	// MultiAttach drafts a cluster on LUNs of an external storage array. The
+	// LUNs do not exist yet: the control plane creates each node's LUN on the
+	// array and presents it when the node is added, which needs the array's
+	// address and login, so they are stated here, before discovery, and go
+	// into the draft as its cluster's multiAttach. The run then names one
+	// local device per storage node, its journal, and reports every worker
+	// that has no initiator for the array's protocol.
+	// +optional
+	MultiAttach *MultiAttachSpec `json:"multiAttach,omitempty"`
 
 	// ClusterRef names an existing StorageCluster the draft grows rather than
 	// creates. It is copied to the draft's own clusterRef, so that re-running

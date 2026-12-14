@@ -15,9 +15,9 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
-	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
 // rolloutDeployment is the gateway Deployment with the given Available and
@@ -38,18 +38,18 @@ func rolloutDeployment(
 	return d
 }
 
-// readyOpenShiftStore is a Ready store whose certificate is in place, so only
-// the Deployment decides where a pass takes it.
-func readyOpenShiftStore() (*simplyblockv1alpha2.ObjectStore, *corev1.Secret) {
-	store := readyStore(utils.TLSProviderOpenShift)
-	return store, servingSecret(store, utils.TLSProviderOpenShift)
+// readyCertStore is a Ready store whose certificate is in place, so only the
+// Deployment decides where a pass takes it.
+func readyCertStore() (*simplyblockv1alpha2.ObjectStore, *unstructured.Unstructured) {
+	store := testStore(func(o *simplyblockv1alpha2.ObjectStore) { o.Status.Phase = osPhaseReady })
+	return store, readyCertificate(store, true)
 }
 
 // U-29: a Ready store whose Deployment is no longer Available returns to
 // Provisioning, whose deadline degrades it if the pods never come back.
 func TestAReadyStoreWhosePodsAreGoneProvisionsAgain(t *testing.T) {
-	store, secret := readyOpenShiftStore()
-	cli := newTestClient(t, store, secret, rolloutDeployment(store, false, true, "ReplicaSetUpdated"))
+	store, cert := readyCertStore()
+	cli := newTestClient(t, store, cert, rolloutDeployment(store, false, true, "ReplicaSetUpdated"))
 
 	got := reconcileStore(t, cli, store)
 
@@ -64,8 +64,8 @@ func TestAReadyStoreWhosePodsAreGoneProvisionsAgain(t *testing.T) {
 // U-30: a Ready store whose rollout is stuck past its progress deadline, old
 // pods still serving, degrades and names the stuck rollout.
 func TestAReadyStoreWithAStuckRolloutDegrades(t *testing.T) {
-	store, secret := readyOpenShiftStore()
-	cli := newTestClient(t, store, secret, rolloutDeployment(store, true, false, rolloutDeadlineExceeded))
+	store, cert := readyCertStore()
+	cli := newTestClient(t, store, cert, rolloutDeployment(store, true, false, rolloutDeadlineExceeded))
 
 	got := reconcileStore(t, cli, store)
 
@@ -80,8 +80,8 @@ func TestAReadyStoreWithAStuckRolloutDegrades(t *testing.T) {
 
 // U-31: a rollout in progress, pods Available, leaves a Ready store Ready.
 func TestAReadyStoreStaysReadyThroughARollout(t *testing.T) {
-	store, secret := readyOpenShiftStore()
-	cli := newTestClient(t, store, secret, rolloutDeployment(store, true, true, "ReplicaSetUpdated"))
+	store, cert := readyCertStore()
+	cli := newTestClient(t, store, cert, rolloutDeployment(store, true, true, "ReplicaSetUpdated"))
 
 	if got := reconcileStore(t, cli, store); got.Status.Phase != osPhaseReady {
 		t.Errorf("phase = %q, want Ready", got.Status.Phase)
@@ -91,11 +91,11 @@ func TestAReadyStoreStaysReadyThroughARollout(t *testing.T) {
 // U-32: a ProgressDeadlineExceeded the Deployment controller reported before
 // it observed the current spec is stale, and leaves a Ready store Ready.
 func TestAStaleStuckRolloutLeavesAReadyStoreReady(t *testing.T) {
-	store, secret := readyOpenShiftStore()
+	store, cert := readyCertStore()
 	deployment := rolloutDeployment(store, true, false, rolloutDeadlineExceeded)
 	deployment.Generation = 3
 	deployment.Status.ObservedGeneration = 2
-	cli := newTestClient(t, store, secret, deployment)
+	cli := newTestClient(t, store, cert, deployment)
 
 	if got := reconcileStore(t, cli, store); got.Status.Phase != osPhaseReady {
 		t.Errorf("phase = %q, want Ready", got.Status.Phase)
@@ -109,9 +109,8 @@ func TestAStaleStuckRolloutLeavesAReadyStoreReady(t *testing.T) {
 // edits it.
 func TestAStoreDegradedOnItsDeploymentRecoversWhenThePodsReturn(t *testing.T) {
 	degradedAt := time.Now().Add(-time.Minute)
-	store := degradedStore(degradedAt, conditionDeploymentAvailable, "DeploymentNotAvailable",
-		func(o *simplyblockv1alpha2.ObjectStore) { o.Spec.TLSProvider = utils.TLSProviderOpenShift })
-	cli := newTestClient(t, store, servingSecret(store, utils.TLSProviderOpenShift),
+	store := degradedStore(degradedAt, conditionDeploymentAvailable, "DeploymentNotAvailable")
+	cli := newTestClient(t, store, readyCertificate(store, true),
 		rolloutDeployment(store, true, true, "NewReplicaSetAvailable"))
 
 	if got := reconcileStore(t, cli, store); got.Status.Phase != osPhaseProvisioning {
@@ -124,9 +123,8 @@ func TestAStoreDegradedOnItsDeploymentRecoversWhenThePodsReturn(t *testing.T) {
 // shortage clears.
 func TestAStoreDegradedOnAStuckRolloutRecoversWhenTheRolloutProgresses(t *testing.T) {
 	degradedAt := time.Now().Add(-time.Minute)
-	store := degradedStore(degradedAt, conditionDeploymentProgressing, rolloutDeadlineExceeded,
-		func(o *simplyblockv1alpha2.ObjectStore) { o.Spec.TLSProvider = utils.TLSProviderOpenShift })
-	cli := newTestClient(t, store, servingSecret(store, utils.TLSProviderOpenShift),
+	store := degradedStore(degradedAt, conditionDeploymentProgressing, rolloutDeadlineExceeded)
+	cli := newTestClient(t, store, readyCertificate(store, true),
 		rolloutDeployment(store, true, true, "NewReplicaSetAvailable"))
 
 	if got := reconcileStore(t, cli, store); got.Status.Phase != osPhaseProvisioning {
@@ -138,9 +136,8 @@ func TestAStoreDegradedOnAStuckRolloutRecoversWhenTheRolloutProgresses(t *testin
 // is still stuck, although the old pods are Available.
 func TestAStoreDegradedOnAStuckRolloutStaysWhileItIsStillStuck(t *testing.T) {
 	degradedAt := time.Now().Add(-time.Minute)
-	store := degradedStore(degradedAt, conditionDeploymentProgressing, rolloutDeadlineExceeded,
-		func(o *simplyblockv1alpha2.ObjectStore) { o.Spec.TLSProvider = utils.TLSProviderOpenShift })
-	cli := newTestClient(t, store, servingSecret(store, utils.TLSProviderOpenShift),
+	store := degradedStore(degradedAt, conditionDeploymentProgressing, rolloutDeadlineExceeded)
+	cli := newTestClient(t, store, readyCertificate(store, true),
 		rolloutDeployment(store, true, false, rolloutDeadlineExceeded), envSecret(degradedAt.Add(-time.Hour)))
 
 	if got := reconcileStore(t, cli, store); got.Status.Phase != osPhaseDegraded {
@@ -156,13 +153,12 @@ func TestAStoreDegradedOnAStuckRolloutStaysWhileItIsStillStuck(t *testing.T) {
 func TestEnteringReadyClearsAnEarlierStuckRollout(t *testing.T) {
 	store := testStore(func(o *simplyblockv1alpha2.ObjectStore) {
 		o.Status.Phase = osPhaseProvisioning
-		o.Spec.TLSProvider = utils.TLSProviderOpenShift
 		o.Status.Conditions = []metav1.Condition{{
 			Type: conditionDeploymentProgressing, Status: metav1.ConditionFalse, Reason: rolloutDeadlineExceeded,
 			LastTransitionTime: metav1.NewTime(time.Now().Add(-time.Hour)),
 		}}
 	})
-	cli := newTestClient(t, store, servingSecret(store, utils.TLSProviderOpenShift),
+	cli := newTestClient(t, store, readyCertificate(store, true),
 		rolloutDeployment(store, true, true, "NewReplicaSetAvailable"))
 
 	got := reconcileStore(t, cli, store)

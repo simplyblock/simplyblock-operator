@@ -1834,7 +1834,9 @@ type ClusterDTO struct {
 	DistrNdcs                   int                `json:"distr_ndcs"`
 	DistrNpcs                   int                `json:"distr_npcs"`
 	EnableFailureDomain         bool               `json:"enable_failure_domain"`
+	FenceLoops                  *[]FenceLoopDTO    `json:"fence_loops,omitempty"`
 	FlexGeometry                *bool              `json:"flex_geometry,omitempty"`
+	FloorViolations             *[]string          `json:"floor_violations,omitempty"`
 	Ha                          bool               `json:"ha"`
 	Id                          openapi_types.UUID `json:"id"`
 	InlineChecksum              bool               `json:"inline_checksum"`
@@ -1876,16 +1878,24 @@ type ClusterDTOStatus string
 
 // ClusterLogEntryDTO defines model for ClusterLogEntryDTO.
 type ClusterLogEntryDTO struct {
-	ClusterId openapi_types.UUID `json:"cluster_id"`
-	Date      time.Time          `json:"date"`
-	Event     string             `json:"event"`
-	Id        openapi_types.UUID `json:"id"`
-	Level     string             `json:"level"`
-	Message   string             `json:"message"`
-	NodeId    string             `json:"node_id"`
-	Status    string             `json:"status"`
-	StorageId *int               `json:"storage_id"`
-	Vuid      *int               `json:"vuid"`
+	CausedBy     *string            `json:"caused_by,omitempty"`
+	ClusterId    openapi_types.UUID `json:"cluster_id"`
+	Code         *string            `json:"code,omitempty"`
+	Count        *int               `json:"count,omitempty"`
+	Date         time.Time          `json:"date"`
+	Domain       *string            `json:"domain,omitempty"`
+	Event        string             `json:"event"`
+	Id           openapi_types.UUID `json:"id"`
+	Level        string             `json:"level"`
+	Message      string             `json:"message"`
+	NodeId       string             `json:"node_id"`
+	ObjectId     *string            `json:"object_id,omitempty"`
+	ObjectKind   *string            `json:"object_kind,omitempty"`
+	ObjectNodeId *string            `json:"object_node_id,omitempty"`
+	ObjectPoolId *string            `json:"object_pool_id,omitempty"`
+	Status       string             `json:"status"`
+	StorageId    *int               `json:"storage_id"`
+	Vuid         *int               `json:"vuid"`
 }
 
 // ClusterParams defines model for ClusterParams.
@@ -2413,6 +2423,14 @@ type FailoverResultDTO struct {
 
 // FailoverResultDTOStatus defines model for FailoverResultDTO.Status.
 type FailoverResultDTOStatus string
+
+// FenceLoopDTO Client ports of one lvstore left fenced because SPDK re-fenced them
+// after every release (controllers/port_release_budget).
+type FenceLoopDTO struct {
+	Lvstore string    `json:"lvstore"`
+	NodeIds []string  `json:"node_ids"`
+	Until   time.Time `json:"until"`
+}
 
 // FinishRequest Make the landing volume the copy of the source snapshot, after its transfer.
 //

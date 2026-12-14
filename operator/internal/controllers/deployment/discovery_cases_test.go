@@ -22,6 +22,14 @@
 // recorded once in baseline.yaml (see discovery_baseline_test.go), so a change
 // every fleet's draft makes the same way is one line rather than one per case.
 //
+// Every document is also read through the approval checks, as written and with
+// enableJournalDevice flipped, and what they find is recorded beside it. A draft
+// discovery writes that its own approval refuses is a disagreement between the
+// two halves of the product, and the flipped variant is the edit a reviewer
+// makes most: discovery decides the journal from the disks it sees, and a
+// fleet whose disks the checks count differently is refused only once somebody
+// turns it on (2026-12-11-device-floor-counts-controllers).
+//
 // What that buys is a record of today's behavior and nothing more. A recorded
 // file is evidence that the output has not changed since somebody read it; it
 // is not evidence that the output is right. Reading each one against the row in
@@ -92,6 +100,7 @@ const (
 	expectedFile = "expected.yaml"
 	refusalsFile = "expected-refusals.txt"
 	notesFile    = "expected-notes.txt"
+	findingsFile = "expected-findings.txt"
 	errorFile    = "expected-error.txt"
 )
 
@@ -150,6 +159,11 @@ type outcome struct {
 
 	// Failure is why the run wrote no document.
 	Failure string
+
+	// Findings is what the approval checks find in the document, as written
+	// and with enableJournalDevice flipped, one "<variant>: <reason>: <message>"
+	// line each.
+	Findings []string
 }
 
 // runDiscoveryCase drives one case through the writing step.
@@ -193,6 +207,54 @@ func runDiscoveryCase(t *testing.T, c discoveryCase) outcome {
 	}
 
 	out.Refusals, out.Notes = drainEvents(recorder)
+	if out.Config != nil {
+		out.Findings = approvalFindings(t, c, out.Config)
+	}
+	return out
+}
+
+// approvalFindings reads a written document through the approval checks, with
+// the objects the run read, which carry the probe reports the checks count
+// devices from: once as written, and once with enableJournalDevice flipped.
+func approvalFindings(
+	t *testing.T, c discoveryCase, written *simplyblockv1alpha2.ClusterDeploymentConfig,
+) []string {
+	t.Helper()
+
+	variants := []struct {
+		name   string
+		mutate func(*simplyblockv1alpha2.ClusterDeploymentConfig)
+	}{
+		{"as written", func(*simplyblockv1alpha2.ClusterDeploymentConfig) {}},
+		{"enableJournalDevice flipped", func(config *simplyblockv1alpha2.ClusterDeploymentConfig) {
+			if config.Spec.Cluster == nil {
+				return
+			}
+			enabled := config.Spec.Cluster.EnableJournalDevice != nil && *config.Spec.Cluster.EnableJournalDevice
+			config.Spec.Cluster.EnableJournalDevice = &[]bool{!enabled}[0]
+		}},
+	}
+
+	out := make([]string, 0, len(variants))
+	for _, variant := range variants {
+		config := comparableConfig(written)
+		config.Spec.Approved = false
+		variant.mutate(config)
+		// Each pass gets its own copies, because a fake client keeps what it is
+		// built with and the run's own client was built from these.
+		objects := make([]client.Object, 0, len(c.Objects))
+		for _, object := range c.Objects {
+			copied, ok := object.DeepCopyObject().(client.Object)
+			if !ok {
+				t.Fatalf("%T does not copy as a client.Object", object)
+			}
+			copied.SetResourceVersion("")
+			objects = append(objects, copied)
+		}
+		for _, f := range findingsOf(t, config, objects...) {
+			out = append(out, fmt.Sprintf("%s: %s: %s", variant.name, f.reason, f.message))
+		}
+	}
 	return out
 }
 
@@ -325,6 +387,7 @@ func caseFiles(t *testing.T, got outcome, baseline map[string]any) map[string]st
 		expectedFile: delta,
 		refusalsFile: lines(got.Refusals),
 		notesFile:    lines(recordedDiscoveryNotes(got.Notes, document, baseline)),
+		findingsFile: lines(got.Findings),
 		errorFile:    trailing(got.Failure),
 	}
 }

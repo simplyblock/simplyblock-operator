@@ -45,7 +45,8 @@ const (
 	SiteMismatch = "SiteMismatch"
 	// FailureDomainLayout is a document creating a cluster in failure-domain
 	// mode whose domains the control plane refuses to activate: fewer than the
-	// stripe's parity plus two, or holding unequal numbers of workers.
+	// higher of the stripe's parity plus two and its data plus parity, or
+	// holding unequal numbers of workers.
 	FailureDomainLayout = "FailureDomainLayout"
 
 	// What the document says about erasure coding, which is the one part of a
@@ -57,6 +58,14 @@ const (
 	StripeBelowMinimumWorkers = "StripeBelowMinimumWorkers"
 	StripeSingleNodeCount     = "StripeSingleNodeCount"
 	StripeBelowMinimumDevices = "StripeBelowMinimumDevices"
+	// MultiAttachJournalDevice is a group of a multi-attach document that does
+	// not name exactly one local device per storage node: that device is the
+	// node's journal, and its data device is the LUN created on the array.
+	MultiAttachJournalDevice = "MultiAttachJournalDevice"
+	// StripeBelowMinimumFailureDomains is a document for a cluster in
+	// failure-domain mode whose groups declare failure domains, fewer distinct
+	// ones than the stripe has chunks.
+	StripeBelowMinimumFailureDomains = "StripeBelowMinimumFailureDomains"
 
 	// AwaitingNodes is the expansion waiting for a node it created to come
 	// online before it asks for the cluster to be activated.

@@ -4,7 +4,10 @@
 
 # Stamps the operator chart's values.yaml with the chart version and writes
 # files/values-defaults.yaml, the copy of values.yaml the chart's upgrade guards
-# read the defaults from. With --check it writes nothing and fails on drift.
+# read the defaults from. For the repository's own chart it also writes the copy
+# simplyblock-upgrade embeds (operator/internal/upgrade/release/chart-defaults.yaml),
+# which the release upgrade's prepare check compares the deployed chart's
+# defaults against. With --check it writes nothing and fails on drift.
 #
 # A template cannot read the chart's values.yaml: Helm loads it as the defaults
 # and leaves it out of .Files, so the guards in templates/validate-values.yaml
@@ -32,6 +35,15 @@ CHART="$1"
 VERSION="${2:-}"
 VALUES="$CHART/values.yaml"
 COPY="$CHART/files/values-defaults.yaml"
+
+# The binary's copy belongs to the repository's chart alone: a chart copied
+# elsewhere, as the stamp's test does, has no operator beside it.
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+EMBEDDED=""
+if [ "$(cd "$CHART" && pwd)" = "$REPO/helm-charts/charts/simplyblock-operator" ] &&
+  [ -d "$REPO/operator/internal/upgrade/release" ]; then
+  EMBEDDED="$REPO/operator/internal/upgrade/release/chart-defaults.yaml"
+fi
 
 if [ -z "$VERSION" ]; then
   VERSION="$(sed -nE 's/^version:[[:space:]]*"?([^"[:space:]]+)"?.*/\1/p' "$CHART/Chart.yaml")"
@@ -68,6 +80,15 @@ license_lines="$(awk '/^#/ { n++; next } { exit } END { print n + 0 }' "$WORK/va
   tail -n "+$((license_lines + 1))" "$WORK/values.yaml"
 } >"$WORK/values-defaults.yaml"
 
+{
+  head -n "$license_lines" "$WORK/values.yaml"
+  echo "# This file is generated from the operator chart's values.yaml by"
+  echo "# helm-charts/scripts/sync-chart-defaults.sh; do not edit it by hand: edit values.yaml"
+  echo "# and run \`make helm-sync\`. simplyblock-upgrade embeds it as the target chart's"
+  echo "# defaults, for a prepare stage that runs before Helm has recorded the upgrade."
+  tail -n "+$((license_lines + 1))" "$WORK/values.yaml"
+} >"$WORK/chart-defaults.yaml"
+
 if $check; then
   drift=false
   if ! diff -q <(tr -d '\r' <"$VALUES") "$WORK/values.yaml" >/dev/null; then
@@ -76,6 +97,11 @@ if $check; then
   fi
   if [ ! -f "$COPY" ] || ! diff -q <(tr -d '\r' <"$COPY") "$WORK/values-defaults.yaml" >/dev/null; then
     echo "$(basename "$0"): $COPY is not a copy of $VALUES" >&2
+    drift=true
+  fi
+  if [ -n "$EMBEDDED" ] && { [ ! -f "$EMBEDDED" ] ||
+    ! diff -q <(tr -d '\r' <"$EMBEDDED") "$WORK/chart-defaults.yaml" >/dev/null; }; then
+    echo "$(basename "$0"): $EMBEDDED is not a copy of $VALUES" >&2
     drift=true
   fi
   if $drift; then
@@ -88,4 +114,7 @@ fi
 mkdir -p "$CHART/files"
 cp "$WORK/values.yaml" "$VALUES"
 cp "$WORK/values-defaults.yaml" "$COPY"
-echo "Stamped $VALUES with chartDefaultsVersion \"$VERSION\" and wrote $COPY"
+if [ -n "$EMBEDDED" ]; then
+  cp "$WORK/chart-defaults.yaml" "$EMBEDDED"
+fi
+echo "Stamped $VALUES with chartDefaultsVersion \"$VERSION\" and wrote $COPY${EMBEDDED:+ and $EMBEDDED}"

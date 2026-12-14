@@ -42,6 +42,11 @@ const (
 	// that is not a sync-replication cluster, which no stretched cluster can be;
 	// the adoption is refused rather than joining it.
 	SyncReplicationMismatch = "SyncReplicationMismatch"
+	// FlexGeometryMismatch says the backend cluster to be adopted was created
+	// with a flex geometry the spec does not state. Both are fixed at create, so
+	// the adoption is refused rather than leaving an object that misstates the
+	// cluster's layout and cannot be corrected.
+	FlexGeometryMismatch = "FlexGeometryMismatch"
 	// ForeignNodeOnSite says a follower's site already has a node in the backend
 	// cluster that none of this site's StorageNodes is, so another installation
 	// holds the site; the adoption is held rather than putting two operators on
@@ -167,6 +172,21 @@ const (
 	// failure nowhere but in the cluster's status falling back, so this event is
 	// the only record that an attempt was made and lost.
 	ActivationRetried = "ActivationRetried"
+
+	// ArrayRegistered says the control plane connected to a multi-attach
+	// cluster's storage array with the current spec and login and saved it.
+	ArrayRegistered = "ArrayRegistered"
+	// ArrayRegistrationRefused says the array was not registered: its login
+	// could not be read, or the control plane could not connect with it.
+	// Storage nodes are not added until it is.
+	ArrayRegistrationRefused = "ArrayRegistrationRefused"
+	// ArrayLUNsGrown says every LUN of the cluster was grown to the size of
+	// spec.multiAttach.array.lunSize, and the cluster's devices with them.
+	ArrayLUNsGrown = "ArrayLUNsGrown"
+	// ArrayLUNGrowthFailed says the LUNs could not all be grown to lunSize;
+	// the growth is repeated, and a LUN that already has the size is left
+	// alone.
+	ArrayLUNGrowthFailed = "ArrayLUNGrowthFailed"
 
 	// ServiceClassesApplied says spec.serviceClasses differed from what the
 	// control plane held and was sent to it.

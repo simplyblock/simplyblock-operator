@@ -17,7 +17,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
-	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
 // degradedStore is an ObjectStore Degraded at degradedAt for conditionType,
@@ -84,9 +83,7 @@ func TestDegradedObjectStoreStaysDegradedWhileNothingChanged(t *testing.T) {
 // was created.
 func TestDegradedObjectStoreRecoversWhenItsCertificateIsReady(t *testing.T) {
 	degradedAt := time.Now().Add(-time.Minute)
-	store := degradedStore(degradedAt, conditionCertificateReady, "CertificateNotReady", func(o *simplyblockv1alpha2.ObjectStore) {
-		o.Spec.TLSProvider = utils.TLSProviderCertManager
-	})
+	store := degradedStore(degradedAt, conditionCertificateReady, "CertificateNotReady")
 	cli := newTestClient(t, store, availableDeployment(store, true, 1), readyCertificate(store, true), envSecret(degradedAt.Add(-time.Hour)))
 
 	got := reconcileStore(t, cli, store)

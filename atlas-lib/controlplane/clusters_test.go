@@ -382,6 +382,35 @@ func TestASingleNodeClusterIsCreatedWithoutHA(t *testing.T) {
 	}
 }
 
+// A cluster whose devices are declared RAID-protected below simplyblock says so
+// on the create, as raid_devices, which lowers the control plane's device floor
+// for the stripe. Any other cluster sends no key and leaves the default.
+func TestARaidProtectedClusterIsCreatedWithRaidDevices(t *testing.T) {
+	for _, tc := range []struct {
+		raid bool
+		want any
+	}{{true, true}, {false, nil}} {
+		var body map[string]any
+		c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			raw, _ := io.ReadAll(r.Body)
+			_ = json.Unmarshal(raw, &body)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(clusterDTO))
+		})
+
+		if _, err := c.CreateCluster(context.Background(), CreateClusterParams{
+			Name: "prod", MaxSubsys: 20, SpdkVCPUCount: 8, RaidDevices: tc.raid,
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		if body["raid_devices"] != tc.want {
+			t.Errorf("raid=%v: raid_devices = %v, want %v", tc.raid, body["raid_devices"], tc.want)
+		}
+	}
+}
+
 // A stretched cluster is created with sync replication and names its creating
 // site the leader; the backend accepts both at create only. Any other cluster
 // sends neither key.
@@ -443,5 +472,65 @@ func TestClientGetClusterReadsSyncReplicationAndTheLeaderSite(t *testing.T) {
 				got.SyncReplication, got.LeaderSite, got.LostSite, got.LostSiteState,
 				tc.wantSync, tc.wantLeader, tc.wantLost, tc.wantLostState)
 		}
+	}
+}
+
+// Flex geometry gives every lvstore an 8 MiB cluster size and is fixed at
+// create, so the create request is where it is asked for. A cluster that does
+// not ask sends no key and gets the control plane's default, which is off.
+func TestFlexGeometryIsAskedForAtCreate(t *testing.T) {
+	for _, tc := range []struct {
+		params CreateClusterParams
+		want   any
+	}{
+		{CreateClusterParams{FlexGeometry: true}, true},
+		{CreateClusterParams{}, nil},
+	} {
+		var body map[string]any
+		c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			raw, _ := io.ReadAll(r.Body)
+			_ = json.Unmarshal(raw, &body)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(clusterDTO))
+		})
+
+		tc.params.Name, tc.params.MaxSubsys, tc.params.SpdkVCPUCount = "prod", 20, 8
+		if _, err := c.CreateCluster(context.Background(), tc.params); err != nil {
+			t.Fatal(err)
+		}
+
+		if body["flex_geometry"] != tc.want {
+			t.Errorf("flex_geometry = %v, want %v", body["flex_geometry"], tc.want)
+		}
+	}
+}
+
+// A cluster's flex geometry is read back, so that adopting a cluster can be
+// checked against what the adopting object states. A record without the field
+// comes from a control plane that predates it, which created no flex cluster.
+func TestAClusterReadsItsFlexGeometry(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		dto  string
+		want bool
+	}{
+		{"recorded on", clusterDTOOpen + `,"flex_geometry":true}`, true},
+		{"recorded off", clusterDTOOpen + `,"flex_geometry":false}`, false},
+		{"not recorded", clusterDTO, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(tc.dto))
+			})
+			cluster, err := c.GetCluster(context.Background(), testCluster)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cluster.FlexGeometry != tc.want {
+				t.Errorf("FlexGeometry = %v, want %v", cluster.FlexGeometry, tc.want)
+			}
+		})
 	}
 }

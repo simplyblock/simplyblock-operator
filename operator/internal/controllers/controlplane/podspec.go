@@ -94,11 +94,24 @@ func logLevelEnv() corev1.EnvVar {
 	}
 }
 
-// prometheusEnv is where a container pushes what it measures. Every service
-// container carries it, including the ones that measure nothing, because the
-// control plane's shared code reads it at import time.
-func prometheusEnv() []corev1.EnvVar {
+// controlPlaneEnv is the environment every container running the control
+// plane's image carries, and the only place it is built. The control plane's
+// shared code reads all of it at import time, so a container missing a variable
+// runs with that variable's default. For K8S_NAMESPACE the default is the
+// namespace named simplyblock, which in any other release namespace sends every
+// Kubernetes call the process makes to the wrong place.
+func controlPlaneEnv() []corev1.EnvVar {
 	return []corev1.EnvVar{
+		{
+			// The namespace the pod runs in, which is how the control plane
+			// addresses the Kubernetes objects it manages.
+			Name: "K8S_NAMESPACE",
+			ValueFrom: &corev1.EnvVarSource{
+				FieldRef: &corev1.ObjectFieldSelector{FieldPath: "metadata.namespace"},
+			},
+		},
+		// Where a container pushes what it measures, carried also by the
+		// containers that measure nothing.
 		{Name: "PROMETHEUS_URL", Value: prometheusHost},
 		{Name: "PROMETHEUS_PORT", Value: prometheusPort},
 	}
@@ -128,17 +141,6 @@ func monitoringSecretEnv(managed *simplyblockv1alpha2.LocalControlPlane) []corev
 			},
 		},
 	}}
-}
-
-// namespaceEnv tells a container which namespace it is in, which is how the
-// control plane addresses the Kubernetes objects it manages.
-func namespaceEnv() corev1.EnvVar {
-	return corev1.EnvVar{
-		Name: "K8S_NAMESPACE",
-		ValueFrom: &corev1.EnvVarSource{
-			FieldRef: &corev1.ObjectFieldSelector{FieldPath: "metadata.namespace"},
-		},
-	}
 }
 
 // clusterFileMount is how a container reaches FoundationDB. The ConfigMap behind
@@ -194,7 +196,7 @@ func (s service) container(
 	local *simplyblockv1alpha2.LocalControlPlane, image string, pullPolicy corev1.PullPolicy,
 ) corev1.Container {
 	env := append([]corev1.EnvVar{}, s.extraEnv...)
-	env = append(env, prometheusEnv()...)
+	env = append(env, controlPlaneEnv()...)
 	env = append(env, logLevelEnv())
 	// These processes are clients of the management API rather than servers, and
 	// SB_TLS_CONNECT is what tells them so: a pool left plaintext while the API

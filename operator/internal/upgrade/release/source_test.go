@@ -24,10 +24,22 @@ import (
 // a chart version and in a Helm status.
 func revision(t *testing.T, number int, chart, status string) *corev1.Secret {
 	t.Helper()
+	return revisionWith(t, number, chart, status, nil, nil)
+}
+
+// revisionWith is a revision whose chart carries defaults and whose release set
+// config, as Helm stores them: the chart's values.yaml under chart.values, and
+// the values the release was given under config.
+func revisionWith(t *testing.T, number int, chart, status string, defaults, config map[string]any) *corev1.Secret {
+	t.Helper()
 	payload, err := json.Marshal(map[string]any{
 		"name": "simplyblock-operator", "namespace": "simplyblock", "version": number,
 		"manifest": manifest,
-		"chart":    map[string]any{"metadata": map[string]any{"name": "simplyblock-operator", "version": chart}},
+		"config":   config,
+		"chart": map[string]any{
+			"metadata": map[string]any{"name": "simplyblock-operator", "version": chart},
+			"values":   defaults,
+		},
 	})
 	if err != nil {
 		t.Fatalf("encoding: %v", err)

@@ -10,12 +10,14 @@ on:
     paths:
       - "helm-charts/charts/simplyblock-operator/**"
       - "helm-charts/scripts/**"
+      - "operator/internal/upgrade/release/chart-defaults.yaml"
       - "csi-driver/charts/spdk-csi/latest/**"
       - ".github/workflows/helm_lint.yaml"
   pull_request:
     paths:
       - "helm-charts/charts/simplyblock-operator/**"
       - "helm-charts/scripts/**"
+      - "operator/internal/upgrade/release/chart-defaults.yaml"
       - "csi-driver/charts/spdk-csi/latest/**"
       - ".github/workflows/helm_lint.yaml"
 

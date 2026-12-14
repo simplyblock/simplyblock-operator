@@ -602,6 +602,52 @@ func TestStorageClusterClusterModeRules(t *testing.T) {
 	_ = apiClient.Delete(context.Background(), same)
 }
 
+// raidDevices defaults to false and is fixed at creation: the control plane is
+// told once, on the create, that every device is RAID-protected below
+// simplyblock, and the device floor the operator applied at approval was the
+// lowered one, so neither direction of change can be honored afterward.
+func TestStorageClusterRaidDevicesIsImmutable(t *testing.T) {
+	apiClient := apiServer(t)
+	base := func(raid *bool) *simplyblockv1alpha2.StorageCluster {
+		return &simplyblockv1alpha2.StorageCluster{
+			ObjectMeta: metav1.ObjectMeta{GenerateName: "raid-", Namespace: "default"},
+			Spec: simplyblockv1alpha2.StorageClusterSpec{
+				MaxSubsystemCount: ptr.To(int32(10)),
+				VCPUCount:         ptr.To(int32(6)),
+				RaidDevices:       raid,
+			},
+		}
+	}
+
+	defaulted := base(nil)
+	if err := apiClient.Create(context.Background(), defaulted); err != nil {
+		t.Fatalf("creating a cluster without raidDevices: %v", err)
+	}
+	if defaulted.Spec.RaidDevices == nil || *defaulted.Spec.RaidDevices {
+		t.Errorf("an unstated raidDevices reads %v, want false", defaulted.Spec.RaidDevices)
+	}
+	defaulted.Spec.RaidDevices = ptr.To(true)
+	if err := apiClient.Update(context.Background(), defaulted); err == nil {
+		t.Errorf("raidDevices was turned on after creation")
+	}
+	_ = apiClient.Delete(context.Background(), defaulted)
+
+	declared := base(ptr.To(true))
+	if err := apiClient.Create(context.Background(), declared); err != nil {
+		t.Fatalf("creating a cluster with raidDevices: %v", err)
+	}
+	declared.Spec.RaidDevices = ptr.To(false)
+	if err := apiClient.Update(context.Background(), declared); err == nil {
+		t.Errorf("raidDevices was turned off after creation")
+	}
+	declared.Spec.RaidDevices = ptr.To(true)
+	declared.Spec.MaxConcurrentWorkerRestarts = ptr.To(int32(2))
+	if err := apiClient.Update(context.Background(), declared); err != nil {
+		t.Errorf("an unrelated update of a cluster with raidDevices was refused: %v", err)
+	}
+	_ = apiClient.Delete(context.Background(), declared)
+}
+
 // enableMetadataJournal defaults on: a cluster that does not state it journals
 // its metadata, and only an explicit false turns the journal off.
 func TestStorageClusterMetadataJournalDefaultsOn(t *testing.T) {
@@ -640,6 +686,104 @@ func TestStorageClusterMetadataJournalDefaultsOn(t *testing.T) {
 			}
 			if *got != tc.want {
 				t.Errorf("enableMetadataJournal = %v, want %v", *got, tc.want)
+			}
+		})
+	}
+}
+
+// flexGeometry defaults off and is fixed at create: the backend lays out every
+// lvstore with the cluster size it implies, so neither turning it on nor
+// turning it off is something a live cluster can be asked for.
+func TestStorageClusterFlexGeometryDefaultsOffAndIsImmutable(t *testing.T) {
+	apiClient := apiServer(t)
+
+	for _, tc := range []struct {
+		name   string
+		stated *bool
+		want   bool
+	}{
+		{name: "unstated", want: false},
+		{name: "stated on", stated: ptr.To(true), want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cluster := &simplyblockv1alpha2.StorageCluster{
+				ObjectMeta: metav1.ObjectMeta{GenerateName: "flexgeo-", Namespace: "default"},
+				Spec: simplyblockv1alpha2.StorageClusterSpec{
+					MaxSubsystemCount: ptr.To(int32(10)),
+					VCPUCount:         ptr.To(int32(6)),
+					FlexGeometry:      tc.stated,
+				},
+			}
+			if err := apiClient.Create(context.Background(), cluster); err != nil {
+				t.Fatalf("create: %v", err)
+			}
+			t.Cleanup(func() { _ = apiClient.Delete(context.Background(), cluster) })
+
+			var stored simplyblockv1alpha2.StorageCluster
+			if err := apiClient.Get(context.Background(), client.ObjectKeyFromObject(cluster), &stored); err != nil {
+				t.Fatalf("get: %v", err)
+			}
+			if stored.Spec.FlexGeometry == nil || *stored.Spec.FlexGeometry != tc.want {
+				t.Fatalf("flexGeometry = %v, want %v", stored.Spec.FlexGeometry, tc.want)
+			}
+
+			stored.Spec.FlexGeometry = ptr.To(!tc.want)
+			err := apiClient.Update(context.Background(), &stored)
+			if err == nil {
+				t.Fatal("expected the apiserver to reject the change, but it was accepted")
+			}
+			if !strings.Contains(err.Error(), "field is immutable") {
+				t.Fatalf("rejected for the wrong reason: %v", err)
+			}
+		})
+	}
+}
+
+// An update that leaves flexGeometry out does not clear it. The apiserver
+// defaults the field again before the immutability rule runs, so the update
+// reads as a change back to false: refused on a cluster created with it on,
+// and a no-op on one created with it off.
+func TestLeavingFlexGeometryOutOfAnUpdateReadsAsFalse(t *testing.T) {
+	apiClient := apiServer(t)
+	ctx := context.Background()
+
+	for _, tc := range []struct {
+		name   string
+		stated bool
+		denied bool
+	}{
+		{name: "created on", stated: true, denied: true},
+		{name: "created off", stated: false, denied: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cluster := &simplyblockv1alpha2.StorageCluster{
+				ObjectMeta: metav1.ObjectMeta{GenerateName: "flexgeo-", Namespace: "default"},
+				Spec: simplyblockv1alpha2.StorageClusterSpec{
+					MaxSubsystemCount: ptr.To(int32(10)),
+					VCPUCount:         ptr.To(int32(6)),
+					FlexGeometry:      ptr.To(tc.stated),
+				},
+			}
+			if err := apiClient.Create(ctx, cluster); err != nil {
+				t.Fatalf("create: %v", err)
+			}
+			cleanup(t, apiClient, cluster)
+
+			cluster.Spec.FlexGeometry = nil
+			err := apiClient.Update(ctx, cluster)
+			if tc.denied {
+				expectDenied(t, err, "immutable")
+				return
+			}
+			if err != nil {
+				t.Fatalf("update refused, want it admitted: %v", err)
+			}
+			var stored simplyblockv1alpha2.StorageCluster
+			if err := apiClient.Get(ctx, client.ObjectKeyFromObject(cluster), &stored); err != nil {
+				t.Fatalf("get: %v", err)
+			}
+			if stored.Spec.FlexGeometry == nil || *stored.Spec.FlexGeometry {
+				t.Fatalf("flexGeometry = %v after an update that left it out, want false", stored.Spec.FlexGeometry)
 			}
 		})
 	}
