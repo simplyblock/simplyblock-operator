@@ -66,6 +66,11 @@ var catalog = []want{
 	// evidence.
 	{"alceml-pages", ContentSimplyblock, "simplyblock_alceml",
 		"U-65: an alceml device whose superblock is gone, named by the pages it is covered in"},
+	// Another storage system's disk, off a live ODF cluster. Neither the
+	// partition table nor the LVM label that would make it look like something
+	// with a remedy is there: the label at offset 0 is the whole of the evidence.
+	{"ceph-bluestore", ContentForeign, "ceph_bluestore",
+		"U-70: a raw-mode BlueStore OSD of an ODF cluster, its label at offset 0"},
 	// The block-layer caches. Only bcache writes a signature a whole disk
 	// carries, and the other two rows are here to show that rather than to
 	// assert it: an lvmcache disk is an LVM physical volume, and a dm-cache

@@ -1,0 +1,16 @@
+{
+  "name": "ceph-bluestore",
+  "tool": "ceph-volume raw prepare (ODF)",
+  "tool_version": "ceph 19.2.1-245.el9cp squid (stable), from the label",
+  "command": "(not reproducible locally: the OSD was created by ODF on a cluster, not by a formatting tool)",
+  "device_size": 15360950534144,
+  "logical_block_size": 512,
+  "region_size": 1048576,
+  "captured": "2026-12-14T18:39:55Z",
+  "captured_on": "Red Hat Enterprise Linux CoreOS 9.8.20261103-0 (Plow), kernel 5.14.0-687.65.1.el9_8.x86_64",
+  "blkid": "DEVNAME=/dev/nvme4n1 TYPE=ceph_bluestore USAGE=other",
+  "head_sha256": "1ce395b016ee88a469145e50608a5f03050eab5fa1666f824b91f8827130d00c",
+  "tail_sha256": "30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58",
+  "filled": false,
+  "note": "A raw-mode BlueStore OSD (osd.6) of an ODF cluster, captured from a 15.36 TB NVMe namespace by capture-image.sh --device. Sanitized, because the device carried a live cluster: the first 60 bytes are the BlueStore magic line and the OSD UUID line with the UUID replaced by a synthetic one, and every other non-zero byte of the head is replaced by a seeded pseudo-random non-zero byte, while zero bytes stay zero. Before scrambling, the head held the label (to 0x2d0: ceph_fsid, osd_key, whoami, multi=yes, epoch 21) and from 0x1000 the BlueFS superblock and one 512-byte BlueFS log record per 4 KiB block; the layout of zero and non-zero bytes is kept, the content is not. The label CRC no longer matches. The tail is entirely zero, as captured."
+}
