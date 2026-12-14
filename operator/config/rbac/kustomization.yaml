@@ -23,9 +23,9 @@ resources:
 - metrics_auth_role_binding.yaml
 - metrics_reader_role.yaml
 # Aggregate the simplyblock CR verbs into the built-in Kubernetes view/edit/admin
-# ClusterRoles. With the namespace-per-cluster convention, binding view/edit/admin
-# in a namespace gives that tenant the appropriate level of access to the
-# StorageClusters and Pools in their namespace, and nothing outside it.
+# ClusterRoles. Binding view/edit/admin in a namespace gives that subject the
+# matching access to the simplyblock objects in that namespace, and nothing
+# outside it.
 - aggregate_view_role.yaml
 - aggregate_edit_role.yaml
 # The aggregated metrics API: the two bindings that let it delegate

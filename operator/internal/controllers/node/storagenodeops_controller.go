@@ -45,6 +45,7 @@ import (
 	"k8s.io/client-go/util/retry"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
@@ -212,6 +213,12 @@ func (r *StorageNodeOpsReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Named("storagenodeops").
 		Watches(&simplyblockv1alpha2.StorageNode{},
 			handler.EnqueueRequestsFromMapFunc(r.operationsOn)).
+		// One worker, whatever --max-concurrent-reconciles says. The
+		// HostMaintenance gate (maintenanceHold) counts the windows in flight
+		// and then admits one, guarded only by this process's admissions
+		// memory, which assumes the passes run one at a time. Two workers
+		// could admit two windows past a fault tolerance of one.
+		WithOptions(controller.Options{MaxConcurrentReconciles: 1}).
 		Complete(r)
 }
 

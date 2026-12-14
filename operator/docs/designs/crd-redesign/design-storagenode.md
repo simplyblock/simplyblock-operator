@@ -1103,6 +1103,32 @@ workload would be a second place to express what these already express, and it w
 express it per group rather than per node, which is coarser than the thing it is
 competing with.
 
+
+**The pod mounts the host paths its code uses, and no others.** Both containers
+run privileged and as root, which [#182](https://github.com/simplyblock/simplyblock-operator/issues/182)
+tracks. The host paths are listed here because each one is host exposure
+(INCIDENT-012, [#191](https://github.com/simplyblock/simplyblock-operator/issues/191)).
+The init container is `s-node-api-config-generator`, which runs `node_configure.py`.
+The agent is `s-node-api-container`, which runs `node_webapp.py`. The second init
+container, `node-env-writer`, mounts no host path.
+
+| Host path              | Mounted at             | Init container | Agent    | Used for                                                                                                    |
+|------------------------|------------------------|----------------|----------|-------------------------------------------------------------------------------------------------------------|
+| `/dev`                 | `/dev`                 | writable       | writable | Device nodes created while the pod runs (NVMe-oF, SAN LUNs), `/dev/disk/by-*` links, formatting, partitions |
+| `/sys`                 | `/sys`                 | writable       | writable | PCI driver binding, NVMe and SCSI rescans, the huge page pool, the host's network interfaces                |
+| `/var/simplyblock`     | `/etc/simplyblock`     | writable       | writable | The node configuration, remembered lblk serials, DH-CHAP keys, the Talos huge page baseline                 |
+| `/lib/modules`         | `/lib/modules`         | read-only      | —        | `modprobe vfio_pci` and `uio_pci_generic` on every start                                                    |
+| `/var/run/simplyblock` | `/var/run/simplyblock` | —              | writable | The huge page baseline, cleared with the pool on reboot                                                     |
+
+No mount sets `mountPropagation`: neither container mounts anything below a host
+path that the host has to see. `/sys` and `/dev` are mounted whole, because
+`/sys/class` and `/sys/block` are symlinks into `/sys/devices`, and the device
+nodes a node uses appear after the pod starts. The host's `/mnt` was mounted into
+the init container once and is not anymore: `node_configure.py` creates the RPC
+socket ramdisk under `/mnt/ramdisk` only outside Kubernetes, and the SPDK pod
+takes that path from an `emptyDir` of its own. The SPDK pod is built by the agent
+from a template in sbcli, and its host mounts are outside this document.
+
 ### 5.2 The storage-plane labels
 
 Two labels on the Kubernetes `Node` object make the workload land, and one of

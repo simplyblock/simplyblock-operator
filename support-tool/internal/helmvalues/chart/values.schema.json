@@ -4,6 +4,13 @@
   "additionalProperties": true,
   "properties": {
     "chartDefaultsVersion": { "type": "string" },
+    "operatorControllers": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maxConcurrentReconciles": { "type": "integer", "minimum": 1 }
+      }
+    },
     "upgrade": {
       "type": "object",
       "additionalProperties": false,

@@ -300,6 +300,7 @@ func main() {
 		"The ClusterIssuer the CA Certificate is minted from.")
 	flag.BoolVar(&caCreateRoot, "cert-manager-create-root-issuer", true,
 		"Create the root ClusterIssuer as a self-signed issuer.")
+	maxConcurrentReconciles := bindConcurrencyFlag(flag.CommandLine)
 	opts := zap.Options{
 		Development: true,
 	}
@@ -307,6 +308,12 @@ func main() {
 	flag.Parse()
 
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
+
+	controllerConfig, err := controllerDefaults(*maxConcurrentReconciles)
+	if err != nil {
+		setupLog.Error(err, "invalid controller concurrency")
+		os.Exit(1)
+	}
 
 	clusterDNSDomain, err := utils.DetectClusterDNSDomain()
 	if err != nil {
@@ -430,6 +437,9 @@ func main() {
 		HealthProbeBindAddress: probeAddr,
 		LeaderElection:         enableLeaderElection,
 		LeaderElectionID:       "283b3903.simplyblock.io",
+		// Every controller that sets no MaxConcurrentReconciles of its own
+		// runs this many workers (--max-concurrent-reconciles).
+		Controller: controllerConfig,
 		// LeaderElectionReleaseOnCancel defines if the leader should step down voluntarily
 		// when the Manager ends. This requires the binary to immediately end when the
 		// Manager is stopped, otherwise, this setting is unsafe. Setting this significantly
@@ -1589,6 +1599,12 @@ func main() {
 		mgr.GetWebhookServer().Register("/validate-storage-simplyblock-io-v1alpha2-simplyblockdriver",
 			&webhook.Admission{Handler: &internalwebhook.SimplyblockDriverValidator{Client: mgr.GetClient()}})
 		setupLog.Info("registered simplyblockdriver validating webhook")
+
+		mgr.GetWebhookServer().Register("/validate-storage-simplyblock-io-v1alpha2-operator-namespace",
+			&webhook.Admission{Handler: &internalwebhook.OperatorNamespaceValidator{
+				OperatorNamespace: operatorNamespace,
+			}})
+		setupLog.Info("registered operator-namespace validating webhook")
 
 		mgr.GetWebhookServer().Register("/validate-storage-simplyblock-io-v1alpha2-storagedevice",
 			&webhook.Admission{Handler: &internalwebhook.StorageDeviceValidator{

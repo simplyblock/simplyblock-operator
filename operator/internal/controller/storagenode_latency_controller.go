@@ -517,6 +517,9 @@ func (r *StorageNodeLatencyReconciler) SetupWithManager(mgr ctrl.Manager) error 
 		For(&simplyblockv1alpha2.StorageCluster{}).
 		Owns(&batchv1.Job{}).
 		Named("storagenodelatency").
+		// One worker, kept from before the controller-wide default was raised.
+		// It reconciles StorageClusters, usually one, so more workers would
+		// gain nothing.
 		WithOptions(controller.Options{MaxConcurrentReconciles: 1}).
 		Complete(r)
 }

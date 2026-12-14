@@ -52,7 +52,8 @@ JUSTIFIED_RE = re.compile(r"rbac-justified:\s*(.+?)\s*$")
 
 MARKER_RE = re.compile(
     r"\+kubebuilder:rbac:groups=(?P<groups>[^,]*),resources=(?P<resources>[^,]*)"
-    r"(?:,resourceNames=(?P<names>[^,]*))?,verbs=(?P<verbs>\S+)"
+    r"(?:,resourceNames=(?P<names>[^,]*))?,verbs=(?P<verbs>[^,\s]+)"
+    r"(?:,namespace=(?P<namespace>[^,\s]+))?"
 )
 
 # The escalation primitives, in the order they are reported. Each is
@@ -171,10 +172,14 @@ def scan_markers(repo, files):
             resources = match.group("resources").split(";")
             verbs = match.group("verbs").split(";")
             scoped = match.group("names")
+            # A marker with namespace= generates a Role in that namespace, which
+            # Kustomize and the chart replace with the operator's own.
+            namespace = match.group("namespace")
+            where = f"in namespace {namespace}" if namespace else "cluster-wide"
             for name, severity, what, matched in classify(resources, verbs):
                 detail = (
                     f"marker grants {','.join(matched)} [{match.group('verbs')}] "
-                    f"cluster-wide: {what}"
+                    f"{where}: {what}"
                 )
                 if scoped:
                     detail += f" (limited to resourceNames={scoped})"

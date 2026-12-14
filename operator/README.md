@@ -101,19 +101,19 @@ It does not ship per-CR `admin`/`editor`/`viewer` ClusterRoles or any
 identity-bearing fields on its CRs; cluster admins write `Role`s,
 `RoleBinding`s and `ClusterRoleBinding`s using the normal K8s primitives.
 
-### Tenancy model: namespace-per-cluster
+### Where the objects live
 
-Each `StorageCluster` is namespace-scoped, and **a `Pool` must live in the same
-namespace as the `StorageCluster` it references via `spec.clusterName`**. The
-Pool controller enforces this: if a Pool references a `StorageCluster` that
-does not exist in the Pool's namespace, the controller refuses to call the
-backend, sets `status.status = "InvalidClusterReference"`, and emits a
-`InvalidClusterReference` Event on the Pool.
+The `ControlPlane`, the `SimplyblockDriver`, and every `StorageCluster` live in
+the operator's namespace. Each of them deploys DaemonSets, StatefulSets, or
+Deployments in its own namespace, and the operator holds write access to those
+kinds only there, through a `Role` rather than its `ClusterRole`. The
+operator's validating webhook refuses creating any of the three elsewhere.
 
-This converts "admin of cluster `foo`" into "admin of the namespace where
-StorageCluster `foo` lives" — a problem standard K8s RBAC already solves
-cleanly. The recommended layout is one namespace per logical storage cluster
-(for example, `cluster-prod`, `cluster-staging`).
+Objects that refer to a `StorageCluster`, such as a `StoragePool`, live in the
+cluster's namespace too. Workloads consume storage through PersistentVolumeClaims
+in their own namespaces, which needs no access to the simplyblock objects. An
+`ObjectStore` is the exception: it deploys its S3 gateway in whichever namespace
+it is created in.
 
 ### Aggregation into the built-in `view`/`edit`/`admin` roles
 
@@ -130,14 +130,14 @@ ClusterRole in a namespace automatically gets the corresponding access to the
 `StorageCluster`s and `Pool`s in that namespace. No further configuration is
 needed for the common case.
 
-For example, to make `alice` an admin of cluster `prod` (assuming
-`StorageCluster/prod` lives in namespace `cluster-prod`):
+For example, to make `alice` an admin of the storage clusters (in the
+operator's namespace, `simplyblock` here):
 
 ```sh
 kubectl create rolebinding alice-admin \
     --clusterrole=admin \
     --user=alice \
-    --namespace=cluster-prod
+    --namespace=simplyblock
 ```
 
 ### Per-resource scoping with `resourceNames`
@@ -151,7 +151,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: prod-cluster-admin
-  namespace: cluster-prod
+  namespace: simplyblock
 rules:
 - apiGroups: ["storage.simplyblock.io"]
   resources: ["storageclusters"]
@@ -166,7 +166,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: alice-prod-cluster-admin
-  namespace: cluster-prod
+  namespace: simplyblock
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
