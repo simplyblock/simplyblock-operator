@@ -246,6 +246,11 @@ func BuildStorageNodeDaemonSet(
 		// termination_capture); it only reads them.
 		hostDirectoryOrCreate("host-crash", "/var/crash"),
 		hostDirectoryOrCreate("host-coredump", "/var/lib/systemd/coredump"),
+		// The kubelet's container logs. Before an SPDK pod is restarted, the
+		// agent copies its SPDK and proxy logs from here into the host's
+		// /var/simplyblock/spdk-logs, where the next SPDK pod can read them
+		// (sbcli termination_capture's log store); it only reads them.
+		hostDirectoryOrCreate("host-pod-logs", "/var/log/pods"),
 	}
 
 	nodeEnvMount := corev1.VolumeMount{Name: "node-env", MountPath: "/etc/node-env"}
@@ -268,6 +273,7 @@ func BuildStorageNodeDaemonSet(
 		{Name: "var-run-simplyblock", MountPath: "/var/run/simplyblock"},
 		{Name: "host-crash", MountPath: "/host/var/crash", ReadOnly: true},
 		{Name: "host-coredump", MountPath: "/host/var/lib/systemd/coredump", ReadOnly: true},
+		{Name: "host-pod-logs", MountPath: "/host/var/log/pods", ReadOnly: true},
 		nodeEnvMount,
 	}
 

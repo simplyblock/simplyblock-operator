@@ -263,7 +263,7 @@ worker for an end.
 
 ### 5.1 Where an End Is Kept
 
-One end is kept in six places, each for a different reader and for a different
+One end is kept in seven places, each for a different reader and for a different
 time. The Kubernetes event is the shortest-lived; the full evidence stays on the
 worker.
 
@@ -274,6 +274,7 @@ worker.
 | Control plane, `SpdkTermination` in FDB (`sbctl sn list-spdk-terminations`, `get-spdk-termination`, `GET /api/v2/clusters/{c}/storage-nodes/{n}/spdk-terminations`) | The last ends per node: the verdict with its evidence lines and exhaustion signs, the kill reason, the core and host paths | 20 per node |
 | Control-plane event log (`sbctl cluster get-logs`) | The `snode_spdk_terminated` entry of every end | The event log's own retention |
 | The worker, `/var/simplyblock/spdk-terminations/<end id>/` | The raw evidence: `evidence.json` (the record and its verdict), `log.txt` (the log tail), `backtrace.txt` (a hung process's stacks) | 20 per node; a host path, so it survives pod and node restarts |
+| The worker, `/var/simplyblock/spdk-logs/<subject>-<stamp>/{spdk,spdk-proxy}/` | The SPDK and SPDK proxy logs of each restart, readable by the next SPDK pod on the host (§7.4) | 3 hours, and at most 10 restarts per SPDK |
 | The worker, `/var/simplyblock/spdk-core-analysis/<core>.txt` | The full gdb output of a core, written by the launcher | 3 days, removed by the launcher at its next start (§6.4) |
 | The worker, the core (`/var/lib/systemd/coredump/`, `/var/crash`, or `/var/simplyblock/core.*`) | The dump gdb reads | systemd-coredump's directory and `/var/crash` are the host's, left to its own cleanup (systemd-tmpfiles, 3 days by default). The launcher's own `/var/simplyblock/core.*`: 3 days, and at most the 3 newest (§6.4) |
 
@@ -418,7 +419,8 @@ reads:
 
 The SNodeAPI role already grants `pods` and `pods/log` (operator
 `storage_node_workload.go:530-583`). It needs `list` on `events` added for the
-pod's Events. The pod template sets
+pod's Events. The agent mounts `/var/log/pods` read-only at
+`/host/var/log/pods` for the logs it keeps on the host (§7.4). The pod template sets
 `terminationMessagePolicy: FallbackToLogsOnError`
 (`storage_deploy_spdk.yaml.j2`), so even without the tail the container status
 carries the last 80 lines of a process that failed, which is where the abort
@@ -488,6 +490,39 @@ The 15 s come before the delete, so the monitor's hang kill now uses the kill's
 own client timeouts (`kill_client_kwargs`), whose read timeout covers the
 backtrace and the agent's 30 s wait for the pod. It used a 20 s read timeout,
 which already fell short of that wait.
+
+### 7.4 The SPDK and proxy logs, kept on the host
+
+Before an SPDK pod is restarted, the agent keeps its SPDK and SPDK proxy logs on
+the host, in `/var/simplyblock/spdk-logs/`. The agent and every SPDK pod's
+`spdk-container` mount `/var/simplyblock` at `/etc/simplyblock`, so the next
+SPDK pod on the host can read what the previous ones logged. The record keeps a
+5000-line tail of the SPDK log for the classifier; this store keeps both logs
+whole, for a reader on the host.
+
+One directory per restart, named like a record:
+
+```
+/var/simplyblock/spdk-logs/spdk_<rpc port>-<UTC stamp>/spdk/...
+/var/simplyblock/spdk-logs/spdk_<rpc port>-<UTC stamp>/spdk-proxy/...
+```
+
+- **Kubernetes.** The agent copies the kubelet's log files of `spdk-container`
+  and `spdk-proxy-container` from `/var/log/pods/<namespace>_<pod>_<uid>/`,
+  which it mounts read-only at `/host/var/log/pods`. That includes the files the
+  kubelet rotated, newest first, up to 64 MiB per container. The copy runs
+  before the delete, where it costs milliseconds and does not hold up a kill, and
+  again after it, to take what was logged while the pod terminated. An agent
+  without the mount reads both logs through the API instead, 100 000 lines each.
+- **Docker.** The agent reads both containers' logs, 100 000 lines each, after
+  the SIGKILL and before the remove, and before the start removes a previous
+  pair.
+
+A restart's logs are deleted after 3 hours, and at most the 10 newest restarts
+are kept per SPDK. The store is pruned at every restart and by a thread of the
+agent every 10 minutes, so the age limit holds on a host whose SPDK is not
+restarted. Keeping the logs never fails or delays a restart: a log that cannot
+be read or written is logged and skipped.
 
 ## 8. Classification and the Record (control plane)
 

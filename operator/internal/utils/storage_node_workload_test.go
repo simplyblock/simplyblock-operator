@@ -516,7 +516,9 @@ func TestTheStorageNodeAgentHealthChecksPresentACertificateUnderMutualTLS(t *tes
 // container's end, its events, its log tail and its core (sbcli
 // termination_capture, design-spdk-termination-capture.md §7.1). The events are
 // read by the pod's name, and the core is wherever the host's core_pattern put
-// it: /var/crash, or systemd-coredump's directory. The agent only reads them.
+// it: /var/crash, or systemd-coredump's directory. Before the restart it also
+// keeps the SPDK and proxy logs on the host, copied from the kubelet's files
+// under /var/log/pods. The agent only reads them.
 func TestTheStorageNodeAgentCanRecordWhatAnSPDKPodLeftBehind(t *testing.T) {
 	granted := map[string][]string{}
 	for _, rule := range BuildStorageNodeSetClusterRole(false).Rules {
@@ -546,6 +548,7 @@ func TestTheStorageNodeAgentCanRecordWhatAnSPDKPodLeftBehind(t *testing.T) {
 	for host, inAgent := range map[string]string{
 		"/var/crash":                "/host/var/crash",
 		"/var/lib/systemd/coredump": "/host/var/lib/systemd/coredump",
+		"/var/log/pods":             "/host/var/log/pods",
 	} {
 		m, ok := mounted[host]
 		if !ok {
