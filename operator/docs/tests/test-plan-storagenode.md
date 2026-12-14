@@ -329,6 +329,7 @@ name the cluster instead.
 | U-307 | Neither the cluster nor the `ControlPlane` states an image: the write is refused                          | Negative   | `TestAWorkloadWithNoImageAnywhereIsRefused`                      |
 | U-308 | The config generator mounts `/dev` and `/sys`, which the init container reads                             | Positive   | `TestBuildStorageNodeDaemonSetConfigGeneratorMountsDevAndSys`    |
 | U-309 | A conflict on the DaemonSet write is retried against a fresh read                                         | Regression | `TestTheDaemonSetWriteRetriesAConflict`                          |
+| U-639 | Each container mounts exactly the host paths its code uses, and none mounts the host's `/mnt` (#191)      | Regression | `TestStorageNodeHostMountsAreTheOnesTheContainersUse`            |
 | U-515 | A node agent that stops answering is restarted, with and without (mutual) TLS (2026-10-06)                | Regression | `TestTheStorageNodeAgentIsRestartedWhenItStopsAnswering`         |
 | U-527 | A migration target is published into the API EndpointSlice before its node moves (2026-10-13)             | Regression | `TestAMigrationTargetIsPublishedBeforeTheNodeMoves`              |
 | U-528 | A finished or queued migration, another action, or another cluster's migration publishes no target        | Negative   | `TestOnlyAnUnfinishedMigrationOfThisClusterPublishesATarget`     |
