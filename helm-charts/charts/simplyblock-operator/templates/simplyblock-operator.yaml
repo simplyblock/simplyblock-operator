@@ -343,6 +343,10 @@ subjects:
   namespace: {{ .Release.Namespace }}
 
 ---
+# The operator's hand-written grants, beside the generated manager role. It carries no
+# pods, pods/exec, or apps workload rules (#204): the operator neither creates
+# pods nor execs into them, the generated role holds the pod verbs it does use,
+# and its workload writes are the generated Role in the release namespace.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -354,25 +358,10 @@ rules:
   - configmaps
   - events
   - persistentvolumeclaims
-  - pods
-  - pods/exec
   - namespaces
   - secrets
   - services
   - serviceaccounts
-  verbs:
-  - create
-  - delete
-  - get
-  - list
-  - patch
-  - update
-  - watch
-- apiGroups:
-  - apps
-  resources:
-  - deployments
-  - daemonsets
   verbs:
   - create
   - delete
@@ -607,6 +596,22 @@ metadata:
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
+  name: simplyblock-operator-manager-role
+subjects:
+- kind: ServiceAccount
+  name: simplyblock-operator
+  namespace: {{ .Release.Namespace }}
+---
+# The generated manager Role (templates/roles/manager_role.yaml): the writes on
+# the DaemonSets, StatefulSets, and control-plane Deployments the operator
+# deploys in the release namespace (#204).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: simplyblock-operator-manager-rolebinding
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
   name: simplyblock-operator-manager-role
 subjects:
 - kind: ServiceAccount

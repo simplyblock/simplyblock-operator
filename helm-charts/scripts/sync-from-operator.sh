@@ -104,11 +104,18 @@ done
 # +kubebuilder:rbac annotations. Sync it as a separate ClusterRole so that
 # adding a new CRD only requires running this script — no manual edits to
 # simplyblock-operator.yaml.
+#
+# role.yaml also holds the namespaced Role the +kubebuilder:rbac markers with
+# namespace=system generate, for the workloads the operator writes in its own
+# namespace. Its namespace line is dropped rather than templated, so Helm puts
+# it in the release namespace and the file stays plain YAML. The RoleBinding is
+# in simplyblock-operator.yaml beside the ClusterRoleBinding.
 echo ""
-echo "==> Syncing manager ClusterRole (from role.yaml)..."
+echo "==> Syncing manager ClusterRole and Role (from role.yaml)..."
 sed \
   -e 's|app.kubernetes.io/managed-by: kustomize|app.kubernetes.io/managed-by: Helm|g' \
   -e 's|name: manager-role|name: simplyblock-operator-manager-role|g' \
+  -e '/^  namespace: system$/d' \
   "$RBAC_SRC/role.yaml" | with_license "$ROLES_DST/manager_role.yaml"
 echo "  copied: manager_role.yaml (from role.yaml)"
 

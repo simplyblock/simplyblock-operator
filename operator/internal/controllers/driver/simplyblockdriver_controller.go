@@ -84,7 +84,10 @@ const (
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=simplyblockdrivers,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=simplyblockdrivers/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=simplyblockdrivers/finalizers,verbs=update
-// +kubebuilder:rbac:groups=apps,resources=daemonsets;statefulsets,verbs=get;list;watch;create;update;patch;delete
+// The driver's workloads are written in the SimplyblockDriver's namespace,
+// which admission holds to the operator's own (#204).
+// +kubebuilder:rbac:groups=apps,resources=daemonsets;statefulsets,verbs=get;list;watch
+// +kubebuilder:rbac:groups=apps,resources=daemonsets;statefulsets,verbs=create;update;patch;delete,namespace=system
 // The metadata server's coordinator reads the exports of a storage cluster to
 // name its volumes and the pods of the StatefulSet to tell whether a standby is
 // ready. It writes only the StatefulSet's replicas, annotations, and finalizer,

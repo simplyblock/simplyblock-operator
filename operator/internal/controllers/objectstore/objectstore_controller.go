@@ -110,6 +110,11 @@ type ObjectStoreReconciler struct {
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=objectstores,verbs=get;list;watch;update;patch
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=objectstores/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=objectstores/finalizers,verbs=update
+// rbac-justified: an ObjectStore deploys its S3 gateway in its own namespace,
+// which is any namespace a user creates it in, so the gateway Deployment's
+// writes are the one workload grant the manager keeps cluster-wide (#204).
+// Every DaemonSet and StatefulSet the operator writes, and the control plane's
+// Deployments, are granted in the operator's namespace only.
 // +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=services,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=cert-manager.io,resources=certificates,verbs=get;list;watch;create;update

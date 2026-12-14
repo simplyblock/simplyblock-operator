@@ -317,6 +317,45 @@ webhooks:
       service:
         name: webhook-service
         namespace: system
+        path: /validate-storage-simplyblock-io-v1alpha2-operator-namespace
+    failurePolicy: Fail
+    name: voperatornamespace-storagecluster.simplyblock.io
+    rules:
+      - apiGroups:
+          - storage.simplyblock.io
+        apiVersions:
+          - v1alpha2
+        operations:
+          - CREATE
+        resources:
+          - storageclusters
+    sideEffects: None
+  - admissionReviewVersions:
+      - v1
+    clientConfig:
+      service:
+        name: webhook-service
+        namespace: system
+        path: /validate-storage-simplyblock-io-v1alpha2-operator-namespace
+    failurePolicy: Ignore
+    name: voperatornamespace.simplyblock.io
+    rules:
+      - apiGroups:
+          - storage.simplyblock.io
+        apiVersions:
+          - v1alpha2
+        operations:
+          - CREATE
+        resources:
+          - controlplanes
+          - simplyblockdrivers
+    sideEffects: None
+  - admissionReviewVersions:
+      - v1
+    clientConfig:
+      service:
+        name: webhook-service
+        namespace: system
         path: /validate-storage-simplyblock-io-v1alpha2-operatorops
     failurePolicy: Ignore
     name: voperatorops.simplyblock.io

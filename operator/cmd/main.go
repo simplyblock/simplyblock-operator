@@ -1650,6 +1650,12 @@ func main() {
 			&webhook.Admission{Handler: &internalwebhook.SimplyblockDriverValidator{Client: mgr.GetClient()}})
 		setupLog.Info("registered simplyblockdriver validating webhook")
 
+		mgr.GetWebhookServer().Register("/validate-storage-simplyblock-io-v1alpha2-operator-namespace",
+			&webhook.Admission{Handler: &internalwebhook.OperatorNamespaceValidator{
+				OperatorNamespace: operatorNamespace,
+			}})
+		setupLog.Info("registered operator-namespace validating webhook")
+
 		mgr.GetWebhookServer().Register("/validate-storage-simplyblock-io-v1alpha2-storagedevice",
 			&webhook.Admission{Handler: &internalwebhook.StorageDeviceValidator{
 				Client:            mgr.GetClient(),
