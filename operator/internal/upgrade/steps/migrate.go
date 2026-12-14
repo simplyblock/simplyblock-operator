@@ -58,6 +58,8 @@ func Migrate() []upgrade.Step {
 		},
 		absorbBackupRestores{},
 		normalizeHandles{id: IDNormalizeHandles},
+		retireBackupPolicies{},
+		rewriteStorageVersions{},
 	}
 }
 

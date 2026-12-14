@@ -23,8 +23,8 @@ import (
 	"github.com/simplyblock/atlas/errs"
 	atlaskube "github.com/simplyblock/atlas/kube"
 
-	simplyblockv1alpha1 "github.com/simplyblock/simplyblock-operator/api/v1alpha1"
 	"github.com/simplyblock/simplyblock-operator/internal/upgrade"
+	"github.com/simplyblock/simplyblock-operator/internal/upgrade/retired"
 )
 
 // testPoolUUID is the UUID my-pool resolves to, which is the pool segment of
@@ -91,8 +91,8 @@ func TestMigrate_AnUnimplementedStepStillNamesEveryObject(t *testing.T) {
 	// VolumeMigration becomes a PersistentVolumeOps needs the VolumeMigration,
 	// which discovery has, and not the target type, which §29.1 has not written.
 	plan := migratePlan(t,
-		&simplyblockv1alpha1.VolumeMigration{ObjectMeta: metav1.ObjectMeta{Name: "migrate-pv-1", Namespace: "simplyblock"}},
-		&simplyblockv1alpha1.VolumeMigration{ObjectMeta: metav1.ObjectMeta{Name: "migrate-pv-2", Namespace: "simplyblock"}},
+		&retired.VolumeMigration{ObjectMeta: metav1.ObjectMeta{Name: "migrate-pv-1", Namespace: "simplyblock"}},
+		&retired.VolumeMigration{ObjectMeta: metav1.ObjectMeta{Name: "migrate-pv-2", Namespace: "simplyblock"}},
 	)
 
 	task := taskFor(t, plan, IDAbsorbMigrations)
@@ -109,7 +109,7 @@ func TestMigrate_AnUnimplementedStepStillNamesEveryObject(t *testing.T) {
 
 func TestMigrate_AnAbsorbedKindNamesTheActionItBecomes(t *testing.T) {
 	plan := migratePlan(t,
-		&simplyblockv1alpha1.VolumeMigration{ObjectMeta: metav1.ObjectMeta{Name: "migrate-pv-1", Namespace: "simplyblock"}},
+		&retired.VolumeMigration{ObjectMeta: metav1.ObjectMeta{Name: "migrate-pv-1", Namespace: "simplyblock"}},
 	)
 
 	task := taskFor(t, plan, IDAbsorbMigrations)
@@ -165,7 +165,7 @@ func TestMigrate_TheRewriteIsIdempotent(t *testing.T) {
 
 func TestMigrate_DeletesARetiredKind(t *testing.T) {
 	scope := migration(t,
-		&simplyblockv1alpha1.BackupImport{ObjectMeta: metav1.ObjectMeta{Name: "old", Namespace: "simplyblock"}},
+		&retired.BackupImport{ObjectMeta: metav1.ObjectMeta{Name: "old", Namespace: "simplyblock"}},
 	)
 
 	catalog := upgrade.NewCatalog()
@@ -174,7 +174,7 @@ func TestMigrate_DeletesARetiredKind(t *testing.T) {
 		t.Fatalf("running the deletion: %v", err)
 	}
 
-	var gone simplyblockv1alpha1.BackupImport
+	var gone retired.BackupImport
 	key := types.NamespacedName{Namespace: "simplyblock", Name: "old"}
 	if err := scope.Client.Get(t.Context(), key, &gone); !apierrors.IsNotFound(err) {
 		t.Fatalf("the BackupImport survived: %v", err)

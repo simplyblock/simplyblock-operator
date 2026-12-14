@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
-package v1alpha1
+package retired
 
 import (
 	corev1 "k8s.io/api/core/v1"

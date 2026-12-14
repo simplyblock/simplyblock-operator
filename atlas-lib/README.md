@@ -290,8 +290,8 @@ but still calls the control plane through its own `internal/controlplane/cluster
 
 #### Migrate a subsystem to another storage node
 
-The operator's `VolumeMigration` reconciler. A migration is created, observed by
-phase, then either continued past its pre-created checkpoint or canceled.
+The operator's `PersistentVolumeOps` reconciler, for action `Migrate`. A
+migration is created, observed by phase, then either continued past its pre-created checkpoint or canceled.
 
 **A migration is addressed by subsystem, not by volume.** One subsystem exports
 several volumes on a namespaced pool, so the volume is not the thing that moves:
@@ -360,10 +360,9 @@ the other shape does not carry rather than on whether a decode succeeds: both
 shapes decode as each other, and a group read as a volume's migration is a
 migration of volume "" with no snapshots, which reads as a finished one.
 
-_Today:_ `operator/internal/controller/volumemigration_controller.go` runs
-exactly this sequence against the operator's own `internal/webapi` client, and
-already addresses migrations by cluster and subsystem NQN, which is what these
-calls take.
+_Today:_ `operator/internal/controllers/volume/steps.go` runs exactly this
+sequence through the control-plane client, and addresses migrations by cluster
+and subsystem NQN, which is what these calls take.
 
 #### Choose or validate a placement target
 
@@ -528,9 +527,10 @@ mgr.GetFieldIndexer().IndexField(ctx,
     })
 ```
 
-_Today:_ `operator/internal/controller/volumemigration_controller.go` and
-`operator/internal/autoplacement/logical_volume_selector.go` hold an
-`atlaskube.Resolver` backed by `NewLiveResolver`.
+_Today:_ `operator/internal/autoplacement/logical_volume_selector.go` holds an
+`atlaskube.Resolver`, which `operator/internal/controller/volumerebalancer_controller.go`
+backs with `NewLiveResolver`, and `csi-driver/internal/csi/controller/striped_freeze.go`
+builds one the same way.
 
 #### Answer "where is this volume attached?"
 
@@ -588,11 +588,11 @@ if props.IsMultiNamespace() { // max_namespace_per_subsys > 1
 }
 ```
 
-An unresolvable StorageClass is treated as single-namespace and logged in both
-consumers, because one unreadable class must not stall a migration.
+An unresolvable StorageClass is treated as single-namespace and logged,
+because one unreadable class must not stall a migration.
 
-_Today:_ `volumemigration_controller.go:isMultiNamespaceMigration` and the
-rebalancer's namespaced-set collection in `logical_volume_selector.go`.
+_Today:_ the rebalancer's namespaced-set collection in
+`operator/internal/autoplacement/logical_volume_selector.go`.
 
 #### Respect a pinned volume
 

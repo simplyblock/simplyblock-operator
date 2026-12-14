@@ -6,9 +6,11 @@
 //
 // Both are a create and a delete rather than a conversion, because no conversion
 // webhook is invoked across kinds: the target is a different kind under a
-// different name and is born at v1alpha2 (design-api-upgrade.md §7.1). The old
-// object is left in place, and the CRD that serves it is retired later rather
-// than here, so a run that is rolled back has not destroyed what it read.
+// different name and is born at v1alpha2 (design-api-upgrade.md §7.1). The copy
+// leaves the old object in place, so a run that is rolled back before the
+// deleting phase has not destroyed what it read. A BackupPolicy is then retired
+// in that phase, because the controller that put its finalizer on it is gone
+// and nothing else would ever release it.
 //
 // The policy copy carries one change neither kind's schema shows. A registered
 // BackupPolicy covers a claim that carries an annotation naming it, while a
@@ -34,12 +36,14 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	"github.com/simplyblock/atlas/ptr"
-	simplyblockv1alpha1 "github.com/simplyblock/simplyblock-operator/api/v1alpha1"
+
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/upgrade"
 	"github.com/simplyblock/simplyblock-operator/internal/upgrade/keys"
+	"github.com/simplyblock/simplyblock-operator/internal/upgrade/retired"
 )
 
 // backupPolicyKey is the one key a policy's membership travels under, in the
@@ -207,7 +211,7 @@ func (c copyBackupPolicies) Verify(
 
 // copied reports whether the StorageBackupPolicy this policy becomes is there.
 func (copyBackupPolicies) copied(
-	ctx context.Context, s *upgrade.Scope, policy *simplyblockv1alpha1.BackupPolicy,
+	ctx context.Context, s *upgrade.Scope, policy *retired.BackupPolicy,
 ) (bool, error) {
 	var existing simplyblockv1alpha2.StorageBackupPolicy
 	err := s.Client.Get(ctx,
@@ -229,7 +233,7 @@ func (copyBackupPolicies) copied(
 // the new key would drop it from the policy and stop its backups, which is the
 // failure this whole step exists to avoid.
 func (copyBackupPolicies) coveredClaims(
-	ctx context.Context, s *upgrade.Scope, policy *simplyblockv1alpha1.BackupPolicy,
+	ctx context.Context, s *upgrade.Scope, policy *retired.BackupPolicy,
 ) ([]*corev1.PersistentVolumeClaim, error) {
 	var claims corev1.PersistentVolumeClaimList
 	if err := s.Client.List(ctx, &claims, client.InNamespace(policy.Namespace)); err != nil {
@@ -260,12 +264,126 @@ func namedPolicy(annotations map[string]string) string {
 }
 
 // backupPolicyOf narrows a subject to a BackupPolicy.
-func backupPolicyOf(subject upgrade.Subject) (*simplyblockv1alpha1.BackupPolicy, bool) {
+func backupPolicyOf(subject upgrade.Subject) (*retired.BackupPolicy, bool) {
 	if subject.Ref.GVK.Kind != "BackupPolicy" {
 		return nil, false
 	}
-	policy, ok := subject.Object.(*simplyblockv1alpha1.BackupPolicy)
+	policy, ok := subject.Object.(*retired.BackupPolicy)
 	return policy, ok
+}
+
+// IDRetireBackupPolicies is the deleting phase's half of the policy rename.
+const IDRetireBackupPolicies upgrade.ID = "retire-backup-policies"
+
+// legacyPolicyFinalizer is the finalizer the retired BackupPolicy controller
+// put on every policy it reconciled, so that deleting one first detached and
+// deleted the control-plane policy it named.
+const legacyPolicyFinalizer = "storage.simplyblock.io/backuppolicy-finalizer"
+
+// retireBackupPolicies deletes each BackupPolicy whose StorageBackupPolicy copy
+// exists, releasing the retired controller's finalizer first.
+//
+// Nothing is detached and nothing is deleted in the control plane. Both
+// controllers name the control-plane policy after the object, so the copy
+// adopted the very policy the original created, and the claims stay attached
+// to it. The finalizer's own cleanup is exactly what must not run here, and the
+// operator this migration installed no longer carries the controller that would
+// run it, which is why nothing else ever releases it.
+type retireBackupPolicies struct{}
+
+func (retireBackupPolicies) ID() upgrade.ID       { return IDRetireBackupPolicies }
+func (retireBackupPolicies) Stage() upgrade.Stage { return upgrade.StageMigrate }
+func (retireBackupPolicies) Phase() upgrade.Phase { return upgrade.PhaseDeleting }
+
+// Requires the copy, whose verification is what makes the original redundant.
+func (retireBackupPolicies) Requires() []upgrade.ID { return []upgrade.ID{IDCopyBackupPolicies} }
+
+func (retireBackupPolicies) Description() string {
+	return "deletes each BackupPolicy once its StorageBackupPolicy copy exists, releasing the finalizer " +
+		"of the controller the target operator no longer runs"
+}
+
+func (retireBackupPolicies) Describe(
+	_ context.Context, _ *upgrade.Scope, subject upgrade.Subject,
+) (*upgrade.Action, error) {
+	policy, ok := backupPolicyOf(subject)
+	if !ok {
+		return nil, nil
+	}
+	return &upgrade.Action{
+		Rule:   IDRetireBackupPolicies,
+		Verb:   upgrade.VerbDelete,
+		Object: subject.Ref,
+		Detail: fmt.Sprintf("StorageBackupPolicy/%s holds the control-plane policy from here", policy.Name),
+	}, nil
+}
+
+// Done is false for a policy the graph still holds. A deletion is the one
+// change the graph cannot show, so the live read belongs in Verify.
+func (retireBackupPolicies) Done(context.Context, *upgrade.Scope, upgrade.Subject) (bool, error) {
+	return false, nil
+}
+
+// Validate refuses a policy whose copy is not there. Until it is, the original
+// is the only record of the schedule and of which claims it covered.
+func (retireBackupPolicies) Validate(ctx context.Context, s *upgrade.Scope, subject upgrade.Subject) error {
+	policy, ok := backupPolicyOf(subject)
+	if !ok {
+		return nil
+	}
+	copied, err := copyBackupPolicies{}.copied(ctx, s, policy)
+	if err != nil {
+		return err
+	}
+	if !copied {
+		return fmt.Errorf("StorageBackupPolicy %s/%s does not exist, so the policy has not been copied",
+			policy.Namespace, policy.Name)
+	}
+	return nil
+}
+
+// Apply releases the finalizer and deletes the policy.
+func (r retireBackupPolicies) Apply(ctx context.Context, s *upgrade.Scope, subject upgrade.Subject) error {
+	policy, ok := backupPolicyOf(subject)
+	if !ok {
+		return nil
+	}
+	if err := r.Validate(ctx, s, subject); err != nil {
+		return err
+	}
+
+	var live retired.BackupPolicy
+	switch err := s.Client.Get(ctx, client.ObjectKeyFromObject(policy), &live); {
+	case apierrors.IsNotFound(err):
+		return nil
+	case err != nil:
+		return fmt.Errorf("reading it: %w", err)
+	}
+	if controllerutil.RemoveFinalizer(&live, legacyPolicyFinalizer) {
+		if err := s.Client.Update(ctx, &live); err != nil {
+			return fmt.Errorf("releasing the retired controller's finalizer: %w", err)
+		}
+	}
+	if err := s.Client.Delete(ctx, &live); err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("deleting it: %w", err)
+	}
+	return nil
+}
+
+// Verify reads the policy back and expects it gone.
+func (retireBackupPolicies) Verify(ctx context.Context, s *upgrade.Scope, subject upgrade.Subject) error {
+	policy, ok := backupPolicyOf(subject)
+	if !ok {
+		return nil
+	}
+	var live retired.BackupPolicy
+	switch err := s.Client.Get(ctx, client.ObjectKeyFromObject(policy), &live); {
+	case apierrors.IsNotFound(err):
+		return nil
+	case err != nil:
+		return fmt.Errorf("re-reading it: %w", err)
+	}
+	return fmt.Errorf("it still exists, held by finalizers %v", live.Finalizers)
 }
 
 // absorbBackupRestores creates a StorageBackupOps for each BackupRestore.
@@ -330,7 +448,7 @@ func (absorbBackupRestores) Validate(
 		return nil
 	}
 	switch restore.Status.Phase {
-	case simplyblockv1alpha1.RestorePhaseDone, simplyblockv1alpha1.RestorePhaseFailed:
+	case retired.RestorePhaseDone, retired.RestorePhaseFailed:
 		return nil
 	default:
 		return fmt.Errorf("it is %s rather than finished, and a running restore cannot be absorbed "+
@@ -427,7 +545,7 @@ func (a absorbBackupRestores) Verify(
 }
 
 func (absorbBackupRestores) absorbed(
-	ctx context.Context, s *upgrade.Scope, restore *simplyblockv1alpha1.BackupRestore,
+	ctx context.Context, s *upgrade.Scope, restore *retired.BackupRestore,
 ) (bool, error) {
 	var existing simplyblockv1alpha2.StorageBackupOps
 	err := s.Client.Get(ctx,
@@ -443,9 +561,9 @@ func (absorbBackupRestores) absorbed(
 
 // absorbedPhase maps the restore's terminal phase onto the operation's.
 func absorbedPhase(
-	restore *simplyblockv1alpha1.BackupRestore,
+	restore *retired.BackupRestore,
 ) simplyblockv1alpha2.StorageBackupOpsPhase {
-	if restore.Status.Phase == simplyblockv1alpha1.RestorePhaseDone {
+	if restore.Status.Phase == retired.RestorePhaseDone {
 		return simplyblockv1alpha2.StorageBackupOpsPhaseSucceeded
 	}
 	return simplyblockv1alpha2.StorageBackupOpsPhaseFailed
@@ -455,7 +573,7 @@ func absorbedPhase(
 // spec.restore.claimName is required on the new kind, so a restore that never
 // got as far as naming one still needs a value, and the name the old controller
 // would have derived is the honest answer.
-func restoredClaimName(restore *simplyblockv1alpha1.BackupRestore) string {
+func restoredClaimName(restore *retired.BackupRestore) string {
 	for _, candidate := range []string{
 		restore.Status.PVCName,
 		restore.Spec.PVCTemplate.Metadata.Name,
@@ -470,7 +588,7 @@ func restoredClaimName(restore *simplyblockv1alpha1.BackupRestore) string {
 // restoredPoolName is the pool the restore ran against. It is required on the
 // new kind, and a restore that resolved none has its own name recorded as the
 // pool it asked for, which is what the object said at the time.
-func restoredPoolName(restore *simplyblockv1alpha1.BackupRestore) string {
+func restoredPoolName(restore *retired.BackupRestore) string {
 	for _, candidate := range []string{restore.Status.PoolName, restore.Spec.TargetPool} {
 		if candidate != "" {
 			return candidate
@@ -480,10 +598,10 @@ func restoredPoolName(restore *simplyblockv1alpha1.BackupRestore) string {
 }
 
 // backupRestoreOf narrows a subject to a BackupRestore.
-func backupRestoreOf(subject upgrade.Subject) (*simplyblockv1alpha1.BackupRestore, bool) {
+func backupRestoreOf(subject upgrade.Subject) (*retired.BackupRestore, bool) {
 	if subject.Ref.GVK.Kind != "BackupRestore" {
 		return nil, false
 	}
-	restore, ok := subject.Object.(*simplyblockv1alpha1.BackupRestore)
+	restore, ok := subject.Object.(*retired.BackupRestore)
 	return restore, ok
 }

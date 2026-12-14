@@ -32,7 +32,7 @@ import (
 )
 
 const (
-	// rebalancerLabel marks VolumeMigration CRs created by the auto-rebalancer.
+	// rebalancerLabel marks the volume moves the auto-rebalancer starts.
 	rebalancerLabel = "storage.simplyblock.io/rebalancer"
 	// rebalancerClusterLabel records the owning StorageCluster name.
 	rebalancerClusterLabel = "storage.simplyblock.io/cluster"
@@ -57,7 +57,7 @@ const (
 	defaultDataRealignmentMinMoves = 1
 )
 
-// rebalanceMigrationName is the deterministic VolumeMigration CR name for a volume.
+// rebalanceMigrationName is the deterministic name of a volume's rebalancing move.
 func rebalanceMigrationName(volumeUUID string) string {
 	return "rebalance-" + volumeUUID
 }
@@ -98,8 +98,8 @@ func (r *VolumeRebalancerReconciler) init(scResolver atlaskube.Resolver) {
 
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=storageclusters,verbs=get;list;watch;patch
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=storageclusters/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=storage.simplyblock.io,resources=volumemigrations,verbs=get;list;watch;create;delete
-// +kubebuilder:rbac:groups=storage.simplyblock.io,resources=volumemigrations/status,verbs=get
+// +kubebuilder:rbac:groups=storage.simplyblock.io,resources=persistentvolumeops,verbs=get;list;watch;create;delete
+// +kubebuilder:rbac:groups=storage.simplyblock.io,resources=persistentvolumeops/status,verbs=get
 // +kubebuilder:rbac:groups="",resources=events,verbs=create;patch
 // +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=persistentvolumeclaims,verbs=get;list;watch
@@ -131,7 +131,7 @@ func (r *VolumeRebalancerReconciler) Reconcile(
 
 	// Post-migration control-plane data realignment. This runs for every cluster with
 	// volume migration enabled, independent of auto-rebalancing, so it also covers
-	// manual VolumeMigrations and drain/removal-triggered moves. realignRequeue is the
+	// manual moves and drain/removal-triggered moves. realignRequeue is the
 	// delay until the next realignment check (0 when realignment is disabled).
 	realignRequeue := r.reconcileDataRealignment(ctx, clusterCR, realignClusterUUID)
 
@@ -218,7 +218,7 @@ func (r *VolumeRebalancerReconciler) Reconcile(
 
 	// Dry-run: when migration creation is disabled the rebalancer still evaluated load and
 	// emitted deviation metrics above; we log the candidates it *would* migrate but create
-	// no VolumeMigration CRs (e.g., to run workload tests without rebalancer interference).
+	// no moves (e.g., to run workload tests without rebalancer interference).
 	if !cfg.MigrationEnabled {
 		for _, mc := range toMigrate {
 			log.Info("migrationEnabled=false; skipping migration (dry-run)",
@@ -251,11 +251,11 @@ func (r *VolumeRebalancerReconciler) Reconcile(
 	return ctrl.Result{RequeueAfter: requeueAfter(cycleStart, cfg.EvalInterval)}, nil
 }
 
-// executeMigrations creates a VolumeMigration CR for each MigrationCandidate and
-// records cool-down and pending state, returning the number of migrations initiated.
-// Source and target are already resolved by the Rebalancer. The VolumeMigration
-// controller owns the backend protocol (CreateMigration → validate NVMe paths →
-// ContinueMigration → poll); this function only creates the CR and tracks it.
+// executeMigrations starts a move (a PersistentVolumeOps with action Migrate) for
+// each MigrationCandidate and records cool-down and pending state, returning the
+// number of migrations initiated. Source and target are already resolved by the
+// Rebalancer. The PersistentVolumeOps controller owns the backend protocol; this
+// function only starts the move and tracks it.
 func (r *VolumeRebalancerReconciler) executeMigrations(
 	ctx context.Context,
 	clusterCR *simplyblockv1alpha2.StorageCluster,
@@ -309,11 +309,10 @@ func (r *VolumeRebalancerReconciler) executeMigrations(
 	return migratedCount
 }
 
-// processPendingMigrations inspects the VolumeMigration CR backing each in-progress
-// migration for the cluster and removes the pending entry once the CR reaches a
-// terminal phase. The VolumeMigration controller drives the actual backend protocol
-// (validate paths + ContinueMigration + poll); this only tracks completion and
-// reaps the finished CR.
+// processPendingMigrations inspects the move backing each in-progress migration for
+// the cluster and removes the pending entry once the move reaches a terminal phase.
+// The PersistentVolumeOps controller drives the backend protocol; this only tracks
+// completion and reaps the finished move.
 func (r *VolumeRebalancerReconciler) processPendingMigrations(
 	ctx context.Context,
 	clusterCR *simplyblockv1alpha2.StorageCluster,
@@ -489,7 +488,7 @@ func (r *VolumeRebalancerReconciler) reconcileDataRealignment(
 	if !forced {
 		moving, err := r.movingVolumes(ctx, clusterCR)
 		if err != nil {
-			log.Error(err, "Cannot list VolumeMigrations; deferring realignment", "cluster", clusterCR.Name)
+			log.Error(err, "Cannot list volume moves; deferring realignment", "cluster", clusterCR.Name)
 			return realignmentBusyRetryDelay
 		}
 		if len(moving) > 0 {
@@ -533,38 +532,43 @@ func (r *VolumeRebalancerReconciler) reconcileDataRealignment(
 	return interval
 }
 
-// movingVolumes names the VolumeMigrations for this cluster that the control plane has
-// accepted and not yet finished, i.e., the ones that may be moving data right now.
+// movingVolumes names the volume moves for this cluster that the control plane has
+// accepted and not yet finished, i.e., the ones that may be moving data right now. A
+// move is a PersistentVolumeOps with action Migrate.
 //
-// Deliberately keyed on MigrationUUID rather than phase alone. A CR whose submission
-// was refused — which is exactly what happens while a realignment is running, since the
-// control plane rejects migrations then — sits non-terminal for as long as it keeps
+// Deliberately keyed on MigrationUUID rather than phase alone. A move whose submission
+// was refused, which is exactly what happens while a realignment is running since the
+// control plane rejects migrations then, sits non-terminal for as long as it keeps
 // retrying, but no data is moving and it must not hold realignment off. Only a
 // migration the control plane has taken on counts.
 func (r *VolumeRebalancerReconciler) movingVolumes(
 	ctx context.Context,
 	clusterCR *simplyblockv1alpha2.StorageCluster,
 ) ([]string, error) {
-	var migrations simplyblockv1alpha1.VolumeMigrationList
-	if err := r.List(ctx, &migrations, client.InNamespace(clusterCR.Namespace)); err != nil {
-		return nil, fmt.Errorf("list VolumeMigrations in %s: %w", clusterCR.Namespace, err)
+	var ops simplyblockv1alpha2.PersistentVolumeOpsList
+	if err := r.List(ctx, &ops); err != nil {
+		return nil, fmt.Errorf("list PersistentVolumeOps: %w", err)
 	}
 	var moving []string
-	for i := range migrations.Items {
-		vm := &migrations.Items[i]
-		if vm.Status.MigrationUUID == "" {
-			continue // never accepted by the control plane; nothing is moving
-		}
-		if vm.Status.ClusterUUID != "" && vm.Status.ClusterUUID != clusterCR.Status.UUID {
-			continue // another cluster in the same namespace
-		}
-		switch vm.Status.Phase {
-		case simplyblockv1alpha1.VolumeMigrationPhaseCompleted,
-			simplyblockv1alpha1.VolumeMigrationPhaseFailed,
-			simplyblockv1alpha1.VolumeMigrationPhaseAborted:
+	for i := range ops.Items {
+		op := &ops.Items[i]
+		if op.Spec.Action != simplyblockv1alpha2.PersistentVolumeOpsActionMigrate {
 			continue
 		}
-		moving = append(moving, vm.Name)
+		migration := op.Status.Migration
+		if migration == nil || migration.MigrationUUID == "" {
+			continue // never accepted by the control plane; nothing is moving
+		}
+		if migration.ClusterUUID != "" && migration.ClusterUUID != clusterCR.Status.UUID {
+			continue // a volume of another cluster
+		}
+		switch op.Status.Phase {
+		case simplyblockv1alpha2.PersistentVolumeOpsPhaseSucceeded,
+			simplyblockv1alpha2.PersistentVolumeOpsPhaseFailed,
+			simplyblockv1alpha2.PersistentVolumeOpsPhaseAborted:
+			continue
+		}
+		moving = append(moving, op.Name)
 	}
 	return moving, nil
 }
@@ -624,7 +628,7 @@ func (r *VolumeRebalancerReconciler) SetupWithManager(
 	if r.Mover == nil {
 		// The kind a deployment says nothing about is the one this API group
 		// documents, which is what makes the registered kind opt-in.
-		r.Mover = volumemigration.NewMover(r.Client, r.Scheme, false)
+		r.Mover = volumemigration.NewMover(r.Client, r.Scheme)
 	}
 
 	// A client-go clientset backs the kube.LiveResolver used to read the
@@ -669,7 +673,6 @@ func (r *VolumeRebalancerReconciler) SetupWithManager(
 					return ok && cluster.Spec.Supercluster == nil
 				}),
 			)).
-		Owns(&simplyblockv1alpha1.VolumeMigration{}).
 		Named("volumerebalancer").
 		WithOptions(controller.Options{MaxConcurrentReconciles: 1}).
 		Complete(r)

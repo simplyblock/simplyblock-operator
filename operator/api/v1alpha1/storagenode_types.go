@@ -315,3 +315,37 @@ type StorageNodeList struct {
 func init() {
 	SchemeBuilder.Register(&StorageNode{}, &StorageNodeList{})
 }
+
+// JournalManagerSpec defines journal manager tuning parameters.
+type JournalManagerSpec struct {
+	// Count is the number of journal managers to configure.
+	Count *int32 `json:"count,omitempty"`
+	// PercentPerDevice is the journal manager capacity percentage per device.
+	PercentPerDevice *int32 `json:"percentPerDevice,omitempty"`
+}
+
+// NodeLatencyMetrics holds fio-measured 4K NVMe-oF latency for a single backend storage node.
+// The benchmark volume NQN and connection details are derived at runtime from the node UUID
+// and the cluster NQN — they are not stored here.
+type NodeLatencyMetrics struct {
+	// NodeUUID is the backend storage node UUID.
+	NodeUUID string `json:"nodeUUID"`
+	// BaselineP50NS is the p50 write latency (nanoseconds) from the initial empty-cluster benchmark.
+	BaselineP50NS int64 `json:"baselineP50NS,omitempty"`
+	// BaselineP99NS is the p99 write latency (nanoseconds) from the initial empty-cluster benchmark.
+	BaselineP99NS int64 `json:"baselineP99NS,omitempty"`
+	// BaselineMeasuredAt is when the baseline was established.
+	BaselineMeasuredAt *metav1.Time `json:"baselineMeasuredAt,omitempty"`
+}
+
+// TriggerRealignmentAnnotation is read off a StorageCluster by the volume
+// rebalancer.
+const (
+	// TriggerRealignmentAnnotation, when set to any non-empty value on a StorageCluster,
+	// forces an immediate control-plane data realignment on the next reconcile,
+	// bypassing the DataRealignment.Interval spacing. The operator removes the
+	// annotation once the realignment has been triggered. It is the mechanism for
+	// explicit, out-of-band triggers — a human running `kubectl annotate`, or another
+	// controller after a storage node drain and removal (see TriggerDataRealignment).
+	TriggerRealignmentAnnotation = "simplyblock.io/trigger-realignment"
+)

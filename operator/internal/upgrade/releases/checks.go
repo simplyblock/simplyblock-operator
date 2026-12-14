@@ -12,6 +12,8 @@ package releases
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -19,6 +21,7 @@ import (
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/upgrade"
+	"github.com/simplyblock/simplyblock-operator/internal/upgrade/crds"
 )
 
 // The identities of the generic checks, which a report names and --skip takes.
@@ -67,6 +70,9 @@ func genericChecks() []upgrade.Check {
 		NewCheck(IDNoV1Alpha1Storage,
 			"refuses an upgrade of a deployment that still stores the v1alpha1 API, which the API migration moves first",
 			noV1Alpha1Storage),
+		NewCheck(IDNoRetiredObjects,
+			"refuses an upgrade while a BackupPolicy, or an unfinished BackupRestore, BackupImport, or VolumeMigration, remains: the target operator reconciles none of them",
+			noRetiredObjects),
 		NewCheck(IDDefaultChanges,
 			"refuses an upgrade that changes a chart default the release does not set, and reports the image defaults it moves",
 			defaultChanges),
@@ -166,30 +172,57 @@ func nothingInFlight(ctx context.Context, s *upgrade.Scope) (upgrade.Findings, e
 	return findingIfAny(finding), nil
 }
 
-// noV1Alpha1Storage reads the storage version off the StorageCluster CRD, the
-// kind every deployment has. A deployment storing v1alpha1 is one the API
-// migration has not reached, and every release module assumes v1alpha2.
+// noV1Alpha1Storage refuses a deployment that still stores anything at
+// v1alpha1, which every release module assumes it does not.
+//
+// Two states say so. A StorageCluster CRD whose storage version is v1alpha1 is
+// a deployment the API migration has not reached. A converting CRD that stores
+// v1alpha2 and still lists v1alpha1 among its stored versions is one the
+// migration reached and whose storage rewrite (design-api-upgrade.md §24) has
+// not finished: objects are still encoded at v1alpha1, and the single-version
+// CRD this upgrade applies is refused over them.
 func noV1Alpha1Storage(ctx context.Context, s *upgrade.Scope) (upgrade.Findings, error) {
-	var crd apiextensionsv1.CustomResourceDefinition
-	err := s.Client.Get(ctx, client.ObjectKey{Name: "storageclusters.storage.simplyblock.io"}, &crd)
-	if apierrors.IsNotFound(err) {
-		return nil, nil
+	finding := upgrade.Finding{
+		Rule:        IDNoV1Alpha1Storage,
+		Severity:    upgrade.SeverityError,
+		Summary:     "the deployment still stores the v1alpha1 API",
+		Remediation: "run simplyblock-upgrade upgrade and migrate first, then the release upgrade",
 	}
+	converting, err := crds.LoadConverting()
 	if err != nil {
-		return nil, fmt.Errorf("read the StorageCluster CRD: %w", err)
+		return nil, err
 	}
-	for _, version := range crd.Spec.Versions {
-		if version.Storage && version.Name == "v1alpha1" {
-			return upgrade.Findings{{
-				Rule:        IDNoV1Alpha1Storage,
-				Severity:    upgrade.SeverityError,
-				Summary:     "the deployment still stores the v1alpha1 API",
-				Remediation: "run simplyblock-upgrade upgrade and migrate first, then the release upgrade",
-			}}, nil
+	for _, definition := range converting {
+		if definition.Shape() != crds.ShapeConverting {
+			continue
+		}
+		name := definition.Name()
+		var crd apiextensionsv1.CustomResourceDefinition
+		err := s.Client.Get(ctx, client.ObjectKey{Name: name}, &crd)
+		if apierrors.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("read the %s CRD: %w", name, err)
+		}
+		for _, version := range crd.Spec.Versions {
+			if version.Storage && version.Name == "v1alpha1" {
+				return upgrade.Findings{finding}, nil
+			}
+		}
+		if slices.Contains(crd.Status.StoredVersions, "v1alpha1") {
+			finding.Summary = "objects are still stored at v1alpha1, so their storage rewrite has not finished"
+			finding.Remediation = "run simplyblock-upgrade migrate again, whose rewrite-storage-versions step " +
+				"rewrites them, then the release upgrade"
+			finding.Objects = append(finding.Objects, upgrade.ObjectRef{GVK: crdGVK, Name: name})
+			finding.PerObject = append(finding.PerObject, "stored versions "+strings.Join(crd.Status.StoredVersions, ", "))
 		}
 	}
-	return nil, nil
+	return findingIfAny(finding), nil
 }
+
+// crdGVK is what a CRD reference reports.
+var crdGVK = apiextensionsv1.SchemeGroupVersion.WithKind("CustomResourceDefinition")
 
 func findingIfAny(f upgrade.Finding) upgrade.Findings {
 	if len(f.Objects) == 0 {

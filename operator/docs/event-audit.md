@@ -1003,20 +1003,12 @@ step-specific reasons (`TargetNodeNotReady`, `MigrationCreated`,
 - **`NoStorageCluster` (149) repeats every 15 s.**
 - **Backup coverage and backup failures never reach the claim.**
 
-#### Legacy v1alpha1: VolumeMigration, BackupImport, BackupPolicy, BackupRestore
+#### Retired v1alpha1 kinds: VolumeMigration, BackupImport, BackupPolicy, BackupRestore
 
-- **VolumeMigration** runs only with `--legacy-volume-migration`.
-  `MigrationStuck` (1155-1158) fires on every 10 s poll after 30 minutes; its
-  sibling in `volumerebalancer_controller.go:345` guards with a `StuckWarned`
-  flag. Paths that are only logged: target paths left connected (636, 645) and
-  cancel failures (507, 1229).
-- **BackupImport, BackupPolicy and BackupRestore** are still registered
-  unconditionally (`cmd/main.go:1043-1066`) and carry no deprecation marker.
-  - They emit 31 sites, all Warnings: no progress or success events at all.
-  - A backend `restore_failed` (469-472) is silent.
-  - `legacy_backuppolicy_controller.go:155` passes a dynamic message as the
-    format string.
-  - Recommendation: mark them deprecated rather than improve their events.
+These kinds and their controllers were removed (GitHub #269), and the
+findings recorded against them here went with them. Their replacements are
+`PersistentVolumeOps` with action `Migrate`, `StorageBackupPolicy`, and
+`StorageBackupOps` with action `Restore`; `BackupImport` has none.
 
 ### 4.4 Replication and disaster recovery
 

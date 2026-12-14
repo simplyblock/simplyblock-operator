@@ -54,20 +54,28 @@ still served at `v1alpha1`; the kinds the CRD redesign has reworked are served a
 `v1alpha2`, and a kind carrying both is converted by the operator's conversion
 webhook:
 
-| Kind                  | Purpose                                                                  |
-|-----------------------|--------------------------------------------------------------------------|
-| `ControlPlane`        | Singleton gating the system on control-plane readiness                   |
-| `StorageCluster`      | Create/activate/expand clusters and provision per-pool StorageClasses    |
-| `StorageNodeSet`      | Manage storage nodes and the storage-node DaemonSet                      |
-| `Pool`                | Create storage pools with QoS, dhchap security, and host affinity        |
-| `Task`                | Observe long-running cluster tasks                                       |
-| `StorageBackup`       | One copy the cluster's store holds, discovered rather than declared      |
-| `StorageBackupPolicy` | Schedule and retain the backups of the claims a selector matches         |
-| `StorageBackupOps`    | Restore one backup into a new claim                                      |
-| `BackupRestore`       | Restore a backup into a cluster/pool/node (superseded by the above)      |
-| `BackupImport`        | Import a backup from a source cluster's backend into a target cluster    |
-| `BackupPolicy`        | Define retention (`maxVersions`, `maxAge`) attached to PVCs (superseded) |
-| `VolumeMigration`     | Migrate volumes between clusters                                         |
+| Kind                  | Purpose                                                               |
+|-----------------------|-----------------------------------------------------------------------|
+| `ControlPlane`        | Singleton gating the system on control-plane readiness                |
+| `StorageCluster`      | Create/activate/expand clusters and provision per-pool StorageClasses |
+| `Pool`                | Create storage pools with QoS, dhchap security, and host affinity     |
+| `Task`                | Observe long-running cluster tasks                                    |
+| `StorageBackup`       | One copy the cluster's store holds, discovered rather than declared   |
+| `StorageBackupPolicy` | Schedule and retain the backups of the claims a selector matches      |
+| `StorageBackupOps`    | Restore one backup into a new claim                                   |
+
+Five kinds of the first API were retired when the redesign replaced them. Their
+CRDs are no longer installed, and the upgrade tool (`simplyblock-upgrade`)
+carries what is left of them onto the replacement or refuses the upgrade until
+it is finished:
+
+| Retired kind      | Replacement                                                        |
+|-------------------|--------------------------------------------------------------------|
+| `StorageNodeSet`  | `ClusterDeploymentConfig.spec.nodeSets` and one `StorageNode` each |
+| `VolumeMigration` | `PersistentVolumeOps` with action `Migrate`                        |
+| `BackupPolicy`    | `StorageBackupPolicy`                                              |
+| `BackupRestore`   | `StorageBackupOps` with action `Restore`                           |
+| `BackupImport`    | None: the backups in the object store are the inventory            |
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for a detailed component and reconciliation overview.
 

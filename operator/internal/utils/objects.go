@@ -16,7 +16,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
-	simplyblockv1alpha1 "github.com/simplyblock/simplyblock-operator/api/v1alpha1"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 
 	"github.com/simplyblock/simplyblock-operator/internal/webapi"
@@ -230,46 +229,6 @@ func ResolveClusterCR(
 	}
 
 	return nil, fmt.Errorf("cluster %q not found", clusterName)
-}
-
-func CountOnlineHealthyNodes(
-	nodes []simplyblockv1alpha1.NodeStatus,
-) int {
-	count := 0
-	for _, n := range nodes {
-		if n.Status == NodeStatusOnline && n.Health {
-			count++
-		}
-	}
-	return count
-}
-
-// ExpectedNodesPerHost returns how many backend storage-nodes the control-plane
-// will create for a single Kubernetes worker when socketsToUse is configured.
-// Without socketsToUse it is always 1.
-func ExpectedNodesPerHost(snCR *simplyblockv1alpha1.StorageNodeSet) int {
-	if len(snCR.Spec.SocketsToUse) == 0 {
-		return 1
-	}
-	nodesPerSocket := 1
-	if snCR.Spec.NodesPerSocket != nil && *snCR.Spec.NodesPerSocket > 0 {
-		nodesPerSocket = int(*snCR.Spec.NodesPerSocket)
-	}
-	return len(snCR.Spec.SocketsToUse) * nodesPerSocket
-}
-
-func ShouldActivateCluster(
-	mod int,
-	onlineHealthy int,
-	snCR *simplyblockv1alpha1.StorageNodeSet,
-) bool {
-
-	required := mod + 1
-
-	expected := len(snCR.Spec.WorkerNodes) * ExpectedNodesPerHost(snCR)
-
-	return onlineHealthy == expected &&
-		onlineHealthy >= required
 }
 
 func ClusterAlreadyActive(cluster *simplyblockv1alpha2.StorageCluster) bool {

@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Connecting to the cluster, and the scheme the tool reads it through. The
-// scheme carries both API versions and the core kinds, because the migration
-// reads objects at v1alpha1, writes them at v1alpha2, and reparents core
-// objects that belong to neither.
+// scheme carries both API versions, the retired kinds, and the core kinds,
+// because the migration reads objects at v1alpha1, writes them at v1alpha2,
+// retires the kinds the operator no longer serves, and reparents core objects
+// that belong to neither.
 
 package main
 
@@ -22,6 +23,7 @@ import (
 
 	simplyblockv1alpha1 "github.com/simplyblock/simplyblock-operator/api/v1alpha1"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/upgrade/retired"
 )
 
 // newScheme builds the scheme the tool reads and writes through.
@@ -34,7 +36,9 @@ import (
 // VolumeSnapshotContent carries as well as a PersistentVolume's. Registering a
 // kind the cluster may not serve costs nothing and is what makes the absence
 // legible: a kind that is registered and not served is reported and skipped,
-// where one the scheme does not know fails the whole discovery.
+// where one the scheme does not know fails the whole discovery. The retired kinds
+// are in it for the same reason: the operator no longer serves them, and the
+// upgrade still copies, absorbs, or refuses what is left of them.
 func newScheme() *runtime.Scheme {
 	scheme := runtime.NewScheme()
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
@@ -42,6 +46,7 @@ func newScheme() *runtime.Scheme {
 	utilruntime.Must(snapshotv1.AddToScheme(scheme))
 	utilruntime.Must(simplyblockv1alpha1.AddToScheme(scheme))
 	utilruntime.Must(simplyblockv1alpha2.AddToScheme(scheme))
+	utilruntime.Must(retired.AddToScheme(scheme))
 	return scheme
 }
 

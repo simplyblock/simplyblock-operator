@@ -30,30 +30,6 @@ func TestRequiredNodesFromErasureCodingScheme(t *testing.T) {
 	}
 }
 
-func TestCountOnlineHealthyNodes(t *testing.T) {
-	nodes := []simplyblockv1alpha1.NodeStatus{
-		{Status: "online", Health: true},
-		{Status: "online", Health: false},
-		{Status: "offline", Health: true},
-		{Status: "online", Health: true},
-	}
-	got := CountOnlineHealthyNodes(nodes)
-	if got != 2 {
-		t.Fatalf("got %d want 2", got)
-	}
-}
-
-func TestShouldActivateCluster(t *testing.T) {
-	cr := &simplyblockv1alpha1.StorageNodeSet{
-		Spec: simplyblockv1alpha1.StorageNodeSetSpec{
-			WorkerNodes: []string{"n1", "n2", "n3"},
-		},
-	}
-	if !ShouldActivateCluster(2, 3, cr) { // required=mod+1 => 3
-		t.Fatalf("should activate when all workers are online and requirement met")
-	}
-}
-
 func TestClusterStatusHelpers(t *testing.T) {
 	active := &simplyblockv1alpha2.StorageCluster{
 		Status: simplyblockv1alpha2.StorageClusterStatus{Status: "active"},
