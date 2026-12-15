@@ -42,8 +42,17 @@
 # directory named after it, with the same layout inside, so that a capture made
 # on a scratch host can be copied off as one file.
 #
-# Usage: capture-image.sh [--region <bytes>] [--wipe] [--fill] <output-dir|archive.tar.gz> [name ...]
-#        capture-image.sh [--region <bytes>] --device <path> <output-dir|archive.tar.gz> <name> [note]
+# --stdout writes that archive to stdout instead, and every message to stderr.
+# The output argument then names only the archive's top-level directory. It is
+# how the device mode is run on an OpenShift node, which the archive never has
+# to be copied off:
+#   oc debug node/<node> -q --no-stdin=false -- chroot /host bash -s -- \
+#       --stdout --device /dev/<disk> capture <name> < capture-image.sh > capture.tar.gz
+# --no-stdin=false is what sends the script to the node: oc debug passes no stdin
+# to a command by default, and bash then runs an empty script and exits 0.
+#
+# Usage: capture-image.sh [--region <bytes>] [--wipe] [--fill] [--stdout] <output-dir|archive.tar.gz> [name ...]
+#        capture-image.sh [--region <bytes>] [--stdout] --device <path> <output-dir|archive.tar.gz> <name> [note]
 
 set -euo pipefail
 
@@ -51,6 +60,7 @@ REGION=$((1024 * 1024)) # one mebibyte, the prober's default region size
 DEVICE=
 WIPE=
 FILL=
+STDOUT=
 
 while [ $# -gt 0 ]; do
     case $1 in
@@ -70,6 +80,10 @@ while [ $# -gt 0 ]; do
         FILL=1
         shift
         ;;
+    --stdout)
+        STDOUT=1
+        shift
+        ;;
     *) break ;;
     esac
 done
@@ -78,12 +92,25 @@ OUT=${1:?usage: capture-image.sh [--region <bytes>] [--device <path>] <output-di
 shift || true
 WANTED=("$@")
 
+# With --stdout, the archive keeps the real stdout as descriptor 3 and every
+# message the script and its tools print goes to stderr.
+if [ -n "$STDOUT" ]; then
+    exec 3>&1 1>&2
+fi
+
 WORK=$(mktemp -d /var/tmp/blockdev-capture.XXXXXX)
 
 # An archive is captured into the work directory and packed at the end. Its path
 # is made absolute first, because tar resolves it after changing directory.
 ARCHIVE=
+if [ -n "$STDOUT" ]; then
+    base=$(basename "$OUT")
+    base=${base%.tar.gz}
+    OUT="$WORK/out/${base%.tgz}"
+    ARCHIVE=-
+fi
 case $OUT in
+"$WORK"/*) ;;
 *.tar.gz | *.tgz)
     mkdir -p "$(dirname "$OUT")"
     ARCHIVE="$(cd "$(dirname "$OUT")" && pwd)/$(basename "$OUT")"
@@ -95,7 +122,10 @@ esac
 
 # finish packs the archive when one was asked for.
 finish() {
-    if [ -n "$ARCHIVE" ]; then
+    if [ "$ARCHIVE" = - ]; then
+        tar -C "$(dirname "$OUT")" -czf - "$(basename "$OUT")" >&3
+        echo "archive written to stdout"
+    elif [ -n "$ARCHIVE" ]; then
         tar -C "$(dirname "$OUT")" -czf "$ARCHIVE" "$(basename "$OUT")"
         echo "archive: $ARCHIVE ($(du -h "$ARCHIVE" | cut -f1))"
     fi
@@ -234,7 +264,11 @@ EOF
 ver() { "$@" 2>&1 | head -1 | tr -d '\n'; }
 
 mkdir -p "$OUT"
-echo "capturing into ${ARCHIVE:-$OUT}"
+if [ "$ARCHIVE" = - ]; then
+    echo "capturing into an archive on stdout"
+else
+    echo "capturing into ${ARCHIVE:-$OUT}"
+fi
 
 # Device mode runs alone: the catalog below formats things, and a run that was
 # pointed at a device in service must not reach it.
