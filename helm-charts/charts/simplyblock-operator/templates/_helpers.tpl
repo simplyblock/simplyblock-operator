@@ -34,9 +34,9 @@ http://simplyblock-webappapi.{{ .Release.Namespace }}.svc:5000
 
 {{/*
 Volume named "tls" holding only ca.crt, for client-only consumers without mTLS.
-Projects ca.crt out of simplyblock-ca-bundle-tls, a Certificate issued into the
-release namespace by the operator for the standalone profile's control plane and
-by the chart otherwise (controlplane_certificates.yaml). The root CA secret lives
+Projects ca.crt out of simplyblock-ca-bundle-tls, a Certificate the operator
+issues into the release namespace in every profile (controlplane_certificates.yaml
+says which certificates are whose). The root CA secret lives
 in the cert-manager namespace and cannot be mounted directly.
 Caller pipes through `nindent N`.
 */}}
@@ -48,6 +48,11 @@ Caller pipes through `nindent N`.
     # ClusterIssuer, so pods can mount it. The CA secret itself lives in the
     # cert-manager namespace and is not directly mountable from here.
     secretName: simplyblock-ca-bundle-tls
+    # Optional because the operator issues it (prerequisites.CAChainKeeper),
+    # and the operator's own pod mounts this volume: required, the pod would
+    # wait for a Secret only it can create. The CA is read per connection and
+    # lands once cert-manager issues it.
+    optional: true
     items:
     - key: ca.crt
       path: ca.crt

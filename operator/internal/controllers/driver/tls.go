@@ -38,10 +38,9 @@ const (
 	tlsVolumeName = "tls"
 	tlsMountPath  = "/etc/simplyblock/tls"
 
-	// certManagerCABundleSecret is the CA-only bundle issued into the release
-	// namespace for the non-mutual case, by the operator for a local control
-	// plane and by the chart otherwise. Fixed, for the same reason tlsVolumeName
-	// and tlsMountPath are.
+	// certManagerCABundleSecret is the CA-only bundle the operator issues into
+	// its namespace for the non-mutual case, in every profile. Fixed, for the
+	// same reason tlsVolumeName and tlsMountPath are.
 	certManagerCABundleSecret = "simplyblock-ca-bundle-tls"
 )
 

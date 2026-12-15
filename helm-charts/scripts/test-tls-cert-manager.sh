@@ -69,6 +69,19 @@ operator_has_arg() {
   fi
 }
 
+# tls_volume_optional prints whether the operator's "tls" volume, the CA bundle
+# or its client certificate, is optional: true, false, or none without one.
+tls_volume_optional() {
+  local out
+  out="$("$YQ" -N 'select(.kind == "Deployment" and .metadata.name == "simplyblock-operator")
+    | .spec.template.spec.volumes[] | select(.name == "tls") | .secret.optional' <<<"$1")"
+  case "$out" in
+    true) echo true ;;
+    "") echo none ;;
+    *) echo false ;;
+  esac
+}
+
 # webhook_certs prints where the operator's webhook-certs volume comes from:
 # emptyDir (cert-manager writes it through the operator) or secret/<name>
 # (the self-signed rotator's Secret).
@@ -119,12 +132,12 @@ expect_refusal() {
 
 # Clusters that serve cert-manager.
 
-# The operator issues the CA bundle, its own client certificate, and the CSI
-# plugins' client certificates itself whenever the ControlPlane serves TLS
-# (prerequisites.EnsureCertManagerIssuerChain, driver.clientCertificates). The
-# chart rendering them too made a release whose cert-manager arrived later
-# differ from one where it was there first, and would make a later
-# `helm upgrade` refuse to adopt the objects the operator created.
+# The operator issues the CA bundle, its own client certificate, the CSI link's
+# serving certificate, and the CSI plugins' client certificates itself
+# (prerequisites.CAChainKeeper, driver.clientCertificates). The chart rendering
+# them too made a release whose cert-manager arrived later differ from one where
+# it was there first, and would make a later `helm upgrade` refuse to adopt the
+# objects the operator created.
 for install in true false; do
   case="served, installCertManager=$install"
   if expect_render "$case" "${SERVED[@]}" --set controlplane.local.prerequisites.installCertManager="$install"; then
@@ -135,14 +148,18 @@ for install in true false; do
   fi
 done
 
-# The managed profile has no local ControlPlane, so nothing issues the CA bundle
-# and the operator's client certificate but the chart. The CSI plugins' come
-# from the SimplyblockDriver in every profile.
-case="served, managed profile"
-if expect_render "$case" "${SERVED[@]}" "${MANAGED[@]}"; then
-  expect "$case: the chart issues the CA bundle and the operator's client certificate" \
-    "$(certificates "$manifest")" "simplyblock-ca-bundle,simplyblock-operator-client"
-fi
+# The managed profile has no local ControlPlane. The CA chain keeper issues the
+# CA bundle and the operator's client certificate there too, so the chart
+# renders neither.
+for mutual in true false; do
+  case="served, managed profile, mutual TLS $mutual"
+  if expect_render "$case" "${SERVED[@]}" "${MANAGED[@]}" --set tls.mutual_enabled="$mutual"; then
+    expect "$case: the chart issues no certificate the operator issues" "$(certificates "$manifest")" ""
+    expect "$case: the operator keeps the CA chain and its certificates" \
+      "$(operator_has_arg "$manifest" --cert-manager-ca-chain)" "yes"
+    expect "$case: the operator starts before its certificate is issued" "$(tls_volume_optional "$manifest")" "true"
+  fi
+done
 
 # The Control Center is the chart's alone, and so is its client certificate.
 case="served, Control Center reading the control plane"
@@ -172,8 +189,15 @@ if expect_render "$case"; then
     "$("$YQ" -N '.spec.source.local.prerequisites.installCertManager' <<<"$bootstrap")" "true"
 fi
 
-case="not served, installCertManager=true, mutual TLS off"
-expect_render "$case" --set tls.mutual_enabled=false || true
+# The operator's pod mounts the CA bundle (mutual TLS off) or its client
+# certificate (on), and only the operator issues either. A required mount would
+# hold the pod, and with it the install of cert-manager, forever.
+for mutual in true false; do
+  case="not served, installCertManager=true, mutual TLS $mutual"
+  if expect_render "$case" --set tls.mutual_enabled="$mutual"; then
+    expect "$case: the operator starts before its certificate is issued" "$(tls_volume_optional "$manifest")" "true"
+  fi
+done
 
 expect_refusal "not served, installCertManager=false" \
   "controlplane.local.prerequisites.installCertManager" "${NO_INSTALL[@]}"

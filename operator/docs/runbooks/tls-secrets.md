@@ -17,8 +17,8 @@ the pods that mount it start.
 | Object                                                                  | Kind      | Needed when                         | Created by                                             |
 |-------------------------------------------------------------------------|-----------|-------------------------------------|--------------------------------------------------------|
 | `simplyblock-certificate-authority` (key `service-ca.crt`)              | ConfigMap | Provider `OpenShift`                | The chart, annotated for OpenShift to inject the CA    |
-| `simplyblock-ca-bundle-tls` (key `ca.crt`)                              | Secret    | Provider `cert-manager`             | The operator for a local control plane, else the chart |
-| `simplyblock-operator-client-tls` (`tls.crt`, `tls.key`, `ca.crt`)      | Secret    | Mutual TLS, provider `cert-manager` | The operator for a local control plane, else the chart |
+| `simplyblock-ca-bundle-tls` (key `ca.crt`)                              | Secret    | Provider `cert-manager`             | The operator                                           |
+| `simplyblock-operator-client-tls` (`tls.crt`, `tls.key`, `ca.crt`)      | Secret    | Mutual TLS, provider `cert-manager` | The operator                                           |
 | `<driver>-csi-controller-client-tls` and `<driver>-csi-node-client-tls` | Secret    | Mutual TLS on the driver            | The SimplyblockDriver, as cert-manager Certificates    |
 | `simplyblock-webappapi-tls`, `simplyblock-foundationdb-tls`             | Secret    | Always with TLS                     | The operator                                           |
 | `simplyblock-storage-node-api-tls`, `simplyblock-spdk-proxy-tls`        | Secret    | Always with TLS                     | The operator (cert-manager) or OpenShift's service CA  |

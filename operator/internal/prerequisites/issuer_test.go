@@ -172,3 +172,53 @@ func TestCAChainKeeperRecreatesADeletedChain(t *testing.T) {
 	}
 	waitFor("recreated")
 }
+
+// With a Namespace, the keeper issues the namespaced certificates there from
+// the configured chain, in every profile. The chart renders none of them, so
+// the keeper is what issues them where no ControlPlane controller does
+// (managed and empty).
+func TestCAChainKeeperIssuesTheNamespacedCertificates(t *testing.T) {
+	c := fake.NewClientBuilder().WithScheme(clientgoscheme.Scheme).
+		WithObjects(certManagerController("cert-manager")).Build()
+	k := &CAChainKeeper{Client: c, Chain: CAChain{RootIssuer: "customer-root"}, Namespace: "sb-system"}
+	if err := k.ensure(context.Background()); err != nil {
+		t.Fatalf("ensure: %v", err)
+	}
+	for _, name := range []string{caBundleCertificateName, operatorClientCertificateName, csiLinkServiceName} {
+		cert := get(t, c, certificateGVK, "sb-system", name)
+		if cert == nil {
+			t.Errorf("Certificate %s was not issued in the operator's namespace", name)
+			continue
+		}
+		if n, _, _ := unstructured.NestedString(cert.Object, "spec", "issuerRef", "name"); n != CAIssuerName {
+			t.Errorf("Certificate %s issuerRef = %q, want %s", name, n, CAIssuerName)
+		}
+	}
+	ca := get(t, c, certificateGVK, "cert-manager", caCertificateName)
+	if ca == nil {
+		t.Fatal("the CA Certificate was not created")
+	}
+	if n, _, _ := unstructured.NestedString(ca.Object, "spec", "issuerRef", "name"); n != "customer-root" {
+		t.Errorf("CA issuerRef = %q, want the configured root customer-root", n)
+	}
+}
+
+// Without a Namespace, the keeper keeps the cluster-scoped chain only.
+func TestCAChainKeeperWithoutANamespaceIssuesNoNamespacedCertificate(t *testing.T) {
+	c := fake.NewClientBuilder().WithScheme(clientgoscheme.Scheme).
+		WithObjects(certManagerController("cert-manager")).Build()
+	k := &CAChainKeeper{Client: c, Chain: DefaultCAChain}
+	if err := k.ensure(context.Background()); err != nil {
+		t.Fatalf("ensure: %v", err)
+	}
+	var certs unstructured.UnstructuredList
+	certs.SetGroupVersionKind(certificateGVK.GroupVersion().WithKind("CertificateList"))
+	if err := c.List(context.Background(), &certs); err != nil {
+		t.Fatal(err)
+	}
+	for _, cert := range certs.Items {
+		if cert.GetName() != caCertificateName {
+			t.Errorf("Certificate %s/%s was issued without a Namespace", cert.GetNamespace(), cert.GetName())
+		}
+	}
+}
