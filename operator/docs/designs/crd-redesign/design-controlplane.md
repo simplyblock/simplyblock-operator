@@ -122,8 +122,8 @@ value needed a home.
 - **Not the CSI driver.** Its deployment, its phases, and the version skew
   against this kind are [`design-simplyblockdriver.md`](design-simplyblockdriver.md). This
   document publishes `status.version` and stops there.
-- **Not multi-control-plane.** One `ControlPlane` per Kubernetes cluster, named
-  `simplyblock`, which is what §3.1 keeps. Lifting that limit would change kinds
+- **Not multi-control-plane.** One `ControlPlane` per Kubernetes cluster, which
+  is what §3.1 keeps. Lifting that limit would change kinds
   this document does not own, since nothing else in the group carries a reference
   to a control plane and nothing would know which one it meant.
 - **Not the API group's conventions.** The entity and action split, the enum
@@ -140,9 +140,9 @@ more.
 
 ### 3.1 The singleton
 
-`ControlPlane` is one object per Kubernetes cluster, named `simplyblock`. The
-controller ignores any other name, which is enforcement by convention rather than
-by the API server.
+`ControlPlane` is one object per Kubernetes cluster, under any name; readers
+find it by listing its namespace. The oldest holds the install, and any other is
+refused with a `DuplicateControlPlane` event naming the holder.
 
 **The Kubernetes cluster is the unit because the operator is.** One operator
 deployment reconciles the group, and it is itself one per Kubernetes cluster:
@@ -162,8 +162,8 @@ deployment grows by adding clusters rather than by adding control planes.
 **The `SimplyblockDriver` carries the matching limit** and enforces it at
 admission rather than by convention
 ([`design-simplyblockdriver.md`](design-simplyblockdriver.md) §3.4). The two kinds
-differ in what a second object does: a `ControlPlane` under another name is
-ignored and sits inert, and a second `SimplyblockDriver` is reconciled.
+differ in what a second object does: a second `ControlPlane` is admitted and
+refused by the controller, and a second `SimplyblockDriver` is reconciled.
 
 ### 3.2 Spec
 
@@ -1469,8 +1469,8 @@ type ControlPlaneStatus struct {
 
 // ControlPlane is the simplyblock control plane for one Kubernetes cluster:
 // FoundationDB together with the management API, either installed by the operator
-// or already existing. It is a singleton named "simplyblock", and it is the root of the
-// ownership spine: nothing else in this API group reconciles meaningfully before
+// or already existing. A Kubernetes cluster holds one, under any name, and it is
+// the root of the ownership spine: nothing else in this API group reconciles meaningfully before
 // it reports Available.
 type ControlPlane struct {
 	metav1.TypeMeta   `json:",inline"`

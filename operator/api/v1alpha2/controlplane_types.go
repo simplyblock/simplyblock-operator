@@ -628,9 +628,9 @@ type ControlPlaneStatus struct {
 
 // ControlPlane is the simplyblock control plane for one Kubernetes cluster:
 // FoundationDB together with the management API, either installed by the
-// operator or already existing. It is a singleton named `simplyblock`, and it is
-// the root of the ownership spine: nothing else in this API group reconciles
-// meaningfully before it reports Available.
+// operator or already existing. A Kubernetes cluster holds one, under any
+// name, and it is the root of the ownership spine: nothing else in this API
+// group reconciles meaningfully before it reports Available.
 type ControlPlane struct {
 	metav1.TypeMeta `json:",inline"`
 
