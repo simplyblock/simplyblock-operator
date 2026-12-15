@@ -18,6 +18,8 @@ type FS interface {
 	// Usage returns the filesystem's size and the bytes free to an
 	// unprivileged user (f_bavail), both in bytes.
 	Usage(path string) (size, free int64, err error)
+	// Inodes returns the filesystem's inode count and the inodes free.
+	Inodes(path string) (total, free int64, err error)
 }
 
 // available is what the node can still hand out:

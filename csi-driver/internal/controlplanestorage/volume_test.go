@@ -69,9 +69,12 @@ func (r *fakeRunner) count(name string) int {
 
 // fakeLoops answers the probe and reports which files are attached.
 type fakeLoops struct {
-	mu       sync.Mutex
-	probeErr []error // consumed one per Probe, and the last one repeats
-	attached map[string]string
+	mu        sync.Mutex
+	probeErr  []error // consumed one per Probe, and the last one repeats
+	attached  map[string]string
+	attachErr error
+	attaches  int
+	released  int
 }
 
 func (l *fakeLoops) Probe() error {
@@ -85,6 +88,18 @@ func (l *fakeLoops) Probe() error {
 		l.probeErr = l.probeErr[1:]
 	}
 	return err
+}
+
+func (l *fakeLoops) Attach(backing string) (string, func() error, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.attaches++
+	if err := l.attachErr; err != nil {
+		return "", nil, err
+	}
+	dev := "/dev/loop9"
+	l.attached[backing] = dev
+	return dev, func() error { l.released++; return nil }, nil
 }
 
 func (l *fakeLoops) Find(backing string) (string, bool, error) {

@@ -76,19 +76,20 @@ File: `csi-driver/internal/controlplanestorage/controller_test.go` (planned)
 
 File: `csi-driver/internal/controlplanestorage/node_test.go` (planned)
 
-| #    | Scenario                                                                                                                                       | Type     | Test |
-|------|------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
-| U-30 | `NodeStageVolume`, loop file, no device attached: attach with direct I/O and autoclear, mount ext4 at the staging path                         | Positive | —    |
-| U-31 | `NodeStageVolume`, loop file, a device already attached to the file: that device is mounted, and no second attach is recorded                  | Negative | —    |
-| U-32 | `NodeStageVolume`, already mounted at the staging path: success, no runner call                                                                | Negative | —    |
-| U-33 | `NodeStageVolume`, loop file, no loop devices on the node: `FailedPrecondition` naming the cause                                               | Negative | —    |
-| U-34 | `NodeStageVolume`, directory: success, no runner call                                                                                          | Positive | —    |
-| U-35 | `NodePublishVolume` bind-mounts the staging path (loop file) or the directory (directory) onto the target path                                 | Positive | —    |
-| U-36 | `NodePublishVolume` with the target already mounted: success, no runner call                                                                   | Negative | —    |
-| U-37 | `NodeUnpublishVolume` and `NodeUnstageVolume` on a path that is not mounted: success                                                           | Negative | —    |
-| U-38 | `NodeGetVolumeStats` of a directory volume walks the directory at most once a minute: a second call within the minute returns the cached usage | Boundary | —    |
-| U-39 | `NodeGetInfo` returns the node name and the segment `topology.controlplane-storage.csi.simplyblock.io/node=<node>`                             | Positive | —    |
-| U-40 | The advertised capabilities are exactly those of design §5.7: no expansion, snapshot, or clone capability                                      | Negative | —    |
+| #     | Scenario                                                                                                                                       | Type     | Test                                                |
+|-------|------------------------------------------------------------------------------------------------------------------------------------------------|----------|-----------------------------------------------------|
+| U-30  | `NodeStageVolume`, loop file, no device attached: attach with direct I/O and autoclear, mount ext4 at the staging path                         | Positive | `TestStagingALoopFileAttachesAndMountsIt`           |
+| U-31  | `NodeStageVolume`, loop file, a device already attached to the file: that device is mounted, and no second attach is recorded                  | Negative | `TestStagingMountsTheDeviceAlreadyAttached`         |
+| U-32  | `NodeStageVolume`, already mounted at the staging path: success, no runner call                                                                | Negative | `TestStagingWhatIsAlreadyMountedDoesNothing`        |
+| U-33  | `NodeStageVolume`, loop file, no loop devices on the node: `FailedPrecondition` naming the cause                                               | Negative | `TestStagingALoopFileWithoutLoopDevicesFails`       |
+| U-34  | `NodeStageVolume`, directory: success, no runner call                                                                                          | Positive | `TestStagingADirectoryDoesNothing`                  |
+| U-35  | `NodePublishVolume` bind-mounts the staging path (loop file) or the directory (directory) onto the target path                                 | Positive | `TestPublishingBindMountsTheVolume`                 |
+| U-36  | `NodePublishVolume` with the target already mounted: success, no runner call                                                                   | Negative | `TestPublishingWhatIsAlreadyMountedDoesNothing`     |
+| U-37  | `NodeUnpublishVolume` and `NodeUnstageVolume` on a path that is not mounted: success                                                           | Negative | `TestUnmountingWhatIsNotMountedSucceeds`            |
+| U-38  | `NodeGetVolumeStats` of a directory volume walks the directory at most once a minute: a second call within the minute returns the cached usage | Boundary | `TestADirectoryIsWalkedAtMostOnceAMinute`           |
+| U-113 | `NodeUnpublishVolume` and `NodeUnstageVolume` unmount what is mounted, leaving no mount at the target or the staging path                      | Positive | `TestUnpublishingAndUnstagingUnmount`               |
+| U-39  | `NodeGetInfo` returns the node name and the segment `topology.controlplane-storage.csi.simplyblock.io/node=<node>`                             | Positive | `TestTheDriverReportsItsNodeSegmentAndCapabilities` |
+| U-40  | The advertised capabilities are exactly those of design §5.7: no expansion, snapshot, or clone capability                                      | Negative | `TestTheDriverReportsItsNodeSegmentAndCapabilities` |
 ### Class Choice (design §6.6)
 
 File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` (planned), and the existing `prerequisites_eks_test.go` and `install_test.go`
@@ -216,10 +217,10 @@ File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` 
 
 File: `csi-driver/internal/controlplanestorage/capacity_test.go`
 
-| #     | Scenario                                                                                                                                                                                | Type     | Test                                                |
-|-------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|-----------------------------------------------------|
-| U-110 | `NodeGetInfo` reports the node as its own segment under `topology.controlplane-storage.csi.simplyblock.io/node`, and the advertised capabilities are those of design §5.7 and no others | Positive | `TestTheDriverReportsItsNodeSegmentAndCapabilities` |
-| U-111 | Without `--node-id`, `--root`, or `--allowed-namespace` the binary exits at startup naming the missing flag                                                                             | Negative | `TestValidateRequiresTheNodeRootAndNamespace`       |
+| #         | Scenario                                                                                                                        | Type     | Test                                          |
+|-----------|---------------------------------------------------------------------------------------------------------------------------------|----------|-----------------------------------------------|
+| ~~U-110~~ | ~~`NodeGetInfo` reports the node as its own segment, and the capabilities are those of design §5.7~~ Duplicate of U-39 and U-40 | —        | —                                             |
+| U-111     | Without `--node-id`, `--root`, or `--allowed-namespace` the binary exits at startup naming the missing flag                     | Negative | `TestValidateRequiresTheNodeRootAndNamespace` |
 ---
 
 ## 2. `atlas-lib` Unit Tests
@@ -397,7 +398,7 @@ Run against a live cluster with the operator installed from this branch. Data-pa
 
 | Class       | Scenarios | Covered | Not covered                                                    |
 |-------------|-----------|---------|----------------------------------------------------------------|
-| Unit (`U-`) | 111       | 34      | U-30 … U-43, U-46 … U-78, U-80 … U-109 (U-44 and U-45 in part) |
+| Unit (`U-`) | 111       | 45      | U-41 … U-43, U-46 … U-78, U-80 … U-109 (U-44 and U-45 in part) |
 | Unit (`L-`) | 9         | 9       | none                                                           |
 | Integration | 16        | 2       | I-01 … I-12, I-14, I-15                                        |
 | E2E         | 13        | 0       | E-01 … E-13                                                    |
@@ -411,7 +412,7 @@ U-79 is superseded and counted in neither column's work. U-44 and U-45 are cover
 
 | #                                      | Gap                                                                   | Reason                                                                                  |
 |----------------------------------------|-----------------------------------------------------------------------|-----------------------------------------------------------------------------------------|
-| U-30 … U-43, U-46 … U-78, U-80 … U-109 | Unit scenarios not yet implemented                                    | Not implemented yet                                                                     |
+| U-41 … U-43, U-46 … U-78, U-80 … U-109 | Unit scenarios not yet implemented                                    | Not implemented yet                                                                     |
 | U-44, U-45                             | The new halves of the two rows (driver not applied, nothing recorded) | Not implemented. The existing tests cover the behavior that exists today                |
 | I-01 … I-12, I-14, I-15                | Reconcile loop and API validation                                     | Not implemented yet                                                                     |
 | E-01 … E-13                            | Live cluster                                                          | Not implemented yet                                                                     |

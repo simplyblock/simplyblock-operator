@@ -23,3 +23,12 @@ func (HostFS) Usage(path string) (int64, int64, error) {
 	unit := int64(st.Frsize)
 	return int64(st.Blocks) * unit, int64(st.Bavail) * unit, nil
 }
+
+// Inodes implements FS with statfs: f_files and f_ffree.
+func (HostFS) Inodes(path string) (int64, int64, error) {
+	var st unix.Statfs_t
+	if err := unix.Statfs(path, &st); err != nil {
+		return 0, 0, err
+	}
+	return int64(st.Files), int64(st.Ffree), nil
+}

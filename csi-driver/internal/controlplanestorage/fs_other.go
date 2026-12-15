@@ -17,3 +17,8 @@ type HostFS struct{}
 func (HostFS) Usage(string) (int64, int64, error) {
 	return 0, 0, errors.New("the control-plane storage driver runs on Linux only")
 }
+
+// Inodes reports that the filesystem cannot be read off Linux.
+func (HostFS) Inodes(string) (int64, int64, error) {
+	return 0, 0, errors.New("the control-plane storage driver runs on Linux only")
+}

@@ -16,6 +16,9 @@ package controlplanestorage
 import (
 	"fmt"
 	"sync"
+	"time"
+
+	"k8s.io/mount-utils"
 
 	"github.com/simplyblock/atlas/blockdev"
 )
@@ -67,6 +70,10 @@ type Loops interface {
 	Probe() error
 	// Find returns the loop device a file is attached to.
 	Find(backing string) (device string, found bool, err error)
+	// Attach attaches a file with autoclear and direct I/O and returns the
+	// device held open: release closes it, which detaches it unless it was
+	// mounted in between.
+	Attach(backing string) (device string, release func() error, err error)
 }
 
 // Deps are the driver's ways into the host.
@@ -77,6 +84,12 @@ type Deps struct {
 	Run blockdev.Runner
 	// Loops attaches, finds, and probes loop devices.
 	Loops Loops
+	// Mounter mounts and unmounts on the host.
+	Mounter mount.Interface
+	// Now, read by the directory-usage cache, is the clock.
+	Now func() time.Time
+	// Walk sums the bytes a directory volume holds.
+	Walk func(dir string) (int64, error)
 }
 
 // Driver serves the identity, controller, and node services for one node.
@@ -88,9 +101,26 @@ type Driver struct {
 	// creates on one node cannot both pass a check only one of them fits.
 	// Every call that creates or removes a volume holds it.
 	mu sync.Mutex
+
+	// usage caches each directory volume's walked size, so the kubelet's
+	// periodic stats calls walk a directory at most once a minute.
+	usageMu sync.Mutex
+	usage   map[string]walked
+}
+
+// walked is one directory volume's size and when it was read.
+type walked struct {
+	bytes int64
+	at    time.Time
 }
 
 // New returns a Driver for cfg, reaching the host through deps.
 func New(cfg Config, deps Deps) *Driver {
-	return &Driver{cfg: cfg, deps: deps}
+	if deps.Now == nil {
+		deps.Now = time.Now
+	}
+	if deps.Walk == nil {
+		deps.Walk = walkSize
+	}
+	return &Driver{cfg: cfg, deps: deps, usage: map[string]walked{}}
 }

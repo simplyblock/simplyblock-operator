@@ -27,6 +27,8 @@ type fakeFS struct{ size, free int64 }
 
 func (f fakeFS) Usage(string) (int64, int64, error) { return f.size, f.free, nil }
 
+func (f fakeFS) Inodes(string) (int64, int64, error) { return 1000, 400, nil }
+
 // newTestDriver returns a driver over a temporary root with a 15% reserve.
 func newTestDriver(t *testing.T, fs FS) *Driver {
 	t.Helper()
