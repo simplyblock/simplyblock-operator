@@ -168,7 +168,7 @@ bundle -n simplyblock --run run-new
 [[ -s "$CALLS" ]] || fail "no kubectl call was made, so there is nothing to judge"
 while read -r verb rest; do
   case "$verb" in
-    get | describe | logs | version) ;;
+    get | describe | logs | version | api-resources) ;;
     config) [[ "$rest" == view* ]] || fail "kubectl config $rest" ;;
     *) fail "kubectl $verb $rest" ;;
   esac

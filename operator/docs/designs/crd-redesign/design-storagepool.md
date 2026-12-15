@@ -219,7 +219,8 @@ cluster, its storage-node count and whether it is stretched, is the admission
 webhook's (§3.4).
 
 Like every volume default, the stripe reaches a volume only through a class that
-states it, and the operator writes a class for the default pool alone (§4.4). Unlike
+states it, and the operator writes a class only for the default pool (§4.4) and for a
+pool that asks for one through `spec.storageClass` (§4.5). Unlike
 the other defaults, a class assigned to a striped pool may not depart from it: the
 pool's admission checks were made for its stripe, and a class striping otherwise, or
 not at all, would provision volumes nobody checked. §5 says how that is enforced.
@@ -241,6 +242,15 @@ the tenancy layer as a whole).
 
 `spec.limits` is mutable. Raising a pool's capacity is an ordinary operation the
 control plane supports, and it does not touch the class.
+
+| Field          | Optionality | Semantics                                                        |
+|----------------|-------------|------------------------------------------------------------------|
+| `storageClass` | `+optional` | Immutable once set. Adding it to a pool that has none is allowed |
+
+**`spec.storageClass` is immutable for the same reason.** It describes a class the
+operator writes once (§4.5), and a class's parameters, reclaim policy, and binding mode
+cannot be edited after it is written. Adding the block to a pool that had none is how
+an existing pool asks for a class.
 
 ### 3.3 Status
 
@@ -554,6 +564,58 @@ administrator about a class it does not need to exist for the pool to work, whic
 the opposite of §5's reason for making classes authored in the first place. The pool
 keeps working, `status.storageClassNames` drops it, and nothing is repaired.
 
+### 4.5 A Pool May Ask for a Class of Its Own
+
+**A pool that states `spec.storageClass` gets one class written for it**, by the same
+path and under the same rules as the default pool's (§4.4): once the pool exists in the
+control plane, once only, labeled `storage.simplyblock.io/managed-by`, never recreated
+after somebody deletes it, and deleted with the pool. The block is opt-in rather than a
+default for every pool because an upgrade would otherwise write a class for every pool
+that already exists, beside the classes somebody authored for it.
+
+```yaml
+kind: StoragePool
+metadata:
+  name: tenant-a
+  namespace: simplyblock
+spec:
+  clusterRef: production
+  allowedNodes: [worker-1, worker-2]
+  volumeDefaults:
+    enableDHCHAP: true
+    iops: 20000
+  storageClass:
+    reclaimPolicy: Retain       # Delete when omitted
+    mountOptions: [noatime]     # none when omitted
+```
+
+**The class is named `simplyblock-<namespace>-<cluster>-<pool>`**, the default pool's
+name followed by the pool's, with the leading `simplyblock` collapsed the same way. A name
+already taken is reported as `StorageClassNameTaken`, as it is for the default pool.
+
+**Its parameters are the pool's, and the rest of it is the block's.** The parameters are
+exactly what §4.4's class carries: `cluster_id`, `pool_name`, the volume defaults in the keys
+of §5.1, and `dhchap_node_selector` when DHCHAP is enabled and `spec.allowedNodes` is not
+empty. The block supplies what a `StorageClass` has besides its parameters, and a field it
+leaves out takes a default rather than being guessed from anything:
+
+| Field                    | Class field                                              | Omitted                |
+|--------------------------|----------------------------------------------------------|------------------------|
+| `reclaimPolicy`          | `reclaimPolicy`                                          | `Delete`               |
+| `volumeBindingMode`      | `volumeBindingMode`                                      | `WaitForFirstConsumer` |
+| `disableVolumeExpansion` | `allowVolumeExpansion`, inverted                         | expansion allowed      |
+| `mountOptions`           | `mountOptions`                                           | none                   |
+| `enableClusterDefault`   | `storageclass.kubernetes.io/is-default-class` annotation | not the default        |
+
+The default pool takes the same settings when it states the block. Without it, its class
+is written with every default, which is the class §4.4 describes.
+
+**The DHCHAP selector waits for its key.** The key names the pool's backend identity:
+its UUID, or for a pool of a supercluster its UID once a member holds it. Because a
+class's parameters cannot gain a key later, a DHCHAP pool with allowed nodes gets no
+class until the key can be stated, rather than a class whose volumes may land on any
+node.
+
 ---
 
 ## 5. A Class Is Assigned to a Pool
@@ -562,7 +624,8 @@ A `StorageClass` and a `StoragePool` are two halves of one contract: the pool is
 capacity and its ceilings, the class is how a claim asks for some. What joins them is
 the part of this design that is not a Kubernetes reference and has to behave like one.
 
-**A class is authored, not generated, and a pool may have zero or more of them.**
+**A class is authored rather than generated, unless the pool asks otherwise, and a pool
+may have zero or more of them.**
 Nothing about a pool implies a single way to consume it: one pool can back a class
 with compression on and another with it off, a class formatted `ext4` and a class
 formatted `xfs`, a permissive QoS ceiling for a batch tenant and a tight one for a
@@ -1279,6 +1342,33 @@ type VolumeDefaults struct {
 	Tune2fsReservedBlocks string `json:"tune2fsReservedBlocks,omitempty"`
 }
 
+// PoolStorageClass is the StorageClass the operator writes for the pool (§4.5).
+// Its parameters are the pool's volumeDefaults, and these fields are the rest
+// of the class.
+type PoolStorageClass struct {
+	// +kubebuilder:validation:Enum=Delete;Retain
+	// +kubebuilder:default=Delete
+	// +optional
+	ReclaimPolicy corev1.PersistentVolumeReclaimPolicy `json:"reclaimPolicy,omitempty"`
+
+	// +kubebuilder:validation:Enum=WaitForFirstConsumer;Immediate
+	// +kubebuilder:default=WaitForFirstConsumer
+	// +optional
+	VolumeBindingMode storagev1.VolumeBindingMode `json:"volumeBindingMode,omitempty"`
+
+	// DisableVolumeExpansion stops claims of the class from being resized.
+	// +optional
+	DisableVolumeExpansion bool `json:"disableVolumeExpansion,omitempty"`
+
+	// +optional
+	// +listType=atomic
+	MountOptions []string `json:"mountOptions,omitempty"`
+
+	// EnableClusterDefault marks the class as the Kubernetes cluster's default.
+	// +optional
+	EnableClusterDefault bool `json:"enableClusterDefault,omitempty"`
+}
+
 // StoragePoolSpec is the desired state of one tenancy unit within a cluster.
 type StoragePoolSpec struct {
 	// ClusterRef names the StorageCluster this pool is carved out of. The cluster
@@ -1314,6 +1404,12 @@ type StoragePoolSpec struct {
 	// +optional
 	// +k8s:immutable
 	VolumeDefaults *VolumeDefaults `json:"volumeDefaults,omitempty"`
+
+	// StorageClass asks the operator to write a StorageClass for this pool, and
+	// says how (§4.5). Absent, no class is written except the default pool's.
+	// +optional
+	// +k8s:immutable
+	StorageClass *PoolStorageClass `json:"storageClass,omitempty"`
 }
 
 // PoolLimitsStatus is what the control plane reports the pool's ceilings
@@ -1358,8 +1454,8 @@ type StoragePoolStatus struct {
 	// +optional
 	StorageClassNames []string `json:"storageClassNames,omitempty"`
 
-	// DefaultStorageClassName is the class the operator wrote for the default pool
-	// (§4.4), set on that pool only. It records that the class was created, so a
+	// DefaultStorageClassName is the class the operator wrote for this pool: the
+	// default pool's (§4.4), or the one spec.storageClass asked for (§4.5). It records that the class was created, so a
 	// class missing while this is set was deleted deliberately and is not written
 	// again.
 	// +optional

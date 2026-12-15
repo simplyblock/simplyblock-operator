@@ -88,6 +88,7 @@ func prometheusObjects(cp *simplyblockv1alpha2.ControlPlane) []client.Object {
 		prometheusService(ns),
 		prometheusDisruptionBudget(ns),
 		problemRules(ns),
+		reconcileLagRules(ns),
 	}
 	if cp.Spec.Source.Local.MonitoringEnabled() {
 		objects = append(objects, fdbExporterMonitor(ns))
@@ -118,7 +119,7 @@ func prometheusClientCertificateObject(namespace string) *unstructured.Unstructu
 				"kind": "ClusterIssuer",
 				"name": utils.CertManagerClusterIssuerName,
 			},
-			"usages": []any{"digital signature", "key encipherment", "client auth"},
+			"usages": []any{"digital signature", "client auth"},
 		},
 	}}
 }

@@ -11971,4 +11971,19 @@ data:
   foundationdb.json: |
 {{ .Files.Get "dashboards/foundationdb.json" | indent 4 }}
 {{- end }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: simplyblock-grafana-dashboard-operator
+  namespace: {{ .Release.Namespace }}
+  labels:
+    grafana_dashboard: "1"
+data:
+  # The operator's reconcile lag, from the workqueue and reconcile metrics
+  # controller-runtime exports (operator/docs/runbooks/reconcile-lag.md).
+  # Loaded via .Files.Get for the same reason as foundationdb.json. Empty until
+  # this release's Prometheus scrapes the operator's metrics endpoint.
+  operator-reconcile.json: |
+{{ .Files.Get "dashboards/operator-reconcile.json" | indent 4 }}
 {{- end }}

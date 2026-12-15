@@ -560,3 +560,97 @@ func TestTheStorageNodeAgentCanRecordWhatAnSPDKPodLeftBehind(t *testing.T) {
 		}
 	}
 }
+
+// hostMount is one host directory as a container sees it: the host path, where
+// it is mounted, and whether the mount is read-only.
+type hostMount struct {
+	hostPath, mountPath string
+	readOnly            bool
+}
+
+// hostMountsOf lists the hostPath mounts of c, resolved against the pod's
+// volumes, and fails the test on a mount whose volume is missing.
+func hostMountsOf(t *testing.T, podSpec corev1.PodSpec, c corev1.Container) []hostMount {
+	t.Helper()
+	volumes := map[string]corev1.Volume{}
+	for _, v := range podSpec.Volumes {
+		volumes[v.Name] = v
+	}
+	var got []hostMount
+	for _, m := range c.VolumeMounts {
+		v, ok := volumes[m.Name]
+		if !ok {
+			t.Fatalf("%s mounts %q, which is no volume of the pod", c.Name, m.Name)
+		}
+		if v.HostPath == nil {
+			continue
+		}
+		if m.MountPropagation != nil {
+			t.Errorf("%s mounts %s with propagation %s; no code in it mounts below a host path",
+				c.Name, v.HostPath.Path, *m.MountPropagation)
+		}
+		got = append(got, hostMount{v.HostPath.Path, m.MountPath, m.ReadOnly})
+	}
+	return got
+}
+
+// Regression: #191 (INCIDENT-012): the config generator mounted the host's
+// /mnt writable, a privileged container's access to every mount below it,
+// though no code in the container uses it.
+//
+// TestStorageNodeHostMountsAreTheOnesTheContainersUse pins every host
+// directory the storage-node pod mounts, per container, to the set the code in
+// that container is known to read or write. Widening it is a security
+// decision, so it fails here rather than passing unseen.
+//
+// The host's /mnt is not among them. node_configure.py in Kubernetes mode
+// never touches it: the RPC socket ramdisk it would set up under /mnt/ramdisk
+// is created only outside Kubernetes, and the SPDK pod takes that path from an
+// emptyDir of its own.
+func TestStorageNodeHostMountsAreTheOnesTheContainersUse(t *testing.T) {
+	sn := &simplyblockv1alpha2.StorageCluster{
+		ObjectMeta: metav1.ObjectMeta{Name: "sn", Namespace: "ns"},
+	}
+	podSpec := BuildStorageNodeDaemonSet(sn, false, false, "", "").Spec.Template.Spec
+
+	want := map[string][]hostMount{
+		"node-env-writer": nil,
+		"s-node-api-config-generator": {
+			{"/var/simplyblock", "/etc/simplyblock", false},
+			{"/lib/modules", "/lib/modules", true},
+			{"/dev", "/dev", false},
+			{"/sys", "/sys", false},
+		},
+		"s-node-api-container": {
+			{"/dev", "/dev", false},
+			{"/var/simplyblock", "/etc/simplyblock", false},
+			{"/sys", "/sys", false},
+			{"/var/run/simplyblock", "/var/run/simplyblock", false},
+			// Read only: the SPDK pod's end, recorded before its delete
+			// (TestTheStorageNodeAgentCanRecordWhatAnSPDKPodLeftBehind).
+			{"/var/crash", "/host/var/crash", true},
+			{"/var/lib/systemd/coredump", "/host/var/lib/systemd/coredump", true},
+			{"/var/log/pods", "/host/var/log/pods", true},
+		},
+	}
+	containers := append(slices.Clone(podSpec.InitContainers), podSpec.Containers...)
+	if len(containers) != len(want) {
+		t.Fatalf("the pod has %d containers, the test knows %d", len(containers), len(want))
+	}
+	for _, c := range containers {
+		wantMounts, known := want[c.Name]
+		if !known {
+			t.Errorf("container %q is not known to the test; state its host mounts", c.Name)
+			continue
+		}
+		if got := hostMountsOf(t, podSpec, c); !slices.Equal(got, wantMounts) {
+			t.Errorf("%s host mounts:\n got  %v\n want %v", c.Name, got, wantMounts)
+		}
+	}
+
+	for _, v := range podSpec.Volumes {
+		if v.HostPath != nil && v.HostPath.Path == "/mnt" {
+			t.Errorf("volume %q exposes the host's /mnt, which no container of the pod uses", v.Name)
+		}
+	}
+}

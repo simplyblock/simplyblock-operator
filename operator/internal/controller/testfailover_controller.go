@@ -36,6 +36,7 @@ import (
 	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
@@ -1456,5 +1457,11 @@ func (r *TestFailoverReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		For(&simplyblockv1alpha2.TestFailover{}).
 		Owns(&workv1.ManifestWork{}).
 		Named("testfailover").
+		// One worker, whatever --max-concurrent-reconciles says. Drills share
+		// the bubble namespace work: conflictingActiveDrill and
+		// deleteBubbleNamespaceWork decide from a cache list of the other
+		// drills, with no API-level guard, so a drill being torn down could
+		// delete the namespace another drill has just placed into.
+		WithOptions(controller.Options{MaxConcurrentReconciles: 1}).
 		Complete(r)
 }

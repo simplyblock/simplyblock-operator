@@ -49,8 +49,9 @@ the current violation survived.** There is no `time.Sleep` in any controller, an
 calls and reports both paths, and a grep reports neither.
 
 Blocking is not a slow reconcile, it is a stalled controller: a worker holds its
-key while it sleeps, and the default concurrency is one, so every other object of
-that kind waits behind it. A sleeping reconcile also survives no restart: the
+key while it sleeps, and a controller has few workers (four by default, one where
+it is pinned), so a handful of sleeping reconciles leave every other object of
+that kind waiting behind them. A sleeping reconcile also survives no restart: the
 process is gone and the wait never happened, which is how "the operator was up
 but nothing progressed" outages start.
 

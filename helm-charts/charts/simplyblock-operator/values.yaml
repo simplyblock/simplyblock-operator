@@ -1128,6 +1128,16 @@ operatorMetrics:
   # -- Container port of the operator's metrics endpoint.
   port: 8443
 
+# How many objects of one kind each operator controller reconciles at once,
+# passed as --max-concurrent-reconciles. One object waiting on a slow
+# control-plane call no longer holds up every other object of its kind.
+# StorageNodeOps, StorageDeviceOps, ReplicationOps, TestFailover, the volume
+# rebalancer, and the latency benchmark keep one worker whatever this says.
+# NFSExport, ObjectStore, and S3Bucket keep their own eight.
+operatorControllers:
+  # -- Workers per operator controller that sets no value of its own. At least 1.
+  maxConcurrentReconciles: 4
+
 mongodb-kubernetes:
   # -- Name of the MongoDB operator.
   name: "simplyblock-mongodb"

@@ -25,7 +25,7 @@
 # Pinned to the build host: this stage only fetches arch-independent assets
 # (JS, woff2, svg), so it must not be emulated per target arch under QEMU — a
 # multi-arch build there hits "illegal instruction" running Node/npm.
-FROM --platform=$BUILDPLATFORM docker.io/library/node:22-alpine AS vendor
+FROM --platform=$BUILDPLATFORM docker.io/library/node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS vendor
 ARG REACT_VERSION=18.3.1
 # One arg per package. @fontsource/inter and @fontsource/ibm-plex-mono are
 # separate packages on separate release trains, so a single shared exact
@@ -80,7 +80,7 @@ RUN curl -fsSL "https://simplyblock.io/assets/images/Logo-white.svg" -o logo-whi
 # Pinned to the build host for the same reason as the vendor stage: the Babel
 # compile produces arch-independent JS, so it runs natively rather than under
 # QEMU emulation of the target arch.
-FROM --platform=$BUILDPLATFORM docker.io/library/node:22-alpine AS prepare
+FROM --platform=$BUILDPLATFORM docker.io/library/node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS prepare
 ARG KEEP_MOCKS=0
 # @babel/core, @babel/cli and @babel/preset-react are separate packages on
 # separate release trains (like the fontsource packages above): @babel/core
@@ -96,7 +96,7 @@ RUN npm install --no-save --no-audit --no-fund "@babel/core@${BABEL_VERSION}" "@
  && node deploy/build/prepare.mjs --keep-mocks="${KEEP_MOCKS}" --out=/out
 
 # ---- stage 3: runtime -------------------------------------------------------
-FROM docker.io/library/nginx:1.27-alpine
+FROM docker.io/library/nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10
 
 # nginx must run as a non-root user with a read-only root filesystem, so its
 # writable paths are moved under /tmp and declared as volumes in the manifest.
