@@ -626,12 +626,12 @@ func TestTheReleaseAfterThePromoteTrustsTheRepointOverTheCache(t *testing.T) {
 	}
 }
 
-// placedAt says where the control plane has the node under operation: its
-// management address and its hostname, which is the worker's with the node's
-// port after it.
-func (c *scriptedControlPlane) placedAt(address, hostname string) *scriptedControlPlane {
+// onTheWorkerItWasOn has the control plane place the node under operation on
+// the worker it is being moved off: an address that is not the target's, and
+// that worker's name, with the node's port after it, as the hostname.
+func (c *scriptedControlPlane) onTheWorkerItWasOn() *scriptedControlPlane {
 	reading := c.nodes[opsNodeID]
-	reading.ManagementIP, reading.Hostname = address, hostname
+	reading.ManagementIP, reading.Hostname = "10.0.0.9", opsWorker+"_4420"
 	c.nodes[opsNodeID] = reading
 	return c
 }
@@ -650,7 +650,7 @@ func blockedOn(err error, reason string) bool {
 // online anywhere but on the target has not been relocated, and the restart is
 // made again.
 func TestANodeBackOnTheHostItWasOnHasNotBeenRelocated(t *testing.T) {
-	api := aControlPlane().placedAt("10.0.0.9", opsWorker+"_4420")
+	api := aControlPlane().onTheWorkerItWasOn()
 	r, _ := anOpsWorld(t, api, aWorker(opsTarget, true))
 
 	done, err := performing(t, r, aRelocation(), stepAwaitingNode)
@@ -672,7 +672,7 @@ func TestANodeBackOnTheHostItWasOnHasNotBeenRelocated(t *testing.T) {
 // anywhere, and waiting for it is waiting for the control plane to bring it
 // back where it was.
 func TestANodeLeftOfflineIsRelocatedAgain(t *testing.T) {
-	api := aControlPlane().reporting(nodeStatusOffline).placedAt("10.0.0.9", opsWorker+"_4420")
+	api := aControlPlane().reporting(nodeStatusOffline).onTheWorkerItWasOn()
 	r, apiClient := anOpsWorld(t, api, aWorker(opsTarget, true))
 
 	done, err := performing(t, r, aRelocation(), stepAwaitingNode)
@@ -690,7 +690,7 @@ func TestANodeLeftOfflineIsRelocatedAgain(t *testing.T) {
 
 // A node on its way is waited on, and nothing is sent into its restart.
 func TestANodeStillRestartingIsWaitedOnAndNotRestarted(t *testing.T) {
-	api := aControlPlane().reporting(nodeStatusInRestart).placedAt("10.0.0.9", opsWorker+"_4420")
+	api := aControlPlane().reporting(nodeStatusInRestart).onTheWorkerItWasOn()
 	r, _ := anOpsWorld(t, api, aWorker(opsTarget, true))
 
 	done, err := performing(t, r, aRelocation(), stepAwaitingNode)
@@ -724,7 +724,7 @@ func TestTheNodesHostnamePlacesItWhereItsAddressDoesNot(t *testing.T) {
 // after it hands the worker the node is really on to the release. Neither is
 // done to a node that is online somewhere else.
 func TestANodeThatIsNotOnTheTargetIsNotPromoted(t *testing.T) {
-	api := aControlPlane().placedAt("10.0.0.9", opsWorker+"_4420")
+	api := aControlPlane().onTheWorkerItWasOn()
 	r, apiClient := anOpsWorld(t, api, aWorker(opsTarget, true))
 
 	done, err := performing(t, r, aRelocation(), stepPromoting)
