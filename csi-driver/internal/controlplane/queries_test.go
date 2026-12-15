@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -126,6 +127,26 @@ func TestRememberedPoolIsRelocatedWhenTheVolumeLeftIt(t *testing.T) {
 	}
 	if cc.volumePools[testVolUUID] != testPool2UUID {
 		t.Fatalf("remembered pool = %q, want %q", cc.volumePools[testVolUUID], testPool2UUID)
+	}
+}
+
+// TestRememberedPoolOfAVolumeNoPoolHoldsIsNotFound pins that a volume gone from
+// every pool after its pool was remembered is ErrVolumeNotFound once the
+// retry's scan finds it nowhere, exactly as on a client that never remembered
+// it: the reconnect loop searches other clusters on that error and only on it.
+func TestRememberedPoolOfAVolumeNoPoolHoldsIsNotFound(t *testing.T) {
+	f, cc := newFakeVolumeControlPlane(testPool1UUID)
+
+	if _, err := cc.VolumeNodeInfo(context.Background(), testVolUUID); err != nil {
+		t.Fatalf("VolumeNodeInfo: %v", err)
+	}
+	f.pool = ""
+
+	if _, err := cc.LvolConnections(context.Background(), testVolUUID, ""); !errors.Is(err, ErrVolumeNotFound) {
+		t.Fatalf("LvolConnections: error = %v, want ErrVolumeNotFound", err)
+	}
+	if _, err := cc.VolumeNodeInfo(context.Background(), testVolUUID); !errors.Is(err, ErrVolumeNotFound) {
+		t.Fatalf("VolumeNodeInfo: error = %v, want ErrVolumeNotFound", err)
 	}
 }
 

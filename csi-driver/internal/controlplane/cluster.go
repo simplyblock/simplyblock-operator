@@ -100,6 +100,12 @@ type ClusterClient struct {
 	// On a client with no pool scope, the pool each volume was last found in,
 	// so a second question about the same volume (the reconnect loop asks for
 	// its placement and then its connections) does not scan every pool again.
+	//
+	// Entries are never evicted, which is sound only because every ClusterClient
+	// lives for one request or one reconnect tick (clusters.Client builds a new
+	// one per call). A long-lived client without a pool scope would keep an
+	// entry for every volume it was ever asked about, deleted ones included;
+	// such a client needs eviction here before it relies on this.
 	mu          sync.Mutex
 	volumePools map[string]string // lvolID -> pool UUID
 }
