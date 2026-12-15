@@ -61,7 +61,7 @@ atlas/
 │   │                       ScanConfig.MountinfoPath: in a pod, point it at the host's table
 │   ├── candidate.go        Inspector.Candidates: may this device be handed over, and why not
 │   ├── local_linux.go      OpenLocal (O_DIRECT), ResolveDevice, OpenExclusive, plus a non-Linux stub
-│   └── blkid.go            BlkidProber: the shadow the reading is migrating off
+│   └── blkid.go            BlkidProber: the shadow the reading is migrating off, with Runner and its default Exec
 ├── pci/                    What is on the PCI bus, and which driver owns each device
 │   ├── doc.go              Why a block-device scan is blind to a controller SPDK took
 │   ├── scan.go             Device, Scan, NVMeControllers, IsNVMe, BoundToUserspace

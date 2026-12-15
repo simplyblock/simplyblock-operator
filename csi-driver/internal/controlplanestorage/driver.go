@@ -13,7 +13,12 @@
 // so the controller service answers for the node it runs on only.
 package controlplanestorage
 
-import "fmt"
+import (
+	"fmt"
+	"sync"
+
+	"github.com/simplyblock/atlas/blockdev"
+)
 
 const (
 	// DriverName is the CSI driver's name.
@@ -56,13 +61,36 @@ func (c Config) Validate() error {
 	return nil
 }
 
-// Driver serves the identity, controller, and node services for one node.
-type Driver struct {
-	cfg Config
-	fs  FS
+// Loops is the part of atlas-lib/loopdev the driver uses, so tests replace it.
+type Loops interface {
+	// Probe reports whether the node can hand out a loop device.
+	Probe() error
+	// Find returns the loop device a file is attached to.
+	Find(backing string) (device string, found bool, err error)
 }
 
-// New returns a Driver for cfg, reading the filesystem through fs.
-func New(cfg Config, fs FS) *Driver {
-	return &Driver{cfg: cfg, fs: fs}
+// Deps are the driver's ways into the host.
+type Deps struct {
+	// FS reads the filesystem holding the root.
+	FS FS
+	// Run runs fallocate and mkfs.ext4.
+	Run blockdev.Runner
+	// Loops attaches, finds, and probes loop devices.
+	Loops Loops
+}
+
+// Driver serves the identity, controller, and node services for one node.
+type Driver struct {
+	cfg  Config
+	deps Deps
+
+	// mu serializes the capacity check and the allocation it admits, so two
+	// creates on one node cannot both pass a check only one of them fits.
+	// Every call that creates or removes a volume holds it.
+	mu sync.Mutex
+}
+
+// New returns a Driver for cfg, reaching the host through deps.
+func New(cfg Config, deps Deps) *Driver {
+	return &Driver{cfg: cfg, deps: deps}
 }

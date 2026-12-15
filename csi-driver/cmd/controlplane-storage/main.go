@@ -19,6 +19,9 @@ import (
 
 	"k8s.io/klog"
 
+	"github.com/simplyblock/atlas/blockdev"
+	"github.com/simplyblock/atlas/loopdev"
+
 	"github.com/simplyblock/csi-driver/internal/controlplanestorage"
 	csicommon "github.com/simplyblock/csi-driver/internal/csi/common"
 )
@@ -51,7 +54,11 @@ func main() {
 		klog.Exitf("create %s: %v", cfg.Root, err)
 	}
 
-	d := controlplanestorage.New(cfg, controlplanestorage.HostFS{})
+	d := controlplanestorage.New(cfg, controlplanestorage.Deps{
+		FS:    controlplanestorage.HostFS{},
+		Run:   blockdev.Exec,
+		Loops: loopdev.New(),
+	})
 	klog.Infof("%s %s serving node %s from %s, reserve %d%%, claims from namespace %s",
 		controlplanestorage.DriverName, version, cfg.NodeID, cfg.Root, cfg.ReservePercent, cfg.AllowedNamespace)
 

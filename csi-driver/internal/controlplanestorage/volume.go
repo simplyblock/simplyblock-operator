@@ -1,0 +1,238 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
+// CreateVolume and DeleteVolume: a volume is a preallocated ext4 image where
+// the node provides loop devices, and a plain directory where it does not
+// (design-controlplane-storage.md §5.3 and §5.5).
+
+package controlplanestorage
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/container-storage-interface/spec/lib/go/csi"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"k8s.io/klog"
+)
+
+const (
+	// imageSuffix ends the name of a loop-file volume's image.
+	imageSuffix = ".img"
+
+	// sizeAlignment is what a requested size is rounded up to: the ext4 block
+	// size, so the image holds whole blocks.
+	sizeAlignment = 4096
+
+	// dirMode is a directory volume's mode before the pod's fsGroup applies.
+	dirMode = 0o750
+)
+
+// volumeName is what a volume ID may be: the provisioner passes the name of
+// the PersistentVolume. Anything that could leave the root is refused.
+var volumeName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+
+func (d *Driver) imagePath(name string) string { return filepath.Join(d.cfg.Root, name+imageSuffix) }
+func (d *Driver) dirPath(name string) string   { return filepath.Join(d.cfg.Root, name) }
+
+func validName(name string) error {
+	if !volumeName.MatchString(name) {
+		return status.Errorf(codes.InvalidArgument, "volume name %q is not a plain name", name)
+	}
+	return nil
+}
+
+// validCapabilities admits a filesystem volume for one node, the only kind
+// the driver serves (design §5.7).
+func validCapabilities(caps []*csi.VolumeCapability) error {
+	if len(caps) == 0 {
+		return status.Error(codes.InvalidArgument, "no volume capabilities")
+	}
+	for _, c := range caps {
+		if c.GetMount() == nil {
+			return status.Error(codes.InvalidArgument, "only filesystem volumes are served, not block volumes")
+		}
+		switch c.GetAccessMode().GetMode() {
+		case csi.VolumeCapability_AccessMode_SINGLE_NODE_WRITER,
+			csi.VolumeCapability_AccessMode_SINGLE_NODE_SINGLE_WRITER:
+		default:
+			return status.Errorf(codes.InvalidArgument,
+				"access mode %s is not served: a volume lives on one node", c.GetAccessMode().GetMode())
+		}
+	}
+	return nil
+}
+
+// requestedSize is required_bytes rounded up to whole blocks. A request
+// without one is refused, because the reserve is checked against the size the
+// claim asked for.
+func requestedSize(r *csi.CapacityRange) (int64, error) {
+	size := r.GetRequiredBytes()
+	if size <= 0 {
+		return 0, status.Error(codes.InvalidArgument, "the request names no size")
+	}
+	return (size + sizeAlignment - 1) / sizeAlignment * sizeAlignment, nil
+}
+
+// CreateVolume creates a volume on this node.
+func (s *ControllerServer) CreateVolume(
+	ctx context.Context, req *csi.CreateVolumeRequest,
+) (*csi.CreateVolumeResponse, error) {
+	d := s.d
+	name := req.GetName()
+	if err := validName(name); err != nil {
+		return nil, err
+	}
+	if err := validCapabilities(req.GetVolumeCapabilities()); err != nil {
+		return nil, err
+	}
+	size, err := requestedSize(req.GetCapacityRange())
+	if err != nil {
+		return nil, err
+	}
+	if ns := req.GetParameters()[namespaceParameter]; ns != d.cfg.AllowedNamespace {
+		return nil, status.Errorf(codes.PermissionDenied,
+			"the class serves claims in namespace %s only, and this one is in %q", d.cfg.AllowedNamespace, ns)
+	}
+
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	if m, found, err := d.readMeta(name); err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	} else if found {
+		if m.Size != size {
+			return nil, status.Errorf(codes.AlreadyExists,
+				"volume %s exists with %d bytes, and %d were requested", name, m.Size, size)
+		}
+		return d.volumeResponse(m), nil
+	}
+	// Data without metadata is what a create interrupted before its metadata
+	// leaves behind. It was never handed out, so it is started again.
+	if err := d.removeData(name); err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	if err := d.admit(size); err != nil {
+		return nil, err
+	}
+
+	m := volumeMeta{Name: name, Size: size, Backing: d.chooseBacking()}
+	if err := d.createData(ctx, m); err != nil {
+		_ = d.removeData(name)
+		return nil, err
+	}
+	if err := d.writeMeta(m); err != nil {
+		_ = d.removeData(name)
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	klog.Infof("created volume %s: %d bytes, %s", name, size, m.Backing)
+	return d.volumeResponse(m), nil
+}
+
+// chooseBacking probes for loop devices on every call, so a module loaded
+// after the plugin started is used from then on.
+func (d *Driver) chooseBacking() Backing {
+	if err := d.deps.Loops.Probe(); err != nil {
+		klog.Warningf("no loop devices on %s, so the volume is a directory whose size is not enforced: %v",
+			d.cfg.NodeID, err)
+		return BackingDirectory
+	}
+	return BackingLoopFile
+}
+
+// createData allocates and formats an image, or creates a directory.
+func (d *Driver) createData(ctx context.Context, m volumeMeta) error {
+	if m.Backing == BackingDirectory {
+		if err := os.Mkdir(d.dirPath(m.Name), dirMode); err != nil {
+			return status.Errorf(codes.Internal, "create %s: %v", d.dirPath(m.Name), err)
+		}
+		return nil
+	}
+	img := d.imagePath(m.Name)
+	// Mode 0 of fallocate reserves the blocks, so the space is taken from the
+	// filesystem now and a full root cannot fail the volume's writes later.
+	if err := d.run(ctx, "fallocate", "-l", strconv.FormatInt(m.Size, 10), img); err != nil {
+		return err
+	}
+	// -m 0 keeps no blocks for root: the volume belongs to one workload.
+	return d.run(ctx, "mkfs.ext4", "-q", "-F", "-m", "0", img)
+}
+
+// run runs a command and turns a failure into an Internal status carrying the
+// command's own output.
+func (d *Driver) run(ctx context.Context, name string, args ...string) error {
+	out, code, err := d.deps.Run(ctx, name, args...)
+	if err == nil && code == 0 {
+		return nil
+	}
+	msg := strings.TrimSpace(string(out))
+	if err != nil {
+		msg = err.Error() + ": " + msg
+	}
+	return status.Errorf(codes.Internal, "%s exited %d: %s", name, code, msg)
+}
+
+// removeData removes a volume's image or directory, whichever exists.
+func (d *Driver) removeData(name string) error {
+	if err := os.Remove(d.imagePath(name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove %s: %w", d.imagePath(name), err)
+	}
+	if err := os.RemoveAll(d.dirPath(name)); err != nil {
+		return fmt.Errorf("remove %s: %w", d.dirPath(name), err)
+	}
+	return nil
+}
+
+func (d *Driver) volumeResponse(m volumeMeta) *csi.CreateVolumeResponse {
+	return &csi.CreateVolumeResponse{Volume: &csi.Volume{
+		VolumeId:      m.Name,
+		CapacityBytes: m.Size,
+		VolumeContext: map[string]string{BackingAttribute: string(m.Backing)},
+		AccessibleTopology: []*csi.Topology{{
+			Segments: map[string]string{TopologyKey: d.cfg.NodeID},
+		}},
+	}}
+}
+
+// DeleteVolume removes a volume. A loop file still attached is refused, so a
+// volume a pod has mounted is never deleted underneath it.
+func (s *ControllerServer) DeleteVolume(
+	_ context.Context, req *csi.DeleteVolumeRequest,
+) (*csi.DeleteVolumeResponse, error) {
+	d := s.d
+	name := req.GetVolumeId()
+	if err := validName(name); err != nil {
+		return nil, err
+	}
+
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	if _, err := os.Stat(d.imagePath(name)); err == nil {
+		dev, attached, err := d.deps.Loops.Find(d.imagePath(name))
+		if err != nil {
+			return nil, status.Error(codes.Internal, err.Error())
+		}
+		if attached {
+			return nil, status.Errorf(codes.FailedPrecondition,
+				"volume %s is still attached as %s", name, dev)
+		}
+	}
+	// The data goes first and the metadata last, so an interrupted delete
+	// leaves metadata the retry finds, never data nothing describes.
+	if err := d.removeData(name); err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	if err := os.Remove(d.metaPath(name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	klog.Infof("deleted volume %s", name)
+	return &csi.DeleteVolumeResponse{}, nil
+}
