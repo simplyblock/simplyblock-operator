@@ -2056,7 +2056,7 @@ which is the same primitive a host maintenance uses (§10) aimed somewhere else.
 |----------------|-----------------------------------------------------------------------------------|----------------------------------------|
 | `Preparing`    | Clone the node's config onto the target, label the target into the storage plane  | The target's pod is `Ready` and in DNS |
 | `Relocating`   | `POST /storage-nodes/{node}/restart` with the target's `node_address` and `force` | The restart is issued, node not online |
-| `AwaitingNode` | None                                                                              | The node is `online` again             |
+| `AwaitingNode` | The restart again, if the node is offline or online somewhere else                | The node is `online` on the target     |
 | `Promoting`    | `POST /storage-nodes/{node}/promote`, then re-point the Kubernetes topology       | The topology re-point has been applied |
 
 **`Preparing` blocks on DNS, not on readiness.** The control plane resolves
@@ -2102,6 +2102,31 @@ guarded: `Promoting` re-reads the node and its devices before issuing, so a
 promote that would race is refused there. §16, Q4 is whether the control plane
 should expose a restart generation that would make the observation positive
 instead.
+
+**`Preparing` holds until the target can run the node.** The agent pod being
+`Ready` and in DNS says the restart can be delivered, and nothing about the host
+it lands on. On OpenShift the label moves the target into the storage workers'
+machine-config pool, which rolls its configuration onto the worker and reboots
+it, minutes after the pod first reported `Ready`. A restart sent in between
+finds no isolated cores and fails. The step therefore also waits for the target
+to be `Ready`, not cordoned, and settled on the machine configuration that the
+workers already hosting a node of the cluster run, read from the annotations the
+machine-config daemon keeps on each `Node`. A worker with no such annotations is
+not on OpenShift and is not waited on. A target that is not `Ready` is refused
+before it has been labeled and waited on after, because the reboot is the
+preparation.
+
+**`AwaitingNode` completes on where the node is, and not only on its status.** A
+relocation restart that fails leaves the node `offline`, and the control plane's
+own restart of an offline node brings it back where its record says it is, which
+is the host it was on. Read as the relocation finishing, that node was promoted
+and re-pointed to a worker it was never on, and the worker it ran on lost its
+storage-plane labels and its agent with them. The step completes when the node is
+`online` and the control plane places it on the target: its management address is
+one of the worker's addresses, or its hostname is the worker's name. A node that
+is `offline`, or `online` anywhere else, has not been relocated, and the restart
+is made again, once per lease of the step's claim. `Promoting` asks the same
+question before it issues, and does not promote a node that is not on the target.
 
 **`Promoting` is the step with no way back.** The promote activates the target
 host's devices, fails and migrates the origin host's, starts a rebalance, and
