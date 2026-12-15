@@ -80,6 +80,7 @@ atlas/
 │   ├── nvmeformats.go      ReadNVMeFormats: the LBA formats of every kernel-driven NVMe controller
 │   ├── hostos.go           ReadHostOS: the worker's distro, family, version, and architecture
 │   ├── environment.go      DetectEnvironment: OpenShift / Talos / K3s / Rancher / Vanilla, with the evidence
+│   ├── provider.go         Provider (aws / gce / azure / oci) from the nodes' spec.providerID, on Environment
 │   └── netattach.go        CollectNetworkAttachments: whether Multus's kind is served, a namespace's
 │                           definitions, and the host interface each CNI configuration builds on
 ├── lvm/                    Linux LVM commands + content-based identity

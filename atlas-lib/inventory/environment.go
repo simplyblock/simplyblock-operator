@@ -125,6 +125,11 @@ type Environment struct {
 	// for a vanilla cluster, because vanilla is concluded from the absence of
 	// markers rather than from any of its own.
 	Evidence []Evidence
+
+	// Provider is the cloud the nodes run in, ProviderNone when they name no
+	// known cloud or more than one. It is independent of Distribution: an
+	// OpenShift cluster on AWS is DistributionOpenShift and ProviderAWS.
+	Provider Provider
 }
 
 // precedence is the order a conclusion is drawn in when a cluster carries more
@@ -297,6 +302,7 @@ func DetectEnvironment(apiGroups []string, nodes []corev1.Node) Environment {
 		}
 	}
 	env.Distribution = kubeletDecidesBetweenK3sAndRancher(env.Distribution, env.Evidence)
+	env.Provider = providerOf(nodes)
 	return env
 }
 
