@@ -351,9 +351,15 @@ and zstd. So it reads the core there, before the container ends:
   is in the log, but the stack helps when the cause is `other`.
 - **Which core:** the newest `core*` file written since bdts started, in
   `/etc/simplyblock` (a plain-path core the launcher moved there), `/var/crash`,
-  or systemd-coredump's directory, which the SPDK pod mounts read-only. In
-  Docker mode that directory is writable, and the launcher moves its cores to
-  `/etc/simplyblock` after reading them, where that mode's agent looks. The kernel
+  or systemd-coredump's directory. The SPDK pod mounts that directory
+  read-only at `/host/var/lib/systemd/coredump`, not at its own path: a
+  launcher from before this change moves everything it finds at
+  `/var/lib/systemd/coredump`, which on a read-only mount copies every host
+  core and leaves it in place. Under `/host` the old launcher never sees it,
+  so the sbcli template and the ultra launcher can ship in either order. In
+  Docker mode the directory is mounted writable at its own path, and the
+  launcher moves its cores to `/etc/simplyblock` after reading them, where
+  that mode's agent looks. The kernel
   pipes the core to systemd-coredump after the process dies, so the launcher
   waits up to 30 s for it to appear.
 - **Room:** a compressed core (`.zst`, `.lz4`, `.xz`) is decompressed into the
