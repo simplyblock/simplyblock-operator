@@ -352,8 +352,9 @@ func relocationHeld(t *testing.T, own string, down ...*simplyblockv1alpha2.Stora
 	t.Helper()
 	ops := aRelocation()
 	ops.Finalizers = []string{OpsFinalizer}
-	objects := []client.Object{ops, aWorker(opsTarget, true),
-		aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC)}
+	objects := make([]client.Object, 0, 4+len(down))
+	objects = append(objects, ops, aWorker(opsTarget, true),
+		aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC))
 	for _, node := range down {
 		node.Status.Status = nodeStatusOffline
 		objects = append(objects, node)
