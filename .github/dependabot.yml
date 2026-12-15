@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
+# Dependabot keeps the pinned GitHub Actions (owner/repo@<sha> # vX.Y.Z) and
+# the digest-pinned Dockerfile base images (image:tag@sha256:...) current.
+# Both are pinned so that a moved tag cannot change a build (#202); this file is
+# what moves them forward on purpose, one reviewed pull request at a time.
+# .github/scripts/check-pinned-refs.py fails a change that adds an unpinned
+# reference. Every directory that holds a workflow, a composite action, or a
+# Dockerfile is listed; a new one has to be added here as well.
+
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories:
+      - "/"
+      - "/.github/actions/*"
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+
+  - package-ecosystem: docker
+    directories:
+      - "/control-center/deploy"
+      - "/control-center/mock"
+      - "/csi-driver/deploy/image"
+      - "/csi-driver/deploy/spdk"
+      - "/fleet"
+      - "/gateway"
+      - "/operator"
+    schedule:
+      interval: weekly
+    groups:
+      base-images:
+        patterns:
+          - "*"
