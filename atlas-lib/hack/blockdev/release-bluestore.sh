@@ -36,9 +36,11 @@
 #
 # On OpenShift, run it on every node, a dry run first:
 #   for n in $(oc get nodes -l node-role.kubernetes.io/worker -o name); do
-#     oc debug "$n" -q -- chroot /host bash -s -- < release-bluestore.sh
+#     oc debug "$n" -q --no-stdin=false -- chroot /host bash -s -- < release-bluestore.sh
 #   done
-# then again with "bash -s -- --apply".
+# then again with "bash -s -- --apply". --no-stdin=false is what sends the
+# script to the node: oc debug passes no stdin to a command by default, and bash
+# then runs an empty script and exits 0 without a word.
 
 set -euo pipefail
 
@@ -54,7 +56,7 @@ while (($#)); do
 		shift
 		;;
 	-h | --help)
-		sed -n '/^# Usage/,/^# then/p' "$0" | sed 's/^# \{0,1\}//'
+		sed -n '/^# Usage/,/^$/p' "$0" | sed 's/^# \{0,1\}//'
 		exit 0
 		;;
 	*)
