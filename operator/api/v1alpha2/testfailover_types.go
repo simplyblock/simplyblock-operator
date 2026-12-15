@@ -189,6 +189,12 @@ type TestFailoverClone struct {
 	// the node plugin to mount a raw guest disk (2026-10-03).
 	// +optional
 	SourceVolumeMode string `json:"sourceVolumeMode,omitempty"`
+
+	// SourceMountOptions is the source PV's mountOptions, carried onto the bubble
+	// PV. Kubernetes copies a StorageClass's options only when it provisions the
+	// volume, and the bubble PV is written by hand.
+	// +optional
+	SourceMountOptions []string `json:"sourceMountOptions,omitempty"`
 }
 
 // TestFailoverReport is the evidence a drill produces.

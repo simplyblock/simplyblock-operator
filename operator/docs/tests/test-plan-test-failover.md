@@ -85,6 +85,16 @@ File: `internal/controller/testfailover_unit_test.go`
 |------|---------------------------------------------------|----------|------|
 | U-18 | `bubbleNamespace` defaults to `bubble` when unset | Boundary | —    |
 
+### Source mount options (#1216)
+
+File: `internal/controller/testfailover_mount_options_unit_test.go`
+
+| #    | Scenario                                                     | Type       | Test                                                   |
+|------|--------------------------------------------------------------|------------|--------------------------------------------------------|
+| U-21 | A volume drill records the source PV's mount options (#1216) | Regression | `TestFailoverResolvingSourceCapturesMountOptions`      |
+| U-22 | A group drill records them for every member (#1216)          | Regression | `TestFailoverResolvingSourceGroupCapturesMountOptions` |
+| U-23 | The bubble PV carries the recorded mount options (#1216)     | Regression | `TestFailoverBubblePVCarriesMountOptions`              |
+
 ---
 
 ## 2. Integration Tests
@@ -257,13 +267,14 @@ sufficient, or a backend enumeration is required (design Open Question 3).
 
 | Class             | Scenarios | Covered | Not covered                        |
 |-------------------|-----------|---------|------------------------------------|
-| Unit              | 20        | 0       | U-01 … U-20                        |
+| Unit              | 23        | 3       | U-01 … U-20                        |
 | Integration       | 29        | 0       | I-01 … I-29                        |
 | E2E               | 6         | 0       | E-01, E-03 … E-07                  |
 | Manual            | 3         | 0       | M-01 … M-03                        |
 | Phase 2 (planned) | 4         | 0       | U-P2-01, I-P2-01, I-P2-02, E-P2-01 |
 
-Nothing is covered: the design is `Draft` and the CRD and controller are unbuilt.
+Only U-21 … U-23 are mapped to tests. The rest of this plan was written while the
+design was `Draft` and has not been mapped to the controller's tests since.
 Phase 1 has no unbuilt backend dependency, so its scenarios become implementable
 as soon as the controller exists; Phase 2 waits on P0-6.
 
