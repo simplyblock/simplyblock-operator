@@ -94,6 +94,9 @@ func (s Scheme) MinimumNodes() int {
 type Topology struct {
 	SingleNode bool
 	TwoNode    bool
+	// Seed is a single-node seed (spec.singleNodeSeed): a Standard cluster
+	// activated on its first node and grown by expansion.
+	Seed bool
 }
 
 // MinimumNodesFor is MinimumNodes, except for a declared single-node or
@@ -113,14 +116,19 @@ type Topology struct {
 // runs in dual-node mode by membership; a lost node is survived by the peer,
 // and the two-node arbiter decides which one continues on a partition.
 //
-// Both are explicit declarations rather than "the cluster has one (two)
+// A single-node seed (spec.singleNodeSeed) activates any scheme on its first
+// node too, but in the HA shape: the control plane waives its node floor
+// (sbcli cluster_ops.is_seed_activation), and the cluster is grown to the
+// scheme's fault tolerance by expansion, one node at a time.
+//
+// All three are explicit declarations rather than "the cluster has one (two)
 // nodes": the activation gate counts StorageNode objects as they appear, so a
 // cluster planned for three would otherwise activate on its first one or two
 // and become a cluster nobody asked for. Every other case is unchanged, so is
 // 1+0 on one node.
 func (s Scheme) MinimumNodesFor(topology Topology) int {
 	switch {
-	case topology.SingleNode:
+	case topology.SingleNode, topology.Seed:
 		return 1
 	case topology.TwoNode && s.DataChunks == 1 && s.ParityChunks == 1:
 		return 2

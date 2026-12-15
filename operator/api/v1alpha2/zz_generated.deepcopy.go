@@ -4599,6 +4599,11 @@ func (in *StorageClusterSpec) DeepCopyInto(out *StorageClusterSpec) {
 		*out = new(VolumeAutoPlacementSettings)
 		(*in).DeepCopyInto(*out)
 	}
+	if in.SingleNodeSeed != nil {
+		in, out := &in.SingleNodeSeed, &out.SingleNodeSeed
+		*out = new(bool)
+		**out = **in
+	}
 	if in.EnableArbitration != nil {
 		in, out := &in.EnableArbitration, &out.EnableArbitration
 		*out = new(bool)

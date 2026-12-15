@@ -136,6 +136,7 @@ func TestTheSupportedSetRendersAsAPhrase(t *testing.T) {
 func TestMinimumNodesFor(t *testing.T) {
 	two := Topology{TwoNode: true}
 	one := Topology{SingleNode: true}
+	seed := Topology{Seed: true}
 	for _, tc := range []struct {
 		s        Scheme
 		topology Topology
@@ -151,6 +152,11 @@ func TestMinimumNodesFor(t *testing.T) {
 		{Scheme{2, 1}, one, 1},
 		{Scheme{2, 2}, one, 1},
 		{Scheme{4, 2}, one, 1},
+		// A seed activates on its first node whatever the scheme: the floor
+		// is waived, and the cluster grows by expansion.
+		{Scheme{1, 1}, seed, 1},
+		{Scheme{2, 1}, seed, 1},
+		{Scheme{4, 2}, seed, 1},
 	} {
 		if got := tc.s.MinimumNodesFor(tc.topology); got != tc.want {
 			t.Errorf("%s %+v: %d, want %d", tc.s, tc.topology, got, tc.want)

@@ -448,6 +448,8 @@ spec:
                       minimum: 0
                       type: integer
                   type: object
+                singleNodeSeed:
+                  type: boolean
                 storageNodes:
                   properties:
                     containerResources:
@@ -931,6 +933,10 @@ spec:
                   rule: (has(self.clusterMode) && self.clusterMode == 'Dual') || (!has(self.arbitration) && !(has(self.enableArbitration) && self.enableArbitration))
                 - message: 'clusterMode cannot be changed to or from Single: the control plane fixes it when the cluster is created'
                   rule: (has(self.clusterMode) && self.clusterMode == 'Single') == (has(oldSelf.clusterMode) && oldSelf.clusterMode == 'Single')
+                - message: singleNodeSeed is fixed when the cluster is created
+                  rule: (has(self.singleNodeSeed) && self.singleNodeSeed) == (has(oldSelf.singleNodeSeed) && oldSelf.singleNodeSeed)
+                - message: singleNodeSeed requires clusterMode Standard and cannot be combined with enableSyncReplication, enableFailureDomains, multiAttach, or stretched
+                  rule: '!(has(self.singleNodeSeed) && self.singleNodeSeed) || ((!has(self.clusterMode) || self.clusterMode == ''Standard'') && !(has(self.enableSyncReplication) && self.enableSyncReplication) && !(has(self.enableFailureDomains) && self.enableFailureDomains) && !has(self.multiAttach) && !has(self.stretched))'
                 - message: enableAtomicity4K requires enableChecksumValidation to be true
                   rule: '!(has(self.enableAtomicity4K) && self.enableAtomicity4K) || (has(self.enableChecksumValidation) && self.enableChecksumValidation)'
                 - message: stretched requires enableSyncReplication to be true

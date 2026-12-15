@@ -938,6 +938,8 @@ const (
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.kms) || self.kms == oldSelf.kms",message="kms is immutable once set"
 // +kubebuilder:validation:XValidation:rule="(has(self.clusterMode) && self.clusterMode == 'Dual') || (!has(self.arbitration) && !(has(self.enableArbitration) && self.enableArbitration))",message="enableArbitration and arbitration are only valid when clusterMode is Dual"
 // +kubebuilder:validation:XValidation:rule="(has(self.clusterMode) && self.clusterMode == 'Single') == (has(oldSelf.clusterMode) && oldSelf.clusterMode == 'Single')",message="clusterMode cannot be changed to or from Single: the control plane fixes it when the cluster is created"
+// +kubebuilder:validation:XValidation:rule="(has(self.singleNodeSeed) && self.singleNodeSeed) == (has(oldSelf.singleNodeSeed) && oldSelf.singleNodeSeed)",message="singleNodeSeed is fixed when the cluster is created"
+// +kubebuilder:validation:XValidation:rule="!(has(self.singleNodeSeed) && self.singleNodeSeed) || ((!has(self.clusterMode) || self.clusterMode == 'Standard') && !(has(self.enableSyncReplication) && self.enableSyncReplication) && !(has(self.enableFailureDomains) && self.enableFailureDomains) && !has(self.multiAttach) && !has(self.stretched))",message="singleNodeSeed requires clusterMode Standard and cannot be combined with enableSyncReplication, enableFailureDomains, multiAttach, or stretched"
 // +kubebuilder:validation:XValidation:rule="!(has(self.enableAtomicity4K) && self.enableAtomicity4K) || (has(self.enableChecksumValidation) && self.enableChecksumValidation)",message="enableAtomicity4K requires enableChecksumValidation to be true"
 // +kubebuilder:validation:XValidation:rule="!has(self.stretched) || (has(self.enableSyncReplication) && self.enableSyncReplication)",message="stretched requires enableSyncReplication to be true"
 // +kubebuilder:validation:XValidation:rule="has(self.stretched) == has(oldSelf.stretched)",message="stretched cannot be added to or removed from an existing cluster"
@@ -1274,6 +1276,28 @@ type StorageClusterSpec struct {
 	// +optional
 	// +kubebuilder:default=Standard
 	ClusterMode ClusterMode `json:"clusterMode,omitempty"`
+
+	// SingleNodeSeed creates the cluster as a single-node seed: a Standard
+	// cluster in the HA shape that is activated with exactly one storage node,
+	// for a rolling migration or upgrade whose other hosts are still running the
+	// old system, and grown to full fault tolerance by ordinary expansions, one
+	// StorageNode with spec.config.expand at a time. The control plane reports
+	// the cluster degraded, with the reason, until the third node has joined:
+	// before that no volume has a secondary and every journal runs on its one
+	// local copy, so a node loss takes its volumes offline until it returns. The
+	// third node brings every journal copy and every secondary. Data fault
+	// tolerance then follows the node count against the stripe, as on any
+	// cluster; below dataChunks+2*parityChunks data devices a device loss stops
+	// new writes until it is replaced or the cluster grows. The seed node needs
+	// dataChunks+parityChunks data devices after its journal is carved. A seed
+	// cannot be removed below two nodes; shrinking back to two is the ordinary
+	// node removal. Only on clusterMode Standard with any stripe, and not with
+	// enableSyncReplication, enableFailureDomains, multiAttach, or stretched,
+	// which the control plane refuses. Unlike clusterMode Single, which is
+	// terminal, a seed is a cluster that grows. Fixed when the cluster is
+	// created.
+	// +optional
+	SingleNodeSeed *bool `json:"singleNodeSeed,omitempty"`
 
 	// EnableArbitration turns on the control plane's two-node arbitration:
 	// nodes hold writes when they lose their peer, and only a node the arbiter

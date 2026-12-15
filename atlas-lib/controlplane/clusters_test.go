@@ -534,3 +534,36 @@ func TestAClusterReadsItsFlexGeometry(t *testing.T) {
 		})
 	}
 }
+
+// A single-node seed is asked for on the create as single_node_seed, and
+// leaves ha_type to the control plane's default, 'ha', which the seed
+// requires: it is activated with one node in the HA shape and grown by
+// expansion. Any other cluster sends no key.
+func TestASeedClusterIsCreatedWithSingleNodeSeed(t *testing.T) {
+	for _, tc := range []struct {
+		seed bool
+		want any
+	}{{true, true}, {false, nil}} {
+		var body map[string]any
+		c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			raw, _ := io.ReadAll(r.Body)
+			_ = json.Unmarshal(raw, &body)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(clusterDTO))
+		})
+
+		if _, err := c.CreateCluster(context.Background(), CreateClusterParams{
+			Name: "prod", MaxSubsys: 20, SpdkVCPUCount: 8, SingleNodeSeed: tc.seed,
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		if body["single_node_seed"] != tc.want {
+			t.Errorf("seed=%v: single_node_seed = %v, want %v", tc.seed, body["single_node_seed"], tc.want)
+		}
+		if body["ha_type"] != nil {
+			t.Errorf("seed=%v: ha_type = %v, want the control plane's default", tc.seed, body["ha_type"])
+		}
+	}
+}

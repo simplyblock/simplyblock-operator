@@ -14913,6 +14913,11 @@
             "title": "Is Single Node",
             "default": false
           },
+          "single_node_seed": {
+            "type": "boolean",
+            "title": "Single Node Seed",
+            "default": false
+          },
           "fabric": {
             "type": "string",
             "title": "Fabric",

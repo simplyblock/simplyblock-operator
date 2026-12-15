@@ -28,6 +28,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/simplyblock/atlas/ptr"
+
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/erasurecoding"
 )
@@ -40,9 +42,13 @@ import (
 // cluster that says nothing about erasure coding is held to the three nodes 1+1
 // needs rather than to nothing.
 //
-// topology is what the cluster declares (spec.clusterMode): a
-// single-node cluster activates any scheme on its one node, a two-node cluster
-// 1+1 on exactly two (erasurecoding.Scheme.MinimumNodesFor).
+// topology is what the cluster declares (spec.clusterMode and
+// spec.singleNodeSeed): a single-node cluster activates any scheme on its one
+// node, a two-node cluster 1+1 on exactly two, and a single-node seed any
+// scheme on exactly one, from which it grows by expansion
+// (erasurecoding.Scheme.MinimumNodesFor). A seed with more nodes than one is
+// held rather than activated as a plain cluster: the control plane's seed
+// activation is the one-node case, and every further node is an expansion.
 func ActivationNodeCountViolation(
 	stripe *simplyblockv1alpha2.StripeSpec, topology erasurecoding.Topology, nodes int,
 ) string {
@@ -57,6 +63,20 @@ func ActivationNodeCountViolation(
 			return fmt.Sprintf(
 				"the cluster is a single-node cluster, which runs exactly one storage node, "+
 					"and the cluster has %d", nodes)
+		}
+		return ""
+	}
+	if topology.Seed {
+		switch {
+		case nodes < 1:
+			return fmt.Sprintf(
+				"the cluster is a single-node seed with stripe %s, which activates on its "+
+					"first storage node, and the cluster has none", scheme)
+		case nodes > 1:
+			return fmt.Sprintf(
+				"the cluster is a single-node seed, which activates on exactly one storage "+
+					"node and takes every further node as an expansion, and the cluster has %d",
+				nodes)
 		}
 		return ""
 	}
@@ -107,8 +127,9 @@ func (r *StorageClusterOpsReconciler) stripeNodesReady(
 		return false, err
 	}
 
-	reason := ActivationNodeCountViolation(cluster.Spec.Stripe,
-		erasurecoding.TopologyOf(cluster.Spec.ClusterMode), nodes)
+	topology := erasurecoding.TopologyOf(cluster.Spec.ClusterMode)
+	topology.Seed = ptr.BoolFromOrFalse(cluster.Spec.SingleNodeSeed)
+	reason := ActivationNodeCountViolation(cluster.Spec.Stripe, topology, nodes)
 	if reason == "" {
 		return true, nil
 	}

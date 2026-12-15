@@ -49,9 +49,16 @@ func (e *activationRevertedError) Error() string {
 		e.status)
 }
 
-// awaitActivation is Awaiting for an Activate: done once the cluster is active,
-// and an activationRevertedError once the cluster has fallen back to a status an
-// activation starts from.
+// awaitActivation is Awaiting for an Activate: done once the cluster is active
+// or degraded, and an activationRevertedError once the cluster has fallen back
+// to a status an activation starts from.
+//
+// Degraded is complete, not pending: it is a cluster the activation brought up
+// that is serving with something missing, which the control plane's monitor
+// reports a moment after the activation returns. A single-node seed is
+// degraded by its shape from its activation until its third node has joined
+// (growth_pending_reason), so waiting for active there would wait out the
+// deadline on a cluster that is serving as asked.
 func (r *StorageClusterOpsReconciler) awaitActivation(
 	ctx context.Context, ops *simplyblockv1alpha2.StorageClusterOps, clusterID string,
 ) (bool, error) {
@@ -59,7 +66,7 @@ func (r *StorageClusterOpsReconciler) awaitActivation(
 	if err != nil {
 		return false, err
 	}
-	if reading.Status == utils.ClusterStatusActive {
+	if reading.Status == utils.ClusterStatusActive || reading.Status == utils.ClusterStatusDegraded {
 		return true, nil
 	}
 	if !activationReverted(reading.Status) || timeInAwaiting(ops) < activationSettleGrace {

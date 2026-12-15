@@ -126,6 +126,11 @@ type CreateClusterParams struct {
 	// SingleNode creates a cluster of one storage node, which is also created
 	// without HA.
 	SingleNode bool
+	// SingleNodeSeed creates a single-node seed: a cluster in the HA shape
+	// (ha_type 'ha', the control plane's default) that activates with one
+	// storage node and grows to HA by expansion. The control plane refuses it
+	// with SingleNode, SyncReplication, EnableFailureDomain, and MultiAttach.
+	SingleNodeSeed bool
 	// RaidDevices declares that every data device is protected below
 	// simplyblock (a hardware RAID LUN, md, or dm RAID), which lowers the
 	// control plane's device floor for the stripe to ndcs+npcs.
@@ -341,6 +346,7 @@ func clusterParamsOf(p CreateClusterParams) cpapi.ClusterParams {
 		Atomic4k:            isTrue(p.Atomic4K),
 		MdJournal:           ptr.To(p.MetadataJournal),
 		IsSingleNode:        isTrue(p.SingleNode),
+		SingleNodeSeed:      isTrue(p.SingleNodeSeed),
 		RaidDevices:         isTrue(p.RaidDevices),
 		FlexGeometry:        isTrue(p.FlexGeometry),
 		SyncReplication:     isTrue(p.SyncReplication),
