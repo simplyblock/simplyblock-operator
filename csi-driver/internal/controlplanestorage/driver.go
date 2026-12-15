@@ -90,6 +90,8 @@ type Deps struct {
 	Now func() time.Time
 	// Walk sums the bytes a directory volume holds.
 	Walk func(dir string) (int64, error)
+	// Sys is the sysfs mount point, /sys unless a test replaces it.
+	Sys string
 }
 
 // Driver serves the identity, controller, and node services for one node.
@@ -121,6 +123,9 @@ func New(cfg Config, deps Deps) *Driver {
 	}
 	if deps.Walk == nil {
 		deps.Walk = walkSize
+	}
+	if deps.Sys == "" {
+		deps.Sys = "/sys"
 	}
 	return &Driver{cfg: cfg, deps: deps, usage: map[string]walked{}}
 }
