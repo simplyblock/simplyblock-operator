@@ -29,7 +29,7 @@ type FS interface {
 // free and its requested size is still subtracted in full, which makes the
 // figure conservative and never optimistic.
 func (d *Driver) available() (int64, error) {
-	size, free, err := d.fs.Usage(d.cfg.Root)
+	size, free, err := d.deps.FS.Usage(d.cfg.Root)
 	if err != nil {
 		return 0, fmt.Errorf("read the filesystem holding %s: %w", d.cfg.Root, err)
 	}

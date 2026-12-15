@@ -132,14 +132,14 @@ Add `csi-driver/cmd/controlplane-storage/` and `csi-driver/internal/controlplane
 **Depends on:** W-01, W-04
 **Labels:** csi, enhancement, high
 **Design:** §5.3, §5.3.1, §5.3.2, §5.3.3, §5.5
-**Scenarios:** U-05, U-08, U-10, U-11, U-12, U-13, U-14, U-15, U-16, U-17, U-18, U-19, U-20, U-21, U-22, U-23, U-24, U-25, U-26, U-27, U-28, U-29
+**Scenarios:** U-05, U-08, U-10, U-11, U-12, U-13, U-14, U-15, U-16, U-17, U-18, U-19, U-20, U-21, U-22, U-23, U-24, U-25, U-26, U-27, U-28, U-29, U-112
 **Size:** M
 
 Implement `CreateVolume` and `DeleteVolume` in `csi-driver/internal/controlplanestorage/`. `CreateVolume` checks the namespace from `csi.storage.k8s.io/pvc/namespace` against `--allowed-namespace`, repeats the capacity computation under a node-wide mutex, probes for loop devices with `loopdev`, and creates either a preallocated, ext4-formatted image or a directory. It writes the metadata file through a temporary name and a rename, and returns the backing in the volume context as `storage.simplyblock.io/backing`. Commands run through a runner interface so the tests script `fallocate` and `mkfs.ext4`. Every call is idempotent as design §5.5 states, including the cleanup of an image left without metadata.
 
 **Acceptance criteria**
 
-- [ ] U-05, U-08, and U-10 to U-29 pass against a temporary root
+- [ ] U-05, U-08, U-10 to U-29, and U-112 pass against a temporary root
 - [ ] A request exactly equal to the available capacity is accepted, and one byte more is refused with `ResourceExhausted`
 - [ ] `DeleteVolume` of a loop-file volume with an attached device fails with `FailedPrecondition`
 

@@ -57,3 +57,7 @@ func (s *ControllerServer) GetCapacity(
 		MaximumVolumeSize: wrapperspb.Int64(avail),
 	}, nil
 }
+
+// namespaceParameter is the claim's namespace, which the provisioner passes
+// with --extra-create-metadata.
+const namespaceParameter = "csi.storage.k8s.io/pvc/namespace"

@@ -28,49 +28,50 @@ The driver's services run against a temporary root directory and a scripted comm
 
 File: `csi-driver/internal/controlplanestorage/capacity_test.go` (planned)
 
-| #    | Scenario                                                                                                                            | Type     | Test                                             |
-|------|-------------------------------------------------------------------------------------------------------------------------------------|----------|--------------------------------------------------|
-| U-01 | Loop-file volumes only: `available = free − 15% of size`, and the loop files are not counted a second time                          | Positive | `TestAvailableDoesNotCountLoopFilesTwice`        |
-| U-02 | Two directory volumes: their requested sizes are subtracted in full                                                                 | Positive | `TestAvailableSubtractsDirectoryVolumesInFull`   |
-| U-03 | Empty root, no volumes: `available = free − reserve`                                                                                | Boundary | `TestAvailableOnAnEmptyRootIsFreeLessTheReserve` |
-| U-04 | A request exactly equal to `available` is accepted                                                                                  | Boundary | `TestARequestExactlyEqualToAvailableIsAdmitted`  |
-| U-05 | A request one byte larger than `available` fails `ResourceExhausted`, and no file, directory, or metadata is created                | Boundary | —                                                |
-| U-06 | `free` below the reserve: `available` is zero, never negative, and every request is refused                                         | Boundary | `TestFreeBelowTheReserveOffersNothing`           |
-| U-07 | `GetCapacity` returns `available` as both `available_capacity` and `maximum_volume_size`                                            | Positive | `TestGetCapacityReportsAvailableAsBothFields`    |
-| U-08 | Two concurrent `CreateVolume` calls, each fitting alone but not together: exactly one succeeds, the other fails `ResourceExhausted` | Negative | —                                                |
-| U-09 | `--reserve-percent` of 0 is accepted, and 100 or more, or a negative value, makes the binary exit at startup with the flag named    | Boundary | `TestReservePercentIsValidatedAtStartup`         |
+| #    | Scenario                                                                                                                            | Type     | Test                                              |
+|------|-------------------------------------------------------------------------------------------------------------------------------------|----------|---------------------------------------------------|
+| U-01 | Loop-file volumes only: `available = free − 15% of size`, and the loop files are not counted a second time                          | Positive | `TestAvailableDoesNotCountLoopFilesTwice`         |
+| U-02 | Two directory volumes: their requested sizes are subtracted in full                                                                 | Positive | `TestAvailableSubtractsDirectoryVolumesInFull`    |
+| U-03 | Empty root, no volumes: `available = free − reserve`                                                                                | Boundary | `TestAvailableOnAnEmptyRootIsFreeLessTheReserve`  |
+| U-04 | A request exactly equal to `available` is accepted                                                                                  | Boundary | `TestARequestExactlyEqualToAvailableIsAdmitted`   |
+| U-05 | A request one byte larger than `available` fails `ResourceExhausted`, and no file, directory, or metadata is created                | Boundary | `TestARequestBeyondAvailableCreatesNothing`       |
+| U-06 | `free` below the reserve: `available` is zero, never negative, and every request is refused                                         | Boundary | `TestFreeBelowTheReserveOffersNothing`            |
+| U-07 | `GetCapacity` returns `available` as both `available_capacity` and `maximum_volume_size`                                            | Positive | `TestGetCapacityReportsAvailableAsBothFields`     |
+| U-08 | Two concurrent `CreateVolume` calls, each fitting alone but not together: exactly one succeeds, the other fails `ResourceExhausted` | Negative | `TestConcurrentCreatesCannotBothTakeTheLastSpace` |
+| U-09 | `--reserve-percent` of 0 is accepted, and 100 or more, or a negative value, makes the binary exit at startup with the flag named    | Boundary | `TestReservePercentIsValidatedAtStartup`          |
 ### Backing Selection (design §5.3.3)
 
 File: `csi-driver/internal/controlplanestorage/backing_test.go` (planned)
 
-| #    | Scenario                                                                                                               | Type     | Test |
-|------|------------------------------------------------------------------------------------------------------------------------|----------|------|
-| U-10 | `/dev/loop-control` opens and `LOOP_CTL_GET_FREE` returns an index: `LoopFile`                                         | Positive | —    |
-| U-11 | `/dev/loop-control` is missing: `Directory`, and the error is logged                                                   | Negative | —    |
-| U-12 | `LOOP_CTL_GET_FREE` fails: `Directory`                                                                                 | Negative | —    |
-| U-13 | The backing in the volume context and in the metadata file agree for both backings                                     | Positive | —    |
-| U-14 | The probe runs per call: a probe failing on one call and succeeding on the next yields `Directory` and then `LoopFile` | Boundary | —    |
+| #    | Scenario                                                                                                               | Type     | Test                                                  |
+|------|------------------------------------------------------------------------------------------------------------------------|----------|-------------------------------------------------------|
+| U-10 | `/dev/loop-control` opens and `LOOP_CTL_GET_FREE` returns an index: `LoopFile`                                         | Positive | `TestTheProbeChoosesTheBacking`                       |
+| U-11 | `/dev/loop-control` is missing: `Directory`, and the error is logged                                                   | Negative | `TestTheProbeChoosesTheBacking`                       |
+| U-12 | `LOOP_CTL_GET_FREE` fails: `Directory`                                                                                 | Negative | `TestTheProbeChoosesTheBacking`                       |
+| U-13 | The backing in the volume context and in the metadata file agree for both backings                                     | Positive | `TestTheVolumeContextAndTheMetadataAgreeOnTheBacking` |
+| U-14 | The probe runs per call: a probe failing on one call and succeeding on the next yields `Directory` and then `LoopFile` | Boundary | `TestTheProbeRunsOnEveryCall`                         |
 ### CreateVolume and DeleteVolume (design §5.5)
 
 File: `csi-driver/internal/controlplanestorage/controller_test.go` (planned)
 
-| #    | Scenario                                                                                                                                    | Type     | Test |
-|------|---------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
-| U-15 | Loop file: `fallocate` with the rounded size, `mkfs.ext4 -m 0` on the file, metadata written, topology segment set to the node              | Positive | —    |
-| U-16 | Directory: the directory and the metadata are created, nothing is formatted                                                                 | Positive | —    |
-| U-17 | Repeated call with an identical name and size: the existing volume is returned, and the runner records no second `fallocate` or `mkfs.ext4` | Negative | —    |
-| U-18 | Repeated call, same name, different size: `AlreadyExists`, the existing volume unchanged                                                    | Negative | —    |
-| U-19 | Image present without metadata, left by an interrupted create: the image is removed and the volume created again                            | Negative | —    |
-| U-20 | Namespace equal to `--allowed-namespace`: accepted. Another namespace, or the parameter absent: `PermissionDenied`, and nothing created     | Negative | —    |
-| U-21 | Block access type, or a multi-node access mode: `InvalidArgument`                                                                           | Negative | —    |
-| U-22 | No `required_bytes`: `InvalidArgument`. A size of 4 KiB plus one byte rounds up to 8 KiB                                                    | Boundary | —    |
-| U-23 | `fallocate` fails with `ENOSPC`: the error is returned and the partial image is removed                                                     | Negative | —    |
-| U-24 | `mkfs.ext4` fails: the error is returned and the image is removed                                                                           | Negative | —    |
-| U-25 | `DeleteVolume` of an unattached loop file: the image and the metadata are removed                                                           | Positive | —    |
-| U-26 | `DeleteVolume` of a loop file still attached: `FailedPrecondition`, nothing removed                                                         | Negative | —    |
-| U-27 | `DeleteVolume` of a directory volume removes the directory and its contents                                                                 | Positive | —    |
-| U-28 | `DeleteVolume` of a volume that does not exist succeeds, with no runner call                                                                | Negative | —    |
-| U-29 | The metadata file is written to a temporary name and renamed: an interrupted write leaves no partial metadata file                          | Negative | —    |
+| #     | Scenario                                                                                                                                                             | Type     | Test                                                 |
+|-------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------------------------------------------------------|
+| U-15  | Loop file: `fallocate` with the rounded size, `mkfs.ext4 -m 0` on the file, metadata written, topology segment set to the node                                       | Positive | `TestALoopFileIsAllocatedAndFormatted`               |
+| U-16  | Directory: the directory and the metadata are created, nothing is formatted                                                                                          | Positive | `TestADirectoryVolumeIsCreatedAndNotFormatted`       |
+| U-17  | Repeated call with an identical name and size: the existing volume is returned, and the runner records no second `fallocate` or `mkfs.ext4`                          | Negative | `TestARepeatedCreateReturnsTheExistingVolume`        |
+| U-18  | Repeated call, same name, different size: `AlreadyExists`, the existing volume unchanged                                                                             | Negative | `TestARepeatedCreateWithAnotherSizeIsRefused`        |
+| U-19  | Image present without metadata, left by an interrupted create: the image is removed and the volume created again                                                     | Negative | `TestAnImageWithoutMetadataIsRemovedAndCreatedAgain` |
+| U-20  | Namespace equal to `--allowed-namespace`: accepted. Another namespace, or the parameter absent: `PermissionDenied`, and nothing created                              | Negative | `TestOnlyTheAllowedNamespaceMayCreate`               |
+| U-21  | Block access type, or a multi-node access mode: `InvalidArgument`                                                                                                    | Negative | `TestBlockAndSharedAccessAreRefused`                 |
+| U-22  | No `required_bytes`: `InvalidArgument`. A size of 4 KiB plus one byte rounds up to 8 KiB                                                                             | Boundary | `TestTheSizeIsRequiredAndRoundedToFourKiB`           |
+| U-23  | `fallocate` fails with `ENOSPC`: the error is returned and the partial image is removed                                                                              | Negative | `TestAFailedAllocationLeavesNoImage`                 |
+| U-24  | `mkfs.ext4` fails: the error is returned and the image is removed                                                                                                    | Negative | `TestAFailedFormatLeavesNoImage`                     |
+| U-25  | `DeleteVolume` of an unattached loop file: the image and the metadata are removed                                                                                    | Positive | `TestDeletingAnUnattachedLoopFileRemovesIt`          |
+| U-26  | `DeleteVolume` of a loop file still attached: `FailedPrecondition`, nothing removed                                                                                  | Negative | `TestDeletingAnAttachedLoopFileIsRefused`            |
+| U-27  | `DeleteVolume` of a directory volume removes the directory and its contents                                                                                          | Positive | `TestDeletingADirectoryVolumeRemovesItsContents`     |
+| U-28  | `DeleteVolume` of a volume that does not exist succeeds, with no runner call                                                                                         | Negative | `TestDeletingAVolumeThatDoesNotExistSucceeds`        |
+| U-29  | The metadata file is written to a temporary name and renamed: an interrupted write leaves no partial metadata file                                                   | Negative | `TestAnInterruptedMetadataWriteLeavesNoPartialFile`  |
+| U-112 | A volume ID that is not a plain name (`../etc`, `a/b`, a leading dot, empty) is refused with `InvalidArgument` by both calls, so nothing outside the root is touched | Negative | `TestAVolumeIDThatIsNotAPlainNameIsRefused`          |
 ### Node Service (design §5.3, §5.5)
 
 File: `csi-driver/internal/controlplanestorage/node_test.go` (planned)
@@ -394,13 +395,13 @@ Run against a live cluster with the operator installed from this branch. Data-pa
 
 ## 7. Coverage Summary
 
-| Class       | Scenarios | Covered | Not covered                                                                |
-|-------------|-----------|---------|----------------------------------------------------------------------------|
-| Unit (`U-`) | 110       | 11      | U-05, U-08, U-10 … U-43, U-46 … U-78, U-80 … U-109 (U-44 and U-45 in part) |
-| Unit (`L-`) | 9         | 9       | none                                                                       |
-| Integration | 16        | 2       | I-01 … I-12, I-14, I-15                                                    |
-| E2E         | 13        | 0       | E-01 … E-13                                                                |
-| Manual      | 4         | 0       | M-01 … M-04                                                                |
+| Class       | Scenarios | Covered | Not covered                                                    |
+|-------------|-----------|---------|----------------------------------------------------------------|
+| Unit (`U-`) | 111       | 34      | U-30 … U-43, U-46 … U-78, U-80 … U-109 (U-44 and U-45 in part) |
+| Unit (`L-`) | 9         | 9       | none                                                           |
+| Integration | 16        | 2       | I-01 … I-12, I-14, I-15                                        |
+| E2E         | 13        | 0       | E-01 … E-13                                                    |
+| Manual      | 4         | 0       | M-01 … M-04                                                    |
 
 U-79 is superseded and counted in neither column's work. U-44 and U-45 are covered for the behavior that exists today: the gp3 choice on EKS and the absent class field. Their new halves (the driver not being applied, and nothing recorded on an existing install) need assertions added to those tests.
 
@@ -408,17 +409,17 @@ U-79 is superseded and counted in neither column's work. U-44 and U-45 are cover
 
 ## 8. What Is Not Yet Covered
 
-| #                                                  | Gap                                                                   | Reason                                                                                  |
-|----------------------------------------------------|-----------------------------------------------------------------------|-----------------------------------------------------------------------------------------|
-| U-05, U-08, U-10 … U-43, U-46 … U-78, U-80 … U-109 | Unit scenarios not yet implemented                                    | Not implemented yet                                                                     |
-| U-44, U-45                                         | The new halves of the two rows (driver not applied, nothing recorded) | Not implemented. The existing tests cover the behavior that exists today                |
-| I-01 … I-12, I-14, I-15                            | Reconcile loop and API validation                                     | Not implemented yet                                                                     |
-| E-01 … E-13                                        | Live cluster                                                          | Not implemented yet                                                                     |
-| M-01                                               | SELinux relabeling of a directory volume                              | Needs an OpenShift node with loop devices removed                                       |
-| M-02                                               | Directory fallback end to end                                         | Needs a node whose `loop` module can be blocked, which the e2e clusters cannot do today |
-| M-03                                               | Full power loss                                                       | Needs power control over every node                                                     |
-| M-04                                               | Upgrade of a local-path install                                       | Needs an install of the previous release, which the upgrade suite does not script yet   |
-| —                                                  | 100 or more volumes per node                                          | The control plane creates at most a handful of volumes per node                         |
-| —                                                  | Plugin restart during `CreateVolume`                                  | Covered by idempotency in unit tests (U-17, U-19), not reproduced live                  |
-| —                                                  | EKS end to end                                                        | The driver is not used on EKS (design §6.6), and U-44 covers the choice                 |
-| —                                                  | AKS and OKE end to end                                                | The class choice is covered by U-77 and U-78, and GKE (E-11) runs the same path live    |
+| #                                      | Gap                                                                   | Reason                                                                                  |
+|----------------------------------------|-----------------------------------------------------------------------|-----------------------------------------------------------------------------------------|
+| U-30 … U-43, U-46 … U-78, U-80 … U-109 | Unit scenarios not yet implemented                                    | Not implemented yet                                                                     |
+| U-44, U-45                             | The new halves of the two rows (driver not applied, nothing recorded) | Not implemented. The existing tests cover the behavior that exists today                |
+| I-01 … I-12, I-14, I-15                | Reconcile loop and API validation                                     | Not implemented yet                                                                     |
+| E-01 … E-13                            | Live cluster                                                          | Not implemented yet                                                                     |
+| M-01                                   | SELinux relabeling of a directory volume                              | Needs an OpenShift node with loop devices removed                                       |
+| M-02                                   | Directory fallback end to end                                         | Needs a node whose `loop` module can be blocked, which the e2e clusters cannot do today |
+| M-03                                   | Full power loss                                                       | Needs power control over every node                                                     |
+| M-04                                   | Upgrade of a local-path install                                       | Needs an install of the previous release, which the upgrade suite does not script yet   |
+| —                                      | 100 or more volumes per node                                          | The control plane creates at most a handful of volumes per node                         |
+| —                                      | Plugin restart during `CreateVolume`                                  | Covered by idempotency in unit tests (U-17, U-19), not reproduced live                  |
+| —                                      | EKS end to end                                                        | The driver is not used on EKS (design §6.6), and U-44 covers the choice                 |
+| —                                      | AKS and OKE end to end                                                | The class choice is covered by U-77 and U-78, and GKE (E-11) runs the same path live    |

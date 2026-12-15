@@ -17,7 +17,10 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-const gib = int64(1) << 30
+const (
+	gib      = int64(1) << 30
+	testNode = "worker-1"
+)
 
 // fakeFS reports a fixed size and free space for any path.
 type fakeFS struct{ size, free int64 }
@@ -28,9 +31,9 @@ func (f fakeFS) Usage(string) (int64, int64, error) { return f.size, f.free, nil
 func newTestDriver(t *testing.T, fs FS) *Driver {
 	t.Helper()
 	return New(Config{
-		Version: "test", NodeID: "worker-1", Root: t.TempDir(),
+		Version: "test", NodeID: testNode, Root: t.TempDir(),
 		AllowedNamespace: "simplyblock", ReservePercent: 15,
-	}, fs)
+	}, Deps{FS: fs})
 }
 
 func mustAvailable(t *testing.T, d *Driver) int64 {
@@ -145,7 +148,7 @@ func TestTheDriverReportsItsNodeSegmentAndCapabilities(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.NodeId != "worker-1" || info.AccessibleTopology.GetSegments()[TopologyKey] != "worker-1" {
+	if info.NodeId != testNode || info.AccessibleTopology.GetSegments()[TopologyKey] != testNode {
 		t.Fatalf("NodeGetInfo = %v", info)
 	}
 
