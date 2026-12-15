@@ -248,3 +248,87 @@ func TestNoJobIsStartedForACrash(t *testing.T) {
 		t.Errorf("%d Jobs, want none: the launcher reads the core", len(jobs.Items))
 	}
 }
+
+func TestALongAnalysisEventFitsTheEventsLimitAndKeepsThePath(t *testing.T) {
+	// Review of #1089: three long frames made a 1105-byte note, which the
+	// events API refuses, and the event was never sent again.
+	end := aSegfault()
+	for i := range end.CoreAnalysis.Frames {
+		end.CoreAnalysis.Frames[i] = "#" + strings.Repeat("f", maxFrameChars-1)
+	}
+	r, _, _ := reportingNode(t, end)
+
+	analyzed := eventsNamed(phaseEvents(r), SpdkCoreAnalyzed)
+	if len(analyzed) != 1 {
+		t.Fatalf("%d %s events, want 1", len(analyzed), SpdkCoreAnalyzed)
+	}
+	note := strings.TrimPrefix(analyzed[0], "Normal "+SpdkCoreAnalyzed+" ")
+	if len(note) > eventNoteLimit {
+		t.Errorf("note of %d bytes, over the %d the events API takes", len(note), eventNoteLimit)
+	}
+	expectEvent(t, analyzed[0], "Normal "+SpdkCoreAnalyzed, sigsegv, gdbOutput, opsWorker)
+}
+
+func TestALongFailureReasonFitsTheEventsLimit(t *testing.T) {
+	end := aSegfault()
+	end.CoreAnalysis = &subscriptions.CoreAnalysis{State: "failed", Message: strings.Repeat("why ", 400)}
+	r, _, _ := reportingNode(t, end)
+
+	failed := eventsNamed(phaseEvents(r), SpdkCoreAnalysisFailed)
+	if len(failed) != 1 {
+		t.Fatalf("%d %s events, want 1", len(failed), SpdkCoreAnalysisFailed)
+	}
+	if note := strings.TrimPrefix(failed[0], "Warning "+SpdkCoreAnalysisFailed+" "); len(note) > eventNoteLimit {
+		t.Errorf("note of %d bytes, over %d", len(note), eventNoteLimit)
+	}
+}
+
+func TestEndsAreOrderedByTheirStampWhateverTheirPort(t *testing.T) {
+	// Review of #1089: ends of different ports were not compared, so after a
+	// port change a stale older end replaced the newer one.
+	for _, c := range []struct {
+		id, other string
+		before    bool
+	}{
+		{"spdk_9090-20261209T100000Z", "spdk_8080-20261209T110000Z", true},
+		{"spdk_8080-20261209T110000Z", "spdk_9090-20261209T100000Z", false},
+		{"spdk_9999-20261209T100000Z", "spdk_10000-20261209T100001Z", true},
+		{"spdk_8080-20261209T110000Z", "spdk_8080-20261209T110000Z-2", true},
+		{"spdk_8080-20261209T110000Z-2", "spdk_8080-20261209T110000Z", false},
+		{"spdk_8080-20261209T110000Z", "spdk_8080-20261209T110000Z", false},
+		{"no-stamp", "spdk_8080-20261209T110000Z", false},
+	} {
+		if got := endedBefore(c.id, c.other); got != c.before {
+			t.Errorf("endedBefore(%q, %q) = %v, want %v", c.id, c.other, got, c.before)
+		}
+	}
+}
+
+func TestAnOlderEndOnTheOldPortDoesNotReplaceANewerOneOnTheNew(t *testing.T) {
+	newer := aSegfault()
+	newer.ID = "spdk_4422-20261209T110000Z"
+	r, c, api := reportingNode(t, newer)
+	phaseEvents(r)
+
+	older := aSegfault()
+	older.ID, older.Category, older.Cause, older.ExitCode = "spdk_9090-20261209T100000Z", "self_abort", "other", 134
+	older.CoreAnalysis = nil
+	report(api, older)
+	settle(t, r)
+
+	end := nodeRead(t, c).Status.LastTermination
+	if end.ID != "spdk_4422-20261209T110000Z" || end.CoreAnalysis == nil {
+		t.Fatalf("lastTermination = %+v, want the newer end on the new port with its analysis", end)
+	}
+	if got := eventsNamed(phaseEvents(r), SpdkCoreAnalyzed); len(got) != 0 {
+		t.Errorf("events %q for an end already announced", got)
+	}
+
+	newest := aSegfault()
+	newest.ID = "spdk_9090-20261209T120000Z"
+	report(api, newest)
+	settle(t, r)
+	if got := nodeRead(t, c).Status.LastTermination.ID; got != "spdk_9090-20261209T120000Z" {
+		t.Errorf("lastTermination = %s, want the newest end, whatever its port", got)
+	}
+}

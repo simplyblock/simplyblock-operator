@@ -14,6 +14,8 @@ package node
 
 import (
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
@@ -97,13 +99,37 @@ func truncate(s string, n int) string {
 	return s
 }
 
+// endStamp matches the end of an end id: the agent names each end
+// <subject>-<UTC stamp>, with -<n> for a second end in the same second.
+var endStamp = regexp.MustCompile(`-(\d{8}T\d{6}Z)(?:-(\d+))?$`)
+
+// endOrder is an end id's place in time: its UTC stamp, then its same-second
+// number, as sbcli's spdk_termination.record_order orders them. ok is false for
+// an id without a stamp.
+func endOrder(id string) (stamp string, n int, ok bool) {
+	m := endStamp.FindStringSubmatch(id)
+	if m == nil {
+		return "", 0, false
+	}
+	n = 1
+	if m[2] != "" {
+		n, _ = strconv.Atoi(m[2])
+	}
+	return m[1], n, true
+}
+
 // endedBefore reports whether the end id names ended before the end other
-// names. The agent names each end spdk_<rpc port>-<UTC stamp>, so two ends of
-// one port order by their stamps; ends of different ports are not compared.
+// names. Ends are ordered by their stamps whatever their subject: the subject
+// holds the node's RPC port, which can change, so an end on the new port is
+// newer than one on the old port when its stamp says so. Ids without a stamp
+// are not compared.
 func endedBefore(id, other string) bool {
-	port, stamp, ok := strings.Cut(id, "-")
-	otherPort, otherStamp, otherOK := strings.Cut(other, "-")
-	return ok && otherOK && port == otherPort && stamp < otherStamp
+	stamp, n, ok := endOrder(id)
+	otherStamp, otherN, otherOK := endOrder(other)
+	if !ok || !otherOK {
+		return false
+	}
+	return stamp < otherStamp || (stamp == otherStamp && n < otherN)
 }
 
 // announceCoreAnalysis records, once, what the core of the node's latest end
@@ -126,13 +152,16 @@ func (r *StorageNodeReconciler) announceCoreAnalysis(
 		if len(top) > 3 {
 			top = top[:3]
 		}
-		r.emit(node, corev1.EventTypeNormal, SpdkCoreAnalyzed, fmt.Sprintf(
-			"The core of SPDK end %s on node %s shows %s at: %s (full output on worker %s at %s)",
-			end.ID, node.Status.UUID, firstNonEmpty(a.Signal, "a crash"), strings.Join(top, " | "),
-			node.Spec.WorkerNode, a.Output))
+		// The path comes before the frames, so cutting the note to the events
+		// API's limit cuts frames, never where the full output is. A note
+		// over the limit is refused and never sent again.
+		r.emit(node, corev1.EventTypeNormal, SpdkCoreAnalyzed, clip(fmt.Sprintf(
+			"The core of SPDK end %s on node %s shows %s; full output on worker %s at %s; top frames: %s",
+			end.ID, node.Status.UUID, firstNonEmpty(a.Signal, "a crash"), node.Spec.WorkerNode, a.Output,
+			strings.Join(top, " | ")), eventNoteLimit))
 	case simplyblockv1alpha2.CoreAnalysisFailed:
-		r.emit(node, corev1.EventTypeWarning, SpdkCoreAnalysisFailed, fmt.Sprintf(
+		r.emit(node, corev1.EventTypeWarning, SpdkCoreAnalysisFailed, clip(fmt.Sprintf(
 			"The core of SPDK end %s on node %s was not read: %s", end.ID, node.Status.UUID,
-			firstNonEmpty(a.Message, "the launcher gave no reason")))
+			firstNonEmpty(a.Message, "the launcher gave no reason")), eventNoteLimit))
 	}
 }
