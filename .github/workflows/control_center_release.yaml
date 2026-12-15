@@ -46,10 +46,17 @@ jobs:
             echo "::notice::control-center/index.html not present yet — skipping the console release"
           fi
 
+      # A direct run names its version itself, so it is checked here as well as
+      # in repo_release.yaml: it is the image tag.
       - name: Extract version
         id: version
+        env:
+          TAG: ${{ inputs.version || github.event.release.tag_name }}
         run: |
-          TAG="${{ inputs.version || github.event.release.tag_name }}"
+          if ! [[ "$TAG" =~ ^v[0-9][0-9A-Za-z.-]{0,127}$ ]]; then
+            echo "::error::'$TAG' is not a release tag (v<digit>, then letters, digits, dots, and dashes)"
+            exit 1
+          fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx

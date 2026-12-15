@@ -72,15 +72,18 @@ jobs:
         id: image_tag
         uses: ./.github/actions/image-tag
         with:
-          version: ${{ inputs.version || github.ref_name }}
+          version: ${{ inputs.version }}
+          ref: ${{ github.ref_name }}
 
       # Docker Hub, ECR, and Quay.io are only listed on a release run, matching
       # the login step above.
       - name: Determine target repositories
         id: repos
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
         run: |
           names="${{ matrix.internal_image_name }}"
-          if [ -n "${{ inputs.version }}" ]; then
+          if [ -n "$RELEASE_VERSION" ]; then
             names="${names},${{ matrix.image_name }},${{ steps.login.outputs.ecr-registry }}/${{ matrix.ecr_image_name }},${{ matrix.quay_image_name }}"
           fi
           echo "names=${names}" >> "$GITHUB_OUTPUT"
@@ -167,21 +170,25 @@ jobs:
         id: image_tag
         uses: ./.github/actions/image-tag
         with:
-          version: ${{ inputs.version || github.ref_name }}
+          version: ${{ inputs.version }}
+          ref: ${{ github.ref_name }}
 
       # Docker Hub, ECR, and Quay.io are only listed on a release run, matching
       # the login step above. A branch build pushes only to the internal
       # registry.
       - name: Determine target tags
         id: tags
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+          TAG: ${{ steps.image_tag.outputs.tag }}
         run: |
           {
             echo "tags<<EOF"
-            echo "${{ matrix.internal_image_name }}:${{ steps.image_tag.outputs.tag }}"
-            if [ -n "${{ inputs.version }}" ]; then
-              echo "${{ matrix.image_name }}:${{ steps.image_tag.outputs.tag }}"
-              echo "${{ steps.login.outputs.ecr-registry }}/${{ matrix.ecr_image_name }}:${{ steps.image_tag.outputs.tag }}"
-              echo "${{ matrix.quay_image_name }}:${{ steps.image_tag.outputs.tag }}"
+            echo "${{ matrix.internal_image_name }}:${TAG}"
+            if [ -n "$RELEASE_VERSION" ]; then
+              echo "${{ matrix.image_name }}:${TAG}"
+              echo "${{ steps.login.outputs.ecr-registry }}/${{ matrix.ecr_image_name }}:${TAG}"
+              echo "${{ matrix.quay_image_name }}:${TAG}"
             fi
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
@@ -250,7 +257,7 @@ jobs:
         id: image_tag
         uses: ./.github/actions/image-tag
         with:
-          version: ${{ github.ref_name }}
+          ref: ${{ github.ref_name }}
 
       # A branch build's bundle image is a dev artifact, so it goes to the
       # internal registry only, matching the operator and rebalancer images it

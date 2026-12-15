@@ -91,11 +91,13 @@ jobs:
             exit 1
           fi
 
+      # The branch's tag, the one the build workflows pushed. A branch whose
+      # name is reserved has no image, and the step fails here.
       - name: Compute image tag
         id: tag
         uses: ./.github/actions/image-tag
         with:
-          version: ${{ github.ref_name }}
+          ref: ${{ github.ref_name }}
 
       # The install takes the branch's images, which the build workflows push
       # for this commit. A cluster created before they exist would run the
@@ -127,9 +129,10 @@ jobs:
           ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/id_ed25519"
           echo "PULL_SECRET_FILE=$RUNNER_TEMP/pull-secret.json" >>"$GITHUB_ENV"
           echo "SSH_KEY_FILE=$RUNNER_TEMP/id_ed25519.pub" >>"$GITHUB_ENV"
-          echo "OPERATOR_IMAGE=registry.simplyblock.ai/simplyblock/simplyblock-operator:${{ steps.tag.outputs.tag }}" >>"$GITHUB_ENV"
+          echo "OPERATOR_IMAGE=registry.simplyblock.ai/simplyblock/simplyblock-operator:${TAG}" >>"$GITHUB_ENV"
         env:
           PULL_SECRET: ${{ secrets.OCP_CERT_PULL_SECRET }}
+          TAG: ${{ steps.tag.outputs.tag }}
 
       - name: Create the OpenShift cluster
         id: create

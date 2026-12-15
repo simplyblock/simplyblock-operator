@@ -43,15 +43,18 @@ jobs:
       # rewrites the two tags it publishes before Helm reads them.
       - name: Stamp the release images into the chart
         if: inputs.version != ''
+        env:
+          RELEASE_TAG: ${{ inputs.version }}
         run: |
           make -C operator yq
           set -a; . ./release-images.env; set +a
           helm-charts/scripts/stamp-release-version.sh \
-            helm-charts/charts/simplyblock-operator "${{ inputs.version }}"
+            helm-charts/charts/simplyblock-operator "$RELEASE_TAG"
 
       - name: Package chart
+        env:
+          RELEASE_TAG: ${{ inputs.version }}
         run: |
-          RELEASE_TAG="${{ inputs.version }}"
           if [ -n "$RELEASE_TAG" ]; then
             # The chart version is semver, so it carries the release tag without
             # its leading "v," and appVersion states the release it installs.

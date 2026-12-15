@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
+name: "Repo: Workflow Checks"
+
+# Tests for the workflows themselves, run when anything under `.github/` changes:
+#   - the image-tag action's test, which runs the tag every image build pushes
+#     and checks that a branch build refuses a tag a release owns (#197);
+#   - check-run-expressions.py, which fails when a run: script expands a ref
+#     name or an input in place instead of reading it from env: (#197).
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/**"
+  pull_request:
+    paths:
+      - ".github/**"
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Workflow checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Test the image-tag action
+        run: bash .github/actions/image-tag/test-image-tag.sh
+
+      - name: Check run scripts for in-place ref names and inputs
+        run: |
+          pip install --quiet pyyaml
+          python3 .github/scripts/check-run-expressions.py .
