@@ -183,6 +183,9 @@ atlas/
 │   └── placementrpc/       PlacementService: served by the operator, called by the CSI controller
 │       ├── placementrpc.go NewServer(Placer), Remote(conn).Place; controllers only
 │       └── placementv1/    the PlacementService protocol (buf-generated, committed)
+├── loopdev/                Attach a file as a loop device (autoclear, direct I/O), find, detach, probe
+│   ├── loopdev.go          Manager.Attach/Find/Detach/Probe, Device (held open until mounted), ErrNoLoopDevices
+│   └── kernel_linux.go     the loop ioctls; kernel_other.go reports no loop devices off Linux
 ├── freeze/                 Hold a device-mapper device suspended under a token, with a deadline
 │   ├── freeze.go           Holds: Freeze/Thaw/Recover, records on disk; a striped volume's snapshot freeze
 │   └── freezerpc/          FreezeService: served by the CSI node plugin, relayed by the operator
