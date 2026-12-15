@@ -138,6 +138,18 @@ spec:
                 matchLabels:
                   app: simplyblock-webappapi
               topologyKey: kubernetes.io/hostname   
+      # The management API answers 202 for a storage node's shutdown and
+      # restart, and a cluster's start, shutdown, activation and expansion,
+      # and runs them on a thread of its own, so they end with the pod. With
+      # the default thirty seconds a roll of this Deployment that met a node
+      # restart ended it and left the node in_restart with nothing working on
+      # it, and the cluster-file annotation above rolls it each time a worker
+      # hosting FoundationDB reboots. A stopping pod waits for its operations
+      # (SB_OPERATION_WAIT_SECONDS) after closing its connections
+      # (SB_CONNECTION_DRAIN_SECONDS); the grace period is their sum and ten
+      # seconds for the process to exit. A pod with nothing in flight stops as
+      # fast as before.
+      terminationGracePeriodSeconds: 290
       {{- if .Values.controlplane.nodeSelector.create }}
       nodeSelector:
         {{ .Values.controlplane.nodeSelector.key }}: {{ .Values.controlplane.nodeSelector.value }}
@@ -194,6 +206,10 @@ spec:
           value: "False"
         - name: FLASK_ENV
           value: "production"
+        - name: SB_OPERATION_WAIT_SECONDS
+          value: "270"
+        - name: SB_CONNECTION_DRAIN_SECONDS
+          value: "10"
         - name: SB_K8S_ADMIN_SERVICE_ACCOUNTS
           {{- $accounts := list (printf "system:serviceaccount:%s:simplyblock-operator" .Release.Namespace) }}
           {{- if .Values.controller.serviceAccountAuth.enabled }}
