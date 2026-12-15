@@ -34,6 +34,7 @@ import (
 	"github.com/simplyblock/atlas/ptr"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/cpinformer/subscriptions"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
@@ -266,21 +267,147 @@ func TestAStatedForceOutranksTheRelocationsDefault(t *testing.T) {
 	}
 }
 
-// A node that has left online has begun its restart, which is the observation
-// this step exists to make. There is nothing left to issue.
+// A node that has left online after the restart was issued has begun it, which
+// is the observation this step exists to make. There is nothing left to issue.
 func TestTheRelocationIsOverWhenTheNodeHasLeftOnline(t *testing.T) {
-	api := aControlPlane().reporting(nodeStatusInRestart)
-	r, _ := anOpsWorld(t, api, aWorker(opsTarget, true))
+	api := aControlPlane()
+	r, apiClient := anOpsWorld(t, api, aWorker(opsTarget, true))
+	if _, err := performing(t, r, aRelocation(), stepRelocating); err != nil {
+		t.Fatalf("relocating: %v", err)
+	}
+	api.reporting(nodeStatusInRestart)
 
-	done, err := performing(t, r, aRelocation(), stepRelocating)
+	done, err := performing(t, r, operationRead(t, apiClient, "a-relocation"), stepRelocating)
 	if err != nil {
 		t.Fatalf("relocating: %v", err)
 	}
 	if !done {
 		t.Error("the step did not finish although the node had left online")
 	}
-	if asked := api.asked("RestartNode"); asked != 0 {
-		t.Errorf("a second restart was issued %d time(s) against a node already restarting", asked)
+	if asked := api.asked("RestartNode"); asked != 1 {
+		t.Errorf("RestartNode was issued %d time(s), want the one that started the restart", asked)
+	}
+}
+
+// The node of a host that died is offline before the relocation begins, and it
+// is the node a relocation is most needed for. Read as a restart already under
+// way, it was never restarted onto the target, and the operation waited for a
+// node nothing was bringing back until its deadline failed it.
+func TestANodeThatIsAlreadyDownIsRestartedOnTheTarget(t *testing.T) {
+	api := aControlPlane().reporting(nodeStatusOffline)
+	r, apiClient := anOpsWorld(t, api, aWorker(opsTarget, true))
+
+	done, err := performing(t, r, aRelocation(), stepRelocating)
+	if err != nil {
+		t.Fatalf("relocating: %v", err)
+	}
+	if done {
+		t.Error("the step finished in the pass that issued the restart")
+	}
+	if len(api.restarts) != 1 {
+		t.Fatalf("%d restarts were issued against a node that is offline, want one", len(api.restarts))
+	}
+	if api.restarts[0].NodeAddress != utils.StorageNodeSetAPIAddress(opsTarget, opsNamespace, atlaskube.ConstantWorkloadNames()) {
+		t.Errorf("the restart names %q, want the target's per-pod address",
+			api.restarts[0].NodeAddress)
+	}
+
+	done, err = performing(t, r, operationRead(t, apiClient, "a-relocation"), stepRelocating)
+	if err != nil {
+		t.Fatalf("relocating: %v", err)
+	}
+	if !done {
+		t.Error("the step did not finish although the restart was issued and the node is not online")
+	}
+	if asked := api.asked("RestartNode"); asked != 1 {
+		t.Errorf("RestartNode was issued %d time(s), want one", asked)
+	}
+}
+
+// A restart this operation did not issue is not the relocation: it ends on the
+// host the node was on. The control plane refuses a second driver without
+// saying so, so the step waits for that restart to be over and issues nothing.
+func TestARestartSomebodyElseIsDrivingIsNotTheRelocation(t *testing.T) {
+	for _, status := range []string{nodeStatusInRestart, nodeStatusInShutdown} {
+		api := aControlPlane().reporting(status)
+		r, _ := anOpsWorld(t, api, aWorker(opsTarget, true))
+
+		done, err := performing(t, r, aRelocation(), stepRelocating)
+		if err != nil {
+			t.Fatalf("relocating a node that is %s: %v", status, err)
+		}
+		if done {
+			t.Errorf("the step finished on a node that is %s by a restart it did not issue", status)
+		}
+		if asked := api.asked("RestartNode"); asked != 0 {
+			t.Errorf("RestartNode was issued %d time(s) into a node that is %s", asked, status)
+		}
+	}
+}
+
+// relocationHeld runs one pass of a new relocation against a cluster the
+// control plane reports degraded, with the relocated node in the given status
+// and the named nodes down, and reports whether the cluster gate held it.
+func relocationHeld(t *testing.T, own string, down ...*simplyblockv1alpha2.StorageNode) bool {
+	t.Helper()
+	ops := aRelocation()
+	ops.Finalizers = []string{OpsFinalizer}
+	objects := []client.Object{ops, aWorker(opsTarget, true),
+		aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC)}
+	for _, node := range down {
+		node.Status.Status = nodeStatusOffline
+		objects = append(objects, node)
+	}
+	r, apiClient := anOpsWorld(t, aControlPlane().reporting(own), objects...)
+	laidOutInDomains(t, apiClient, "1x1")
+
+	var node simplyblockv1alpha2.StorageNode
+	key := client.ObjectKey{Namespace: opsNamespace, Name: opsNodeName}
+	if err := apiClient.Get(context.Background(), key, &node); err != nil {
+		t.Fatalf("reading the node: %v", err)
+	}
+	node.Status.Status = own
+	if err := apiClient.Status().Update(context.Background(), &node); err != nil {
+		t.Fatalf("reporting the node %s: %v", own, err)
+	}
+	r.Clusters = &deliveredCluster{synced: true, reading: subscriptions.ClusterDTO{
+		ID: opsClusterID, Status: utils.ClusterStatusDegraded,
+	}}
+
+	pass(t, r, "a-relocation")
+	return announcedReason(r, ClusterNotReady)
+}
+
+// The node of a host that died is what degrades its cluster, and the relocation
+// is what brings it back. Held until the cluster was active, it waited on the
+// very thing it was there to repair.
+func TestTheRelocationOfANodeThatIsDownIsAdmittedToTheClusterItDegraded(t *testing.T) {
+	if relocationHeld(t, nodeStatusOffline) {
+		t.Error("the relocation was held on a cluster that only its own node degraded")
+	}
+}
+
+// Every node of one failure domain moving to new hosts at once is one domain's
+// worth of unavailability, so none of the relocations waits for another.
+func TestTheRelocationsOfAFailureDomainThatIsDownAreAdmittedTogether(t *testing.T) {
+	if relocationHeld(t, nodeStatusOffline, aNodeIn("node-a2", "worker-a2", rackA)) {
+		t.Error("the relocation was held on a cluster that only its own failure domain degraded")
+	}
+}
+
+// A node down in another failure domain is not something this relocation
+// repairs, and the cluster is not one to restart a node into.
+func TestTheRelocationOfANodeThatIsDownWaitsOnAClusterAnotherDomainDegraded(t *testing.T) {
+	if !relocationHeld(t, nodeStatusOffline, aNodeIn("node-b2", "worker-b2", rackB)) {
+		t.Error("the relocation was admitted although a node of another failure domain is down")
+	}
+}
+
+// A relocation of a node that is still serving takes a node out of a cluster
+// that is already degraded, whichever domain degraded it.
+func TestTheRelocationOfANodeStillServingWaitsOnADegradedCluster(t *testing.T) {
+	if !relocationHeld(t, nodeStatusOnline, aNodeIn("node-a2", "worker-a2", rackA)) {
+		t.Error("the relocation of a node that is online was admitted to a degraded cluster")
 	}
 }
 

@@ -1551,6 +1551,15 @@ node included, and nothing of any other unit is, neither a device nor a node.
 The unit is the failure domain where a domain is the unit and the worker
 everywhere else, so this holds on a cluster counted by worker too.
 
+**A relocation of a node that is down is admitted the same way.** The node of a
+host that died is what degrades its cluster, and the relocation is what brings
+it back: held until the cluster was `active`, it waited on the very thing it was
+there to repair. A `Migrate` whose own node is not `online` is admitted to a
+`degraded` cluster on the two readings above, its own failure domain or its own
+unit being all that is impaired, so the nodes of one failure domain that is down
+are relocated together. A `Migrate` of a node that is still serving takes a node
+out of a cluster that is already degraded, and is held.
+
 Two statuses are not read as a node that is down. A node that is `in_creation`
 has a record in the control plane and holds no chunk yet, so it does not
 account for a degraded cluster. A node that is `removed_failed` stays so for
@@ -2046,7 +2055,7 @@ which is the same primitive a host maintenance uses (§10) aimed somewhere else.
 | Step           | Side effect on entry                                                              | Complete when                          |
 |----------------|-----------------------------------------------------------------------------------|----------------------------------------|
 | `Preparing`    | Clone the node's config onto the target, label the target into the storage plane  | The target's pod is `Ready` and in DNS |
-| `Relocating`   | `POST /storage-nodes/{node}/restart` with the target's `node_address` and `force` | The node has left `online`             |
+| `Relocating`   | `POST /storage-nodes/{node}/restart` with the target's `node_address` and `force` | The restart is issued, node not online |
 | `AwaitingNode` | None                                                                              | The node is `online` again             |
 | `Promoting`    | `POST /storage-nodes/{node}/promote`, then re-point the Kubernetes topology       | The topology re-point has been applied |
 
@@ -2058,16 +2067,29 @@ alone leaves a window in which the restart is issued against a name that does no
 yet exist. The check reads the EndpointSlice through an uncached reader for the
 reason in §5.4.
 
-**The relocation restart is forced by default.** A migration relocates a node that
-is still online, and the control plane rejects a non-forced restart of a node that
-is not already offline. `spec.force` is honored when it is set explicitly, which is
-the one place a default of true is the right one.
+**The relocation restart is forced by default.** A migration may relocate a node
+that is still online, and the control plane rejects a non-forced restart of a node
+that is not already offline. `spec.force` is honored when it is set explicitly,
+which is the one place a default of true is the right one.
+
+**The node does not have to be online.** The node of a host that died is
+`offline` before the relocation begins, and it is the node a relocation is most
+needed for. `Relocating` therefore completes on two things and not one: this
+operation has issued the restart, which the step's claim records, and the node is
+not `online`. A node that is not `online` read alone as a restart under way was
+never restarted onto the target, and the operation waited in `AwaitingNode` for a
+node nothing was bringing back until its deadline failed it. A node that is
+`in_restart` or `in_shutdown` before the restart is issued is somebody else's
+transition: the control plane refuses a second driver without saying so, and that
+restart ends on the host the node was on, so the step waits for it and issues
+nothing. The cluster gate admits such a relocation to the cluster its own node
+degraded (§7.1).
 
 **`Relocating` and `AwaitingNode` are two steps because one would race.** The
 restart is asynchronous, so a node that is still reporting `online` immediately
 after the call may be reporting the state from before it. `Relocating` completes
-when the node has left `online`, which is the observation that the restart has
-actually started, and `AwaitingNode` completes when it is back. Collapsing them
+when the node is not `online` after the call, which is the observation that the
+restart has actually started, and `AwaitingNode` completes when it is back. Collapsing them
 means `/promote` can be issued while the restart's own node writes are still in
 flight, and the relocated devices are left stuck in `new`.
 

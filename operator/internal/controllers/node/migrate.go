@@ -13,6 +13,9 @@
 // The mechanism is a control-plane restart pointed at a different node_address,
 // which is the same primitive a host maintenance uses aimed somewhere else.
 //
+// The node does not have to be online. The node of a host that died is offline,
+// and the relocation restarts it on the target as it does a node still serving.
+//
 // Relocating and AwaitingNode are two steps because one would race. The restart is
 // asynchronous, so a node still reporting online immediately after the call may be
 // reporting the state from before it. This is the one place in the design where a
@@ -136,11 +139,22 @@ func (r *StorageNodeOpsReconciler) migratePrepare(
 	return r.Workload.PublishedInDNS(ctx, node.Namespace, node.Spec.ClusterRef, target)
 }
 
-// migrateRelocate issues the restart pointed at the target and completes when the
-// node has left online, which is the observation that the restart has actually
-// started.
+// migrateRelocate issues the restart pointed at the target and completes when
+// that restart has been issued and the node is not online, which is the
+// observation that the restart has actually started.
 //
-// The restart is forced by default. A migration relocates a node that is still
+// Both halves are needed. A node that is not online has not necessarily been
+// restarted by this operation: the node of a host that died is offline before the
+// relocation begins, and it is the node a relocation is most needed for. Read as
+// a restart already under way, it was never restarted onto the target, and the
+// operation waited until its deadline for a node nothing was bringing back. The
+// claim the call takes is the record that it was made (relocationIssued).
+//
+// A node somebody else is taking through a shutdown or a restart is waited on
+// and not restarted: the control plane refuses a second driver without saying
+// so, and that restart ends on the host the node was on.
+//
+// The restart is forced by default. A migration may relocate a node that is still
 // online, and the control plane rejects a non-forced restart of a node that is not
 // already offline. spec.force is honored when it is set explicitly, which is the
 // one place a default of true is the right one (§9).
@@ -154,8 +168,11 @@ func (r *StorageNodeOpsReconciler) migrateRelocate(
 	if err != nil {
 		return false, err
 	}
-	if reading.Status != nodeStatusOnline {
+	if reading.Status != nodeStatusOnline && relocationIssued(ops) {
 		return true, nil
+	}
+	if reading.Status == nodeStatusInRestart || reading.Status == nodeStatusInShutdown {
+		return false, nil
 	}
 
 	force := true
@@ -180,6 +197,14 @@ func (r *StorageNodeOpsReconciler) migrateRelocate(
 		return nil
 	})
 	return false, err
+}
+
+// relocationIssued reports whether this operation has made its relocation
+// restart, which the claim on the step records: the claim is written before the
+// call and kept for as long as the operation stays in the step (snapshotOf).
+func relocationIssued(ops *simplyblockv1alpha2.StorageNodeOps) bool {
+	claim := ops.Status.Step.Claim
+	return claim != nil && claim.State == ops.Status.Step.State
 }
 
 // migrateAwaitNode waits for the node to be online again, on the host it was
