@@ -194,6 +194,12 @@ foreign backup is asserted here about a discovered one.
 | U-86 | A reference that leaves the operation's namespace needs the requester's access, and one that stays asks nothing | Negative | `TestARestoreReachingAcrossNamespacesNeedsTheRequestersAccess` |
 | U-87 | Operations of one name in different namespaces take turns on one backup                                         | Negative | `TestRestoresOfOneBackupFromTwoNamespacesTakeTurns`            |
 
+### User Roles
+
+| #    | Scenario                                                                                                                       | Type       | Test                                                     |
+|------|--------------------------------------------------------------------------------------------------------------------------------|------------|----------------------------------------------------------|
+| U-91 | No shipped Role or ClusterRole, in Kustomize or in the chart, grants every verb or every resource on a simplyblock kind (#192) | Regression | `TestNoShippedRoleGrantsWildcardsOnSimplyblockResources` |
+
 ---
 
 ---
