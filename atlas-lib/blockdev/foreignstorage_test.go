@@ -108,7 +108,8 @@ func TestBlueStoreMagicAwayFromTheStartIsNotCeph(t *testing.T) {
 
 // U-72: a ceph-volume LVM OSD is an LVM physical volume whose metadata carries
 // the Ceph tags. It is named as Ceph's rather than as a bare physical volume,
-// so the LVM layer does not take it for one it may label.
+// so the LVM layer does not take it for one it may label. It stays a stack
+// layer, which every layer refuses to format over, an encrypted one included.
 func TestCephVolumeLVMIsNamedAsCeph(t *testing.T) {
 	s := newSynth(8<<20, MinRegionSize)
 	lvmLabel(s, 512)
@@ -120,8 +121,8 @@ tags = ["ceph.osd_id=3", "ceph.cluster_fsid=1a2b3c4d-0000-4000-8000-0123456789ab
 `))
 
 	got := readOf(t, s)
-	if got.Content != ContentForeign || got.Type != "ceph_volume" {
-		t.Fatalf("a physical volume tagged by ceph-volume reads as %s %q, want Foreign ceph_volume",
+	if got.Content != ContentStackLayer || got.Type != "ceph_volume" {
+		t.Fatalf("a physical volume tagged by ceph-volume reads as %s %q, want StackLayer ceph_volume",
 			got.Content, got.Type)
 	}
 	if !strings.Contains(got.Detail, "1a2b3c4d-0000-4000-8000-0123456789ab") {
