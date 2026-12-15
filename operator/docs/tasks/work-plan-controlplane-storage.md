@@ -115,7 +115,7 @@ Apply Appendix A of the design to `operator/api/v1alpha2/controlplane_types.go`.
 **Depends on:** —
 **Labels:** csi, enhancement, high
 **Design:** §5.1, §5.2, §5.4, §5.7
-**Scenarios:** U-01, U-02, U-03, U-04, U-05, U-06, U-07, U-08, U-09
+**Scenarios:** U-01, U-02, U-03, U-04, U-06, U-07, U-09, U-110, U-111
 **Size:** M
 
 Add `csi-driver/cmd/controlplane-storage/` and `csi-driver/internal/controlplanestorage/`. The binary takes `--endpoint`, `--node-id`, `--root`, `--allowed-namespace`, and `--reserve-percent`, and serves the identity service, `NodeGetInfo` with the single topology segment `topology.controlplane-storage.csi.simplyblock.io/node`, the capabilities of design §5.7, and `GetCapacity` from the formula of §5.4, with `statfs` behind an interface. Build it in `csi-driver/deploy/image/Dockerfile` next to `spdkcsi` and install it as `/app/controlplane-storage`. The binary makes no control-plane call and imports nothing from the control-plane client.
@@ -123,7 +123,7 @@ Add `csi-driver/cmd/controlplane-storage/` and `csi-driver/internal/controlplane
 **Acceptance criteria**
 
 - [ ] The `spdkcsi` image contains `/app/controlplane-storage`, built for every platform the image targets
-- [ ] U-01 to U-09 pass
+- [ ] U-01 to U-04, U-06, U-07, U-09, U-110, and U-111 pass
 - [ ] `go list -deps ./cmd/controlplane-storage` names no `atlas-lib/controlplane` package
 - [ ] `golangci-lint run` in `csi-driver` reports nothing new
 
@@ -132,14 +132,14 @@ Add `csi-driver/cmd/controlplane-storage/` and `csi-driver/internal/controlplane
 **Depends on:** W-01, W-04
 **Labels:** csi, enhancement, high
 **Design:** §5.3, §5.3.1, §5.3.2, §5.3.3, §5.5
-**Scenarios:** U-10, U-11, U-12, U-13, U-14, U-15, U-16, U-17, U-18, U-19, U-20, U-21, U-22, U-23, U-24, U-25, U-26, U-27, U-28, U-29
+**Scenarios:** U-05, U-08, U-10, U-11, U-12, U-13, U-14, U-15, U-16, U-17, U-18, U-19, U-20, U-21, U-22, U-23, U-24, U-25, U-26, U-27, U-28, U-29
 **Size:** M
 
 Implement `CreateVolume` and `DeleteVolume` in `csi-driver/internal/controlplanestorage/`. `CreateVolume` checks the namespace from `csi.storage.k8s.io/pvc/namespace` against `--allowed-namespace`, repeats the capacity computation under a node-wide mutex, probes for loop devices with `loopdev`, and creates either a preallocated, ext4-formatted image or a directory. It writes the metadata file through a temporary name and a rename, and returns the backing in the volume context as `storage.simplyblock.io/backing`. Commands run through a runner interface so the tests script `fallocate` and `mkfs.ext4`. Every call is idempotent as design §5.5 states, including the cleanup of an image left without metadata.
 
 **Acceptance criteria**
 
-- [ ] U-10 to U-29 pass against a temporary root
+- [ ] U-05, U-08, and U-10 to U-29 pass against a temporary root
 - [ ] A request exactly equal to the available capacity is accepted, and one byte more is refused with `ResourceExhausted`
 - [ ] `DeleteVolume` of a loop-file volume with an attached device fails with `FailedPrecondition`
 

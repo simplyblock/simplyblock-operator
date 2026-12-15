@@ -28,18 +28,17 @@ The driver's services run against a temporary root directory and a scripted comm
 
 File: `csi-driver/internal/controlplanestorage/capacity_test.go` (planned)
 
-| #    | Scenario                                                                                                                            | Type     | Test |
-|------|-------------------------------------------------------------------------------------------------------------------------------------|----------|------|
-| U-01 | Loop-file volumes only: `available = free − 15% of size`, and the loop files are not counted a second time                          | Positive | —    |
-| U-02 | Two directory volumes: their requested sizes are subtracted in full                                                                 | Positive | —    |
-| U-03 | Empty root, no volumes: `available = free − reserve`                                                                                | Boundary | —    |
-| U-04 | A request exactly equal to `available` is accepted                                                                                  | Boundary | —    |
-| U-05 | A request one byte larger than `available` fails `ResourceExhausted`, and no file, directory, or metadata is created                | Boundary | —    |
-| U-06 | `free` below the reserve: `available` is zero, never negative, and every request is refused                                         | Boundary | —    |
-| U-07 | `GetCapacity` returns `available` as both `available_capacity` and `maximum_volume_size`                                            | Positive | —    |
-| U-08 | Two concurrent `CreateVolume` calls, each fitting alone but not together: exactly one succeeds, the other fails `ResourceExhausted` | Negative | —    |
-| U-09 | `--reserve-percent` of 0 is accepted, and 100 or more, or a negative value, makes the binary exit at startup with the flag named    | Boundary | —    |
-
+| #    | Scenario                                                                                                                            | Type     | Test                                             |
+|------|-------------------------------------------------------------------------------------------------------------------------------------|----------|--------------------------------------------------|
+| U-01 | Loop-file volumes only: `available = free − 15% of size`, and the loop files are not counted a second time                          | Positive | `TestAvailableDoesNotCountLoopFilesTwice`        |
+| U-02 | Two directory volumes: their requested sizes are subtracted in full                                                                 | Positive | `TestAvailableSubtractsDirectoryVolumesInFull`   |
+| U-03 | Empty root, no volumes: `available = free − reserve`                                                                                | Boundary | `TestAvailableOnAnEmptyRootIsFreeLessTheReserve` |
+| U-04 | A request exactly equal to `available` is accepted                                                                                  | Boundary | `TestARequestExactlyEqualToAvailableIsAdmitted`  |
+| U-05 | A request one byte larger than `available` fails `ResourceExhausted`, and no file, directory, or metadata is created                | Boundary | —                                                |
+| U-06 | `free` below the reserve: `available` is zero, never negative, and every request is refused                                         | Boundary | `TestFreeBelowTheReserveOffersNothing`           |
+| U-07 | `GetCapacity` returns `available` as both `available_capacity` and `maximum_volume_size`                                            | Positive | `TestGetCapacityReportsAvailableAsBothFields`    |
+| U-08 | Two concurrent `CreateVolume` calls, each fitting alone but not together: exactly one succeeds, the other fails `ResourceExhausted` | Negative | —                                                |
+| U-09 | `--reserve-percent` of 0 is accepted, and 100 or more, or a negative value, makes the binary exit at startup with the flag named    | Boundary | `TestReservePercentIsValidatedAtStartup`         |
 ### Backing Selection (design §5.3.3)
 
 File: `csi-driver/internal/controlplanestorage/backing_test.go` (planned)
@@ -51,7 +50,6 @@ File: `csi-driver/internal/controlplanestorage/backing_test.go` (planned)
 | U-12 | `LOOP_CTL_GET_FREE` fails: `Directory`                                                                                 | Negative | —    |
 | U-13 | The backing in the volume context and in the metadata file agree for both backings                                     | Positive | —    |
 | U-14 | The probe runs per call: a probe failing on one call and succeeding on the next yields `Directory` and then `LoopFile` | Boundary | —    |
-
 ### CreateVolume and DeleteVolume (design §5.5)
 
 File: `csi-driver/internal/controlplanestorage/controller_test.go` (planned)
@@ -73,7 +71,6 @@ File: `csi-driver/internal/controlplanestorage/controller_test.go` (planned)
 | U-27 | `DeleteVolume` of a directory volume removes the directory and its contents                                                                 | Positive | —    |
 | U-28 | `DeleteVolume` of a volume that does not exist succeeds, with no runner call                                                                | Negative | —    |
 | U-29 | The metadata file is written to a temporary name and renamed: an interrupted write leaves no partial metadata file                          | Negative | —    |
-
 ### Node Service (design §5.3, §5.5)
 
 File: `csi-driver/internal/controlplanestorage/node_test.go` (planned)
@@ -91,7 +88,6 @@ File: `csi-driver/internal/controlplanestorage/node_test.go` (planned)
 | U-38 | `NodeGetVolumeStats` of a directory volume walks the directory at most once a minute: a second call within the minute returns the cached usage | Boundary | —    |
 | U-39 | `NodeGetInfo` returns the node name and the segment `topology.controlplane-storage.csi.simplyblock.io/node=<node>`                             | Positive | —    |
 | U-40 | The advertised capabilities are exactly those of design §5.7: no expansion, snapshot, or clone capability                                      | Negative | —    |
-
 ### Class Choice (design §6.6)
 
 File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` (planned), and the existing `prerequisites_eks_test.go` and `install_test.go`
@@ -105,7 +101,6 @@ File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` 
 | U-45 | `FoundationDBCluster` exists and no class is set anywhere: nothing is recorded, and the claim templates keep naming no class                                   | Negative | `TestAnUnsetStorageClassIsAbsentRatherThanEmpty`                                                                    |
 | U-46 | The spec names `simplyblock-controlplane-storage`: the driver's objects are applied                                                                            | Positive | —                                                                                                                   |
 | U-47 | The spec names another class: the driver's objects are not applied, and no object of the driver is read or written                                             | Negative | —                                                                                                                   |
-
 ### Driver Objects and Placement (design §6.1 to §6.5)
 
 File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` (planned)
@@ -125,7 +120,6 @@ File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` 
 | U-58 | A default-class annotation added to the class by someone else is removed on the next pass                                                                   | Negative | —    |
 | U-59 | The policy binding's `namespaceSelector` excludes the ControlPlane's namespace and no other                                                                 | Positive | —    |
 | U-60 | The SCC RoleBinding is built on OpenShift only                                                                                                              | Negative | —    |
-
 ### Status and Orphaned PVs (design §4.2, §6.8)
 
 File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` (planned)
@@ -141,7 +135,6 @@ File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` 
 | U-67 | The node exists but is `NotReady`: the PV is untouched, with no write recorded by the fake client                                        | Negative | —    |
 | U-68 | The node is gone but the PV is `Bound`: untouched                                                                                        | Negative | —    |
 | U-69 | A PV of another driver whose node is gone: untouched                                                                                     | Negative | —    |
-
 ### local-path Retirement (design §4.3, §11)
 
 File: `operator/internal/controllers/controlplane/prerequisites_test.go`
@@ -154,7 +147,6 @@ File: `operator/internal/controllers/controlplane/prerequisites_test.go`
 | U-73 | The flag off: an operator-installed local-path-provisioner is neither upgraded nor touched                                                                 | Negative   | —    |
 | U-74 | An existing install whose claims name no class, and no `rancher.io/local-path` class: `LocalPathProvisionerMissing`, nothing installed                     | Negative   | —    |
 | U-75 | A local-path-provisioner without the operator's installed-by label is never upgraded, whatever the flag says                                               | Negative   | —    |
-
 ### Platform Storage (design §6.6)
 
 File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` (planned)
@@ -169,7 +161,6 @@ File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` 
 | U-81     | GKE with no class of `pd.csi.storage.gke.io`: `simplyblock-controlplane-storage` is recorded                                                                                                             | Negative | —    |
 | U-82     | Two default classes: the most recently created one decides                                                                                                                                               | Boundary | —    |
 | U-83     | No default class and a vanilla distribution: `simplyblock-controlplane-storage` is recorded                                                                                                              | Boundary | —    |
-
 ### Install Steps (design §6.9)
 
 File: `operator/internal/controllers/controlplane/graphs_test.go` and `controlplane_storage_test.go` (planned)
@@ -187,7 +178,6 @@ File: `operator/internal/controllers/controlplane/graphs_test.go` and `controlpl
 | U-92 | Recorded at `ApplyingFoundationDB` with no `FoundationDBCluster` and no class: the machine moves back to `ApplyingStorage`              | Positive | —    |
 | U-93 | Recorded at `ApplyingFoundationDB` with the `FoundationDBCluster` present: the step is kept                                             | Negative | —    |
 | U-94 | The two new steps carry the 10 and 15 minute budgets in `installStepBudgets`                                                            | Positive | —    |
-
 ### Reserve Configuration (design §4.5, §5.4)
 
 File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` (planned), and a `helm template` render of the chart
@@ -197,7 +187,6 @@ File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` 
 | U-95 | `reservePercent` reaches the plugin as `--reserve-percent`, and an unset field gives `15`                        | Positive | —    |
 | U-96 | A changed `reservePercent` changes the DaemonSet's argument, and nothing else in the pod template                | Positive | —    |
 | U-97 | The chart renders `controlplane.localStorage.reservePercent` into the ControlPlane, and its default renders `15` | Positive | —    |
-
 ### Loop Detection and SELinux (design §5.3.2, §5.3.3)
 
 File: `csi-driver/internal/controlplanestorage/backing_test.go` (planned)
@@ -211,7 +200,6 @@ File: `csi-driver/internal/controlplanestorage/backing_test.go` (planned)
 | U-109 | The host's `/etc/modprobe.d` refuses `loop`: `modprobe` is run with the host's configuration, fails, and the volume gets `Directory` | Negative            | —    |
 | U-102 | SELinux enforcing: a directory volume is labeled `container_file_t`. Permissive, or no `/sys/fs/selinux`: no label call is made      | Positive + Negative | —    |
 | U-103 | A loop-file volume is never labeled by the driver                                                                                    | Negative            | —    |
-
 ### Environment Allowlist (design §6.6)
 
 File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` (planned)
@@ -223,7 +211,14 @@ File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` 
 | U-106 | A vanilla distribution with provider `aws` and a default class of `ebs.csi.aws.com`: not allowlisted, `simplyblock-controlplane-storage` is recorded | Negative | —    |
 | U-107 | OpenShift without a provider (bare metal): `simplyblock-controlplane-storage` is recorded                                                            | Negative | —    |
 | U-108 | EKS whose nodes carry no `providerID`: not allowlisted, `simplyblock-controlplane-storage` is recorded                                               | Boundary | —    |
+### Identity and Configuration (design §5.1, §5.2, §5.7)
 
+File: `csi-driver/internal/controlplanestorage/capacity_test.go`
+
+| #     | Scenario                                                                                                                                                                                | Type     | Test                                                |
+|-------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|-----------------------------------------------------|
+| U-110 | `NodeGetInfo` reports the node as its own segment under `topology.controlplane-storage.csi.simplyblock.io/node`, and the advertised capabilities are those of design §5.7 and no others | Positive | `TestTheDriverReportsItsNodeSegmentAndCapabilities` |
+| U-111 | Without `--node-id`, `--root`, or `--allowed-namespace` the binary exits at startup naming the missing flag                                                                             | Negative | `TestValidateRequiresTheNodeRootAndNamespace`       |
 ---
 
 ## 2. `atlas-lib` Unit Tests
@@ -234,25 +229,23 @@ File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` 
 
 File: `atlas-lib/loopdev/loopdev_test.go` (planned)
 
-| #    | Scenario                                                                                              | Type     | Test |
-|------|-------------------------------------------------------------------------------------------------------|----------|------|
-| L-01 | The device attached to a file is found through `loop/backing_file`                                    | Positive | —    |
-| L-02 | No device is attached to the file: not found, and no error                                            | Negative | —    |
-| L-03 | A device whose backing file reads `<path> (deleted)` does not match `<path>`                          | Boundary | —    |
-| L-04 | Attach requests direct I/O and autoclear, and the recorded flags carry both                           | Positive | —    |
-| L-05 | `/dev/loop-control` missing: the probe returns an error the driver classifies as "no loop devices"    | Negative | —    |
-| L-06 | Attaching succeeds but enabling direct I/O fails: the device is detached again and the error returned | Negative | —    |
-
+| #    | Scenario                                                                                              | Type     | Test                                                      |
+|------|-------------------------------------------------------------------------------------------------------|----------|-----------------------------------------------------------|
+| L-01 | The device attached to a file is found through `loop/backing_file`                                    | Positive | `TestFindReturnsTheDeviceAFileIsAttachedTo`               |
+| L-02 | No device is attached to the file: not found, and no error                                            | Negative | `TestFindReportsAnUnattachedFileAsNotFound`               |
+| L-03 | A device whose backing file reads `<path> (deleted)` does not match `<path>`                          | Boundary | `TestFindDoesNotMatchADeletedBackingFile`                 |
+| L-04 | Attach requests direct I/O and autoclear, and the recorded flags carry both                           | Positive | `TestAttachSetsAutoclearAndDirectIOAndKeepsTheDeviceOpen` |
+| L-05 | `/dev/loop-control` missing: the probe returns an error the driver classifies as "no loop devices"    | Negative | `TestProbeWithoutAControlDeviceReportsNoLoopDevices`      |
+| L-06 | Attaching succeeds but enabling direct I/O fails: the device is detached again and the error returned | Negative | `TestAttachDetachesAgainWhenDirectIOFails`                |
 ### Provider Detection (design §6.6)
 
 File: `atlas-lib/inventory/environment_test.go`
 
-| #    | Scenario                                                                                                               | Type     | Test |
-|------|------------------------------------------------------------------------------------------------------------------------|----------|------|
-| L-07 | `providerID` prefixes `aws://`, `gce://`, `azure://`, and `oci://` give the providers `aws`, `gce`, `azure`, and `oci` | Positive | —    |
-| L-08 | No node carries a `providerID`, or the prefix is unknown: no provider                                                  | Negative | —    |
-| L-09 | Two nodes name different providers: no provider. One node without a `providerID` beside others naming `aws`: `aws`     | Boundary | —    |
-
+| #    | Scenario                                                                                                               | Type     | Test                                                        |
+|------|------------------------------------------------------------------------------------------------------------------------|----------|-------------------------------------------------------------|
+| L-07 | `providerID` prefixes `aws://`, `gce://`, `azure://`, and `oci://` give the providers `aws`, `gce`, `azure`, and `oci` | Positive | `TestDetectEnvironmentReadsTheProviderFromTheProviderID`    |
+| L-08 | No node carries a `providerID`, or the prefix is unknown: no provider                                                  | Negative | `TestDetectEnvironmentHasNoProviderWithoutAKnownProviderID` |
+| L-09 | Two nodes name different providers: no provider. One node without a `providerID` beside others naming `aws`: `aws`     | Boundary | `TestDetectEnvironmentNeedsEveryNodeToNameTheSameProvider`  |
 ---
 
 ## 3. Integration Tests
@@ -267,7 +260,6 @@ The ControlPlane reconcile loop runs against `envtest`, whose API server enforce
 | I-02 | Existing install with a `FoundationDBCluster` and no class: none of the driver's objects is created, and the status is unchanged                                | Negative | —    |
 | I-03 | A second pass over an installed control plane writes nothing: every object keeps its `resourceVersion`                                                          | Negative | —    |
 | I-04 | Operator restart after the class was recorded and before the database was applied: the same class is used, and no object is created twice                       | Positive | —    |
-
 ### Reservation (design §6.5)
 
 | #    | Scenario                                                                                      | Type     | Test |
@@ -275,7 +267,6 @@ The ControlPlane reconcile loop runs against `envtest`, whose API server enforce
 | I-05 | A PVC naming the class in another namespace is rejected at creation with the policy's message | Negative | —    |
 | I-06 | A PVC naming the class in the ControlPlane's namespace is admitted                            | Positive | —    |
 | I-07 | A PVC naming the class in the plugin's own namespace is rejected                              | Negative | —    |
-
 ### Placement, Status, and Orphans (design §4.2, §6.2, §6.8)
 
 | #    | Scenario                                                                                                                                                 | Type     | Test |
@@ -285,21 +276,18 @@ The ControlPlane reconcile loop runs against `envtest`, whose API server enforce
 | I-10 | A `Released` PV for a deleted Node is removed. A `Released` PV for an existing Node is kept                                                              | Positive | —    |
 | I-11 | The plugin's namespace is deleted: the next pass recreates it and its objects                                                                            | Negative | —    |
 | I-12 | OpenShift API groups served and the SCC binding forbidden: the step fails with the API server's message, `ControlPlaneStorageUnavailable`, and a requeue | Negative | —    |
-
 ### Install Steps (design §4.4, §6.9)
 
-| #    | Scenario                                                                                                                                                                                           | Type                | Test |
-|------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------|------|
-| I-13 | `status.step` accepts `ApplyingStorage` and `AwaitingStorage` and still rejects an unknown step                                                                                                    | Positive + Negative | —    |
-| I-14 | A cluster whose nodes report GKE and whose default class is `pd.csi.storage.gke.io`: both storage steps pass, no object of this driver exists, and the FoundationDB claim template names the class | Positive            | —    |
-| I-15 | `AwaitingStorage` holds with `AwaitingDependency` events until the test marks the DaemonSet ready and creates the capacity objects, then the `FoundationDBCluster` is applied                      | Positive            | —    |
-
+| #    | Scenario                                                                                                                                                                                           | Type                | Test                                       |
+|------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------|--------------------------------------------|
+| I-13 | `status.step` accepts `ApplyingStorage` and `AwaitingStorage` and still rejects an unknown step                                                                                                    | Positive + Negative | `TestControlPlaneCELAdmitsTheStorageSteps` |
+| I-14 | A cluster whose nodes report GKE and whose default class is `pd.csi.storage.gke.io`: both storage steps pass, no object of this driver exists, and the FoundationDB claim template names the class | Positive            | —                                          |
+| I-15 | `AwaitingStorage` holds with `AwaitingDependency` events until the test marks the DaemonSet ready and creates the capacity objects, then the `FoundationDBCluster` is applied                      | Positive            | —                                          |
 ### Reserve Validation (design §4.5)
 
-| #    | Scenario                                                                           | Type     | Test |
-|------|------------------------------------------------------------------------------------|----------|------|
-| I-16 | `reservePercent` of 0 and 90 is admitted, 91 and -1 are rejected by the API server | Boundary | —    |
-
+| #    | Scenario                                                                           | Type     | Test                                  |
+|------|------------------------------------------------------------------------------------|----------|---------------------------------------|
+| I-16 | `reservePercent` of 0 and 90 is admitted, 91 and -1 are rejected by the API server | Boundary | `TestControlPlaneCELBoundsTheReserve` |
 ---
 
 ## 4. E2E Tests
@@ -315,7 +303,6 @@ Run against a live cluster with the operator installed from this branch. Data-pa
 | E-03 | A node holding a FoundationDB process reboots: the process returns on the same node with its key range intact, and the loop device is attached again      | Positive | —    |
 | E-04 | A node is drained and deleted: fdb-kubernetes-operator places a new process elsewhere, the key range stays readable, and the released PV is removed       | Positive | —    |
 | E-05 | A PVC naming the class in another namespace is rejected                                                                                                   | Negative | —    |
-
 ### Capacity and Placement (design §5.4, §6.2)
 
 | #    | Scenario                                                                                                                                                              | Type     | Test |
@@ -324,26 +311,22 @@ Run against a live cluster with the operator installed from this branch. Data-pa
 | E-07 | Single-node cluster: all three FoundationDB processes' volumes come from one filesystem, and the reserve still holds                                                  | Boundary | —    |
 | E-08 | Five or more nodes with a FoundationDB node selector naming a subset: plugin pods run on the union of that subset and the control plane's placement, and nowhere else | Positive | —    |
 | E-09 | Operator upgrade while FoundationDB runs: the plugin rolls one node at a time, no FoundationDB process restarts, and every mount survives                             | Positive | —    |
-
 ### Namespace Lifecycle (design §6.1)
 
 | #    | Scenario                                                                                                                                                                                           | Type       | Test |
 |------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------|------|
 | E-10 | Deleting the control plane's namespace completes without manual help: every volume is unmounted and deleted. This is the deadlock the bundled hostpath driver caused when it ran in that namespace | Regression | —    |
-
 ### Platform Storage (design §6.6)
 
 | #    | Scenario                                                                                                         | Type     | Test |
 |------|------------------------------------------------------------------------------------------------------------------|----------|------|
 | E-11 | Fresh install on GKE: no object of this driver is created, and every control-plane claim binds on `standard-rwo` | Positive | —    |
 | E-12 | Fresh install on OpenShift on AWS: the default `gp3-csi` class is used, and no object of this driver is created  | Positive | —    |
-
 ### Loop Detection (design §5.3.3)
 
 | #    | Scenario                                                                                        | Type     | Test |
 |------|-------------------------------------------------------------------------------------------------|----------|------|
 | E-13 | A node with `loop` unloaded: the plugin loads it, and the node's volumes get `LoopFile` backing | Positive | —    |
-
 ---
 
 ## 5. Manual Scenarios and Test Concepts
@@ -411,13 +394,13 @@ Run against a live cluster with the operator installed from this branch. Data-pa
 
 ## 7. Coverage Summary
 
-| Class       | Scenarios | Covered | Not covered                                       |
-|-------------|-----------|---------|---------------------------------------------------|
-| Unit (`U-`) | 109       | 2       | every row but U-44, U-45, and the superseded U-79 |
-| Unit (`L-`) | 9         | 0       | L-01 … L-09                                       |
-| Integration | 16        | 0       | I-01 … I-16                                       |
-| E2E         | 13        | 0       | E-01 … E-13                                       |
-| Manual      | 4         | 0       | M-01 … M-04                                       |
+| Class       | Scenarios | Covered | Not covered                                                                |
+|-------------|-----------|---------|----------------------------------------------------------------------------|
+| Unit (`U-`) | 110       | 11      | U-05, U-08, U-10 … U-43, U-46 … U-78, U-80 … U-109 (U-44 and U-45 in part) |
+| Unit (`L-`) | 9         | 9       | none                                                                       |
+| Integration | 16        | 2       | I-01 … I-12, I-14, I-15                                                    |
+| E2E         | 13        | 0       | E-01 … E-13                                                                |
+| Manual      | 4         | 0       | M-01 … M-04                                                                |
 
 U-79 is superseded and counted in neither column's work. U-44 and U-45 are covered for the behavior that exists today: the gp3 choice on EKS and the absent class field. Their new halves (the driver not being applied, and nothing recorded on an existing install) need assertions added to those tests.
 
@@ -425,18 +408,17 @@ U-79 is superseded and counted in neither column's work. U-44 and U-45 are cover
 
 ## 8. What Is Not Yet Covered
 
-| #                                      | Gap                                                                                                           | Reason                                                                                  |
-|----------------------------------------|---------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------|
-| U-01 … U-43, U-46 … U-78, U-80 … U-109 | Every driver, builder, status, retirement, platform, install-step, reserve, detection, and allowlist scenario | The design is a draft and nothing is implemented                                        |
-| U-44, U-45                             | The new halves of the two rows (driver not applied, nothing recorded)                                         | Not implemented. The existing tests cover the behavior that exists today                |
-| L-01 … L-09                            | `atlas-lib/loopdev` and provider detection in `atlas-lib/inventory`                                           | Not written                                                                             |
-| I-01 … I-16                            | Reconcile loop and API validation                                                                             | Not implemented                                                                         |
-| E-01 … E-13                            | Live cluster                                                                                                  | Not implemented                                                                         |
-| M-01                                   | SELinux relabeling of a directory volume                                                                      | Needs an OpenShift node with loop devices removed                                       |
-| M-02                                   | Directory fallback end to end                                                                                 | Needs a node whose `loop` module can be blocked, which the e2e clusters cannot do today |
-| M-03                                   | Full power loss                                                                                               | Needs power control over every node                                                     |
-| M-04                                   | Upgrade of a local-path install                                                                               | Needs an install of the previous release, which the upgrade suite does not script yet   |
-| —                                      | 100 or more volumes per node                                                                                  | The control plane creates at most a handful of volumes per node                         |
-| —                                      | Plugin restart during `CreateVolume`                                                                          | Covered by idempotency in unit tests (U-17, U-19), not reproduced live                  |
-| —                                      | EKS end to end                                                                                                | The driver is not used on EKS (design §6.6), and U-44 covers the choice                 |
-| —                                      | AKS and OKE end to end                                                                                        | The class choice is covered by U-77 and U-78, and GKE (E-11) runs the same path live    |
+| #                                                  | Gap                                                                   | Reason                                                                                  |
+|----------------------------------------------------|-----------------------------------------------------------------------|-----------------------------------------------------------------------------------------|
+| U-05, U-08, U-10 … U-43, U-46 … U-78, U-80 … U-109 | Unit scenarios not yet implemented                                    | Not implemented yet                                                                     |
+| U-44, U-45                                         | The new halves of the two rows (driver not applied, nothing recorded) | Not implemented. The existing tests cover the behavior that exists today                |
+| I-01 … I-12, I-14, I-15                            | Reconcile loop and API validation                                     | Not implemented yet                                                                     |
+| E-01 … E-13                                        | Live cluster                                                          | Not implemented yet                                                                     |
+| M-01                                               | SELinux relabeling of a directory volume                              | Needs an OpenShift node with loop devices removed                                       |
+| M-02                                               | Directory fallback end to end                                         | Needs a node whose `loop` module can be blocked, which the e2e clusters cannot do today |
+| M-03                                               | Full power loss                                                       | Needs power control over every node                                                     |
+| M-04                                               | Upgrade of a local-path install                                       | Needs an install of the previous release, which the upgrade suite does not script yet   |
+| —                                                  | 100 or more volumes per node                                          | The control plane creates at most a handful of volumes per node                         |
+| —                                                  | Plugin restart during `CreateVolume`                                  | Covered by idempotency in unit tests (U-17, U-19), not reproduced live                  |
+| —                                                  | EKS end to end                                                        | The driver is not used on EKS (design §6.6), and U-44 covers the choice                 |
+| —                                                  | AKS and OKE end to end                                                | The class choice is covered by U-77 and U-78, and GKE (E-11) runs the same path live    |
