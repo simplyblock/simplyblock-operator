@@ -115,7 +115,7 @@ Apply Appendix A of the design to `operator/api/v1alpha2/controlplane_types.go`.
 **Depends on:** —
 **Labels:** csi, enhancement, high
 **Design:** §5.1, §5.2, §5.4, §5.7
-**Scenarios:** U-01, U-02, U-03, U-04, U-06, U-07, U-09, U-110, U-111
+**Scenarios:** U-01, U-02, U-03, U-04, U-06, U-07, U-09, U-39, U-40, U-111
 **Size:** M
 
 Add `csi-driver/cmd/controlplane-storage/` and `csi-driver/internal/controlplanestorage/`. The binary takes `--endpoint`, `--node-id`, `--root`, `--allowed-namespace`, and `--reserve-percent`, and serves the identity service, `NodeGetInfo` with the single topology segment `topology.controlplane-storage.csi.simplyblock.io/node`, the capabilities of design §5.7, and `GetCapacity` from the formula of §5.4, with `statfs` behind an interface. Build it in `csi-driver/deploy/image/Dockerfile` next to `spdkcsi` and install it as `/app/controlplane-storage`. The binary makes no control-plane call and imports nothing from the control-plane client.
@@ -123,7 +123,7 @@ Add `csi-driver/cmd/controlplane-storage/` and `csi-driver/internal/controlplane
 **Acceptance criteria**
 
 - [ ] The `spdkcsi` image contains `/app/controlplane-storage`, built for every platform the image targets
-- [ ] U-01 to U-04, U-06, U-07, U-09, U-110, and U-111 pass
+- [ ] U-01 to U-04, U-06, U-07, U-09, U-39, U-40, and U-111 pass
 - [ ] `go list -deps ./cmd/controlplane-storage` names no `atlas-lib/controlplane` package
 - [ ] `golangci-lint run` in `csi-driver` reports nothing new
 
@@ -148,14 +148,14 @@ Implement `CreateVolume` and `DeleteVolume` in `csi-driver/internal/controlplane
 **Depends on:** W-05
 **Labels:** csi, enhancement, high
 **Design:** §5.3.1, §5.3.2, §5.5
-**Scenarios:** U-30, U-31, U-32, U-33, U-34, U-35, U-36, U-37, U-38, U-39, U-40
+**Scenarios:** U-30, U-31, U-32, U-33, U-34, U-35, U-36, U-37, U-38, U-113
 **Size:** M
 
 Implement `NodeStageVolume`, `NodeUnstageVolume`, `NodePublishVolume`, `NodeUnpublishVolume`, and `NodeGetVolumeStats`. A loop-file volume is staged by finding or attaching its loop device through `loopdev` and mounting ext4 at the staging path. A directory volume's staging is a no-op. Publishing bind-mounts the staging path or the directory onto the target. Every call checks the current mount state first, so a repeated call succeeds without acting. A loop-file volume on a node that can no longer attach fails staging with `FailedPrecondition` naming the cause. Directory usage for stats comes from a walk bounded to once a minute.
 
 **Acceptance criteria**
 
-- [ ] U-30 to U-40 pass
+- [ ] U-30 to U-38 and U-113 pass
 - [ ] A second `NodeStageVolume` for a staged volume performs no attach and no mount, as the recorded runner shows
 
 ### W-07 — Load the loop module and label directory volumes for SELinux

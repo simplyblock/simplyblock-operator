@@ -18,6 +18,7 @@ import (
 	"os"
 
 	"k8s.io/klog"
+	"k8s.io/mount-utils"
 
 	"github.com/simplyblock/atlas/blockdev"
 	"github.com/simplyblock/atlas/loopdev"
@@ -55,9 +56,10 @@ func main() {
 	}
 
 	d := controlplanestorage.New(cfg, controlplanestorage.Deps{
-		FS:    controlplanestorage.HostFS{},
-		Run:   blockdev.Exec,
-		Loops: loopdev.New(),
+		FS:      controlplanestorage.HostFS{},
+		Run:     blockdev.Exec,
+		Loops:   controlplanestorage.HostLoops(loopdev.New()),
+		Mounter: mount.New(""),
 	})
 	klog.Infof("%s %s serving node %s from %s, reserve %d%%, claims from namespace %s",
 		controlplanestorage.DriverName, version, cfg.NodeID, cfg.Root, cfg.ReservePercent, cfg.AllowedNamespace)
