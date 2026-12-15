@@ -7,7 +7,7 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.21.0
-    simplyblock.io/advanced-fields: '{"v1alpha2":["spec.clientDataIfname","spec.disableDataRealignment","spec.disablePlacement","spec.enableChecksumValidation","spec.enableVolumeAutoPlacement","spec.nvmfBasePort","spec.rpcBasePort","spec.serviceClasses.classes","spec.serviceClasses.defaultWeight","spec.serviceClasses.replicationShare","spec.snodeApiPort","spec.storageNodes.enableFormat4K","spec.storageNodes.enableKubeletConfiguration","spec.storageNodes.image","spec.storageNodes.imagePullPolicy","spec.storageNodes.network.podNetwork","spec.storageNodes.network.spdkOnHostNetwork","spec.storageNodes.nodesPerSocket","spec.storageNodes.openshift.machineConfigPool","spec.storageNodes.reservedSystemCPU","spec.storageNodes.socketsToUse","spec.storageNodes.talos","spec.storageNodes.talosMachineConfig","spec.storageNodes.talosctlImage","spec.storageNodes.ubuntuHost","spec.supercluster.placement.strategy","spec.superclusterRef","spec.volumeAutoPlacement.baselineColdStart","spec.volumeAutoPlacement.baselineMinSamples","spec.volumeAutoPlacement.baselineOutlierK","spec.volumeAutoPlacement.baselineStrategy","spec.volumeAutoPlacement.baselineWindow","spec.volumeAutoPlacement.defaultCoolDownSeconds","spec.volumeAutoPlacement.disableMigration","spec.volumeAutoPlacement.enableLatencyBenchmark","spec.volumeAutoPlacement.evaluationInterval","spec.volumeAutoPlacement.imbalanceThreshold","spec.volumeAutoPlacement.iopsWeight","spec.volumeAutoPlacement.latencyBenchmarkInterval","spec.volumeAutoPlacement.maxVolumeMigrationsPerCycle","spec.volumeAutoPlacement.minHotColdDifferencePct","spec.volumeAutoPlacement.prometheusURL","spec.volumeAutoPlacement.storageNodeCandidateCount","spec.volumeAutoPlacement.throughputWeight","spec.volumeMigrationSettings.dataRealignment.interval","spec.volumeMigrationSettings.dataRealignment.minMoves","spec.volumeMigrationSettings.rebalancerImage"]}'
+    simplyblock.io/advanced-fields: '{"v1alpha2":["spec.clientDataIfname","spec.disableDataRealignment","spec.disablePlacement","spec.enableChecksumValidation","spec.enableVolumeAutoPlacement","spec.nvmfBasePort","spec.serviceClasses.classes","spec.serviceClasses.defaultWeight","spec.serviceClasses.replicationShare","spec.storageNodes.enableFormat4K","spec.storageNodes.enableKubeletConfiguration","spec.storageNodes.image","spec.storageNodes.imagePullPolicy","spec.storageNodes.network.podNetwork","spec.storageNodes.network.spdkOnHostNetwork","spec.storageNodes.nodesPerSocket","spec.storageNodes.openshift.machineConfigPool","spec.storageNodes.reservedSystemCPU","spec.storageNodes.socketsToUse","spec.storageNodes.talos","spec.storageNodes.talosMachineConfig","spec.storageNodes.talosctlImage","spec.storageNodes.ubuntuHost","spec.supercluster.placement.strategy","spec.superclusterRef","spec.volumeAutoPlacement.baselineColdStart","spec.volumeAutoPlacement.baselineMinSamples","spec.volumeAutoPlacement.baselineOutlierK","spec.volumeAutoPlacement.baselineStrategy","spec.volumeAutoPlacement.baselineWindow","spec.volumeAutoPlacement.defaultCoolDownSeconds","spec.volumeAutoPlacement.disableMigration","spec.volumeAutoPlacement.enableLatencyBenchmark","spec.volumeAutoPlacement.evaluationInterval","spec.volumeAutoPlacement.imbalanceThreshold","spec.volumeAutoPlacement.iopsWeight","spec.volumeAutoPlacement.latencyBenchmarkInterval","spec.volumeAutoPlacement.maxVolumeMigrationsPerCycle","spec.volumeAutoPlacement.minHotColdDifferencePct","spec.volumeAutoPlacement.prometheusURL","spec.volumeAutoPlacement.storageNodeCandidateCount","spec.volumeAutoPlacement.throughputWeight","spec.volumeMigrationSettings.dataRealignment.interval","spec.volumeMigrationSettings.dataRealignment.minMoves","spec.volumeMigrationSettings.rebalancerImage"]}'
     simplyblock.io/invisible-fields: '{"v1alpha2":["spec.enableArbitration","spec.enableAtomicity4K","spec.enableMetadataJournal","spec.storageNodes.enableCpuTopology","spec.storageNodes.enableJournalDevice","spec.stretched","status.stretched"]}'
     simplyblock.io/operator-managed-fields: '{"v1alpha2":["spec.stretched.peerCluster","spec.stretched.role"]}'
   name: storageclusters.storage.simplyblock.io
@@ -132,12 +132,6 @@ spec:
                 nvmfBasePort:
                   format: int32
                   type: integer
-                rpcBasePort:
-                  format: int32
-                  type: integer
-                snodeApiPort:
-                  format: int32
-                  type: integer
                 stripe:
                   properties:
                     dataChunks:
@@ -259,10 +253,6 @@ spec:
                   rule: '!has(oldSelf.stripe) || self.stripe == oldSelf.stripe'
                 - message: nvmfBasePort is immutable once set
                   rule: '!has(oldSelf.nvmfBasePort) || self.nvmfBasePort == oldSelf.nvmfBasePort'
-                - message: rpcBasePort is immutable once set
-                  rule: '!has(oldSelf.rpcBasePort) || self.rpcBasePort == oldSelf.rpcBasePort'
-                - message: snodeApiPort is immutable once set
-                  rule: '!has(oldSelf.snodeApiPort) || self.snodeApiPort == oldSelf.snodeApiPort'
                 - message: enableAtomic4kWrites requires enableChecksumValidation to be true
                   rule: '!(has(self.enableAtomic4kWrites) && self.enableAtomic4kWrites) || (has(self.enableChecksumValidation) && self.enableChecksumValidation)'
             status:
@@ -752,15 +742,6 @@ spec:
                   x-kubernetes-validations:
                     - message: field is immutable
                       rule: self == oldSelf
-                rpcBasePort:
-                  default: 8080
-                  format: int32
-                  maximum: 65535
-                  minimum: 1024
-                  type: integer
-                  x-kubernetes-validations:
-                    - message: field is immutable
-                      rule: self == oldSelf
                 serviceClasses:
                   properties:
                     classes:
@@ -801,15 +782,6 @@ spec:
                       minimum: 0
                       type: integer
                   type: object
-                snodeApiPort:
-                  default: 50001
-                  format: int32
-                  maximum: 65535
-                  minimum: 1024
-                  type: integer
-                  x-kubernetes-validations:
-                    - message: field is immutable
-                      rule: self == oldSelf
                 storageNodes:
                   properties:
                     containerResources:
@@ -1269,10 +1241,6 @@ spec:
                   rule: '!has(oldSelf.clientDataIfname) || has(self.clientDataIfname)'
                 - message: field nvmfBasePort is immutable once set
                   rule: '!has(oldSelf.nvmfBasePort) || has(self.nvmfBasePort)'
-                - message: field rpcBasePort is immutable once set
-                  rule: '!has(oldSelf.rpcBasePort) || has(self.rpcBasePort)'
-                - message: field snodeApiPort is immutable once set
-                  rule: '!has(oldSelf.snodeApiPort) || has(self.snodeApiPort)'
                 - message: field enableFailureDomains is immutable once set
                   rule: '!has(oldSelf.enableFailureDomains) || has(self.enableFailureDomains)'
                 - message: field enableSyncReplication is immutable once set

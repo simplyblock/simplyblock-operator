@@ -19,6 +19,7 @@ import (
 	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
@@ -863,5 +864,11 @@ func (r *ReplicationOpsReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			&simplyblockv1alpha1.ReplicationPolicy{},
 			handler.EnqueueRequestsFromMapFunc(r.policyToOpsRequests),
 		).
+		// One worker, whatever --max-concurrent-reconciles says. A terminal
+		// ops releases its policy or pair lock by reading the holder from the
+		// cache and patching without a resourceVersion precondition
+		// (releasePolicyLock, releasePairLock), so a concurrent reconcile of
+		// another ops could have the lock it has just acquired cleared.
+		WithOptions(controller.Options{MaxConcurrentReconciles: 1}).
 		Complete(r)
 }

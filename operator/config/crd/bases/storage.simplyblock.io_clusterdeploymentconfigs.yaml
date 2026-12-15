@@ -450,20 +450,8 @@ spec:
                       type: object
                     ports:
                       properties:
-                        nodeAgent:
-                          default: 50001
-                          format: int32
-                          maximum: 65535
-                          minimum: 1024
-                          type: integer
                         nvmf:
                           default: 4420
-                          format: int32
-                          maximum: 65535
-                          minimum: 1024
-                          type: integer
-                        rpc:
-                          default: 8080
                           format: int32
                           maximum: 65535
                           minimum: 1024
