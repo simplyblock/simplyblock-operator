@@ -7,25 +7,28 @@
 
 The controller plugin provisions, attaches, snapshots, and resizes volumes.
 While no controller pod is running, none of that happens, and a pod whose
-volume has to move waits. Running two or three controller replicas keeps one
-available through a node failure or a drain.
+volume has to move waits. The controller runs three replicas by default, which
+keeps one available through a node failure or a drain.
 
-## Turning it on
+## Setting the replica count
 
-With the `spdk-csi` chart:
+With the `spdk-csi` chart, `controller.replicas` (default 3):
 
 ```yaml
 controller:
   replicas: 2
 ```
 
-With the operator, set `spec.controllerReplicas` on the `SimplyblockDriver`.
-Both render the same `StatefulSet`, `simplyblock-csi-controller`.
+With the operator, `spec.controllerReplicas` on the `SimplyblockDriver`
+(default 3), which the operator chart sets from `driver.controllerReplicas`.
+Both render the same `StatefulSet`, `simplyblock-csi-controller`. Set 1 to run
+a single controller, as releases before leader election did.
 
 The replicas are placed on different nodes (required pod anti-affinity on
 `kubernetes.io/hostname`), so the cluster needs at least as many nodes matching
 `controller.nodeSelector` (or `spec.controllerNodeSelector`) as replicas. A
-replica with no node left to run on stays `Pending`.
+replica with no node left to run on stays `Pending`, and the others serve: on
+a cluster with two eligible nodes, the default of 3 runs two.
 
 ## How it behaves
 
@@ -57,8 +60,11 @@ replica with no node left to run on stays `Pending`.
 Earlier releases ran the controller with leader election off. The upgrade
 keeps the same `StatefulSet` and rolls its pods, one at a time.
 
-Upgrade at the current replica count, normally 1, and raise it afterward.
-Raising it in the same upgrade starts a new, electing pod while the old pod,
+Upgrade at the current replica count, normally 1, and raise it afterward. The
+default is now 3, so an upgrade that keeps the defaults raises it in the same
+step: set `controller.replicas=1` (spdk-csi) or `driver.controllerReplicas=1`
+(operator chart) for the upgrade, and drop the override once the controller
+pod has rolled. Raising it in the same upgrade starts a new, electing pod while the old pod,
 which does not elect, is still running, and for that time both can act on the
 same request. That is safe for volumes (the control plane refuses a second
 volume of the same name and the driver reuses the first, deleting a volume that

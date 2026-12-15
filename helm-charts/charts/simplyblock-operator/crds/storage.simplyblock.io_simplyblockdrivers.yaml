@@ -58,7 +58,7 @@ spec:
                   type: string
                 type: object
               controllerReplicas:
-                default: 1
+                default: 3
                 format: int32
                 minimum: 1
                 type: integer

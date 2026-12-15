@@ -574,9 +574,11 @@ driver:
     # -- CSI plugin image pull policy.
     pullPolicy: Always
 
-  # Instances of the controller plugin, which is what provisions volumes.
+  # Instances of the controller plugin, which is what provisions volumes. One
+  # acts and the others stand by, each on its own node; each needs a node of
+  # its own matching controllerNodeSelector.
   # -- Number of CSI controller plugin instances. Minimum `1`.
-  controllerReplicas: 1
+  controllerReplicas: 3
 
   # Where the node plugin runs. Empty is every schedulable worker, which is the
   # usual case: a worker that cannot attach a volume cannot run a workload that

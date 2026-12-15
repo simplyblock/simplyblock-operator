@@ -256,9 +256,13 @@ type SimplyblockDriverSpec struct {
 	// +k8s:immutable
 	DriverName string `json:"driverName,omitempty"`
 
-	// ControllerReplicas is the number of controller-plugin instances.
+	// ControllerReplicas is the number of controller-plugin instances. One
+	// acts and the others stand by, each on its own node, so a node failure
+	// or a drain does not stop provisioning. It needs as many schedulable
+	// nodes matching controllerNodeSelector as replicas; a replica with no
+	// node left stays Pending while the others serve.
 	// +kubebuilder:validation:Minimum=1
-	// +kubebuilder:default=1
+	// +kubebuilder:default=3
 	// +optional
 	ControllerReplicas *int32 `json:"controllerReplicas,omitempty"`
 
