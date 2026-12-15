@@ -66,6 +66,11 @@ jobs:
           make -C operator yq
           helm-charts/scripts/test-image-values.sh
 
+      - name: Operator metrics values
+        run: |
+          make -C operator yq
+          helm-charts/scripts/test-operator-metrics-values.sh
+
       - name: Hub work agent values
         run: |
           make -C operator yq
