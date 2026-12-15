@@ -92,6 +92,12 @@ const (
 	serviceReaderRoleName    = "simplyblock-service-reader"
 	serviceReaderBindingName = "simplyblock-service-reader-binding"
 
+	// metricsReaderRoleName and metricsReaderBindingName let the install's
+	// Prometheus get the /metrics path, which the operator's metrics endpoint
+	// authorizes each scrape against.
+	metricsReaderRoleName    = "simplyblock-prometheus-metrics-reader"
+	metricsReaderBindingName = "simplyblock-prometheus-metrics-reader-binding"
+
 	// configMapName holds the log level every workload reads through a
 	// configMapKeyRef, so changing it reaches all of them at once.
 	configMapName = "simplyblock-config"

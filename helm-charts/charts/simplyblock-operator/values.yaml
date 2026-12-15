@@ -1121,12 +1121,40 @@ operatorMetrics:
   # The operator's controller-runtime metrics, including the ObjectStore and
   # S3Bucket families. Served per pod, on the container port named "metrics",
   # over HTTPS behind Kubernetes authentication and authorization: a scraper
-  # presents a ServiceAccount token bound to the
-  # simplyblock-operator-metrics-reader ClusterRole.
-  # -- Serves the operator's own metrics. `false` closes the port.
-  enabled: false
-  # -- Container port of the operator's metrics endpoint.
+  # presents a ServiceAccount token that may get the /metrics path, which the
+  # simplyblock-operator-metrics-reader ClusterRole grants. The Service
+  # simplyblock-operator-controller-manager-metrics-service publishes it, with
+  # the labels and port name of the Kustomize install's Service, so the scrape
+  # job is named the same on every install path.
+  #
+  # The control plane's own Prometheus scrapes it without further setup: the
+  # operator applies a ServiceMonitor for that Service and grants that
+  # Prometheus's account the /metrics path. The operator's reconcile alerts and
+  # its dashboard read these series.
+  # -- Serves the operator's own metrics and publishes them through a Service. `false` closes the
+  # port and removes the Service, the ServiceMonitor, and the reader bindings.
+  enabled: true
+  # -- Container port of the operator's metrics endpoint, and the port of its Service.
   port: 8443
+  # A ServiceMonitor for a Prometheus other than the control plane's own, such
+  # as kube-prometheus-stack's. It is rendered only where the cluster serves
+  # monitoring.coreos.com/v1 when the chart is rendered. The scraper presents
+  # its own ServiceAccount token, so name that account in `readers` too.
+  serviceMonitor:
+    # -- Renders a ServiceMonitor for another Prometheus. Rendered only where `monitoring.coreos.com/v1`
+    # is served.
+    enabled: false
+    # -- Labels the ServiceMonitor carries, for the Prometheus's `serviceMonitorSelector`
+    # (kube-prometheus-stack: `release: <its release name>`).
+    labels: {}
+  # Each entry is a ServiceAccount, by name and namespace, that may get the
+  # /metrics path: a ClusterRoleBinding to simplyblock-operator-metrics-reader.
+  # A Prometheus resource names its account in spec.serviceAccountName
+  # (`kubectl get prometheus -A -o jsonpath='{..serviceAccountName}'`). The
+  # control plane's own Prometheus needs no entry.
+  # -- ServiceAccounts (`name`, `namespace`) bound to the `simplyblock-operator-metrics-reader`
+  # ClusterRole, so they may scrape the operator.
+  readers: []
 
 # How many objects of one kind each operator controller reconciles at once,
 # passed as --max-concurrent-reconciles. One object waiting on a slow

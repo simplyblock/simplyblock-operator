@@ -133,6 +133,8 @@ func managementAPIClusterScoped() []client.Object {
 		controlPlaneClusterRoleBinding(""),
 		serviceReaderClusterRole(),
 		serviceReaderClusterRoleBinding(""),
+		metricsReaderClusterRole(),
+		metricsReaderClusterRoleBinding(""),
 	}
 }
 
