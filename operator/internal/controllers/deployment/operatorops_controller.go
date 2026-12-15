@@ -426,9 +426,9 @@ func (r *OperatorOpsReconciler) inspect(
 		// infrastructure ones, so an infra node passes every check the run had
 		// before this one and its being the storage tier went unnoticed.
 		role := discoverypkg.RoleOf(node)
-		if !usableWorker(node, useControlPlane, spec.Tolerations) {
+		if reason := declinedBecause(node, role, useControlPlane, spec.Tolerations); reason != "" {
 			r.event(ops, corev1.EventTypeNormal, WorkerDeclined,
-				fmt.Sprintf("%s is not used: %s", node.Name, declinedBecause(node, role, spec.Tolerations)))
+				fmt.Sprintf("%s is not used: %s", node.Name, reason))
 			continue
 		}
 		if !role.HoldsStorageNodes() {
@@ -619,12 +619,12 @@ func (r *OperatorOpsReconciler) write(
 	// decision: which workers the run is about was settled there and is not
 	// re-derived, and a kubelet that has since republished its allocatable
 	// memory is reporting something truer than a copy taken minutes ago.
-	kubeNodes, err := r.kubeNodesFor(ctx, ops)
+	settled, err := r.settledNodes(ctx, ops)
 	if err != nil {
 		return false, err
 	}
 
-	planner := discoverypkg.Planner{KubeNodes: kubeNodes}
+	planner := discoverypkg.Planner{KubeNodes: discoverypkg.KubeNodesOf(settled)}
 	if spec.MultiAttach.JournalOnLUN() {
 		// The nodes' journals and data are LUNs the control plane creates on
 		// the array, so no local device is drafted and a worker with none is
@@ -676,6 +676,9 @@ func (r *OperatorOpsReconciler) write(
 		// is otherwise a phase, and a phase is not something anybody can act on.
 		r.event(ops, corev1.EventTypeWarning, ConfigRefused, err.Error())
 		return false, refusef(OperationFailed, "no document could be drafted: %v", err)
+	}
+	if config.Spec.Cluster != nil {
+		notes = append(notes, controlPlaneTaintNotes(config.Spec.Cluster, &plan, settled)...)
 	}
 
 	if err := r.Create(ctx, config); err != nil {
@@ -888,16 +891,16 @@ func (r *OperatorOpsReconciler) draftFor(
 	return config, notes, nil
 }
 
-// kubeNodesFor reads what Kubernetes says about the workers this run settled
-// on.
+// settledNodes reads the Node objects of the workers this run settled on,
+// which say what Kubernetes thinks of each machine and which taints it carries.
 //
 // A node that has gone since Inspecting is skipped rather than failing the run:
 // its probe report is still what the machine had, and the draft describes a
 // worker somebody will review either way.
-func (r *OperatorOpsReconciler) kubeNodesFor(
+func (r *OperatorOpsReconciler) settledNodes(
 	ctx context.Context,
 	ops *simplyblockv1alpha2.OperatorOps,
-) (map[string]discoverypkg.KubeNode, error) {
+) ([]corev1.Node, error) {
 	var nodes corev1.NodeList
 	if err := r.List(ctx, &nodes); err != nil {
 		return nil, err
@@ -909,7 +912,7 @@ func (r *OperatorOpsReconciler) kubeNodesFor(
 			wanted = append(wanted, node)
 		}
 	}
-	return discoverypkg.KubeNodesOf(wanted), nil
+	return wanted, nil
 }
 
 // reportsFor reads the reports this run's probes have written, keyed by worker.
@@ -1080,40 +1083,9 @@ func (r *OperatorOpsReconciler) event(
 	r.Recorder.Eventf(ops, nil, eventType, reason, action, "%s", boundEventMessage(message))
 }
 
-// usableWorker reports whether a discovery run would inspect this machine.
-func usableWorker(node corev1.Node, useControlPlane bool, tolerations []corev1.Toleration) bool {
-	if !schedulable(node, tolerations) {
-		return false
-	}
-	role := discoverypkg.RoleOf(node)
-	return role.HoldsStorageNodes() || useControlPlane
-}
-
-// declinedBecause says why usableWorker refused the machine, so the event a
-// reviewer reads names the condition rather than only the outcome.
-func declinedBecause(node corev1.Node, role discoverypkg.NodeRole, tolerations []corev1.Toleration) string {
-	if !schedulable(node, tolerations) {
-		return unschedulableReason(node, tolerations)
-	}
-	return fmt.Sprintf("it is %s; set spec.discover.enableControlPlaneNodes to include it",
-		role.Describe())
-}
-
-// unschedulableReason says which of the two conditions excluded the node, so an
-// administrator reads "it is cordoned" rather than a bare refusal, and the
-// taint named is one the run does not tolerate.
-func unschedulableReason(node corev1.Node, tolerations []corev1.Toleration) string {
-	if node.Spec.Unschedulable {
-		return "it is cordoned"
-	}
-	if taint := untoleratedTaint(node, tolerations); taint != nil {
-		return fmt.Sprintf("it carries the taint %s=%s:%s, which spec.discover.tolerations does not tolerate",
-			taint.Key, taint.Value, taint.Effect)
-	}
-	return "it is not schedulable"
-}
-
-// schedulable reports whether the run's work can be placed on a node.
+// declinedBecause says why a discovery run does not inspect this machine, so
+// the event a reviewer reads names the condition rather than only the outcome.
+// Empty means the run inspects it.
 //
 // A cordoned node is excluded, and so is a node carrying a NoSchedule or
 // NoExecute taint the run does not tolerate. A probe Job is pinned with
@@ -1121,8 +1093,99 @@ func unschedulableReason(node corev1.Node, tolerations []corev1.Toleration) stri
 // scheduling to is not one to hand to a storage cluster. A taint the run
 // tolerates is the opposite case: it is how a fleet dedicates machines to
 // storage, and the draft carries the same tolerations to the storage nodes.
-func schedulable(node corev1.Node, tolerations []corev1.Toleration) bool {
-	return !node.Spec.Unschedulable && untoleratedTaint(node, tolerations) == nil
+//
+// The role is asked before the taints. A control-plane node usually carries
+// the control-plane taint, and naming that taint sent a reviewer to
+// spec.discover.tolerations, after which the next run declined the node for
+// its role. Including control-plane nodes tolerates that taint on them, so the
+// one setting named here resolves both.
+func declinedBecause(
+	node corev1.Node, role discoverypkg.NodeRole, useControlPlane bool, tolerations []corev1.Toleration,
+) string {
+	if node.Spec.Unschedulable {
+		return "it is cordoned"
+	}
+	if !role.HoldsStorageNodes() && !useControlPlane {
+		return fmt.Sprintf("it is %s; set spec.discover.enableControlPlaneNodes to include it",
+			role.Describe())
+	}
+	if role == discoverypkg.NodeRoleControlPlane {
+		tolerations = append(slices.Clone(tolerations), discoverypkg.ControlPlaneTolerations()...)
+	}
+	taint := untoleratedTaint(node, tolerations)
+	switch {
+	case taint == nil:
+		return ""
+	case isConditionTaint(*taint):
+		// Tolerating it would copy a toleration for a passing condition onto
+		// every storage node of the draft, and a probe on a node that is not
+		// ready or is short of memory fails or is evicted anyway.
+		return fmt.Sprintf("it carries the taint %s=%s:%s, which Kubernetes sets while the node "+
+			"reports that condition; run discovery again once it has cleared",
+			taint.Key, taint.Value, taint.Effect)
+	default:
+		return fmt.Sprintf("it carries the taint %s=%s:%s, which spec.discover.tolerations does not tolerate",
+			taint.Key, taint.Value, taint.Effect)
+	}
+}
+
+// conditionTaintPrefix marks the taints the node lifecycle controller sets
+// while a Node reports a condition: not ready, unreachable, under memory, disk,
+// or PID pressure, or without its network.
+const conditionTaintPrefix = "node.kubernetes.io/"
+
+// isConditionTaint reports whether Kubernetes set the taint for a passing state
+// of the node rather than an administrator for a lasting purpose. The cloud
+// provider's uninitialized taint is one: it goes once the cloud controller has
+// initialized the node.
+func isConditionTaint(taint corev1.Taint) bool {
+	return strings.HasPrefix(taint.Key, conditionTaintPrefix) ||
+		taint.Key == "node.cloudprovider.kubernetes.io/uninitialized"
+}
+
+// controlPlaneTaintNotes adds to the draft's tolerations the control-plane
+// taints of the control-plane nodes it includes that the run's own tolerations
+// do not cover, and returns the note saying so.
+//
+// Inspecting tolerated those taints because the run was told to include
+// control-plane nodes. The storage-node DaemonSet the approved draft builds has
+// to tolerate them as well, or it schedules nowhere on those nodes and the
+// cluster misses the machines the draft promised it.
+func controlPlaneTaintNotes(
+	cluster *simplyblockv1alpha2.ClusterTemplate, plan *discoverypkg.Plan, nodes []corev1.Node,
+) []string {
+	drafted := map[string]struct{}{}
+	for _, set := range plan.NodeSets {
+		for _, group := range set.Groups {
+			for _, worker := range group.Workers {
+				drafted[worker] = struct{}{}
+			}
+		}
+	}
+
+	var notes []string
+	for _, node := range nodes {
+		if _, in := drafted[node.Name]; !in || discoverypkg.RoleOf(node) != discoverypkg.NodeRoleControlPlane {
+			continue
+		}
+		for i := range node.Spec.Taints {
+			taint := &node.Spec.Taints[i]
+			tolerates := func(t corev1.Toleration) bool { return t.ToleratesTaint(logr.Discard(), taint, false) }
+			if taint.Effect == corev1.TaintEffectPreferNoSchedule ||
+				!slices.ContainsFunc(discoverypkg.ControlPlaneTolerations(), tolerates) ||
+				slices.ContainsFunc(cluster.Tolerations, tolerates) {
+				continue
+			}
+			cluster.Tolerations = append(cluster.Tolerations, corev1.Toleration{
+				Key: taint.Key, Operator: corev1.TolerationOpExists, Effect: taint.Effect,
+			})
+			notes = append(notes, fmt.Sprintf(
+				"tolerations include %s:%s, because %s is a control-plane node carrying that taint "+
+					"and the run was told to include control-plane nodes",
+				taint.Key, taint.Effect, node.Name))
+		}
+	}
+	return notes
 }
 
 // untoleratedTaint is the node's first NoSchedule or NoExecute taint that none
