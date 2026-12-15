@@ -133,7 +133,8 @@ func (r *MDSFailoverReconciler) statefulSetsOfPod(ctx context.Context, obj clien
 	return reqs
 }
 
-// +kubebuilder:rbac:groups=apps,resources=statefulsets,verbs=get;list;watch;update
+// +kubebuilder:rbac:groups=apps,resources=statefulsets,verbs=get;list;watch
+// +kubebuilder:rbac:groups=apps,resources=statefulsets,verbs=update,namespace=system
 // A demoted or rolled guest's pod is deleted, which restarts it as a standby.
 // +kubebuilder:rbac:groups="",resources=pods,verbs=get;list;watch;delete
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=simplyblockdrivers,verbs=get;list;watch

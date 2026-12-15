@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (c) Arm Limited and Contributors
 # Copyright (c) Intel Corporation
-FROM fedora:37
+FROM fedora:37@sha256:de153a3928b8901ad05d8d3314a1f7680570979bd2c04c4562b817daa8358a33
 
 ARG TAG=v23.01
 ARG ARCH=native

@@ -18,10 +18,10 @@ not set `stripe_width`, or sets it to `0` or `1`, provisions exactly as before.
 
 **Through a StoragePool.** A pool's `spec.volumeDefaults` reach its volumes through
 the classes assigned to it, which state them as parameters: `stripeWidth` and
-`stripeSize` become `stripe_width` and `stripe_size`. The operator writes a class for a
-cluster's default pool only, and every other pool's class is written by an
-administrator, carrying the pool's three assignment labels (design-storagepool.md §5).
-So a striped pool takes both, the pool and a class that stripes as it does:
+`stripeSize` become `stripe_width` and `stripe_size`. The operator writes the class
+for a cluster's default pool, and for any pool that states `spec.storageClass`
+(design-storagepool.md §4.5), so a striped pool can ask for its class in the same
+object:
 
 ```yaml
 apiVersion: storage.simplyblock.io/v1alpha2
@@ -34,7 +34,14 @@ spec:
   volumeDefaults:
     stripeWidth: 4
     stripeSize: 64Ki
----
+  storageClass: {}        # writes simplyblock-production-fast
+```
+
+A pool without `spec.storageClass` takes a class written by an administrator,
+carrying the pool's three assignment labels (design-storagepool.md §5) and
+striping as the pool does:
+
+```yaml
 apiVersion: storage.k8s.io/v1
 kind: StorageClass
 metadata:

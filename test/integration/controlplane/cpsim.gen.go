@@ -1073,6 +1073,7 @@ const (
 	S3BackupDelete        TaskDTOFunctionName = "s3_backup_delete"
 	S3BackupDeleteChain   TaskDTOFunctionName = "s3_backup_delete_chain"
 	S3BackupRestore       TaskDTOFunctionName = "s3_backup_restore"
+	S3BackupStoreChange   TaskDTOFunctionName = "s3_backup_store_change"
 	SnapshotReplication   TaskDTOFunctionName = "snapshot_replication"
 	SyncPromote           TaskDTOFunctionName = "sync_promote"
 	SyncResync            TaskDTOFunctionName = "sync_resync"
@@ -1133,6 +1134,8 @@ func (e TaskDTOFunctionName) Valid() bool {
 	case S3BackupDeleteChain:
 		return true
 	case S3BackupRestore:
+		return true
+	case S3BackupStoreChange:
 		return true
 	case SnapshotReplication:
 		return true
@@ -1772,6 +1775,12 @@ type BatchMigrationDTO struct {
 	TargetNqn          string              `json:"target_nqn"`
 }
 
+// BlockRangeDTO defines model for BlockRangeDTO.
+type BlockRangeDTO struct {
+	Length int `json:"length"`
+	Offset int `json:"offset"`
+}
+
 // CapacityStatDTO defines model for CapacityStatDTO.
 type CapacityStatDTO struct {
 	Date      int `json:"date"`
@@ -1823,6 +1832,7 @@ type ClusterDTO struct {
 	AntiAffinity                bool               `json:"anti_affinity"`
 	Atomic4k                    bool               `json:"atomic_4k"`
 	BackupEnabled               bool               `json:"backup_enabled"`
+	BackupStoreChanging         *bool              `json:"backup_store_changing,omitempty"`
 	BlockSize                   int                `json:"block_size"`
 	Capacity                    CapacityStatDTO    `json:"capacity"`
 	DefaultSpdkImage            *string            `json:"default_spdk_image,omitempty"`
@@ -1830,7 +1840,10 @@ type ClusterDTO struct {
 	DeviceMode                  string             `json:"device_mode"`
 	DistrNdcs                   int                `json:"distr_ndcs"`
 	DistrNpcs                   int                `json:"distr_npcs"`
+	EffectiveFaultTolerance     *int               `json:"effective_fault_tolerance,omitempty"`
 	EnableFailureDomain         bool               `json:"enable_failure_domain"`
+	FaultToleranceReasons       *[]string          `json:"fault_tolerance_reasons,omitempty"`
+	FaultToleranceTier          *string            `json:"fault_tolerance_tier,omitempty"`
 	FenceLoops                  *[]FenceLoopDTO    `json:"fence_loops,omitempty"`
 	FlexGeometry                *bool              `json:"flex_geometry,omitempty"`
 	FloorViolations             *[]string          `json:"floor_violations,omitempty"`
@@ -1941,10 +1954,8 @@ type ClusterParams struct {
 	ProvCapWarn            *int    `json:"prov_cap_warn,omitempty"`
 	QpairCount             *int    `json:"qpair_count,omitempty"`
 	RaidDevices            *bool   `json:"raid_devices,omitempty"`
-	RpcBasePort            *int    `json:"rpc_base_port,omitempty"`
 	Site                   *string `json:"site,omitempty"`
 	SiteApiEndpoint        *string `json:"site_api_endpoint,omitempty"`
-	SnodeApiPort           *int    `json:"snode_api_port,omitempty"`
 	SnodeApiService        *string `json:"snode_api_service,omitempty"`
 	SpdkProxyService       *string `json:"spdk_proxy_service,omitempty"`
 	SpdkProxyTlsSecret     *string `json:"spdk_proxy_tls_secret,omitempty"`
@@ -2209,6 +2220,11 @@ type ControlPlaneStatusDTO struct {
 	ModeReason            string                `json:"mode_reason"`
 	Sites                 []SiteReadinessDTO    `json:"sites"`
 	StretchedControlPlane bool                  `json:"stretched_control_plane"`
+}
+
+// DHCHAPRotationDTO The outcome of a manual DH-HMAC-CHAP key rotation.
+type DHCHAPRotationDTO struct {
+	Generation int `json:"generation"`
 }
 
 // DeleteSnapshotResponse defines model for DeleteSnapshotResponse.
@@ -3196,6 +3212,18 @@ type SiteRecordDTO struct {
 // SiteRecordDTOState defines model for SiteRecordDTO.State.
 type SiteRecordDTOState string
 
+// SnapshotBlocksDTO One page of a snapshot's allocated or changed byte ranges
+// (snapshot_metadata_controller).
+type SnapshotBlocksDTO struct {
+	// BlockSize The granularity of the ranges: the lvstore's cluster size
+	BlockSize int `json:"block_size"`
+
+	// NextOffset Pass as starting_offset for the next page; null on the last page
+	NextOffset *int            `json:"next_offset,omitempty"`
+	Ranges     []BlockRangeDTO `json:"ranges"`
+	VolumeSize int             `json:"volume_size"`
+}
+
 // SnapshotDTO defines model for SnapshotDTO.
 type SnapshotDTO struct {
 	CreatedAt   time.Time          `json:"created_at"`
@@ -3348,21 +3376,30 @@ type StorageNodeParams struct {
 	TestDevice          *bool                `json:"test_device,omitempty"`
 }
 
+// StoragePoolDHCHAPKeysDTO Which DH-HMAC-CHAP key pair of a pool is in force, and how it rotates.
+type StoragePoolDHCHAPKeysDTO struct {
+	Generation       int                     `json:"generation"`
+	RotatedAt        *time.Time              `json:"rotated_at"`
+	RotationInterval *openapi_types.Duration `json:"rotation_interval"`
+	RotationPending  bool                    `json:"rotation_pending"`
+}
+
 // StoragePoolDTO defines model for StoragePoolDTO.
 type StoragePoolDTO struct {
-	AllowedHosts  *[]string            `json:"allowed_hosts,omitempty"`
-	Capacity      *CapacityStatDTO     `json:"capacity"`
-	ClusterId     openapi_types.UUID   `json:"cluster_id"`
-	Dhchap        *bool                `json:"dhchap,omitempty"`
-	Id            openapi_types.UUID   `json:"id"`
-	MaxRMbytes    int                  `json:"max_r_mbytes"`
-	MaxRwIops     int                  `json:"max_rw_iops"`
-	MaxRwMbytes   int                  `json:"max_rw_mbytes"`
-	MaxSize       int                  `json:"max_size"`
-	MaxWMbytes    int                  `json:"max_w_mbytes"`
-	Name          string               `json:"name"`
-	Status        StoragePoolDTOStatus `json:"status"`
-	VolumeMaxSize int                  `json:"volume_max_size"`
+	AllowedHosts  *[]string                 `json:"allowed_hosts,omitempty"`
+	Capacity      *CapacityStatDTO          `json:"capacity"`
+	ClusterId     openapi_types.UUID        `json:"cluster_id"`
+	Dhchap        *bool                     `json:"dhchap,omitempty"`
+	DhchapKeys    *StoragePoolDHCHAPKeysDTO `json:"dhchap_keys,omitempty"`
+	Id            openapi_types.UUID        `json:"id"`
+	MaxRMbytes    int                       `json:"max_r_mbytes"`
+	MaxRwIops     int                       `json:"max_rw_iops"`
+	MaxRwMbytes   int                       `json:"max_rw_mbytes"`
+	MaxSize       int                       `json:"max_size"`
+	MaxWMbytes    int                       `json:"max_w_mbytes"`
+	Name          string                    `json:"name"`
+	Status        StoragePoolDTOStatus      `json:"status"`
+	VolumeMaxSize int                       `json:"volume_max_size"`
 }
 
 // StoragePoolDTOStatus defines model for StoragePoolDTO.Status.
@@ -3370,17 +3407,20 @@ type StoragePoolDTOStatus string
 
 // StoragePoolParams defines model for StoragePoolParams.
 type StoragePoolParams struct {
-	CrName        *string `json:"cr_name,omitempty"`
-	CrNamespace   *string `json:"cr_namespace,omitempty"`
-	CrPlural      *string `json:"cr_plural,omitempty"`
-	Dhchap        *bool   `json:"dhchap,omitempty"`
-	MaxRMbytes    *int    `json:"max_r_mbytes,omitempty"`
-	MaxRwIops     *int    `json:"max_rw_iops,omitempty"`
-	MaxRwMbytes   *int    `json:"max_rw_mbytes,omitempty"`
-	MaxWMbytes    *int    `json:"max_w_mbytes,omitempty"`
-	Name          string  `json:"name"`
-	PoolMax       *int    `json:"pool_max,omitempty"`
-	VolumeMaxSize *int    `json:"volume_max_size,omitempty"`
+	CrName      *string `json:"cr_name,omitempty"`
+	CrNamespace *string `json:"cr_namespace,omitempty"`
+	CrPlural    *string `json:"cr_plural,omitempty"`
+	Dhchap      *bool   `json:"dhchap,omitempty"`
+
+	// DhchapRotationInterval Automatic DH-HMAC-CHAP key rotation interval (ISO 8601 duration or seconds); null never rotates automatically. DHCHAP pools only.
+	DhchapRotationInterval *openapi_types.Duration `json:"dhchap_rotation_interval,omitempty"`
+	MaxRMbytes             *int                    `json:"max_r_mbytes,omitempty"`
+	MaxRwIops              *int                    `json:"max_rw_iops,omitempty"`
+	MaxRwMbytes            *int                    `json:"max_rw_mbytes,omitempty"`
+	MaxWMbytes             *int                    `json:"max_w_mbytes,omitempty"`
+	Name                   string                  `json:"name"`
+	PoolMax                *int                    `json:"pool_max,omitempty"`
+	VolumeMaxSize          *int                    `json:"volume_max_size,omitempty"`
 }
 
 // SyncReplicationStatusDTO The sync-replication status of a volume or consistency group seen from
@@ -3503,16 +3543,18 @@ type UpdatableLVolParams struct {
 
 // UpdatableStoragePoolParams defines model for UpdatableStoragePoolParams.
 type UpdatableStoragePoolParams struct {
-	LvolsCrName      *string `json:"lvols_cr_name,omitempty"`
-	LvolsCrNamespace *string `json:"lvols_cr_namespace,omitempty"`
-	LvolsCrPlural    *string `json:"lvols_cr_plural,omitempty"`
-	MaxRMbytes       *int    `json:"max_r_mbytes,omitempty"`
-	MaxRwIops        *int    `json:"max_rw_iops,omitempty"`
-	MaxRwMbytes      *int    `json:"max_rw_mbytes,omitempty"`
-	MaxSize          *int    `json:"max_size,omitempty"`
-	MaxWMbytes       *int    `json:"max_w_mbytes,omitempty"`
-	Name             *string `json:"name,omitempty"`
-	VolumeMaxSize    *int    `json:"volume_max_size,omitempty"`
+	// DhchapRotationInterval Automatic DH-HMAC-CHAP key rotation interval (ISO 8601 duration or seconds); null never rotates automatically. DHCHAP pools only.
+	DhchapRotationInterval *openapi_types.Duration `json:"dhchap_rotation_interval,omitempty"`
+	LvolsCrName            *string                 `json:"lvols_cr_name,omitempty"`
+	LvolsCrNamespace       *string                 `json:"lvols_cr_namespace,omitempty"`
+	LvolsCrPlural          *string                 `json:"lvols_cr_plural,omitempty"`
+	MaxRMbytes             *int                    `json:"max_r_mbytes,omitempty"`
+	MaxRwIops              *int                    `json:"max_rw_iops,omitempty"`
+	MaxRwMbytes            *int                    `json:"max_rw_mbytes,omitempty"`
+	MaxSize                *int                    `json:"max_size,omitempty"`
+	MaxWMbytes             *int                    `json:"max_w_mbytes,omitempty"`
+	Name                   *string                 `json:"name,omitempty"`
+	VolumeMaxSize          *int                    `json:"volume_max_size,omitempty"`
 }
 
 // ValidationError defines model for ValidationError.
@@ -4095,7 +4137,8 @@ type ClustersStorageNodesPrepareRemovalApiV2ClustersClusterIdStorageNodesStorage
 
 // ClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageNodeIdShutdownPostParams defines parameters for ClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageNodeIdShutdownPost.
 type ClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageNodeIdShutdownPostParams struct {
-	Force *bool `form:"force,omitempty" json:"force,omitempty"`
+	Force   *bool `form:"force,omitempty" json:"force,omitempty"`
+	Restart *bool `form:"restart,omitempty" json:"restart,omitempty"`
 }
 
 // ClustersStorageNodesSuspendApiV2ClustersClusterIdStorageNodesStorageNodeIdSuspendPostParams defines parameters for ClustersStorageNodesSuspendApiV2ClustersClusterIdStorageNodesStorageNodeIdSuspendPost.
@@ -4139,6 +4182,27 @@ type ClustersStoragePoolsSnapshotsListApiV2ClustersClusterIdStoragePoolsPoolIdSn
 type ClustersStoragePoolsSnapshotsDetailApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdGetParams struct {
 	// Watch Stream state changes as Server-Sent Events instead of returning a plain response: a `snapshot` event with the current state first, then `created`/`updated`/`deleted` events carrying the full resource representation. A `deleted` event carries the resource's final state when it is still retrievable (e.g. a volume whose status became `deleted`), or an empty object once it is gone entirely. Streams do not support resume; reconnecting clients receive a fresh snapshot. Changes written by pre-upgrade components may take up to 30 seconds to appear.
 	Watch *bool `form:"watch,omitempty" json:"watch,omitempty"`
+}
+
+// ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGetParams defines parameters for ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGet.
+type ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGetParams struct {
+	// StartingOffset Byte offset to start from: 0, or the next_offset of the previous page
+	StartingOffset *int `form:"starting_offset,omitempty" json:"starting_offset,omitempty"`
+
+	// MaxResults Most ranges in one page
+	MaxResults *int `form:"max_results,omitempty" json:"max_results,omitempty"`
+}
+
+// ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGetParams defines parameters for ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGet.
+type ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGetParams struct {
+	// BaseSnapshotId An earlier snapshot of the same chain
+	BaseSnapshotId openapi_types.UUID `form:"base_snapshot_id" json:"base_snapshot_id"`
+
+	// StartingOffset Byte offset to start from: 0, or the next_offset of the previous page
+	StartingOffset *int `form:"starting_offset,omitempty" json:"starting_offset,omitempty"`
+
+	// MaxResults Most ranges in one page
+	MaxResults *int `form:"max_results,omitempty" json:"max_results,omitempty"`
 }
 
 // ClustersStoragePoolsVolumesListApiV2ClustersClusterIdStoragePoolsPoolIdVolumesGetParams defines parameters for ClustersStoragePoolsVolumesListApiV2ClustersClusterIdStoragePoolsPoolIdVolumesGet.
@@ -5361,6 +5425,9 @@ type ServerInterface interface {
 	// ClustersStoragePoolsUpdateApiV2ClustersClusterIdStoragePoolsPoolIdPut Clusters:Storage-Pools:Update
 	// (PUT /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/)
 	ClustersStoragePoolsUpdateApiV2ClustersClusterIdStoragePoolsPoolIdPut(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, poolId openapi_types.UUID)
+	// ClustersStoragePoolsRotateDhchapKeysApiV2ClustersClusterIdStoragePoolsPoolIdDhchapRotatePost Clusters:Storage-Pools:Rotate-Dhchap-Keys
+	// (POST /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/dhchap/rotate)
+	ClustersStoragePoolsRotateDhchapKeysApiV2ClustersClusterIdStoragePoolsPoolIdDhchapRotatePost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, poolId openapi_types.UUID)
 	// ClustersStoragePoolsRemoveHostApiV2ClustersClusterIdStoragePoolsPoolIdHostDelete Clusters:Storage-Pools:Remove-Host
 	// (DELETE /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/host)
 	ClustersStoragePoolsRemoveHostApiV2ClustersClusterIdStoragePoolsPoolIdHostDelete(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, poolId openapi_types.UUID)
@@ -5379,6 +5446,12 @@ type ServerInterface interface {
 	// ClustersStoragePoolsSnapshotsDetailApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdGet Clusters:Storage-Pools:Snapshots:Detail
 	// (GET /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/snapshots/{snapshot_id}/)
 	ClustersStoragePoolsSnapshotsDetailApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdGet(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, poolId openapi_types.UUID, snapshotId openapi_types.UUID, params ClustersStoragePoolsSnapshotsDetailApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdGetParams)
+	// ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGet Clusters:Storage-Pools:Snapshots:Allocated-Blocks
+	// (GET /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/snapshots/{snapshot_id}/allocated-blocks)
+	ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGet(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, poolId openapi_types.UUID, snapshotId openapi_types.UUID, params ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGetParams)
+	// ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGet Clusters:Storage-Pools:Snapshots:Changed-Blocks
+	// (GET /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/snapshots/{snapshot_id}/changed-blocks)
+	ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGet(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, poolId openapi_types.UUID, snapshotId openapi_types.UUID, params ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGetParams)
 	// ClustersStoragePoolsVolumesListApiV2ClustersClusterIdStoragePoolsPoolIdVolumesGet Clusters:Storage-Pools:Volumes:List
 	// (GET /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/volumes/)
 	ClustersStoragePoolsVolumesListApiV2ClustersClusterIdStoragePoolsPoolIdVolumesGet(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, poolId openapi_types.UUID, params ClustersStoragePoolsVolumesListApiV2ClustersClusterIdStoragePoolsPoolIdVolumesGetParams)
@@ -11069,6 +11142,19 @@ func (siw *ServerInterfaceWrapper) ClustersStorageNodesShutdownApiV2ClustersClus
 		return
 	}
 
+	// ------------- Optional query parameter "restart" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "restart", r.URL.Query(), &params.Restart, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "restart"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "restart", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageNodeIdShutdownPost(w, r, clusterId, storageNodeId, params)
 	}))
@@ -11406,6 +11492,41 @@ func (siw *ServerInterfaceWrapper) ClustersStoragePoolsUpdateApiV2ClustersCluste
 	handler.ServeHTTP(w, r)
 }
 
+// ClustersStoragePoolsRotateDhchapKeysApiV2ClustersClusterIdStoragePoolsPoolIdDhchapRotatePost operation middleware
+func (siw *ServerInterfaceWrapper) ClustersStoragePoolsRotateDhchapKeysApiV2ClustersClusterIdStoragePoolsPoolIdDhchapRotatePost(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "cluster_id" -------------
+	var clusterId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "cluster_id", r.PathValue("cluster_id"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cluster_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "pool_id" -------------
+	var poolId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "pool_id", r.PathValue("pool_id"), &poolId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "pool_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ClustersStoragePoolsRotateDhchapKeysApiV2ClustersClusterIdStoragePoolsPoolIdDhchapRotatePost(w, r, clusterId, poolId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ClustersStoragePoolsRemoveHostApiV2ClustersClusterIdStoragePoolsPoolIdHostDelete operation middleware
 func (siw *ServerInterfaceWrapper) ClustersStoragePoolsRemoveHostApiV2ClustersClusterIdStoragePoolsPoolIdHostDelete(w http.ResponseWriter, r *http.Request) {
 
@@ -11686,6 +11807,165 @@ func (siw *ServerInterfaceWrapper) ClustersStoragePoolsSnapshotsDetailApiV2Clust
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ClustersStoragePoolsSnapshotsDetailApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdGet(w, r, clusterId, poolId, snapshotId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGet operation middleware
+func (siw *ServerInterfaceWrapper) ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGet(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "cluster_id" -------------
+	var clusterId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "cluster_id", r.PathValue("cluster_id"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cluster_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "pool_id" -------------
+	var poolId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "pool_id", r.PathValue("pool_id"), &poolId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "pool_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "snapshot_id" -------------
+	var snapshotId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "snapshot_id", r.PathValue("snapshot_id"), &snapshotId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "snapshot_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGetParams
+
+	// ------------- Optional query parameter "starting_offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "starting_offset", r.URL.Query(), &params.StartingOffset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "starting_offset"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "starting_offset", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "max_results" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "max_results", r.URL.Query(), &params.MaxResults, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "max_results"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "max_results", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGet(w, r, clusterId, poolId, snapshotId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGet operation middleware
+func (siw *ServerInterfaceWrapper) ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGet(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "cluster_id" -------------
+	var clusterId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "cluster_id", r.PathValue("cluster_id"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cluster_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "pool_id" -------------
+	var poolId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "pool_id", r.PathValue("pool_id"), &poolId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "pool_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "snapshot_id" -------------
+	var snapshotId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "snapshot_id", r.PathValue("snapshot_id"), &snapshotId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "snapshot_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGetParams
+
+	// ------------- Required query parameter "base_snapshot_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "base_snapshot_id", r.URL.Query(), &params.BaseSnapshotId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "base_snapshot_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "base_snapshot_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "starting_offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "starting_offset", r.URL.Query(), &params.StartingOffset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "starting_offset"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "starting_offset", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "max_results" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "max_results", r.URL.Query(), &params.MaxResults, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "max_results"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "max_results", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGet(w, r, clusterId, poolId, snapshotId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -14183,12 +14463,15 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/{$}", wrapper.ClustersStoragePoolsDeleteApiV2ClustersClusterIdStoragePoolsPoolIdDelete)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/{$}", wrapper.ClustersStoragePoolsDetailApiV2ClustersClusterIdStoragePoolsPoolIdGet)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/{$}", wrapper.ClustersStoragePoolsUpdateApiV2ClustersClusterIdStoragePoolsPoolIdPut)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/dhchap/rotate", wrapper.ClustersStoragePoolsRotateDhchapKeysApiV2ClustersClusterIdStoragePoolsPoolIdDhchapRotatePost)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/host", wrapper.ClustersStoragePoolsRemoveHostApiV2ClustersClusterIdStoragePoolsPoolIdHostDelete)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/host", wrapper.ClustersStoragePoolsAddHostApiV2ClustersClusterIdStoragePoolsPoolIdHostPost)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/iostats", wrapper.ClustersStoragePoolsIostatsApiV2ClustersClusterIdStoragePoolsPoolIdIostatsGet)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/snapshots/{$}", wrapper.ClustersStoragePoolsSnapshotsListApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsGet)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/snapshots/{snapshot_id}/{$}", wrapper.ClustersStoragePoolsSnapshotsDeleteApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdDelete)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/snapshots/{snapshot_id}/{$}", wrapper.ClustersStoragePoolsSnapshotsDetailApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdGet)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/snapshots/{snapshot_id}/allocated-blocks", wrapper.ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGet)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/snapshots/{snapshot_id}/changed-blocks", wrapper.ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGet)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/volumes/{$}", wrapper.ClustersStoragePoolsVolumesListApiV2ClustersClusterIdStoragePoolsPoolIdVolumesGet)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/volumes/{$}", wrapper.ClustersStoragePoolsVolumesCreateApiV2ClustersClusterIdStoragePoolsPoolIdVolumesPost)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/volumes/{volume_id}/{$}", wrapper.ClustersStoragePoolsVolumesDeleteApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdDelete)

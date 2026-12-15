@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
+name: "Repo: Pinned References"
+
+# Runs check-pinned-refs.py, which fails when a workflow uses a third-party
+# action by tag instead of by commit SHA, or a Dockerfile takes a base image by
+# tag instead of by digest (#202). Dependabot (.github/dependabot.yml) keeps
+# the pins current.
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/**"
+      - "**/Dockerfile*"
+      - "**/*.Dockerfile"
+  pull_request:
+    paths:
+      - ".github/**"
+      - "**/Dockerfile*"
+      - "**/*.Dockerfile"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Pinned actions and base images
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Check that actions and base images are pinned
+        run: python3 .github/scripts/check-pinned-refs.py .

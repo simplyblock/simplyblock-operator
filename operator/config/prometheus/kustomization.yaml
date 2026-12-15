@@ -3,9 +3,10 @@
 
 resources:
 - monitor.yaml
-- simplyblock_rebalancer_pod_monitor.yaml
+# The reconcile lag alerts, evaluated by the Prometheus that scrapes the monitor.
+- operator_reconcile_rules.yaml
 
-# [PROMETHEUS-WITH-CERTS] The following patch configures the ServiceMonitor in ../prometheus
+# [PROMETHEUS-WITH-CERTS] The following patch configures the ServiceMonitor in `../prometheus`
 # to securely reference certificates created and managed by cert-manager.
 # Additionally, ensure that you uncomment the [METRICS WITH CERTMANAGER] patch under config/default/kustomization.yaml
 # to mount the "metrics-server-cert" secret in the Manager Deployment.
