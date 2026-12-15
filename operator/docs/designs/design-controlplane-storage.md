@@ -5,10 +5,11 @@
 
 # Design Document: Node-Local Storage for the Control Plane
 
-**Status:** Draft  
+**Status:** Accepted  
 **Author:** Christoph Engelbert (noctarius)  
 **Date:** 2026-12-15  
-**Test Plan:** [`tests/test-plan-controlplane-storage.md`](../tests/test-plan-controlplane-storage.md)
+**Test Plan:** [`tests/test-plan-controlplane-storage.md`](../tests/test-plan-controlplane-storage.md)  
+**Work Plan:** [`tasks/work-plan-controlplane-storage.md`](../tasks/work-plan-controlplane-storage.md)
 
 ---
 
