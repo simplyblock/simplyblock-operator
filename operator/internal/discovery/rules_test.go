@@ -32,34 +32,46 @@ func admit(rule DeviceRule, device nodeprobe.Device) (bool, string) {
 	return rule.Admit(report("worker-1", device), device)
 }
 
-func TestAvailableRuleWaivesOnlyAPartitionTable(t *testing.T) {
+// enablePartitionedDevices waives what a previous use left on a disk: a
+// partition table, any other format, and an LVM physical volume. A Ceph OSD,
+// raw or made by ceph-volume, and a vSAN disk are such a disk. A disk something
+// uses now is never admitted.
+func TestAvailableRuleWaivesWhatAPreviousUseLeft(t *testing.T) {
 	free := disk("nvme0n1", "0000:5e:00.0", 0, tb)
-	partitioned := refused(free, blockdev.ReasonPartitioned)
-	mounted := refused(free, blockdev.ReasonMounted)
-	both := refused(free, blockdev.ReasonPartitioned, blockdev.ReasonMounted)
-
 	strict := AvailableRule{}
-	waiving := AvailableRule{AllowPartitioned: true}
+	waiving := AvailableRule{AllowUsed: true}
 
 	if ok, _ := admit(strict, free); !ok {
 		t.Error("declined a free disk")
 	}
-	if ok, why := admit(strict, partitioned); ok {
-		t.Error("admitted a partitioned disk without the waiver")
-	} else if !strings.Contains(why, string(blockdev.ReasonPartitioned)) {
-		t.Errorf("the reason %q does not name the ground", why)
-	}
-	if ok, _ := admit(waiving, partitioned); !ok {
-		t.Error("the waiver did not admit a disk whose only problem is its table")
+	for _, reason := range []blockdev.Reason{
+		blockdev.ReasonPartitioned, blockdev.ReasonNotBlank, blockdev.ReasonLVMPhysicalVolume,
+	} {
+		used := refused(free, reason)
+		if ok, why := admit(strict, used); ok {
+			t.Errorf("admitted a disk refused as %s without the waiver", reason)
+		} else if !strings.Contains(why, string(reason)) {
+			t.Errorf("the reason %q does not name the ground %s", why, reason)
+		}
+		if ok, _ := admit(waiving, used); !ok {
+			t.Errorf("the waiver did not admit a disk refused as %s alone", reason)
+		}
+		if ok, _ := admit(waiving, refused(free, reason, blockdev.ReasonPartitioned)); reason != blockdev.ReasonPartitioned && !ok {
+			t.Errorf("the waiver did not admit a disk refused as %s and Partitioned", reason)
+		}
 	}
 
-	// The waiver is narrow on purpose. A disk that is also mounted is one
-	// simplyblock would corrupt, and no flag turns that into an intention.
-	if ok, _ := admit(waiving, mounted); ok {
-		t.Error("the partition waiver admitted a mounted disk")
-	}
-	if ok, _ := admit(waiving, both); ok {
-		t.Error("the partition waiver admitted a disk that is mounted as well as partitioned")
+	// The waiver is narrow on purpose. A disk in use is one simplyblock would
+	// corrupt, and no flag turns that into an intention.
+	for _, inUse := range []blockdev.Reason{
+		blockdev.ReasonMounted, blockdev.ReasonHeldOpen, blockdev.ReasonStacked, blockdev.ReasonUnreadable,
+	} {
+		if ok, _ := admit(waiving, refused(free, inUse)); ok {
+			t.Errorf("the waiver admitted a disk refused as %s", inUse)
+		}
+		if ok, _ := admit(waiving, refused(free, blockdev.ReasonNotBlank, inUse)); ok {
+			t.Errorf("the waiver admitted a disk refused as NotBlank and %s", inUse)
+		}
 	}
 }
 

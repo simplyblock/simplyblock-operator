@@ -446,7 +446,7 @@ The question each unratified rung is really asking:
 | FILT-06 | `driveSizeRange: 2T-1T`                                        | The run is refused, naming the field and what a range looks like. Admission refuses it at the request | `CM`    |
 | FILT-07 | `blockDenyList: /dev/sda` on a block run                       | The root disk in no group                                                                             | `CM`    |
 | FILT-08 | `blockAllowList` of 2 paths against 6 block devices            | Only those 2                                                                                          | `CM`    |
-| FILT-09 | `enablePartitionedDevices` with a GPT-only refusal             | Admitted. A disk also mounted stays refused                                                           | `CM`    |
+| FILT-09 | `enablePartitionedDevices` with a GPT, format, or PV refusal   | Admitted. A disk also mounted stays refused                                                           | `CM`    |
 | FILT-10 | A filter that matches nothing on any worker                    | No node sets. The run fails naming the filter rule per worker                                         | `CM`    |
 | FILT-11 | An allow list written in uppercase against lowercase addresses | Matched: the comparison folds case                                                                    | `CM`    |
 | FILT-12 | One address in both the allow and the deny list                | Refused: deny is evaluated first                                                                      | `CM`    |

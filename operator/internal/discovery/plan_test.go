@@ -605,10 +605,11 @@ func TestBlockRunProposesPartitionsOrWholeDisksByTheUnit(t *testing.T) {
 	}
 }
 
-// enablePartitionedDevices waives a stale partition table and the disk is taken
-// whole, on a logical block device run of whole disks as on an NVMe run. It
-// proposes no partition, and a run of partitions does not read it.
-func TestEnablePartitionedDevicesWaivesATableAndNothingElse(t *testing.T) {
+// enablePartitionedDevices waives what a previous use left, a partition table,
+// a format, or a physical volume, and the disk is taken whole, on a logical
+// block device run of whole disks as on an NVMe run. It proposes no partition,
+// and a run of partitions does not read it.
+func TestEnablePartitionedDevicesWaivesAPreviousUseAndNothingElse(t *testing.T) {
 	fleet := func() []nodeprobe.Report {
 		return []nodeprobe.Report{report("worker-1",
 			// A stale table over blank partitions.
@@ -619,6 +620,9 @@ func TestEnablePartitionedDevicesWaivesATableAndNothingElse(t *testing.T) {
 			refused(blockDisk("vdc", 4*tb), blockdev.ReasonPartitioned, blockdev.ReasonMounted),
 			blockPartition("vdc", "vdc1", tb, blockdev.ContentFilesystem, blockdev.ReasonNotBlank, blockdev.ReasonMounted),
 			blockDisk("vdd", 2*tb),
+			// A raw BlueStore OSD and a ceph-volume OSD that Ceph no longer uses.
+			refused(blockDisk("vde", 4*tb), blockdev.ReasonNotBlank),
+			refused(blockDisk("vdf", 4*tb), blockdev.ReasonLVMPhysicalVolume),
 		)}
 	}
 	run := func(unit simplyblockv1alpha2.BlockDeviceUnit, waive bool) *simplyblockv1alpha2.DiscoverSpec {
@@ -641,8 +645,8 @@ func TestEnablePartitionedDevicesWaivesATableAndNothingElse(t *testing.T) {
 	}{
 		{"unit unset", unset, false, byIDs("vdd")},
 		{"Disks", simplyblockv1alpha2.BlockDeviceUnitDisks, false, byIDs("vdd")},
-		{"unit unset, table waived", unset, true, byIDs("vdb", "vdd")},
-		{"Disks, table waived", simplyblockv1alpha2.BlockDeviceUnitDisks, true, byIDs("vdb", "vdd")},
+		{"unit unset, table waived", unset, true, byIDs("vdb", "vdd", "vde", "vdf")},
+		{"Disks, table waived", simplyblockv1alpha2.BlockDeviceUnitDisks, true, byIDs("vdb", "vdd", "vde", "vdf")},
 		{"Partitions", simplyblockv1alpha2.BlockDeviceUnitPartitions, false, byIDs("vdb2")},
 		{"Partitions, table waived", simplyblockv1alpha2.BlockDeviceUnitPartitions, true, byIDs("vdb2")},
 	} {

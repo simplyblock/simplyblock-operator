@@ -212,7 +212,8 @@ another product exported falls through to the class rule.
 
 **3. Available**: admits a device the probe found free. There are three
 waivers, and each is narrow. With `enablePartitionedDevices`, a device whose
-**only** ground is a partition table is admitted. A device also mounted, held,
+**only** grounds are what a previous use left, `Partitioned`, `NotBlank`, or
+`LVMPhysicalVolume`, is admitted. A device also mounted, held,
 or unreadable is not. `GROUNDED`, and the narrowness is enforced on the probe's
 side too. A logical block device run with `blockDeviceUnit: Partitions` admits a
 partition whose only ground is being one and that the probe read as blank,
