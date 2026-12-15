@@ -1311,13 +1311,6 @@ func main() {
 		setupLog.Error(err, "unable to create controller", "controller", "SimplyblockDriver")
 		os.Exit(1)
 	}
-	if err := (&driver.NodeTopologyReconciler{
-		Client:   mgr.GetClient(),
-		Recorder: mgr.GetEventRecorder("csi-node-topology-controller"),
-	}).SetupWithManager(ctrlMgr); err != nil {
-		setupLog.Error(err, "unable to create controller", "controller", "CSINodeTopology")
-		os.Exit(1)
-	}
 	if err := (&clustercontroller.StorageClusterOpsReconciler{
 		Client:   mgr.GetClient(),
 		Scheme:   mgr.GetScheme(),

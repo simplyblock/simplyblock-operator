@@ -21,18 +21,14 @@
 // One key deliberately does not move. Every other annotation and label key in this
 // product is migrating to the storage.simplyblock.io prefix (design-crd-model.md
 // §7.3), and the per-slot storage-node-uuid label on a worker Node is the
-// exception: Kubernetes' external-provisioner caches the set of topology keys in
-// the CSINode object when the node plugin registers and hard-errors CreateVolume
-// when a live Node's keys do not match the cached set, so the key must not change
-// for a worker's lifetime (§5.2). The upgrade tool's key rewrite is what moves it,
-// in step with the CSI driver that reads it, and until then this writes the
-// spelling the driver knows.
+// exception: the CSI controller reads it under that spelling, and the upgrade
+// tool's key rewrite is what moves it, in step with the driver. Until then this
+// writes the spelling the driver knows.
 //
 // The key is scoped by cluster UUID and slot ordinal, both fixed for the slot,
-// and the storage node filling the slot is the value, so a node replaced or
-// relocated changes only a value. The set of keys still changes when a worker
-// gains or loses a slot, and the driver package's NodeTopologyReconciler then
-// restarts the node plugin on that worker so that it registers the new set.
+// and the storage node filling the slot is the value. That is what lets one
+// worker host nodes of two simplyblock clusters without one cluster's slot
+// colliding with the other's.
 //
 // design-storagenode.md §5 is the specification.
 

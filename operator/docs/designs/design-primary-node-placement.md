@@ -279,17 +279,24 @@ node driver, sourced from labels on the k8s `Node` object
   zone/region-mapped StorageClasses.
 - `storage.simplyblock.io/storage-pool.<pool UUID>: allowed` — one segment per pool a node is
   allowed to serve, for DHCHAP-restricted pools.
-- **`simplyblock.io/storage-node-uuid.<clusterUUID>.<socketOrdinal>: <uuid>`
-  — new, added by this feature** (see below).
 - A `topology.simplyblock.io/hostname` fallback when none of the above is
   present, so `WaitForFirstConsumer` provisioning always has at least one
   topology key to work with.
 
 The external-provisioner reads these segments off each `CSINode` and — for
 `WaitForFirstConsumer` volumes — passes the *scheduled* Pod's node's segments
-as `accessibility_requirements` on `CreateVolumeRequest`. `spdk-csi`'s
-`createVolume` reads this back out via `coLocatedHostID`
-(`internal/csi/controller`).
+as `accessibility_requirements` on `CreateVolumeRequest`.
+
+The storage-node slot labels this feature adds are deliberately **not** among
+them (#1090). kubelet records a node plugin's topology keys in the `CSINode`
+once, at registration, while the operator adds and removes the slot labels as
+storage nodes come and go. A key added after registration never reached the
+request, so co-location never applied, and a key removed after registration
+stayed in the `CSINode`, which external-provisioner answers by failing
+`CreateVolume` for every claim scheduled to that worker. `spdk-csi`'s
+`createVolume` instead reads the slot labels off the scheduled worker's `Node`
+object, named by the PVC's `volume.kubernetes.io/selected-node` annotation, via
+`coLocatedHostID` (`internal/csi/controller`).
 
 ### Mechanism
 
@@ -309,34 +316,31 @@ as `accessibility_requirements` on `CreateVolumeRequest`. `spdk-csi`'s
    `Spec.SocketIndex`. Stale entries (a slot whose storage node was removed or
    never came up) are cleaned up on every reconcile, not just accumulated.
 
-   **The key deliberately excludes the UUID.** Kubernetes' `external-provisioner`
-   caches the **set of topology keys** in the `CSINode` object at node-plugin
-   registration time, and hard-errors `CreateVolume` the moment a live Node's
-   label keys diverge from that cached set — topology *keys* must be a stable
-   schema for a Node's lifetime, with only *values* expected to change. Keying
-   by `<clusterUUID>.<socketOrdinal>` is stable (it only changes if the
-   StorageNodeSet's socket layout is reconfigured, a rare admin action); the
-   UUID goes in the **value**, which is read fresh on every request and can
-   churn freely (e.g. when a storage node is replaced). This also
-   cluster-scopes the key, so a worker hosting storage nodes from two
-   different Simplyblock clusters can't have one cluster's socket slot
+   **The key deliberately excludes the UUID.** The UUID goes in the
+   **value**, which is read fresh on every request and can churn freely (e.g.,
+   when a storage node is replaced). Keying by `<clusterUUID>.<socketOrdinal>`
+   also cluster-scopes the key, so a worker hosting storage nodes from two
+   different simplyblock clusters can't have one cluster's socket slot
    collide with another's.
 
-2. **Advertise the label as a topology segment.** `buildAccessibleTopology`
-   forwards any Node label with the `simplyblock.io/storage-node-uuid.`
-   prefix into CSI topology, symmetric with how it handles zone/region and
-   `pool.<name>` labels.
+2. **Do not advertise the label as a topology segment.**
+   `buildAccessibleTopology` leaves the `simplyblock.io/storage-node-uuid.`
+   labels out of CSI topology, for the reason given above: a topology key is
+   frozen in the `CSINode` at registration, and these labels change at
+   runtime (#1090).
 
 3. **Resolve it in `createVolume`, gated on the PVC's own opt-in.**
    `createVolume` only calls `coLocatedHostID` at all when the PVC carries
    `simplyblock.io/pod-affinity: "true"` (see below) — without it, Tier 1 is
-   skipped for that PVC regardless of what the cluster's topology labels say.
-   When it does run, `coLocatedHostID` scans `accessibility_requirements`
-   (`Preferred` first, then `Requisite` — `Preferred[0]` is the actual
-   Pod-scheduled node per the CSI spec's ranking contract) for a segment whose
-   key decodes to the current cluster, and fills `host_id` with it — but
-   **only when the annotation-derived `host_id` is still empty** (§3's
-   precedence correction).
+   skipped for that PVC regardless of what the worker's labels say. When it
+   does run, `coLocatedHostID` reads the `Node` named by the PVC's
+   `volume.kubernetes.io/selected-node` annotation, the worker the scheduler
+   chose for the Pod, picks a slot label whose key decodes to the current
+   cluster, and fills `host_id` with it — but **only when the
+   annotation-derived `host_id` is still empty** (§3's precedence correction).
+   A claim with no selected node (`Immediate` binding) or whose node is gone
+   gets no co-location; any other failure to read the node fails
+   `CreateVolume`, so external-provisioner retries it.
 
 ### Multi-instance tie-break
 
@@ -349,14 +353,13 @@ there instead of piling onto a single one. This is a host-level guarantee
 only — true socket-level (NUMA) affinity isn't resolvable at `CreateVolume`
 time, since kubelet's Topology Manager pins a Pod to a specific NUMA socket
 only when its container actually starts, which is after the volume already
-had to exist. The socket ordinal remains part of the topology key only for its
-original purpose (a stable, cluster-scoped key for `CSINode` — see above); it
-plays no role in selecting among candidates.
+had to exist. The socket ordinal remains part of the label key only to keep
+one key per slot; it plays no role in selecting among candidates.
 
 ### Works with nodeSelector, nodeAffinity, and podAffinity — not with `spec.nodeName`
 
-Tier 1 only reads the Pod's *final resolved node* out of
-`accessibility_requirements` — it has no idea, and doesn't need to know,
+Tier 1 only reads the Pod's *final resolved node* from the PVC's
+`volume.kubernetes.io/selected-node` annotation — it has no idea, and doesn't need to know,
 which Kubernetes mechanism put the Pod there:
 
 | Scheduling mechanism                                                                                                                             | Result                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
@@ -771,17 +774,17 @@ every co-located storage-node instance — reconciling additions, value updates
 
 ### 8.4 `spdk-csi` — topology + resolution extension (Tier 1, §4)
 
-- `buildAccessibleTopology` (`internal/csi/node`) forwards any Node label
-  with the `storage-node-uuid.` prefix as a topology segment, symmetric with
-  the existing zone/region/`pool.<name>` handling.
-- `createVolume` (`internal/csi/controller`) calls `coLocatedHostID` on
-  `accessibility_requirements` **only when the PVC carries
-  `simplyblock.io/pod-affinity: "true"`** (§4), and uses the result as
-  `host_id` **only when the annotation-derived value is empty** (§3) — i.e. an
-  explicit pin or Tier 2's computed pick always takes precedence. Reads the
-  new annotation via the same PVC annotation fetch already used for
-  `host-id`, the QoS annotations, and the opt-out annotation (§7) — no new
-  RBAC needed.
+- `buildAccessibleTopology` (`internal/csi/node`) does not forward the
+  `storage-node-uuid.` labels as topology segments (#1090).
+- `createVolume` (`internal/csi/controller`) calls `coLocatedHostID` on the
+  `Node` named by the PVC's `volume.kubernetes.io/selected-node` annotation
+  **only when the PVC carries `simplyblock.io/pod-affinity: "true"`** (§4), and
+  uses the result as `host_id` **only when the annotation-derived value is
+  empty** (§3) — i.e., an explicit pin or Tier 2's computed pick always takes
+  precedence. Reads the annotations via the same PVC annotation fetch already
+  used for `host-id`, the QoS annotations, and the opt-out annotation (§7). The
+  controller's account already reads Nodes through the provisioner role, so no
+  new RBAC is needed.
 
 ### 8.5 No other CRD changes
 

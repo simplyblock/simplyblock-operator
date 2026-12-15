@@ -18,6 +18,7 @@ import (
 	"github.com/container-storage-interface/spec/lib/go/csi"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
 
 	"github.com/simplyblock/atlas/kube"
@@ -38,6 +39,20 @@ const (
 	placementColocatedNode = "9da282c7-fb74-444e-afda-dccffdb55fcb"
 )
 
+// placementWorker is the Kubernetes node the scheduler selected for the pod.
+const placementWorker = "worker-1"
+
+// placementWorkerNode is placementWorker as the API serves it now: carrying
+// slot 0 of the test cluster filled by storageNode, or no slot label when
+// storageNode is empty.
+func placementWorkerNode(storageNode string) *corev1.Node {
+	labels := map[string]string{csicommon.TopologyKeyZoneStable: "zone-a"}
+	if storageNode != "" {
+		labels[kube.LabelStorageNodeUUIDPrefix+sanityClusterID+".0"] = storageNode
+	}
+	return &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: placementWorker, Labels: labels}}
+}
+
 // placementPVC builds the PVC the controller reads its annotations from.
 func placementPVC(annotations map[string]string) *corev1.PersistentVolumeClaim {
 	return &corev1.PersistentVolumeClaim{
@@ -49,9 +64,10 @@ func placementPVC(annotations map[string]string) *corev1.PersistentVolumeClaim {
 	}
 }
 
-// colocationTopology is the accessibility requirement an external-provisioner
-// with strict topology sends for a pod scheduled onto a worker that hosts
-// placementColocatedNode, i.e., what Tier 1 co-location placement reads.
+// colocationTopology is the accessibility requirement a node plugin that still
+// publishes the slot labels would send for a pod scheduled onto a worker that
+// hosted placementColocatedNode when the plugin registered. It is stale by
+// construction, which is what the reverse cases need.
 func colocationTopology() *csi.TopologyRequirement {
 	return &csi.TopologyRequirement{
 		Preferred: []*csi.Topology{{Segments: map[string]string{
@@ -62,11 +78,11 @@ func colocationTopology() *csi.TopologyRequirement {
 
 // sentHostID drives one CreateVolume against the mock control plane and returns
 // the host_id field of the create POST it produced.
-func sentHostID(t *testing.T, mock *mockSBCLI, req *csi.CreateVolumeRequest, pvc *corev1.PersistentVolumeClaim) string {
+func sentHostID(t *testing.T, mock *mockSBCLI, req *csi.CreateVolumeRequest, objects ...runtime.Object) string {
 	t.Helper()
 
 	cs := newTestControllerServer(t, mock)
-	cs.kubeClient = fake.NewSimpleClientset(pvc)
+	cs.kubeClient = fake.NewSimpleClientset(objects...)
 
 	if _, err := cs.CreateVolume(context.Background(), req); err != nil {
 		t.Fatalf("CreateVolume: %v", err)
@@ -109,7 +125,9 @@ func TestCreateVolume_FirstPlacementHostID(t *testing.T) {
 		// omitPVCParams drops the csi.storage.k8s.io/pvc/{name,namespace}
 		// parameters, modeling a provisioner without --extra-create-metadata.
 		omitPVCParams bool
-		wantHostID    string
+		// worker is the Node the scheduler selected, nil for none in the API.
+		worker     *corev1.Node
+		wantHostID string
 	}{
 		{
 			name:        "selected-storage-node is sent as host_id",
@@ -138,8 +156,9 @@ func TestCreateVolume_FirstPlacementHostID(t *testing.T) {
 			annotations: map[string]string{
 				kube.AnnoSelectedStorageNode: placementPinnedNode,
 				annotationPodAffinity:        "true",
+				annotationSelectedNode:       placementWorker,
 			},
-			topology:   colocationTopology(),
+			worker:     placementWorkerNode(placementColocatedNode),
 			wantHostID: placementPinnedNode,
 		},
 		{
@@ -152,18 +171,61 @@ func TestCreateVolume_FirstPlacementHostID(t *testing.T) {
 			annotations: map[string]string{kube.AnnoHostID: placementOtherNode},
 			wantHostID:  placementOtherNode,
 		},
+		// Regression: #1090. The node plugin does not publish the slot labels
+		// as topology keys, so the topology the provisioner sends never names
+		// the slot. Co-location reads it off the worker the scheduler selected.
 		{
-			name: "co-location fills in only when no annotation names a target",
+			name: "co-location reads the selected worker's slot labels",
+			annotations: map[string]string{
+				annotationPodAffinity:  "true",
+				annotationSelectedNode: placementWorker,
+			},
+			worker:     placementWorkerNode(placementColocatedNode),
+			wantHostID: placementColocatedNode,
+		},
+		// Regression: #1090, the reverse direction. Topology recorded before a
+		// storage node moved still names the old one, while the worker's label
+		// names the one that fills the slot now.
+		{
+			name: "co-location follows a slot whose storage node changed since registration",
+			annotations: map[string]string{
+				annotationPodAffinity:  "true",
+				annotationSelectedNode: placementWorker,
+			},
+			topology:   colocationTopology(),
+			worker:     placementWorkerNode(placementOtherNode),
+			wantHostID: placementOtherNode,
+		},
+		{
+			name: "co-location skips a slot removed since registration",
+			annotations: map[string]string{
+				annotationPodAffinity:  "true",
+				annotationSelectedNode: placementWorker,
+			},
+			topology:   colocationTopology(),
+			worker:     placementWorkerNode(""),
+			wantHostID: "",
+		},
+		{
+			name: "co-location without a selected worker leaves placement to the control plane",
 			annotations: map[string]string{
 				annotationPodAffinity: "true",
 			},
 			topology:   colocationTopology(),
-			wantHostID: placementColocatedNode,
+			wantHostID: "",
+		},
+		{
+			name: "co-location with a selected worker that is gone leaves placement to the control plane",
+			annotations: map[string]string{
+				annotationPodAffinity:  "true",
+				annotationSelectedNode: placementWorker,
+			},
+			wantHostID: "",
 		},
 		{
 			name:        "no annotation and no opt-in leaves placement to the control plane",
-			annotations: nil,
-			topology:    colocationTopology(),
+			annotations: map[string]string{annotationSelectedNode: placementWorker},
+			worker:      placementWorkerNode(placementColocatedNode),
 			wantHostID:  "",
 		},
 		{
@@ -186,7 +248,11 @@ func TestCreateVolume_FirstPlacementHostID(t *testing.T) {
 			}
 			req.AccessibilityRequirements = tc.topology
 
-			if got := sentHostID(t, mock, req, placementPVC(tc.annotations)); got != tc.wantHostID {
+			objects := []runtime.Object{placementPVC(tc.annotations)}
+			if tc.worker != nil {
+				objects = append(objects, tc.worker)
+			}
+			if got := sentHostID(t, mock, req, objects...); got != tc.wantHostID {
 				t.Errorf("host_id on create POST = %q, want %q", got, tc.wantHostID)
 			}
 		})
