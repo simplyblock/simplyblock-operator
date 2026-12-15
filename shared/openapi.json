@@ -246,11 +246,17 @@
               }
             }
           },
+          "202": {
+            "description": "backup_config starts a backup store change; the rest of the request is applied"
+          },
+          "204": {
+            "description": "Applied. A backup_config that is the cluster's store, or the change already in progress, changes nothing"
+          },
           "400": {
             "description": "A refused field (detail.message)"
           },
           "409": {
-            "description": "leader_site names the lost site, or backup_config names a cluster that already has one (detail.message)"
+            "description": "leader_site names the lost site, or backup_config is refused while a backup store change is in progress (detail.message)"
           },
           "422": {
             "description": "Validation Error",
@@ -2378,6 +2384,16 @@
               "default": false,
               "title": "Force"
             }
+          },
+          {
+            "name": "restart",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Restart"
+            }
           }
         ],
         "responses": {
@@ -4152,6 +4168,62 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/dhchap/rotate": {
+      "post": {
+        "summary": "Clusters:Storage-Pools:Rotate-Dhchap-Keys",
+        "description": "Rotate the pool's DH-HMAC-CHAP key pair now. A rejected rotation\n(no DHCHAP, a disabled pool) is a 400, one another rotation of the pool\nholds up a 409, and a key lock or KMS that cannot be reached a 503.",
+        "operationId": "clusters_storage_pools_rotate_dhchap_keys_api_v2_clusters__cluster_id__storage_pools__pool_id__dhchap_rotate_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cluster_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Cluster Id"
+            }
+          },
+          {
+            "name": "pool_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pool Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DHCHAPRotationDTO"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -6961,6 +7033,228 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/snapshots/{snapshot_id}/allocated-blocks": {
+      "get": {
+        "summary": "Clusters:Storage-Pools:Snapshots:Allocated-Blocks",
+        "description": "The byte ranges of the snapshot that may hold data, at the lvstore's\ncluster granularity. Ranges not listed read as zeroes.",
+        "operationId": "clusters_storage_pools_snapshots_allocated_blocks_api_v2_clusters__cluster_id__storage_pools__pool_id__snapshots__snapshot_id__allocated_blocks_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cluster_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Cluster Id"
+            }
+          },
+          {
+            "name": "pool_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pool Id"
+            }
+          },
+          {
+            "name": "snapshot_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Snapshot Id"
+            }
+          },
+          {
+            "name": "starting_offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Byte offset to start from: 0, or the next_offset of the previous page",
+              "default": 0,
+              "title": "Starting Offset"
+            },
+            "description": "Byte offset to start from: 0, or the next_offset of the previous page"
+          },
+          {
+            "name": "max_results",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 65536,
+              "minimum": 1,
+              "description": "Most ranges in one page",
+              "default": 4096,
+              "title": "Max Results"
+            },
+            "description": "Most ranges in one page"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SnapshotBlocksDTO"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad offset or page size, or the base is not an earlier snapshot of the same chain"
+          },
+          "409": {
+            "description": "A snapshot is being created or deleted, or its bdev is not on the lvstore's leader"
+          },
+          "502": {
+            "description": "The lvstore's leader failed the query"
+          },
+          "503": {
+            "description": "No leader of the snapshot's lvstore is reachable; retry"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/snapshots/{snapshot_id}/changed-blocks": {
+      "get": {
+        "summary": "Clusters:Storage-Pools:Snapshots:Changed-Blocks",
+        "description": "The byte ranges that may differ between the base snapshot and this one,\nat the lvstore's cluster granularity. Ranges not listed are unchanged.",
+        "operationId": "clusters_storage_pools_snapshots_changed_blocks_api_v2_clusters__cluster_id__storage_pools__pool_id__snapshots__snapshot_id__changed_blocks_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cluster_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Cluster Id"
+            }
+          },
+          {
+            "name": "pool_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Pool Id"
+            }
+          },
+          {
+            "name": "snapshot_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Snapshot Id"
+            }
+          },
+          {
+            "name": "base_snapshot_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "An earlier snapshot of the same chain",
+              "title": "Base Snapshot Id"
+            },
+            "description": "An earlier snapshot of the same chain"
+          },
+          {
+            "name": "starting_offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Byte offset to start from: 0, or the next_offset of the previous page",
+              "default": 0,
+              "title": "Starting Offset"
+            },
+            "description": "Byte offset to start from: 0, or the next_offset of the previous page"
+          },
+          {
+            "name": "max_results",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 65536,
+              "minimum": 1,
+              "description": "Most ranges in one page",
+              "default": 4096,
+              "title": "Max Results"
+            },
+            "description": "Most ranges in one page"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SnapshotBlocksDTO"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad offset or page size, or the base is not an earlier snapshot of the same chain"
+          },
+          "409": {
+            "description": "A snapshot is being created or deleted, or its bdev is not on the lvstore's leader"
+          },
+          "502": {
+            "description": "The lvstore's leader failed the query"
+          },
+          "503": {
+            "description": "No leader of the snapshot's lvstore is reachable; retry"
           },
           "422": {
             "description": "Validation Error",
@@ -13866,6 +14160,26 @@
         ],
         "title": "BatchMigrationDTO"
       },
+      "BlockRangeDTO": {
+        "properties": {
+          "offset": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Offset"
+          },
+          "length": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Length"
+          }
+        },
+        "type": "object",
+        "required": [
+          "offset",
+          "length"
+        ],
+        "title": "BlockRangeDTO"
+      },
       "CapacityStatDTO": {
         "properties": {
           "date": {
@@ -14183,6 +14497,11 @@
             "type": "boolean",
             "title": "Backup Enabled"
           },
+          "backup_store_changing": {
+            "type": "boolean",
+            "title": "Backup Store Changing",
+            "default": false
+          },
           "sync_replication": {
             "type": "boolean",
             "title": "Sync Replication",
@@ -14215,6 +14534,24 @@
             "type": "array",
             "title": "Floor Violations",
             "default": []
+          },
+          "fault_tolerance_tier": {
+            "type": "string",
+            "title": "Fault Tolerance Tier",
+            "default": ""
+          },
+          "fault_tolerance_reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Fault Tolerance Reasons",
+            "default": []
+          },
+          "effective_fault_tolerance": {
+            "type": "integer",
+            "title": "Effective Fault Tolerance",
+            "default": 0
           },
           "fence_loops": {
             "items": {
@@ -15598,6 +15935,21 @@
           "sites"
         ],
         "title": "ControlPlaneStatusDTO"
+      },
+      "DHCHAPRotationDTO": {
+        "properties": {
+          "generation": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Generation"
+          }
+        },
+        "type": "object",
+        "required": [
+          "generation"
+        ],
+        "title": "DHCHAPRotationDTO",
+        "description": "The outcome of a manual DH-HMAC-CHAP key rotation."
       },
       "DeleteSnapshotResponse": {
         "properties": {
@@ -19424,6 +19776,49 @@
         "title": "SiteRecordDTO",
         "description": "What the control plane records about one site of a sync-replication\ncluster (``GET /clusters/{id}/sites/{site}/status``, and the 200 answers\nof ``fence`` / ``unfence``): ``lost`` when the cluster records it as its\nlost site, ``state`` that record's ``lost_site_state`` (``draining`` /\n``down`` written by the storage-node monitor, ``fencing`` / ``done``\nby a fence), the latest site-level fence task, the site's nodes."
       },
+      "SnapshotBlocksDTO": {
+        "properties": {
+          "volume_size": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Volume Size"
+          },
+          "block_size": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Block Size",
+            "description": "The granularity of the ranges: the lvstore's cluster size"
+          },
+          "ranges": {
+            "items": {
+              "$ref": "#/components/schemas/BlockRangeDTO"
+            },
+            "type": "array",
+            "title": "Ranges"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset",
+            "description": "Pass as starting_offset for the next page; null on the last page"
+          }
+        },
+        "type": "object",
+        "required": [
+          "volume_size",
+          "block_size",
+          "ranges"
+        ],
+        "title": "SnapshotBlocksDTO",
+        "description": "One page of a snapshot's allocated or changed byte ranges\n(snapshot_metadata_controller)."
+      },
       "SnapshotDTO": {
         "properties": {
           "id": {
@@ -20234,6 +20629,52 @@
         ],
         "title": "StorageNodeParams"
       },
+      "StoragePoolDHCHAPKeysDTO": {
+        "properties": {
+          "generation": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Generation"
+          },
+          "rotation_pending": {
+            "type": "boolean",
+            "title": "Rotation Pending"
+          },
+          "rotated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rotated At"
+          },
+          "rotation_interval": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "duration"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rotation Interval"
+          }
+        },
+        "type": "object",
+        "required": [
+          "generation",
+          "rotation_pending",
+          "rotated_at",
+          "rotation_interval"
+        ],
+        "title": "StoragePoolDHCHAPKeysDTO",
+        "description": "Which DH-HMAC-CHAP key pair of a pool is in force, and how it rotates."
+      },
       "StoragePoolDTO": {
         "properties": {
           "id": {
@@ -20302,6 +20743,16 @@
             "type": "boolean",
             "title": "Dhchap",
             "default": false
+          },
+          "dhchap_keys": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StoragePoolDHCHAPKeysDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "allowed_hosts": {
             "items": {
@@ -20375,6 +20826,19 @@
             "type": "boolean",
             "title": "Dhchap",
             "default": false
+          },
+          "dhchap_rotation_interval": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "duration"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dhchap Rotation Interval",
+            "description": "Automatic DH-HMAC-CHAP key rotation interval (ISO 8601 duration or seconds); null never rotates automatically. DHCHAP pools only."
           },
           "cr_name": {
             "type": "string",
@@ -20667,6 +21131,7 @@
               "s3_backup_delete_chain",
               "group_backup_commit",
               "group_backup_delete",
+              "s3_backup_store_change",
               "cluster_expand",
               "replication_final",
               "fdb_backup",
@@ -21069,6 +21534,19 @@
               }
             ],
             "title": "Lvols Cr Plural"
+          },
+          "dhchap_rotation_interval": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "duration"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dhchap Rotation Interval",
+            "description": "Automatic DH-HMAC-CHAP key rotation interval (ISO 8601 duration or seconds); null never rotates automatically. DHCHAP pools only."
           }
         },
         "type": "object",
