@@ -37,8 +37,13 @@
 # capture says only what mkfs writes, and a head that is mostly zero is then an
 # artifact of the fixture rather than a fact about the device.
 #
-# Usage: capture-image.sh [--region <bytes>] [--wipe] [--fill] <output-dir> [name ...]
-#        capture-image.sh [--region <bytes>] --device <path> <output-dir> <name> [note]
+# The output is a directory, laid out as testdata/images holds it, or an archive
+# when its name ends in .tar.gz or .tgz. An archive holds one top-level
+# directory named after it, with the same layout inside, so that a capture made
+# on a scratch host can be copied off as one file.
+#
+# Usage: capture-image.sh [--region <bytes>] [--wipe] [--fill] <output-dir|archive.tar.gz> [name ...]
+#        capture-image.sh [--region <bytes>] --device <path> <output-dir|archive.tar.gz> <name> [note]
 
 set -euo pipefail
 
@@ -69,11 +74,33 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-OUT=${1:?usage: capture-image.sh [--region <bytes>] [--device <path>] <output-dir> [name ...]}
+OUT=${1:?usage: capture-image.sh [--region <bytes>] [--device <path>] <output-dir|archive.tar.gz> [name ...]}
 shift || true
 WANTED=("$@")
 
 WORK=$(mktemp -d /var/tmp/blockdev-capture.XXXXXX)
+
+# An archive is captured into the work directory and packed at the end. Its path
+# is made absolute first, because tar resolves it after changing directory.
+ARCHIVE=
+case $OUT in
+*.tar.gz | *.tgz)
+    mkdir -p "$(dirname "$OUT")"
+    ARCHIVE="$(cd "$(dirname "$OUT")" && pwd)/$(basename "$OUT")"
+    base=$(basename "$OUT")
+    base=${base%.tar.gz}
+    OUT="$WORK/out/${base%.tgz}"
+    ;;
+esac
+
+# finish packs the archive when one was asked for.
+finish() {
+    if [ -n "$ARCHIVE" ]; then
+        tar -C "$(dirname "$OUT")" -czf "$ARCHIVE" "$(basename "$OUT")"
+        echo "archive: $ARCHIVE ($(du -h "$ARCHIVE" | cut -f1))"
+    fi
+    echo "done"
+}
 
 # Detaching is driven off what losetup reports for this run's work directory
 # rather than off a list the script kept: attach runs inside a command
@@ -207,7 +234,7 @@ EOF
 ver() { "$@" 2>&1 | head -1 | tr -d '\n'; }
 
 mkdir -p "$OUT"
-echo "capturing into $OUT"
+echo "capturing into ${ARCHIVE:-$OUT}"
 
 # Device mode runs alone: the catalog below formats things, and a run that was
 # pointed at a device in service must not reach it.
@@ -219,7 +246,7 @@ if [ -n "$DEVICE" ]; then
     name=${WANTED[0]:?usage: capture-image.sh --device <path> <output-dir> <name> [note]}
     capture "$name" "$DEVICE" "(unknown: captured from a device in service)" "unknown" \
         "(not reproducible locally: this device was read, not written)" "${WANTED[1]:-}"
-    echo "done"
+    finish
     exit 0
 fi
 
@@ -399,4 +426,4 @@ if want wiped-random; then
         "eight megabytes of random bytes that wipefs reported clean: it had no signature to remove and removed none, and every byte of the data is still there"
 fi
 
-echo "done"
+finish
