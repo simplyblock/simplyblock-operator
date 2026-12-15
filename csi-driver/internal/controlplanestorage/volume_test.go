@@ -28,14 +28,19 @@ import (
 type fakeRunner struct {
 	mu    sync.Mutex
 	calls []string
-	fail  map[string]int // command name -> exit code
+	fail  map[string]int    // command name -> exit code
+	hook  map[string]func() // command name -> what running it changes
 }
 
 func (r *fakeRunner) run(_ context.Context, name string, args ...string) ([]byte, int, error) {
 	r.mu.Lock()
 	r.calls = append(r.calls, name+" "+strings.Join(args, " "))
 	code := r.fail[name]
+	hook := r.hook[name]
 	r.mu.Unlock()
+	if hook != nil && code == 0 {
+		hook()
+	}
 	if name == "fallocate" {
 		path := args[len(args)-1]
 		// A failed fallocate can still leave the file it created behind.
@@ -114,16 +119,25 @@ type harness struct {
 	run   *fakeRunner
 	loops *fakeLoops
 	root  string
+	sys   string
 }
 
 func newHarness(t *testing.T, free int64) *harness {
 	t.Helper()
-	h := &harness{run: &fakeRunner{fail: map[string]int{}}, loops: &fakeLoops{attached: map[string]string{}}}
+	h := &harness{
+		run:   &fakeRunner{fail: map[string]int{}, hook: map[string]func(){}},
+		loops: &fakeLoops{attached: map[string]string{}},
+	}
 	h.root = t.TempDir()
+	// The loop module is loaded unless a test says otherwise.
+	h.sys = t.TempDir()
+	if err := os.MkdirAll(filepath.Join(h.sys, "module", "loop"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	h.d = New(Config{
 		Version: "test", NodeID: testNode, Root: h.root,
 		AllowedNamespace: "simplyblock", ReservePercent: 0,
-	}, Deps{FS: fakeFS{size: free, free: free}, Run: h.run.run, Loops: h.loops})
+	}, Deps{FS: fakeFS{size: free, free: free}, Run: h.run.run, Loops: h.loops, Sys: h.sys})
 	return h
 }
 

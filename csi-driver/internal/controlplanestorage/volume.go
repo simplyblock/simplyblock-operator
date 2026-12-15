@@ -123,7 +123,7 @@ func (s *ControllerServer) CreateVolume(
 		return nil, err
 	}
 
-	m := volumeMeta{Name: name, Size: size, Backing: d.chooseBacking()}
+	m := volumeMeta{Name: name, Size: size, Backing: d.chooseBacking(ctx)}
 	if err := d.createData(ctx, m); err != nil {
 		_ = d.removeData(name)
 		return nil, err
@@ -136,24 +136,13 @@ func (s *ControllerServer) CreateVolume(
 	return d.volumeResponse(m), nil
 }
 
-// chooseBacking probes for loop devices on every call, so a module loaded
-// after the plugin started is used from then on.
-func (d *Driver) chooseBacking() Backing {
-	if err := d.deps.Loops.Probe(); err != nil {
-		klog.Warningf("no loop devices on %s, so the volume is a directory whose size is not enforced: %v",
-			d.cfg.NodeID, err)
-		return BackingDirectory
-	}
-	return BackingLoopFile
-}
-
 // createData allocates and formats an image, or creates a directory.
 func (d *Driver) createData(ctx context.Context, m volumeMeta) error {
 	if m.Backing == BackingDirectory {
 		if err := os.Mkdir(d.dirPath(m.Name), dirMode); err != nil {
 			return status.Errorf(codes.Internal, "create %s: %v", d.dirPath(m.Name), err)
 		}
-		return nil
+		return d.labelForSELinux(ctx, d.dirPath(m.Name))
 	}
 	img := d.imagePath(m.Name)
 	// Mode 0 of fallocate reserves the blocks, so the space is taken from the

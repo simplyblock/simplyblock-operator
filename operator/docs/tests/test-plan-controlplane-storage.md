@@ -193,15 +193,15 @@ File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` 
 
 File: `csi-driver/internal/controlplanestorage/backing_test.go` (planned)
 
-| #     | Scenario                                                                                                                             | Type                | Test |
-|-------|--------------------------------------------------------------------------------------------------------------------------------------|---------------------|------|
-| U-98  | `/sys/module/loop` exists: no `modprobe` is run, as the runner's call count shows                                                    | Negative            | —    |
-| U-99  | `/sys/module/loop` absent, `modprobe loop` succeeds and the module appears: `LoopFile`                                               | Positive            | —    |
-| U-100 | `/sys/module/loop` absent and `modprobe loop` fails: `Directory`, with the failing step logged                                       | Negative            | —    |
-| U-101 | `modprobe loop` exits zero but `/sys/module/loop` is still absent: `Directory`                                                       | Boundary            | —    |
-| U-109 | The host's `/etc/modprobe.d` refuses `loop`: `modprobe` is run with the host's configuration, fails, and the volume gets `Directory` | Negative            | —    |
-| U-102 | SELinux enforcing: a directory volume is labeled `container_file_t`. Permissive, or no `/sys/fs/selinux`: no label call is made      | Positive + Negative | —    |
-| U-103 | A loop-file volume is never labeled by the driver                                                                                    | Negative            | —    |
+| #     | Scenario                                                                                                                             | Type                | Test                                          |
+|-------|--------------------------------------------------------------------------------------------------------------------------------------|---------------------|-----------------------------------------------|
+| U-98  | `/sys/module/loop` exists: no `modprobe` is run, as the runner's call count shows                                                    | Negative            | `TestALoadedModuleIsNotLoadedAgain`           |
+| U-99  | `/sys/module/loop` absent, `modprobe loop` succeeds and the module appears: `LoopFile`                                               | Positive            | `TestAnUnloadedModuleIsLoaded`                |
+| U-100 | `/sys/module/loop` absent and `modprobe loop` fails: `Directory`, with the failing step logged                                       | Negative            | `TestAModuleThatWillNotLoadGivesADirectory`   |
+| U-101 | `modprobe loop` exits zero but `/sys/module/loop` is still absent: `Directory`                                                       | Boundary            | `TestAModuleThatDoesNotAppearGivesADirectory` |
+| U-109 | The host's `/etc/modprobe.d` refuses `loop`: `modprobe` is run with the host's configuration, fails, and the volume gets `Directory` | Negative            | `TestTheHostsModprobeConfigurationIsObeyed`   |
+| U-102 | SELinux enforcing: a directory volume is labeled `container_file_t`. Permissive, or no `/sys/fs/selinux`: no label call is made      | Positive + Negative | `TestADirectoryIsLabeledOnAnEnforcingNode`    |
+| U-103 | A loop-file volume is never labeled by the driver                                                                                    | Negative            | `TestALoopFileIsNeverLabeled`                 |
 ### Environment Allowlist (design §6.6)
 
 File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` (planned)
@@ -396,13 +396,13 @@ Run against a live cluster with the operator installed from this branch. Data-pa
 
 ## 7. Coverage Summary
 
-| Class       | Scenarios | Covered | Not covered                                                    |
-|-------------|-----------|---------|----------------------------------------------------------------|
-| Unit (`U-`) | 111       | 45      | U-41 … U-43, U-46 … U-78, U-80 … U-109 (U-44 and U-45 in part) |
-| Unit (`L-`) | 9         | 9       | none                                                           |
-| Integration | 16        | 2       | I-01 … I-12, I-14, I-15                                        |
-| E2E         | 13        | 0       | E-01 … E-13                                                    |
-| Manual      | 4         | 0       | M-01 … M-04                                                    |
+| Class       | Scenarios | Covered | Not covered                                                                  |
+|-------------|-----------|---------|------------------------------------------------------------------------------|
+| Unit (`U-`) | 111       | 52      | U-41 … U-43, U-46 … U-78, U-80 … U-97, U-104 … U-108 (U-44 and U-45 in part) |
+| Unit (`L-`) | 9         | 9       | none                                                                         |
+| Integration | 16        | 2       | I-01 … I-12, I-14, I-15                                                      |
+| E2E         | 13        | 0       | E-01 … E-13                                                                  |
+| Manual      | 4         | 0       | M-01 … M-04                                                                  |
 
 U-79 is superseded and counted in neither column's work. U-44 and U-45 are covered for the behavior that exists today: the gp3 choice on EKS and the absent class field. Their new halves (the driver not being applied, and nothing recorded on an existing install) need assertions added to those tests.
 
@@ -410,17 +410,17 @@ U-79 is superseded and counted in neither column's work. U-44 and U-45 are cover
 
 ## 8. What Is Not Yet Covered
 
-| #                                      | Gap                                                                   | Reason                                                                                  |
-|----------------------------------------|-----------------------------------------------------------------------|-----------------------------------------------------------------------------------------|
-| U-41 … U-43, U-46 … U-78, U-80 … U-109 | Unit scenarios not yet implemented                                    | Not implemented yet                                                                     |
-| U-44, U-45                             | The new halves of the two rows (driver not applied, nothing recorded) | Not implemented. The existing tests cover the behavior that exists today                |
-| I-01 … I-12, I-14, I-15                | Reconcile loop and API validation                                     | Not implemented yet                                                                     |
-| E-01 … E-13                            | Live cluster                                                          | Not implemented yet                                                                     |
-| M-01                                   | SELinux relabeling of a directory volume                              | Needs an OpenShift node with loop devices removed                                       |
-| M-02                                   | Directory fallback end to end                                         | Needs a node whose `loop` module can be blocked, which the e2e clusters cannot do today |
-| M-03                                   | Full power loss                                                       | Needs power control over every node                                                     |
-| M-04                                   | Upgrade of a local-path install                                       | Needs an install of the previous release, which the upgrade suite does not script yet   |
-| —                                      | 100 or more volumes per node                                          | The control plane creates at most a handful of volumes per node                         |
-| —                                      | Plugin restart during `CreateVolume`                                  | Covered by idempotency in unit tests (U-17, U-19), not reproduced live                  |
-| —                                      | EKS end to end                                                        | The driver is not used on EKS (design §6.6), and U-44 covers the choice                 |
-| —                                      | AKS and OKE end to end                                                | The class choice is covered by U-77 and U-78, and GKE (E-11) runs the same path live    |
+| #                                                    | Gap                                                                   | Reason                                                                                  |
+|------------------------------------------------------|-----------------------------------------------------------------------|-----------------------------------------------------------------------------------------|
+| U-41 … U-43, U-46 … U-78, U-80 … U-97, U-104 … U-108 | Unit scenarios not yet implemented                                    | Not implemented yet                                                                     |
+| U-44, U-45                                           | The new halves of the two rows (driver not applied, nothing recorded) | Not implemented. The existing tests cover the behavior that exists today                |
+| I-01 … I-12, I-14, I-15                              | Reconcile loop and API validation                                     | Not implemented yet                                                                     |
+| E-01 … E-13                                          | Live cluster                                                          | Not implemented yet                                                                     |
+| M-01                                                 | SELinux relabeling of a directory volume                              | Needs an OpenShift node with loop devices removed                                       |
+| M-02                                                 | Directory fallback end to end                                         | Needs a node whose `loop` module can be blocked, which the e2e clusters cannot do today |
+| M-03                                                 | Full power loss                                                       | Needs power control over every node                                                     |
+| M-04                                                 | Upgrade of a local-path install                                       | Needs an install of the previous release, which the upgrade suite does not script yet   |
+| —                                                    | 100 or more volumes per node                                          | The control plane creates at most a handful of volumes per node                         |
+| —                                                    | Plugin restart during `CreateVolume`                                  | Covered by idempotency in unit tests (U-17, U-19), not reproduced live                  |
+| —                                                    | EKS end to end                                                        | The driver is not used on EKS (design §6.6), and U-44 covers the choice                 |
+| —                                                    | AKS and OKE end to end                                                | The class choice is covered by U-77 and U-78, and GKE (E-11) runs the same path live    |
