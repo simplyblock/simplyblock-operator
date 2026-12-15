@@ -159,7 +159,7 @@ const (
 // administrator reads as having narrowed a draft that was never narrowed.
 // +kubebuilder:validation:XValidation:rule="!(has(self.enableLogicalBlockDevices) && self.enableLogicalBlockDevices) || !has(self.deviceFilter) || !(has(self.deviceFilter.pcieAllowList) || has(self.deviceFilter.pcieDenyList) || has(self.deviceFilter.pcieModel))",message="the PCI filters select NVMe devices and cannot be combined with enableLogicalBlockDevices; use blockAllowList and blockDenyList"
 // +kubebuilder:validation:XValidation:rule="(has(self.enableLogicalBlockDevices) && self.enableLogicalBlockDevices) || !has(self.deviceFilter) || !(has(self.deviceFilter.blockAllowList) || has(self.deviceFilter.blockDenyList))",message="blockAllowList and blockDenyList select logical block devices and require enableLogicalBlockDevices"
-// +kubebuilder:validation:XValidation:rule="!has(self.blockDeviceUnit) || (has(self.enableLogicalBlockDevices) && self.enableLogicalBlockDevices)",message="blockDeviceUnit chooses between whole disks and partitions of logical block devices and requires enableLogicalBlockDevices; remove it from an NVMe run, where enablePartitionedDevices is what takes a disk that carries a stale partition table"
+// +kubebuilder:validation:XValidation:rule="!has(self.blockDeviceUnit) || (has(self.enableLogicalBlockDevices) && self.enableLogicalBlockDevices)",message="blockDeviceUnit chooses between whole disks and partitions of logical block devices and requires enableLogicalBlockDevices; remove it from an NVMe run, where enablePartitionedDevices is what takes a disk that a previous use left formatted"
 // +kubebuilder:validation:XValidation:rule="!(has(self.workers) && size(self.workers) > 0 && has(self.nodeSelector) && size(self.nodeSelector) > 0)",message="spec.discover names workers and also carries a nodeSelector; state one or the other"
 // +kubebuilder:validation:XValidation:rule="!has(self.multiAttach) || (has(self.enableLogicalBlockDevices) && self.enableLogicalBlockDevices && !has(self.clusterRef))",message="multiAttach drafts a new cluster on logical block devices: it requires enableLogicalBlockDevices and cannot be combined with clusterRef"
 // +kubebuilder:validation:XValidation:rule="!has(self.network) || !has(self.network.spdkOnHostNetwork) || !self.network.spdkOnHostNetwork || !has(self.networkAttachment)",message="network.spdkOnHostNetwork cannot be combined with networkAttachment, which attaches the storage nodes through Multus"
@@ -277,8 +277,8 @@ type DiscoverSpec struct {
 	// Disks proposes whole disks and no partition. A disk carrying a partition
 	// table is refused, with two exceptions. A disk whose every partition is
 	// what a previous simplyblock deployment left is taken whole again. With
-	// EnablePartitionedDevices, a disk whose only refusal is its table is taken
-	// whole as well.
+	// EnablePartitionedDevices, a disk whose only refusals are what a previous
+	// use left on it is taken whole as well.
 	//
 	// Partitions proposes partitions and no whole disk: of each disk the largest
 	// usable partition. A run that also sets EnableJournalDevice to true keeps one
@@ -287,14 +287,17 @@ type DiscoverSpec struct {
 	// +optional
 	BlockDeviceUnit BlockDeviceUnit `json:"blockDeviceUnit,omitempty"`
 
-	// EnablePartitionedDevices reports a disk that carries a partition table
-	// alongside the available ones, and the disk is taken whole. It is for the
-	// administrator who knows the table is stale and intends to hand the disk
-	// over anyway.
+	// EnablePartitionedDevices reports a disk that a previous use left
+	// formatted alongside the available ones, and the disk is taken whole. Such
+	// a disk carries a partition table, a filesystem or another format, or an
+	// LVM physical volume: a Ceph OSD of ODF or Rook, raw or made by
+	// ceph-volume, or a disk VMware ESXi formatted for vSAN or VMFS. It is for
+	// the administrator who knows the disk is no longer used and intends to hand
+	// it over anyway. Its contents are lost.
 	//
-	// The partition table is the only one of the three availability conditions
-	// that can be waived: a mounted or otherwise busy device is never reported,
-	// because simplyblock taking it would corrupt whatever is using it.
+	// What a previous use left is the only one of the three availability
+	// conditions that can be waived: a mounted or otherwise busy device is never
+	// reported, because simplyblock taking it would corrupt whatever is using it.
 	//
 	// It applies to an NVMe run and to a logical block device run that proposes
 	// whole disks. It has no effect on a run whose BlockDeviceUnit is
