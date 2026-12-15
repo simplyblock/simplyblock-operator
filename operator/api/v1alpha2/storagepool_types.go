@@ -116,9 +116,15 @@ type PoolLimits struct {
 // pool that could never provision a volume is refused when it is written rather
 // than on every claim. Whether the width fits the cluster is the admission
 // webhook's, since it needs the cluster's storage nodes.
+//
+// The pNFS rules do the same for a pool whose filesystem is pnfs: the CSI
+// driver refuses a striped pNFS claim, and one with client-side compression or
+// deduplication, so the pool's claims would stay Pending.
 // +kubebuilder:validation:XValidation:rule="!has(self.stripeSize) || (has(self.stripeWidth) && self.stripeWidth >= 2)",message="stripeSize requires a stripeWidth of 2 or more"
 // +kubebuilder:validation:XValidation:rule="!has(self.stripeWidth) || self.stripeWidth < 2 || !((has(self.enableClientCompression) && self.enableClientCompression) || (has(self.enableClientDeduplication) && self.enableClientDeduplication))",message="a striped volume (stripeWidth of 2 or more) cannot use client-side compression or deduplication"
 // +kubebuilder:validation:XValidation:rule="!has(self.stripeWidth) || self.stripeWidth < 2 || !(has(self.enableReplication) && self.enableReplication)",message="a striped volume (stripeWidth of 2 or more) cannot be replicated"
+// +kubebuilder:validation:XValidation:rule="!has(self.filesystem) || self.filesystem != 'pnfs' || !has(self.stripeWidth) || self.stripeWidth < 2",message="a pNFS pool (filesystem: pnfs) cannot be striped"
+// +kubebuilder:validation:XValidation:rule="!has(self.filesystem) || self.filesystem != 'pnfs' || !((has(self.enableClientCompression) && self.enableClientCompression) || (has(self.enableClientDeduplication) && self.enableClientDeduplication))",message="a pNFS pool (filesystem: pnfs) cannot use client-side compression or deduplication"
 type VolumeDefaults struct {
 	// IOPS is each volume's ceiling on operations per second, both directions
 	// together. Zero is unlimited. It is written into the class as max_iops.
@@ -133,7 +139,16 @@ type VolumeDefaults struct {
 	// Filesystem is what a volume is formatted with. The values are the kernel's
 	// names for filesystems, which is why they are not recased: this group did
 	// not invent the words.
-	// +kubebuilder:validation:Enum=ext4;xfs
+	//
+	// pnfs is the exception: it makes every volume of the pool a pNFS export,
+	// which ReadWriteMany claims and the buckets of an ObjectStore need. The
+	// export's own filesystem is the metadata server's, so pnfs names a kind of
+	// volume rather than a format. A pNFS pool cannot be striped, cannot use
+	// client-side compression or deduplication, and cannot restrict
+	// allowedNodes. A pool for buckets also states
+	// storageClass.volumeBindingMode: Immediate, since no pod mounts a bucket's
+	// claim.
+	// +kubebuilder:validation:Enum=ext4;xfs;pnfs
 	// +kubebuilder:default=xfs
 	// +optional
 	Filesystem string `json:"filesystem,omitempty"`
@@ -229,12 +244,9 @@ type PoolStorageClass struct {
 
 	// VolumeBindingMode is when a claim is bound. WaitForFirstConsumer creates
 	// the volume once a pod using it is scheduled, so it is placed where the
-	// pod runs. Immediate creates it as soon as the claim is written. Omitted,
-	// the class uses WaitForFirstConsumer, or Immediate for an S3 pool. The
-	// default is applied when the class is written rather than in the schema,
-	// so that an S3 pool's `storageClass: {}` does not arrive stating
-	// WaitForFirstConsumer.
+	// pod runs. Immediate creates it as soon as the claim is written.
 	// +kubebuilder:validation:Enum=WaitForFirstConsumer;Immediate
+	// +kubebuilder:default=WaitForFirstConsumer
 	// +optional
 	VolumeBindingMode storagev1.VolumeBindingMode `json:"volumeBindingMode,omitempty"`
 
@@ -260,9 +272,7 @@ type PoolStorageClass struct {
 
 // StoragePoolSpec is the desired state of one tenancy unit within a cluster.
 // +kubebuilder:validation:XValidation:rule="!has(self.allowedNodes) || size(self.allowedNodes) == 0 || (has(self.volumeDefaults) && has(self.volumeDefaults.enableDHCHAP) && self.volumeDefaults.enableDHCHAP)",message="allowedNodes requires volumeDefaults.enableDHCHAP to be true"
-// +kubebuilder:validation:XValidation:rule="!(has(self.enableS3) && self.enableS3) || !has(self.storageClass) || !has(self.storageClass.volumeBindingMode) || self.storageClass.volumeBindingMode == 'Immediate'",message="an S3 pool's class binds Immediate, because no pod mounts a bucket's claim: leave storageClass.volumeBindingMode out or set it to Immediate"
-// +kubebuilder:validation:XValidation:rule="!(has(self.enableS3) && self.enableS3) || !has(self.volumeDefaults) || !has(self.volumeDefaults.stripeWidth) || self.volumeDefaults.stripeWidth < 2",message="an S3 pool cannot be striped, because its volumes are pNFS exports"
-// +kubebuilder:validation:XValidation:rule="(has(self.enableS3) && self.enableS3) == (has(oldSelf.enableS3) && oldSelf.enableS3)",message="spec.enableS3 is fixed at creation, because the pool's class is written once"
+// +kubebuilder:validation:XValidation:rule="!has(self.allowedNodes) || size(self.allowedNodes) == 0 || !has(self.volumeDefaults) || !has(self.volumeDefaults.filesystem) || self.volumeDefaults.filesystem != 'pnfs'",message="a pNFS pool (volumeDefaults.filesystem: pnfs) cannot restrict allowedNodes, because the metadata server could not authenticate to its volumes"
 type StoragePoolSpec struct {
 	// ClusterRef names the StorageCluster this pool is carved out of, in this
 	// pool's own namespace. The cluster owns this object by controller
@@ -288,7 +298,10 @@ type StoragePoolSpec struct {
 	// AllowedNodes restricts which hosts may carry this pool's volumes, by
 	// Kubernetes Node name. Empty means every node in the cluster. Narrowing it
 	// stops new volumes landing on the removed nodes and leaves the existing
-	// ones where they are. Requires volumeDefaults.enableDHCHAP to be true.
+	// ones where they are. Requires volumeDefaults.enableDHCHAP to be true, and
+	// is refused on a pNFS pool (volumeDefaults.filesystem: pnfs): the pNFS
+	// metadata server connects to every volume of the pool, and DHCHAP
+	// restricted to the allowed nodes would refuse it.
 	//
 	// The list is left exactly as authored: a name that no longer resolves is
 	// dropped from Status.AllowedNodes rather than pruned from here, so a node
@@ -328,22 +341,6 @@ type StoragePoolSpec struct {
 	// +optional
 	// +k8s:immutable
 	StorageClass *PoolStorageClass `json:"storageClass,omitempty"`
-
-	// EnableS3 makes the pool one that S3 buckets are provisioned from. Every
-	// volume of the pool is a pNFS export, which the gateway pods of an
-	// ObjectStore mount together, so the pool's class selects the pnfs fstype
-	// in place of volumeDefaults.filesystem.
-	//
-	// An S3 pool always gets a class from the operator, as if spec.storageClass
-	// were present. The class binds Immediate, because no pod mounts a
-	// bucket's claim and WaitForFirstConsumer would never bind it, so an
-	// explicit WaitForFirstConsumer is refused. A pNFS export cannot be
-	// striped, so a stripeWidth of 2 or more is refused too.
-	//
-	// Fixed at creation: the class is written once, so a pool that became S3
-	// later would keep a class that provisions block volumes.
-	// +optional
-	EnableS3 bool `json:"enableS3,omitempty"`
 }
 
 // PoolLimitsStatus is what the control plane reports the pool's ceilings

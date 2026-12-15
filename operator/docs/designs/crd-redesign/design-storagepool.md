@@ -246,16 +246,11 @@ control plane supports, and it does not touch the class.
 | Field          | Optionality | Semantics                                                        |
 |----------------|-------------|------------------------------------------------------------------|
 | `storageClass` | `+optional` | Immutable once set. Adding it to a pool that has none is allowed |
-| `enableS3`     | `+optional` | Fixed at creation, in both directions                            |
 
 **`spec.storageClass` is immutable for the same reason.** It describes a class the
 operator writes once (§4.5), and a class's parameters, reclaim policy, and binding mode
 cannot be edited after it is written. Adding the block to a pool that had none is how
 an existing pool asks for a class.
-
-**`spec.enableS3` cannot be added later, unlike the block.** It decides the class's fstype,
-and a pool may have had its class written before the flag arrived. A rule comparing the
-flag with its old value refuses the change both ways (§4.6).
 
 ### 3.3 Status
 
@@ -621,14 +616,20 @@ class's parameters cannot gain a key later, a DHCHAP pool with allowed nodes get
 class until the key can be stated, rather than a class whose volumes may land on any
 node.
 
-### 4.6 An S3 Pool
+### 4.6 A pNFS Pool
 
-**`spec.enableS3: true` makes a pool the one S3 buckets are provisioned from.** Every
-bucket of an `ObjectStore` is a claim that the gateway pods mount together, which only a
-pNFS export serves, so the class of an S3 pool selects `csi.storage.k8s.io/fstype: pnfs`
-in place of `volumeDefaults.filesystem`. `ClassParameters` makes the substitution, so an
-authored class checked against the pool expects `pnfs` as well. `tune2fsReservedBlocks` is
-left out of the class, because the export's filesystem is the metadata server's.
+**`volumeDefaults.filesystem: pnfs` makes every volume of a pool a pNFS export.** The
+class carries `csi.storage.k8s.io/fstype: pnfs`, which is how the CSI driver is asked for
+an export rather than a block device. The export's own filesystem is the metadata
+server's, so `pnfs` names a kind of volume rather than a format. Exports serve
+`ReadWriteMany` claims mounted by pods, and the buckets of an `ObjectStore`, which the
+gateway pods mount together. Nothing about the pool says which of the two it is for:
+that is the class's binding mode.
+
+**A pool for S3 buckets binds `Immediate`.** No pod mounts a bucket's claim, so under
+`WaitForFirstConsumer` it would never get a first consumer and never bind. The pool
+states it in `spec.storageClass`, which is also what gives
+`ObjectStore.spec.buckets.storageClassName` a class to name:
 
 ```yaml
 kind: StoragePool
@@ -637,30 +638,34 @@ metadata:
   namespace: simplyblock
 spec:
   clusterRef: production
-  enableS3: true
+  volumeDefaults:
+    filesystem: pnfs
+  storageClass:
+    volumeBindingMode: Immediate
   limits:
     capacity: 10T
 ```
 
-**An S3 pool gets its class without stating `spec.storageClass`.** A pool for buckets
-without a class has nothing for `ObjectStore.spec.buckets.storageClassName` to name. The
-block may still be stated, for the reclaim policy or mount options.
+A pNFS pool for pods keeps the default, `WaitForFirstConsumer`. An earlier draft had a
+`spec.enableS3` flag that wrote the class, forced `Immediate`, and replaced the
+filesystem with `pnfs`. It was dropped at review: nothing that picks a pool for
+buckets read it, and it tied pNFS to S3 when pNFS also serves ordinary `ReadWriteMany`
+volumes.
 
-**The class binds `Immediate`.** No pod mounts a bucket's claim, so under
-`WaitForFirstConsumer` it would never get a first consumer and never bind. The binding
-mode defaults to `Immediate` for an S3 pool, and an explicit `WaitForFirstConsumer` is
-refused by a rule on the spec. The schema therefore states no default for
-`storageClass.volumeBindingMode`: one would arrive as `WaitForFirstConsumer` inside an S3
-pool's `storageClass: {}` and be refused. The default is applied when the class is
-written, `WaitForFirstConsumer` for any other pool.
+**Rules on the spec refuse what a pNFS pool's claims could not use.** Each of these
+pools would be created fine, and its claims would then stay `Pending`:
 
-**An S3 pool cannot be striped.** The CSI driver refuses a striped pNFS claim, so a
-`stripeWidth` of 2 or more is refused when the pool is written rather than at the
-bucket's first `CreateVolume`.
+- **A `stripeWidth` of 2 or more.** The CSI driver refuses a striped pNFS claim.
+- **`enableClientCompression` or `enableClientDeduplication`.** The CSI driver refuses
+  a `ReadWriteMany` pNFS claim with either, and a `ReadWriteOnce` one would ignore it
+  without saying so.
+- **A non-empty `allowedNodes`.** The metadata server connects to every volume of the
+  pool, and DHCHAP restricted to the allowed nodes refuses it. `allowedNodes` is the
+  one of these that can change after creation, so the rule refuses adding it later too.
 
-**The flag is fixed at creation** (§3.2). Turned on later, it would describe a class
-already written for block volumes. Turned off, it would leave buckets provisioned from
-a class the pool no longer claims.
+The first two are rules on `volumeDefaults`, beside the striping rules, and the third
+is on the spec, since it reads both blocks. `volumeDefaults` is immutable once set
+(§3.2), so a pool cannot become, or stop being, a pNFS pool.
 
 ---
 
@@ -1346,8 +1351,9 @@ type VolumeDefaults struct {
 
 	// Filesystem is what a volume is formatted with. The values are the kernel's
 	// names for filesystems, which is the exception design-crd-model.md §7.8
-	// carries for a word this group did not invent.
-	// +kubebuilder:validation:Enum=ext4;xfs
+	// carries for a word this group did not invent. pnfs makes every volume a
+	// pNFS export instead (§4.6).
+	// +kubebuilder:validation:Enum=ext4;xfs;pnfs
 	// +kubebuilder:default=xfs
 	// +optional
 	Filesystem string `json:"filesystem,omitempty"`
@@ -1456,12 +1462,6 @@ type StoragePoolSpec struct {
 	// +optional
 	// +k8s:immutable
 	StorageClass *PoolStorageClass `json:"storageClass,omitempty"`
-
-	// EnableS3 makes the pool one S3 buckets are provisioned from: its class
-	// selects the pnfs fstype and binds Immediate, and is written without
-	// spec.storageClass (§4.6). Fixed at creation.
-	// +optional
-	EnableS3 bool `json:"enableS3,omitempty"`
 }
 
 // PoolLimitsStatus is what the control plane reports the pool's ceilings
