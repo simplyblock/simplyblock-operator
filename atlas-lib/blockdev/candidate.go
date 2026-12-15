@@ -141,22 +141,6 @@ const (
 	// label belongs to LVM, and pvremove, not wipefs on a filesystem, is what
 	// hands the disk back.
 	ReasonLVMPhysicalVolume Reason = "LVMPhysicalVolume"
-
-	// ReasonForeignStorage is a device that belongs to another storage system:
-	// a Ceph OSD (raw BlueStore, ceph-volume LVM, or a ceph-disk partition, so
-	// also an ODF or Rook one), or a disk ESXi formatted for vSAN or as a VMFS
-	// datastore. Candidate.Reading names which.
-	//
-	// It is separate from ReasonPartitioned and ReasonLVMPhysicalVolume because
-	// the formats it covers look like a partition table or a physical volume,
-	// and both of those reasons have a remedy that hands a disk over without
-	// asking whose it was. The kernel lists the partitions of a vSAN disk or a
-	// ceph-disk OSD, but nothing on a Linux host mounts or holds them, so the
-	// table is the disk's only finding, and that is the stale table the
-	// partition override accepts. This reason is never
-	// accepted by an override: the disk is released in the system that owns
-	// it, by removing the OSD or the vSAN disk group there, and then wiped.
-	ReasonForeignStorage Reason = "ForeignStorage"
 )
 
 // Rejection is one ground with the evidence for it, so that an event or a log
@@ -379,24 +363,24 @@ func judge(ctx context.Context, prober *Prober, disk Disk, usage Usage, byName m
 	}
 	c.Reading = reading
 
-	if foreignStorage(reading.Type) {
-		// Before the partition table and the physical-volume label, both of
-		// which these formats look like and both of which have a remedy that
-		// does not ask whose the disk was.
-		c.reject(ReasonForeignStorage, reading.Detail)
-		return c
-	}
-
 	switch reading.Content {
 	case ContentBlank:
 	case ContentForeign:
-		if reading.Type == "gpt" || reading.Type == "dos" {
+		// A vSAN disk, an ESXi disk, and a ceph-disk OSD are GPTs too. The
+		// reading names their owner, and the override applies as to any table.
+		if partitionTable(reading.Type) || reading.Type == "dos" {
 			// A partition table found in the bytes and no partition children in
 			// sysfs is a table the kernel has not acted on, which is exactly
 			// the stale table the override exists for.
 			if !c.RejectedFor(ReasonPartitioned) {
 				c.reject(ReasonPartitioned, reading.Detail)
 			}
+			break
+		}
+		if reading.Type == typeCephVolume {
+			// A ceph-volume OSD is an LVM physical volume, and pvremove hands
+			// it back once Ceph has let go of the OSD.
+			c.reject(ReasonLVMPhysicalVolume, reading.Detail)
 			break
 		}
 		c.reject(ReasonNotBlank, reading.Detail)

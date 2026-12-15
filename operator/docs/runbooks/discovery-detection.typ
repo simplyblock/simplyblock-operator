@@ -406,11 +406,11 @@ are all zero, and `Foreign` otherwise.
   [`linux_raid_member`], [Foreign], [md magic at metadata 1.1 (0), 1.2 (4096), 1.0, or 0.90 (both near the end).], [`Linux software-RAID member, metadata 1.2, at 4096`],
   [`zfs_member`], [Foreign], [Uberblock magic `0x00bab10c` in any of the four vdev labels.], [`ZFS uberblock at ..., in the vdev label at ...`],
   [`bcache`], [Foreign], [bcache magic at 4120.], [`a bcache superblock at 4096`],
-  [`ceph_bluestore`], [Foreign], [`bluestore block device` and a newline at 0, followed by the OSD UUID. This is a Ceph OSD in raw mode, the layout of ODF and Rook OSDs.], [`BlueStore label at 0 of Ceph OSD <uuid>`. Refused as `ForeignStorage`.],
-  [`ceph_volume`], [Foreign], [An LVM2 label whose metadata carries the `ceph.cluster_fsid=` or `ceph.osd_fsid=` tag that `ceph-volume` writes.], [`LVM2 physical-volume label at 512, and its metadata carries the ceph-volume tag ...`. Refused as `ForeignStorage`.],
-  [`ceph_disk`], [Foreign], [A GPT with a partition of a Ceph type (OSD, journal, disk in creation, or their encrypted variants), written by `ceph-disk` before Luminous.], [`GPT header at 512 (LBA 1), partition 1 of type Ceph OSD`. Refused as `ForeignStorage`.],
-  [`vmware_vsan`], [Foreign], [A GPT with a partition of type VMware Virtual SAN or VMware Virsto.], [`GPT header at 512 (LBA 1), partition 1 of type VMware Virtual SAN`. Refused as `ForeignStorage`.],
-  [`vmware_esxi`], [Foreign], [A GPT with a partition of type VMware VMFS, Diagnostic, or Reserved.], [`GPT header at 512 (LBA 1), partition 3 of type VMware VMFS`. Refused as `ForeignStorage`.],
+  [`ceph_bluestore`], [Foreign], [`bluestore block device` and a newline at 0, followed by the OSD UUID. This is a Ceph OSD in raw mode, the layout of ODF and Rook OSDs.], [`BlueStore label at 0 of Ceph OSD <uuid>`. Refused as `NotBlank`.],
+  [`ceph_volume`], [Foreign], [An LVM2 label whose metadata carries the `ceph.cluster_fsid=` or `ceph.osd_fsid=` tag that `ceph-volume` writes.], [`LVM2 physical-volume label at 512, and its metadata carries the ceph-volume tag ...`. Refused as `LVMPhysicalVolume`.],
+  [`ceph_disk`], [Foreign], [A GPT with a partition of a Ceph type (OSD, journal, disk in creation, or their encrypted variants), written by `ceph-disk` before Luminous.], [`GPT header at 512 (LBA 1), partition 1 of type Ceph OSD`. Refused as `Partitioned`.],
+  [`vmware_vsan`], [Foreign], [A GPT with a partition of type VMware Virtual SAN or VMware Virsto.], [`GPT header at 512 (LBA 1), partition 1 of type VMware Virtual SAN`. Refused as `Partitioned`.],
+  [`vmware_esxi`], [Foreign], [A GPT with a partition of type VMware VMFS, Diagnostic, or Reserved.], [`GPT header at 512 (LBA 1), partition 3 of type VMware VMFS`. Refused as `Partitioned`.],
   [`simplyblock_alceml`], [Simplyblock], [`ALCEML_STORAGE` at 0, or an `ALCEML_PAGEv2` or `_UNMAPPED_` page header on a 4 KiB boundary.], [`a simplyblock storage superblock at 0`],
 )
 
@@ -419,7 +419,7 @@ are all zero, and `Foreign` otherwise.
   [`Blank`], [The first bytes are zero and nothing matched. Available.],
   [`Released`], [A known format whose signature was erased, which is what `wipefs` does. The format is still recognizable from its structure: ext, xfs, btrfs, bcache, swap, LVM2, LUKS, exFAT, FAT, GPT, MBR, md RAID. Available, and the report names the old format.],
   [`Simplyblock`], [Data of an earlier simplyblock deployment that no storage node holds. Available, and the report says so.],
-  [`Filesystem`, `StackLayer`, `Foreign`], [Refused as `NotBlank`, `LVMPhysicalVolume`, `Partitioned`, or `ForeignStorage`.],
+  [`Filesystem`, `StackLayer`, `Foreign`], [Refused as `NotBlank`, `LVMPhysicalVolume`, or `Partitioned`.],
 )
 
 == simplyblock volumes

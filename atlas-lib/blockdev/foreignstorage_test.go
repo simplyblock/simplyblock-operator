@@ -199,12 +199,13 @@ func TestPartitionTypeFoundThroughTheBackupHeader(t *testing.T) {
 	}
 }
 
-// U-76: a disk of another storage system is refused on a ground of its own, and
-// never as Partitioned alone, which is the one reason the stale-table override
-// accepts. Nothing on a Linux host mounts or holds the partitions of a vSAN
-// disk or a ceph-disk OSD, so the table is the only finding, and the disk is
-// exactly what that override would otherwise hand over.
-func TestCandidatesRefuseAnotherStorageSystemsDiskBeyondTheOverride(t *testing.T) {
+// U-76: a disk of another storage system is refused under the reason its
+// format would earn it from any other owner. The Reading names Ceph or VMware,
+// but the overrides apply as they do to any disk: a vSAN disk or a ceph-disk OSD
+// carries a partition table, which enablePartitionedDevices accepts. A raw
+// BlueStore OSD is not blank, like a filesystem, and a ceph-volume OSD is an
+// LVM physical volume.
+func TestCandidatesRefuseAnotherStorageSystemsDiskAsItsFormat(t *testing.T) {
 	const size = 3750748848 * 512
 	placeInto := func(s sparse) func(int64, []byte) {
 		return func(off int64, b []byte) { s.bytes[off] = append([]byte(nil), b...) }
@@ -216,6 +217,9 @@ func TestCandidatesRefuseAnotherStorageSystemsDiskBeyondTheOverride(t *testing.T
 	cephDisk := blank(size)
 	gptHeader(placeInto(cephDisk), 512, 512, 2, cephOSDTypeOnDisk)
 
+	esxi := blank(size)
+	gptHeader(placeInto(esxi), 512, 512, 2, vmfsTypeOnDisk)
+
 	bluestore := blank(size)
 	bluestoreLabel(placeInto(bluestore))
 
@@ -224,26 +228,31 @@ func TestCandidatesRefuseAnotherStorageSystemsDiskBeyondTheOverride(t *testing.T
 	cephLVM.bytes[512+24] = []byte("LVM2 001")
 	cephLVM.bytes[4096+512] = []byte(`tags = ["ceph.osd_fsid=6c4a9e3e-5d43-4b5c-9a27-0f1c2b8e7d11", "ceph.type=block"]`)
 
-	disks := map[string]sparse{
-		"vSAN": vsan, "ceph-disk": cephDisk, "raw BlueStore": bluestore, "ceph-volume LVM": cephLVM,
+	cases := map[string]struct {
+		content sparse
+		typ     string
+		reason  Reason
+	}{
+		"vSAN":            {vsan, "vmware_vsan", ReasonPartitioned},
+		"ceph-disk":       {cephDisk, "ceph_disk", ReasonPartitioned},
+		"ESXi":            {esxi, "vmware_esxi", ReasonPartitioned},
+		"raw BlueStore":   {bluestore, "ceph_bluestore", ReasonNotBlank},
+		"ceph-volume LVM": {cephLVM, "ceph_volume", ReasonLVMPhysicalVolume},
 	}
-	for name, content := range disks {
+	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			in := inspectorOver(t, map[string]sparse{"sdb": content}, nil)
+			in := inspectorOver(t, map[string]sparse{"sdb": c.content}, nil)
 			cands, err := in.Candidates(context.Background())
 			if err != nil {
 				t.Fatalf("collect the candidates: %v", err)
 			}
 
 			got := found(t, cands, "sdb")
-			if got.Available() {
-				t.Fatalf("handed over carrying %s", got.Reading.Type)
+			if got.Reading.Type != c.typ {
+				t.Errorf("read as %q, want %s", got.Reading.Type, c.typ)
 			}
-			if !got.RejectedFor(ReasonForeignStorage) {
-				t.Errorf("%s was rejected for %v, want %s", got.Reading.Type, got.Rejections, ReasonForeignStorage)
-			}
-			if got.OnlyRejectedFor(ReasonPartitioned) || got.OnlyRejectedFor(ReasonLVMPhysicalVolume) {
-				t.Errorf("%s is accepted by an override: rejected for %v", got.Reading.Type, got.Rejections)
+			if !got.OnlyRejectedFor(c.reason) {
+				t.Errorf("%s was rejected for %v, want %s alone", c.typ, got.Rejections, c.reason)
 			}
 		})
 	}
