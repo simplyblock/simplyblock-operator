@@ -1033,6 +1033,14 @@ controlplane:
     # simplyblock StorageClass.
     name:
 
+  localStorage:
+    # -- Share of each node's root filesystem, in percent (0 to 90), that the
+    # control plane's own storage driver never hands out. It applies only where
+    # the control plane's volumes use simplyblock-controlplane-storage, which
+    # the operator chooses where the platform provides no block-storage driver.
+    # The default is the kubelet's default eviction threshold plus five points.
+    reservePercent: 15
+
   foundationdb:
     # Whether the chart applies the FoundationDB CRDs it carries. They are the
     # ones fdb-kubernetes-operator v2.13.0 ships, which is the release the

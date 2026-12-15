@@ -118,6 +118,13 @@ spec:
         tolerations:
           {{- toYaml . | nindent 10 }}
         {{- end }}
+      {{- with .Values.controlplane.localStorage }}
+      # Free space the control plane's own storage driver keeps on each node,
+      # used only where the operator chooses that driver for the volumes.
+      localStorage:
+        {{- /* default would read 0, a legal reserve, as unset. */}}
+        reservePercent: {{ if kindIs "invalid" .reservePercent }}15{{ else }}{{ .reservePercent | int }}{{ end }}
+      {{- end }}
       # The chart states both halves explicitly rather than leaving the CR's
       # defaults to decide. The CR defaults to serving TLS, and the chart's
       # tls.enabled defaults to off, and a release that said nothing would get
