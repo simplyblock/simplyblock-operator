@@ -10,12 +10,14 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"k8s.io/klog"
@@ -94,6 +96,12 @@ func tlsServerName(clusterIP string) string {
 type ClusterClient struct {
 	API    *APIClient
 	poolID string // pool scope for this client, empty meaning cluster-level only
+
+	// On a client with no pool scope, the pool each volume was last found in,
+	// so a second question about the same volume (the reconnect loop asks for
+	// its placement and then its connections) does not scan every pool again.
+	mu          sync.Mutex
+	volumePools map[string]string // lvolID -> pool UUID
 }
 
 func (c *ClusterClient) ClusterID() string { return c.API.ClusterID }
@@ -104,14 +112,70 @@ func (c *ClusterClient) PoolID() string    { return c.poolID }
 // after construction, by whoever resolved the pool reference.
 func (c *ClusterClient) ScopeToPool(poolID string) { c.poolID = poolID }
 
-// poolForVolume returns the pool ID for lvolID. If this client is already
-// scoped to a pool, that pool ID is returned immediately. Otherwise, all pools
-// are scanned to locate the volume.
-func (c *ClusterClient) poolForVolume(ctx context.Context, lvolID string) (string, error) {
+// volumePool is where poolForVolume located a volume.
+type volumePool struct {
+	id string
+	// record is the volume's control-plane record when locating the pool meant
+	// fetching it (a pool scan); nil when the pool came from the client's scope
+	// or from an earlier scan.
+	record json.RawMessage
+	// remembered is set when the pool came from an earlier scan, which the
+	// volume may have left since.
+	remembered bool
+}
+
+// poolForVolume locates lvolID. If this client is scoped to a pool, that pool
+// is returned immediately. Otherwise, the pool an earlier scan found it in is
+// returned, and failing that, all pools are scanned to locate the volume.
+func (c *ClusterClient) poolForVolume(ctx context.Context, lvolID string) (volumePool, error) {
 	if c.poolID != "" {
-		return c.poolID, nil
+		return volumePool{id: c.poolID}, nil
 	}
-	return c.API.findPoolForVolume(ctx, lvolID)
+
+	c.mu.Lock()
+	poolID, ok := c.volumePools[lvolID]
+	c.mu.Unlock()
+	if ok {
+		return volumePool{id: poolID, remembered: true}, nil
+	}
+
+	poolID, record, err := c.API.findPoolForVolume(ctx, lvolID)
+	if err != nil {
+		return volumePool{}, err
+	}
+	c.mu.Lock()
+	if c.volumePools == nil {
+		c.volumePools = map[string]string{}
+	}
+	c.volumePools[lvolID] = poolID
+	c.mu.Unlock()
+	return volumePool{id: poolID, record: record}, nil
+}
+
+// inVolumePool runs query against the pool holding lvolID.
+//
+// A remembered pool that answers "not found" is forgotten and the volume
+// located again, once: the volume may have moved to another pool of this
+// cluster since it was remembered, and reporting ErrVolumeNotFound for a
+// volume the cluster still holds would send the reconnect loop searching
+// other clusters for it.
+func (c *ClusterClient) inVolumePool(ctx context.Context, lvolID string, query func(volumePool) error) error {
+	pool, err := c.poolForVolume(ctx, lvolID)
+	if err != nil {
+		return fmt.Errorf("failed to resolve pool for volume %s: %w", lvolID, err)
+	}
+	err = query(pool)
+	if !pool.remembered || !errors.Is(err, ErrVolumeNotFound) {
+		return err
+	}
+
+	c.mu.Lock()
+	delete(c.volumePools, lvolID)
+	c.mu.Unlock()
+	if pool, err = c.poolForVolume(ctx, lvolID); err != nil {
+		return fmt.Errorf("failed to resolve pool for volume %s: %w", lvolID, err)
+	}
+	return query(pool)
 }
 
 // NewConnection builds a shared HTTP connection to a webappapi endpoint.
