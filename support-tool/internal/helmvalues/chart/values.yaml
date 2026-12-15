@@ -974,10 +974,13 @@ controlplane:
     # -- Installs the FoundationDB CRDs. Turn it off only when the CRDs are installed separately.
     installCRDs: true
     # redundancyMode controls FDB coordinator count:
+    # "single" = 1 coordinator (a one-node cluster; tolerates no failure)
     # "double" = 3 coordinators (suitable for 3 workers, tolerates 1 failure)
     # "triple" = 5 coordinators (suitable for 5+ workers, tolerates 2 failures)
+    # A running control plane moves between them by editing
+    # spec.source.local.foundationDB.replicas on the ControlPlane: 1, 3, or 5.
     # -- `double` runs 3 FoundationDB coordinators and tolerates one failure. `triple` runs 5 and
-    # tolerates two.
+    # tolerates two. `single` runs 1, for a one-node cluster that grows later.
     redundancyMode: double
     # Which workers the database's own processes run on. Empty leaves them with
     # the rest of the control plane, wherever controlplane.nodeSelector put it.

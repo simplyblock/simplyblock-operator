@@ -57,6 +57,16 @@ const (
 	// have different fixes.
 	CredentialsError = "CredentialsError"
 
+	// ScalingStarted is a coordinator count change handed to the FoundationDB
+	// operator, naming the counts it moves between. ScalingComplete is that
+	// change finished: the operator reports the generation reconciled and the
+	// database whole. One of each per change.
+	ScalingStarted  = "ScalingStarted"
+	ScalingComplete = "ScalingComplete"
+	// ScalingHeld is a change the operator will not hand over yet, with why.
+	// It is emitted when the reason changes rather than on every pass.
+	ScalingHeld = "ScalingHeld"
+
 	// NodeAddsRunningLong is a run of storage node adds that has held the task
 	// runner, in turns, for longer than adds usually take. It names a node still
 	// being added, which is the one to look at when the run is not a fleet being

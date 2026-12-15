@@ -69,8 +69,9 @@ spec:
       foundationDB:
         # The chart states the redundancy mode and the operator states the
         # coordinator count, and the two have to agree: triple redundancy needs
-        # five coordinators and double needs three.
-        replicas: {{ if eq (.Values.controlplane.foundationdb.redundancyMode | default "double") "triple" }}5{{ else }}3{{ end }}
+        # five coordinators, double needs three, and single, which is what a
+        # one-node cluster starts on, is one.
+        replicas: {{ $mode := .Values.controlplane.foundationdb.redundancyMode | default "double" }}{{ if eq $mode "triple" }}5{{ else if eq $mode "single" }}1{{ else }}3{{ end }}
         {{- if .Values.controlplane.storageclass.name }}
         storageClassName: {{ .Values.controlplane.storageclass.name }}
         {{- end }}
