@@ -7,7 +7,8 @@
 // against the cluster it names: whether the devices it lists are of the class the
 // cluster is built out of, and whether its sizing agrees with the fleet's. Both
 // are properties of the cluster rather than of the request, so neither can be
-// decided from the admission review alone.
+// decided from the admission review alone. It also refuses a device another
+// node of the worker lists (device_ownership.go).
 //
 // On update it enforces the fields that have exactly one legitimate writer:
 // spec.workerNode, spec.socketId, spec.nodeIndex, and the whole of spec.config.
@@ -124,6 +125,22 @@ func (v *StorageNodeValidator) admitCreate(
 	if denial := deviceClassDenial(&node.Spec.Config, &cluster); denial != "" {
 		return admission.Denied(denial)
 	}
+	// A device is one node's, whoever writes the node: the operator creating a
+	// node from a document is held to it as much as a user. A remote node names
+	// a worker of the other site, which holds none of this site's devices.
+	if !node.IsRemote() {
+		claims, err := claimedDevices(ctx, v.Client, node.Spec.WorkerNode,
+			client.ObjectKeyFromObject(node), node.Spec.Config.DeviceNames)
+		if err != nil {
+			return admission.Errored(http.StatusInternalServerError, err)
+		}
+		if len(claims) > 0 {
+			return admission.Denied(fmt.Sprintf(
+				"spec.config.deviceNames lists %s on worker %s; a device is listed by one "+
+					"storage node of a worker, or both nodes claim it as theirs",
+				describeClaims(claims), node.Spec.WorkerNode))
+		}
+	}
 	if denial := dataInterfacesDenial(&node.Spec.Config, &cluster); denial != "" {
 		return admission.Denied(denial)
 	}
@@ -236,45 +253,11 @@ func equalIndex(old, new *int32) bool {
 func deviceClassDenial(
 	config *simplyblockv1alpha2.StorageNodeConfig, cluster *simplyblockv1alpha2.StorageCluster,
 ) string {
-	// An unstated class is NVMe, which is what the CRD defaults it to and what
-	// describes every cluster that predates the field.
-	class := cluster.Spec.DeviceClass
-	if class == "" {
-		class = simplyblockv1alpha2.StorageClusterDeviceClassNVMe
+	if denial := deviceSpellingDenial("spec.config.deviceNames", config.DeviceNames, cluster); denial != "" {
+		return denial
 	}
 
-	var addresses, paths []string
-	for _, name := range config.DeviceNames {
-		if pciAddress.MatchString(name) {
-			addresses = append(addresses, name)
-			continue
-		}
-		paths = append(paths, name)
-	}
-
-	if len(addresses) > 0 && len(paths) > 0 {
-		return fmt.Sprintf(
-			"spec.config.deviceNames mixes PCI addresses (%s) with device paths (%s); "+
-				"a cluster is built out of one class of backend storage",
-			strings.Join(addresses, ", "), strings.Join(paths, ", "))
-	}
-
-	switch class {
-	case simplyblockv1alpha2.StorageClusterDeviceClassNVMe:
-		if len(paths) > 0 {
-			return fmt.Sprintf(
-				"spec.config.deviceNames holds device paths (%s) and cluster %q has "+
-					"deviceClass NVMe, whose devices are named by PCI address",
-				strings.Join(paths, ", "), cluster.Name)
-		}
-
-	case simplyblockv1alpha2.StorageClusterDeviceClassLogicalBlock:
-		if len(addresses) > 0 {
-			return fmt.Sprintf(
-				"spec.config.deviceNames holds PCI addresses (%s) and cluster %q has "+
-					"deviceClass LogicalBlock, whose devices are named by path",
-				strings.Join(addresses, ", "), cluster.Name)
-		}
+	if clusterDeviceClass(cluster) == simplyblockv1alpha2.StorageClusterDeviceClassLogicalBlock {
 		// The PCI filters match on something a logical block device does not have,
 		// so they are rejected rather than ignored: a filter that silently selects
 		// nothing is a node that comes up with no devices and no reason given.

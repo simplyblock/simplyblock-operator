@@ -274,7 +274,8 @@ func (r *StorageNodeOpsReconciler) repointTopology(
 	return r.Workload.LabelWorker(ctx, node.Namespace, node.Spec.ClusterRef, target)
 }
 
-// mergePCIAddresses adds the addresses a migration bound to the list the node
+// mergePCIAddresses adds the devices a migration bound (PCI addresses or device
+// paths, whichever the cluster names its devices by) to the list the node
 // already had, keeping the existing order and appending what is new.
 //
 // Order is preserved rather than sorted because the list is a user's, and a field

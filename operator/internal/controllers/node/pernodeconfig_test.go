@@ -119,6 +119,41 @@ func TestAnEntryWithNoAllowListGetsOne(t *testing.T) {
 	}
 }
 
+// A logical block cluster names its devices by path, and the init container
+// hands BLK_NAMES to the backend, not PCI_ALLOWED. A path merged into the allow
+// list binds nothing, and the target host starts without the drive the
+// migration was meant to add.
+func TestAMigrationsBlockDevicesJoinTheBlockList(t *testing.T) {
+	const blockEntry = "MAX_SUBSYS_COUNT=10\n" +
+		"PCI_ALLOWED=''\n" +
+		"PCI_BLOCKED=''\n" +
+		"LBLK=true\n" +
+		"BLK_NAMES='/dev/disk/by-id/nvme-a'\n" +
+		"NVME_DEVICES=''\n"
+
+	merged := mergeAllowedIntoEntry(blockEntry, []string{"/dev/disk/by-id/nvme-b", "/dev/disk/by-id/nvme-a"})
+
+	if !strings.Contains(merged, "BLK_NAMES='/dev/disk/by-id/nvme-a,/dev/disk/by-id/nvme-b'\n") {
+		t.Errorf("the block list is not the merge of both:\n%s", merged)
+	}
+	if !strings.Contains(merged, "PCI_ALLOWED=''\n") {
+		t.Errorf("a device path landed in the PCI allow list:\n%s", merged)
+	}
+}
+
+// A migration names its new drives in either spelling, and each goes to the list
+// that spelling belongs to.
+func TestAMigrationsAddressesStayInTheAllowList(t *testing.T) {
+	merged := mergeAllowedIntoEntry(aRenderedEntry, []string{"0000:04:00.0"})
+
+	if !strings.Contains(merged, "PCI_ALLOWED='0000:02:00.0,0000:03:00.0,0000:04:00.0'") {
+		t.Errorf("the address is not in the allow list:\n%s", merged)
+	}
+	if strings.Contains(merged, "BLK_NAMES=") {
+		t.Errorf("an NVMe entry got a block list:\n%s", merged)
+	}
+}
+
 // Nothing to add leaves the entry byte for byte as it was, so a clone of a
 // migration binding no drive is the source's own text.
 func TestAnEntryIsUntouchedWhenThereIsNothingToAdd(t *testing.T) {

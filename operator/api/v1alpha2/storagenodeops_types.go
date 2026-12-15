@@ -118,11 +118,15 @@ type MigrateSpec struct {
 	// +k8s:immutable
 	TargetWorkerNode string `json:"targetWorkerNode"`
 
-	// NewSsdPcie lists additional NVMe PCI addresses to bind on the target host,
-	// passed through to the control-plane restart as new_ssd_pcie and merged into
-	// the node's effective allow list so they survive a later rebuild. Each entry
-	// is a PCI address in domain:bus:device.function form, such as 0000:3b:00.0.
-	// +kubebuilder:validation:items:Pattern=`^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$`
+	// NewSsdPcie lists additional devices to use on the target host, passed
+	// through to the control-plane restart as new_ssd_pcie and merged into the
+	// node's spec.config.deviceNames so they survive a later rebuild. An entry is
+	// spelled the way deviceNames spells it: a PCI address in
+	// domain:bus:device.function form, such as 0000:3b:00.0, on an NVMe cluster,
+	// and a device path, such as /dev/disk/by-id/nvme-..., on a logical block
+	// one. The StorageNodeOps webhook refuses the spelling the cluster's class is
+	// not, and a device a node of the target worker already lists.
+	// +kubebuilder:validation:items:Pattern=`^([0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]|/dev/[a-zA-Z0-9._:/-]+|[a-zA-Z0-9._-]+)$`
 	// +optional
 	NewSsdPcie []string `json:"newSsdPcie,omitempty"`
 }

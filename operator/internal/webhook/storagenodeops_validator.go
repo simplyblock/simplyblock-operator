@@ -5,6 +5,10 @@
 // withdraw the record of an operation sitting on a step the graph declares no
 // abort edge from.
 //
+// On CREATE it refuses an operation on a stretched cluster's remote node, and a
+// migration whose devices are not the cluster's class or are listed by a node
+// of the target worker (admitMigration).
+//
 // The operation's finalizer is the other half of this, and it is the weaker
 // half: it releases the node's lock and aborts the fan-out, but it runs only on
 // a graceful delete. A `kubectl delete --force --grace-period=0` skips it
@@ -33,8 +37,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 
 	admissionv1 "k8s.io/api/admission/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
@@ -50,12 +56,13 @@ import (
 // its availability tracks the operator's, and while the operator is down nothing
 // advances an operation anyway.
 //
-// It holds no client. Everything the decision rests on is in the object being
-// deleted, which is what makes the answer the same on every replica and immune
-// to a stale cache.
+// The DELETE guard reads no client. Everything that decision rests on is in the
+// object being deleted, which is what makes the answer the same on every replica
+// and immune to a stale cache.
 type StorageNodeOpsValidator struct {
 	// Client reads the target node on CREATE, to refuse an operation on a
-	// stretched cluster's remote node. The DELETE guard never uses it.
+	// stretched cluster's remote node, and the cluster and the target worker's
+	// nodes for a migration. The DELETE guard never uses it.
 	Client client.Reader
 }
 
@@ -117,7 +124,67 @@ func (v *StorageNodeOpsValidator) admitCreate(ctx context.Context, req admission
 	if err := json.Unmarshal(req.Object.Raw, &ops); err != nil {
 		return admission.Errored(http.StatusBadRequest, err)
 	}
-	return refuseRemoteNode(ctx, v.Client, ops.Namespace, ops.Spec.NodeRef, "StorageNodeOps")
+	if response := refuseRemoteNode(ctx, v.Client, ops.Namespace, ops.Spec.NodeRef, "StorageNodeOps"); !response.Allowed {
+		return response
+	}
+	if ops.Spec.Action == simplyblockv1alpha2.StorageNodeOpsActionMigrate {
+		return v.admitMigration(ctx, &ops)
+	}
+	return admission.Allowed("")
+}
+
+// admitMigration checks the devices a migration brings onto its target worker:
+// the node's own list, which the clone carries there, and the devices the
+// migration adds. The devices it adds are spelled in the cluster's class,
+// because they join spec.config.deviceNames, and none of them is a device a
+// node of the target lists (device_ownership.go).
+//
+// It runs on create because past it there is no refusing: a migration at
+// Promoting has no abort edge, and the re-point that writes the merged list is
+// the operator's. A node or cluster that cannot be found is admitted, for the
+// operation's controller to fail with a reason of its own.
+func (v *StorageNodeOpsValidator) admitMigration(
+	ctx context.Context, ops *simplyblockv1alpha2.StorageNodeOps,
+) admission.Response {
+	if v.Client == nil {
+		return admission.Allowed("")
+	}
+	params := ops.Spec.MigrateParams()
+
+	var node simplyblockv1alpha2.StorageNode
+	nodeKey := client.ObjectKey{Namespace: ops.Namespace, Name: ops.Spec.NodeRef}
+	switch err := v.Client.Get(ctx, nodeKey, &node); {
+	case apierrors.IsNotFound(err):
+		return admission.Allowed("")
+	case err != nil:
+		return admission.Errored(http.StatusInternalServerError, err)
+	}
+
+	var cluster simplyblockv1alpha2.StorageCluster
+	clusterKey := client.ObjectKey{Namespace: node.Namespace, Name: node.Spec.ClusterRef}
+	switch err := v.Client.Get(ctx, clusterKey, &cluster); {
+	case apierrors.IsNotFound(err):
+		return admission.Allowed("")
+	case err != nil:
+		return admission.Errored(http.StatusInternalServerError, err)
+	}
+	if denial := deviceSpellingDenial("spec.migrate.newSsdPcie", params.NewSsdPcie, &cluster); denial != "" {
+		return admission.Denied(denial)
+	}
+
+	devices := append(slices.Clone(node.Spec.Config.DeviceNames), params.NewSsdPcie...)
+	claims, err := claimedDevices(ctx, v.Client, params.TargetWorkerNode, nodeKey, devices)
+	if err != nil {
+		return admission.Errored(http.StatusInternalServerError, err)
+	}
+	if len(claims) > 0 {
+		return admission.Denied(fmt.Sprintf(
+			"migrating StorageNode %s onto worker %s brings %s there; a device is listed by one "+
+				"storage node of a worker, or both nodes claim it as theirs. Bind the node's "+
+				"devices on a worker none of its nodes lists, or take them off the other node first",
+			nodeKey, params.TargetWorkerNode, describeClaims(claims)))
+	}
+	return admission.Allowed("")
 }
 
 // admitDelete reads the object from req.OldObject, which is what the API server

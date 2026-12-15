@@ -108,9 +108,27 @@ func TestADiscoveryRunsPCIFiltersAdmitOnlyAddresses(t *testing.T) {
 	}
 }
 
-func TestAMigrationsNewDevicesAreAddresses(t *testing.T) {
+// A migration's new devices are spelled the way spec.config.deviceNames spells
+// them, because they are merged into it: a PCI address on an NVMe cluster, a
+// device path on a logical block one. Which of the two a cluster takes is the
+// StorageNodeOps webhook's to decide, and the schema keeps out what is neither.
+var newDeviceCases = []struct {
+	name    string
+	entry   string
+	refused bool
+}{
+	{name: "an address", entry: pciAddressInTest},
+	{name: "an address in upper case", entry: "0000:AF:1F.7"},
+	{name: "a device path", entry: "/dev/disk/by-id/nvme-Samsung_SSD_S5GXNG0N"},
+	{name: "a device name", entry: "nvme0n1"},
+	{name: "an address with a trailing argument", entry: pciAddressInTest + " --force", refused: true},
+	{name: "a path with a trailing argument", entry: "/dev/sdb --force", refused: true},
+	{name: "an empty entry", entry: "", refused: true},
+}
+
+func TestAMigrationsNewDevicesAreDeviceNames(t *testing.T) {
 	c := apiServer(t)
-	for _, tc := range pciListCases {
+	for _, tc := range newDeviceCases {
 		t.Run(tc.name, func(t *testing.T) {
 			ops := &simplyblockv1alpha2.StorageNodeOps{
 				ObjectMeta: metav1.ObjectMeta{GenerateName: "migrate-", Namespace: "default"},

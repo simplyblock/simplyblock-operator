@@ -1,0 +1,251 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
+// No device is listed by two storage nodes of one worker.
+//
+// Two nodes of a worker (one per socket, or nodes of two clusters) share the
+// host's devices, and each node's list is what it claims. A device on both lists
+// is claimed by both: each formats it as a new device, or restarts on the
+// other's data. The control plane refuses such a device at restart, but only for
+// the node that restarts second. Admission refuses the list that would create
+// the overlap, on the node's create and on the migration that brings a node
+// onto the worker.
+//
+// The lists are compared by device, not by string: a PCI address in either
+// case, and a block device as a bare name or as its path under /dev. Two
+// persistent names of one block device (a by-id link and the kernel name) are
+// not recognizable as one here, because resolving a link needs the host. The
+// control plane, which resolves them, refuses those at restart.
+
+package webhook
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	admissionv1 "k8s.io/api/admission/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
+
+	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+)
+
+// anotherNode is a node of the same cluster on worker, listing devices.
+func anotherNode(name, worker string, devices ...string) *simplyblockv1alpha2.StorageNode {
+	return testNode(func(n *simplyblockv1alpha2.StorageNode) {
+		n.Name = name
+		n.Spec.WorkerNode = worker
+		n.Spec.Config.DeviceNames = devices
+	})
+}
+
+// blockCluster is the test cluster built out of logical block devices.
+func blockCluster() *simplyblockv1alpha2.StorageCluster {
+	return nodeTestCluster(func(c *simplyblockv1alpha2.StorageCluster) {
+		c.Spec.DeviceClass = simplyblockv1alpha2.StorageClusterDeviceClassLogicalBlock
+	})
+}
+
+func TestADeviceAnotherNodeOfTheWorkerListsIsRefused(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		cluster *simplyblockv1alpha2.StorageCluster
+		theirs  string
+		ours    string
+	}{
+		{"one address in two cases", nodeTestCluster(nil), "0000:5E:00.0", "0000:5e:00.0"},
+		{"a bare name and its path", blockCluster(), "/dev/sdb", "sdb"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			validator := validatorFor(t, tc.cluster, anotherNode("sn-0", "worker-2", tc.theirs))
+			node := testNode(func(n *simplyblockv1alpha2.StorageNode) {
+				n.Spec.Config.DeviceNames = []string{tc.ours}
+			})
+
+			for _, user := range []string{someoneElse, operatorUser} {
+				response := validator.Handle(context.Background(), createReq(t, node, user))
+				if response.Allowed {
+					t.Fatalf("%s was admitted from %s although sn-0 on the same worker lists %s",
+						tc.ours, user, tc.theirs)
+				}
+				for _, want := range []string{"sn-0", tc.ours} {
+					if !strings.Contains(response.Result.Message, want) {
+						t.Errorf("the refusal does not name %s: %s", want, response.Result.Message)
+					}
+				}
+			}
+		})
+	}
+}
+
+// The same address on two hosts is two devices.
+func TestTheSameDeviceNameOnAnotherWorkerIsAdmitted(t *testing.T) {
+	validator := validatorFor(t, nodeTestCluster(nil), anotherNode("sn-0", "worker-1", "0000:5e:00.0"))
+	node := testNode(func(n *simplyblockv1alpha2.StorageNode) {
+		n.Spec.Config.DeviceNames = []string{"0000:5e:00.0"}
+	})
+
+	response := validator.Handle(context.Background(), createReq(t, node, someoneElse))
+	if !response.Allowed {
+		t.Errorf("a device of another worker was taken for this one's: %s", response.Result.Message)
+	}
+}
+
+// Nodes of a worker that split its devices between them are what a host with one
+// node per socket looks like.
+func TestNodesOfAWorkerWithDisjointDevicesAreAdmitted(t *testing.T) {
+	validator := validatorFor(t, nodeTestCluster(nil), anotherNode("sn-0", "worker-2", "0000:5e:00.0"))
+	node := testNode(func(n *simplyblockv1alpha2.StorageNode) {
+		n.Spec.Config.DeviceNames = []string{"0000:5f:00.0"}
+	})
+
+	response := validator.Handle(context.Background(), createReq(t, node, someoneElse))
+	if !response.Allowed {
+		t.Errorf("a node with devices of its own was refused: %s", response.Result.Message)
+	}
+}
+
+// A remote node is the other site's, listed here from the control plane. The
+// worker it names is not one of this site's hosts.
+func TestARemoteNodeClaimsNoDeviceOfThisSite(t *testing.T) {
+	remote := anotherNode("sn-remote", "worker-2", "0000:5e:00.0")
+	remote.Spec.Stretched = &simplyblockv1alpha2.StretchedNodeSpec{Remote: true}
+	validator := validatorFor(t, nodeTestCluster(nil), remote)
+	node := testNode(func(n *simplyblockv1alpha2.StorageNode) {
+		n.Spec.Config.DeviceNames = []string{"0000:5e:00.0"}
+	})
+
+	response := validator.Handle(context.Background(), createReq(t, node, someoneElse))
+	if !response.Allowed {
+		t.Errorf("the other site's node held a device of this site: %s", response.Result.Message)
+	}
+}
+
+// opsValidatorFor is the StorageNodeOps guard over objects.
+func opsValidatorFor(t *testing.T, objects ...client.Object) *StorageNodeOpsValidator {
+	t.Helper()
+	scheme := runtime.NewScheme()
+	if err := simplyblockv1alpha2.AddToScheme(scheme); err != nil {
+		t.Fatalf("add to scheme: %v", err)
+	}
+	return &StorageNodeOpsValidator{
+		Client: fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).Build(),
+	}
+}
+
+// migrationTarget is the worker every migration here moves sn-1 onto.
+const migrationTarget = "worker-3"
+
+// migrationOf is a migration of sn-1 onto migrationTarget, binding newDevices there.
+func migrationOf(t *testing.T, newDevices ...string) admission.Request {
+	t.Helper()
+	ops := &simplyblockv1alpha2.StorageNodeOps{
+		ObjectMeta: metav1.ObjectMeta{Name: "move-sn-1", Namespace: "default"},
+		Spec: simplyblockv1alpha2.StorageNodeOpsSpec{
+			NodeRef: "sn-1",
+			Action:  simplyblockv1alpha2.StorageNodeOpsActionMigrate,
+			Migrate: &simplyblockv1alpha2.MigrateSpec{TargetWorkerNode: migrationTarget, NewSsdPcie: newDevices},
+		},
+	}
+	encoded, err := json.Marshal(ops)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	return admission.Request{AdmissionRequest: admissionv1.AdmissionRequest{
+		Operation: admissionv1.Create,
+		Object:    runtime.RawExtension{Raw: encoded},
+	}}
+}
+
+// A migration carries the node's list onto the target, so a device of the list
+// that a node of the target lists would be claimed twice there.
+func TestAMigrationOntoAWorkerWhoseNodeListsTheDevicesIsRefused(t *testing.T) {
+	moving := testNode(func(n *simplyblockv1alpha2.StorageNode) {
+		n.Spec.Config.DeviceNames = []string{"0000:5e:00.0"}
+	})
+	for _, tc := range []struct {
+		name       string
+		theirs     string
+		newDevices []string
+	}{
+		{"a device the node lists", "0000:5e:00.0", nil},
+		{"a device the migration adds", "0000:60:00.0", []string{"0000:60:00.0"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			validator := opsValidatorFor(t, nodeTestCluster(nil), moving,
+				anotherNode("sn-7", "worker-3", tc.theirs))
+
+			response := validator.Handle(context.Background(), migrationOf(t, tc.newDevices...))
+			if response.Allowed {
+				t.Fatalf("the migration was admitted although sn-7 on worker-3 lists %s", tc.theirs)
+			}
+			for _, want := range []string{"sn-7", tc.theirs, "worker-3"} {
+				if !strings.Contains(response.Result.Message, want) {
+					t.Errorf("the refusal does not name %s: %s", want, response.Result.Message)
+				}
+			}
+		})
+	}
+}
+
+// The node's own list is no claim against itself, and the worker it leaves is
+// not the one that matters.
+func TestAMigrationOntoAWorkerWithOtherDevicesIsAdmitted(t *testing.T) {
+	moving := testNode(func(n *simplyblockv1alpha2.StorageNode) {
+		n.Spec.Config.DeviceNames = []string{"0000:5e:00.0"}
+	})
+	validator := opsValidatorFor(t, nodeTestCluster(nil), moving,
+		anotherNode("sn-7", "worker-3", "0000:5f:00.0"),
+		anotherNode("sn-8", "worker-2", "0000:60:00.0"))
+
+	response := validator.Handle(context.Background(), migrationOf(t, "0000:60:00.0"))
+	if !response.Allowed {
+		t.Errorf("a migration claiming nothing of another node was refused: %s", response.Result.Message)
+	}
+}
+
+// The devices a migration adds join spec.config.deviceNames, so they are held to
+// the cluster's class like the list they join.
+func TestAMigrationsNewDevicesAreOfTheClusterSClass(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		cluster *simplyblockv1alpha2.StorageCluster
+		devices []string
+		refused bool
+	}{
+		{"a path on a logical-block cluster", blockCluster(), []string{"/dev/disk/by-id/nvme-b"}, false},
+		{"an address on a logical-block cluster", blockCluster(), []string{"0000:5e:00.0"}, true},
+		{"a path on an NVMe cluster", nodeTestCluster(nil), []string{"/dev/sdb"}, true},
+		{"an address on an NVMe cluster", nodeTestCluster(nil), []string{"0000:5e:00.0"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			validator := opsValidatorFor(t, tc.cluster, testNode(nil))
+
+			response := validator.Handle(context.Background(), migrationOf(t, tc.devices...))
+			switch {
+			case tc.refused && response.Allowed:
+				t.Errorf("%v was admitted", tc.devices)
+			case tc.refused && !strings.Contains(response.Result.Message, "spec.migrate.newSsdPcie"):
+				t.Errorf("the refusal does not name the field: %s", response.Result.Message)
+			case !tc.refused && !response.Allowed:
+				t.Errorf("%v was refused: %s", tc.devices, response.Result.Message)
+			}
+		})
+	}
+}
+
+// A node that cannot be read is admitted, as before: the operation's controller
+// fails it with a reason of its own.
+func TestAMigrationOfANodeThatCannotBeReadIsAdmitted(t *testing.T) {
+	validator := opsValidatorFor(t, nodeTestCluster(nil), anotherNode("sn-7", "worker-3", "0000:5e:00.0"))
+
+	response := validator.Handle(context.Background(), migrationOf(t, "0000:5e:00.0"))
+	if !response.Allowed {
+		t.Errorf("a migration of a missing node was refused here: %s", response.Result.Message)
+	}
+}

@@ -328,29 +328,40 @@ func splitDeviceNames(devices []string) (addresses, names []string) {
 	return addresses, names
 }
 
-// mergeAllowedIntoEntry rewrites one entry's PCI_ALLOWED to include the addresses
-// a migration is binding on the target host.
+// mergeAllowedIntoEntry rewrites one entry's device lists to include the devices
+// a migration is binding on the target host: a PCI address joins PCI_ALLOWED and
+// a device path joins BLK_NAMES, the variable renderNodeConfig writes that
+// spelling to. A path in the PCI allow list binds nothing, and the target would
+// start without the drive.
 //
 // It edits the rendered text rather than re-rendering from the node, because the
 // node's spec.config.deviceNames has not been rewritten yet: that happens after
 // the promote, and this runs before the relocation.
 func mergeAllowedIntoEntry(entry string, added []string) string {
+	addresses, names := splitDeviceNames(added)
+	entry = mergeIntoEntryList(entry, "PCI_ALLOWED", addresses)
+	return mergeIntoEntryList(entry, "BLK_NAMES", names)
+}
+
+// mergeIntoEntryList adds devices to one comma-separated list of an entry.
+func mergeIntoEntryList(entry, variable string, added []string) string {
 	if len(added) == 0 {
 		return entry
 	}
+	prefix := variable + "="
 	lines := strings.Split(entry, "\n")
 	for i, line := range lines {
-		if !strings.HasPrefix(line, "PCI_ALLOWED=") {
+		if !strings.HasPrefix(line, prefix) {
 			continue
 		}
-		existing := parseShellList(strings.TrimPrefix(line, "PCI_ALLOWED="))
+		existing := parseShellList(strings.TrimPrefix(line, prefix))
 		merged := mergePCIAddresses(existing, added)
-		lines[i] = "PCI_ALLOWED=" + utils.ShellQuote(strings.Join(merged, ","))
+		lines[i] = prefix + utils.ShellQuote(strings.Join(merged, ","))
 		return strings.Join(lines, "\n")
 	}
-	// The entry predates the field. Appending it is what a node whose allow list
-	// was empty needs, and the init container reads the last assignment.
-	return entry + "PCI_ALLOWED=" + utils.ShellQuote(strings.Join(added, ",")) + "\n"
+	// The entry predates the field. Appending it is what a node whose list was
+	// empty needs, and the init container reads the last assignment.
+	return entry + prefix + utils.ShellQuote(strings.Join(mergePCIAddresses(nil, added), ",")) + "\n"
 }
 
 // parseShellList reads back a comma-separated value this file wrote, stripping the
