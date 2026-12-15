@@ -85,7 +85,7 @@ Add the public package `atlas-lib/loopdev` with the node-level loop-device primi
 **Scenarios:** L-07, L-08, L-09
 **Size:** S
 
-Add a `Provider` field to `inventory.Environment` in `atlas-lib/inventory/environment.go`, read from the `spec.providerID` prefix of the cluster's nodes: `aws://` gives `aws`, `gce://` gives `gce`, `azure://` gives `azure`, and `oci://` gives `oci`. The provider is set only when every node carrying a `providerID` names the same one. Nodes without a `providerID` are ignored, and a cluster mixing providers, or whose nodes carry none, has no provider. Record each prefix found as evidence, as the distribution markers are.
+Add a `Provider` field to `inventory.Environment` in `atlas-lib/inventory/environment.go`, read from the `spec.providerID` prefix of the cluster's nodes: `aws://` gives `aws`, `gce://` gives `gce`, `azure://` gives `azure`, and `oci://` gives `oci`. The provider is set only when every node carrying a `providerID` names the same one. Nodes without a `providerID` are ignored, and a cluster mixing providers, or whose nodes carry none, has no provider.
 
 **Acceptance criteria**
 
