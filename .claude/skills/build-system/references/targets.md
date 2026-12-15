@@ -102,6 +102,7 @@ recipe.
 | `test`                            | `manifests generate fmt vet setup-envtest`, then `go test $(go list ./... \| grep -v /e2e) -coverprofile cover.out` | writes `cover.out`, **regenerating and formatting first** |
 | `setup-test-e2e`                  | creates the Kind cluster `$(KIND_CLUSTER)` if absent                                                                | needs `kind` on `PATH`                                    |
 | `test-e2e`                        | `go test -tags=e2e ./test/e2e/`, then `cleanup-test-e2e`                                                            |                                                           |
+| `check-sidecar-images`            | `SB_CHECK_REGISTRY=1 go test` of `TestEveryDefaultSidecarImageIsPullable` in `internal/controllers/driver`          | asks quay.io for every default sidecar image, not in CI   |
 | `lint`, `lint-fix`, `lint-config` | pinned `golangci-lint`                                                                                              |                                                           |
 
 `ENVTEST_VERSION` and `ENVTEST_K8S_VERSION` are derived from `go.mod`
@@ -171,19 +172,19 @@ Variables: `GOARCH` (host default), `CSI_IMAGE_REGISTRY` (`simplyblock`),
 Includes `../scripts/tools.mk`. Default goal `all` is `build test`. The only
 component with **file targets**, so make's staleness rules apply.
 
-| Target                                        | Runs                                                                                                         |
-|-----------------------------------------------|--------------------------------------------------------------------------------------------------------------|
-| `generate`                                    | every generated file below, when out of date                                                                 |
-| `internal/cpapi/cpapi.gen.go`                 | `go generate ./internal/cpapi/...`, depending on `../shared/openapi.json`, `oapi-codegen.yaml`, and `gen.go` |
-| `internal/cpapi/validation.gen.go`            | `cd internal/cpapi && go run ./gen`, depending on the client, `validation.yaml`, `gen/main.go`               |
-| `link/linkv1/link.pb.go`                      | `buf generate` in that directory, depending on `link.proto`, `buf.gen.yaml`, `buf.yaml`                      |
-| `storage/storagerpc/storagev1/nvme.pb.go`     | `buf generate` in that directory, depending on `nvme.proto`, `buf.gen.yaml`, `buf.yaml`                      |
-| `*_grpc.pb.go`                                | nothing of its own: each depends on its `.pb.go`, whose one recipe writes both                                |
-| `build`                                       | the generated files, then `go build ./...`                                                                   |
-| `test`                                        | `vet`, then `go test -race -coverprofile=coverage.out ./...`                                                 |
-| `lint`                                        | pinned `golangci-lint run ./...`                                                                             |
-| `lint-proto`                                  | `buf lint` in each protocol directory. **Not run by `lint`, and not run in CI**                              |
-| `vet`, `fmt`                                  | `go vet` / `go fmt`                                                                                          |
+| Target                                    | Runs                                                                                                         |
+|-------------------------------------------|--------------------------------------------------------------------------------------------------------------|
+| `generate`                                | every generated file below, when out of date                                                                 |
+| `internal/cpapi/cpapi.gen.go`             | `go generate ./internal/cpapi/...`, depending on `../shared/openapi.json`, `oapi-codegen.yaml`, and `gen.go` |
+| `internal/cpapi/validation.gen.go`        | `cd internal/cpapi && go run ./gen`, depending on the client, `validation.yaml`, `gen/main.go`               |
+| `link/linkv1/link.pb.go`                  | `buf generate` in that directory, depending on `link.proto`, `buf.gen.yaml`, `buf.yaml`                      |
+| `storage/storagerpc/storagev1/nvme.pb.go` | `buf generate` in that directory, depending on `nvme.proto`, `buf.gen.yaml`, `buf.yaml`                      |
+| `*_grpc.pb.go`                            | nothing of its own: each depends on its `.pb.go`, whose one recipe writes both                               |
+| `build`                                   | the generated files, then `go build ./...`                                                                   |
+| `test`                                    | `vet`, then `go test -race -coverprofile=coverage.out ./...`                                                 |
+| `lint`                                    | pinned `golangci-lint run ./...`                                                                             |
+| `lint-proto`                              | `buf lint` in each protocol directory. **Not run by `lint`, and not run in CI**                              |
+| `vet`, `fmt`                              | `go vet` / `go fmt`                                                                                          |
 
 The `oapi-codegen` version is pinned in `go.mod` through
 `internal/cpapi/tools.go`, not in the tool manifest. The protobuf toolchain is

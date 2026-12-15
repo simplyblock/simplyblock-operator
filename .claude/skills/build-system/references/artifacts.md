@@ -11,34 +11,34 @@ stale copy is a defect a reviewer can see.
 
 ## Committed artifacts
 
-| Artifact                                                                              | Generated from                                                 | Regenerate with                    | CI gate                                                        |
-|---------------------------------------------------------------------------------------|----------------------------------------------------------------|------------------------------------|----------------------------------------------------------------|
-| `operator/config/crd/bases/*.yaml`                                                    | `+kubebuilder:` markers on the API types                       | `make -C operator manifests`       | `Operator: Manifests` → `git diff --exit-code`                 |
-| `operator/config/rbac/role.yaml` and the other `*_role*.yaml`                         | `+kubebuilder:rbac:` markers                                   | `make -C operator manifests`       | same                                                           |
-| `operator/config/webhook/manifests.yaml`                                              | `+kubebuilder:webhook:` markers                                | `make -C operator manifests`       | same                                                           |
-| `operator/api/**/zz_generated.deepcopy.go`                                            | the API structs                                                | `make -C operator generate`        | same                                                           |
-| `operator/dist/install.yaml` (not committed; attached to each release)               | `kustomize build config/default`                               | `make -C operator build-installer` | `Operator: Manifests` → `kubeconform -strict`                  |
-| `helm-charts/charts/simplyblock-operator/crds/*.yaml`                                 | `operator/config/crd/bases`                                    | `make helm-sync`                   | `Operator: Manifests` → `helm-sync` job                        |
-| `helm-charts/charts/simplyblock-operator/templates/roles/*.yaml`                      | `operator/config/rbac`                                         | `make helm-sync`                   | same                                                           |
-| `helm-charts/charts/simplyblock-operator/templates/simplyblock-operator-webhook.yaml` | `kustomize build operator/config/webhook`                      | `make helm-sync`                   | same                                                           |
-| `shared/openapi.json`                                                                 | the control plane's own FastAPI app, in a local sbcli checkout | `make openapi-sync`                | `Repo: Sync OpenAPI Spec` → a nightly pull request             |
-| `atlas-lib/internal/cpapi/cpapi.gen.go`                                               | `shared/openapi.json` + `oapi-codegen.yaml`                    | `make -C atlas-lib generate`       | compiles in `Atlas: Test`                                      |
-| `atlas-lib/internal/cpapi/validation.gen.go`                                          | `validation.yaml` + the generated client                       | `make -C atlas-lib generate`       | same                                                           |
-| `atlas-lib/link/linkv1/link{,_grpc}.pb.go`                                            | `link.proto` + `buf.gen.yaml` + `buf.yaml`                     | `make -C atlas-lib generate`       | compiles in `Atlas: Test`, **no drift gate**                   |
-| `atlas-lib/storage/storagerpc/storagev1/nvme{,_grpc}.pb.go`                           | `nvme.proto` + `buf.gen.yaml` + `buf.yaml`                     | `make -C atlas-lib generate`       | same                                                           |
+| Artifact                                                                              | Generated from                                                 | Regenerate with                    | CI gate                                            |
+|---------------------------------------------------------------------------------------|----------------------------------------------------------------|------------------------------------|----------------------------------------------------|
+| `operator/config/crd/bases/*.yaml`                                                    | `+kubebuilder:` markers on the API types                       | `make -C operator manifests`       | `Operator: Manifests` → `git diff --exit-code`     |
+| `operator/config/rbac/role.yaml` and the other `*_role*.yaml`                         | `+kubebuilder:rbac:` markers                                   | `make -C operator manifests`       | same                                               |
+| `operator/config/webhook/manifests.yaml`                                              | `+kubebuilder:webhook:` markers                                | `make -C operator manifests`       | same                                               |
+| `operator/api/**/zz_generated.deepcopy.go`                                            | the API structs                                                | `make -C operator generate`        | same                                               |
+| `operator/dist/install.yaml` (not committed; attached to each release)                | `kustomize build config/default`                               | `make -C operator build-installer` | `Operator: Manifests` → `kubeconform -strict`      |
+| `helm-charts/charts/simplyblock-operator/crds/*.yaml`                                 | `operator/config/crd/bases`                                    | `make helm-sync`                   | `Operator: Manifests` → `helm-sync` job            |
+| `helm-charts/charts/simplyblock-operator/templates/roles/*.yaml`                      | `operator/config/rbac`                                         | `make helm-sync`                   | same                                               |
+| `helm-charts/charts/simplyblock-operator/templates/simplyblock-operator-webhook.yaml` | `kustomize build operator/config/webhook`                      | `make helm-sync`                   | same                                               |
+| `shared/openapi.json`                                                                 | the control plane's own FastAPI app, in a local sbcli checkout | `make openapi-sync`                | `Repo: Sync OpenAPI Spec` → a nightly pull request |
+| `atlas-lib/internal/cpapi/cpapi.gen.go`                                               | `shared/openapi.json` + `oapi-codegen.yaml`                    | `make -C atlas-lib generate`       | compiles in `Atlas: Test`                          |
+| `atlas-lib/internal/cpapi/validation.gen.go`                                          | `validation.yaml` + the generated client                       | `make -C atlas-lib generate`       | same                                               |
+| `atlas-lib/link/linkv1/link{,_grpc}.pb.go`                                            | `link.proto` + `buf.gen.yaml` + `buf.yaml`                     | `make -C atlas-lib generate`       | compiles in `Atlas: Test`, **no drift gate**       |
+| `atlas-lib/storage/storagerpc/storagev1/nvme{,_grpc}.pb.go`                           | `nvme.proto` + `buf.gen.yaml` + `buf.yaml`                     | `make -C atlas-lib generate`       | same                                               |
 
 ---
 
 ## Build output, never committed
 
-| Artifact                                                  | Produced by                                                | Ignored via                                |
-|-----------------------------------------------------------|------------------------------------------------------------|--------------------------------------------|
-| `operator/build/manager`                                  | `make -C operator build`                                   | `.gitignore: build/`                       |
-| `csi-driver/build/spdkcsi`                                | `make -C csi-driver spdkcsi`                               | same                                       |
-| `operator/cover.out`, `atlas-lib/coverage.out`            | the `test` targets                                         |                                            |
-| `operator/bundle/`                                        | `make -C operator bundle`                                  | packaged as a release asset                |
-| `operator/Dockerfile.cross`                               | `docker-buildx` (removed again at the end)                 |                                            |
-| `.bin/*`                                                  | `scripts/tools.sh`                                         | `.gitignore: .bin/`                        |
+| Artifact                                                  | Produced by                                                | Ignored via                                         |
+|-----------------------------------------------------------|------------------------------------------------------------|-----------------------------------------------------|
+| `operator/build/manager`                                  | `make -C operator build`                                   | `.gitignore: build/`                                |
+| `csi-driver/build/spdkcsi`                                | `make -C csi-driver spdkcsi`                               | same                                                |
+| `operator/cover.out`, `atlas-lib/coverage.out`            | the `test` targets                                         |                                                     |
+| `operator/bundle/`                                        | `make -C operator bundle`                                  | packaged as a release asset                         |
+| `operator/Dockerfile.cross`                               | `docker-buildx` (removed again at the end)                 |                                                     |
+| `.bin/*`                                                  | `scripts/tools.sh`                                         | `.gitignore: .bin/`                                 |
 | `helm-charts/charts/<version>/*.tgz`, `charts/index.yaml` | `helm package` + `helm repo index` in the release workflow | `.gitignore`; published through the `charts` branch |
 
 ## Which symptom points at which artifact
@@ -121,6 +121,16 @@ request that touches `operator/**`.
   tags of the release whose sbcli and SPDK images it reuses. `make bundle`,
   `check-bundle-pinned.sh`, and the chart stamp then use those tags instead of
   the ones derived from the release tag.
+- **CSI sidecar images:** the defaults are constants in
+  `operator/internal/controllers/driver/sidecars.go`, and every one names a copy
+  under `quay.io/simplyblock-io`, so an air-gapped cluster mirrors one registry
+  namespace. No job makes the copy. Adding or moving a default takes three steps:
+  someone with push rights to the quay.io organization copies the upstream image
+  with `skopeo copy --all` (every architecture, upstream digest kept) into a public
+  repository, `make -C operator check-sidecar-images` confirms that every default
+  can be pulled, and the documentation repository lists the new image in
+  `docs/kubernetes/installation/air-gap.md` and in the `ImageSetConfiguration` of
+  `docs/kubernetes/installation/openshift.md`.
 
 The chart's `version:` is the release trigger, `appVersion:` is `latest`, and the
 component image tags live in `values.yaml`, so a new operator image needs both
