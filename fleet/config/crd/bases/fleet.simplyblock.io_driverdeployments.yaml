@@ -76,9 +76,13 @@ spec:
                       ordinary pod placement for the one workload that provisions them.
                     type: object
                   controllerReplicas:
-                    default: 1
-                    description: ControllerReplicas is the number of controller-plugin
-                      instances.
+                    default: 3
+                    description: |-
+                      ControllerReplicas is the number of controller-plugin instances. One
+                      acts and the others stand by, each on its own node, so a node failure
+                      or a drain does not stop provisioning. It needs as many schedulable
+                      nodes matching controllerNodeSelector as replicas; a replica with no
+                      node left stays Pending while the others serve.
                     format: int32
                     minimum: 1
                     type: integer
