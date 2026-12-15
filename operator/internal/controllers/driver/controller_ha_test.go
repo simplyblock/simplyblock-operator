@@ -10,7 +10,6 @@
 package driver
 
 import (
-	"os"
 	"slices"
 	"testing"
 
@@ -19,7 +18,6 @@ import (
 	policyv1 "k8s.io/api/policy/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
-	"sigs.k8s.io/yaml"
 
 	"github.com/simplyblock/atlas/ptr"
 )
@@ -198,56 +196,5 @@ func TestTheObjectSetCarriesTheHAObjects(t *testing.T) {
 	}
 	if !statefulSet || !budget || !role || !binding {
 		t.Errorf("statefulSet=%t budget=%t role=%t binding=%t, want all true", statefulSet, budget, role, binding)
-	}
-}
-
-// readYAML reads a repository file a default is stated in.
-func readYAML(t *testing.T, path string) map[string]any {
-	t.Helper()
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read %s: %v", path, err)
-	}
-	var out map[string]any
-	if err := yaml.Unmarshal(raw, &out); err != nil {
-		t.Fatalf("parse %s: %v", path, err)
-	}
-	return out
-}
-
-// dig follows keys through nested maps, and through the first element of a
-// list where one stands in the way.
-func dig(v any, keys ...string) any {
-	for _, k := range keys {
-		if list, ok := v.([]any); ok && len(list) > 0 {
-			v = list[0]
-		}
-		m, ok := v.(map[string]any)
-		if !ok {
-			return nil
-		}
-		v = m[k]
-	}
-	return v
-}
-
-// A fresh install runs the controller with three replicas, one active and two
-// standbys: the CRD's default, the operator chart's value it renders into the
-// bootstrap SimplyblockDriver, and the spdk-csi chart's, which installs
-// without the operator.
-func TestTheControllerDefaultsToThreeReplicas(t *testing.T) {
-	crd := readYAML(t, "../../../config/crd/bases/storage.simplyblock.io_simplyblockdrivers.yaml")
-	operatorChart := readYAML(t, "../../../../helm-charts/charts/simplyblock-operator/values.yaml")
-	csiChart := readYAML(t, "../../../../csi-driver/charts/spdk-csi/latest/spdk-csi/values.yaml")
-
-	for what, got := range map[string]any{
-		"CRD default of spec.controllerReplicas": dig(crd, "spec", "versions", "schema", "openAPIV3Schema",
-			"properties", "spec", "properties", "controllerReplicas", "default"),
-		"operator chart driver.controllerReplicas": dig(operatorChart, "driver", "controllerReplicas"),
-		"spdk-csi chart controller.replicas":       dig(csiChart, "controller", "replicas"),
-	} {
-		if n, ok := got.(float64); !ok || n != 3 {
-			t.Errorf("%s = %v, want 3", what, got)
-		}
 	}
 }

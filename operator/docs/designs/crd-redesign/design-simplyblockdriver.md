@@ -382,8 +382,8 @@ than a separate `livenessprobe` sidecar. Each is addressed to this
 driver's own socket and acts on the objects naming `spec.driverName`, so a cluster
 running a second CSI driver runs a second set of its own.
 
-**The controller runs `spec.controllerReplicas` pods, three by default, of
-which one acts** (issue #1136). Every controller sidecar runs with `--leader-election=true` in the
+**The controller runs `spec.controllerReplicas` pods, of which one acts**
+(issue #1136). Every controller sidecar runs with `--leader-election=true` in the
 pod's namespace, and so does the controller plugin, for the one piece of its work
 no sidecar covers: the consistency-group label watcher, which would otherwise
 join and detach the same volume from every replica. A namespaced `Role`,
@@ -1223,7 +1223,7 @@ type SimplyblockDriverSpec struct {
 
 	// ControllerReplicas is the number of controller-plugin instances.
 	// +kubebuilder:validation:Minimum=1
-	// +kubebuilder:default=3
+	// +kubebuilder:default=1
 	// +optional
 	ControllerReplicas *int32 `json:"controllerReplicas,omitempty"`
 
