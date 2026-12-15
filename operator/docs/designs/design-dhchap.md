@@ -20,22 +20,33 @@ of Kubernetes worker nodes (`Spec.AllowedNodes`) — only hosts on that list
 are registered in the pool's `allowed_hosts` on the control plane, so only
 those nodes' NVMe-oF connect attempts are authenticated successfully.
 
-Two independent mechanisms enforce this at the Kubernetes level, one for the
-volume's *first* scheduling decision and one for every decision after that:
+One mechanism enforces this at the Kubernetes level:
+**`PersistentVolume.spec.nodeAffinity`**, set once by `CreateVolume` and built
+directly from the pool's `dhchap_node_selector` StorageClass parameter. The
+scheduler filters every Pod that uses the bound PV against it (recreate,
+restart, drain), and kubelet checks it again at mount time. A `WaitForFirstConsumer`
+claim's first Pod may be tentatively placed on a node outside the pool before
+the volume exists; once `CreateVolume` has pinned the PV, the scheduler's
+binding check rejects that node and the Pod is placed again on an allowed one.
 
-1. **`StorageClass.AllowedTopologies`** (native Kubernetes field) — read
-   directly by the scheduler's `VolumeBinding` plugin against live `Node`
-   labels. Governs which node an unbound PVC's first consuming Pod can land
-   on.
-2. **`PersistentVolume.spec.nodeAffinity`** — set once by `CreateVolume`,
-   built directly from the pool's `dhchap_node_selector` StorageClass parameter.
-   Governs every later Pod scheduling decision that reuses the already-bound
-   PV (recreate, restart, drain).
+The generated StorageClass carries no `allowedTopologies` term (removed in
+PR #484), and the CSI node plugin does not publish the pool labels as topology
+keys (#1090). Both would tie the gate to the topology keys kubelet records in
+the `CSINode` once, when the node plugin registers, while `syncNodeLabels` adds
+and removes the pool labels whenever `AllowedNodes` changes:
 
-Neither depends on the CSI driver's `NodeGetInfo`/`CSINode` topology-key
-registration — that dependency (in an earlier version of this fix) required
-restarting the csi-node DaemonSet pod on every `AllowedNodes` change, which
-was node-wide disruptive. The current design needs no such restart.
+- A label added after registration never reaches the `CSINode`, so a class
+  whose `allowedTopologies` names it fails every claim with
+  `topology ... from selected node ... is not in requisite`.
+- A label removed after registration stays in the `CSINode` while the `Node` no
+  longer carries it, and external-provisioner then fails `CreateVolume` for
+  every claim scheduled to that worker, from any StorageClass, with
+  `topology labels from selected node ... does not match topology keys from CSINode`.
+
+Neither clears until the csi-node pod on that worker restarts, and forcing that
+restart on every `AllowedNodes` change was rejected in #417 as node-wide
+disruptive. The current design reads the label key from the StorageClass
+parameter and the label itself from the live `Node`, so it needs no restart.
 
 ---
 
@@ -83,18 +94,23 @@ parameters:
 reclaimPolicy: Delete
 allowVolumeExpansion: true
 volumeBindingMode: WaitForFirstConsumer
-allowedTopologies:
-- matchLabelExpressions:
-  - key: storage.simplyblock.io/storage-pool.7d3f9c81-4b02-4e5a-9c17-6ab8e5f0d244
-    values:
-    - allowed
 ```
 
-`dhchap_node_selector` and `allowedTopologies` are only set when
-`spec.dhchap: true` **and** `allowedNodes` is non-empty. Both `parameters`
-and `allowedTopologies` are immutable in the Kubernetes API once created, so
-this object is create-only — editing `AllowedNodes` later only ever changes
-Node labels, never this StorageClass.
+`dhchap_node_selector` is only set when `spec.dhchap: true` **and**
+`allowedNodes` is non-empty. `parameters` is immutable in the Kubernetes API
+once created, so this object is create-only — editing `AllowedNodes` later only
+ever changes Node labels, never this StorageClass.
+
+### A hand-written StorageClass
+
+A StorageClass written by hand gates its volumes the same way, through
+`dhchap_node_selector`. It must not list a pool label in `allowedTopologies`:
+external-provisioner turns that term into the claim's `requisite` topology and
+matches it against the selected node's `CSINode`, which carries no pool keys, so
+every claim from such a class fails with `is not in requisite`. Before #1090 the
+same class failed only on nodes added to the pool after the csi-node pod
+started. Remove the term and recreate the class; `allowedTopologies` and
+`parameters` are both immutable.
 
 ## hostNQN / hostid
 

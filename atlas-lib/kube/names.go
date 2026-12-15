@@ -203,7 +203,9 @@ const (
 	// AnnoPool records the source pool on the PV for observability.
 	AnnoPool = "storage.simplyblock.io/pool"
 	// LabelPoolPrefix opens the per-pool label the operator puts on every node in
-	// a StoragePool's AllowedNodes
+	// a StoragePool's AllowedNodes. It is a Node label only: the CSI node plugin
+	// does not publish it as a topology key, because the label changes after the
+	// plugin registers and a stale key in the CSINode fails provisioning (#1090).
 	LabelPoolPrefix  = "storage.simplyblock.io/storage-pool."
 	LabelPoolAllowed = "allowed"
 	// LabelVDOCapable marks a node whose kernel loaded dm-vdo, self-probed and

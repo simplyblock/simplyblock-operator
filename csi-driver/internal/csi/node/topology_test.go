@@ -98,7 +98,6 @@ func TestNodeGetInfoInventsNoCapabilityForAnUnprobedNode(t *testing.T) {
 func TestNodeGetInfoKeepsTheSegmentsItAlreadyPublished(t *testing.T) {
 	ns := topologyServer(t, labeledNode(map[string]string{
 		kube.LabelVDOCapable:              "true",
-		kube.LabelPoolPrefix + "pool-a":   kube.LabelPoolAllowed,
 		csicommon.TopologyKeyRegionStable: "region-a",
 	}))
 
@@ -107,7 +106,6 @@ func TestNodeGetInfoKeepsTheSegmentsItAlreadyPublished(t *testing.T) {
 	for key, want := range map[string]string{
 		csicommon.TopologyKeyZoneStable:   "zone-a",
 		csicommon.TopologyKeyRegionStable: "region-a",
-		kube.LabelPoolPrefix + "pool-a":   kube.LabelPoolAllowed,
 	} {
 		if got := segments[key]; got != want {
 			t.Errorf("segment %s = %q, want %q", key, got, want)
@@ -144,5 +142,29 @@ func TestNodeGetInfoReportsNoLimitByDefault(t *testing.T) {
 	}
 	if resp.GetMaxVolumesPerNode() != 0 {
 		t.Fatalf("NodeGetInfo reports a limit of %d with none configured", resp.GetMaxVolumesPerNode())
+	}
+}
+
+// Regression: #1090. The per-pool allowed-node labels are not topology keys.
+//
+// kubelet records a plugin's keys in the CSINode once, at registration, and the
+// StoragePool controller adds and removes these labels as a pool's allowed
+// nodes change. A label removed after the plugin registered left its key in the
+// CSINode while the Node no longer carried it, and external-provisioner answers
+// that by failing CreateVolume for every claim scheduled to that worker, not
+// only the pool's. The controller builds the pool's node affinity from the
+// StorageClass's dhchap_node_selector parameter and needs no such key.
+func TestNodeGetInfoDoesNotPublishThePoolLabels(t *testing.T) {
+	pool := kube.PoolNodeLabelKey("7d3f9c81-4b02-4e5a-9c17-6ab8e5f0d244")
+	ns := topologyServer(t, labeledNode(map[string]string{pool: kube.LabelPoolAllowed}))
+
+	segments := ns.buildAccessibleTopology(context.Background())
+
+	if got, ok := segments[pool]; ok {
+		t.Errorf("the node publishes %s=%q as a topology key; "+
+			"it goes stale in the CSINode when the pool's allowed nodes change", pool, got)
+	}
+	if got := segments[csicommon.TopologyKeyZoneStable]; got != "zone-a" {
+		t.Errorf("the zone segment is %q, want zone-a", got)
 	}
 }

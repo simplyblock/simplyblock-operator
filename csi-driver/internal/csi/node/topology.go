@@ -72,10 +72,15 @@ func (ns *Server) buildAccessibleTopology(ctx context.Context) map[string]string
 		segments[csicommon.TopologyKeyRegionStable] = region
 	}
 
+	// The per-pool allowed-node labels (kube.LabelPoolPrefix) are left out on
+	// purpose. kubelet records these keys in the CSINode once, at registration,
+	// and the StoragePool controller adds and removes the pool labels as a
+	// pool's allowed nodes change: a label removed later leaves its key in the
+	// CSINode, which external-provisioner answers by failing CreateVolume for
+	// every claim on this worker (#1090). The controller pins a DHCHAP pool's
+	// volumes from the StorageClass's dhchap_node_selector parameter instead
+	// (dhchapAllowedNodeSegment), so nothing needs the key here.
 	for key, val := range node.Labels {
-		if strings.HasPrefix(key, kube.LabelPoolPrefix) && val == kube.LabelPoolAllowed {
-			segments[key] = val
-		}
 		if strings.HasPrefix(key, csicommon.TopologyKeyStorageNodeUUIDPrefix) {
 			segments[key] = val
 		}

@@ -274,9 +274,9 @@ func TestDHCHAPAllowedNodeSegment(t *testing.T) {
 
 	t.Run("returns the fixed value with no AccessibilityRequirements at all", func(t *testing.T) {
 		// The whole point: this must not depend on AccessibilityRequirements,
-		// which external-provisioner only populates for topology keys already
-		// registered in the node's CSINode object. A brand new pool's label key
-		// won't be registered there yet, so a nil/empty requirement here must
+		// which external-provisioner only populates for topology keys
+		// registered in the node's CSINode object. The node plugin registers no
+		// pool label keys at all (#1090), so a nil/empty requirement here must
 		// still produce the segment.
 		req := &csi.CreateVolumeRequest{
 			Parameters: map[string]string{paramDHCHAPNodeSelector: labelKey},
