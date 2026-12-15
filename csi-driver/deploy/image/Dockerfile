@@ -23,7 +23,8 @@ COPY csi-driver/cmd/ cmd/
 COPY csi-driver/internal/ internal/
 RUN --mount=type=cache,target=/root/.cache/go-build \
     --mount=type=cache,target=/go/pkg/mod \
-    CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -buildvcs=false -o spdkcsi ./cmd/
+    CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -buildvcs=false -o spdkcsi ./cmd/ && \
+    CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -buildvcs=false -o controlplane-storage ./cmd/controlplane-storage/
 
 FROM registry.access.redhat.com/ubi10/ubi:10.2@sha256:65201965dbdf33aecf3796ba454684be29083708fadb6335507b86a56d2df06c
 LABEL name="simplyblock"
@@ -84,5 +85,6 @@ USER root
 WORKDIR /app
 
 COPY --from=builder --chmod=0755 /workspace/spdkcsi spdkcsi
+COPY --from=builder --chmod=0755 /workspace/controlplane-storage controlplane-storage
 
 ENTRYPOINT ["/app/spdkcsi"]
