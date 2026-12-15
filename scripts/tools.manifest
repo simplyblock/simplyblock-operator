@@ -43,6 +43,6 @@ controller-gen.version = v0.21.0
 controller-gen.package = sigs.k8s.io/controller-tools/cmd/controller-gen
 
 # setup-envtest.version is intentionally omitted: the operator derives it from
-# its go.mod (controller-runtime release branch) and passes it explicitly.
+# its go.mod (controller-runtime's tag) and passes it explicitly.
 setup-envtest.backend = go
 setup-envtest.package = sigs.k8s.io/controller-runtime/tools/setup-envtest
