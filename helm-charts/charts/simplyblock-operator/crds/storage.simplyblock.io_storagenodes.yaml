@@ -329,6 +329,55 @@ spec:
                   type: string
                 imagesCurrent:
                   type: boolean
+                lastTermination:
+                  properties:
+                    category:
+                      type: string
+                    cause:
+                      type: string
+                    core:
+                      type: string
+                    coreAnalysis:
+                      properties:
+                        frames:
+                          items:
+                            type: string
+                          maxItems: 20
+                          type: array
+                        message:
+                          type: string
+                        output:
+                          type: string
+                        signal:
+                          type: string
+                        state:
+                          enum:
+                            - Analyzed
+                            - Failed
+                          type: string
+                      required:
+                        - state
+                      type: object
+                    detail:
+                      type: string
+                    endedAt:
+                      type: string
+                    exitCode:
+                      format: int32
+                      type: integer
+                    id:
+                      type: string
+                    imageDigest:
+                      type: string
+                    killReason:
+                      type: string
+                    planned:
+                      type: boolean
+                  required:
+                    - category
+                    - cause
+                    - id
+                  type: object
                 latencyMetrics:
                   properties:
                     baselineMeasuredAt:
