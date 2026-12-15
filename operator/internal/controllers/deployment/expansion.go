@@ -324,10 +324,8 @@ func (r *ClusterDeploymentConfigReconciler) buildCluster(
 
 	class := DeviceClassOf(config)
 
-	// The document states the ports as one block and the cluster carries them
-	// as three fields. An absent block stands in as an empty one so that each
-	// member travels on its own: a block stating one port leaves the other two
-	// unset, for the cluster's own defaults to decide.
+	// An absent ports block stands in as an empty one, leaving the base port
+	// unset for the cluster's own default to decide.
 	ports := template.Ports
 	if ports == nil {
 		ports = &simplyblockv1alpha2.ClusterPortsSpec{}
@@ -358,8 +356,6 @@ func (r *ClusterDeploymentConfigReconciler) buildCluster(
 			Stretched:                template.Stretched.DeepCopy(),
 			EnableNodeAffinity:       template.EnableNodeAffinity,
 			NvmfBasePort:             ports.NVMf,
-			RpcBasePort:              ports.Rpc,
-			SnodeApiPort:             ports.NodeAgent,
 			KMS:                      template.KMS,
 			// Where the backups go, stated on the document for the reason the
 			// key store is: the cluster is created here and read back on the
