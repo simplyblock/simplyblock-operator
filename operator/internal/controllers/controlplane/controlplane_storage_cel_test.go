@@ -1,0 +1,105 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
+// The schema the control-plane storage design adds to ControlPlane, checked
+// against a real apiserver: the two install steps status.step admits, and the
+// bounds of the free-space reserve. Scenarios I-13 and I-16 of
+// test-plan-controlplane-storage.md.
+//
+// Both go through the API as plain values rather than through the Go types,
+// because what is under test is the generated schema, and a schema that lost a
+// value or a bound looks the same from the Go side.
+
+package controlplane
+
+import (
+	"context"
+	"testing"
+
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+
+	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+)
+
+// The two storage steps are statuses the machine records, so the API admits
+// them, and the rule still refuses a step nothing declares (I-13).
+func TestControlPlaneCELAdmitsTheStorageSteps(t *testing.T) {
+	apiClient := apiServer(t)
+
+	for _, tc := range []struct {
+		step       string
+		wantDenied bool
+	}{
+		{step: "ApplyingStorage"},
+		{step: "AwaitingStorage"},
+		{step: "ApplyingFoundationDB"},
+		{step: "WaitingForTheWeather", wantDenied: true},
+	} {
+		t.Run(tc.step, func(t *testing.T) {
+			namespace := freshNamespace(t, apiClient)
+			cp := &simplyblockv1alpha2.ControlPlane{}
+			cp.Name, cp.Namespace = SingletonName, namespace
+			cp.Spec.Source.Local = &simplyblockv1alpha2.LocalControlPlane{Image: testImage}
+			if err := apiClient.Create(context.Background(), cp); err != nil {
+				t.Fatalf("create: %v", err)
+			}
+
+			cp.Status.Step.State = tc.step
+			err := apiClient.Status().Update(context.Background(), cp)
+			switch {
+			case tc.wantDenied && err == nil:
+				t.Fatalf("status.step %q was admitted", tc.step)
+			case !tc.wantDenied && err != nil:
+				t.Fatalf("status.step %q was refused: %v", tc.step, err)
+			}
+		})
+	}
+}
+
+// The reserve is a percentage of the filesystem the driver never hands out.
+// Zero is a legal choice for a node whose eviction threshold is off, 90 is the
+// ceiling, and anything outside is refused at admission rather than reaching
+// the plugin's flag (I-16).
+func TestControlPlaneCELBoundsTheReserve(t *testing.T) {
+	apiClient := apiServer(t)
+
+	for _, tc := range []struct {
+		percent    int64
+		wantDenied bool
+	}{
+		{percent: 0},
+		{percent: 90},
+		{percent: 91, wantDenied: true},
+		{percent: -1, wantDenied: true},
+	} {
+		t.Run("", func(t *testing.T) {
+			namespace := freshNamespace(t, apiClient)
+			cp := &unstructured.Unstructured{Object: map[string]any{
+				"metadata": map[string]any{"name": SingletonName, "namespace": namespace},
+				"spec": map[string]any{"source": map[string]any{"local": map[string]any{
+					"image":        string(testImage),
+					"localStorage": map[string]any{"reservePercent": tc.percent},
+				}}},
+			}}
+			cp.SetGroupVersionKind(schema.GroupVersionKind{
+				Group: simplyblockv1alpha2.GroupVersion.Group, Version: simplyblockv1alpha2.GroupVersion.Version,
+				Kind: "ControlPlane",
+			})
+			err := apiClient.Create(context.Background(), cp)
+			switch {
+			case tc.wantDenied && err == nil:
+				t.Fatalf("reservePercent %d was admitted", tc.percent)
+			case !tc.wantDenied && err != nil:
+				t.Fatalf("reservePercent %d was refused: %v", tc.percent, err)
+			}
+			if tc.wantDenied {
+				return
+			}
+			got, found, _ := unstructured.NestedInt64(cp.Object, "spec", "source", "local", "localStorage", "reservePercent")
+			if !found || got != tc.percent {
+				t.Fatalf("reservePercent read back as %d (found %v), want %d: the schema pruned the field", got, found, tc.percent)
+			}
+		})
+	}
+}
