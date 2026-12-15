@@ -562,7 +562,7 @@ func TestFailoverResolvingPointGroupResolvesGeneration(t *testing.T) {
 		// drill must read the policy off the group rather than the policies list.
 		case strings.HasSuffix(p, "/consistency-groups/") && req.URL.Query().Get("name") == "cg":
 			_, _ = w.Write([]byte(`[{"id":"g1","name":"cg","lvs_name":"lvs-a","node_id":"node-a","policy_id":"p1"}]`))
-		case strings.HasSuffix(p, "/replication/policies/p1/latest-generation"):
+		case strings.HasSuffix(p, "/consistency-groups/g1/replication/latest-generation"):
 			// Listed in the reverse order of the drill's PVCs: the pairing must be
 			// by source volume, not by position.
 			_, _ = w.Write([]byte(`{"group_seq":7,"members":[` +
@@ -592,6 +592,51 @@ func TestFailoverResolvingPointGroupResolvesGeneration(t *testing.T) {
 	}
 	if got.Status.Report == nil || got.Status.Report.RecoveryPoint != "generation 7" {
 		t.Errorf("report.recoveryPoint = %+v, want 'generation 7'", got.Status.Report)
+	}
+}
+
+// TestFailoverResolvingPointGroupOnASharedPolicy covers KI-05: every protected
+// application on a site shares the site's replication policy, so a second
+// application makes the policy's latest-generation read a mixed-group refusal.
+// The drill asks for its own group's generation instead.
+func TestFailoverResolvingPointGroupOnASharedPolicy(t *testing.T) {
+	tf, sc := groupAtResolvingPoint()
+	r, cl := newTestFailoverReconciler(t, tf, sc)
+	ctx := context.Background()
+
+	srv := newAPIServer(t, func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		p := req.URL.Path
+		switch {
+		case strings.HasSuffix(p, "/consistency-groups/") && req.URL.Query().Get("name") == "cg":
+			_, _ = w.Write([]byte(`[{"id":"g1","name":"cg","policy_id":"p1"}]`))
+		case strings.HasSuffix(p, "/consistency-groups/g1/replication/latest-generation"):
+			_, _ = w.Write([]byte(`{"group_seq":4,"members":[` +
+				`{"snapshot_id":"s1","cluster_id":"B","pool_id":"pb","lvol_id":"t1","source_lvol_id":"lvol-a"},` +
+				`{"snapshot_id":"s2","cluster_id":"B","pool_id":"pb","lvol_id":"t2","source_lvol_id":"lvol-b"}]}`))
+		case strings.HasSuffix(p, "/replication/policies/p1/latest-generation"):
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"detail":"Policy p1 spans multiple consistency groups ['C/g1', 'C/g2']; ` +
+				`refusing a mixed-group fail-over"}`))
+		default:
+			t.Errorf("unexpected request %s %s", req.Method, p)
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	})
+	t.Setenv("SIMPLYBLOCK_WEBAPI_BASE_URL", srv.URL)
+
+	if _, err := r.Reconcile(ctx, testFailoverRequest(tf)); err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+	var got simplyblockv1alpha2.TestFailover
+	if err := cl.Get(ctx, testFailoverRequest(tf).NamespacedName, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Status.Step.State != string(simplyblockv1alpha2.TestFailoverStepCloning) {
+		t.Fatalf("step = %q, want Cloning; message=%q", got.Status.Step.State, got.Status.Message)
+	}
+	if got.Status.Clones[0].SnapshotID != "B:pb:s1" || got.Status.Clones[1].SnapshotID != "B:pb:s2" {
+		t.Errorf("clone snapshot handles = %+v, want data-1=B:pb:s1, data-2=B:pb:s2", got.Status.Clones)
 	}
 }
 
@@ -630,7 +675,7 @@ func TestFailoverResolvingPointGroupPairsByReplicaVolume(t *testing.T) {
 		switch {
 		case strings.HasSuffix(p, "/consistency-groups/") && req.URL.Query().Get("name") == "cg":
 			_, _ = w.Write([]byte(`[{"id":"g1","name":"cg","policy_id":"p1"}]`))
-		case strings.HasSuffix(p, "/replication/policies/p1/latest-generation"):
+		case strings.HasSuffix(p, "/consistency-groups/g1/replication/latest-generation"):
 			_, _ = w.Write([]byte(`{"group_seq":7,"members":[` +
 				`{"snapshot_id":"s2","cluster_id":"B","pool_id":"pb","lvol_id":"t2","group_seq":7},` +
 				`{"snapshot_id":"s1","cluster_id":"B","pool_id":"pb","lvol_id":"t1","group_seq":7}]}`))
@@ -674,7 +719,7 @@ func TestFailoverResolvingPointGroupMissingMemberFails(t *testing.T) {
 		switch {
 		case strings.HasSuffix(p, "/consistency-groups/") && req.URL.Query().Get("name") == "cg":
 			_, _ = w.Write([]byte(`[{"id":"g1","name":"cg","policy_id":"p1"}]`))
-		case strings.HasSuffix(p, "/replication/policies/p1/latest-generation"):
+		case strings.HasSuffix(p, "/consistency-groups/g1/replication/latest-generation"):
 			_, _ = w.Write([]byte(`{"group_seq":7,"members":[` +
 				`{"snapshot_id":"s1","cluster_id":"B","pool_id":"pb","lvol_id":"t1","source_lvol_id":"lvol-a"},` +
 				`{"snapshot_id":"s9","cluster_id":"B","pool_id":"pb","lvol_id":"t9","source_lvol_id":"lvol-z"}]}`))
