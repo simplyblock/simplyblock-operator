@@ -323,9 +323,10 @@ func detectLVM2(r regions) (find, bool) {
 		// type, so a type of "LVM2 001" sits 24 bytes in.
 		if t, ok := r.at(off+24, 8); ok && bytes.HasPrefix(t, []byte("LVM2 ")) {
 			// A physical volume ceph-volume made is Ceph's, not one the LVM
-			// layer may label.
+			// layer may label. It is still a stack layer, so nothing formats
+			// over it.
 			if tags, ok := cephVolumeTags(r); ok {
-				return find{ContentForeign, typeCephVolume, off,
+				return find{ContentStackLayer, typeCephVolume, off,
 					fmt.Sprintf("LVM2 physical-volume label at %d, and %s", off, tags)}, true
 			}
 			return find{ContentStackLayer, "LVM2_member", off,

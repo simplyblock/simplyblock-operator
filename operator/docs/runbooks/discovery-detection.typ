@@ -407,7 +407,7 @@ are all zero, and `Foreign` otherwise.
   [`zfs_member`], [Foreign], [Uberblock magic `0x00bab10c` in any of the four vdev labels.], [`ZFS uberblock at ..., in the vdev label at ...`],
   [`bcache`], [Foreign], [bcache magic at 4120.], [`a bcache superblock at 4096`],
   [`ceph_bluestore`], [Foreign], [`bluestore block device` and a newline at 0, followed by the OSD UUID. This is a Ceph OSD in raw mode, the layout of ODF and Rook OSDs.], [`BlueStore label at 0 of Ceph OSD <uuid>`. Refused as `NotBlank`.],
-  [`ceph_volume`], [Foreign], [An LVM2 label whose metadata carries the `ceph.cluster_fsid=` or `ceph.osd_fsid=` tag that `ceph-volume` writes.], [`LVM2 physical-volume label at 512, and its metadata carries the ceph-volume tag ...`. Refused as `LVMPhysicalVolume`.],
+  [`ceph_volume`], [StackLayer], [An LVM2 label whose metadata carries the `ceph.cluster_fsid=` or `ceph.osd_fsid=` tag that `ceph-volume` writes.], [`LVM2 physical-volume label at 512, and its metadata carries the ceph-volume tag ...`. Refused as `LVMPhysicalVolume`.],
   [`ceph_disk`], [Foreign], [A GPT with a partition of a Ceph type (OSD, journal, disk in creation, or their encrypted variants), written by `ceph-disk` before Luminous.], [`GPT header at 512 (LBA 1), partition 1 of type Ceph OSD`. Refused as `Partitioned`.],
   [`vmware_vsan`], [Foreign], [A GPT with a partition of type VMware Virtual SAN or VMware Virsto.], [`GPT header at 512 (LBA 1), partition 1 of type VMware Virtual SAN`. Refused as `Partitioned`.],
   [`vmware_esxi`], [Foreign], [A GPT with a partition of type VMware VMFS, Diagnostic, or Reserved.], [`GPT header at 512 (LBA 1), partition 3 of type VMware VMFS`. Refused as `Partitioned`.],

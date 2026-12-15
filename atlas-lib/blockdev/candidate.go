@@ -377,18 +377,14 @@ func judge(ctx context.Context, prober *Prober, disk Disk, usage Usage, byName m
 			}
 			break
 		}
-		if reading.Type == typeCephVolume {
-			// A ceph-volume OSD is an LVM physical volume, and pvremove hands
-			// it back once Ceph has let go of the OSD.
-			c.reject(ReasonLVMPhysicalVolume, reading.Detail)
-			break
-		}
 		c.reject(ReasonNotBlank, reading.Detail)
 	case ContentStackLayer:
-		// An LVM label is the only stack layer the signatures name today. One
-		// added later is refused as NotBlank until it is given its own reason,
-		// rather than being reported as LVM.
-		if reading.Type == "LVM2_member" {
+		// An LVM label is the only stack layer the signatures name today, as
+		// a plain physical volume or one ceph-volume made, which pvremove hands
+		// back once Ceph has let go of the OSD. One added later is refused as
+		// NotBlank until it is given its own reason, rather than being
+		// reported as LVM.
+		if reading.Type == "LVM2_member" || reading.Type == typeCephVolume {
 			c.reject(ReasonLVMPhysicalVolume, reading.Detail)
 			break
 		}
