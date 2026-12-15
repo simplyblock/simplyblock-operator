@@ -25,11 +25,12 @@ import yaml
 EXPRESSION = re.compile(r"\$\{\{(.*?)\}\}", re.DOTALL)
 
 # The contexts a person who can push a branch, cut a tag, or start a run
-# chooses the value of.
+# chooses the value of. A step output named branch carries a raw branch name.
 FORBIDDEN = re.compile(
     r"\bgithub\.(ref|ref_name|head_ref|base_ref)\b"
     r"|\bgithub\.event\."
     r"|\binputs\."
+    r"|\bsteps\.[\w-]+\.outputs\.branch\b"
 )
 
 

@@ -232,6 +232,8 @@ jobs:
       - name: Compute pending-release CVEs
         id: diff
         if: matrix.line != 'main'
+        env:
+          BRANCH: ${{ steps.tags.outputs.branch }}
         run: |
           for f in grype-branch.json grype-release.json trivy-branch.json trivy-release.json; do
             if [[ ! -s "$f" ]]; then
@@ -253,7 +255,7 @@ jobs:
           pending="$(printf '%s\n%s\n' "$pending_grype" "$pending_trivy" | sed '/^$/d' | sort -u)"
 
           if [[ -n "$pending" ]]; then
-            echo "Fixed on '${{ steps.tags.outputs.branch }}', not yet released:"
+            echo "Fixed on '${BRANCH}', not yet released:"
             echo "$pending"
             echo "has_pending=true" >> "$GITHUB_OUTPUT"
             echo "pending=$(printf '%s' "$pending" | tr '\n' ' ' | sed 's/ $//')" >> "$GITHUB_OUTPUT"
