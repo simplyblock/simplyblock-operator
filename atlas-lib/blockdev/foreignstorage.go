@@ -7,12 +7,10 @@
 //
 // They are kept apart from the rest of the catalog in signatures.go because a
 // reading of one of them is a statement about ownership rather than about a
-// format. Each of these disks would be refused without this file, but under a
-// reason with a remedy: a vSAN disk or a ceph-disk OSD is a GPT whose
-// partitions nothing on a Linux host mounts or holds, which is the stale table
-// the partition override accepts, and a ceph-volume OSD is an LVM physical
-// volume. The types named here are refused as ReasonForeignStorage instead,
-// which no override accepts.
+// format. A disk carrying one is refused under the reason its format earns:
+// a vSAN disk, an ESXi disk, or a ceph-disk OSD as Partitioned, a raw BlueStore
+// OSD as NotBlank, and a ceph-volume OSD as LVMPhysicalVolume. The overrides
+// apply to them as to any disk. The type only names the owner in the reading.
 //
 // The constants are taken from upstream rather than from observation:
 //   - the BlueStore label layout from Ceph's bluestore_bdev_label_t::encode
@@ -41,16 +39,6 @@ const (
 	typeVMwareVSAN    = "vmware_vsan"
 	typeVMwareESXi    = "vmware_esxi"
 )
-
-// foreignStorage reports whether a reading type names a disk that belongs to
-// another storage system.
-func foreignStorage(typ string) bool {
-	switch typ {
-	case typeCephBlueStore, typeCephVolume, typeCephDisk, typeVMwareVSAN, typeVMwareESXi:
-		return true
-	}
-	return false
-}
 
 // bluestoreMagic opens every BlueStore device, main, DB, and WAL alike. The
 // OSD UUID follows it as 36 characters of text and a newline.
