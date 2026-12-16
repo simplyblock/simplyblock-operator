@@ -34,9 +34,11 @@ replica with no node left to run on stays `Pending`.
   `coordination.k8s.io` Lease in the release namespace. The replica holding a
   Lease acts on it, and the others wait. List them with
   `kubectl -n <namespace> get leases`.
-- **Takeover.** When the leader's pod stops, its Leases are released and a
-  standby takes over at its next retry. When the leader's node dies, the
-  Leases expire first. Either way the handover takes about 15 to 40 seconds.
+- **Takeover.** A standby takes a Lease over once the leader stops renewing
+  it and it expires, after 15 seconds. The leader's pod does not release its
+  Leases when it stops, so a graceful stop and a dead node take about as long:
+  on a lab cluster, 18 to 24 seconds from the leader going away to the first
+  volume provisioned by the standby.
 - **Drains.** A `PodDisruptionBudget` lets a drain evict one controller pod at
   a time, so a standby keeps serving while the evicted pod is rescheduled.
 - **Node failure.** A standby on another node takes over once the Leases
@@ -49,8 +51,39 @@ replica with no node left to run on stays `Pending`.
   not need a spare node. A pod stuck on a dead node holds a rollout until it
   is recovered as above.
 - **One replica** behaves as before, including on node failure: no controller
-  runs until the stuck pod is recovered. The Leases are still taken, and a
-  restarted pod takes them back at once.
+  runs until the stuck pod is recovered. The Leases are still taken. A
+  restarted pod takes them back at once when it has the identity they name
+  (below), and otherwise once they expire.
+
+### Who holds a Lease
+
+Each holder is named in its Lease (`kubectl get lease -o
+jsonpath='{.spec.holderIdentity}'`), and the names differ by install:
+
+| Holder                                                                     | Name in the Lease, operator | Name in the Lease, `spdk-csi` chart |
+|----------------------------------------------------------------------------|-----------------------------|-------------------------------------|
+| CSI sidecars (provisioner, attacher, resizer, snapshotter, health monitor) | the pod name                | the node name                       |
+| Controller plugin (consistency-group label watcher)                        | the pod name                | the pod name                        |
+
+The sidecars name themselves by the pod's hostname (csi-lib-utils). The chart's
+controller runs with `hostNetwork: true`, so that hostname is the node name.
+The operator's controller does not run on the host network. Either name is
+unique, because required anti-affinity puts each replica on its own node. A
+chart replica rescheduled to another node therefore holds a new name and waits
+for its old Leases to expire like any standby, while one restarted on the same
+node takes them back at once.
+
+### CSI-Addons
+
+With CSI-Addons enabled (`spec.enableCSIAddons` on the SimplyblockDriver),
+every replica runs the csi-addons sidecar and registers its own
+`CSIAddonsNode`. The sidecar elects a leader of its own, on the Lease
+`<driver>-csi-addons`, naming itself by pod name, and the csi-addons controller
+sends controller requests (replication, for one) only to the holder of that
+Lease (`GetLeaderByDriver`, csi-addons v0.15.0). The other replicas keep their
+connections and serve nothing until they hold it. This follows from the
+upstream code. It has not been run with more than one replica on a cluster. The
+`spdk-csi` chart does not deploy the sidecar.
 
 ## Upgrading from a release without leader election
 
