@@ -71,8 +71,11 @@ const (
 	// already bounded and grows with the fleet: a node add per worker,
 	// serialized by the cap. The longest of those bounds is the wait for a slot,
 	// four hours for each node, so a document can stay Expanding that long for
-	// a node before this deadline starts to run. A document that runs it out
-	// still activates if its nodes arrive within lateActivationWindow
+	// a node before this deadline starts to run. It also covers the wait for
+	// the control plane to finish the last node add once every node is Online
+	// (nodeAddInFlight): that wait does not move the deadline, which keeps
+	// running through it. A document that runs it out still activates if its
+	// nodes arrive and the add finishes within lateActivationWindow
 	// (activateLate).
 	activatingDeadline = 60 * time.Minute
 )
@@ -262,11 +265,18 @@ func (r *ClusterDeploymentConfigReconciler) activateCluster(
 // (sixteen nodes, 2026-12-16). So the last thing waited on is the task rather
 // than the phase.
 //
-// It reads the tasks the StorageCluster publishes, which holds only tasks that
-// have not finished. A cluster object that is gone holds nothing to wait on,
-// and the operation raised for it says so itself. The control plane makes the
-// same check before it activates, which is what covers a window that has not
-// been filled yet and an activation somebody asks for by hand.
+// It reads the tasks the StorageCluster publishes in status.tasks, which holds
+// only tasks that have not finished: a node add leaves the list when it is done
+// or canceled. A cluster object that is gone holds nothing to wait on, and the
+// operation raised for it says so itself.
+//
+// The list has three blind spots, and in each of them the activation is not
+// held here. It is capped at twenty entries in the control plane's own order, so
+// a node add past the twentieth is not in it. It is the previous list when the
+// last read of the control plane failed. It is empty until the first read has
+// filled it. The control plane makes the same check before it activates
+// (simplyblock/sbcli#1868), which is what covers these, and an activation
+// somebody asks for by hand.
 func (r *ClusterDeploymentConfigReconciler) nodeAddInFlight(
 	ctx context.Context, config *simplyblockv1alpha2.ClusterDeploymentConfig, cluster string,
 ) (bool, error) {
@@ -278,24 +288,39 @@ func (r *ClusterDeploymentConfigReconciler) nodeAddInFlight(
 		}
 		return false, fmt.Errorf("reading StorageCluster %s: %w", cluster, err)
 	}
-	for _, task := range object.Status.Tasks {
-		if task.Type != utils.TaskTypeNodeAdd || task.Status == utils.TaskStateDone {
-			continue
-		}
-		r.emit(config, corev1.EventTypeNormal, AwaitingNodeAdds, fmt.Sprintf(
-			"every node of cluster %s is Online and its %s task %s is still %s",
-			cluster, task.Type, task.ID, task.Status))
-		return true, nil
+	task, inFlight := utils.UnfinishedTask(&object, utils.TaskTypeNodeAdd)
+	if !inFlight {
+		return false, nil
 	}
-	return false, nil
+	r.emit(config, corev1.EventTypeNormal, AwaitingNodeAdds, fmt.Sprintf(
+		"every node of cluster %s is Online and its %s task %s is still %s",
+		cluster, task.Type, task.ID, task.Status))
+	return true, nil
 }
 
 // activateTarget asks for one cluster to be activated once every node the
-// document created for it is online. A supercluster's members are independent
+// document created for it is online and no node add is in flight, and reports
+// the step done once it has asked. A supercluster's members are independent
 // clusters, so each is activated without waiting for the others.
 func (r *ClusterDeploymentConfigReconciler) activateTarget(
 	ctx context.Context, config *simplyblockv1alpha2.ClusterDeploymentConfig, cluster string,
 ) (bool, error) {
+	opName := cluster + "-activate"
+
+	// An activation already asked for is this step done, whatever the nodes
+	// and the tasks say since. A node that leaves Online after the request, or
+	// a node add somebody starts after it, is not something this deployment
+	// waits on any more: what holds the activation back is what came before
+	// the request.
+	var raised simplyblockv1alpha2.StorageClusterOps
+	err := r.Get(ctx, client.ObjectKey{Namespace: config.Namespace, Name: opName}, &raised)
+	if err == nil {
+		return true, nil
+	}
+	if !apierrors.IsNotFound(err) {
+		return false, fmt.Errorf("reading StorageClusterOps %s: %w", opName, err)
+	}
+
 	for _, name := range config.Status.NodeRefs {
 		var node simplyblockv1alpha2.StorageNode
 		key := client.ObjectKey{Namespace: config.Namespace, Name: name}
@@ -318,25 +343,12 @@ func (r *ClusterDeploymentConfigReconciler) activateTarget(
 		}
 	}
 
-	name := cluster + "-activate"
-
-	// An activation already asked for is this step done. The node add that
-	// holds it back is one before the request, never one somebody starts after.
-	var raised simplyblockv1alpha2.StorageClusterOps
-	err := r.Get(ctx, client.ObjectKey{Namespace: config.Namespace, Name: name}, &raised)
-	if err == nil {
-		return true, nil
-	}
-	if !apierrors.IsNotFound(err) {
-		return false, fmt.Errorf("reading StorageClusterOps %s: %w", name, err)
-	}
-
 	if held, err := r.nodeAddInFlight(ctx, config, cluster); err != nil || held {
 		return false, err
 	}
 
 	ops := &simplyblockv1alpha2.StorageClusterOps{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: config.Namespace},
+		ObjectMeta: metav1.ObjectMeta{Name: opName, Namespace: config.Namespace},
 		Spec: simplyblockv1alpha2.StorageClusterOpsSpec{
 			ClusterRef: cluster,
 			Action:     simplyblockv1alpha2.StorageClusterOpsActionActivate,

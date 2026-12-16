@@ -155,21 +155,25 @@ func TestTheDeploymentWaitsWhileANodeAddIsStillRunning(t *testing.T) {
 	}
 }
 
-// Only a node add holds the activation: the window also holds the cluster's
-// other work, and a finished add that is still listed is over.
-func TestOnlyANodeAddInFlightHoldsTheActivation(t *testing.T) {
+// The window also holds the cluster's other work, and a task of another type
+// running beside the deployment does not hold the activation. A node add that
+// is over leaves the window, which TestTheDeploymentWaitsWhileANodeAddIsStillRunning
+// covers.
+func TestATaskOfAnotherTypeDoesNotHoldTheActivation(t *testing.T) {
 	ctx := context.Background()
 	config, r := anExpandedDocument(t, simplyblockv1alpha2.StorageNodePhaseOnline)
 	withClusterTasks(t, r,
-		simplyblockv1alpha2.ClusterTask{ID: "task-1", Type: utils.TaskTypeNodeAdd, Status: utils.TaskStateDone},
-		simplyblockv1alpha2.ClusterTask{ID: "task-2", Type: "device_migration", Status: "running"})
+		simplyblockv1alpha2.ClusterTask{ID: "task-1", Type: "device_migration", Status: "running"})
 
 	done, err := r.activateCluster(ctx, config)
 	if err != nil {
 		t.Fatalf("activate: %v", err)
 	}
 	if !done {
-		t.Error("the step was held by a task that is not a node add in flight")
+		t.Error("the step was held by a task that is not a node add")
+	}
+	if n := activationsAsked(t, r); n != 1 {
+		t.Errorf("%d activations asked for beside a task of another type, want one", n)
 	}
 }
 
@@ -245,6 +249,37 @@ func TestTheActivationIsAskedForOnce(t *testing.T) {
 	}
 	if len(ops.Items) != 1 {
 		t.Errorf("three passes raised %d operations", len(ops.Items))
+	}
+}
+
+// An activation already asked for is the step done, whatever the nodes do
+// afterward. A node that leaves Online after the request, or a node add that
+// starts after it, does not take the step back and raises nothing new.
+func TestAnActivationAlreadyAskedForIsDoneWhateverTheNodesDoSince(t *testing.T) {
+	ctx := context.Background()
+	config, r := anExpandedDocument(t, simplyblockv1alpha2.StorageNodePhaseOnline)
+	if done, err := r.activateCluster(ctx, config); err != nil || !done {
+		t.Fatalf("activate with every node online: done = %v, err = %v", done, err)
+	}
+
+	setPhaseOf(t, r, config.Status.NodeRefs[1], simplyblockv1alpha2.StorageNodePhaseOffline)
+	withClusterTasks(t, r,
+		simplyblockv1alpha2.ClusterTask{ID: "task-1", Type: utils.TaskTypeNodeAdd, Status: "running"})
+	for emitted(r, "") { // drain what the first pass emitted
+	}
+
+	done, err := r.activateCluster(ctx, config)
+	if err != nil {
+		t.Fatalf("activate after a node left Online: %v", err)
+	}
+	if !done {
+		t.Error("the step was taken back by a node that left Online after the activation was asked for")
+	}
+	if n := activationsAsked(t, r); n != 1 {
+		t.Errorf("%d operations after a node left Online, want the one activation", n)
+	}
+	if emitted(r, AwaitingNodes) {
+		t.Error("a document whose activation was asked for reports AwaitingNodes")
 	}
 }
 
