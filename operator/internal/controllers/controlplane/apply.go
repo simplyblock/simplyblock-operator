@@ -99,7 +99,10 @@ func applyOne(
 // labeled leaves those labels in place, because dropping them would rewrite a
 // running object for no reason.
 func setOwnership(owner client.Object, obj client.Object, scheme *runtime.Scheme) error {
-	if obj.GetNamespace() != "" {
+	// An owner reference resolves within the owner's namespace only, so an
+	// object in another namespace, like the local storage plugin's, is marked
+	// the way a cluster-scoped one is.
+	if obj.GetNamespace() != "" && obj.GetNamespace() == owner.GetNamespace() {
 		return controllerutil.SetControllerReference(owner, obj, scheme)
 	}
 

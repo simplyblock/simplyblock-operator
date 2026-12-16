@@ -39,6 +39,11 @@ const (
 	// StepDeadlineExceeded is an installation step that outlived its budget,
 	// which is how a wait by design is separated from a wait caused by a bug.
 	StepDeadlineExceeded = "StepDeadlineExceeded"
+	// ControlPlaneStorageUnavailable is the control plane's local storage
+	// driver failing to apply or to serve. Pods on a node without a ready
+	// plugin cannot start or stop (design-controlplane-storage.md §9).
+	ControlPlaneStorageUnavailable = "ControlPlaneStorageUnavailable"
+
 	// InstallationFailed is an installation step that cannot finish: the index
 	// backfill Job has used up its attempts. The install stops rather than
 	// retrying on an interval, and this is the event that says so.

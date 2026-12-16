@@ -27,6 +27,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -97,6 +98,10 @@ type ControlPlaneReconciler struct {
 	// CAChain is the issuer chain the operator was started with. The zero
 	// value is the default chain.
 	CAChain prerequisites.CAChain
+
+	// OperatorSubject names the operator's own account. Nil asks the API
+	// server through a SelfSubjectReview.
+	OperatorSubject func(context.Context) (rbacv1.Subject, error)
 }
 
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=controlplanes,verbs=get;list;watch;create;update;patch;delete
@@ -131,6 +136,10 @@ type ControlPlaneReconciler struct {
 // +kubebuilder:rbac:groups="",resources=namespaces,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=admissionregistration.k8s.io,resources=validatingadmissionpolicies;validatingadmissionpolicybindings,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=persistentvolumes,verbs=get;list;watch;update
+// AwaitingStorage reads the capacity the plugin publishes, and the operator
+// learns its own account for the installer binding from a SelfSubjectReview.
+// +kubebuilder:rbac:groups=storage.k8s.io,resources=csistoragecapacities,verbs=get;list;watch
+// +kubebuilder:rbac:groups=authentication.k8s.io,resources=selfsubjectreviews,verbs=create
 
 // Reconcile advances the control plane by at most one step.
 func (r *ControlPlaneReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
@@ -298,6 +307,19 @@ func (r *ControlPlaneReconciler) install(
 
 	current := machine.CurrentState()
 
+	// An install an older operator left at ApplyingFoundationDB, before its
+	// database was applied and with no class chosen, goes back to choose one:
+	// its claims do not exist yet, so the class can still be decided.
+	if current == stepApplyingFoundationDB && storageClassOf(cp) == "" {
+		exists, err := r.databaseExists(ctx, cp)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		if !exists {
+			return r.enterStepAt(ctx, cp, stepApplyingStorage)
+		}
+	}
+
 	// The step is not abandoned once it outlives its deadline. An install that
 	// has outrun its budget is still the only path to a working control plane,
 	// and there is nothing to roll back to: the deadline is a detection
@@ -361,6 +383,26 @@ func (r *ControlPlaneReconciler) performInstallStep(
 	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane, current installStep,
 ) (done bool, held string, err error) {
 	switch current {
+	case stepApplyingStorage:
+		if err := r.recordChosenClass(ctx, cp); err != nil {
+			return false, "", err
+		}
+		if !usesLocalStorage(cp) {
+			return true, "", nil
+		}
+		if err := r.applyLocalStorage(ctx, cp); err != nil {
+			r.emit(cp, corev1.EventTypeWarning, ControlPlaneStorageUnavailable, err.Error())
+			return false, "", errors.Join(err, r.report(ctx, cp,
+				simplyblockv1alpha2.ControlPlanePhaseInstalling, err.Error()))
+		}
+		return true, "", nil
+
+	case stepAwaitingStorage:
+		if !usesLocalStorage(cp) {
+			return true, "", nil
+		}
+		return r.awaitLocalStorage(ctx, cp)
+
 	case stepApplyingFoundationDB:
 		spread, err := decideFDBSpread(ctx, r.Client, cp, coordinatorCount(foundationDBSpecOf(cp)))
 		if err != nil {
@@ -471,6 +513,12 @@ func (r *ControlPlaneReconciler) applyEverything(
 func (r *ControlPlaneReconciler) applySized(
 	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane, processes int64,
 ) error {
+	if usesLocalStorage(cp) {
+		if err := r.applyLocalStorage(ctx, cp); err != nil {
+			r.emit(cp, corev1.EventTypeWarning, ControlPlaneStorageUnavailable, err.Error())
+			return err
+		}
+	}
 	// The spread is sized by the same count as the cluster: a held change
 	// reaches neither the process counts nor the pod templates.
 	spread, err := decideFDBSpread(ctx, r.Client, cp, processes)

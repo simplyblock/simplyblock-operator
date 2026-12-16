@@ -200,6 +200,7 @@ rules:
 - apiGroups:
   - authentication.k8s.io
   resources:
+  - selfsubjectreviews
   - tokenreviews
   verbs:
   - create
@@ -432,6 +433,15 @@ rules:
 - apiGroups:
   - storage.k8s.io
   resources:
+  - csistoragecapacities
+  - volumeattachments
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - storage.k8s.io
+  resources:
   - storageclasses
   verbs:
   - create
@@ -439,14 +449,6 @@ rules:
   - get
   - list
   - patch
-  - watch
-- apiGroups:
-  - storage.k8s.io
-  resources:
-  - volumeattachments
-  verbs:
-  - get
-  - list
   - watch
 - apiGroups:
   - storage.simplyblock.io

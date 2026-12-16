@@ -107,23 +107,26 @@ File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` 
 
 File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` (planned)
 
-| #     | Scenario                                                                                                                                                                    | Type     | Test                                                    |
-|-------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|---------------------------------------------------------|
-| U-48  | Both placements set: the DaemonSet carries a required node affinity with one term per placement                                                                             | Positive | `TestThePluginRunsWhereEitherPlacementRuns`             |
-| U-49  | One of the two selectors empty, or both: no node affinity is set                                                                                                            | Boundary | `TestAnUnconstrainedPlacementPlacesThePluginEverywhere` |
-| U-50  | Nodes holding PVs of the driver appear in a `matchFields` term on `metadata.name`. With no such PV the term is absent                                                       | Boundary | `TestNodesHoldingVolumesKeepThePlugin`                  |
-| U-51  | Tolerations are the union of both lists, with duplicates removed                                                                                                            | Positive | `TestThePluginToleratesBothPlacements`                  |
-| U-52  | Plugin container privileged with Bidirectional kubelet mounts and the host's `/dev`, sidecars unprivileged, priority `system-node-critical`                                 | Positive | `TestOnlyThePluginContainerIsPrivileged`                |
-| U-53  | Plugin arguments: `--allowed-namespace` is the ControlPlane's namespace, `--reserve-percent=15`, `--root` the fixed path                                                    | Positive | `TestThePluginIsConfiguredForTheControlPlane`           |
-| U-54  | Image is the operator's `spdkcsi` sibling with entrypoint `/app/controlplane-storage`. Without the operator's image variable the step fails with that cause                 | Negative | `TestThePluginImageIsTheOperatorsDriverSibling`         |
-| U-55  | Namespace carries the privileged enforcement label. On OpenShift it also carries the label-sync opt-out, elsewhere it does not                                              | Positive | `TestTheNamespaceAllowsThePrivilegedPlugin`             |
-| U-56  | The CSIDriver's spec is the one of design §6.3                                                                                                                              | Positive | `TestTheCSIDriverIsTheDesigns`                          |
-| U-57  | The StorageClass is `WaitForFirstConsumer`, `Delete`, not expandable, and carries no default annotation                                                                     | Positive | `TestTheClassIsLocalAndNeverDefault`                    |
-| U-58  | A default-class annotation added to the class by someone else is removed on the next pass                                                                                   | Negative | `TestADefaultMarkOnTheClassIsRemoved`                   |
-| U-59  | The policy binding's `namespaceSelector` excludes the ControlPlane's namespace and no other                                                                                 | Positive | `TestThePolicyExemptsOnlyTheControlPlanesNamespace`     |
-| U-60  | The SCC RoleBinding is built on OpenShift only                                                                                                                              | Negative | `TestTheSCCBindingIsBuiltOnOpenShiftOnly`               |
-| U-114 | The operator's own grant in the plugin's namespace covers creating DaemonSets and writing the DaemonSet `controlplane-storage` only, bound to the operator's ServiceAccount | Negative | `TestTheOperatorMayWriteOnlyThePluginsDaemonSet`        |
-| U-115 | The objects are applied namespace first, the operator's grant before the DaemonSet, and the policy before the class                                                         | Positive | `TestThePolicyIsAppliedBeforeTheClass`                  |
+| #     | Scenario                                                                                                                                                                    | Type                | Test                                                    |
+|-------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------|---------------------------------------------------------|
+| U-48  | Both placements set: the DaemonSet carries a required node affinity with one term per placement                                                                             | Positive            | `TestThePluginRunsWhereEitherPlacementRuns`             |
+| U-49  | One of the two selectors empty, or both: no node affinity is set                                                                                                            | Boundary            | `TestAnUnconstrainedPlacementPlacesThePluginEverywhere` |
+| U-50  | Nodes holding PVs of the driver appear in a `matchFields` term on `metadata.name`. With no such PV the term is absent                                                       | Boundary            | `TestNodesHoldingVolumesKeepThePlugin`                  |
+| U-51  | Tolerations are the union of both lists, with duplicates removed                                                                                                            | Positive            | `TestThePluginToleratesBothPlacements`                  |
+| U-52  | Plugin container privileged with Bidirectional kubelet mounts and the host's `/dev`, sidecars unprivileged, priority `system-node-critical`                                 | Positive            | `TestOnlyThePluginContainerIsPrivileged`                |
+| U-53  | Plugin arguments: `--allowed-namespace` is the ControlPlane's namespace, `--reserve-percent=15`, `--root` the fixed path                                                    | Positive            | `TestThePluginIsConfiguredForTheControlPlane`           |
+| U-54  | Image is the operator's `spdkcsi` sibling with entrypoint `/app/controlplane-storage`. Without the operator's image variable the step fails with that cause                 | Negative            | `TestThePluginImageIsTheOperatorsDriverSibling`         |
+| U-55  | Namespace carries the privileged enforcement label. On OpenShift it also carries the label-sync opt-out, elsewhere it does not                                              | Positive            | `TestTheNamespaceAllowsThePrivilegedPlugin`             |
+| U-56  | The CSIDriver's spec is the one of design §6.3                                                                                                                              | Positive            | `TestTheCSIDriverIsTheDesigns`                          |
+| U-57  | The StorageClass is `WaitForFirstConsumer`, `Delete`, not expandable, and carries no default annotation                                                                     | Positive            | `TestTheClassIsLocalAndNeverDefault`                    |
+| U-58  | A default-class annotation added to the class by someone else is removed on the next pass                                                                                   | Negative            | `TestADefaultMarkOnTheClassIsRemoved`                   |
+| U-59  | The policy binding's `namespaceSelector` excludes the ControlPlane's namespace and no other                                                                                 | Positive            | `TestThePolicyExemptsOnlyTheControlPlanesNamespace`     |
+| U-60  | The SCC RoleBinding is built on OpenShift only                                                                                                                              | Negative            | `TestTheSCCBindingIsBuiltOnOpenShiftOnly`               |
+| U-114 | The operator's own grant in the plugin's namespace covers creating DaemonSets and writing the DaemonSet `controlplane-storage` only, bound to the operator's ServiceAccount | Negative            | `TestTheOperatorMayWriteOnlyThePluginsDaemonSet`        |
+| U-115 | The objects are applied namespace first, the operator's grant before the DaemonSet, and the policy before the class                                                         | Positive            | `TestThePolicyIsAppliedBeforeTheClass`                  |
+| U-116 | The steady state re-applies the driver's objects while its class is in use, and neither reads its volumes nor writes its objects for another class or none                  | Positive + Negative | `TestSteadyStateReappliesTheDriverOnlyForItsClass`      |
+| U-117 | A node holding a volume of the driver keeps the plugin after the placement stops naming it, read from the PV's node affinity                                                | Positive            | `TestTheDriversVolumesPlaceThePlugin`                   |
+| U-118 | Objects in the plugin's namespace carry the managed-by label and no owner reference to the ControlPlane in another namespace                                                | Positive            | `TestTheLocalClassIsRecordedAndItsDriverApplied`        |
 ### Status and Orphaned PVs (design §4.2, §6.8)
 
 File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` (planned)
@@ -169,19 +172,19 @@ File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` 
 
 File: `operator/internal/controllers/controlplane/graphs_test.go` and `controlplane_storage_test.go` (planned)
 
-| #    | Scenario                                                                                                                                | Type     | Test |
-|------|-----------------------------------------------------------------------------------------------------------------------------------------|----------|------|
-| U-84 | The installation graph starts at `ApplyingStorage` and runs `AwaitingStorage` before `ApplyingFoundationDB`, one successor each         | Positive | —    |
-| U-85 | `ApplyingStorage` with a platform class: the class is recorded, and the fake client records no write of a driver object                 | Negative | —    |
-| U-86 | `AwaitingStorage` with a platform class finishes on its first pass, reading no DaemonSet                                                | Negative | —    |
-| U-87 | `AwaitingStorage` holds while `numberReady` is below `min(desiredNumberScheduled, coordinators + 1)`, and the message names both counts | Negative | —    |
-| U-88 | `numberReady` exactly equal to the needed count, with capacity published: the step finishes                                             | Boundary | —    |
-| U-89 | One eligible node: a single ready plugin pod suffices                                                                                   | Boundary | —    |
-| U-90 | `desiredNumberScheduled` of zero: the step holds and names the placement                                                                | Negative | —    |
-| U-91 | Fewer nodes than needed publish capacity of at least 10G: the step holds and names how many have room. A node at exactly 10G counts     | Boundary | —    |
-| U-92 | Recorded at `ApplyingFoundationDB` with no `FoundationDBCluster` and no class: the machine moves back to `ApplyingStorage`              | Positive | —    |
-| U-93 | Recorded at `ApplyingFoundationDB` with the `FoundationDBCluster` present: the step is kept                                             | Negative | —    |
-| U-94 | The two new steps carry the 10 and 15 minute budgets in `installStepBudgets`                                                            | Positive | —    |
+| #    | Scenario                                                                                                                                | Type     | Test                                                                 |
+|------|-----------------------------------------------------------------------------------------------------------------------------------------|----------|----------------------------------------------------------------------|
+| U-84 | The installation graph starts at `ApplyingStorage` and runs `AwaitingStorage` before `ApplyingFoundationDB`, one successor each         | Positive | `TestTheInstallBeginsWithStorage`, `TestTheInstallationGraphIsALine` |
+| U-85 | `ApplyingStorage` with a platform class: the class is recorded, and the fake client records no write of a driver object                 | Negative | `TestAPlatformClassIsRecordedAndNothingOfTheDriverWritten`           |
+| U-86 | `AwaitingStorage` with a platform class finishes on its first pass, reading no DaemonSet                                                | Negative | `TestAPlatformClassIsNotWaitedOn`                                    |
+| U-87 | `AwaitingStorage` holds while `numberReady` is below `min(desiredNumberScheduled, coordinators + 1)`, and the message names both counts | Negative | `TestAwaitingStorageCountsReadyPlugins`                              |
+| U-88 | `numberReady` exactly equal to the needed count, with capacity published: the step finishes                                             | Boundary | `TestAwaitingStorageCountsReadyPlugins`                              |
+| U-89 | One eligible node: a single ready plugin pod suffices                                                                                   | Boundary | `TestAwaitingStorageCountsReadyPlugins`                              |
+| U-90 | `desiredNumberScheduled` of zero: the step holds and names the placement                                                                | Negative | `TestAwaitingStorageCountsReadyPlugins`                              |
+| U-91 | Fewer nodes than needed publish capacity of at least 10G: the step holds and names how many have room. A node at exactly 10G counts     | Boundary | `TestAwaitingStorageCountsReadyPlugins`                              |
+| U-92 | Recorded at `ApplyingFoundationDB` with no `FoundationDBCluster` and no class: the machine moves back to `ApplyingStorage`              | Positive | `TestAnInterruptedInstallChoosesItsClassFirst`                       |
+| U-93 | Recorded at `ApplyingFoundationDB` with the `FoundationDBCluster` present: the step is kept                                             | Negative | `TestAnInstallWithADatabaseKeepsItsStep`                             |
+| U-94 | The two new steps carry the 10 and 15 minute budgets in `installStepBudgets`                                                            | Positive | `TestTheStorageStepsCarryTheirBudgets`                               |
 ### Reserve Configuration (design §4.5, §5.4)
 
 File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` (planned), and a `helm template` render of the chart
@@ -258,35 +261,35 @@ The ControlPlane reconcile loop runs against `envtest`, whose API server enforce
 
 ### Install and Class Choice (design §6, §6.6)
 
-| #    | Scenario                                                                                                                                                        | Type     | Test |
-|------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
-| I-01 | Fresh install, not EKS: the namespace, RBAC, CSIDriver, DaemonSet, policy, binding, and class exist before the `FoundationDBCluster`, and the class is recorded | Positive | —    |
-| I-02 | Existing install with a `FoundationDBCluster` and no class: none of the driver's objects is created, and the status is unchanged                                | Negative | —    |
-| I-03 | A second pass over an installed control plane writes nothing: every object keeps its `resourceVersion`                                                          | Negative | —    |
-| I-04 | Operator restart after the class was recorded and before the database was applied: the same class is used, and no object is created twice                       | Positive | —    |
+| #    | Scenario                                                                                                                                                        | Type     | Test                                        |
+|------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|---------------------------------------------|
+| I-01 | Fresh install, not EKS: the namespace, RBAC, CSIDriver, DaemonSet, policy, binding, and class exist before the `FoundationDBCluster`, and the class is recorded | Positive | `TestLocalStorageInstallAgainstAnAPIServer` |
+| I-02 | Existing install with a `FoundationDBCluster` and no class: none of the driver's objects is created, and the status is unchanged                                | Negative | `TestLocalStorageInstallAgainstAnAPIServer` |
+| I-03 | A second pass over an installed control plane writes nothing: every object keeps its `resourceVersion`                                                          | Negative | `TestLocalStorageInstallAgainstAnAPIServer` |
+| I-04 | Operator restart after the class was recorded and before the database was applied: the same class is used, and no object is created twice                       | Positive | `TestLocalStorageInstallAgainstAnAPIServer` |
 ### Reservation (design §6.5)
 
-| #    | Scenario                                                                                      | Type     | Test |
-|------|-----------------------------------------------------------------------------------------------|----------|------|
-| I-05 | A PVC naming the class in another namespace is rejected at creation with the policy's message | Negative | —    |
-| I-06 | A PVC naming the class in the ControlPlane's namespace is admitted                            | Positive | —    |
-| I-07 | A PVC naming the class in the plugin's own namespace is rejected                              | Negative | —    |
+| #    | Scenario                                                                                      | Type     | Test                                        |
+|------|-----------------------------------------------------------------------------------------------|----------|---------------------------------------------|
+| I-05 | A PVC naming the class in another namespace is rejected at creation with the policy's message | Negative | `TestLocalStorageInstallAgainstAnAPIServer` |
+| I-06 | A PVC naming the class in the ControlPlane's namespace is admitted                            | Positive | `TestLocalStorageInstallAgainstAnAPIServer` |
+| I-07 | A PVC naming the class in the plugin's own namespace is rejected                              | Negative | `TestLocalStorageInstallAgainstAnAPIServer` |
 ### Placement, Status, and Orphans (design §4.2, §6.2, §6.8)
 
-| #    | Scenario                                                                                                                                                 | Type     | Test |
-|------|----------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
-| I-08 | The FoundationDB node selector changes: the DaemonSet's affinity follows, and a node still holding a PV of the driver stays in it                        | Positive | —    |
-| I-09 | A directory PV is created: `status.localStorage.unboundedNodes` names its node, and `ControlPlaneVolumeUnbounded` is recorded once                       | Positive | —    |
-| I-10 | A `Released` PV for a deleted Node is removed. A `Released` PV for an existing Node is kept                                                              | Positive | —    |
-| I-11 | The plugin's namespace is deleted: the next pass recreates it and its objects                                                                            | Negative | —    |
-| I-12 | OpenShift API groups served and the SCC binding forbidden: the step fails with the API server's message, `ControlPlaneStorageUnavailable`, and a requeue | Negative | —    |
+| #    | Scenario                                                                                                                                                 | Type     | Test                                        |
+|------|----------------------------------------------------------------------------------------------------------------------------------------------------------|----------|---------------------------------------------|
+| I-08 | The FoundationDB node selector changes: the DaemonSet's affinity follows, and a node still holding a PV of the driver stays in it                        | Positive | —                                           |
+| I-09 | A directory PV is created: `status.localStorage.unboundedNodes` names its node, and `ControlPlaneVolumeUnbounded` is recorded once                       | Positive | —                                           |
+| I-10 | A `Released` PV for a deleted Node is removed. A `Released` PV for an existing Node is kept                                                              | Positive | —                                           |
+| I-11 | The plugin's namespace is deleted: the next pass recreates it and its objects                                                                            | Negative | —                                           |
+| I-12 | OpenShift API groups served and the SCC binding forbidden: the step fails with the API server's message, `ControlPlaneStorageUnavailable`, and a requeue | Negative | `TestLocalStorageInstallAgainstAnAPIServer` |
 ### Install Steps (design §4.4, §6.9)
 
-| #    | Scenario                                                                                                                                                                                           | Type                | Test                                       |
-|------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------|--------------------------------------------|
-| I-13 | `status.step` accepts `ApplyingStorage` and `AwaitingStorage` and still rejects an unknown step                                                                                                    | Positive + Negative | `TestControlPlaneCELAdmitsTheStorageSteps` |
-| I-14 | A cluster whose nodes report GKE and whose default class is `pd.csi.storage.gke.io`: both storage steps pass, no object of this driver exists, and the FoundationDB claim template names the class | Positive            | —                                          |
-| I-15 | `AwaitingStorage` holds with `AwaitingDependency` events until the test marks the DaemonSet ready and creates the capacity objects, then the `FoundationDBCluster` is applied                      | Positive            | —                                          |
+| #    | Scenario                                                                                                                                                                                           | Type                | Test                                        |
+|------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------|---------------------------------------------|
+| I-13 | `status.step` accepts `ApplyingStorage` and `AwaitingStorage` and still rejects an unknown step                                                                                                    | Positive + Negative | `TestControlPlaneCELAdmitsTheStorageSteps`  |
+| I-14 | A cluster whose nodes report GKE and whose default class is `pd.csi.storage.gke.io`: both storage steps pass, no object of this driver exists, and the FoundationDB claim template names the class | Positive            | `TestLocalStorageInstallAgainstAnAPIServer` |
+| I-15 | `AwaitingStorage` holds with `AwaitingDependency` events until the test marks the DaemonSet ready and creates the capacity objects, then the `FoundationDBCluster` is applied                      | Positive            | `TestLocalStorageInstallAgainstAnAPIServer` |
 ### Reserve Validation (design §4.5)
 
 | #    | Scenario                                                                           | Type     | Test                                  |
@@ -398,13 +401,13 @@ Run against a live cluster with the operator installed from this branch. Data-pa
 
 ## 7. Coverage Summary
 
-| Class       | Scenarios | Covered | Not covered                                            |
-|-------------|-----------|---------|--------------------------------------------------------|
-| Unit (`U-`) | 113       | 86      | U-61 … U-75, U-84 … U-94, U-97 (U-44 and U-45 in part) |
-| Unit (`L-`) | 9         | 9       | none                                                   |
-| Integration | 16        | 2       | I-01 … I-12, I-14, I-15                                |
-| E2E         | 13        | 0       | E-01 … E-13                                            |
-| Manual      | 4         | 0       | M-01 … M-04                                            |
+| Class       | Scenarios | Covered | Not covered                               |
+|-------------|-----------|---------|-------------------------------------------|
+| Unit (`U-`) | 116       | 100     | U-61 … U-75, U-97 (U-44 and U-45 in part) |
+| Unit (`L-`) | 9         | 9       | none                                      |
+| Integration | 16        | 12      | I-08 … I-11                               |
+| E2E         | 13        | 0       | E-01 … E-13                               |
+| Manual      | 4         | 0       | M-01 … M-04                               |
 
 U-79 is superseded and counted in neither column's work. U-44 and U-45 are covered for the behavior that exists today: the gp3 choice on EKS and the absent class field. Their new halves (the driver not being applied, and nothing recorded on an existing install) need assertions added to those tests.
 
@@ -412,17 +415,17 @@ U-79 is superseded and counted in neither column's work. U-44 and U-45 are cover
 
 ## 8. What Is Not Yet Covered
 
-| #                              | Gap                                                                   | Reason                                                                                  |
-|--------------------------------|-----------------------------------------------------------------------|-----------------------------------------------------------------------------------------|
-| U-61 … U-75, U-84 … U-94, U-97 | Unit scenarios not yet implemented                                    | Not implemented yet                                                                     |
-| U-44, U-45                     | The new halves of the two rows (driver not applied, nothing recorded) | Not implemented. The existing tests cover the behavior that exists today                |
-| I-01 … I-12, I-14, I-15        | Reconcile loop and API validation                                     | Not implemented yet                                                                     |
-| E-01 … E-13                    | Live cluster                                                          | Not implemented yet                                                                     |
-| M-01                           | SELinux relabeling of a directory volume                              | Needs an OpenShift node with loop devices removed                                       |
-| M-02                           | Directory fallback end to end                                         | Needs a node whose `loop` module can be blocked, which the e2e clusters cannot do today |
-| M-03                           | Full power loss                                                       | Needs power control over every node                                                     |
-| M-04                           | Upgrade of a local-path install                                       | Needs an install of the previous release, which the upgrade suite does not script yet   |
-| —                              | 100 or more volumes per node                                          | The control plane creates at most a handful of volumes per node                         |
-| —                              | Plugin restart during `CreateVolume`                                  | Covered by idempotency in unit tests (U-17, U-19), not reproduced live                  |
-| —                              | EKS end to end                                                        | The driver is not used on EKS (design §6.6), and U-44 covers the choice                 |
-| —                              | AKS and OKE end to end                                                | The class choice is covered by U-77 and U-78, and GKE (E-11) runs the same path live    |
+| #                 | Gap                                                                   | Reason                                                                                  |
+|-------------------|-----------------------------------------------------------------------|-----------------------------------------------------------------------------------------|
+| U-61 … U-75, U-97 | Unit scenarios not yet implemented                                    | Not implemented yet                                                                     |
+| U-44, U-45        | The new halves of the two rows (driver not applied, nothing recorded) | Not implemented. The existing tests cover the behavior that exists today                |
+| I-08 … I-11       | Reconcile loop and API validation                                     | Not implemented yet                                                                     |
+| E-01 … E-13       | Live cluster                                                          | Not implemented yet                                                                     |
+| M-01              | SELinux relabeling of a directory volume                              | Needs an OpenShift node with loop devices removed                                       |
+| M-02              | Directory fallback end to end                                         | Needs a node whose `loop` module can be blocked, which the e2e clusters cannot do today |
+| M-03              | Full power loss                                                       | Needs power control over every node                                                     |
+| M-04              | Upgrade of a local-path install                                       | Needs an install of the previous release, which the upgrade suite does not script yet   |
+| —                 | 100 or more volumes per node                                          | The control plane creates at most a handful of volumes per node                         |
+| —                 | Plugin restart during `CreateVolume`                                  | Covered by idempotency in unit tests (U-17, U-19), not reproduced live                  |
+| —                 | EKS end to end                                                        | The driver is not used on EKS (design §6.6), and U-44 covers the choice                 |
+| —                 | AKS and OKE end to end                                                | The class choice is covered by U-77 and U-78, and GKE (E-11) runs the same path live    |
