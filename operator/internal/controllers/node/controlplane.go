@@ -211,8 +211,10 @@ type ControlPlane interface {
 	// node, marks it pending_removal, shuts it down if it is still running, and
 	// rebuilds its devices onto the peers. A refused admission is a 4xx and
 	// changes nothing, and from pending_removal on there is no way back. A
-	// repeat is a no-op while the step runs.
-	PrepareRemoval(ctx context.Context, clusterID, nodeID string) error
+	// repeat is a no-op while the step runs. force lets the admission past the
+	// control plane's resource floors, as ShutdownNode's does: the cluster loses
+	// fault tolerance until it grows again.
+	PrepareRemoval(ctx context.Context, clusterID, nodeID string, force bool) error
 
 	// RemovalAdmission asks the removal's admission (fault-tolerance headroom,
 	// failure-domain balance, replica relocation, active tasks) without
@@ -230,8 +232,10 @@ type ControlPlane interface {
 
 	// RemoveNode is the drain's last step. A 404 is success: a node the control
 	// plane no longer knows about is a node that has been removed, and a retry
-	// after a lost response is the common way to arrive there (§8.2).
-	RemoveNode(ctx context.Context, clusterID, nodeID string) error
+	// after a lost response is the common way to arrive there (§8.2). force is
+	// PrepareRemoval's: the DELETE applies the same admission, so a removal
+	// forced past the floors on one call has to be forced on the other.
+	RemoveNode(ctx context.Context, clusterID, nodeID string, force bool) error
 
 	// StoragePools are the cluster's pools, which is the list a drain walks to
 	// find the volumes on one node.
@@ -359,8 +363,16 @@ func (c *httpControlPlane) RestartNode(
 	return c.post(ctx, c.nodePath(clusterID, nodeID, "restart"), params)
 }
 
-func (c *httpControlPlane) PrepareRemoval(ctx context.Context, clusterID, nodeID string) error {
-	return c.post(ctx, c.nodePath(clusterID, nodeID, "prepare-removal"), nil)
+// PrepareRemoval sends force as force_remove in the query, which is where the
+// control plane reads it, and states it either way: false is what the control
+// plane defaults to, so an unforced removal reads the same as before.
+func (c *httpControlPlane) PrepareRemoval(ctx context.Context, clusterID, nodeID string, force bool) error {
+	return c.post(ctx, c.nodePath(clusterID, nodeID, "prepare-removal")+forceRemoveQuery(force), nil)
+}
+
+// forceRemoveQuery is the query the two removal calls carry their force in.
+func forceRemoveQuery(force bool) string {
+	return fmt.Sprintf("?force_remove=%t", force)
 }
 
 func (c *httpControlPlane) RemovalAdmission(
@@ -414,14 +426,14 @@ func (c *httpControlPlane) Promote(ctx context.Context, clusterID, nodeID string
 	return c.post(ctx, c.nodePath(clusterID, nodeID, "promote"), nil)
 }
 
-// RemoveNode does not force the removal. The drain has already moved every
-// volume off the node and verified there are none left, so a removal the control
-// plane refuses is one of its own admission checks saying the cluster cannot
-// afford to lose this node — which is an answer to report rather than to
-// override (§8.2).
-func (c *httpControlPlane) RemoveNode(ctx context.Context, clusterID, nodeID string) error {
+// RemoveNode forces the removal only when asked to. The drain has already moved
+// every volume off the node and verified there are none left, so a removal the
+// control plane refuses is one of its own admission checks saying the cluster
+// cannot afford to lose this node, which is an answer to report rather than to
+// override (§8.2), unless the operation's spec.force says the loss is accepted.
+func (c *httpControlPlane) RemoveNode(ctx context.Context, clusterID, nodeID string, force bool) error {
 	err := c.delete(ctx, fmt.Sprintf(
-		"/api/v2/clusters/%s/storage-nodes/%s?force_remove=false", clusterID, nodeID))
+		"/api/v2/clusters/%s/storage-nodes/%s%s", clusterID, nodeID, forceRemoveQuery(force)))
 	return ignoreGone(err)
 }
 

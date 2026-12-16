@@ -83,6 +83,10 @@ type scriptedControlPlane struct {
 	// here.
 	nodes map[string]NodeReading
 
+	// forced is the force flag the last PrepareRemoval and RemoveNode carried,
+	// by method.
+	forced map[string]bool
+
 	// pools and volumes are what a drain's classification walks. The volumes are
 	// keyed by pool, because that is the shape the control plane serves them in
 	// and the shape the walk reads them in.
@@ -187,6 +191,15 @@ func (c *scriptedControlPlane) asked(method string) int {
 	return count
 }
 
+// recordForce keeps the force flag the last call of method carried, for the
+// removal calls that take one.
+func (c *scriptedControlPlane) recordForce(method string, force bool) {
+	if c.forced == nil {
+		c.forced = map[string]bool{}
+	}
+	c.forced[method] = force
+}
+
 func (c *scriptedControlPlane) record(ctx context.Context, method, argument string) error {
 	token, ok := webapi.BearerTokenFromContext(ctx)
 	c.calls = append(c.calls, method+":"+argument)
@@ -266,7 +279,8 @@ func (c *scriptedControlPlane) Promote(ctx context.Context, _, nodeID string) er
 	return c.record(ctx, "Promote", nodeID)
 }
 
-func (c *scriptedControlPlane) PrepareRemoval(ctx context.Context, _, nodeID string) error {
+func (c *scriptedControlPlane) PrepareRemoval(ctx context.Context, _, nodeID string, force bool) error {
+	c.recordForce("PrepareRemoval", force)
 	return c.record(ctx, "PrepareRemoval", nodeID)
 }
 
@@ -288,7 +302,8 @@ func (c *scriptedControlPlane) VerifyDrained(
 	return c.verification, nil
 }
 
-func (c *scriptedControlPlane) RemoveNode(ctx context.Context, _, nodeID string) error {
+func (c *scriptedControlPlane) RemoveNode(ctx context.Context, _, nodeID string, force bool) error {
+	c.recordForce("RemoveNode", force)
 	return c.record(ctx, "RemoveNode", nodeID)
 }
 

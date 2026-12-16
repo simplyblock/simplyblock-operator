@@ -403,7 +403,7 @@ func (r *StorageNodeOpsReconciler) drainMigrateDevices(
 		return false, r.recordRemovalProgress(ctx, ops, machine, reading.Status)
 	case nodeStatusOffline:
 		if _, err := r.once(ctx, ops, func() error {
-			if err := r.API.PrepareRemoval(ctx, clusterID, nodeID); err != nil {
+			if err := r.API.PrepareRemoval(ctx, clusterID, nodeID, boolValue(ops.Spec.Force)); err != nil {
 				if deferral := r.removalDeferral(ops, clusterID, err); deferral != nil {
 					return deferral
 				}
@@ -428,7 +428,7 @@ func (r *StorageNodeOpsReconciler) drainMigrateDevices(
 	// Under a claim, so it is sent at most once a lease rather than by every pass
 	// that read the step from a cache.
 	if _, err := r.once(ctx, ops, func() error {
-		if err := r.API.PrepareRemoval(ctx, clusterID, nodeID); err != nil {
+		if err := r.API.PrepareRemoval(ctx, clusterID, nodeID, boolValue(ops.Spec.Force)); err != nil {
 			return fmt.Errorf("keep the device rebuild of node %s running: %w",
 				ops.Spec.NodeRef, err)
 		}
@@ -495,7 +495,7 @@ func (r *StorageNodeOpsReconciler) retryPrepare(
 	// read the step from a cache loses the claim and neither counts nor sends.
 	now := metav1.Now()
 	claimed, err := r.once(ctx, ops, func() error {
-		if err := r.API.PrepareRemoval(ctx, clusterID, nodeID); err != nil && refused(err) {
+		if err := r.API.PrepareRemoval(ctx, clusterID, nodeID, boolValue(ops.Spec.Force)); err != nil && refused(err) {
 			return fatalf("the control plane refused to remove node %s: %v", ops.Spec.NodeRef, err)
 		}
 		return nil
@@ -920,7 +920,7 @@ func (r *StorageNodeOpsReconciler) drainRemove(
 	}
 
 	claimed, err := r.once(ctx, ops, func() error {
-		if err := r.API.RemoveNode(ctx, clusterID, nodeID); err != nil {
+		if err := r.API.RemoveNode(ctx, clusterID, nodeID, boolValue(ops.Spec.Force)); err != nil {
 			if deferral := r.removalDeferral(ops, clusterID, err); deferral != nil {
 				return deferral
 			}
