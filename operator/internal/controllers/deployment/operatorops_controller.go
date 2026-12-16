@@ -416,6 +416,10 @@ func (r *OperatorOpsReconciler) inspect(
 	if spec.EnableControlPlaneNodes == nil {
 		includedBecause = "this is a compact cluster, whose workers are its control-plane nodes"
 	}
+	rules, err := r.workerRulesFor(ctx, ops.Namespace, spec, useControlPlane)
+	if err != nil {
+		return false, err
+	}
 	workers := make([]string, 0, len(nodes.Items))
 	for _, node := range nodes.Items {
 		if _, already := taken[node.Name]; already {
@@ -426,7 +430,7 @@ func (r *OperatorOpsReconciler) inspect(
 		// infrastructure ones, so an infra node passes every check the run had
 		// before this one and its being the storage tier went unnoticed.
 		role := discoverypkg.RoleOf(node)
-		if reason := declinedBecause(node, role, useControlPlane, spec.Tolerations); reason != "" {
+		if reason := rules.declinedBecause(node, role); reason != "" {
 			r.event(ops, corev1.EventTypeNormal, WorkerDeclined,
 				fmt.Sprintf("%s is not used: %s", node.Name, reason))
 			continue
@@ -521,6 +525,15 @@ func (r *OperatorOpsReconciler) probe(
 		return false, err
 	}
 
+	nodes, err := r.settledNodes(ctx, ops)
+	if err != nil {
+		return false, err
+	}
+	settled := make(map[string]corev1.Node, len(nodes))
+	for _, node := range nodes {
+		settled[node.Name] = node
+	}
+
 	waiting, failed := 0, []string{}
 	for _, worker := range ops.Status.Workers {
 		if _, arrived := reports[worker]; arrived {
@@ -535,10 +548,10 @@ func (r *OperatorOpsReconciler) probe(
 			ServiceAccountName: account,
 			Owner:              owner,
 			// A probe is pinned with spec.nodeName, which bypasses the
-			// scheduler and not the taints: a tainted worker keeps the pod off
-			// or evicts it, so a run against a dedicated storage plane that
-			// tolerates nothing inspects nothing.
-			Tolerations: spec.Tolerations,
+			// scheduler and not every taint: the kubelet refuses or evicts the
+			// pod for an untolerated NoExecute taint, so a run against a
+			// dedicated storage plane that tolerates nothing inspects nothing.
+			Tolerations: probeTolerations(spec.Tolerations, settled[worker]),
 		})
 		if err != nil {
 			return false, refusef(OperationFailed, "a probe Job could not be built: %v", err)
@@ -1083,6 +1096,59 @@ func (r *OperatorOpsReconciler) event(
 	r.Recorder.Eventf(ops, nil, eventType, reason, action, "%s", boundEventMessage(message))
 }
 
+// workerRules is what decides which machines a discovery run inspects.
+type workerRules struct {
+	// useControlPlane reports whether the run includes control-plane nodes.
+	useControlPlane bool
+
+	// tolerations are the run's own, spec.discover.tolerations.
+	tolerations []corev1.Toleration
+
+	// controlPlaneTolerations are added to them on a control-plane node. A run
+	// that drafts a new cluster tolerates the control-plane taints there, and
+	// the draft states the same toleration for the storage nodes. A growth run
+	// adds nodes to a cluster whose storage-node DaemonSet tolerates what that
+	// cluster states and nothing the draft says, so it tolerates only what the
+	// cluster's spec.storageNodes.tolerations does.
+	controlPlaneTolerations []corev1.Toleration
+
+	// growthCluster is the cluster a growth run names, which the event of a
+	// control-plane node it declines points at.
+	growthCluster string
+}
+
+// workerRulesFor settles the rules for a run, reading the cluster a growth run
+// names. A named cluster that does not exist tolerates nothing: expanding the
+// draft refuses it anyway, and a run cannot judge what that cluster would
+// tolerate.
+func (r *OperatorOpsReconciler) workerRulesFor(
+	ctx context.Context, namespace string, spec *simplyblockv1alpha2.DiscoverSpec, useControlPlane bool,
+) (workerRules, error) {
+	rules := workerRules{
+		useControlPlane:         useControlPlane,
+		tolerations:             spec.Tolerations,
+		controlPlaneTolerations: discoverypkg.ControlPlaneTolerations(),
+	}
+	if spec.ClusterRef == "" {
+		return rules, nil
+	}
+
+	rules.growthCluster = spec.ClusterRef
+	rules.controlPlaneTolerations = nil
+	var cluster simplyblockv1alpha2.StorageCluster
+	err := r.Get(ctx, client.ObjectKey{Namespace: namespace, Name: spec.ClusterRef}, &cluster)
+	switch {
+	case apierrors.IsNotFound(err):
+		return rules, nil
+	case err != nil:
+		return rules, fmt.Errorf("read StorageCluster %s: %w", spec.ClusterRef, err)
+	}
+	if cluster.Spec.StorageNodes != nil {
+		rules.controlPlaneTolerations = cluster.Spec.StorageNodes.Tolerations
+	}
+	return rules, nil
+}
+
 // declinedBecause says why a discovery run does not inspect this machine, so
 // the event a reviewer reads names the condition rather than only the outcome.
 // Empty means the run inspects it.
@@ -1099,23 +1165,28 @@ func (r *OperatorOpsReconciler) event(
 // spec.discover.tolerations, after which the next run declined the node for
 // its role. Including control-plane nodes tolerates that taint on them, so the
 // one setting named here resolves both.
-func declinedBecause(
-	node corev1.Node, role discoverypkg.NodeRole, useControlPlane bool, tolerations []corev1.Toleration,
-) string {
+func (w workerRules) declinedBecause(node corev1.Node, role discoverypkg.NodeRole) string {
 	if node.Spec.Unschedulable {
 		return "it is cordoned"
 	}
-	if !role.HoldsStorageNodes() && !useControlPlane {
+	if !role.HoldsStorageNodes() && !w.useControlPlane {
 		return fmt.Sprintf("it is %s; set spec.discover.enableControlPlaneNodes to include it",
 			role.Describe())
 	}
+	tolerations := w.tolerations
 	if role == discoverypkg.NodeRoleControlPlane {
-		tolerations = append(slices.Clone(tolerations), discoverypkg.ControlPlaneTolerations()...)
+		tolerations = append(slices.Clone(tolerations), w.controlPlaneTolerations...)
 	}
 	taint := untoleratedTaint(node, tolerations)
 	switch {
 	case taint == nil:
 		return ""
+	case taint.Key == simplyblockv1alpha2.TaintOutOfService:
+		// Set by an administrator or a fence remediation for a node that is
+		// shut down, and it stays until somebody removes it.
+		return fmt.Sprintf("it carries the taint %s=%s:%s, which marks a node that is shut down or "+
+			"fenced; it is inspected by a run started after the taint is removed",
+			taint.Key, taint.Value, taint.Effect)
 	case isConditionTaint(*taint):
 		// Tolerating it would copy a toleration for a passing condition onto
 		// every storage node of the draft, and a probe on a node that is not
@@ -1123,10 +1194,35 @@ func declinedBecause(
 		return fmt.Sprintf("it carries the taint %s=%s:%s, which Kubernetes sets while the node "+
 			"reports that condition; run discovery again once it has cleared",
 			taint.Key, taint.Value, taint.Effect)
+	case w.growthCluster != "" && role == discoverypkg.NodeRoleControlPlane && isControlPlaneTaint(taint):
+		return fmt.Sprintf("it carries the taint %s=%s:%s, which the storage nodes of cluster %s do not "+
+			"tolerate; add a toleration for it to that cluster's spec.storageNodes.tolerations to include it",
+			taint.Key, taint.Value, taint.Effect, w.growthCluster)
 	default:
 		return fmt.Sprintf("it carries the taint %s=%s:%s, which spec.discover.tolerations does not tolerate",
 			taint.Key, taint.Value, taint.Effect)
 	}
+}
+
+// probeTolerations is what the probe on one worker tolerates: the run's own
+// tolerations, and on a control-plane node the control-plane taints as well.
+// Inspecting admitted that node only because the run includes control-plane
+// nodes and tolerates those taints on them, so a NoExecute one would otherwise
+// evict the probe from a node the run chose. No other node is probed while
+// carrying such a taint, so the addition changes nothing elsewhere.
+func probeTolerations(tolerations []corev1.Toleration, node corev1.Node) []corev1.Toleration {
+	if discoverypkg.RoleOf(node) != discoverypkg.NodeRoleControlPlane {
+		return tolerations
+	}
+	return append(slices.Clone(tolerations), discoverypkg.ControlPlaneTolerations()...)
+}
+
+// isControlPlaneTaint reports whether the taint is one of those distributions
+// put on their control-plane nodes.
+func isControlPlaneTaint(taint *corev1.Taint) bool {
+	return slices.ContainsFunc(discoverypkg.ControlPlaneTolerations(), func(t corev1.Toleration) bool {
+		return t.ToleratesTaint(logr.Discard(), taint, false)
+	})
 }
 
 // conditionTaintPrefix marks the taints the node lifecycle controller sets
@@ -1137,8 +1233,12 @@ const conditionTaintPrefix = "node.kubernetes.io/"
 // isConditionTaint reports whether Kubernetes set the taint for a passing state
 // of the node rather than an administrator for a lasting purpose. The cloud
 // provider's uninitialized taint is one: it goes once the cloud controller has
-// initialized the node.
+// initialized the node. The out-of-service taint shares the prefix and is not:
+// it stays until somebody removes it.
 func isConditionTaint(taint corev1.Taint) bool {
+	if taint.Key == simplyblockv1alpha2.TaintOutOfService {
+		return false
+	}
 	return strings.HasPrefix(taint.Key, conditionTaintPrefix) ||
 		taint.Key == "node.cloudprovider.kubernetes.io/uninitialized"
 }

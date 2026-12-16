@@ -18,7 +18,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/go-logr/logr"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/tools/events"
 
 	"github.com/simplyblock/atlas/ptr"
@@ -300,6 +302,194 @@ func TestDiscoverInspectsAWorkerWithAPreferNoScheduleTaint(t *testing.T) {
 
 	if !slices.Equal(ops.Status.Workers, []string{"worker-1"}) {
 		t.Errorf("the run settled on %v, want worker-1", ops.Status.Workers)
+	}
+}
+
+// growthTarget is the StorageCluster a growth run names, tolerating what is
+// given.
+func growthTarget(tolerations ...corev1.Toleration) *simplyblockv1alpha2.StorageCluster {
+	return &simplyblockv1alpha2.StorageCluster{
+		ObjectMeta: metav1.ObjectMeta{Name: "sb-cluster", Namespace: opsNamespace},
+		Spec: simplyblockv1alpha2.StorageClusterSpec{
+			StorageNodes: &simplyblockv1alpha2.StorageNodesSpec{Tolerations: tolerations},
+		},
+	}
+}
+
+// Regression: 2026-12-16-growth-run-takes-an-untolerated-control-plane-node.
+// A growth draft adds nodes to a cluster that exists, whose storage-node
+// DaemonSet tolerates what that cluster states and nothing the draft says. A
+// growth run tolerated the control-plane taint on its own authority, so it
+// drafted a tainted control-plane node the cluster's DaemonSet never schedules
+// on. The node is declined, and the event names the cluster whose tolerations
+// decide it.
+func TestAGrowthRunDeclinesAControlPlaneNodeTheClusterDoesNotTolerate(t *testing.T) {
+	r := newRunner(t,
+		discoverRun(&simplyblockv1alpha2.DiscoverSpec{
+			ClusterRef:              "sb-cluster",
+			EnableControlPlaneNodes: ptr.To(true),
+		}),
+		growthTarget(),
+		worker("worker-1"),
+		worker("master-1", controlPlaneLabeled, tainted),
+	)
+	recorder := events.NewFakeRecorder(64)
+	r.reconciler.Recorder = recorder
+
+	r.step()
+	_, ops := r.step()
+
+	if !slices.Equal(ops.Status.Workers, []string{"worker-1"}) {
+		t.Errorf("the run settled on %v, want worker-1 alone", ops.Status.Workers)
+	}
+	declined := declineFor(recorder, "master-1")
+	if !strings.Contains(declined, "sb-cluster") || !strings.Contains(declined, "spec.storageNodes.tolerations") {
+		t.Errorf("the decline does not name the cluster whose tolerations decide it: %q", declined)
+	}
+}
+
+// The other half: a growth run against a cluster whose storage nodes tolerate
+// the control-plane taint inspects the tainted control-plane node.
+func TestAGrowthRunInspectsAControlPlaneNodeTheClusterTolerates(t *testing.T) {
+	r := newRunner(t,
+		discoverRun(&simplyblockv1alpha2.DiscoverSpec{
+			ClusterRef:              "sb-cluster",
+			EnableControlPlaneNodes: ptr.To(true),
+		}),
+		growthTarget(corev1.Toleration{
+			Key: "node-role.kubernetes.io/control-plane", Operator: corev1.TolerationOpExists,
+		}),
+		worker("worker-1"),
+		worker("master-1", controlPlaneLabeled, tainted),
+	)
+
+	r.step()
+	_, ops := r.step()
+
+	if !slices.Equal(ops.Status.Workers, []string{"master-1", "worker-1"}) {
+		t.Errorf("the run settled on %v, want master-1 and worker-1", ops.Status.Workers)
+	}
+}
+
+// Regression: 2026-12-16-noexecute-control-plane-taint-evicts-the-probe. A
+// control-plane taint with the NoExecute effect passed inspection, but the
+// probe Job carried only the run's own tolerations, and the kubelet refuses or
+// evicts a pod pinned with spec.nodeName for an untolerated NoExecute taint. The
+// worker ended as one the run could not describe rather than being probed.
+func TestTheProbeOnAControlPlaneNodeToleratesItsTaint(t *testing.T) {
+	noExecute := func(node *corev1.Node) {
+		node.Spec.Taints = []corev1.Taint{{
+			Key: "node-role.kubernetes.io/control-plane", Effect: corev1.TaintEffectNoExecute,
+		}}
+	}
+	r := newRunner(t,
+		discoverRun(&simplyblockv1alpha2.DiscoverSpec{EnableControlPlaneNodes: ptr.To(true)}),
+		worker("worker-1"),
+		worker("master-1", controlPlaneLabeled, noExecute),
+	)
+
+	r.step() // start
+	r.step() // inspect
+	r.step() // probe
+
+	taint := corev1.Taint{Key: "node-role.kubernetes.io/control-plane", Effect: corev1.TaintEffectNoExecute}
+	for _, job := range r.jobs() {
+		node := job.Spec.Template.Spec.NodeName
+		tolerated := slices.ContainsFunc(job.Spec.Template.Spec.Tolerations, func(toleration corev1.Toleration) bool {
+			return toleration.ToleratesTaint(logr.Discard(), &taint, false)
+		})
+		switch {
+		case node == "master-1" && !tolerated:
+			t.Errorf("the probe on master-1 tolerates %+v, and not its NoExecute taint",
+				job.Spec.Template.Spec.Tolerations)
+		case node == "worker-1" && tolerated:
+			t.Errorf("the probe on worker-1, which is no control-plane node, tolerates the control-plane taint: %+v",
+				job.Spec.Template.Spec.Tolerations)
+		}
+	}
+}
+
+// Regression: 2026-12-16-out-of-service-is-not-a-passing-condition. The
+// out-of-service taint shares the node.kubernetes.io/ prefix with the
+// condition taints, but an administrator or a fence remediation sets it and it
+// does not clear by itself, so "run discovery again once it has cleared" is
+// advice that never comes true.
+func TestDiscoverDeclinesAnOutOfServiceWorkerWithoutWaitingForIt(t *testing.T) {
+	r := newRunner(t,
+		discoverRun(nil),
+		worker("worker-1"),
+		worker("worker-2", func(node *corev1.Node) {
+			node.Spec.Taints = []corev1.Taint{{
+				Key: simplyblockv1alpha2.TaintOutOfService, Value: "nodeshutdown", Effect: corev1.TaintEffectNoExecute,
+			}}
+		}),
+	)
+	recorder := events.NewFakeRecorder(64)
+	r.reconciler.Recorder = recorder
+
+	r.step()
+	_, ops := r.step()
+
+	if !slices.Equal(ops.Status.Workers, []string{"worker-1"}) {
+		t.Errorf("the run settled on %v, want worker-1 alone", ops.Status.Workers)
+	}
+	declined := declineFor(recorder, "worker-2")
+	if !strings.Contains(declined, simplyblockv1alpha2.TaintOutOfService) {
+		t.Errorf("the decline does not name the taint: %q", declined)
+	}
+	if strings.Contains(declined, "once it has cleared") || strings.Contains(declined, "spec.discover.tolerations") {
+		t.Errorf("the decline gives advice that does not apply to an out-of-service node: %q", declined)
+	}
+	if !strings.Contains(declined, "removed") {
+		t.Errorf("the decline does not say the taint has to be removed: %q", declined)
+	}
+}
+
+// A control-plane node the run inspected and the plan then left out, here for
+// having no device, is no node of the draft, so the draft does not tolerate its
+// taint.
+func TestTheDraftAddsNoControlPlaneTolerationForANodeThePlanLeftOut(t *testing.T) {
+	r := newRunner(t,
+		discoverRun(&simplyblockv1alpha2.DiscoverSpec{EnableControlPlaneNodes: ptr.To(true)}),
+		worker("worker-1"),
+		worker("worker-2"),
+		worker("master-1", controlPlaneLabeled, tainted),
+	)
+
+	r.step() // start
+	_, ops := r.step()
+	if !slices.Equal(ops.Status.Workers, []string{"master-1", "worker-1", "worker-2"}) {
+		t.Fatalf("the run settled on %v", ops.Status.Workers)
+	}
+	r.step() // probing: creates the Jobs
+	for node, addresses := range map[string][]string{
+		"worker-1": {"0000:5e:00.0", "0000:5f:00.0", "0000:af:00.0", "0000:b0:00.0"},
+		"worker-2": {"0000:5e:00.0", "0000:5f:00.0", "0000:af:00.0", "0000:b0:00.0"},
+		"master-1": nil,
+	} {
+		if err := r.client.Create(context.Background(), reportConfigMap(t, node, addresses...)); err != nil {
+			t.Fatalf("write a report: %v", err)
+		}
+	}
+	r.step() // probing: sees the reports
+	_, ops = r.step()
+	if ops.Status.Phase != simplyblockv1alpha2.OperatorOpsPhaseSucceeded {
+		t.Fatalf("the run is %q: %s", ops.Status.Phase, ops.Status.Message)
+	}
+
+	configs := r.configs()
+	if len(configs) != 1 || configs[0].Spec.Cluster == nil {
+		t.Fatalf("wrote %d documents, or one with no cluster", len(configs))
+	}
+	for _, set := range configs[0].Spec.NodeSets {
+		for _, group := range set.Groups {
+			if slices.Contains(group.Workers, "master-1") {
+				t.Fatalf("master-1, which has no device, is in node set %s", set.Name)
+			}
+		}
+	}
+	if tolerations := configs[0].Spec.Cluster.Tolerations; len(tolerations) != 0 {
+		t.Errorf("the draft tolerates %+v for a control-plane node it does not include", tolerations)
 	}
 }
 
