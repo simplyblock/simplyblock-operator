@@ -15,6 +15,7 @@ import (
 	ginkgo "github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
 	"github.com/simplyblock/atlas/kube"
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	storagev1 "k8s.io/api/storage/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
@@ -268,6 +269,9 @@ func deleteMultiPvcsAndTestPodWithMultiPvcs(ns string) {
 // components, not test resources, so they use the global nameSpace /
 // systemNamespace rather than a per-It namespace.
 //
+// waitForControllerReady polls until the controller StatefulSet can serve
+// (controllerServes) or until timeout.
+//
 //nolint:unparam // e2e helper, timeout kept for call-site readability
 func waitForControllerReady(c kubernetes.Interface, timeout time.Duration) error {
 	ns := nameSpace
@@ -280,12 +284,23 @@ func waitForControllerReady(c kubernetes.Interface, timeout time.Duration) error
 			if err != nil {
 				return false, err
 			}
-			return sts.Status.Replicas == sts.Status.ReadyReplicas, nil
+			return controllerServes(sts), nil
 		})
 	if err != nil {
 		return fmt.Errorf("controller StatefulSet %q not ready within %s: %w", controllerStsName, timeout, err)
 	}
 	return nil
+}
+
+// controllerServes reports whether the controller can act: one Ready replica
+// is enough. The sidecars and the plugin elect one leader per lease among the
+// replicas, so with standbys a replica that is not Ready (on a node that was
+// lost, say) only waits out its lease term while a Ready one takes over. A
+// StatefulSet keeps the replica of a lost node until that node is removed, so
+// asking for all of them Ready fails for as long as any node is down. A single
+// replica still has to be Ready.
+func controllerServes(sts *appsv1.StatefulSet) bool {
+	return sts.Status.ReadyReplicas >= 1
 }
 
 //nolint:unparam // e2e helper, timeout kept for call-site readability
@@ -296,16 +311,62 @@ func waitForNodeServerReady(c kubernetes.Interface, timeout time.Duration) error
 	}
 	err := wait.PollUntilContextTimeout(context.Background(), 3*time.Second, timeout, true,
 		func(ctx context.Context) (bool, error) {
-			ds, err := c.AppsV1().DaemonSets(ns).Get(ctx, nodeDsName, metav1.GetOptions{})
-			if err != nil {
-				return false, err
-			}
-			return ds.Status.NumberReady == ds.Status.DesiredNumberScheduled, nil
+			return nodeServerReady(ctx, c, ns)
 		})
 	if err != nil {
 		return fmt.Errorf("node DaemonSet %q not ready within %s: %w", nodeDsName, timeout, err)
 	}
 	return nil
+}
+
+// nodeServerReady reports whether the node plugin runs Ready on every Ready
+// node it is scheduled to. A plugin pod on a node that is not Ready is left
+// out: it cannot be Ready while its node is lost, and no volume is staged
+// there meanwhile. A Ready node still missing its pod, or with the pod not
+// Ready, keeps the answer false.
+func nodeServerReady(ctx context.Context, c kubernetes.Interface, ns string) (bool, error) {
+	ds, err := c.AppsV1().DaemonSets(ns).Get(ctx, nodeDsName, metav1.GetOptions{})
+	if err != nil {
+		return false, err
+	}
+	selector, err := metav1.LabelSelectorAsSelector(ds.Spec.Selector)
+	if err != nil {
+		return false, err
+	}
+	pods, err := c.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{LabelSelector: selector.String()})
+	if err != nil {
+		return false, err
+	}
+	nodes, err := c.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return false, err
+	}
+	nodeReady := make(map[string]bool, len(nodes.Items))
+	for i := range nodes.Items {
+		nodeReady[nodes.Items[i].Name] = nodeIsReady(&nodes.Items[i])
+	}
+	onLostNodes, readyOnReadyNodes := int32(0), int32(0)
+	for i := range pods.Items {
+		pod := &pods.Items[i]
+		if !nodeReady[pod.Spec.NodeName] {
+			onLostNodes++
+			continue
+		}
+		if !podReady(pod) {
+			return false, nil
+		}
+		readyOnReadyNodes++
+	}
+	// Every Ready node the DaemonSet wants must run a Ready pod. The DaemonSet
+	// controller drops a lost node from its counts a little after the node is
+	// lost (on cluster_81 within a minute): once it has, it schedules fewer pods
+	// than exist and the desired count already leaves the lost nodes out;
+	// before, their pods are subtracted here.
+	want := ds.Status.DesiredNumberScheduled
+	if int32(len(pods.Items)) <= ds.Status.CurrentNumberScheduled {
+		want -= onLostNodes
+	}
+	return readyOnReadyNodes > 0 && readyOnReadyNodes >= want, nil
 }
 
 // waitForTestPodReady polls until podName in ns is Running with every
