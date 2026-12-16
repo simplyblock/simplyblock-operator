@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/simplyblock/atlas/locks"
 	"k8s.io/klog"
 )
 
@@ -101,11 +102,20 @@ type ClusterClient struct {
 	// so a second question about the same volume (the reconnect loop asks for
 	// its placement and then its connections) does not scan every pool again.
 	//
-	// Entries are never evicted, which is sound only because every ClusterClient
-	// lives for one request or one reconnect tick (clusters.Client builds a new
-	// one per call). A long-lived client without a pool scope would keep an
-	// entry for every volume it was ever asked about, deleted ones included;
-	// such a client needs eviction here before it relies on this.
+	// An entry is only ever a pool of this client's cluster, so a stale one
+	// cannot send a lookup to the wrong place. A volume that leaves the pool
+	// (moved to another pool of this cluster, or relocated to another member of
+	// a supercluster, which is another cluster) answers "not found" there, and
+	// inVolumePool drops the entry and scans again. A volume this cluster no
+	// longer holds then reports ErrVolumeNotFound exactly as on a fresh client,
+	// and following it into the cluster that holds it now stays the caller's
+	// job, with a client of that cluster.
+	//
+	// Entries are never evicted otherwise. That bounds the map only because
+	// every ClusterClient lives for one request or one reconnect tick
+	// (clusters.Client builds a new one per call). A long-lived client without a
+	// pool scope would keep an entry for every volume it was ever asked about,
+	// deleted ones included, and needs eviction here before it relies on this.
 	mu          sync.Mutex
 	volumePools map[string]string // lvolID -> pool UUID
 }
@@ -138,9 +148,11 @@ func (c *ClusterClient) poolForVolume(ctx context.Context, lvolID string) (volum
 		return volumePool{id: c.poolID}, nil
 	}
 
-	c.mu.Lock()
-	poolID, ok := c.volumePools[lvolID]
-	c.mu.Unlock()
+	var (
+		poolID string
+		ok     bool
+	)
+	locks.ViaLock(&c.mu, func() { poolID, ok = c.volumePools[lvolID] })
 	if ok {
 		return volumePool{id: poolID, remembered: true}, nil
 	}
@@ -149,39 +161,41 @@ func (c *ClusterClient) poolForVolume(ctx context.Context, lvolID string) (volum
 	if err != nil {
 		return volumePool{}, err
 	}
-	c.mu.Lock()
-	if c.volumePools == nil {
-		c.volumePools = map[string]string{}
-	}
-	c.volumePools[lvolID] = poolID
-	c.mu.Unlock()
+	locks.ViaLock(&c.mu, func() {
+		if c.volumePools == nil {
+			c.volumePools = map[string]string{}
+		}
+		c.volumePools[lvolID] = poolID
+	})
 	return volumePool{id: poolID, record: record}, nil
 }
 
-// inVolumePool runs query against the pool holding lvolID.
+// inVolumePool reads something about lvolID from the pool holding it: it
+// locates the pool and returns what fetch reads from there.
 //
 // A remembered pool that answers "not found" is forgotten and the volume
 // located again, once: the volume may have moved to another pool of this
 // cluster since it was remembered, and reporting ErrVolumeNotFound for a
 // volume the cluster still holds would send the reconnect loop searching
 // other clusters for it.
-func (c *ClusterClient) inVolumePool(ctx context.Context, lvolID string, query func(volumePool) error) error {
+func inVolumePool[R any](
+	ctx context.Context, c *ClusterClient, lvolID string, fetch func(volumePool) (R, error),
+) (R, error) {
+	var zero R
 	pool, err := c.poolForVolume(ctx, lvolID)
 	if err != nil {
-		return fmt.Errorf("failed to resolve pool for volume %s: %w", lvolID, err)
+		return zero, fmt.Errorf("failed to resolve pool for volume %s: %w", lvolID, err)
 	}
-	err = query(pool)
+	result, err := fetch(pool)
 	if !pool.remembered || !errors.Is(err, ErrVolumeNotFound) {
-		return err
+		return result, err
 	}
 
-	c.mu.Lock()
-	delete(c.volumePools, lvolID)
-	c.mu.Unlock()
+	locks.ViaLock(&c.mu, func() { delete(c.volumePools, lvolID) })
 	if pool, err = c.poolForVolume(ctx, lvolID); err != nil {
-		return fmt.Errorf("failed to resolve pool for volume %s: %w", lvolID, err)
+		return zero, fmt.Errorf("failed to resolve pool for volume %s: %w", lvolID, err)
 	}
-	return query(pool)
+	return fetch(pool)
 }
 
 // NewConnection builds a shared HTTP connection to a webappapi endpoint.

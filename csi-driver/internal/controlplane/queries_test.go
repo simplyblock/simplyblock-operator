@@ -131,9 +131,11 @@ func TestRememberedPoolIsRelocatedWhenTheVolumeLeftIt(t *testing.T) {
 }
 
 // TestRememberedPoolOfAVolumeNoPoolHoldsIsNotFound pins that a volume gone from
-// every pool after its pool was remembered is ErrVolumeNotFound once the
-// retry's scan finds it nowhere, exactly as on a client that never remembered
-// it: the reconnect loop searches other clusters on that error and only on it.
+// every pool after its pool was remembered (deleted, or relocated to another
+// member of its supercluster, which is another cluster) is ErrVolumeNotFound
+// once the retry's scan finds it nowhere, exactly as on a client that never
+// remembered it: the reconnect loop searches other clusters on that error and
+// only on it.
 func TestRememberedPoolOfAVolumeNoPoolHoldsIsNotFound(t *testing.T) {
 	f, cc := newFakeVolumeControlPlane(testPool1UUID)
 
