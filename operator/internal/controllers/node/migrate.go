@@ -209,7 +209,15 @@ func (r *StorageNodeOpsReconciler) migrateRelocate(
 	// A node already online on the target is one whose restart came and went
 	// between two readings, and restarting it again would take it down for
 	// nothing.
-	if relocationIssued(ops) {
+	//
+	// So is one that was there before this operation asked for anything: the
+	// control plane relocated it and the object was never re-pointed (a Migrate
+	// that timed out after its restart landed). Restarting it took a healthy
+	// node down, and the reading taken before that restart began, online and on
+	// the target, carried the operation through AwaitingNode into a promote of a
+	// node on its way down (GCP, 2026-12-15). What is left to do for it is the
+	// promote and the re-point, which is where this sends it.
+	if reading.Status == nodeStatusOnline {
 		if arrived, err := r.relocated(ctx, reading, target); err != nil || arrived {
 			return arrived, err
 		}

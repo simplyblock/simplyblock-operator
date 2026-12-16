@@ -231,7 +231,7 @@ func TestPreparingWaitsForTheNameToResolveAndNotOnlyForThePod(t *testing.T) {
 // migration relocates a node that is still online, and the control plane refuses
 // a non-forced restart of one that is not already offline.
 func TestTheRelocationRestartIsAimedAtTheTargetAndForced(t *testing.T) {
-	api := aControlPlane()
+	api := aControlPlane().onTheWorkerItWasOn()
 	r, _ := anOpsWorld(t, api, aWorker(opsTarget, true))
 
 	done, err := performing(t, r, aRelocation(), stepRelocating)
@@ -255,7 +255,7 @@ func TestTheRelocationRestartIsAimedAtTheTargetAndForced(t *testing.T) {
 
 // An operation that states the flag means it, including to turn the default off.
 func TestAStatedForceOutranksTheRelocationsDefault(t *testing.T) {
-	api := aControlPlane()
+	api := aControlPlane().onTheWorkerItWasOn()
 	r, _ := anOpsWorld(t, api, aWorker(opsTarget, true))
 	ops := aRelocation()
 	ops.Spec.Force = ptr.To(false)
@@ -271,7 +271,7 @@ func TestAStatedForceOutranksTheRelocationsDefault(t *testing.T) {
 // A node that has left online after the restart was issued has begun it, which
 // is the observation this step exists to make. There is nothing left to issue.
 func TestTheRelocationIsOverWhenTheNodeHasLeftOnline(t *testing.T) {
-	api := aControlPlane()
+	api := aControlPlane().onTheWorkerItWasOn()
 	r, apiClient := anOpsWorld(t, api, aWorker(opsTarget, true))
 	if _, err := performing(t, r, aRelocation(), stepRelocating); err != nil {
 		t.Fatalf("relocating: %v", err)
@@ -830,5 +830,21 @@ func TestPreparingSaysWhyTheTargetsAgentIsNotReady(t *testing.T) {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the wait reads %q, which does not name %s", err, want)
 		}
+	}
+}
+
+// A node the control plane already has online on the target, under an object
+// that still names the worker it left, is not restarted to get it there.
+func TestANodeAlreadyOnlineOnTheTargetIsNotRestarted(t *testing.T) {
+	api := aControlPlane()
+	r, _ := anOpsWorld(t, api, aWorker(opsTarget, true))
+
+	done, err := performing(t, r, aRelocation(), stepRelocating)
+
+	if err != nil || !done {
+		t.Errorf("done = %v, err = %v, want the step finished with nothing to relocate", done, err)
+	}
+	if len(api.restarts) != 0 {
+		t.Errorf("%d restarts were issued against a node that is where it is wanted", len(api.restarts))
 	}
 }

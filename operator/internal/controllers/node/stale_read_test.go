@@ -58,7 +58,9 @@ func TestAPassReadingTheOperationBeforeTheCallDoesNotCallAgain(t *testing.T) {
 		{"HostMaintenance restarting", simplyblockv1alpha2.StorageNodeOpsActionHostMaintenance,
 			stepRestarting, nodeStatusOffline, "RestartNode", nil},
 		{"Migrate relocating", simplyblockv1alpha2.StorageNodeOpsActionMigrate,
-			stepRelocating, nodeStatusOnline, "RestartNode", relocating},
+			// Offline, as a node whose host is gone: one online on the target
+			// already is not restarted at all.
+			stepRelocating, nodeStatusOffline, "RestartNode", relocating},
 		{"Migrate promoting", simplyblockv1alpha2.StorageNodeOpsActionMigrate,
 			stepPromoting, nodeStatusOnline, "Promote", relocating},
 	}
