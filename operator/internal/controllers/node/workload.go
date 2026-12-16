@@ -367,6 +367,38 @@ func (w *Workload) PodReady(
 	return false, nil
 }
 
+// PodNotReadyBecause says what keeps the worker's storage node API pod from
+// being Ready, for a wait on it to report: the container that is failing and
+// the reason the kubelet gives. A Migrate whose target's agent could not start
+// (its init container ended on a leftover device, lab 2026-12-15) said only
+// that it was waiting on Preparing until it ran out of time; why was in the
+// pod's init log alone.
+func (w *Workload) PodNotReadyBecause(
+	ctx context.Context, namespace, cluster, worker string,
+) (string, error) {
+	pod, found, err := w.agentPodOn(ctx, namespace, cluster, worker)
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "the worker has no storage node API pod yet", nil
+	}
+	statuses := append(append([]corev1.ContainerStatus{}, pod.Status.InitContainerStatuses...),
+		pod.Status.ContainerStatuses...)
+	for _, status := range statuses {
+		switch {
+		case status.State.Waiting != nil && status.State.Waiting.Reason != "" &&
+			status.State.Waiting.Reason != "PodInitializing" && status.State.Waiting.Reason != "ContainerCreating":
+			return fmt.Sprintf("container %s is waiting: %s (restarted %d times)",
+				status.Name, status.State.Waiting.Reason, status.RestartCount), nil
+		case status.State.Terminated != nil && status.State.Terminated.ExitCode != 0:
+			return fmt.Sprintf("container %s ended with exit code %d (restarted %d times)",
+				status.Name, status.State.Terminated.ExitCode, status.RestartCount), nil
+		}
+	}
+	return fmt.Sprintf("pod %s is %s and not Ready", pod.Name, pod.Status.Phase), nil
+}
+
 // SpdkPodGone reports whether the SPDK pod has left the worker, which is what a
 // maintenance window waits for once it has released the budget.
 //

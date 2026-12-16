@@ -22,6 +22,7 @@ package node
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -168,8 +169,8 @@ func TestPreparingWritesTheTargetsConfigurationAndLabelsIt(t *testing.T) {
 	ops.Spec.Migrate.NewSsdPcie = []string{"0000:04:00.0"}
 
 	done, err := performing(t, r, ops, stepPreparing)
-	if err != nil {
-		t.Fatalf("preparing: %v", err)
+	if !blockedOn(err, TargetNotPrepared) {
+		t.Fatalf("preparing: %v, want the step waiting on the target's pod under %s", err, TargetNotPrepared)
 	}
 	if done {
 		t.Error("the step finished before the target's pod was ready")
@@ -803,5 +804,31 @@ func TestATargetRebootingIntoTheStoragePlaneIsWaitedOn(t *testing.T) {
 	done, err := performing(t, r, aRelocation(), stepPreparing)
 	if done || !blockedOn(err, TargetNotPrepared) {
 		t.Errorf("done = %v, err = %v, want the step waiting on %s", done, err, TargetNotPrepared)
+	}
+}
+
+// A target whose agent cannot start is waited on with the container and the
+// kubelet's reason in the message: the step said "waiting on Preparing" for its
+// whole fifteen minutes while the agent's init container was in a crash loop.
+func TestPreparingSaysWhyTheTargetsAgentIsNotReady(t *testing.T) {
+	pod := aReadyStoragePod(opsTarget)
+	pod.Status.Phase = corev1.PodPending
+	pod.Status.Conditions = nil
+	pod.Status.InitContainerStatuses = []corev1.ContainerStatus{{
+		Name: "s-node-api-config-generator", RestartCount: 7,
+		State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}},
+	}}
+	r, _ := anOpsWorld(t, aControlPlane(), aWorker(opsTarget, true), aWorker(opsWorker, true),
+		aPerNodeConfig("PCI_ALLOWED=''\n"), pod, aPublishedName(opsTarget))
+
+	done, err := performing(t, r, aRelocation(), stepPreparing)
+
+	if done || !blockedOn(err, TargetNotPrepared) {
+		t.Fatalf("done = %v, err = %v, want the step waiting on %s", done, err, TargetNotPrepared)
+	}
+	for _, want := range []string{"s-node-api-config-generator", "CrashLoopBackOff"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the wait reads %q, which does not name %s", err, want)
+		}
 	}
 }

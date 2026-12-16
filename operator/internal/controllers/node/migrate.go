@@ -156,7 +156,12 @@ func (r *StorageNodeOpsReconciler) migratePrepare(
 		return false, err
 	}
 	if !ready {
-		return false, nil
+		why, err := r.Workload.PodNotReadyBecause(ctx, node.Namespace, node.Spec.ClusterRef, target)
+		if err != nil {
+			return false, err
+		}
+		return false, blockedf(TargetNotPrepared,
+			"the storage node API pod on target worker %s is not Ready: %s", target, why)
 	}
 
 	// The EndpointSlice is read through an uncached reader. A stale informer cache
