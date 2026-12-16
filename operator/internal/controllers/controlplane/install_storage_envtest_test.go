@@ -16,6 +16,7 @@ package controlplane
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -228,6 +229,10 @@ func TestLocalStorageInstallAgainstAnAPIServer(t *testing.T) {
 		{"I-05 I-06 I-07 the class is reserved for the control plane's namespace", envTheClassIsReserved},
 		{"I-12 a refused SCC binding fails the step with the API server's message", envARefusedSCCBindingFailsTheStep},
 		{"I-15 the database waits for the plugin", envTheDatabaseWaitsForThePlugin},
+		{"I-08 the plugin follows the placement and keeps volume holders", envThePluginFollowsThePlacement},
+		{"I-09 a directory volume is reported once", envADirectoryVolumeIsReported},
+		{"I-10 a released volume of a deleted node is removed", envAnOrphanedVolumeIsRemoved},
+		{"I-11 objects deleted by hand come back", envDeletedObjectsComeBack},
 	} {
 		if !t.Run(tc.name, func(t *testing.T) { tc.run(t, c) }) {
 			// The scenarios build on each other's objects.
@@ -409,6 +414,143 @@ func envTheDatabaseWaitsForThePlugin(t *testing.T, c client.Client) {
 	if err := c.Get(ctx, client.ObjectKey{Namespace: cp.Namespace, Name: ComponentFDBCluster}, db); err != nil {
 		t.Fatalf("the FoundationDBCluster was not applied once the plugin served: %v (step %s)",
 			err, refreshed(t, c, cp).Status.Step.State)
+	}
+}
+
+// envPV creates a PV of the driver on node, in phase, carrying the
+// provisioner's finalizer, and removes it when the subtest ends.
+func envPV(t *testing.T, c client.Client, name, node, backing string, phase corev1.PersistentVolumePhase) {
+	t.Helper()
+	ctx := context.Background()
+	pv := driverPV(name, LocalStorageDriverName, node, backing, phase)
+	pv.Spec.Capacity = corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("10G")}
+	pv.Spec.AccessModes = []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce}
+	pv.Status = corev1.PersistentVolumeStatus{}
+	if err := c.Create(ctx, pv); err != nil {
+		t.Fatal(err)
+	}
+	pv.Status.Phase = phase
+	if err := c.Status().Update(ctx, pv); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		var left corev1.PersistentVolume
+		if c.Get(ctx, client.ObjectKey{Name: name}, &left) != nil {
+			return
+		}
+		left.Finalizers = nil
+		_ = c.Update(ctx, &left)
+		_ = c.Delete(ctx, &left)
+	})
+}
+
+// envThePluginFollowsThePlacement: the FoundationDB selector changes, the
+// DaemonSet's affinity follows, and a node holding a volume stays (I-08).
+func envThePluginFollowsThePlacement(t *testing.T, c client.Client) {
+	ctx := context.Background()
+	envPV(t, c, "pv-holder", "holder", "LoopFile", corev1.VolumeBound)
+	r, _ := envReconciler(c, false)
+	cp := refreshed(t, c, envInstalled)
+	cp.Spec.Source.Local.NodeSelector = map[string]string{"role": "cp"}
+	for _, selector := range []string{"fdb-1", "fdb-2"} {
+		cp.Spec.Source.Local.FoundationDB = &simplyblockv1alpha2.FoundationDBSpec{
+			NodeSelector: map[string]string{"role": selector},
+		}
+		if err := r.applyLocalStorage(ctx, cp); err != nil {
+			t.Fatal(err)
+		}
+		var ds appsv1.DaemonSet
+		if err := c.Get(ctx, client.ObjectKey{Namespace: LocalStorageNamespace, Name: localStorageName}, &ds); err != nil {
+			t.Fatal(err)
+		}
+		terms := requiredTerms(&ds)
+		if len(terms) != 3 || terms[1].MatchExpressions[0].Values[0] != selector ||
+			terms[2].MatchFields[0].Values[0] != "holder" {
+			t.Fatalf("terms = %+v, want the control plane, %s, and the holder", terms, selector)
+		}
+	}
+	// The next scenarios read an unconstrained placement.
+	if err := r.applyLocalStorage(ctx, refreshed(t, c, envInstalled)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// envADirectoryVolumeIsReported: a directory volume's node is listed and
+// announced once (I-09).
+func envADirectoryVolumeIsReported(t *testing.T, c client.Client) {
+	createTemporarily(t, c, readyNode("dir-node", corev1.ConditionTrue))
+	envPV(t, c, "pv-dir", "dir-node", "Directory", corev1.VolumeBound)
+	r, rec := envReconciler(c, false)
+	var got localStorageReport
+	for range 2 {
+		var err error
+		if got, err = r.observeLocalStorage(context.Background(), envInstalled); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !slices.Contains(got.status.UnboundedNodes, "dir-node") {
+		t.Fatalf("unboundedNodes = %v", got.status.UnboundedNodes)
+	}
+	if n := rec.count(ControlPlaneVolumeUnbounded); n != 1 {
+		t.Fatalf("%d ControlPlaneVolumeUnbounded events, want 1", n)
+	}
+}
+
+// envAnOrphanedVolumeIsRemoved: a released volume of a deleted node goes, one
+// of a node that exists stays (I-10).
+func envAnOrphanedVolumeIsRemoved(t *testing.T, c client.Client) {
+	ctx := context.Background()
+	createTemporarily(t, c, readyNode("kept-node", corev1.ConditionTrue))
+	envPV(t, c, "pv-kept", "kept-node", "LoopFile", corev1.VolumeReleased)
+	envPV(t, c, "pv-gone", "gone-node", "LoopFile", corev1.VolumeReleased)
+	r, rec := envReconciler(c, false)
+	if _, err := r.observeLocalStorage(ctx, envInstalled); err != nil {
+		t.Fatal(err)
+	}
+	// The API server adds its own kubernetes.io/pv-protection finalizer, which
+	// the pv-protection controller clears once the PV is not Bound. Envtest
+	// runs no controller, so the operator's part is what is checked: its
+	// provisioner's finalizer gone and the deletion requested.
+	var gone corev1.PersistentVolume
+	err := c.Get(ctx, client.ObjectKey{Name: "pv-gone"}, &gone)
+	switch {
+	case apierrors.IsNotFound(err):
+	case err != nil:
+		t.Fatal(err)
+	case gone.DeletionTimestamp == nil || slices.Contains(gone.Finalizers, provisionerFinalizer):
+		t.Fatalf("the volume of the deleted node was not removed: finalizers %v, deletion %v",
+			gone.Finalizers, gone.DeletionTimestamp)
+	}
+	if err := c.Get(ctx, client.ObjectKey{Name: "pv-kept"}, &corev1.PersistentVolume{}); err != nil {
+		t.Fatalf("the volume of an existing node was removed: %v", err)
+	}
+	if rec.count(ControlPlaneVolumeOrphanRemoved) != 1 {
+		t.Fatal("no ControlPlaneVolumeOrphanRemoved event")
+	}
+}
+
+// envDeletedObjectsComeBack: the driver's objects deleted by hand are put
+// back on the next pass (I-11). Envtest runs no namespace controller, so the
+// namespace's contents are deleted rather than the namespace itself.
+func envDeletedObjectsComeBack(t *testing.T, c client.Client) {
+	ctx := context.Background()
+	for _, o := range []client.Object{
+		&appsv1.DaemonSet{ObjectMeta: metav1.ObjectMeta{Name: localStorageName, Namespace: LocalStorageNamespace}},
+		&rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Name: localStorageName, Namespace: LocalStorageNamespace}},
+		&corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: localStorageName, Namespace: LocalStorageNamespace}},
+		&storagev1.CSIDriver{ObjectMeta: metav1.ObjectMeta{Name: LocalStorageDriverName}},
+		&storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: LocalStorageClassName}},
+	} {
+		if err := c.Delete(ctx, o); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, _ := envReconciler(c, false)
+	if err := r.applyLocalStorage(ctx, envInstalled); err != nil {
+		t.Fatal(err)
+	}
+	if objs := driverObjects(t, c); len(objs) != 11 {
+		t.Fatalf("driver objects = %v, want all 11 back", objs)
 	}
 }
 

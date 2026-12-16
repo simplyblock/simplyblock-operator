@@ -22,6 +22,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -102,6 +103,10 @@ type ControlPlaneReconciler struct {
 	// OperatorSubject names the operator's own account. Nil asks the API
 	// server through a SelfSubjectReview.
 	OperatorSubject func(context.Context) (rbacv1.Subject, error)
+
+	// announced holds what this process has already reported once: the
+	// unbounded volumes and the nodes lacking a ready storage plugin.
+	announced sync.Map
 }
 
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=controlplanes,verbs=get;list;watch;create;update;patch;delete
@@ -476,6 +481,15 @@ func (r *ControlPlaneReconciler) steadyState(
 	if err != nil {
 		return ctrl.Result{}, err
 	}
+	var localStorage *simplyblockv1alpha2.ControlPlaneLocalStorageStatus
+	if usesLocalStorage(cp) {
+		report, err := r.observeLocalStorage(ctx, cp)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		components = append(components, report.component)
+		localStorage = &report.status
+	}
 	r.recordComponents(cp.Namespace, components)
 
 	phase, reason := derivePhase(ok, message, components)
@@ -487,15 +501,16 @@ func (r *ControlPlaneReconciler) steadyState(
 	}
 
 	return ctrl.Result{RequeueAfter: steadyStateInterval}, r.publish(ctx, cp, statusUpdate{
-		phase:      phase,
-		message:    reason,
-		endpoint:   access.endpoint,
-		version:    r.version(ctx, access),
-		components: components,
-		probed:     true,
-		installed:  true,
-		peerAPI:    peer,
-		conditions: scaleConditions(cp, scale),
+		phase:        phase,
+		message:      reason,
+		endpoint:     access.endpoint,
+		version:      r.version(ctx, access),
+		components:   components,
+		localStorage: localStorage,
+		probed:       true,
+		installed:    true,
+		peerAPI:      peer,
+		conditions:   scaleConditions(cp, scale),
 	})
 }
 
@@ -595,6 +610,10 @@ type statusUpdate struct {
 	version    string
 	components []simplyblockv1alpha2.ControlPlaneComponentStatus
 
+	// localStorage is the local storage driver's report, set while the
+	// control plane's class is the driver's and nil otherwise.
+	localStorage *simplyblockv1alpha2.ControlPlaneLocalStorageStatus
+
 	// probed says whether this pass ran the readiness probe, which is what makes
 	// status.lastChecked mean what it says.
 	probed bool
@@ -622,6 +641,7 @@ func (r *ControlPlaneReconciler) publish(
 		status.Endpoint = update.endpoint
 		status.Components = update.components
 		status.PeerAPI = update.peerAPI
+		status.LocalStorage = update.localStorage
 		if update.version != "" {
 			status.Version = update.version
 		}
