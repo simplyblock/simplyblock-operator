@@ -109,6 +109,13 @@ spec:
         secretRef:
           name: simplyblock-grafana-secrets
       {{- end }}
+      {{- with (.Values.controlplane.alerting | default dict).configSecret }}
+      # The Alertmanager's own configuration, which replaces the default that
+      # delivers alerts nowhere.
+      alerting:
+        configSecretRef:
+          name: {{ . | quote }}
+      {{- end }}
       {{- if .Values.controlplane.nodeSelector.create }}
       nodeSelector:
         {{ .Values.controlplane.nodeSelector.key }}: {{ .Values.controlplane.nodeSelector.value | quote }}

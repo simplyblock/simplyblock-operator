@@ -53,11 +53,12 @@ const (
 	PrometheusOperatorOverlap = "PrometheusOperatorOverlap"
 )
 
-// openShiftPrometheus names the namespaced operator on the Prometheus resource.
+// openShiftPrometheus names the namespaced operator on the Prometheus and the
+// Alertmanager resources.
 func openShiftPrometheus(cp *simplyblockv1alpha2.ControlPlane, objects []client.Object) []client.Object {
 	kept := objects[:0:0]
 	for _, o := range objects {
-		if u, ok := o.(*unstructured.Unstructured); ok && u.GroupVersionKind() == prometheusGVK {
+		if u, ok := o.(*unstructured.Unstructured); ok && (u.GroupVersionKind() == prometheusGVK || u.GroupVersionKind() == alertmanagerGVK) {
 			u = u.DeepCopy()
 			annotations := u.GetAnnotations()
 			if annotations == nil {

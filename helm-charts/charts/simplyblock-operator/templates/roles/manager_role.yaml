@@ -327,6 +327,7 @@ rules:
 - apiGroups:
   - monitoring.coreos.com
   resources:
+  - alertmanagers
   - podmonitors
   - prometheuses
   - prometheusrules

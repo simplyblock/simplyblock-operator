@@ -149,7 +149,7 @@ func TestNoTwoInstallAlertsShareAName(t *testing.T) {
 	seen := map[string]string{}
 	for _, o := range managementAPIObjects(localControlPlane()) {
 		u, ok := o.(*unstructured.Unstructured)
-		if !ok || u.GetKind() != "PrometheusRule" {
+		if !ok || u.GetKind() != prometheusRuleGVK.Kind {
 			continue
 		}
 		for name := range rulesOf(t, u) {

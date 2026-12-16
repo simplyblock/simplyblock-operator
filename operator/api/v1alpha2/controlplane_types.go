@@ -298,6 +298,13 @@ type LocalControlPlane struct {
 	// +optional
 	Observability *ControlPlaneObservability `json:"observability,omitempty"`
 
+	// Alerting configures the Alertmanager that receives the alerts the
+	// control plane's Prometheus evaluates. It runs whenever that Prometheus
+	// does. Absent runs it with the default configuration, which groups and
+	// deduplicates the alerts but delivers them to no receiver.
+	// +optional
+	Alerting *ControlPlaneAlerting `json:"alerting,omitempty"`
+
 	// Prerequisites says which cluster add-ons the operator installs when the
 	// cluster lacks them. One left false is checked for and never installed.
 	// +kubebuilder:default={}
@@ -448,6 +455,31 @@ type ControlPlaneObservability struct {
 	// Secret that does not exist does not start.
 	// +optional
 	SecretRef *corev1.LocalObjectReference `json:"secretRef,omitempty"`
+}
+
+// ControlPlaneAlerting is where the Alertmanager sends what Prometheus fires.
+//
+// Receivers come from one of two places. ConfigSecretRef replaces the whole
+// configuration. Without it, the operator writes a default configuration and
+// merges in every AlertmanagerConfig in this namespace labelled
+// storage.simplyblock.io/alertmanager=simplyblock, which is how a receiver is
+// added without taking over the routing.
+// +kubebuilder:validation:XValidation:rule="!has(self.configSecretRef) || (has(self.configSecretRef.name) && size(self.configSecretRef.name) > 0)",message="configSecretRef.name must not be empty"
+type ControlPlaneAlerting struct {
+	// ConfigSecretRef names a Secret in this namespace holding a complete
+	// Alertmanager configuration under the key alertmanager.yaml. It replaces
+	// the default configuration, including its grouping and inhibition rules.
+	// +optional
+	ConfigSecretRef *corev1.LocalObjectReference `json:"configSecretRef,omitempty"`
+}
+
+// AlertmanagerConfigSecret is the Secret holding the Alertmanager's own
+// configuration, or "" for the default one the operator writes.
+func (l *LocalControlPlane) AlertmanagerConfigSecret() string {
+	if l == nil || l.Alerting == nil || l.Alerting.ConfigSecretRef == nil {
+		return ""
+	}
+	return l.Alerting.ConfigSecretRef.Name
 }
 
 // MonitoringEnabled reports whether the control plane is to provision the

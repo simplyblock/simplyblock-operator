@@ -772,6 +772,12 @@ controlplane:
     # Required in practice for the `managed` profile.
     storageNodeImage: ""
 
+  alerting:
+    # -- Name of a Secret in the release namespace holding a complete Alertmanager configuration
+    # under the key `alertmanager.yaml`. It replaces the default configuration, which delivers
+    # alerts to no receiver. Empty keeps the default; a receiver can then be added with an
+    # AlertmanagerConfig labelled `storage.simplyblock.io/alertmanager: simplyblock`.
+    configSecret: ""
   observability:
     # -- Installs the observability stack, including the MongoDB and OpenSearch subcharts.
     enabled: false

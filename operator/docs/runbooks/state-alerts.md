@@ -39,10 +39,9 @@ StorageCluster's phase shows `Rebalancing` or `Shrinking` in place of `Degraded`
 so the cluster's degraded, read-only and suspended alerts read the control
 plane's status instead.
 
-> **Alerts are evaluated but not yet delivered.** The install does not run an
-> Alertmanager yet, so a firing alert shows only in the Prometheus UI
-> (`/alerts`) and its `ALERTS` series. Routing to receivers comes with the
-> Alertmanager.
+Prometheus sends every firing alert to the install's Alertmanager. Its default
+configuration delivers to no receiver. [Delivering alerts](alerting.md) explains
+how to add one.
 
 ### Storage nodes
 
@@ -142,7 +141,6 @@ describes what each state means and what to do when a node stays fenced.
 
 ## What is not covered yet
 
-- **Delivery.** There is no Alertmanager.
 - **Lasting problems the control plane only logs.** A degraded journal, a
   failing lvstore member, a blocked migration and the management node's own
   load or API latency have no state field or gauge in the management API yet
