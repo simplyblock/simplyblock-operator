@@ -145,6 +145,29 @@ func TestNodeGetInfoReportsNoLimitByDefault(t *testing.T) {
 	}
 }
 
+// Regression: #1090. The storage-node slot labels are not topology keys.
+//
+// kubelet records a plugin's keys in the CSINode once, at registration, and
+// the operator adds and removes these labels as storage nodes come and go. A
+// key added later never reached the CSINode, so the controller never saw the
+// slot, and a key removed later stayed in it, which external-provisioner
+// answers by failing CreateVolume for every claim on that worker. The
+// controller reads the labels off the selected Node instead.
+func TestNodeGetInfoDoesNotPublishTheStorageNodeSlots(t *testing.T) {
+	slot := kube.LabelStorageNodeUUIDPrefix + "6c8b0f4e-1f0a-4a44-9b8e-1d3c2a7f9e10.0"
+	ns := topologyServer(t, labeledNode(map[string]string{slot: "9da282c7-fb74-444e-afda-dccffdb55fcb"}))
+
+	segments := ns.buildAccessibleTopology(context.Background())
+
+	if got, ok := segments[slot]; ok {
+		t.Errorf("the node publishes %s=%q as a topology key; it goes stale in the CSINode when the slot changes",
+			slot, got)
+	}
+	if got := segments[csicommon.TopologyKeyZoneStable]; got != "zone-a" {
+		t.Errorf("the zone segment is %q, want zone-a", got)
+	}
+}
+
 // Regression: #1090. The per-pool allowed-node labels are not topology keys.
 //
 // kubelet records a plugin's keys in the CSINode once, at registration, and the

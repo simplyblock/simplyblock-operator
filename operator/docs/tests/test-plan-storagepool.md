@@ -94,6 +94,10 @@ File: `operator/internal/controllers/pool/storagepool_controller_test.go`,
 | U-131 | A requested class deleted out of band is not recreated                                                                                                          | Negative   | TestARequestedClassIsNotRecreatedOnceDeleted                                   |
 | U-132 | A requested class of a DHCHAP pool with allowed nodes carries `dhchap_node_selector`                                                                            | Positive   | TestARequestedClassCarriesTheDHCHAPSelector                                    |
 | U-133 | A supercluster DHCHAP pool: the class is not written before its selector key exists                                                                             | Regression | TestASuperclusterPoolsClassWaitsForTheDHCHAPSelector                           |
+| U-134 | A pNFS pool for buckets: the class carries `fstype: pnfs` and binds `Immediate` as stated                                                                       | Positive   | TestAPNFSPoolForBucketsGetsAPNFSClassBindingImmediate                          |
+| U-135 | Schema: a pNFS pool is admitted bare, binding either way, with a width of 1, with client-side features off, and with DHCHAP alone                               | Positive   | TestPNFSPoolRulesInTheSchema                                                   |
+| U-136 | Schema: a pNFS pool with a `stripeWidth` of 2 or more, client-side compression, or client-side deduplication is refused                                         | Negative   | TestPNFSPoolRulesInTheSchema                                                   |
+| U-137 | Schema: a pNFS pool with `allowedNodes` is refused, on create and when added later                                                                              | Negative   | TestPNFSPoolRulesInTheSchema                                                   |
 
 ### The Allowed-Node Label (today's controller)
 
