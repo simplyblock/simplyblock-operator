@@ -8,6 +8,7 @@ package prerequisites
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -48,7 +49,7 @@ func certManagerController(ns string) *appsv1.Deployment {
 func TestIssuerChainIsCreatedWhereMissing(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(clientgoscheme.Scheme).
 		WithObjects(certManagerController("security")).Build()
-	if err := EnsureCertManagerIssuerChain(context.Background(), c, "simplyblock"); err != nil {
+	if err := EnsureCertManagerIssuerChain(context.Background(), c, "simplyblock", CAChain{}); err != nil {
 		t.Fatalf("EnsureCertManagerIssuerChain: %v", err)
 	}
 	if get(t, c, clusterIssuerGVK, "", SelfSignedIssuerName) == nil {
@@ -77,7 +78,7 @@ func TestCACertificateFollowsClusterResourceNamespace(t *testing.T) {
 		Args: []string{"--v=2", "--cluster-resource-namespace=pki"},
 	}}
 	c := fake.NewClientBuilder().WithScheme(clientgoscheme.Scheme).WithObjects(d).Build()
-	if err := EnsureCertManagerIssuerChain(context.Background(), c, "simplyblock"); err != nil {
+	if err := EnsureCertManagerIssuerChain(context.Background(), c, "simplyblock", CAChain{}); err != nil {
 		t.Fatalf("EnsureCertManagerIssuerChain: %v", err)
 	}
 	if get(t, c, certificateGVK, "pki", caCertificateName) == nil {
@@ -93,7 +94,7 @@ func TestPodNamespaceReferenceMeansControllerNamespace(t *testing.T) {
 		Args: []string{"--cluster-resource-namespace=$(POD_NAMESPACE)"},
 	}}
 	c := fake.NewClientBuilder().WithScheme(clientgoscheme.Scheme).WithObjects(d).Build()
-	if err := EnsureCertManagerIssuerChain(context.Background(), c, "simplyblock"); err != nil {
+	if err := EnsureCertManagerIssuerChain(context.Background(), c, "simplyblock", CAChain{}); err != nil {
 		t.Fatalf("EnsureCertManagerIssuerChain: %v", err)
 	}
 	if get(t, c, certificateGVK, "certmanager", caCertificateName) == nil {
@@ -108,7 +109,7 @@ func TestAnExistingCAIssuerIsLeftAlone(t *testing.T) {
 	existing.SetGroupVersionKind(clusterIssuerGVK)
 	existing.SetName(CAIssuerName)
 	c := fake.NewClientBuilder().WithScheme(clientgoscheme.Scheme).WithObjects(existing).Build()
-	if err := EnsureCertManagerIssuerChain(context.Background(), c, "simplyblock"); err != nil {
+	if err := EnsureCertManagerIssuerChain(context.Background(), c, "simplyblock", CAChain{}); err != nil {
 		t.Fatalf("EnsureCertManagerIssuerChain: %v", err)
 	}
 	if get(t, c, clusterIssuerGVK, "", SelfSignedIssuerName) != nil {
@@ -143,6 +144,78 @@ func TestCAChainUsesTheConfiguredRootIssuer(t *testing.T) {
 	}
 	if get(t, c, certificateGVK, "simplyblock", operatorClientCertificateName) != nil {
 		t.Error("EnsureCAChain applied a namespaced Certificate the chart owns")
+	}
+}
+
+func selfSignedCAIssuer() *unstructured.Unstructured {
+	u := &unstructured.Unstructured{Object: map[string]any{"spec": map[string]any{"selfSigned": map[string]any{}}}}
+	u.SetGroupVersionKind(clusterIssuerGVK)
+	u.SetName(CAIssuerName)
+	return u
+}
+
+// Regression: 2026-12-16-self-signed-ca-issuer: a self-signed ClusterIssuer
+// made by hand under the CA issuer's name was taken for a chain somebody owns.
+// Every certificate it signed was its own CA, the operator refused the
+// management API's, and the ControlPlane waited for the API with nothing
+// saying why. It is reported, and nothing is created beside it or changed.
+func TestASelfSignedCAIssuerIsReported(t *testing.T) {
+	c := fake.NewClientBuilder().WithScheme(clientgoscheme.Scheme).
+		WithObjects(certManagerController("cert-manager"), selfSignedCAIssuer()).Build()
+	err := EnsureCertManagerIssuerChain(context.Background(), c, "simplyblock", CAChain{})
+	if !errors.Is(err, ErrSelfSignedCAIssuer) {
+		t.Fatalf("EnsureCertManagerIssuerChain = %v, want ErrSelfSignedCAIssuer", err)
+	}
+	issuer := get(t, c, clusterIssuerGVK, "", CAIssuerName)
+	if _, still, _ := unstructured.NestedMap(issuer.Object, "spec", "selfSigned"); !still {
+		t.Error("the issuer was changed; it is only reported")
+	}
+	if get(t, c, clusterIssuerGVK, "", SelfSignedIssuerName) != nil ||
+		get(t, c, certificateGVK, "cert-manager", caCertificateName) != nil ||
+		get(t, c, certificateGVK, "simplyblock", caBundleCertificateName) != nil {
+		t.Error("part of a chain was created beside an issuer that cannot use it")
+	}
+}
+
+// The ControlPlane reconcile builds the chain from the configured root, as
+// the keeper does: with the default root, whichever of the two ran first
+// decided who signs the CA.
+func TestTheReconcileUsesTheConfiguredRoot(t *testing.T) {
+	c := fake.NewClientBuilder().WithScheme(clientgoscheme.Scheme).
+		WithObjects(certManagerController("cert-manager")).Build()
+	chain := CAChain{RootIssuer: "corporate-root", CreateRoot: false}
+	if err := EnsureCertManagerIssuerChain(context.Background(), c, "simplyblock", chain); err != nil {
+		t.Fatalf("EnsureCertManagerIssuerChain: %v", err)
+	}
+	ca := get(t, c, certificateGVK, "cert-manager", caCertificateName)
+	if ca == nil {
+		t.Fatal("the CA Certificate was not created")
+	}
+	if root, _, _ := unstructured.NestedString(ca.Object, "spec", "issuerRef", "name"); root != "corporate-root" {
+		t.Errorf("the CA is signed by %q, want the configured root", root)
+	}
+	if get(t, c, clusterIssuerGVK, "", SelfSignedIssuerName) != nil {
+		t.Error("the default self-signed root was created although the configured chain creates none")
+	}
+}
+
+// Values that name the CA issuer itself as the root would have the CA
+// Certificate signed by the issuer that reads it, which never issues.
+func TestARootNamedAfterTheCAIssuerIsNotUsedAsTheRoot(t *testing.T) {
+	c := fake.NewClientBuilder().WithScheme(clientgoscheme.Scheme).
+		WithObjects(certManagerController("cert-manager")).Build()
+	if err := EnsureCAChain(context.Background(), c, CAChain{RootIssuer: CAIssuerName, CreateRoot: false}); err != nil {
+		t.Fatalf("EnsureCAChain: %v", err)
+	}
+	ca := get(t, c, certificateGVK, "cert-manager", caCertificateName)
+	if ca == nil {
+		t.Fatal("the CA Certificate was not created")
+	}
+	if n, _, _ := unstructured.NestedString(ca.Object, "spec", "issuerRef", "name"); n != SelfSignedIssuerName {
+		t.Errorf("CA issuerRef = %q, want %q", n, SelfSignedIssuerName)
+	}
+	if get(t, c, clusterIssuerGVK, "", SelfSignedIssuerName) == nil {
+		t.Error("the operator's self-signed root was not created")
 	}
 }
 
