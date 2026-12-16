@@ -11,7 +11,6 @@ rules:
   - ""
   resources:
   - configmaps
-  - namespaces
   - persistentvolumeclaims
   - secrets
   - serviceaccounts
@@ -24,6 +23,14 @@ rules:
   - patch
   - update
   - watch
+- apiGroups:
+  - ""
+  resources:
+  - namespaces
+  verbs:
+  - create
+  - get
+  - patch
 - apiGroups:
   - ""
   resources:
@@ -48,10 +55,10 @@ rules:
   - persistentvolumes
   verbs:
   - create
+  - delete
   - get
   - list
   - patch
-  - update
   - watch
 - apiGroups:
   - ""
@@ -90,12 +97,8 @@ rules:
   - validatingadmissionpolicybindings
   verbs:
   - create
-  - delete
   - get
-  - list
   - patch
-  - update
-  - watch
 - apiGroups:
   - apiextensions.k8s.io
   resources:

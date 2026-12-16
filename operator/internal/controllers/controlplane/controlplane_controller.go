@@ -133,14 +133,15 @@ type ControlPlaneReconciler struct {
 // +kubebuilder:rbac:groups=admissionregistration.k8s.io,resources=mutatingwebhookconfigurations;validatingwebhookconfigurations,verbs=get;create;patch
 
 // The control plane's local storage driver (design-controlplane-storage.md
-// §7.3) runs in a namespace of its own, which the operator creates and removes,
-// and its class is reserved by an admission policy. A volume whose node is gone
-// loses its finalizer through an update of the PV. The plugin's DaemonSet is
-// written through a Role the operator binds to itself in that namespace
+// §7.3) runs in a namespace of its own, which the operator applies, and its
+// class is reserved by an admission policy the operator applies too. Neither is
+// read back or removed. A volume whose node is gone loses its finalizer through
+// a patch of the PV and is then deleted. The plugin's DaemonSet is written
+// through a Role the operator binds to itself in that namespace
 // (localStorageInstallerRole), so the DaemonSet writes above stay namespaced.
-// +kubebuilder:rbac:groups="",resources=namespaces,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=admissionregistration.k8s.io,resources=validatingadmissionpolicies;validatingadmissionpolicybindings,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups="",resources=persistentvolumes,verbs=get;list;watch;update
+// +kubebuilder:rbac:groups="",resources=namespaces,verbs=get;create;patch
+// +kubebuilder:rbac:groups=admissionregistration.k8s.io,resources=validatingadmissionpolicies;validatingadmissionpolicybindings,verbs=get;create;patch
+// +kubebuilder:rbac:groups="",resources=persistentvolumes,verbs=get;list;watch;patch;delete
 // AwaitingStorage reads the capacity the plugin publishes, and the operator
 // learns its own account for the installer binding from a SelfSubjectReview.
 // +kubebuilder:rbac:groups=storage.k8s.io,resources=csistoragecapacities,verbs=get;list;watch
