@@ -44,6 +44,16 @@ const (
 	// plugin cannot start or stop (design-controlplane-storage.md §9).
 	ControlPlaneStorageUnavailable = "ControlPlaneStorageUnavailable"
 
+	// ControlPlaneVolumeUnbounded is a control-plane volume provisioned as a
+	// directory, because its node provides no loop devices, so nothing limits
+	// its size. It is emitted once per volume per operator process.
+	ControlPlaneVolumeUnbounded = "ControlPlaneVolumeUnbounded"
+
+	// ControlPlaneVolumeOrphanRemoved is a released control-plane volume whose
+	// node no longer exists, whose PV the operator removed (§6.8 of
+	// design-controlplane-storage.md). Its data went with the node.
+	ControlPlaneVolumeOrphanRemoved = "ControlPlaneVolumeOrphanRemoved"
+
 	// InstallationFailed is an installation step that cannot finish: the index
 	// backfill Job has used up its attempts. The install stops rather than
 	// retrying on an interval, and this is the event that says so.

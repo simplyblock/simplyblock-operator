@@ -226,14 +226,14 @@ Put the two steps at the head of the installation graph in `operator/internal/co
 **Conflicts with:** W-10
 **Labels:** operator, enhancement, medium
 **Design:** §4.2, §6.8, §9
-**Scenarios:** U-61, U-62, U-63, U-64, U-65, U-66, U-67, U-68, U-69, I-08, I-09, I-10, I-11
+**Scenarios:** U-61, U-62, U-63, U-64, U-65, U-66, U-67, U-68, U-69, U-119, U-120, U-121, I-08, I-09, I-10, I-11
 **Size:** M
 
 On every pass while the class is `simplyblock-controlplane-storage`, derive `status.localStorage.unboundedNodes` from the driver's PVs, report the DaemonSet as the non-essential component `controlplane-storage`, and remove each PV of the driver that is `Released` or `Failed` and whose node affinity names a node with no `Node` object, by stripping `external-provisioner.volume.kubernetes.io/finalizer` and deleting it. Emit `ControlPlaneVolumeUnbounded` once per PV per process, `ControlPlaneStorageUnavailable`, and `ControlPlaneVolumeOrphanRemoved`, and export the three `simplyblock_controlplane_storage_*` metrics of design §9.
 
 **Acceptance criteria**
 
-- [ ] U-61 to U-69 pass
+- [ ] U-61 to U-69 and U-119 to U-121 pass
 - [ ] I-08 to I-11 pass against envtest
 - [ ] The three metrics appear on the operator's `/metrics` with the labels of design §9
 

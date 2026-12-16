@@ -127,21 +127,24 @@ File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` 
 | U-116 | The steady state re-applies the driver's objects while its class is in use, and neither reads its volumes nor writes its objects for another class or none                  | Positive + Negative | `TestSteadyStateReappliesTheDriverOnlyForItsClass`      |
 | U-117 | A node holding a volume of the driver keeps the plugin after the placement stops naming it, read from the PV's node affinity                                                | Positive            | `TestTheDriversVolumesPlaceThePlugin`                   |
 | U-118 | Objects in the plugin's namespace carry the managed-by label and no owner reference to the ControlPlane in another namespace                                                | Positive            | `TestTheLocalClassIsRecordedAndItsDriverApplied`        |
+| U-119 | The steady state publishes `status.localStorage` and the `controlplane-storage` component while the driver's class is in use, and neither for another class                 | Positive + Negative | `TestSteadyStatePublishesLocalStorage`                  |
+| U-120 | The three `simplyblock_controlplane_storage_*` metrics carry the labels of design §9 and the counts of the pass                                                             | Positive            | `TestTheDriversMetricsCarryTheirLabels`                 |
+| U-121 | A directory volume is announced with `ControlPlaneVolumeUnbounded` once per operator process, however many passes see it                                                    | Boundary            | `TestAnUnboundedVolumeIsAnnouncedOncePerProcess`        |
 ### Status and Orphaned PVs (design §4.2, §6.8)
 
 File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` (planned)
 
-| #    | Scenario                                                                                                                                 | Type     | Test |
-|------|------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
-| U-61 | No PVs of the driver: `status.localStorage.unboundedNodes` is empty                                                                      | Boundary | —    |
-| U-62 | A directory PV on node B and a loop-file PV on node A: `unboundedNodes` is `[B]`                                                         | Positive | —    |
-| U-63 | Two directory PVs on one node: the node is listed once, and the list is sorted                                                           | Boundary | —    |
-| U-64 | PVs of other drivers are ignored, even with the backing attribute set                                                                    | Negative | —    |
-| U-65 | Component `controlplane-storage` at zero ready makes the control plane Degraded, not Unavailable                                         | Boundary | —    |
-| U-66 | A `Released` PV whose node has no `Node` object: the finalizer is removed, the PV deleted, and `ControlPlaneVolumeOrphanRemoved` emitted | Positive | —    |
-| U-67 | The node exists but is `NotReady`: the PV is untouched, with no write recorded by the fake client                                        | Negative | —    |
-| U-68 | The node is gone but the PV is `Bound`: untouched                                                                                        | Negative | —    |
-| U-69 | A PV of another driver whose node is gone: untouched                                                                                     | Negative | —    |
+| #    | Scenario                                                                                                                                 | Type     | Test                                            |
+|------|------------------------------------------------------------------------------------------------------------------------------------------|----------|-------------------------------------------------|
+| U-61 | No PVs of the driver: `status.localStorage.unboundedNodes` is empty                                                                      | Boundary | `TestUnboundedNodesAreTheDirectoryVolumesNodes` |
+| U-62 | A directory PV on node B and a loop-file PV on node A: `unboundedNodes` is `[B]`                                                         | Positive | `TestUnboundedNodesAreTheDirectoryVolumesNodes` |
+| U-63 | Two directory PVs on one node: the node is listed once, and the list is sorted                                                           | Boundary | `TestUnboundedNodesAreTheDirectoryVolumesNodes` |
+| U-64 | PVs of other drivers are ignored, even with the backing attribute set                                                                    | Negative | `TestUnboundedNodesAreTheDirectoryVolumesNodes` |
+| U-65 | Component `controlplane-storage` at zero ready makes the control plane Degraded, not Unavailable                                         | Boundary | `TestAPluginAtZeroDegradesTheControlPlane`      |
+| U-66 | A `Released` PV whose node has no `Node` object: the finalizer is removed, the PV deleted, and `ControlPlaneVolumeOrphanRemoved` emitted | Positive | `TestAReleasedVolumeOfAGoneNodeIsRemoved`       |
+| U-67 | The node exists but is `NotReady`: the PV is untouched, with no write recorded by the fake client                                        | Negative | `TestVolumesThatMayStillServeAreLeftAlone`      |
+| U-68 | The node is gone but the PV is `Bound`: untouched                                                                                        | Negative | `TestVolumesThatMayStillServeAreLeftAlone`      |
+| U-69 | A PV of another driver whose node is gone: untouched                                                                                     | Negative | `TestVolumesThatMayStillServeAreLeftAlone`      |
 ### local-path Retirement (design §4.3, §11)
 
 File: `operator/internal/controllers/controlplane/prerequisites_test.go`
@@ -276,13 +279,13 @@ The ControlPlane reconcile loop runs against `envtest`, whose API server enforce
 | I-07 | A PVC naming the class in the plugin's own namespace is rejected                              | Negative | `TestLocalStorageInstallAgainstAnAPIServer` |
 ### Placement, Status, and Orphans (design §4.2, §6.2, §6.8)
 
-| #    | Scenario                                                                                                                                                 | Type     | Test                                        |
-|------|----------------------------------------------------------------------------------------------------------------------------------------------------------|----------|---------------------------------------------|
-| I-08 | The FoundationDB node selector changes: the DaemonSet's affinity follows, and a node still holding a PV of the driver stays in it                        | Positive | —                                           |
-| I-09 | A directory PV is created: `status.localStorage.unboundedNodes` names its node, and `ControlPlaneVolumeUnbounded` is recorded once                       | Positive | —                                           |
-| I-10 | A `Released` PV for a deleted Node is removed. A `Released` PV for an existing Node is kept                                                              | Positive | —                                           |
-| I-11 | The plugin's namespace is deleted: the next pass recreates it and its objects                                                                            | Negative | —                                           |
-| I-12 | OpenShift API groups served and the SCC binding forbidden: the step fails with the API server's message, `ControlPlaneStorageUnavailable`, and a requeue | Negative | `TestLocalStorageInstallAgainstAnAPIServer` |
+| #    | Scenario                                                                                                                                                                                   | Type     | Test                                        |
+|------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|---------------------------------------------|
+| I-08 | The FoundationDB node selector changes: the DaemonSet's affinity follows, and a node still holding a PV of the driver stays in it                                                          | Positive | `TestLocalStorageInstallAgainstAnAPIServer` |
+| I-09 | A directory PV is created: `status.localStorage.unboundedNodes` names its node, and `ControlPlaneVolumeUnbounded` is recorded once                                                         | Positive | `TestLocalStorageInstallAgainstAnAPIServer` |
+| I-10 | A `Released` PV for a deleted Node is removed. A `Released` PV for an existing Node is kept                                                                                                | Positive | `TestLocalStorageInstallAgainstAnAPIServer` |
+| I-11 | The plugin's DaemonSet, RBAC, CSIDriver, and class are deleted by hand: the next pass recreates them. Envtest runs no namespace controller, so the namespace's own deletion is left to E2E | Negative | `TestLocalStorageInstallAgainstAnAPIServer` |
+| I-12 | OpenShift API groups served and the SCC binding forbidden: the step fails with the API server's message, `ControlPlaneStorageUnavailable`, and a requeue                                   | Negative | `TestLocalStorageInstallAgainstAnAPIServer` |
 ### Install Steps (design §4.4, §6.9)
 
 | #    | Scenario                                                                                                                                                                                           | Type                | Test                                        |
@@ -403,9 +406,9 @@ Run against a live cluster with the operator installed from this branch. Data-pa
 
 | Class       | Scenarios | Covered | Not covered                               |
 |-------------|-----------|---------|-------------------------------------------|
-| Unit (`U-`) | 116       | 100     | U-61 … U-75, U-97 (U-44 and U-45 in part) |
+| Unit (`U-`) | 119       | 112     | U-70 … U-75, U-97 (U-44 and U-45 in part) |
 | Unit (`L-`) | 9         | 9       | none                                      |
-| Integration | 16        | 12      | I-08 … I-11                               |
+| Integration | 16        | 16      | none                                      |
 | E2E         | 13        | 0       | E-01 … E-13                               |
 | Manual      | 4         | 0       | M-01 … M-04                               |
 
@@ -417,9 +420,8 @@ U-79 is superseded and counted in neither column's work. U-44 and U-45 are cover
 
 | #                 | Gap                                                                   | Reason                                                                                  |
 |-------------------|-----------------------------------------------------------------------|-----------------------------------------------------------------------------------------|
-| U-61 … U-75, U-97 | Unit scenarios not yet implemented                                    | Not implemented yet                                                                     |
+| U-70 … U-75, U-97 | Unit scenarios not yet implemented                                    | Not implemented yet                                                                     |
 | U-44, U-45        | The new halves of the two rows (driver not applied, nothing recorded) | Not implemented. The existing tests cover the behavior that exists today                |
-| I-08 … I-11       | Reconcile loop and API validation                                     | Not implemented yet                                                                     |
 | E-01 … E-13       | Live cluster                                                          | Not implemented yet                                                                     |
 | M-01              | SELinux relabeling of a directory volume                              | Needs an OpenShift node with loop devices removed                                       |
 | M-02              | Directory fallback end to end                                         | Needs a node whose `loop` module can be blocked, which the e2e clusters cannot do today |
