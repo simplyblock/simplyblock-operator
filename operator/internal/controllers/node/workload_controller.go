@@ -405,6 +405,16 @@ func (r *StorageNodeWorkloadReconciler) enrollWorkers(
 		}
 		seen[node.Spec.WorkerNode] = struct{}{}
 
+		// A worker not enrolled yet is enrolled for a node the API server
+		// places on it, not for one this pass's cached list still does.
+		wanted, err := r.Workload.AwaitsEnrollment(ctx, cluster.Namespace, cluster.Name, node.Spec.WorkerNode)
+		if err != nil {
+			return err
+		}
+		if !wanted {
+			continue
+		}
+
 		if err := r.Workload.LabelWorker(
 			ctx, cluster.Namespace, cluster.Name, node.Spec.WorkerNode); err != nil {
 			return fmt.Errorf("enroll worker %s: %w", node.Spec.WorkerNode, err)

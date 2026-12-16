@@ -169,6 +169,44 @@ func (w *Workload) LabelWorker(ctx context.Context, namespace, cluster, worker s
 	return w.applyWorkerLabels(ctx, namespace, cluster, worker, desired)
 }
 
+// AwaitsEnrollment reports whether a worker that does not carry the cluster's
+// storage-plane label yet is one a node of the cluster is on, as the API
+// server has it and not as the informer cache does.
+//
+// Enrolling is decided from a list of the cluster's nodes, and that list comes
+// from the cache. A relocation re-points a node and releases the worker it
+// left within one pass; a workload pass that still holds the node as it was
+// then puts the label straight back on the worker that was just released, and
+// nothing takes it off again: the agent pod returned to a worker no node was on
+// and stayed (lab, 2026-12-15, the first of three relocations at once). A
+// worker already enrolled is not asked about: its release is ReleaseWorker's.
+func (w *Workload) AwaitsEnrollment(
+	ctx context.Context, namespace, cluster, worker string,
+) (bool, error) {
+	var node corev1.Node
+	if err := w.Get(ctx, client.ObjectKey{Name: worker}, &node); err != nil {
+		if apierrors.IsNotFound(err) {
+			// LabelWorker reports a worker that does not exist.
+			return true, nil
+		}
+		return false, fmt.Errorf("read worker %s: %w", worker, err)
+	}
+	if w.carriesStoragePlane(&node, cluster) || w.Uncached == nil {
+		return true, nil
+	}
+	var nodes simplyblockv1alpha2.StorageNodeList
+	if err := w.Uncached.List(ctx, &nodes, client.InNamespace(namespace)); err != nil {
+		return false, fmt.Errorf("list the cluster's nodes: %w", err)
+	}
+	for i := range nodes.Items {
+		item := &nodes.Items[i]
+		if item.Spec.ClusterRef == cluster && item.Spec.WorkerNode == worker && item.DeletionTimestamp.IsZero() {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // ReleaseWorker removes a cluster's storage-plane labels from the worker a node
 // has just left, and only when no other node of that cluster remains on it.
 //
