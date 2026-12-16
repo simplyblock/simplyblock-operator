@@ -422,4 +422,3 @@ func TestRetireBackupPoliciesNeverDeletesWhileTheLegacyControllerHoldsTheFinaliz
 			original.Finalizers, original.DeletionTimestamp != nil, err)
 	}
 }
-

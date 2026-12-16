@@ -309,4 +309,3 @@ func TestRewriteStorageVersions_RefusesWhenConversionDoesNotAnswer(t *testing.T)
 		t.Fatal("Validate accepted a CRD whose conversion webhook does not answer")
 	}
 }
-

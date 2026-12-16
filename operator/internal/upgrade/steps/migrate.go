@@ -308,7 +308,9 @@ func (s settleVolumeMigrations) Apply(ctx context.Context, scope *upgrade.Scope,
 }
 
 // Verify has nothing to read back, since nothing was written.
-func (settleVolumeMigrations) Verify(context.Context, *upgrade.Scope, upgrade.Subject) error { return nil }
+func (settleVolumeMigrations) Verify(context.Context, *upgrade.Scope, upgrade.Subject) error {
+	return nil
+}
 
 // volumeMigrationFinished reports a phase the VolumeMigration controller ended a
 // move in.
