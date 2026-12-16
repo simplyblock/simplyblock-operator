@@ -6,7 +6,8 @@
 // With standby controller replicas, a replica on a lost node waits out its
 // lease term while a Ready one takes over, and the StatefulSet keeps that
 // replica until the node is removed. Asking for every replica Ready failed the
-// spec for as long as the node was down, on 2026-12-16 on cluster_81 with the
+// spec for as long as the node was down, while a replica that is not Ready on a
+// Ready node (crash-looping) must still fail it, on 2026-12-16 on cluster_81 with the
 // controller serving every other spec through its standbys. The node plugin's
 // pod on the lost node cannot be Ready either, and stages nothing meanwhile.
 
@@ -23,28 +24,57 @@ import (
 	kfake "k8s.io/client-go/kubernetes/fake"
 )
 
-func controllerSts(replicas, ready int32) *appsv1.StatefulSet {
+func controllerSts() *appsv1.StatefulSet {
 	return &appsv1.StatefulSet{
-		Spec:   appsv1.StatefulSetSpec{Replicas: &replicas},
-		Status: appsv1.StatefulSetStatus{Replicas: replicas, ReadyReplicas: ready},
+		ObjectMeta: metav1.ObjectMeta{Name: controllerStsName, Namespace: testNS},
+		Spec: appsv1.StatefulSetSpec{
+			Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "csi-controller"}},
+		},
 	}
 }
 
-func TestOneReadyControllerReplicaServes(t *testing.T) {
-	for _, c := range []struct {
-		name            string
-		replicas, ready int32
-		want            bool
+func controllerPod(name, nodeName string, ready bool) *corev1.Pod {
+	pod := nodePluginPod(name, nodeName, ready)
+	pod.Labels = map[string]string{"app": "csi-controller"}
+	return pod
+}
+
+func controllerServesFor(t *testing.T, objects ...runtime.Object) bool {
+	t.Helper()
+	sts := controllerSts()
+	serves, err := controllerServes(context.Background(), kfake.NewSimpleClientset(append(objects, sts)...), sts)
+	if err != nil {
+		t.Fatalf("controllerServes: %v", err)
+	}
+	return serves
+}
+
+func TestEveryControllerReplicaOnAReadyNodeMustBeReady(t *testing.T) {
+	ready, lost := node("a", true), node("lost", false)
+	b, c := node("b", true), node("c", true)
+	for _, tc := range []struct {
+		name    string
+		objects []runtime.Object
+		want    bool
 	}{
-		{"a single replica, Ready", 1, 1, true},
-		{"a single replica, not Ready", 1, 0, false},
-		{"three replicas, all Ready", 3, 3, true},
-		{"three replicas, one on a lost node", 3, 2, true},
-		{"three replicas, one left", 3, 1, true},
-		{"three replicas, none Ready", 3, 0, false},
+		{"a single replica, Ready", []runtime.Object{ready, controllerPod("c-0", "a", true)}, true},
+		{"a single replica, not Ready", []runtime.Object{ready, controllerPod("c-0", "a", false)}, false},
+		{"three replicas, all Ready", []runtime.Object{ready, b, c,
+			controllerPod("c-0", "a", true), controllerPod("c-1", "b", true), controllerPod("c-2", "c", true)}, true},
+		{"three replicas, one on a lost node", []runtime.Object{ready, b, lost,
+			controllerPod("c-0", "a", true), controllerPod("c-1", "b", true), controllerPod("c-2", "lost", false)}, true},
+		// Review on #1190: with "one Ready is enough" two crash-looping
+		// replicas passed the spec.
+		{"three replicas, two crash-looping on Ready nodes", []runtime.Object{ready, b, c,
+			controllerPod("c-0", "a", true), controllerPod("c-1", "b", false), controllerPod("c-2", "c", false)}, false},
+		// controller-ha.md: a replica with no eligible node left stays
+		// Pending while the others serve.
+		{"three replicas, one with no node to run on", []runtime.Object{ready, b,
+			controllerPod("c-0", "a", true), controllerPod("c-1", "b", true), controllerPod("c-2", "", false)}, true},
+		{"every replica on a lost node", []runtime.Object{lost, controllerPod("c-0", "lost", false)}, false},
 	} {
-		if got := controllerServes(controllerSts(c.replicas, c.ready)); got != c.want {
-			t.Errorf("%s: controllerServes = %v, want %v", c.name, got, c.want)
+		if got := controllerServesFor(t, tc.objects...); got != tc.want {
+			t.Errorf("%s: controllerServes = %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }
@@ -137,5 +167,35 @@ func TestAMissingPodIsNotHiddenByALostNodeTheDaemonSetDropped(t *testing.T) {
 	if nodeServerReadyFor(t, nodePluginDs(2, 1), node("a", true), node("b", true), node("lost", false),
 		nodePluginPod("p-a", "a", true), nodePluginPod("p-lost", "lost", true)) {
 		t.Error("a Ready node has no plugin pod: want not ready")
+	}
+}
+
+// nodePluginPodFor is a plugin pod the scheduler has not bound yet: the
+// DaemonSet names its node in the pod's node affinity.
+func nodePluginPodFor(name, nodeName string) *corev1.Pod {
+	pod := nodePluginPod(name, "", false)
+	pod.Spec.Affinity = &corev1.Affinity{NodeAffinity: &corev1.NodeAffinity{
+		RequiredDuringSchedulingIgnoredDuringExecution: &corev1.NodeSelector{
+			NodeSelectorTerms: []corev1.NodeSelectorTerm{{MatchFields: []corev1.NodeSelectorRequirement{{
+				Key: "metadata.name", Operator: corev1.NodeSelectorOpIn, Values: []string{nodeName},
+			}}}},
+		},
+	}}
+	return pod
+}
+
+// Review on #1190: a plugin pod with no node yet was counted as one on a lost
+// node. It is the pod of the node its affinity names.
+func TestAnUnboundPluginPodForAReadyNodeIsNotReady(t *testing.T) {
+	if nodeServerReadyFor(t, nodePluginDs(2, 2), node("a", true), node("b", true),
+		nodePluginPod("p-a", "a", true), nodePluginPodFor("p-b", "b")) {
+		t.Error("a Ready node's plugin pod is not scheduled yet: want not ready")
+	}
+}
+
+func TestAnUnboundPluginPodForALostNodeIsLeftOut(t *testing.T) {
+	if !nodeServerReadyFor(t, nodePluginDs(3, 3), node("a", true), node("b", true), node("lost", false),
+		nodePluginPod("p-a", "a", true), nodePluginPod("p-b", "b", true), nodePluginPodFor("p-lost", "lost")) {
+		t.Error("the only pod not Ready is for a lost node: want ready")
 	}
 }

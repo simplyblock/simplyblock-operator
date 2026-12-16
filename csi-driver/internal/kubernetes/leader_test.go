@@ -106,9 +106,9 @@ func TestOnlyTheLeaseHolderRunsTheWork(t *testing.T) {
 	// lease, and the standby takes the work over.
 	leader.cancel()
 	<-leader.done
-	if leader.running.Load() {
-		t.Error("the former leader's work is still running after it stepped down")
-	}
+	// The work's own goroutine clears the flag once its context is done, so
+	// it is waited for rather than read the moment the elector returns.
+	eventually(t, "the former leader's work to stop", func() bool { return !leader.running.Load() })
 	eventually(t, "the standby to take over", standby.running.Load)
 }
 

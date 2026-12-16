@@ -284,7 +284,7 @@ func waitForControllerReady(c kubernetes.Interface, timeout time.Duration) error
 			if err != nil {
 				return false, err
 			}
-			return controllerServes(sts), nil
+			return controllerServes(ctx, c, sts)
 		})
 	if err != nil {
 		return fmt.Errorf("controller StatefulSet %q not ready within %s: %w", controllerStsName, timeout, err)
@@ -292,15 +292,75 @@ func waitForControllerReady(c kubernetes.Interface, timeout time.Duration) error
 	return nil
 }
 
-// controllerServes reports whether the controller can act: one Ready replica
-// is enough. The sidecars and the plugin elect one leader per lease among the
-// replicas, so with standbys a replica that is not Ready (on a node that was
-// lost, say) only waits out its lease term while a Ready one takes over. A
-// StatefulSet keeps the replica of a lost node until that node is removed, so
-// asking for all of them Ready fails for as long as any node is down. A single
-// replica still has to be Ready.
-func controllerServes(sts *appsv1.StatefulSet) bool {
-	return sts.Status.ReadyReplicas >= 1
+// controllerServes reports whether the controller serves with every replica it
+// can have: each replica is Ready unless it cannot be, and at least one is.
+//
+// A replica cannot be Ready on a node that is not Ready, and the StatefulSet
+// keeps it there until the node is removed; the sidecars and the plugin elect
+// one leader per lease, so a Ready standby serves meanwhile. Nor can a replica
+// the scheduler has no node for (required anti-affinity with fewer eligible
+// nodes than replicas, controller-ha.md). Any other replica that is not Ready,
+// a crash-looping one on a Ready node, fails the check: "one Ready is enough"
+// passed with two of three crash-looping (review on #1190).
+func controllerServes(ctx context.Context, c kubernetes.Interface, sts *appsv1.StatefulSet) (bool, error) {
+	selector, err := metav1.LabelSelectorAsSelector(sts.Spec.Selector)
+	if err != nil {
+		return false, err
+	}
+	pods, err := c.CoreV1().Pods(sts.Namespace).List(ctx, metav1.ListOptions{LabelSelector: selector.String()})
+	if err != nil {
+		return false, err
+	}
+	nodeReady, err := readyNodes(ctx, c)
+	if err != nil {
+		return false, err
+	}
+	ready := 0
+	for i := range pods.Items {
+		pod := &pods.Items[i]
+		switch {
+		case podReady(pod):
+			ready++
+		case pod.Spec.NodeName == "" || !nodeReady[pod.Spec.NodeName]:
+			// Cannot be Ready: no node to run on, or its node is lost.
+		default:
+			return false, nil
+		}
+	}
+	return ready > 0, nil
+}
+
+// readyNodes maps every node's name to whether it is Ready.
+func readyNodes(ctx context.Context, c kubernetes.Interface) (map[string]bool, error) {
+	nodes, err := c.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, err
+	}
+	ready := make(map[string]bool, len(nodes.Items))
+	for i := range nodes.Items {
+		ready[nodes.Items[i].Name] = nodeIsReady(&nodes.Items[i])
+	}
+	return ready, nil
+}
+
+// daemonPodNode is the node a DaemonSet pod is for: the one it is bound to, or,
+// before the scheduler binds it, the one its node affinity names.
+func daemonPodNode(pod *corev1.Pod) string {
+	if pod.Spec.NodeName != "" {
+		return pod.Spec.NodeName
+	}
+	if pod.Spec.Affinity == nil || pod.Spec.Affinity.NodeAffinity == nil ||
+		pod.Spec.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution == nil {
+		return ""
+	}
+	for _, term := range pod.Spec.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms {
+		for _, field := range term.MatchFields {
+			if field.Key == "metadata.name" && len(field.Values) == 1 {
+				return field.Values[0]
+			}
+		}
+	}
+	return ""
 }
 
 //nolint:unparam // e2e helper, timeout kept for call-site readability
@@ -337,18 +397,18 @@ func nodeServerReady(ctx context.Context, c kubernetes.Interface, ns string) (bo
 	if err != nil {
 		return false, err
 	}
-	nodes, err := c.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
+	nodeReady, err := readyNodes(ctx, c)
 	if err != nil {
 		return false, err
-	}
-	nodeReady := make(map[string]bool, len(nodes.Items))
-	for i := range nodes.Items {
-		nodeReady[nodes.Items[i].Name] = nodeIsReady(&nodes.Items[i])
 	}
 	onLostNodes, readyOnReadyNodes := int32(0), int32(0)
 	for i := range pods.Items {
 		pod := &pods.Items[i]
-		if !nodeReady[pod.Spec.NodeName] {
+		// An unbound pod is the pod of the node its affinity names: not Ready
+		// yet for a Ready node, left out for a lost one. A pod naming no node
+		// at all is counted as not Ready (review on #1190: it was counted as
+		// one on a lost node).
+		if target := daemonPodNode(pod); target != "" && !nodeReady[target] {
 			onLostNodes++
 			continue
 		}
