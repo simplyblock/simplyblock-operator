@@ -14,6 +14,7 @@ package blockdev
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -42,6 +43,12 @@ var (
 	vmfsTypeOnDisk = []byte{
 		0x2A, 0xE0, 0x31, 0xAA, 0x0F, 0x40, 0xDB, 0x11,
 		0x95, 0x90, 0x00, 0x0C, 0x29, 0x11, 0xD1, 0xB8,
+	}
+	// The "VMware VMFS-L" type, 4EB2EA39-7855-4790-A79E-FAE495E21F8D, which ESXi
+	// from 7.0 gives the ESX-OSData partition.
+	vmfslTypeOnDisk = []byte{
+		0x39, 0xEA, 0xB2, 0x4E, 0x55, 0x78, 0x90, 0x47,
+		0xA7, 0x9E, 0xFA, 0xE4, 0x95, 0xE2, 0x1F, 0x8D,
 	}
 	// The "Linux filesystem" type, 0FC63DAF-8483-4772-8E79-3D69D8477DE4.
 	linuxDataTypeOnDisk = []byte{
@@ -159,6 +166,9 @@ func TestPartitionTypesOfOtherStorageSystemsAreNamed(t *testing.T) {
 		{"vSAN disk", [][]byte{vsanTypeOnDisk, virstoTypeOnDisk}, "vmware_vsan", "VMware Virtual SAN"},
 		{"vSAN behind an unused first entry", [][]byte{make([]byte, 16), virstoTypeOnDisk}, "vmware_vsan", "VMware Virsto"},
 		{"ESXi datastore", [][]byte{vmfsTypeOnDisk}, "vmware_esxi", "VMware VMFS"},
+		// U-77: an ESXi boot disk installed without a local datastore carries
+		// ESX-OSData and no VMFS partition.
+		{"ESXi OSData", [][]byte{linuxDataTypeOnDisk, vmfslTypeOnDisk}, "vmware_esxi", "VMware VMFS-L"},
 		{"Linux data partition", [][]byte{linuxDataTypeOnDisk}, "gpt", ""},
 	}
 	for _, c := range cases {
@@ -204,8 +214,8 @@ func TestPartitionTypeFoundThroughTheBackupHeader(t *testing.T) {
 // format would earn it from any other owner. The Reading names Ceph or VMware,
 // but the overrides apply as they do to any disk: a vSAN disk or a ceph-disk OSD
 // carries a partition table, which enablePartitionedDevices accepts. A raw
-// BlueStore OSD is not blank, like a filesystem, and a ceph-volume OSD is an
-// LVM physical volume.
+// BlueStore OSD and a VMFS volume are not blank, like a filesystem, and a
+// ceph-volume OSD is an LVM physical volume.
 func TestCandidatesRefuseAnotherStorageSystemsDiskAsItsFormat(t *testing.T) {
 	const size = 3750748848 * 512
 	placeInto := func(s sparse) func(int64, []byte) {
@@ -224,6 +234,9 @@ func TestCandidatesRefuseAnotherStorageSystemsDiskAsItsFormat(t *testing.T) {
 	bluestore := blank(size)
 	bluestoreLabel(placeInto(bluestore))
 
+	vmfs := blank(size)
+	vmfs.bytes[1<<20] = []byte{0x0d, 0xd0, 0x01, 0xc0}
+
 	cephLVM := blank(size)
 	cephLVM.bytes[512] = []byte("LABELONE")
 	cephLVM.bytes[512+24] = []byte("LVM2 001")
@@ -238,6 +251,7 @@ func TestCandidatesRefuseAnotherStorageSystemsDiskAsItsFormat(t *testing.T) {
 		"ceph-disk":       {cephDisk, "ceph_disk", ReasonPartitioned},
 		"ESXi":            {esxi, "vmware_esxi", ReasonPartitioned},
 		"raw BlueStore":   {bluestore, "ceph_bluestore", ReasonNotBlank},
+		"VMFS volume":     {vmfs, "VMFS_volume_member", ReasonNotBlank},
 		"ceph-volume LVM": {cephLVM, "ceph_volume", ReasonLVMPhysicalVolume},
 	}
 	for name, c := range cases {
@@ -257,4 +271,58 @@ func TestCandidatesRefuseAnotherStorageSystemsDiskAsItsFormat(t *testing.T) {
 			}
 		})
 	}
+}
+
+// U-79: a VMFS volume is named at every region size a prober accepts, not only
+// at the default. Its header is at 1 MiB, past the head of every region below
+// it, and past the window read after the head of every region at or below
+// 512 KiB, so the prober reads the block the header is in by itself whenever
+// no region it read reaches it.
+func TestAVMFSVolumeIsNamedAtEveryRegionSize(t *testing.T) {
+	im := loadImage(t, "esxi-vmfs")
+	for _, region := range []int64{MinRegionSize, 256 << 10, 512 << 10, DefaultRegionSize} {
+		t.Run(itoa(int(region)), func(t *testing.T) {
+			p := NewProberWithOpener(
+				func(context.Context, Device) (Reader, error) { return im.Reader(), nil },
+				WithRegionSize(region))
+			got, err := p.Read(context.Background(), im.Device())
+			if err != nil {
+				t.Fatalf("Read: %v", err)
+			}
+			if got.Content != ContentForeign || got.Type != typeVMFSVolume {
+				t.Fatalf("reads as %s %q at a %d-byte region, want Foreign %s\ndetail: %s",
+					got.Content, got.Type, region, typeVMFSVolume, got.Detail)
+			}
+		})
+	}
+}
+
+// U-79, the other side: a block the prober reads by itself fails the probe when
+// it cannot be read, like the head and the tail. A VMFS header that could not
+// be looked for is not an absent one, and reading the device as blank would
+// hand over the datastore.
+func TestAnUnreadableVMFSBlockFailsTheProbe(t *testing.T) {
+	im := loadImage(t, "esxi-vmfs")
+	p := NewProberWithOpener(
+		func(context.Context, Device) (Reader, error) {
+			return failingAt{im.Reader(), vmfsVolumeAt}, nil
+		},
+		WithRegionSize(MinRegionSize))
+	if got, err := p.Read(context.Background(), im.Device()); err == nil {
+		t.Fatalf("Read succeeded as %s %q although the block at %d could not be read",
+			got.Content, got.Type, vmfsVolumeAt)
+	}
+}
+
+// failingAt fails any read that covers one offset.
+type failingAt struct {
+	Reader
+	off int64
+}
+
+func (f failingAt) ReadAt(ctx context.Context, p []byte, off int64) (int, error) {
+	if off <= f.off && f.off < off+int64(len(p)) {
+		return 0, errors.New("medium error")
+	}
+	return f.Reader.ReadAt(ctx, p, off)
 }

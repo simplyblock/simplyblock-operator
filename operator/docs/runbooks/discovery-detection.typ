@@ -410,7 +410,8 @@ are all zero, and `Foreign` otherwise.
   [`ceph_volume`], [StackLayer], [An LVM2 label whose metadata carries the `ceph.cluster_fsid=` or `ceph.osd_fsid=` tag that `ceph-volume` writes.], [`LVM2 physical-volume label at 512, and its metadata carries the ceph-volume tag ...`. Refused as `LVMPhysicalVolume`.],
   [`ceph_disk`], [Foreign], [A GPT with a partition of a Ceph type (OSD, journal, disk in creation, or their encrypted variants), written by `ceph-disk` before Luminous.], [`GPT header at 512 (LBA 1), partition 1 of type Ceph OSD`. Refused as `Partitioned`.],
   [`vmware_vsan`], [Foreign], [A GPT with a partition of type VMware Virtual SAN or VMware Virsto.], [`GPT header at 512 (LBA 1), partition 1 of type VMware Virtual SAN`. Refused as `Partitioned`.],
-  [`vmware_esxi`], [Foreign], [A GPT with a partition of type VMware VMFS, Diagnostic, or Reserved.], [`GPT header at 512 (LBA 1), partition 3 of type VMware VMFS`. Refused as `Partitioned`.],
+  [`vmware_esxi`], [Foreign], [A GPT with a partition of type VMware VMFS, VMFS-L (ESX-OSData), Diagnostic, or Reserved.], [`GPT header at 512 (LBA 1), partition 8 of type VMware VMFS`. Refused as `Partitioned`.],
+  [`VMFS_volume_member`], [Foreign], [VMFS volume header magic `0xC001D00D` at 1 MiB, behind a first MiB of zeros. ESXi writes it at the start of a datastore and of ESX-OSData, so this names the partition that a partitions run would otherwise read as blank.], [`VMFS volume header at 1048576`. Refused as `NotBlank`.],
   [`simplyblock_alceml`], [Simplyblock], [`ALCEML_STORAGE` at 0, or an `ALCEML_PAGEv2` or `_UNMAPPED_` page header on a 4 KiB boundary.], [`a simplyblock storage superblock at 0`],
 )
 

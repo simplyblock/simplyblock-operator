@@ -50,7 +50,27 @@ type regions struct {
 	// changing that.
 	grid   []byte
 	gridAt int64
+
+	// pinned are the blocks at pinnedBlocks that no region above reached, each
+	// read by itself.
+	pinned []pinnedBlock
 }
+
+// pinnedBlock is one block read at a fixed offset.
+type pinnedBlock struct {
+	at    int64
+	bytes []byte
+}
+
+// pinnedBlocks are the offsets of signatures that sit past the head at the
+// default region size, which the prober reads whatever the region size: a
+// region below MinRegionSize is refused because it would miss a signature, and
+// these are the signatures a region at or above it can still miss.
+var pinnedBlocks = []int64{vmfsVolumeAt}
+
+// pinnedBlockSize is how much is read at each pinned offset: one block of the
+// largest logical block size, so a direct read is aligned on every device.
+const pinnedBlockSize = 4096
 
 // at returns the n bytes at absolute offset off, and reports whether they were
 // among the bytes actually read. An offset between the two regions was not read
@@ -69,6 +89,12 @@ func (r regions) at(off, n int64) ([]byte, bool) {
 	if len(r.tail) > 0 && off >= r.tailAt && off+n <= r.tailAt+int64(len(r.tail)) {
 		s := off - r.tailAt
 		return r.tail[s : s+n], true
+	}
+	for _, b := range r.pinned {
+		if off >= b.at && off+n <= b.at+int64(len(b.bytes)) {
+			s := off - b.at
+			return b.bytes[s : s+n], true
+		}
 	}
 	return nil, false
 }
@@ -122,7 +148,7 @@ func detect(r regions) []find {
 var detectors = []func(regions) (find, bool){
 	detectExt, detectXFS, detectLVM2, detectLUKS, detectGPT, detectMBR,
 	detectExFAT, detectFAT, detectBtrfs, detectSwap, detectMDRaid, detectZFS,
-	detectAlceml, detectAlcemlPages, detectBcache, detectBlueStore,
+	detectAlceml, detectAlcemlPages, detectBcache, detectBlueStore, detectVMFSVolume,
 }
 
 // The storage superblock a storage node writes, at the very start of a device
