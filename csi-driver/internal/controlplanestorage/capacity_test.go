@@ -9,6 +9,8 @@ package controlplanestorage
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -22,8 +24,35 @@ const (
 	testNode = "worker-1"
 )
 
-// fakeFS reports a fixed size and free space for any path.
-type fakeFS struct{ size, free int64 }
+// fakeFS reports a fixed size and free space for any path. A file occupies
+// its length, less the bytes holes names for it by base name.
+type fakeFS struct {
+	size, free int64
+	holes      map[string]int64
+}
+
+func (f fakeFS) Allocated(path string) (int64, error) {
+	st, err := os.Stat(path)
+	if err != nil {
+		return 0, err
+	}
+	return st.Size() - f.holes[filepath.Base(path)], nil
+}
+
+// loopVolume records a LoopFile volume and creates its image, sparse, at
+// its full length.
+func loopVolume(t *testing.T, d *Driver, name string, size int64) {
+	t.Helper()
+	if err := d.writeMeta(volumeMeta{Name: name, Size: size, Backing: BackingLoopFile}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(d.imagePath(name), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(d.imagePath(name), size); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func (f fakeFS) Usage(string) (int64, int64, error) { return f.size, f.free, nil }
 
@@ -52,11 +81,22 @@ func mustAvailable(t *testing.T, d *Driver) int64 {
 func TestAvailableDoesNotCountLoopFilesTwice(t *testing.T) {
 	d := newTestDriver(t, fakeFS{size: 100 * gib, free: 60 * gib})
 	for _, name := range []string{"pvc-a", "pvc-b"} {
-		if err := d.writeMeta(volumeMeta{Name: name, Size: 10 * gib, Backing: BackingLoopFile}); err != nil {
-			t.Fatal(err)
-		}
+		loopVolume(t, d, name, 10*gib)
 	}
 	if got, want := mustAvailable(t, d), 60*gib-15*gib; got != want {
+		t.Fatalf("available = %d, want %d", got, want)
+	}
+}
+
+// A trim through the loop mount punches holes in the image, which frees
+// space the volume can fill again. That space stays promised to the volume
+// and is not offered to another (U-124).
+func TestHolesInALoopFileStayPromised(t *testing.T) {
+	d := newTestDriver(t, fakeFS{size: 100 * gib, free: 60 * gib, holes: map[string]int64{"pvc-a.img": 7 * gib}})
+	for _, name := range []string{"pvc-a", "pvc-b"} {
+		loopVolume(t, d, name, 10*gib)
+	}
+	if got, want := mustAvailable(t, d), 60*gib-15*gib-7*gib; got != want {
 		t.Fatalf("available = %d, want %d", got, want)
 	}
 }

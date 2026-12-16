@@ -132,6 +132,8 @@ File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` 
 | U-121 | A directory volume is announced with `ControlPlaneVolumeUnbounded` once per operator process, however many passes see it                                                    | Boundary            | `TestAnUnboundedVolumeIsAnnouncedOncePerProcess`                                    |
 | U-122 | The plugin's ClusterRole grants `update` on claims, which external-provisioner needs to send a claim a node refused for capacity back to the scheduler                      | Positive            | `TestThePluginCanSendAClaimBackToTheScheduler`                                      |
 | U-123 | The manager role grants `patch` and `delete` on PersistentVolumes, and exactly `get`, `create`, and `patch` on namespaces and the admission policy kinds                    | Positive + Negative | `TestTheManagerCanRemoveAnOrphanedVolume, TestTheLocalStorageObjectsAreOnlyApplied` |
+| U-124 | Holes a trim punched in a LoopFile image stay promised: `available` falls by the bytes the image does not occupy                                                            | Regression          | `TestHolesInALoopFileStayPromised`                                                  |
+| U-125 | A LoopFile image is formatted with `-E nodiscard`, so mke2fs does not punch out the space `fallocate` reserved                                                              | Regression          | `TestALoopFileIsAllocatedAndFormatted`                                              |
 ### Status and Orphaned PVs (design §4.2, §6.8)
 
 File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` (planned)
@@ -408,7 +410,7 @@ Run against a live cluster with the operator installed from this branch. Data-pa
 
 | Class       | Scenarios | Covered | Not covered |
 |-------------|-----------|---------|-------------|
-| Unit (`U-`) | 121       | 121     | none        |
+| Unit (`U-`) | 123       | 123     | none        |
 | Unit (`L-`) | 9         | 9       | none        |
 | Integration | 16        | 16      | none        |
 | E2E         | 13        | 0       | E-01 … E-13 |

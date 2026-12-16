@@ -224,7 +224,9 @@ func TestALoopFileIsAllocatedAndFormatted(t *testing.T) { // U-15
 	img := filepath.Join(h.root, "pvc-a.img")
 	want := []string{
 		"fallocate -l " + strconv.FormatInt(10*gib, 10) + " " + img,
-		"mkfs.ext4 -q -F -m 0 " + img,
+		// nodiscard: mke2fs's default discard punches the whole file out
+		// again, undoing the fallocate (U-125).
+		"mkfs.ext4 -q -F -m 0 -E nodiscard " + img,
 	}
 	if len(h.run.calls) != 2 || h.run.calls[0] != want[0] || h.run.calls[1] != want[1] {
 		t.Fatalf("runner calls = %q, want %q", h.run.calls, want)

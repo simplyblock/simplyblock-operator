@@ -32,3 +32,13 @@ func (HostFS) Inodes(path string) (int64, int64, error) {
 	}
 	return int64(st.Files), int64(st.Ffree), nil
 }
+
+// Allocated implements FS with stat: st_blocks, in 512-byte units whatever the
+// filesystem's block size.
+func (HostFS) Allocated(path string) (int64, error) {
+	var st unix.Stat_t
+	if err := unix.Stat(path, &st); err != nil {
+		return 0, err
+	}
+	return st.Blocks * 512, nil
+}

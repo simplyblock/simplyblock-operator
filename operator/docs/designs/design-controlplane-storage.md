@@ -225,7 +225,7 @@ A volume's backing is decided in `CreateVolume` and stored in two places: the vo
 
 #### 5.3.1 Loop-file backing
 
-`CreateVolume` creates `<root>/<volume>.img`, allocates the requested size with `fallocate` (mode 0, so the blocks are reserved on the filesystem, not left sparse), and formats the file with `mkfs.ext4 -m 0`. FoundationDB's documentation recommends ext4 for its storage engines. Formatting a file needs no loop device, so a volume is complete before any pod uses it.
+`CreateVolume` creates `<root>/<volume>.img`, allocates the requested size with `fallocate` (mode 0, so the blocks are reserved on the filesystem, not left sparse), and formats the file with `mkfs.ext4 -m 0 -E nodiscard`. Without `nodiscard`, mke2fs discards a regular file by punching it out, which leaves the image sparse again. FoundationDB's documentation recommends ext4 for its storage engines. Formatting a file needs no loop device, so a volume is complete before any pod uses it.
 
 `NodeStageVolume` looks for a loop device already attached to the file through `atlas-lib/loopdev`, attaches one with direct I/O and `LO_FLAGS_AUTOCLEAR` when there is none, and mounts it at the staging path. Direct I/O keeps the page cache from holding each block twice, once for the backing file and once for the loop device, and passes FoundationDB's `O_DIRECT` writes and flushes through to the backing file. Autoclear detaches the device when its last mount goes away. `NodeUnstageVolume` unmounts the staging path, which releases the device.
 
@@ -258,10 +258,11 @@ The capacity a node offers is computed from the filesystem holding `--root`, whi
 ```
 reserve   = size × reserve-percent / 100
 promised  = Σ requested size of every Directory volume on the node
+          + Σ unallocated bytes of every LoopFile image on the node
 available = max(0, free − reserve − promised)
 ```
 
-`free` is what `statfs` reports to an unprivileged user (`f_bavail`). A loop file's space is allocated when it is created, so it is already missing from `free` and is not counted again. A directory volume's requested size is counted in full even though its data also reduces `free`, so the count is conservative and never optimistic.
+`free` is what `statfs` reports to an unprivileged user (`f_bavail`). A loop file's space is allocated when it is created, so it is already missing from `free` and is not counted again. A trim through the volume's mount punches holes in the image, and `fstrim.timer` trims every mounted filesystem, so the bytes an image does not occupy (its size less `st_blocks` × 512) stay promised: the volume can fill them again at any time. A directory volume's requested size is counted in full even though its data also reduces `free`, so the count is conservative and never optimistic.
 
 `GetCapacity` returns `available` as both `available_capacity` and `maximum_volume_size`, and the provisioner publishes it as one `CSIStorageCapacity` object per node and StorageClass, which the scheduler consults for a `WaitForFirstConsumer` claim. `CreateVolume` repeats the computation under a node-wide mutex and refuses a request larger than `available` with `ResourceExhausted`, so two creates racing on one node cannot both pass a check that only one of them fits. A request exactly equal to `available` is accepted.
 
