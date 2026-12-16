@@ -119,9 +119,18 @@ type ControlPlaneReconciler struct {
 // +kubebuilder:rbac:groups=cert-manager.io,resources=clusterissuers,verbs=get;create;patch
 // +kubebuilder:rbac:groups=monitoring.coreos.com,resources=prometheuses;alertmanagers;alertmanagerconfigs;servicemonitors;podmonitors;prometheusrules,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=persistentvolumeclaims,verbs=get;list;watch;create;patch;delete
-// +kubebuilder:rbac:groups="",resources=namespaces,verbs=get;create;patch
 // +kubebuilder:rbac:groups=storage.k8s.io,resources=storageclasses,verbs=get;list;watch;create;patch
 // +kubebuilder:rbac:groups=admissionregistration.k8s.io,resources=mutatingwebhookconfigurations;validatingwebhookconfigurations,verbs=get;create;patch
+
+// The control plane's local storage driver (design-controlplane-storage.md
+// §7.3) runs in a namespace of its own, which the operator creates and removes,
+// and its class is reserved by an admission policy. A volume whose node is gone
+// loses its finalizer through an update of the PV. The plugin's DaemonSet is
+// written through a Role the operator binds to itself in that namespace
+// (localStorageInstallerRole), so the DaemonSet writes above stay namespaced.
+// +kubebuilder:rbac:groups="",resources=namespaces,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=admissionregistration.k8s.io,resources=validatingadmissionpolicies;validatingadmissionpolicybindings,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups="",resources=persistentvolumes,verbs=get;list;watch;update
 
 // Reconcile advances the control plane by at most one step.
 func (r *ControlPlaneReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
