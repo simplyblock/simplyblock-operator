@@ -192,11 +192,11 @@ File: `operator/internal/controllers/controlplane/graphs_test.go` and `controlpl
 
 File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` (planned), and a `helm template` render of the chart
 
-| #    | Scenario                                                                                                         | Type     | Test                                          |
-|------|------------------------------------------------------------------------------------------------------------------|----------|-----------------------------------------------|
-| U-95 | `reservePercent` reaches the plugin as `--reserve-percent`, and an unset field gives `15`                        | Positive | `TestThePluginIsConfiguredForTheControlPlane` |
-| U-96 | A changed `reservePercent` changes the DaemonSet's argument, and nothing else in the pod template                | Positive | `TestAChangedReserveChangesOnlyTheArgument`   |
-| U-97 | The chart renders `controlplane.localStorage.reservePercent` into the ControlPlane, and its default renders `15` | Positive | —                                             |
+| #    | Scenario                                                                                                         | Type     | Test                                                      |
+|------|------------------------------------------------------------------------------------------------------------------|----------|-----------------------------------------------------------|
+| U-95 | `reservePercent` reaches the plugin as `--reserve-percent`, and an unset field gives `15`                        | Positive | `TestThePluginIsConfiguredForTheControlPlane`             |
+| U-96 | A changed `reservePercent` changes the DaemonSet's argument, and nothing else in the pod template                | Positive | `TestAChangedReserveChangesOnlyTheArgument`               |
+| U-97 | The chart renders `controlplane.localStorage.reservePercent` into the ControlPlane, and its default renders `15` | Positive | `helm-charts/scripts/test-controlplane-storage-values.sh` |
 ### Loop Detection and SELinux (design §5.3.2, §5.3.3)
 
 File: `csi-driver/internal/controlplanestorage/backing_test.go` (planned)
@@ -404,13 +404,13 @@ Run against a live cluster with the operator installed from this branch. Data-pa
 
 ## 7. Coverage Summary
 
-| Class       | Scenarios | Covered | Not covered                  |
-|-------------|-----------|---------|------------------------------|
-| Unit (`U-`) | 119       | 118     | U-97 (U-44 and U-45 in part) |
-| Unit (`L-`) | 9         | 9       | none                         |
-| Integration | 16        | 16      | none                         |
-| E2E         | 13        | 0       | E-01 … E-13                  |
-| Manual      | 4         | 0       | M-01 … M-04                  |
+| Class       | Scenarios | Covered | Not covered |
+|-------------|-----------|---------|-------------|
+| Unit (`U-`) | 120       | 120     | none        |
+| Unit (`L-`) | 9         | 9       | none        |
+| Integration | 16        | 16      | none        |
+| E2E         | 13        | 0       | E-01 … E-13 |
+| Manual      | 4         | 0       | M-01 … M-04 |
 
 U-79 is superseded and counted in neither column's work. U-44 and U-45 are covered for the behavior that exists today: the gp3 choice on EKS and the absent class field. Their new halves (the driver not being applied, and nothing recorded on an existing install) need assertions added to those tests.
 
@@ -420,7 +420,6 @@ U-79 is superseded and counted in neither column's work. U-44 and U-45 are cover
 
 | #           | Gap                                                                   | Reason                                                                                  |
 |-------------|-----------------------------------------------------------------------|-----------------------------------------------------------------------------------------|
-| U-97        | Unit scenarios not yet implemented                                    | Not implemented yet                                                                     |
 | U-44, U-45  | The new halves of the two rows (driver not applied, nothing recorded) | Not implemented. The existing tests cover the behavior that exists today                |
 | E-01 … E-13 | Live cluster                                                          | Not implemented yet                                                                     |
 | M-01        | SELinux relabeling of a directory volume                              | Needs an OpenShift node with loop devices removed                                       |
