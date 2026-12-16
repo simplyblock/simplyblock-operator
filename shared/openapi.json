@@ -1980,6 +1980,76 @@
         }
       }
     },
+    "/api/v2/clusters/{cluster_id}/storage-nodes/{storage_node_id}/spdk-terminations": {
+      "get": {
+        "summary": "Clusters:Storage-Nodes:Spdk-Terminations",
+        "description": "The node's recorded SPDK ends, newest first: what ended each and the\nevidence it was judged on (operator design-spdk-termination-capture.md\n\u00a78.3). The full record and log tail of each are on the node's host, at\n``host_path``.",
+        "operationId": "clusters_storage_nodes_spdk_terminations_api_v2_clusters__cluster_id__storage_nodes__storage_node_id__spdk_terminations_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cluster_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Cluster Id"
+            }
+          },
+          {
+            "name": "storage_node_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Storage Node Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 20,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SpdkTerminationDTO"
+                  },
+                  "title": "Response Clusters Storage Nodes Spdk Terminations Api V2 Clusters  Cluster Id  Storage Nodes  Storage Node Id  Spdk Terminations Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v2/clusters/{cluster_id}/storage-nodes/{storage_node_id}/capacity": {
       "get": {
         "summary": "Clusters:Storage-Nodes:Capacity",
@@ -14479,6 +14549,11 @@
             "title": "Multi Attach Warm Standby",
             "default": false
           },
+          "multi_attach_preexport_standby": {
+            "type": "boolean",
+            "title": "Multi Attach Preexport Standby",
+            "default": false
+          },
           "secret": {
             "type": "string",
             "format": "password",
@@ -14906,6 +14981,11 @@
           "multi_attach_warm_standby": {
             "type": "boolean",
             "title": "Multi Attach Warm Standby",
+            "default": false
+          },
+          "multi_attach_preexport_standby": {
+            "type": "boolean",
+            "title": "Multi Attach Preexport Standby",
             "default": false
           },
           "is_single_node": {
@@ -20175,6 +20255,273 @@
         "title": "SourceVolume",
         "description": "The source volume as it was when the snapshot was taken: the template a\nfail-over on the copy's side clones the copy as, keeping its name, NQN,\nnamespace and size. The host keys travel in ``allowed_hosts`` as secrets,\nnever inside ``record``."
       },
+      "SpdkCoreAnalysisDTO": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "signal": {
+            "type": "string",
+            "title": "Signal",
+            "default": ""
+          },
+          "frames": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Frames"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": ""
+          },
+          "file": {
+            "type": "string",
+            "title": "File",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "title": "SpdkCoreAnalysisDTO",
+        "description": "What the SPDK launcher's gdb made of a crashed process's core."
+      },
+      "SpdkTerminationDTO": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "node_id": {
+            "type": "string",
+            "title": "Node Id"
+          },
+          "mode": {
+            "type": "string",
+            "title": "Mode"
+          },
+          "ended_at": {
+            "type": "string",
+            "title": "Ended At"
+          },
+          "captured_at": {
+            "type": "string",
+            "title": "Captured At"
+          },
+          "category": {
+            "type": "string",
+            "title": "Category"
+          },
+          "cause": {
+            "type": "string",
+            "title": "Cause"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          },
+          "planned": {
+            "type": "boolean",
+            "title": "Planned"
+          },
+          "lines": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Lines"
+          },
+          "signs": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Signs"
+          },
+          "kill_reason": {
+            "type": "string",
+            "title": "Kill Reason"
+          },
+          "kill_detail": {
+            "type": "string",
+            "title": "Kill Detail"
+          },
+          "exit_code": {
+            "type": "integer",
+            "title": "Exit Code"
+          },
+          "signal": {
+            "type": "integer",
+            "title": "Signal"
+          },
+          "container_reason": {
+            "type": "string",
+            "title": "Container Reason"
+          },
+          "image": {
+            "type": "string",
+            "title": "Image"
+          },
+          "image_id": {
+            "type": "string",
+            "title": "Image Id"
+          },
+          "pod_reason": {
+            "type": "string",
+            "title": "Pod Reason"
+          },
+          "pod_message": {
+            "type": "string",
+            "title": "Pod Message"
+          },
+          "events": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Events"
+          },
+          "cores": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Cores"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missing"
+          },
+          "backtrace": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Backtrace"
+          },
+          "core_analysis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpdkCoreAnalysisDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "host_path": {
+            "type": "string",
+            "title": "Host Path"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "node_id",
+          "mode",
+          "ended_at",
+          "captured_at",
+          "category",
+          "cause",
+          "detail",
+          "planned",
+          "lines",
+          "signs",
+          "kill_reason",
+          "kill_detail",
+          "exit_code",
+          "signal",
+          "container_reason",
+          "image",
+          "image_id",
+          "pod_reason",
+          "pod_message",
+          "events",
+          "cores",
+          "missing",
+          "backtrace",
+          "host_path"
+        ],
+        "title": "SpdkTerminationDTO",
+        "description": "One end of a node's SPDK process, with the evidence it was judged on."
+      },
+      "SpdkTerminationSummaryDTO": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "ended_at": {
+            "type": "string",
+            "title": "Ended At",
+            "default": ""
+          },
+          "category": {
+            "type": "string",
+            "title": "Category"
+          },
+          "cause": {
+            "type": "string",
+            "title": "Cause"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "default": ""
+          },
+          "planned": {
+            "type": "boolean",
+            "title": "Planned",
+            "default": false
+          },
+          "kill_reason": {
+            "type": "string",
+            "title": "Kill Reason",
+            "default": ""
+          },
+          "exit_code": {
+            "type": "integer",
+            "title": "Exit Code",
+            "default": -1
+          },
+          "image_id": {
+            "type": "string",
+            "title": "Image Id",
+            "default": ""
+          },
+          "core": {
+            "type": "string",
+            "title": "Core",
+            "default": ""
+          },
+          "core_analysis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpdkCoreAnalysisDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "category",
+          "cause"
+        ],
+        "title": "SpdkTerminationSummaryDTO",
+        "description": "The latest end of a node's SPDK process, as its agent recorded and\nclassified it (operator design-spdk-termination-capture.md \u00a78.2)."
+      },
       "StorageNodeDTO": {
         "properties": {
           "id": {
@@ -20367,6 +20714,16 @@
             "type": "string",
             "title": "Spdk Proxy Image",
             "default": ""
+          },
+          "last_spdk_termination": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpdkTerminationSummaryDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "capacity": {
             "$ref": "#/components/schemas/CapacityStatDTO"
