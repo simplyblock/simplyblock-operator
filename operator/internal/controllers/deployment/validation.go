@@ -35,6 +35,7 @@ import (
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/erasurecoding"
+	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
 // finding is one thing validation found, carrying the reason its event is raised
@@ -116,6 +117,18 @@ func (r *ClusterDeploymentConfigReconciler) validate(
 	}
 	if overflow != "" {
 		findings = append(findings, finding{reason: TooManyFailureDomains, message: overflow})
+	}
+
+	if found := workersSharingAHostname(config); len(found) > 0 {
+		findings = append(findings, finding{
+			reason: WorkerNotFound,
+			message: fmt.Sprintf(
+				"workers %s share the first label of their names, which is the name a "+
+					"worker's storage node API is published under, so the control plane "+
+					"would reach one worker's agent when it means the other's: give the "+
+					"Kubernetes nodes names that differ before the first dot",
+				strings.Join(found, "; ")),
+		})
 	}
 
 	if found := duplicateWorkers(config); len(found) > 0 {
@@ -227,6 +240,47 @@ func duplicateWorkers(config *simplyblockv1alpha2.ClusterDeploymentConfig) []str
 		}
 	}
 	return sortedKeys(repeated)
+}
+
+// workersSharingAHostname lists the workers of the document whose names begin
+// with the same DNS label, grouped by that label.
+//
+// A worker's storage node API is published in the cluster's headless Service
+// under the first label of the worker's name (utils.NodeHostnameLabel), and the
+// control plane reaches the agent by that name. vm12.site-a and vm12.site-b are
+// two Kubernetes nodes and one published name with two addresses behind it: the
+// control plane read one worker's drives and told the other to bind them, and
+// the node add failed on a PCI address its host does not have (lab, 2026-12-15).
+// With the same drive layout on both it would not have failed.
+func workersSharingAHostname(config *simplyblockv1alpha2.ClusterDeploymentConfig) []string {
+	byLabel := map[string]map[string]struct{}{}
+	for _, set := range config.Spec.NodeSets {
+		for _, group := range set.Groups {
+			for _, worker := range group.Workers {
+				label := utils.NodeHostnameLabel(worker)
+				if byLabel[label] == nil {
+					byLabel[label] = map[string]struct{}{}
+				}
+				byLabel[label][worker] = struct{}{}
+			}
+		}
+	}
+	var shared []string
+	for _, label := range sortedKeys(toSet(byLabel)) {
+		if len(byLabel[label]) > 1 {
+			shared = append(shared, strings.Join(sortedKeys(byLabel[label]), " and "))
+		}
+	}
+	return shared
+}
+
+// toSet is the keys of a map of sets, as a set.
+func toSet(sets map[string]map[string]struct{}) map[string]struct{} {
+	keys := make(map[string]struct{}, len(sets))
+	for key := range sets {
+		keys[key] = struct{}{}
+	}
+	return keys
 }
 
 // conflictingInterfaces reports groups that name different network interfaces.
