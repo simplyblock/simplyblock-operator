@@ -43,11 +43,14 @@ import (
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 )
 
+// otherCluster is the cluster of the nodes that compete for a worker's devices.
+const otherCluster = "another-cluster"
+
 // anotherNode is a node of another cluster on worker, listing devices.
 func anotherNode(name, worker string, devices ...string) *simplyblockv1alpha2.StorageNode {
 	return testNode(func(n *simplyblockv1alpha2.StorageNode) {
 		n.Name = name
-		n.Spec.ClusterRef = "staging"
+		n.Spec.ClusterRef = otherCluster
 		n.Spec.WorkerNode = worker
 		n.Spec.Config.DeviceNames = devices
 	})
