@@ -7,7 +7,9 @@
 package controlplanestorage
 
 import (
+	"errors"
 	"fmt"
+	"os"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -20,16 +22,22 @@ type FS interface {
 	Usage(path string) (size, free int64, err error)
 	// Inodes returns the filesystem's inode count and the inodes free.
 	Inodes(path string) (total, free int64, err error)
+	// Allocated returns the bytes a file occupies on the filesystem, which a
+	// hole leaves out.
+	Allocated(path string) (int64, error)
 }
 
 // available is what the node can still hand out:
 //
-//	free − size × reserve-percent / 100 − Σ requested size of Directory volumes
+//	free − size × reserve-percent / 100 − Σ unallocated bytes of LoopFile images
+//	     − Σ requested size of Directory volumes
 //
 // never below zero. A loop file's blocks are allocated when it is created, so
-// they are already missing from free. A directory volume's data also reduces
-// free and its requested size is still subtracted in full, which makes the
-// figure conservative and never optimistic.
+// they are already missing from free. A trim through its mount (fstrim.timer
+// trims every mounted filesystem) punches holes in it again, and the volume
+// can fill those holes at any time, so they stay promised. A directory
+// volume's data also reduces free and its requested size is still subtracted
+// in full, which makes the figure conservative and never optimistic.
 func (d *Driver) available() (int64, error) {
 	size, free, err := d.deps.FS.Usage(d.cfg.Root)
 	if err != nil {
@@ -41,12 +49,33 @@ func (d *Driver) available() (int64, error) {
 	}
 	var promised int64
 	for _, m := range metas {
-		if m.Backing == BackingDirectory {
+		switch m.Backing {
+		case BackingDirectory:
 			promised += m.Size
+		case BackingLoopFile:
+			missing, err := d.unallocated(m)
+			if err != nil {
+				return 0, err
+			}
+			promised += missing
 		}
 	}
 	reserve := size * int64(d.cfg.ReservePercent) / 100
 	return max(0, free-reserve-promised), nil
+}
+
+// unallocated is how much of a LoopFile volume's size its image does not
+// occupy. An image not there, between the metadata and the fallocate, is
+// promised in full.
+func (d *Driver) unallocated(m volumeMeta) (int64, error) {
+	allocated, err := d.deps.FS.Allocated(d.imagePath(m.Name))
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return m.Size, nil
+	case err != nil:
+		return 0, fmt.Errorf("read the allocation of %s: %w", m.Name, err)
+	}
+	return max(0, m.Size-allocated), nil
 }
 
 // admit refuses a request the node cannot fit with ResourceExhausted, which

@@ -151,7 +151,9 @@ func (d *Driver) createData(ctx context.Context, m volumeMeta) error {
 		return err
 	}
 	// -m 0 keeps no blocks for root: the volume belongs to one workload.
-	return d.run(ctx, "mkfs.ext4", "-q", "-F", "-m", "0", img)
+	// mke2fs discards a regular file by punching it out, which would undo the
+	// fallocate above and leave the volume's space unreserved.
+	return d.run(ctx, "mkfs.ext4", "-q", "-F", "-m", "0", "-E", "nodiscard", img)
 }
 
 // run runs a command and turns a failure into an Internal status carrying the
