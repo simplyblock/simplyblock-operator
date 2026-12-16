@@ -27,3 +27,17 @@ operator's namespace before the pods that mount them start.
 `<driver>` is the `SimplyblockDriver`'s name, `simplyblock` for the chart's. The
 operator presents a client certificate when the pair is mounted at
 `/etc/simplyblock/tls/`, so a deployment without mutual TLS mounts only the CA.
+
+## A self-signed ClusterIssuer under the CA issuer's name
+
+Every certificate above is signed by the ClusterIssuer
+`simplyblock-certificate-authority-issuer`, which the operator creates as a CA
+issuer. One created by hand as `selfSigned` signs each certificate with that
+certificate's own key: no component trusts another's, and the ControlPlane
+never becomes available. The operator reports it on the ControlPlane's status
+and as a `PrerequisiteMissing` event, and does not change it.
+
+To recover, delete that ClusterIssuer. The operator creates the CA issuer
+within a minute. Certificates the self-signed issuer already signed are not
+issued again by that alone: delete their Secrets and restart the workloads that
+mount them, or install again.
