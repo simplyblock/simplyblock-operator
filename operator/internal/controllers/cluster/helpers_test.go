@@ -242,7 +242,7 @@ type fakeControlPlane struct {
 	switchWriteProtection      func(string) error
 	switchWriteProtectionCalls int
 
-	setClusterBackupConfig func(string, atlascp.ClusterBackup) error
+	setClusterBackupConfig func(string, atlascp.ClusterBackup) (bool, error)
 	serviceClasses         func(string) (ServiceClassConfig, error)
 	setServiceClasses      func(string, ServiceClassConfig) error
 	registerArray          func(string, atlascp.ArrayRegistration) (atlascp.Array, error)
@@ -272,9 +272,9 @@ func (f *fakeControlPlane) Endpoint(context.Context) string { return f.endpoint 
 
 func (f *fakeControlPlane) SetClusterBackupConfig(
 	_ context.Context, clusterID string, backup atlascp.ClusterBackup,
-) error {
+) (bool, error) {
 	if f.setClusterBackupConfig == nil {
-		return nil
+		return false, nil
 	}
 	return f.setClusterBackupConfig(clusterID, backup)
 }

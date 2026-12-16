@@ -616,28 +616,33 @@ _Today:_ `operator/internal/controller/persistentvolumeclaim_controller.go`,
 #### Gate a pool's volumes to its allowed nodes
 
 A DHCHAP-gated pool restricts its volumes to the nodes in its `allowedNodes`,
-through one label per pool on each of them. Three call sites have to agree on
-that label, which is why its key is built here.
+through one label per pool on each of them. The operator and the CSI controller
+service have to agree on that label, which is why its key is built here.
 
 ```go
 // The operator, labeling a node it is allowing.
 node.Labels[kube.PoolNodeLabelKey(pool.Status.UUID)] = kube.LabelPoolAllowed
 
-// The CSI node service, reporting what this node is allowed for. Prefix, not
-// whole key, because a node may be in several pools at once.
-if strings.HasPrefix(label, kube.LabelPoolPrefix) && value == kube.LabelPoolAllowed {
-    segments[label] = value
-}
+// The operator, naming the same key in the pool's StorageClass.
+params["dhchap_node_selector"] = kube.PoolNodeLabelKey(pool.Status.UUID)
+
+// The CSI controller service, pinning the volume's PV to that key.
+segments[params["dhchap_node_selector"]] = kube.LabelPoolAllowed
 ```
 
-Deciding one volume's affinity is the other way round: match the whole key the
-pool's StorageClass names, since prefix-matching a node in two pools would AND
-both pools' labels together.
+The controller matches the whole key the StorageClass names, since
+prefix-matching a node in two pools would AND both pools' labels together.
 
-_Today:_ `operator/internal/controller/simplyblockstoragepool_controller.go`
-writes the labels and the StorageClass parameter;
-`csi-driver/internal/csi/node/topology.go` scans for them, and
-`csi-driver/internal/csi/controller/params.go` matches the whole key.
+The CSI node service does not publish these labels as topology keys. kubelet
+records a node plugin's keys in the `CSINode` once, at registration, while the
+operator adds and removes the labels as a pool's allowed nodes change, and a key
+the `CSINode` lists but the `Node` no longer carries makes external-provisioner
+fail `CreateVolume` for every claim on that worker (#1090).
+
+_Today:_ `operator/internal/controllers/pool/storagepool_controller.go`
+writes the labels, `operator/internal/controllers/pool/assignment.go` writes the
+StorageClass parameter, and `csi-driver/internal/csi/controller/params.go`
+matches the whole key.
 
 #### Name generated objects
 

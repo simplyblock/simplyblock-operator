@@ -337,21 +337,25 @@ func (cs *Server) deleteRetiredReplicaChain(ctx context.Context, volumeID string
 	return nil
 }
 
+// prepareCreateVolumeReq builds the control plane's create request from the
+// CreateVolume request and the claim. It also answers the worker to co-locate
+// the volume with: the Kubernetes node the scheduler selected, for a claim
+// that opted into pod-affinity placement, and "" otherwise.
 func (cs *Server) prepareCreateVolumeReq(
 	ctx context.Context,
 	req *csi.CreateVolumeRequest,
 	capacityBytes int64,
-) (*controlplane.CreateLVolData, bool, error) {
+) (*controlplane.CreateLVolData, string, error) {
 	params := req.GetParameters()
 
 	maxNamespace, err := kube.IntParam(params, "max_namespace_per_subsys", 1)
 	if err != nil {
-		return nil, false, err
+		return nil, "", err
 	}
 
 	encryption, err := kube.BoolParam(params, csicommon.ParamEncryption, false)
 	if err != nil {
-		return nil, false, err
+		return nil, "", err
 	}
 
 	pvcName, pvcNameSelected := params[csicommon.CSIStorageNameKey]
@@ -366,7 +370,7 @@ func (cs *Server) prepareCreateVolumeReq(
 	if pvcNameSelected && pvcNamespaceSelected {
 		pvcAnns, pvcLabels, err = cs.fetchPVCMeta(ctx, pvcName, pvcNamespace)
 		if err != nil {
-			return nil, false, err
+			return nil, "", err
 		}
 	}
 
@@ -377,7 +381,10 @@ func (cs *Server) prepareCreateVolumeReq(
 	hostID := pvcAnnotation(pvcAnns, kube.Spellings(
 		kube.KeySelectedStorageNode, kube.KeyPlacementHint, kube.KeyHostID)...)
 	lvolID := pvcAnnotation(pvcAnns, annotationLvolID, deprecatedAnnotationLvolID)
-	podAffinitive, _ := strconv.ParseBool(pvcAnns[annotationPodAffinity])
+	coLocateOn := ""
+	if podAffinitive, _ := strconv.ParseBool(pvcAnns[annotationPodAffinity]); podAffinitive {
+		coLocateOn = pvcAnns[annotationSelectedNode]
+	}
 
 	// QoS from the StorageClass, overridable per claim by an annotation.
 	//
@@ -431,7 +438,7 @@ func (cs *Server) prepareCreateVolumeReq(
 		// the control plane pins placement and opens the member's epoch.
 		ConsistencyGroup: pvcLabels[consistencyGroupLabel],
 	}
-	return &createVolReq, podAffinitive, nil
+	return &createVolReq, coLocateOn, nil
 }
 
 // reconcileExistingVolume handles a 409 (name already exists) on a volume create
@@ -522,20 +529,24 @@ func (cs *Server) createVolume(
 		lvolBytes = vdoBackedBytes(capacityBytes)
 		vol.VolumeContext[csicommon.CtxVDOLogicalBytes] = strconv.FormatInt(capacityBytes, 10)
 	}
-	createVolReq, podAffinitive, err := cs.prepareCreateVolumeReq(ctx, req, lvolBytes)
+	createVolReq, coLocateOn, err := cs.prepareCreateVolumeReq(ctx, req, lvolBytes)
 	if err != nil {
 		return nil, err
 	}
-	// Co-locate the volume's primary with the consuming Pod's scheduled worker
+	// Co-locate the volume's primary with the consuming pod's scheduled worker
 	// (node-affinity placement) when no explicit host_id was already set from a
 	// PVC annotation, since an explicit annotation is a deliberate override and wins,
 	// and only when the PVC opted in via `simplyblock.io/pod-affinity: true`.
-	// Without that annotation, Tier 1 is skipped for this PVC even if the Pod's
-	// resolved node hosts a co-located storage node.
-	if podAffinitive && createVolReq.HostID == "" {
-		if coLocated := coLocatedHostID(req.GetAccessibilityRequirements(), sbclient.ClusterID()); coLocated != "" {
-			klog.Infof("createVolume: co-locating volume %s with storage node %s from pod scheduling topology",
-				req.GetName(), coLocated)
+	// Without that annotation, Tier 1 is skipped for this PVC even if the pod's
+	// selected worker hosts a co-located storage node.
+	if coLocateOn != "" && createVolReq.HostID == "" {
+		coLocated, err := cs.coLocatedHostID(ctx, coLocateOn, sbclient.ClusterID())
+		if err != nil {
+			return nil, err
+		}
+		if coLocated != "" {
+			klog.Infof("createVolume: co-locating volume %s with storage node %s on worker %s",
+				req.GetName(), coLocated, coLocateOn)
 			createVolReq.HostID = coLocated
 		}
 	}

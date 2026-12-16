@@ -1717,6 +1717,7 @@ type ClusterDTO struct {
 	MaxFaultTolerance           int                `json:"max_fault_tolerance"`
 	MdJournal                   *bool              `json:"md_journal,omitempty"`
 	MultiAttach                 *bool              `json:"multi_attach,omitempty"`
+	MultiAttachPreexportStandby *bool              `json:"multi_attach_preexport_standby,omitempty"`
 	MultiAttachWarmStandby      *bool              `json:"multi_attach_warm_standby,omitempty"`
 	Name                        *string            `json:"name"`
 	NodeAffinity                bool               `json:"node_affinity"`
@@ -1764,52 +1765,53 @@ type ClusterLogEntryDTO struct {
 
 // ClusterParams defines model for ClusterParams.
 type ClusterParams struct {
-	Atomic4k               *bool                    `json:"atomic_4k,omitempty"`
-	BackupConfig           *UnresolvedBackupConfig  `json:"backup_config,omitempty"`
-	BlkSize                *ClusterParamsBlkSize    `json:"blk_size,omitempty"`
-	CapCrit                *int                     `json:"cap_crit,omitempty"`
-	CapWarn                *int                     `json:"cap_warn,omitempty"`
-	ClientDataNic          *string                  `json:"client_data_nic,omitempty"`
-	ContainerImagePrefix   *string                  `json:"container_image_prefix,omitempty"`
-	CrName                 *string                  `json:"cr_name,omitempty"`
-	CrNamespace            *string                  `json:"cr_namespace,omitempty"`
-	CrPlural               *string                  `json:"cr_plural,omitempty"`
-	DeviceMode             *ClusterParamsDeviceMode `json:"device_mode,omitempty"`
-	DistrBs                *int                     `json:"distr_bs,omitempty"`
-	DistrChunkBs           *int                     `json:"distr_chunk_bs,omitempty"`
-	DistrNdcs              *int                     `json:"distr_ndcs,omitempty"`
-	DistrNpcs              *int                     `json:"distr_npcs,omitempty"`
-	EnableFailureDomain    *bool                    `json:"enable_failure_domain,omitempty"`
-	EnableNodeAffinity     *bool                    `json:"enable_node_affinity,omitempty"`
-	Fabric                 *string                  `json:"fabric,omitempty"`
-	FlexGeometry           *bool                    `json:"flex_geometry,omitempty"`
-	Ftt                    *ClusterParamsFtt        `json:"ftt,omitempty"`
-	HaType                 *ClusterParamsHaType     `json:"ha_type,omitempty"`
-	HugepagesMem           *int                     `json:"hugepages_mem,omitempty"`
-	InflightIoThreshold    *int                     `json:"inflight_io_threshold,omitempty"`
-	InlineChecksum         *bool                    `json:"inline_checksum,omitempty"`
-	IsSingleNode           *bool                    `json:"is_single_node,omitempty"`
-	KmsSettings            *KMSSettings             `json:"kms_settings,omitempty"`
-	LvolGeometryEnabled    *bool                    `json:"lvol_geometry_enabled,omitempty"`
-	MaxQueueSize           *int                     `json:"max_queue_size,omitempty"`
-	MaxSubsys              int                      `json:"max_subsys"`
-	MdJournal              *bool                    `json:"md_journal,omitempty"`
-	MultiAttach            *bool                    `json:"multi_attach,omitempty"`
-	MultiAttachWarmStandby *bool                    `json:"multi_attach_warm_standby,omitempty"`
-	Name                   *string                  `json:"name,omitempty"`
-	NodeLabelSuffix        *string                  `json:"node_label_suffix,omitempty"`
-	NvmfBasePort           *int                     `json:"nvmf_base_port,omitempty"`
-	PageCopy               *bool                    `json:"page_copy,omitempty"`
-	PageSizeInBlocks       *int                     `json:"page_size_in_blocks,omitempty"`
-	ProvCapCrit            *int                     `json:"prov_cap_crit,omitempty"`
-	ProvCapWarn            *int                     `json:"prov_cap_warn,omitempty"`
-	QpairCount             *int                     `json:"qpair_count,omitempty"`
-	RaidDevices            *bool                    `json:"raid_devices,omitempty"`
-	SnodeApiService        *string                  `json:"snode_api_service,omitempty"`
-	SpdkProxyService       *string                  `json:"spdk_proxy_service,omitempty"`
-	SpdkProxyTlsSecret     *string                  `json:"spdk_proxy_tls_secret,omitempty"`
-	SpdkVcpuCount          int                      `json:"spdk_vcpu_count"`
-	StrictNodeAntiAffinity *bool                    `json:"strict_node_anti_affinity,omitempty"`
+	Atomic4k                    *bool                    `json:"atomic_4k,omitempty"`
+	BackupConfig                *UnresolvedBackupConfig  `json:"backup_config,omitempty"`
+	BlkSize                     *ClusterParamsBlkSize    `json:"blk_size,omitempty"`
+	CapCrit                     *int                     `json:"cap_crit,omitempty"`
+	CapWarn                     *int                     `json:"cap_warn,omitempty"`
+	ClientDataNic               *string                  `json:"client_data_nic,omitempty"`
+	ContainerImagePrefix        *string                  `json:"container_image_prefix,omitempty"`
+	CrName                      *string                  `json:"cr_name,omitempty"`
+	CrNamespace                 *string                  `json:"cr_namespace,omitempty"`
+	CrPlural                    *string                  `json:"cr_plural,omitempty"`
+	DeviceMode                  *ClusterParamsDeviceMode `json:"device_mode,omitempty"`
+	DistrBs                     *int                     `json:"distr_bs,omitempty"`
+	DistrChunkBs                *int                     `json:"distr_chunk_bs,omitempty"`
+	DistrNdcs                   *int                     `json:"distr_ndcs,omitempty"`
+	DistrNpcs                   *int                     `json:"distr_npcs,omitempty"`
+	EnableFailureDomain         *bool                    `json:"enable_failure_domain,omitempty"`
+	EnableNodeAffinity          *bool                    `json:"enable_node_affinity,omitempty"`
+	Fabric                      *string                  `json:"fabric,omitempty"`
+	FlexGeometry                *bool                    `json:"flex_geometry,omitempty"`
+	Ftt                         *ClusterParamsFtt        `json:"ftt,omitempty"`
+	HaType                      *ClusterParamsHaType     `json:"ha_type,omitempty"`
+	HugepagesMem                *int                     `json:"hugepages_mem,omitempty"`
+	InflightIoThreshold         *int                     `json:"inflight_io_threshold,omitempty"`
+	InlineChecksum              *bool                    `json:"inline_checksum,omitempty"`
+	IsSingleNode                *bool                    `json:"is_single_node,omitempty"`
+	KmsSettings                 *KMSSettings             `json:"kms_settings,omitempty"`
+	LvolGeometryEnabled         *bool                    `json:"lvol_geometry_enabled,omitempty"`
+	MaxQueueSize                *int                     `json:"max_queue_size,omitempty"`
+	MaxSubsys                   int                      `json:"max_subsys"`
+	MdJournal                   *bool                    `json:"md_journal,omitempty"`
+	MultiAttach                 *bool                    `json:"multi_attach,omitempty"`
+	MultiAttachPreexportStandby *bool                    `json:"multi_attach_preexport_standby,omitempty"`
+	MultiAttachWarmStandby      *bool                    `json:"multi_attach_warm_standby,omitempty"`
+	Name                        *string                  `json:"name,omitempty"`
+	NodeLabelSuffix             *string                  `json:"node_label_suffix,omitempty"`
+	NvmfBasePort                *int                     `json:"nvmf_base_port,omitempty"`
+	PageCopy                    *bool                    `json:"page_copy,omitempty"`
+	PageSizeInBlocks            *int                     `json:"page_size_in_blocks,omitempty"`
+	ProvCapCrit                 *int                     `json:"prov_cap_crit,omitempty"`
+	ProvCapWarn                 *int                     `json:"prov_cap_warn,omitempty"`
+	QpairCount                  *int                     `json:"qpair_count,omitempty"`
+	RaidDevices                 *bool                    `json:"raid_devices,omitempty"`
+	SnodeApiService             *string                  `json:"snode_api_service,omitempty"`
+	SpdkProxyService            *string                  `json:"spdk_proxy_service,omitempty"`
+	SpdkProxyTlsSecret          *string                  `json:"spdk_proxy_tls_secret,omitempty"`
+	SpdkVcpuCount               int                      `json:"spdk_vcpu_count"`
+	StrictNodeAntiAffinity      *bool                    `json:"strict_node_anti_affinity,omitempty"`
 }
 
 // ClusterParamsBlkSize defines model for ClusterParams.BlkSize.
@@ -3058,38 +3060,94 @@ type SourceVolume struct {
 	Record       map[string]interface{} `json:"record"`
 }
 
+// SpdkCoreAnalysisDTO What the SPDK launcher's gdb made of a crashed process's core.
+type SpdkCoreAnalysisDTO struct {
+	File    *string   `json:"file,omitempty"`
+	Frames  *[]string `json:"frames,omitempty"`
+	Message *string   `json:"message,omitempty"`
+	Signal  *string   `json:"signal,omitempty"`
+	State   string    `json:"state"`
+}
+
+// SpdkTerminationDTO One end of a node's SPDK process, with the evidence it was judged on.
+type SpdkTerminationDTO struct {
+	Backtrace       map[string]interface{}   `json:"backtrace"`
+	CapturedAt      string                   `json:"captured_at"`
+	Category        string                   `json:"category"`
+	Cause           string                   `json:"cause"`
+	ContainerReason string                   `json:"container_reason"`
+	CoreAnalysis    *SpdkCoreAnalysisDTO     `json:"core_analysis,omitempty"`
+	Cores           []map[string]interface{} `json:"cores"`
+	Detail          string                   `json:"detail"`
+	EndedAt         string                   `json:"ended_at"`
+	Events          []map[string]interface{} `json:"events"`
+	ExitCode        int                      `json:"exit_code"`
+	HostPath        string                   `json:"host_path"`
+	Id              string                   `json:"id"`
+	Image           string                   `json:"image"`
+	ImageId         string                   `json:"image_id"`
+	KillDetail      string                   `json:"kill_detail"`
+	KillReason      string                   `json:"kill_reason"`
+	Lines           []string                 `json:"lines"`
+	Missing         []string                 `json:"missing"`
+	Mode            string                   `json:"mode"`
+	NodeId          string                   `json:"node_id"`
+	Planned         bool                     `json:"planned"`
+	PodMessage      string                   `json:"pod_message"`
+	PodReason       string                   `json:"pod_reason"`
+	Signal          int                      `json:"signal"`
+	Signs           map[string]int           `json:"signs"`
+}
+
+// SpdkTerminationSummaryDTO The latest end of a node's SPDK process, as its agent recorded and
+// classified it (operator design-spdk-termination-capture.md §8.2).
+type SpdkTerminationSummaryDTO struct {
+	Category     string               `json:"category"`
+	Cause        string               `json:"cause"`
+	Core         *string              `json:"core,omitempty"`
+	CoreAnalysis *SpdkCoreAnalysisDTO `json:"core_analysis,omitempty"`
+	Detail       *string              `json:"detail,omitempty"`
+	EndedAt      *string              `json:"ended_at,omitempty"`
+	ExitCode     *int                 `json:"exit_code,omitempty"`
+	Id           string               `json:"id"`
+	ImageId      *string              `json:"image_id,omitempty"`
+	KillReason   *string              `json:"kill_reason,omitempty"`
+	Planned      *bool                `json:"planned,omitempty"`
+}
+
 // StorageNodeDTO defines model for StorageNodeDTO.
 type StorageNodeDTO struct {
-	Capacity          CapacityStatDTO         `json:"capacity"`
-	ClusterId         openapi_types.UUID      `json:"cluster_id"`
-	CpuPollerCount    int                     `json:"cpu_poller_count"`
-	CpuSpdkCount      int                     `json:"cpu_spdk_count"`
-	CpuTotalCount     int                     `json:"cpu_total_count"`
-	DeviceCount       int                     `json:"device_count"`
-	FailureDomain     int                     `json:"failure_domain"`
-	HealthCheck       *bool                   `json:"health_check"`
-	HostNqn           string                  `json:"host_nqn"`
-	Hostname          string                  `json:"hostname"`
-	HublvolPort       int                     `json:"hublvol_port"`
-	HugepageMemory    int                     `json:"hugepage_memory"`
-	Id                openapi_types.UUID      `json:"id"`
-	LvolSubsysPort    int                     `json:"lvol_subsys_port"`
-	Lvols             int                     `json:"lvols"`
-	LvolsMax          int                     `json:"lvols_max"`
-	Memory            int                     `json:"memory"`
-	MgmtIp            string                  `json:"mgmt_ip"`
-	NvmfPort          int                     `json:"nvmf_port"`
-	OnlineDeviceCount int                     `json:"online_device_count"`
-	RpcPort           int                     `json:"rpc_port"`
-	SecondaryNodeId   *openapi_types.UUID     `json:"secondary_node_id"`
-	SnapshotsMax      int                     `json:"snapshots_max"`
-	Socket            *int                    `json:"socket,omitempty"`
-	SpdkImage         *string                 `json:"spdk_image,omitempty"`
-	SpdkMem           int                     `json:"spdk_mem"`
-	SpdkProxyImage    *string                 `json:"spdk_proxy_image,omitempty"`
-	Status            StorageNodeDTOStatus    `json:"status"`
-	TertiaryNodeId    *openapi_types.UUID     `json:"tertiary_node_id,omitempty"`
-	Uptime            *openapi_types.Duration `json:"uptime"`
+	Capacity            CapacityStatDTO            `json:"capacity"`
+	ClusterId           openapi_types.UUID         `json:"cluster_id"`
+	CpuPollerCount      int                        `json:"cpu_poller_count"`
+	CpuSpdkCount        int                        `json:"cpu_spdk_count"`
+	CpuTotalCount       int                        `json:"cpu_total_count"`
+	DeviceCount         int                        `json:"device_count"`
+	FailureDomain       int                        `json:"failure_domain"`
+	HealthCheck         *bool                      `json:"health_check"`
+	HostNqn             string                     `json:"host_nqn"`
+	Hostname            string                     `json:"hostname"`
+	HublvolPort         int                        `json:"hublvol_port"`
+	HugepageMemory      int                        `json:"hugepage_memory"`
+	Id                  openapi_types.UUID         `json:"id"`
+	LastSpdkTermination *SpdkTerminationSummaryDTO `json:"last_spdk_termination,omitempty"`
+	LvolSubsysPort      int                        `json:"lvol_subsys_port"`
+	Lvols               int                        `json:"lvols"`
+	LvolsMax            int                        `json:"lvols_max"`
+	Memory              int                        `json:"memory"`
+	MgmtIp              string                     `json:"mgmt_ip"`
+	NvmfPort            int                        `json:"nvmf_port"`
+	OnlineDeviceCount   int                        `json:"online_device_count"`
+	RpcPort             int                        `json:"rpc_port"`
+	SecondaryNodeId     *openapi_types.UUID        `json:"secondary_node_id"`
+	SnapshotsMax        int                        `json:"snapshots_max"`
+	Socket              *int                       `json:"socket,omitempty"`
+	SpdkImage           *string                    `json:"spdk_image,omitempty"`
+	SpdkMem             int                        `json:"spdk_mem"`
+	SpdkProxyImage      *string                    `json:"spdk_proxy_image,omitempty"`
+	Status              StorageNodeDTOStatus       `json:"status"`
+	TertiaryNodeId      *openapi_types.UUID        `json:"tertiary_node_id,omitempty"`
+	Uptime              *openapi_types.Duration    `json:"uptime"`
 }
 
 // StorageNodeDTOStatus defines model for StorageNodeDTO.Status.
@@ -3819,6 +3877,11 @@ type ClustersStorageNodesPrepareRemovalApiV2ClustersClusterIdStorageNodesStorage
 type ClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageNodeIdShutdownPostParams struct {
 	Force   *bool `form:"force,omitempty" json:"force,omitempty"`
 	Restart *bool `form:"restart,omitempty" json:"restart,omitempty"`
+}
+
+// ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetParams defines parameters for ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGet.
+type ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetParams struct {
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // ClustersStorageNodesSuspendApiV2ClustersClusterIdStorageNodesStorageNodeIdSuspendPostParams defines parameters for ClustersStorageNodesSuspendApiV2ClustersClusterIdStorageNodesStorageNodeIdSuspendPost.
@@ -6338,6 +6401,16 @@ type ClientInterface interface {
 	//
 	// Corresponds with POST /api/v2/clusters/{cluster_id}/storage-nodes/{storage_node_id}/shutdown (the `ClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageNodeIdShutdownPost` operationId).
 	ClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageNodeIdShutdownPost(ctx context.Context, clusterId openapi_types.UUID, storageNodeId openapi_types.UUID, params *ClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageNodeIdShutdownPostParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGet Clusters:Storage-Nodes:Spdk-Terminations
+	//
+	// The node's recorded SPDK ends, newest first: what ended each and the
+	// evidence it was judged on (operator design-spdk-termination-capture.md
+	// §8.3). The full record and log tail of each are on the node's host, at
+	// ``host_path``.
+	//
+	// Corresponds with GET /api/v2/clusters/{cluster_id}/storage-nodes/{storage_node_id}/spdk-terminations (the `ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGet` operationId).
+	ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGet(ctx context.Context, clusterId openapi_types.UUID, storageNodeId openapi_types.UUID, params *ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ClustersStorageNodesStartApiV2ClustersClusterIdStorageNodesStorageNodeIdStartPostWithBody Clusters:Storage-Nodes:Start
 	//
@@ -10291,6 +10364,26 @@ func (c *Client) ClustersStorageNodesResumeApiV2ClustersClusterIdStorageNodesSto
 // Corresponds with POST /api/v2/clusters/{cluster_id}/storage-nodes/{storage_node_id}/shutdown (the `ClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageNodeIdShutdownPost` operationId).
 func (c *Client) ClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageNodeIdShutdownPost(ctx context.Context, clusterId openapi_types.UUID, storageNodeId openapi_types.UUID, params *ClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageNodeIdShutdownPostParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageNodeIdShutdownPostRequest(c.Server, clusterId, storageNodeId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGet Clusters:Storage-Nodes:Spdk-Terminations
+//
+// The node's recorded SPDK ends, newest first: what ended each and the
+// evidence it was judged on (operator design-spdk-termination-capture.md
+// §8.3). The full record and log tail of each are on the node's host, at
+// “host_path“.
+//
+// Corresponds with GET /api/v2/clusters/{cluster_id}/storage-nodes/{storage_node_id}/spdk-terminations (the `ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGet` operationId).
+func (c *Client) ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGet(ctx context.Context, clusterId openapi_types.UUID, storageNodeId openapi_types.UUID, params *ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetRequest(c.Server, clusterId, storageNodeId, params)
 	if err != nil {
 		return nil, err
 	}
@@ -18681,6 +18774,74 @@ func NewClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageNod
 	return req, nil
 }
 
+// NewClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetRequest constructs an http.Request for the ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGet method
+func NewClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetRequest(server string, clusterId openapi_types.UUID, storageNodeId openapi_types.UUID, params *ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "cluster_id", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "storage_node_id", storageNodeId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v2/clusters/%s/storage-nodes/%s/spdk-terminations", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewClustersStorageNodesStartApiV2ClustersClusterIdStorageNodesStorageNodeIdStartPostRequest calls the generic ClustersStorageNodesStartApiV2ClustersClusterIdStorageNodesStorageNodeIdStartPost builder with application/json body
 func NewClustersStorageNodesStartApiV2ClustersClusterIdStorageNodesStorageNodeIdStartPostRequest(server string, clusterId openapi_types.UUID, storageNodeId openapi_types.UUID, body ClustersStorageNodesStartApiV2ClustersClusterIdStorageNodesStorageNodeIdStartPostJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -24102,6 +24263,18 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /api/v2/clusters/{cluster_id}/storage-nodes/{storage_node_id}/shutdown (the `ClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageNodeIdShutdownPost` operationId).
 	ClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageNodeIdShutdownPostWithResponse(ctx context.Context, clusterId openapi_types.UUID, storageNodeId openapi_types.UUID, params *ClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageNodeIdShutdownPostParams, reqEditors ...RequestEditorFn) (*ClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageNodeIdShutdownPostResponse, error)
+
+	// ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetWithResponse Clusters:Storage-Nodes:Spdk-Terminations
+	//
+	// The node's recorded SPDK ends, newest first: what ended each and the
+	// evidence it was judged on (operator design-spdk-termination-capture.md
+	// §8.3). The full record and log tail of each are on the node's host, at
+	// ``host_path``.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v2/clusters/{cluster_id}/storage-nodes/{storage_node_id}/spdk-terminations (the `ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGet` operationId).
+	ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetWithResponse(ctx context.Context, clusterId openapi_types.UUID, storageNodeId openapi_types.UUID, params *ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetParams, reqEditors ...RequestEditorFn) (*ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetResponse, error)
 
 	// ClustersStorageNodesStartApiV2ClustersClusterIdStorageNodesStorageNodeIdStartPostWithBodyWithResponse Clusters:Storage-Nodes:Start
 	//
@@ -31066,6 +31239,54 @@ func (r ClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageNod
 	return ""
 }
 
+type ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *[]SpdkTerminationDTO
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *HTTPValidationError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetResponse) GetJSON200() *[]SpdkTerminationDTO {
+	return r.JSON200
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetResponse) GetJSON422() *HTTPValidationError {
+	return r.JSON422
+}
+
+// GetBody returns the raw response body bytes
+func (r ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ClustersStorageNodesStartApiV2ClustersClusterIdStorageNodesStorageNodeIdStartPostResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -36639,6 +36860,24 @@ func (c *ClientWithResponses) ClustersStorageNodesShutdownApiV2ClustersClusterId
 	return ParseClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageNodeIdShutdownPostResponse(rsp)
 }
 
+// ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetWithResponse Clusters:Storage-Nodes:Spdk-Terminations
+//
+// The node's recorded SPDK ends, newest first: what ended each and the
+// evidence it was judged on (operator design-spdk-termination-capture.md
+// §8.3). The full record and log tail of each are on the node's host, at
+// “host_path“.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v2/clusters/{cluster_id}/storage-nodes/{storage_node_id}/spdk-terminations (the `ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGet` operationId).
+func (c *ClientWithResponses) ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetWithResponse(ctx context.Context, clusterId openapi_types.UUID, storageNodeId openapi_types.UUID, params *ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetParams, reqEditors ...RequestEditorFn) (*ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetResponse, error) {
+	rsp, err := c.ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGet(ctx, clusterId, storageNodeId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetResponse(rsp)
+}
+
 // ClustersStorageNodesStartApiV2ClustersClusterIdStorageNodesStorageNodeIdStartPostWithBodyWithResponse Clusters:Storage-Nodes:Start
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
@@ -42172,6 +42411,39 @@ func ParseClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageN
 
 	case rsp.StatusCode == 409:
 		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest HTTPValidationError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetResponse parses an HTTP response from a ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetWithResponse call
+func ParseClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetResponse(rsp *http.Response) (*ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest []SpdkTerminationDTO
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
 		var dest HTTPValidationError

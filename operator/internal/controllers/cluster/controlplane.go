@@ -82,11 +82,12 @@ type ControlPlane interface {
 	ShutdownNode(ctx context.Context, clusterID, nodeID string) error
 	RestartNode(ctx context.Context, clusterID, nodeID string, images NodeImages) error
 
-	// SetClusterBackupConfig sets the cluster's backup location. The control
-	// plane accepts this only once per cluster, refused (*atlascp.StatusError,
-	// status 400) once it already has one -- a repeat call is expected to
-	// refuse this way and is not an error a caller needs to guard against.
-	SetClusterBackupConfig(ctx context.Context, clusterID string, backup atlascp.ClusterBackup) error
+	// SetClusterBackupConfig gives the cluster a backup store or moves it to
+	// another one, and reports whether this call started that. Sending the
+	// cluster's own store again changes nothing and reports false; a conflict
+	// (*atlascp.StatusError, matching errs.ErrAlreadyExists) is a move already
+	// in progress, or a control plane that predates moves and holds a store.
+	SetClusterBackupConfig(ctx context.Context, clusterID string, backup atlascp.ClusterBackup) (bool, error)
 
 	// Tasks are the control plane's own asynchronous jobs, which
 	// StorageCluster.status.tasks is a window on. It is the fallback the task
@@ -222,10 +223,10 @@ func (c *httpControlPlane) GrowLUNs(
 
 func (c *httpControlPlane) SetClusterBackupConfig(
 	ctx context.Context, clusterID string, backup atlascp.ClusterBackup,
-) error {
+) (bool, error) {
 	api, err := c.atlasFor(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	return api.SetClusterBackupConfig(ctx, clusterID, backup)
 }

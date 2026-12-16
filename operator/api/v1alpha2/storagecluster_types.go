@@ -970,16 +970,16 @@ type StorageClusterSpec struct {
 	// +k8s:immutable
 	EnableFailureDomains *bool `json:"enableFailureDomains,omitempty"`
 
-	// EnableNodeAffinity has the data plane serve an erasure-coded volume's I/O
-	// from the local node's own devices where it can, before crossing the
-	// network.
+	// EnableNodeAffinity keeps the data of a volume on the storage node that
+	// owns the volume, its primary node, on a best-effort basis: the volume's
+	// primary chunks are placed on that node's own devices, and background
+	// rebalancing and realignment keep them there. This lowers latency and
+	// network load in hyper-converged and hybrid deployments. The control plane
+	// hands each node's data plane the owning node as the preferred node in the
+	// cluster map.
 	//
-	// It is not Kubernetes affinity, and the name is the one place this API
-	// invites that reading: nothing about it schedules a pod, labels a worker,
-	// or places a volume's primary node. The control plane carries it into the
-	// cluster map it pushes to each node, where it sets the local node's index,
-	// and what changes is which copy of a chunk is read.
-	// Co-locating a workload with the primary node of its volume is a separate
+	// It is not Kubernetes pod affinity: it schedules no pods and labels no
+	// workers. Placing a workload on its volume's primary node is a separate
 	// mechanism and is not configured here.
 	// +optional
 	// +k8s:immutable
@@ -1101,13 +1101,16 @@ type StorageClusterSpec struct {
 
 	// Backup is the S3 location this cluster's backups live in, and it is both
 	// the target copies are written to and the inventory the operator walks to
-	// produce StorageBackup objects. Settable once: a cluster that has never
-	// had a store gains one by acquiring the field, and every backup already in
-	// that bucket becomes visible. It cannot be cleared once set (CRD-enforced,
-	// below). Changing its content once the control plane has accepted it is
-	// refused at admission by the StorageCluster validating webhook, which asks
-	// the control plane whether this cluster already has one -- not by a CEL
-	// rule, since that fact lives outside this object and CEL cannot reach it.
+	// produce StorageBackup objects. A cluster that has never had a store gains
+	// one by acquiring the field, and every backup already in that bucket
+	// becomes visible. Editing it moves the store: the control plane copies the
+	// objects of the old bucket into the new one, then repoints the backups and
+	// the storage nodes, while backups, restores, and deletes wait; the move
+	// shows in status.tasks, and the old bucket is left as it is. It cannot be
+	// cleared once set (CRD-enforced, below). An edit is refused at admission by
+	// the StorageCluster validating webhook while a move is in progress, or when
+	// the control plane predates moves -- facts that live outside this object,
+	// which a CEL rule cannot reach.
 	// +optional
 	Backup *BackupStoreSpec `json:"backup,omitempty"`
 

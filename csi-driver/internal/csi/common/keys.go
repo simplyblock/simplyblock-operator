@@ -76,23 +76,11 @@ const (
 
 	// The topology keys the node service reports and the controller service
 	// places against. The beta zone key is still read because clusters upgraded
-	// from it keep the label.
+	// from it keep the label. The per-slot storage-node keys are
+	// kube.LabelStorageNodeUUIDPrefix, which the operator writes too.
 	TopologyKeyZoneStable   = "topology.kubernetes.io/zone"
 	TopologyKeyZoneBeta     = "failure-domain.beta.kubernetes.io/zone"
 	TopologyKeyRegionStable = "topology.kubernetes.io/region"
-
-	// TopologyKeyStorageNodeUUIDPrefix mirrors the Kubernetes Node label the
-	// simplyblock-operator writes for every storage-node instance co-located on
-	// that worker. The full label KEY is "<prefix><clusterUUID>.<socketOrdinal>"
-	// and the VALUE is the storage-node UUID. The key deliberately excludes the
-	// UUID: external-provisioner caches the set of topology KEYS in the CSINode
-	// object at node-plugin registration time and hard-errors CreateVolume if a
-	// live Node's label keys ever diverge from that cached set, so the key must
-	// stay stable across UUID churn, and only the value is expected to change. The
-	// key is cluster-scoped so a worker hosting instances from more than one
-	// simplyblock cluster cannot have one cluster's socket slot collide with
-	// another's.
-	TopologyKeyStorageNodeUUIDPrefix = "simplyblock.io/storage-node-uuid."
 )
 
 // ParseVolumeHandle decomposes a CSI volume id, which is a volume handle:

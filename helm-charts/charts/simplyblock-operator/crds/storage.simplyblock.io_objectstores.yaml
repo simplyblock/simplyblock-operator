@@ -105,7 +105,7 @@ spec:
                 default: us-east-1
                 type: string
               replicas:
-                default: 1
+                default: 2
                 format: int32
                 minimum: 1
                 type: integer
