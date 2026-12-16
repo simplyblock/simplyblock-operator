@@ -461,6 +461,8 @@ done    = desiredNumberScheduled ≥ 1
 
 `coordinators + 1` is the number of workers FoundationDB's log class asks for when it spreads one process per worker (`decideFDBSpread` in `fdb_placement.go`), and a cluster with fewer eligible nodes needs only the ones it has. While it holds, the step reports what it waits on through the existing `AwaitingDependency` event and `status.message`: no node in the plugin's placement, the plugin ready on `n` of `needed` nodes, or `n` of `needed` nodes with room for a FoundationDB volume.
 
+Every pass of `AwaitingStorage` applies the driver's objects again before it counts, as the steady state does. A plugin an earlier operator built wrong is then repaired by an upgraded operator while the install waits, instead of holding the install past its deadline. An apply of unchanged objects changes nothing on the server.
+
 The step gates FoundationDB only. The control plane's Prometheus is applied later, in `ApplyingAPI`, with the management API's objects, and it is a non-essential component, as it is today. A cluster with room for FoundationDB but not for two 20Gi Prometheus volumes on two nodes finishes the install, and its Prometheus pods stay `Pending` with the scheduler's capacity message while the control plane reports Degraded.
 
 | Step              | Deadline   | Covers                                                                |

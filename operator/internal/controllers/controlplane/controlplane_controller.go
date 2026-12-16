@@ -403,16 +403,20 @@ func (r *ControlPlaneReconciler) performInstallStep(
 		if !usesLocalStorage(cp) {
 			return true, "", nil
 		}
-		if err := r.applyLocalStorage(ctx, cp); err != nil {
-			r.emit(cp, corev1.EventTypeWarning, ControlPlaneStorageUnavailable, err.Error())
-			return false, "", errors.Join(err, r.report(ctx, cp,
-				simplyblockv1alpha2.ControlPlanePhaseInstalling, err.Error()))
+		if err := r.applyStorageOrReport(ctx, cp); err != nil {
+			return false, "", err
 		}
 		return true, "", nil
 
 	case stepAwaitingStorage:
 		if !usesLocalStorage(cp) {
 			return true, "", nil
+		}
+		// Applied again on every pass, so a plugin an earlier operator built
+		// wrong is repaired by this one rather than awaited forever. An
+		// unchanged apply changes nothing on the server.
+		if err := r.applyStorageOrReport(ctx, cp); err != nil {
+			return false, "", err
 		}
 		return r.awaitLocalStorage(ctx, cp)
 

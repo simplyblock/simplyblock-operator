@@ -138,6 +138,7 @@ File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` 
 | U-127 | The plugin mounts the host's `/etc` as an existing directory and nothing below it, so no missing host path is created on a read-only `/etc`                                 | Regression          | `TestThePluginMountsTheHostsEtcAndNothingBelowIt`                                   |
 | U-128 | A host without `/etc/modprobe.d`: `modprobe loop` runs without `-C`, and the volume gets `LoopFile`                                                                         | Boundary            | `TestModprobeRunsPlainWithoutAHostConfiguration`                                    |
 | U-129 | The plugin container is pulled with the ControlPlane's `spec.source.local.imagePullPolicy`, for both `Always` and `IfNotPresent`                                            | Regression          | `TestThePluginIsPulledLikeTheControlPlane`                                          |
+| U-130 | An install in `AwaitingStorage` whose plugin DaemonSet is stale gets the current DaemonSet applied on the next pass, and keeps waiting while no plugin is ready             | Regression          | `TestAwaitingStorageRepairsAStalePlugin`                                            |
 ### Status and Orphaned PVs (design §4.2, §6.8)
 
 File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` (planned)
@@ -414,7 +415,7 @@ Run against a live cluster with the operator installed from this branch. Data-pa
 
 | Class       | Scenarios | Covered | Not covered |
 |-------------|-----------|---------|-------------|
-| Unit (`U-`) | 127       | 127     | none        |
+| Unit (`U-`) | 128       | 128     | none        |
 | Unit (`L-`) | 9         | 9       | none        |
 | Integration | 16        | 16      | none        |
 | E2E         | 13        | 0       | E-01 … E-13 |

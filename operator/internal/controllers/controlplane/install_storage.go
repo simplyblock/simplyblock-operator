@@ -10,6 +10,7 @@ package controlplane
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -185,4 +186,15 @@ func (r *ControlPlaneReconciler) nodesWithRoom(ctx context.Context) (int64, erro
 		}
 	}
 	return int64(len(nodes)), nil
+}
+
+// applyStorageOrReport applies the local storage driver, and on failure warns
+// and reports the API server's message in the control plane's status.
+func (r *ControlPlaneReconciler) applyStorageOrReport(ctx context.Context, cp *simplyblockv1alpha2.ControlPlane) error {
+	err := r.applyLocalStorage(ctx, cp)
+	if err == nil {
+		return nil
+	}
+	r.emit(cp, corev1.EventTypeWarning, ControlPlaneStorageUnavailable, err.Error())
+	return errors.Join(err, r.report(ctx, cp, simplyblockv1alpha2.ControlPlanePhaseInstalling, err.Error()))
 }
