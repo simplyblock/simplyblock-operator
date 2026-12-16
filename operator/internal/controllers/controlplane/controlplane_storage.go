@@ -58,6 +58,9 @@ const (
 	// operator's in the same registry.
 	csiDriverRepository = "spdkcsi"
 
+	// hostEtcMount is where the plugin sees the host's /etc.
+	hostEtcMount = "/host/etc"
+
 	kubeletDir             = "/var/lib/kubelet"
 	csiSocketDir           = "/csi"
 	csiSocket              = "unix:///csi/csi.sock"
@@ -336,7 +339,10 @@ func localStorageDaemonSet(cp *simplyblockv1alpha2.ControlPlane, volumeNodes []s
 			hostPathVolume("plugins-dir", kubeletDir+"/plugins", corev1.HostPathDirectory),
 			hostPathVolume("dev", "/dev", corev1.HostPathDirectory),
 			hostPathVolume("modules", "/lib/modules", ""),
-			hostPathVolume("modprobe-d", "/etc/modprobe.d", ""),
+			// The host's modprobe configuration, read below its /etc, which every
+			// node has. /etc/modprobe.d itself may be missing, and Talos mounts /etc
+			// read-only, so a typeless mount of it could not be created there.
+			hostPathVolume("host-etc", "/etc", corev1.HostPathDirectory),
 			hostPathVolume("root", localStorageRoot, corev1.HostPathDirectoryOrCreate),
 		},
 	}
@@ -380,7 +386,7 @@ func localStoragePlugin(cp *simplyblockv1alpha2.ControlPlane, ref string) corev1
 			{Name: "plugins-dir", MountPath: kubeletDir + "/plugins", MountPropagation: bidirectional},
 			{Name: "dev", MountPath: "/dev"},
 			{Name: "modules", MountPath: "/lib/modules", ReadOnly: true},
-			{Name: "modprobe-d", MountPath: "/etc/modprobe.d", ReadOnly: true},
+			{Name: "host-etc", MountPath: hostEtcMount, ReadOnly: true},
 			{Name: "root", MountPath: localStorageRoot},
 		},
 	}

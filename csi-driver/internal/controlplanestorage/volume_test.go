@@ -120,6 +120,8 @@ type harness struct {
 	loops *fakeLoops
 	root  string
 	sys   string
+	// hostEtc stands for the host's /etc as the plugin mounts it.
+	hostEtc string
 }
 
 func newHarness(t *testing.T, free int64) *harness {
@@ -131,13 +133,14 @@ func newHarness(t *testing.T, free int64) *harness {
 	h.root = t.TempDir()
 	// The loop module is loaded unless a test says otherwise.
 	h.sys = t.TempDir()
+	h.hostEtc = t.TempDir()
 	if err := os.MkdirAll(filepath.Join(h.sys, "module", "loop"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	h.d = New(Config{
 		Version: "test", NodeID: testNode, Root: h.root,
 		AllowedNamespace: "simplyblock", ReservePercent: 0,
-	}, Deps{FS: fakeFS{size: free, free: free}, Run: h.run.run, Loops: h.loops, Sys: h.sys})
+	}, Deps{FS: fakeFS{size: free, free: free}, Run: h.run.run, Loops: h.loops, Sys: h.sys, HostEtc: h.hostEtc})
 	return h
 }
 

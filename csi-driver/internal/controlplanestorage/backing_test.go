@@ -85,20 +85,34 @@ func TestAModuleThatDoesNotAppearGivesADirectory(t *testing.T) { // U-101
 	}
 }
 
-// modprobe runs with no configuration of its own, so it reads the host's
-// /etc/modprobe.d the plugin mounts, and a host that refuses the module is
-// obeyed (U-109).
+// modprobe reads the host's /etc/modprobe.d, mounted below the host's /etc,
+// so a host that refuses the module is obeyed (U-109).
 func TestTheHostsModprobeConfigurationIsObeyed(t *testing.T) {
 	h := newHarness(t, 100*gib)
 	h.unloadLoop(t, true)
+	conf := filepath.Join(h.hostEtc, "modprobe.d")
+	if err := os.MkdirAll(conf, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	h.run.fail["modprobe"] = 1 // install loop /bin/false
 	if got := backingOfCreated(t, h); got != BackingDirectory {
 		t.Fatalf("backing = %s, want Directory", got)
 	}
-	for _, c := range h.run.calls {
-		if c != "modprobe loop" && len(c) > 8 && c[:8] == "modprobe" {
-			t.Fatalf("modprobe ran as %q, overriding the host's configuration", c)
-		}
+	if want := "modprobe -C " + conf + " loop"; !slices.Contains(h.run.calls, want) {
+		t.Fatalf("runner calls = %q, want %q", h.run.calls, want)
+	}
+}
+
+// A host without /etc/modprobe.d, Talos among them, has no configuration to
+// obey, and modprobe runs without one (U-128).
+func TestModprobeRunsPlainWithoutAHostConfiguration(t *testing.T) {
+	h := newHarness(t, 100*gib)
+	h.unloadLoop(t, true)
+	if got := backingOfCreated(t, h); got != BackingLoopFile {
+		t.Fatalf("backing = %s, want LoopFile", got)
+	}
+	if !slices.Contains(h.run.calls, "modprobe loop") {
+		t.Fatalf("runner calls = %q, want plain modprobe loop", h.run.calls)
 	}
 }
 
