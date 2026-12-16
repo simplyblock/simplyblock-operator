@@ -37,7 +37,17 @@ certificate's own key: no component trusts another's, and the ControlPlane
 never becomes available. The operator reports it on the ControlPlane's status
 and as a `PrerequisiteMissing` event, and does not change it.
 
-To recover, delete that ClusterIssuer. The operator creates the CA issuer
-within a minute. Certificates the self-signed issuer already signed are not
-issued again by that alone: delete their Secrets and restart the workloads that
-mount them, or install again.
+To recover an install that is held on it:
+
+1. Delete that ClusterIssuer. The operator creates the CA issuer within a
+   minute, and the install goes on.
+2. Delete the two Secrets the self-signed issuer signed before, in the
+   operator's namespace: `simplyblock-ca-bundle-tls` and `webhook-server-cert`.
+   cert-manager issues them again from the CA. Without this step the install
+   stops at `x509: certificate signed by unknown authority`, because the
+   operator still trusts the old bundle.
+
+The operator reads the new CA by itself and needs no restart. With mutual TLS,
+the client-certificate Secrets in the table above were signed the same way and
+are deleted too. An install that already has control-plane workloads on such
+certificates is installed again.
