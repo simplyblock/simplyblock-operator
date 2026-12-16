@@ -177,9 +177,12 @@ type StorageNodeOpsSpec struct {
 	// storage devices, from the instance it ran on to the instance it restarts
 	// on, and bind them to SPDK there. It takes effect only when the restart
 	// moves the node to another host, which is Migrate; Restart and
-	// HostMaintenance bring the node back where it was and pass it on unused. The
-	// control plane ignores it for a node with partitioned devices and fails the
-	// restart of a node on logical block devices.
+	// HostMaintenance bring the node back where it was and pass it on unused.
+	//
+	// The control plane ignores it for a node with partitioned devices, which
+	// every NVMe node has unless enableJournalDevice is set. It fails the restart
+	// of a node on logical block devices, and of one whose old instance has no
+	// EBS volume with `simplyblock-jm` or `simplyblock-storage` in a tag value.
 	// +optional
 	ReattachVolume *bool `json:"reattachVolume,omitempty"`
 
