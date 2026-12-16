@@ -125,19 +125,19 @@ func (v *StorageNodeValidator) admitCreate(
 	if denial := deviceClassDenial(&node.Spec.Config, &cluster); denial != "" {
 		return admission.Denied(denial)
 	}
-	// A device is one node's, whoever writes the node: the operator creating a
-	// node from a document is held to it as much as a user. A remote node names
+	// A device is one cluster's, whoever writes the node: the operator creating
+	// a node from a document is held to it as much as a user. A remote node names
 	// a worker of the other site, which holds none of this site's devices.
 	if !node.IsRemote() {
 		claims, err := claimedDevices(ctx, v.Client, node.Spec.WorkerNode,
-			client.ObjectKeyFromObject(node), node.Spec.Config.DeviceNames)
+			client.ObjectKeyFromObject(node), node.Spec.ClusterRef, node.Spec.Config.DeviceNames)
 		if err != nil {
 			return admission.Errored(http.StatusInternalServerError, err)
 		}
 		if len(claims) > 0 {
 			return admission.Denied(fmt.Sprintf(
 				"spec.config.deviceNames lists %s on worker %s; a device is listed by one "+
-					"storage node of a worker, or both nodes claim it as theirs",
+					"cluster on a worker, or both clusters' nodes claim it as theirs",
 				describeClaims(claims), node.Spec.WorkerNode))
 		}
 	}

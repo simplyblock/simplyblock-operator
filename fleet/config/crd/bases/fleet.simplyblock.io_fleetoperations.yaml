@@ -1295,12 +1295,17 @@ spec:
                         properties:
                           newSsdPcie:
                             description: |-
-                              NewSsdPcie lists additional NVMe PCI addresses to bind on the target host,
-                              passed through to the control-plane restart as new_ssd_pcie and merged into
-                              the node's effective allow list so they survive a later rebuild. Each entry
-                              is a PCI address in domain:bus:device.function form, such as 0000:3b:00.0.
+                              NewSsdPcie lists additional devices to use on the target host, passed
+                              through to the control-plane restart as new_ssd_pcie and merged into the
+                              node's spec.config.deviceNames so they survive a later rebuild. An entry is
+                              spelled the way deviceNames spells it: a PCI address in
+                              domain:bus:device.function form, such as 0000:3b:00.0, on an NVMe cluster,
+                              and a device path, such as /dev/disk/by-id/nvme-..., on a logical block
+                              one. The StorageNodeOps webhook refuses the spelling the cluster's class is
+                              not, a kernel name (sdb, /dev/sdb) on a logical block cluster, and a device
+                              a node of another cluster on the target worker already lists.
                             items:
-                              pattern: ^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$
+                              pattern: ^([0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]|/dev/[a-zA-Z0-9._:/-]+|[a-zA-Z0-9._-]+)$
                               type: string
                             type: array
                           targetWorkerNode:
@@ -1339,6 +1344,30 @@ spec:
                               verification rather than blocking it.
                             type: string
                         type: object
+                      restart:
+                        description: Restart parameterizes action Restart and is ignored
+                          by the others.
+                        properties:
+                          newSsdPcie:
+                            description: |-
+                              NewSsdPcie lists devices to add to the node on this restart, passed
+                              through to the control-plane restart as new_ssd_pcie. Once the node is
+                              back online they are merged into spec.config.deviceNames of the node and
+                              of its cluster's other nodes on the worker, so they survive the next start
+                              of the node's pod. An entry is spelled the way deviceNames spells it: a
+                              PCI address on an NVMe cluster (sent and listed in lower case), a
+                              persistent device path on a logical block one. The StorageNodeOps webhook
+                              refuses the spelling the cluster's class is not, a kernel name (sdb,
+                              /dev/sdb), and a device a node of another cluster on the worker lists.
+
+                              The control plane adds a device it does not know as a new device, which
+                              joins the cluster when it is added (sbctl sn device add). A device that
+                              carries one of the node's own alceml headers is that device.
+                            items:
+                              pattern: ^([0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]|/dev/[a-zA-Z0-9._:/-]+|[a-zA-Z0-9._-]+)$
+                              type: string
+                            type: array
+                        type: object
                     required:
                     - action
                     - nodeRef
@@ -1362,6 +1391,11 @@ spec:
                         after the restart onto the target'
                       rule: has(self.migrate) == has(oldSelf.migrate) && (!has(self.migrate)
                         || self.migrate == oldSelf.migrate)
+                    - message: 'spec.restart is immutable: the restart sends its devices
+                        and lists them on the node once it is back, so a change in
+                        between lists devices the node never restarted with'
+                      rule: has(self.restart) == has(oldSelf.restart) && (!has(self.restart)
+                        || self.restart == oldSelf.restart)
                     - message: 'spec.remove is immutable: Validating, MigratingVolumes,
                         and Verifying each read the system-volume pattern, and Verifying
                         deletes the volumes it matches, so a pattern changed mid-drain

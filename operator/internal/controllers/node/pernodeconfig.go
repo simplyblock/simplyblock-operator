@@ -24,6 +24,7 @@ package node
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -334,12 +335,19 @@ func splitDeviceNames(devices []string) (addresses, names []string) {
 // spelling to. A path in the PCI allow list binds nothing, and the target would
 // start without the drive.
 //
+// An entry the render marked array-only (a multi-attach node whose journal is a
+// LUN on the array) gets no names: the render hands that node no device, and
+// the control plane creates its LUNs itself.
+//
 // It edits the rendered text rather than re-rendering from the node, because the
 // node's spec.config.deviceNames has not been rewritten yet: that happens after
 // the promote, and this runs before the relocation.
 func mergeAllowedIntoEntry(entry string, added []string) string {
 	addresses, names := splitDeviceNames(added)
 	entry = mergeIntoEntryList(entry, "PCI_ALLOWED", addresses)
+	if slices.Contains(strings.Split(entry, "\n"), "LBLK_ARRAY_ONLY=true") {
+		return entry
+	}
 	return mergeIntoEntryList(entry, "BLK_NAMES", names)
 }
 

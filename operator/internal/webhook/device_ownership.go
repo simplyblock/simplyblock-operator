@@ -3,18 +3,23 @@
 
 // Which devices a storage node may list: the checks the StorageNode guard runs
 // on a node's spec.config.deviceNames and the StorageNodeOps guard runs on the
-// devices a migration brings onto its target worker.
+// devices a migration brings onto its target worker or a restart adds.
 //
-// Two rules, each a property of more than the request:
+// Three rules, each a property of more than the request:
 //
 //   - The spelling of an entry is its cluster's device class: a PCI address on
 //     an NVMe cluster, a device path on a logical block one.
-//   - A device is listed by one storage node of a worker. Two nodes of a worker
-//     (one per socket, or nodes of two clusters) share the host's devices, and a
-//     device on both lists is claimed by both: each formats it as a new device,
-//     or restarts on the other's data. The control plane refuses such a device
-//     when the second node restarts, which is after the list was written; this
-//     refuses the list.
+//   - A device a restart or a migration adds on a logical block cluster has a
+//     persistent name, not a kernel name. The control plane refuses a kernel
+//     name, and the operator writes the device into the node's list.
+//   - A device is listed by one cluster on a worker. Nodes of two clusters on a
+//     worker share the host's devices, and a device on both lists is claimed by
+//     both: each formats it as a new device, or restarts on the other's data.
+//     The control plane refuses such a device when the second node restarts,
+//     which is after the list was written; this refuses the list. The nodes of
+//     one cluster on a worker (one or more per socket) list the same devices
+//     by design: the worker has one entry in the cluster's per-node
+//     configuration, and the host splits its devices among them.
 //
 // Devices are compared by what they name, not by the string: an address in
 // either case, a block device as a bare name or as its path under /dev. Two
@@ -104,7 +109,35 @@ func deviceKey(name string) string {
 	return path.Clean(name)
 }
 
-// deviceClaim is a device that another storage node of a worker lists.
+// kernelNameDenial reports the entries of field that are kernel names (sdb,
+// /dev/sdb, /dev/nvme0n1): a name the kernel gives a device in the order it
+// finds it at boot, which names another disk after a boot that probes the
+// controllers in another order. The control plane refuses one, so a restart
+// adding it never comes back, and a migration listing it binds whatever disk
+// has the name next time. Anything under a directory of /dev (by-id, by-path,
+// a device-mapper name) is persistent. It returns the empty string when there
+// is none.
+func kernelNameDenial(field string, devices []string) string {
+	var kernel []string
+	for _, name := range devices {
+		if pciAddress.MatchString(name) {
+			continue
+		}
+		if !strings.HasPrefix(name, "/") || path.Dir(path.Clean(name)) == "/dev" {
+			kernel = append(kernel, name)
+		}
+	}
+	if len(kernel) == 0 {
+		return ""
+	}
+	return fmt.Sprintf(
+		"%s holds kernel names (%s); a kernel name is a position in one boot's "+
+			"enumeration order and names another disk after a reboot. Name the device "+
+			"by a link under /dev/disk/ (ls -l /dev/disk/by-id on the worker)",
+		field, strings.Join(kernel, ", "))
+}
+
+// deviceClaim is a device that a node of another cluster on the worker lists.
 type deviceClaim struct {
 	// device is the entry as the request spells it.
 	device string
@@ -112,12 +145,16 @@ type deviceClaim struct {
 	owner client.ObjectKey
 }
 
-// claimedDevices returns the devices of the list that another storage node of
-// worker lists. self is the node the list is for, whose own list is no claim
-// against it. A remote node is the other site's, listed here from the control
-// plane, and the worker it names is not a host of this site.
+// claimedDevices returns the devices of the list that a node of another cluster
+// on worker lists. self is the node the list is for, of cluster (its
+// spec.clusterRef, in self's namespace). The nodes of its own cluster on the
+// worker share the worker's list and are no claim against it. A remote node is
+// the other site's, listed here from the control plane, and the worker it names
+// is not a host of this site. A node being deleted is on its way off the
+// worker, and holds nothing back.
 func claimedDevices(
-	ctx context.Context, reader client.Reader, worker string, self client.ObjectKey, devices []string,
+	ctx context.Context, reader client.Reader, worker string, self client.ObjectKey, cluster string,
+	devices []string,
 ) ([]deviceClaim, error) {
 	if worker == "" || len(devices) == 0 {
 		return nil, nil
@@ -131,7 +168,9 @@ func claimedDevices(
 	for i := range nodes.Items {
 		node := &nodes.Items[i]
 		key := client.ObjectKeyFromObject(node)
-		if key == self || node.Spec.WorkerNode != worker || node.IsRemote() {
+		if key == self || node.Spec.WorkerNode != worker || node.IsRemote() ||
+			!node.DeletionTimestamp.IsZero() ||
+			(node.Namespace == self.Namespace && node.Spec.ClusterRef == cluster) {
 			continue
 		}
 		for _, name := range node.Spec.Config.DeviceNames {

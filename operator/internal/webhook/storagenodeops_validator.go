@@ -156,23 +156,25 @@ func (v *StorageNodeOpsValidator) admitMigration(
 	}
 
 	devices := append(slices.Clone(node.Spec.Config.DeviceNames), params.NewSsdPcie...)
-	claims, err := claimedDevices(ctx, v.Client, params.TargetWorkerNode, client.ObjectKeyFromObject(node), devices)
+	claims, err := claimedDevices(ctx, v.Client, params.TargetWorkerNode, client.ObjectKeyFromObject(node),
+		node.Spec.ClusterRef, devices)
 	if err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
 	}
 	if len(claims) > 0 {
 		return admission.Denied(fmt.Sprintf(
 			"migrating StorageNode %s onto worker %s brings %s there; a device is listed by one "+
-				"storage node of a worker, or both nodes claim it as theirs. Bind the node's "+
-				"devices on a worker none of its nodes lists, or take them off the other node first",
+				"cluster on a worker, or both clusters' nodes claim it as theirs. Bind the node's "+
+				"devices on a worker no other cluster's node lists, or take them off the other node first",
 			client.ObjectKeyFromObject(node), params.TargetWorkerNode, describeClaims(claims)))
 	}
 	return admission.Allowed("")
 }
 
-// admitRestart checks the devices a restart adds to the node, which join its
-// spec.config.deviceNames on its own worker: spelled in the cluster's class, and
-// none of them listed by another node of the worker.
+// admitRestart checks the devices a restart adds to the node, which join the
+// spec.config.deviceNames of its cluster's nodes on its worker: spelled in the
+// cluster's class, and none of them listed by another cluster's node of the
+// worker.
 //
 // Only the devices it adds are judged. An overlap the node's own list had before
 // this guard existed is the control plane's to refuse when the node restarts,
@@ -189,22 +191,24 @@ func (v *StorageNodeOpsValidator) admitRestart(
 		return response
 	}
 
-	claims, err := claimedDevices(ctx, v.Client, node.Spec.WorkerNode, client.ObjectKeyFromObject(node), added)
+	claims, err := claimedDevices(ctx, v.Client, node.Spec.WorkerNode, client.ObjectKeyFromObject(node),
+		node.Spec.ClusterRef, added)
 	if err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
 	}
 	if len(claims) > 0 {
 		return admission.Denied(fmt.Sprintf(
 			"restarting StorageNode %s would add %s on worker %s; a device is listed by one "+
-				"storage node of a worker, or both nodes claim it as theirs. Take it off the other "+
-				"node first, or add a device no node of the worker lists",
+				"cluster on a worker, or both clusters' nodes claim it as theirs. Take it off the other "+
+				"node first, or add a device no other cluster's node of the worker lists",
 			client.ObjectKeyFromObject(node), describeClaims(claims), node.Spec.WorkerNode))
 	}
 	return admission.Allowed("")
 }
 
 // checkNewDevices reads the operation's node and its cluster and holds the
-// devices the operation adds to the cluster's class. It returns the node when
+// devices the operation adds to the cluster's class, and on a logical block
+// cluster to persistent names (kernelNameDenial). It returns the node when
 // the caller has more to check, and nil with the answer otherwise: a refusal, an
 // error, or an admission when the node or its cluster cannot be found, for the
 // operation's controller to fail with a reason of its own.
@@ -233,6 +237,11 @@ func (v *StorageNodeOpsValidator) checkNewDevices(
 	}
 	if denial := deviceSpellingDenial(field, added, &cluster); denial != "" {
 		return nil, admission.Denied(denial)
+	}
+	if clusterDeviceClass(&cluster) == simplyblockv1alpha2.StorageClusterDeviceClassLogicalBlock {
+		if denial := kernelNameDenial(field, added); denial != "" {
+			return nil, admission.Denied(denial)
+		}
 	}
 	return &node, admission.Allowed("")
 }

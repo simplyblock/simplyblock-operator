@@ -141,6 +141,22 @@ func TestAMigrationsBlockDevicesJoinTheBlockList(t *testing.T) {
 	}
 }
 
+// A multi-attach node whose journal is a LUN on the array hands no device over:
+// the render leaves BLK_NAMES empty, so a clone adding names to it would hand
+// over what the render never does.
+func TestAnArrayOnlyEntryGetsNoBlockNames(t *testing.T) {
+	const arrayEntry = "MAX_SUBSYS_COUNT=10\n" +
+		"PCI_ALLOWED=''\n" +
+		"LBLK=true\n" +
+		"BLK_NAMES=''\n" +
+		"NVME_DEVICES=''\n" +
+		"LBLK_ARRAY_ONLY=true\n"
+
+	if merged := mergeAllowedIntoEntry(arrayEntry, []string{"/dev/disk/by-id/scsi-lun"}); merged != arrayEntry {
+		t.Errorf("an array-only entry changed:\n%s", merged)
+	}
+}
+
 // A migration names its new drives in either spelling, and each goes to the list
 // that spelling belongs to.
 func TestAMigrationsAddressesStayInTheAllowList(t *testing.T) {

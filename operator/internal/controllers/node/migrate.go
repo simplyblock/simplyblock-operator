@@ -37,6 +37,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/simplyblock/atlas/pci"
 	"github.com/simplyblock/atlas/ptr"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
@@ -113,7 +114,7 @@ func (r *StorageNodeOpsReconciler) migratePrepare(
 	// spec.migrate.newSsdPcie names are merged into the cloned allow list, so the
 	// target host binds them on start and they survive a later rebuild (§3.2).
 	err := r.Workload.CloneWorkerConfig(ctx, node.Namespace, node.Spec.ClusterRef,
-		node.Spec.WorkerNode, target, ops.Spec.MigrateParams().NewSsdPcie)
+		node.Spec.WorkerNode, target, addedDevices(ops))
 	if err != nil {
 		return false, fmt.Errorf("clone the node's configuration onto worker %s: %w", target, err)
 	}
@@ -167,7 +168,7 @@ func (r *StorageNodeOpsReconciler) migrateRelocate(
 		NodeAddress:    r.Workload.NodeAddress(ctx, node.Namespace, node.Spec.ClusterRef, target),
 		Force:          force,
 		ReattachVolume: boolValue(ops.Spec.ReattachVolume),
-		NewSsdPcie:     ops.Spec.MigrateParams().NewSsdPcie,
+		NewSsdPcie:     addedDevices(ops),
 		// The node comes up on the target on its desired images, which is the
 		// restart that puts it there.
 		SpdkImage:      node.Status.DesiredSpdkImage,
@@ -237,7 +238,7 @@ func (r *StorageNodeOpsReconciler) migratePromote(
 				return fmt.Errorf("promote node %s on worker %s: %w",
 					ops.Spec.NodeRef, target, err)
 			}
-			return r.repointTopology(ctx, node, target, ops.Spec.MigrateParams().NewSsdPcie)
+			return r.repointTopology(ctx, node, target, addedDevices(ops))
 		})
 		if err != nil || !claimed {
 			return false, err
@@ -275,11 +276,52 @@ func (r *StorageNodeOpsReconciler) repointTopology(
 	return r.Workload.LabelWorker(ctx, node.Namespace, node.Spec.ClusterRef, target)
 }
 
-// listNodeDevices adds the devices a restart adds to the node's
-// spec.config.deviceNames. It is the restart's half of what repointTopology does
-// for a migration, and like it the operator is the list's one legitimate writer.
-// A device the list already carries writes nothing, so a re-entered step is
-// harmless.
+// addedDevices is the devices the operation adds to its node, spelled the way
+// they are sent and listed: an address in lower case, the spelling the control
+// plane and the host compare by, so 0000:3B:00.0 and 0000:3b:00.0 are one
+// device everywhere. A device path is case-sensitive and kept as written.
+func addedDevices(ops *simplyblockv1alpha2.StorageNodeOps) []string {
+	var devices []string
+	switch ops.Spec.Action {
+	case simplyblockv1alpha2.StorageNodeOpsActionMigrate:
+		devices = ops.Spec.MigrateParams().NewSsdPcie
+	case simplyblockv1alpha2.StorageNodeOpsActionRestart:
+		devices = ops.Spec.RestartParams().NewSsdPcie
+	}
+	if len(devices) == 0 {
+		return nil
+	}
+	canonical := make([]string, 0, len(devices))
+	for _, device := range devices {
+		canonical = append(canonical, deviceSpelling(device))
+	}
+	return canonical
+}
+
+// deviceSpelling is a device name as lists carry it: an address in lower case,
+// anything else as written.
+func deviceSpelling(device string) string {
+	if address, err := pci.ParseAddress(device); err == nil {
+		return address
+	}
+	return device
+}
+
+// listNodeDevices adds the devices a restart added to spec.config.deviceNames
+// of the node and of every other node of its cluster on its worker. It is the
+// restart's half of what repointTopology does for a migration, and like it the
+// operator is the list's one legitimate writer.
+//
+// The other nodes are there because a worker has one entry in the per-node
+// configuration, which the host splits among the worker's nodes and which is
+// rendered from any one of them. A device on one node's list alone reaches the
+// host or not depending on which node that is. A node of another cluster has
+// its own configuration and is left alone.
+//
+// A device a list already carries writes nothing, so a re-entered step is
+// harmless. Each patch carries the version it read, so a concurrent writer of
+// the list (a migration folding its allow list) is retried over rather than
+// overwritten.
 func (r *StorageNodeOpsReconciler) listNodeDevices(
 	ctx context.Context, ops *simplyblockv1alpha2.StorageNodeOps, devices []string,
 ) error {
@@ -290,22 +332,35 @@ func (r *StorageNodeOpsReconciler) listNodeDevices(
 	if err != nil {
 		return fmt.Errorf("read node %s to list the devices its restart adds: %w", ops.Spec.NodeRef, err)
 	}
-	existing := node.Spec.Config.DeviceNames
-	merged := mergePCIAddresses(slices.Clone(existing), devices)
-	if len(merged) == len(existing) {
-		return nil
+	var nodes simplyblockv1alpha2.StorageNodeList
+	if err := r.List(ctx, &nodes, client.InNamespace(node.Namespace)); err != nil {
+		return fmt.Errorf("list the nodes of worker %s: %w", node.Spec.WorkerNode, err)
 	}
-	patch := client.MergeFrom(node.DeepCopy())
-	node.Spec.Config.DeviceNames = merged
-	if err := r.Patch(ctx, node, patch); err != nil {
-		return fmt.Errorf("list the devices the restart of node %s adds: %w", node.Name, err)
+	for i := range nodes.Items {
+		peer := &nodes.Items[i]
+		if peer.Name != node.Name && (peer.Spec.ClusterRef != node.Spec.ClusterRef ||
+			peer.Spec.WorkerNode != node.Spec.WorkerNode || peer.IsRemote()) {
+			continue
+		}
+		existing := peer.Spec.Config.DeviceNames
+		merged := mergePCIAddresses(slices.Clone(existing), devices)
+		if len(merged) == len(existing) {
+			continue
+		}
+		patch := client.MergeFromWithOptions(peer.DeepCopy(), client.MergeFromWithOptimisticLock{})
+		peer.Spec.Config.DeviceNames = merged
+		if err := r.Patch(ctx, peer, patch); err != nil {
+			return fmt.Errorf("list the devices the restart of node %s adds on node %s: %w",
+				node.Name, peer.Name, err)
+		}
 	}
 	return nil
 }
 
 // mergePCIAddresses adds the devices a migration bound (PCI addresses or device
 // paths, whichever the cluster names its devices by) to the list the node
-// already had, keeping the existing order and appending what is new.
+// already had, keeping the existing order and appending what is new. An address
+// the list carries in either case is already there.
 //
 // Order is preserved rather than sorted because the list is a user's, and a field
 // the operator rewrites should come back recognizable to whoever wrote it.
@@ -315,13 +370,14 @@ func mergePCIAddresses(existing, added []string) []string {
 	}
 	seen := make(map[string]struct{}, len(existing))
 	for _, address := range existing {
-		seen[address] = struct{}{}
+		seen[deviceSpelling(address)] = struct{}{}
 	}
 	merged := existing
 	for _, address := range added {
 		if address == "" {
 			continue
 		}
+		address = deviceSpelling(address)
 		if _, ok := seen[address]; ok {
 			continue
 		}

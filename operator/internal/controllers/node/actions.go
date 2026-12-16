@@ -122,19 +122,12 @@ func (r *StorageNodeOpsReconciler) request(
 				"shut the node down first, or set spec.force",
 				ops.Spec.NodeRef, reading.Status)
 		}
-		// The devices the restart adds are listed on the node before the
-		// restart is issued: the node's pod rebuilds its host configuration
-		// from that list on every start, so a device only the control plane
-		// knows is gone again after the next one. Written first, a crash
-		// between the two leaves a device the next start picks up.
-		newDevices := ops.Spec.RestartParams().NewSsdPcie
-		if err := r.listNodeDevices(ctx, ops, newDevices); err != nil {
-			return false, err
-		}
+		// The devices the restart adds are listed on the node once it is back
+		// (await), not here: the control plane may still refuse them.
 		params, err := r.withDesiredImages(ctx, ops, RestartParams{
 			Force:          force,
 			ReattachVolume: boolValue(ops.Spec.ReattachVolume),
-			NewSsdPcie:     newDevices,
+			NewSsdPcie:     addedDevices(ops),
 		})
 		if err != nil {
 			return false, err
@@ -213,7 +206,21 @@ func (r *StorageNodeOpsReconciler) await(
 	if !ok {
 		return false, fatalf("action %s declares no completion condition", ops.Spec.Action)
 	}
-	return reading.Status == wanted, nil
+	if reading.Status != wanted {
+		return false, nil
+	}
+	// A restart back online took the devices it added: the control plane checks
+	// them before it stops the node, and drops a restart it refuses. Only now
+	// are they listed, so the node's pod configures them at its next start. A
+	// device listed before the call stayed on the list whatever the control
+	// plane made of it. Listing is idempotent, so a pass that crashed after it
+	// lists nothing new.
+	if ops.Spec.Action == simplyblockv1alpha2.StorageNodeOpsActionRestart {
+		if err := r.listNodeDevices(ctx, ops, addedDevices(ops)); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
 // awaitDeparture is the first of a restart's two waits: the node has left
