@@ -110,7 +110,8 @@ var inhibitions = []inhibition{
 	{
 		sources: []string{"SimplyblockControlPlaneNotReady"},
 		targets: []string{"SimplyblockOperatorReconcileSlow", "SimplyblockOperatorReconcileErrors",
-			"SimplyblockOperatorWorkqueueBacklog", "SimplyblockOperatorWorkqueueLatencyHigh"},
+			"SimplyblockOperatorWorkqueueBacklog", "SimplyblockOperatorWorkqueueLatencyHigh",
+			"SimplyblockControlPlaneComponentNotReady"},
 		equal: []string{"namespace"},
 	},
 }

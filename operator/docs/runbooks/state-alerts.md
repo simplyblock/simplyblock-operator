@@ -55,22 +55,24 @@ how to add one.
 | `SimplyblockStorageNodeNetworkDetached`   | warning  | a declared network is not attached and verified                      | 10m |
 | `SimplyblockStorageNodeHostUnreachable`   | warning  | the worker cannot reach the node's SPDK address on a network         | 10m |
 | `SimplyblockStorageNodeHealthCheckFailed` | warning  | the control plane reports the node online but its health check fails | 10m |
+| `SimplyblockStorageNodeDrainBlocked`      | warning  | a node removal is held by volumes no PersistentVolume accounts for   | 5m  |
 
 A restart passes through `Provisioning`, not `Offline`, and takes less than 5
 minutes, so a planned restart does not fire `SimplyblockStorageNodeOffline`.
 
 ### Storage devices
 
-| Alert                                       | Severity | Fires when                                                             | For |
-|---------------------------------------------|----------|------------------------------------------------------------------------|-----|
-| `SimplyblockStorageDeviceFailed`            | critical | the StorageDevice phase is `Failed`                                    | 1m  |
-| `SimplyblockStorageDeviceDegraded`          | warning  | the StorageDevice phase is `Degraded` or `Unknown`                     | 10m |
-| `SimplyblockStorageDeviceSMARTFailing`      | critical | the SMART verdict is `Failing`                                         | 5m  |
-| `SimplyblockStorageDeviceSMARTWarning`      | warning  | the SMART verdict is `Warning`                                         | 30m |
-| `SimplyblockStorageDeviceSlow`              | warning  | the performance verdict is `Slow` against the device's fleet           | 30m |
-| `SimplyblockStorageDeviceHealthCheckFailed` | warning  | the control plane reports the device online but its health check fails | 10m |
-| `SimplyblockStorageDeviceReadLatencyHigh`   | warning  | the mean read latency over 5 minutes is over 50 ms, at over 1 IOPS     | 15m |
-| `SimplyblockStorageDeviceWriteLatencyHigh`  | warning  | the mean write latency over 5 minutes is over 50 ms, at over 1 IOPS    | 15m |
+| Alert                                       | Severity | Fires when                                                                                  | For |
+|---------------------------------------------|----------|---------------------------------------------------------------------------------------------|-----|
+| `SimplyblockStorageDeviceFailed`            | critical | the StorageDevice phase is `Failed`                                                         | 1m  |
+| `SimplyblockStorageDeviceDegraded`          | warning  | the StorageDevice phase is `Degraded` or `Unknown`                                          | 10m |
+| `SimplyblockStorageDeviceSMARTFailing`      | critical | the SMART verdict is `Failing`                                                              | 5m  |
+| `SimplyblockStorageDeviceSMARTWarning`      | warning  | the SMART verdict is `Warning`                                                              | 30m |
+| `SimplyblockStorageDeviceSlow`              | warning  | the performance verdict is `Slow` against the device's fleet                                | 30m |
+| `SimplyblockStorageDeviceHealthCheckFailed` | warning  | the control plane reports the device online but its health check fails                      | 10m |
+| `SimplyblockStorageDeviceNearlyFull`        | warning  | the device holds more than the cluster's capacity warning threshold (80% where none is set) | 15m |
+| `SimplyblockStorageDeviceReadLatencyHigh`   | warning  | the mean read latency over 5 minutes is over 50 ms, at over 1 IOPS                          | 15m |
+| `SimplyblockStorageDeviceWriteLatencyHigh`  | warning  | the mean write latency over 5 minutes is over 50 ms, at over 1 IOPS                         | 15m |
 
 The latency is `rate(latency_ticks) / rate(operations) / tick_rate_hertz`, the
 only form that compares across nodes. NVMe devices answer in well under a
@@ -78,16 +80,17 @@ millisecond, so 50 ms means a device in trouble, not just a busy one.
 
 ### Storage clusters and pools
 
-| Alert                                     | Severity | Fires when                                                                        | For |
-|-------------------------------------------|----------|-----------------------------------------------------------------------------------|-----|
-| `SimplyblockStorageClusterUnavailable`    | critical | the StorageCluster phase is `Unavailable`                                         | 1m  |
-| `SimplyblockStorageClusterSuspended`      | critical | the control plane reports the cluster `suspended`                                 | 1m  |
-| `SimplyblockStorageClusterReadOnly`       | critical | the control plane reports the cluster `read_only`                                 | 1m  |
-| `SimplyblockStorageClusterDegraded`       | warning  | the control plane reports the cluster `degraded`                                  | 5m  |
-| `SimplyblockStorageClusterNotProvisioned` | warning  | the StorageCluster phase is `Pending`, `Creating`, `Provisioning` or `Activating` | 1h  |
-| `SimplyblockStoragePoolInactive`          | warning  | the control plane reports the pool `inactive`                                     | 5m  |
-| `SimplyblockStoragePoolNearlyFull`        | warning  | a capacity-limited pool has used 90% of its limit                                 | 15m |
-| `SimplyblockStoragePoolNotReady`          | warning  | the StoragePool phase is `Pending`                                                | 30m |
+| Alert                                     | Severity | Fires when                                                                         | For |
+|-------------------------------------------|----------|------------------------------------------------------------------------------------|-----|
+| `SimplyblockStorageClusterUnavailable`    | critical | the StorageCluster phase is `Unavailable`                                          | 1m  |
+| `SimplyblockStorageClusterSuspended`      | critical | the control plane reports the cluster `suspended`                                  | 1m  |
+| `SimplyblockStorageClusterReadOnly`       | critical | the control plane reports the cluster `read_only`                                  | 1m  |
+| `SimplyblockStorageClusterDegraded`       | warning  | the control plane reports the cluster `degraded`                                   | 5m  |
+| `SimplyblockStorageClusterNotProvisioned` | warning  | the StorageCluster phase is `Pending`, `Creating`, `Provisioning` or `Activating`  | 1h  |
+| `SimplyblockStoragePoolInactive`          | warning  | the control plane reports the pool `inactive`                                      | 5m  |
+| `SimplyblockStoragePoolNearlyFull`        | warning  | a capacity-limited pool has used 90% of its limit                                  | 15m |
+| `SimplyblockStoragePoolFullyProvisioned`  | warning  | a capacity-limited pool's volumes are promised its whole limit, so new claims fail | 5m  |
+| `SimplyblockStoragePoolNotReady`          | warning  | the StoragePool phase is `Pending`                                                 | 30m |
 
 A cluster also suspends on a deliberate shutdown. Silence
 `SimplyblockStorageClusterSuspended` for a planned one.
@@ -98,12 +101,14 @@ repeated here.
 
 ### Control plane, CSI driver and object store
 
-| Alert                               | Severity | Fires when                                        | For |
-|-------------------------------------|----------|---------------------------------------------------|-----|
-| `SimplyblockControlPlaneNotReady`   | critical | the control plane's readiness probe fails         | 5m  |
-| `SimplyblockCSIControllerDown`      | critical | no CSI controller replica serves                  | 5m  |
-| `SimplyblockCSINodePluginsNotReady` | warning  | fewer workers run a ready node plugin than should | 15m |
-| `SimplyblockObjectStoreDegraded`    | warning  | the ObjectStore phase is `Degraded`               | 10m |
+| Alert                                      | Severity | Fires when                                                                                     | For |
+|--------------------------------------------|----------|------------------------------------------------------------------------------------------------|-----|
+| `SimplyblockControlPlaneNotReady`          | critical | the control plane's readiness probe fails                                                      | 5m  |
+| `SimplyblockControlPlaneComponentNotReady` | warning  | a control-plane component has fewer ready replicas than desired (the ControlPlane is Degraded) | 10m |
+| `SimplyblockCSIControllerDown`             | critical | no CSI controller replica serves                                                               | 5m  |
+| `SimplyblockCSINodePluginsNotReady`        | warning  | fewer workers run a ready node plugin than should                                              | 15m |
+| `SimplyblockObjectStoreDegraded`           | warning  | the ObjectStore phase is `Degraded`                                                            | 10m |
+| `SimplyblockSuperclusterMemberNotServing`  | warning  | a supercluster runs on fewer members than it was built with                                    | 5m  |
 
 ### Replication and backup
 

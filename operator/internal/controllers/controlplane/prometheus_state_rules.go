@@ -51,6 +51,10 @@ const (
 	deviceLatencyMinIOPS = 1
 	// backupWindow is how long a backup policy may fail without one success.
 	backupWindow = "6h"
+	// deviceNearlyFullDefaultRatio is the device threshold where the cluster
+	// sets no capacity warning: the DeviceNearlyFull event's default
+	// (node.DefaultNearlyFullPercent), which an external test holds it to.
+	deviceNearlyFullDefaultRatio = 0.8
 )
 
 // controlPlaneMetrics are the management API's metrics the rules read
@@ -68,6 +72,9 @@ var controlPlaneMetrics = []string{
 	"simplyblock_device_write_latency_ticks_total",
 	"simplyblock_device_write_operations_total",
 	"simplyblock_device_tick_rate_hertz",
+	"simplyblock_device_size_used_bytes",
+	"simplyblock_device_size_total_bytes",
+	"simplyblock_cluster_capacity_warning_threshold_ratio",
 	"simplyblock_pool_status",
 	"simplyblock_replication_rpo_violation",
 }
@@ -152,6 +159,15 @@ func storageNodeAlerts() []any {
 			"The worker of storage node {{ $labels.node }} cannot reach the node's SPDK address on network "+
 				"{{ $labels.network }}, so volumes attached through it from that host fail. "+
 				"Check the network attachment and the host's routes."),
+		alertRule("SimplyblockStorageNodeDrainBlocked",
+			// A pinned volume fails the removal at once, which clears the
+			// gauge; an unmanaged one holds the drain until it is removed.
+			`simplyblock_storagenode_drain_blocked_volumes_count{reason="unmanaged"} > 0`,
+			"5m", "warning",
+			"A node removal in cluster {{ $labels.cluster }} is blocked by {{ $value }} unmanaged volumes",
+			"A StorageNodeOps removal in cluster {{ $labels.cluster }} has been blocked for 5 minutes by volumes no "+
+				"PersistentVolume accounts for, which it cannot move. It fails at its step deadline unless they are "+
+				"removed by hand. The StorageNodeOps' status.message names them."),
 		alertRule("SimplyblockStorageNodeHealthCheckFailed",
 			`simplyblock_snode_health_check == 0 and on (cluster, snode) simplyblock_snode_status{status="online"} == 1`,
 			"10m", "warning",
@@ -217,6 +233,19 @@ func storageDeviceAlerts() []any {
 			"The mean read latency of device {{ $labels.device }} on node {{ $labels.snode }} of cluster "+
 				"{{ $labels.cluster_name }} has been over 50 ms for 15 minutes. Check the device's SMART data and "+
 				"the node's CPU."),
+		alertRule("SimplyblockStorageDeviceNearlyFull",
+			// The cluster's capacity warning, or the event's default where it
+			// sets none. The device and the cluster series both carry the
+			// management API's cluster id.
+			fmt.Sprintf(`simplyblock_device_size_used_bytes / simplyblock_device_size_total_bytes`+
+				` >= on (cluster) group_left ()`+
+				` ((simplyblock_cluster_capacity_warning_threshold_ratio > 0)`+
+				` or (simplyblock_cluster_capacity_warning_threshold_ratio * 0 + %g))`, deviceNearlyFullDefaultRatio),
+			"15m", "warning",
+			"Device {{ $labels.device }} is {{ $value | humanizePercentage }} full",
+			"Device {{ $labels.device }} on node {{ $labels.snode }} of cluster {{ $labels.cluster_name }} has held "+
+				"more than the cluster's capacity warning threshold for 15 minutes. Add capacity, or rebalance "+
+				"the cluster so the device holds less."),
 		alertRule("SimplyblockStorageDeviceWriteLatencyHigh",
 			latency("write"),
 			"15m", "warning",
@@ -282,6 +311,14 @@ func storagePoolAlerts() []any {
 			"StoragePool {{ $labels.pool }} of cluster {{ $labels.cluster }} has used over 90% of its capacity "+
 				"limit for 15 minutes; a volume that needs more space is refused once it is full. "+
 				"Raise spec.limits.capacity or free space."),
+		alertRule("SimplyblockStoragePoolFullyProvisioned",
+			`simplyblock_storagepool_provisioned_bytes >= simplyblock_storagepool_capacity_bytes`+
+				` and simplyblock_storagepool_capacity_bytes > 0`,
+			"5m", "warning",
+			"Pool {{ $labels.pool }} has promised its whole capacity limit",
+			"The volumes of StoragePool {{ $labels.pool }} in cluster {{ $labels.cluster }} have been promised its "+
+				"whole capacity limit for 5 minutes, however little they hold, so a new claim on the pool is not "+
+				"satisfied. Raise spec.limits.capacity, or delete volumes the pool no longer needs."),
 		alertRule("SimplyblockStoragePoolNotReady",
 			isOne("simplyblock_storagepool_phase_state", "phase", poolPhases(simplyblockv1alpha2.StoragePoolPhasePending)...),
 			"30m", "warning",
@@ -301,6 +338,19 @@ func platformAlerts() []any {
 				"nodes are not restarted and failures are not acted on until it answers. "+
 				"Check the management API pods and FoundationDB; the ControlPlane's status says which component "+
 				"is not ready."),
+		alertRule("SimplyblockControlPlaneComponentNotReady",
+			`simplyblock_controlplane_component_ready_count < simplyblock_controlplane_component_desired_count`,
+			"10m", "warning",
+			"Control-plane component {{ $labels.component }} runs short of replicas",
+			"Control-plane component {{ $labels.component }} has had fewer ready replicas than it should for "+
+				"10 minutes, so the ControlPlane is Degraded (essential: {{ $labels.essential }}). "+
+				"The ControlPlane's status.components has the counts; the component's pods and events say why."),
+		alertRule("SimplyblockSuperclusterMemberNotServing",
+			`simplyblock_supercluster_member_count{state="notServing"} > 0`,
+			"5m", "warning",
+			"{{ $value }} members of supercluster {{ $labels.supercluster }} do not serve",
+			"Supercluster {{ $labels.supercluster }} has run on fewer members than it was built with for 5 minutes. "+
+				"Placement does not choose a member that does not serve. The member clusters' alerts say why."),
 		alertRule("SimplyblockCSIControllerDown",
 			`simplyblock_simplyblockdriver_controller_ready_state == 0`,
 			"5m", "critical",

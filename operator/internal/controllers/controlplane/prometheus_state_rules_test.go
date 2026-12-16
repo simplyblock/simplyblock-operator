@@ -10,6 +10,7 @@
 package controlplane
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -113,6 +114,12 @@ func TestEachResolvableStateHasAnAlert(t *testing.T) {
 		"SimplyblockFenceRemediationBlocked":     {"simplyblock_storagefenceremediation_phase_state", "critical"},
 		"SimplyblockFenceRemediationPending":     {"simplyblock_storagefenceremediation_phase_state", "warning"},
 		"SimplyblockWorkerOutOfService":          {"simplyblock_storagefenceremediation_phase_state", "warning"},
+		// Gauges that existed with no alert (the event audit's gap 1).
+		"SimplyblockControlPlaneComponentNotReady": {"simplyblock_controlplane_component_ready_count", "warning"},
+		"SimplyblockStoragePoolFullyProvisioned":   {"simplyblock_storagepool_provisioned_bytes", "warning"},
+		"SimplyblockStorageDeviceNearlyFull":       {"simplyblock_device_size_used_bytes", "warning"},
+		"SimplyblockSuperclusterMemberNotServing":  {"simplyblock_supercluster_member_count", "warning"},
+		"SimplyblockStorageNodeDrainBlocked":       {"simplyblock_storagenode_drain_blocked_volumes_count", "warning"},
 	} {
 		rule, ok := alerts[alert]
 		if !ok {
@@ -246,5 +253,38 @@ func TestTheStateRulesAreAPrometheusObject(t *testing.T) {
 	}
 	if !slices.Contains(names, wantStateRules) {
 		t.Errorf("the Prometheus objects have rules %v, not %s", names, wantStateRules)
+	}
+}
+
+// A pinned volume fails the removal at once and clears the gauge; only an
+// unmanaged one holds the drain, waiting on somebody to remove it.
+func TestOnlyAnUnmanagedVolumeHoldsADrainLongEnoughToAlert(t *testing.T) {
+	expr, _ := stateAlerts(t)["SimplyblockStorageNodeDrainBlocked"]["expr"].(string)
+	if !strings.Contains(expr, `reason="unmanaged"`) {
+		t.Errorf("the drain alert reads more than unmanaged volumes: %q", expr)
+	}
+}
+
+// The device threshold is the cluster's capacity warning, as the
+// DeviceNearlyFull event's is, and the operator's default where the cluster
+// sets none.
+func TestADeviceIsNearlyFullAtTheClustersWarningThreshold(t *testing.T) {
+	expr, _ := stateAlerts(t)["SimplyblockStorageDeviceNearlyFull"]["expr"].(string)
+	for _, want := range []string{"simplyblock_cluster_capacity_warning_threshold_ratio > 0", " or ",
+		fmt.Sprintf("%g", deviceNearlyFullDefaultRatio)} {
+		if !strings.Contains(expr, want) {
+			t.Errorf("the device alert does not contain %q: %q", want, expr)
+		}
+	}
+}
+
+// The pool alert reads what the CapacityExhausted event reads: provisioned
+// bytes against the limit, so a thin pool that has promised its whole limit
+// alerts though it holds little.
+func TestAPoolIsFullOnceItHasPromisedItsLimit(t *testing.T) {
+	expr, _ := stateAlerts(t)["SimplyblockStoragePoolFullyProvisioned"]["expr"].(string)
+	if !strings.Contains(expr, "simplyblock_storagepool_provisioned_bytes >= simplyblock_storagepool_capacity_bytes") ||
+		!strings.Contains(expr, "simplyblock_storagepool_capacity_bytes > 0") {
+		t.Errorf("the pool alert is not provisioned against a set limit: %q", expr)
 	}
 }
