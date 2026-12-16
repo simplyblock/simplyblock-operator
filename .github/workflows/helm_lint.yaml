@@ -72,11 +72,6 @@ jobs:
           make -C operator yq
           helm-charts/scripts/test-operator-metrics-values.sh
 
-      - name: Hub work agent values
-        run: |
-          make -C operator yq
-          helm-charts/scripts/test-hub-work-agent-values.sh
-
       - name: TLS and cert-manager
         run: |
           make -C operator yq

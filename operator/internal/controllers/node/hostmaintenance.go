@@ -306,10 +306,6 @@ func (r *StorageNodeOpsReconciler) guardWaitingWindow(
 	if err != nil {
 		return err
 	}
-	if node.IsRemote() {
-		// A remote node's worker is the peer site's to guard.
-		return nil
-	}
 	if nodeAlreadyDown(node.Status.Status) {
 		// A node that is already down has no SPDK process to protect, and its
 		// cluster stays unready because of it, so a guard would hold the drain

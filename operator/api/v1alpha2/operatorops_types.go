@@ -164,9 +164,10 @@ const (
 // +kubebuilder:validation:XValidation:rule="!has(self.multiAttach) || (has(self.enableLogicalBlockDevices) && self.enableLogicalBlockDevices && !has(self.clusterRef))",message="multiAttach drafts a new cluster on logical block devices: it requires enableLogicalBlockDevices and cannot be combined with clusterRef"
 // +kubebuilder:validation:XValidation:rule="!has(self.network) || !has(self.network.spdkOnHostNetwork) || !self.network.spdkOnHostNetwork || !has(self.networkAttachment)",message="network.spdkOnHostNetwork cannot be combined with networkAttachment, which attaches the storage nodes through Multus"
 type DiscoverSpec struct {
-	// ConfigName is the ClusterDeploymentConfig to write. Absent generates one
-	// from the run's timestamp, so that a second discovery never overwrites the
-	// first, which may have been reviewed and corrected.
+	// ConfigName is the ClusterDeploymentConfig to write. Absent names it
+	// `discovered-<run name>`. A run never overwrites a document: when one of
+	// that name already exists, the run leaves it as it is and reports it in
+	// status.configRef, so a fresh draft needs a new run name or ConfigName.
 	// +optional
 	ConfigName string `json:"configName,omitempty"`
 

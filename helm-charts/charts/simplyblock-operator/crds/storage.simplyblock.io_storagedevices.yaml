@@ -50,14 +50,6 @@ spec:
           name: Serial
           priority: 1
           type: string
-        - jsonPath: .status.site
-          name: Site
-          priority: 1
-          type: string
-        - jsonPath: .status.remote
-          name: Remote
-          priority: 1
-          type: boolean
         - jsonPath: .metadata.creationTimestamp
           name: Age
           type: date
@@ -214,14 +206,10 @@ spec:
                     - Failed
                     - Migrated
                   type: string
-                remote:
-                  type: boolean
                 role:
                   enum:
                     - Storage
                     - Journal
-                  type: string
-                site:
                   type: string
               type: object
           required:
