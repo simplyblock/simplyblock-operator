@@ -94,15 +94,15 @@ File: `csi-driver/internal/controlplanestorage/node_test.go` (planned)
 
 File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` (planned), and the existing `prerequisites_eks_test.go` and `install_test.go`
 
-| #    | Scenario                                                                                                                                                       | Type     | Test                                                                                                                |
-|------|----------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|---------------------------------------------------------------------------------------------------------------------|
-| U-41 | `spec.source.local.foundationDB.storageClassName` set: it is used, and `status.storageClassName` is not written                                                | Positive | —                                                                                                                   |
-| U-42 | `status.storageClassName` set: it is used                                                                                                                      | Positive | —                                                                                                                   |
-| U-43 | Fresh install on a platform without a block-storage driver (vanilla, Talos, OpenShift on bare metal): `simplyblock-controlplane-storage` is recorded in status | Positive | —                                                                                                                   |
-| U-44 | Fresh install on EKS: gp3 is chosen and the driver's objects are not applied                                                                                   | Negative | `TestEKSWantsTheEBSDriverAndAGP3ClassInsteadOfLocalPath`, `TestTheEBSClassIsChosenOnlyOnEKSBeforeTheDatabaseExists` |
-| U-45 | `FoundationDBCluster` exists and no class is set anywhere: nothing is recorded, and the claim templates keep naming no class                                   | Negative | `TestAnUnsetStorageClassIsAbsentRatherThanEmpty`                                                                    |
-| U-46 | The spec names `simplyblock-controlplane-storage`: the driver's objects are applied                                                                            | Positive | —                                                                                                                   |
-| U-47 | The spec names another class: the driver's objects are not applied, and no object of the driver is read or written                                             | Negative | —                                                                                                                   |
+| #    | Scenario                                                                                                                                                       | Type     | Test                                                                                                                                          |
+|------|----------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|-----------------------------------------------------------------------------------------------------------------------------------------------|
+| U-41 | `spec.source.local.foundationDB.storageClassName` set: it is used, and `status.storageClassName` is not written                                                | Positive | `TestAClassAlreadyDecidedIsNotChosenAgain`                                                                                                    |
+| U-42 | `status.storageClassName` set: it is used                                                                                                                      | Positive | `TestAClassAlreadyDecidedIsNotChosenAgain`                                                                                                    |
+| U-43 | Fresh install on a platform without a block-storage driver (vanilla, Talos, OpenShift on bare metal): `simplyblock-controlplane-storage` is recorded in status | Positive | `TestTheAllowlistChoosesThePlatformsClass`                                                                                                    |
+| U-44 | Fresh install on EKS: gp3 is chosen and the driver's objects are not applied                                                                                   | Negative | `TestEKSWantsTheEBSDriverAndAGP3ClassInsteadOfLocalPath`, `TestTheEBSClassIsChosenOnlyOnEKSBeforeTheDatabaseExists`, `TestEKSKeepsItsGP3Path` |
+| U-45 | `FoundationDBCluster` exists and no class is set anywhere: nothing is recorded, and the claim templates keep naming no class                                   | Negative | `TestAnUnsetStorageClassIsAbsentRatherThanEmpty`, `TestAClassAlreadyDecidedIsNotChosenAgain`                                                  |
+| U-46 | The spec names `simplyblock-controlplane-storage`: the driver's objects are applied                                                                            | Positive | `TestOnlyTheLocalClassBringsTheDriver`                                                                                                        |
+| U-47 | The spec names another class: the driver's objects are not applied, and no object of the driver is read or written                                             | Negative | `TestOnlyTheLocalClassBringsTheDriver`                                                                                                        |
 ### Driver Objects and Placement (design §6.1 to §6.5)
 
 File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` (planned)
@@ -155,16 +155,16 @@ File: `operator/internal/controllers/controlplane/prerequisites_test.go`
 
 File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` (planned)
 
-| #        | Scenario                                                                                                                                                                                                 | Type     | Test |
-|----------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
-| U-76     | GKE with `standard-rwo` of `pd.csi.storage.gke.io` as the default class: it is recorded, and no object of this driver is built                                                                           | Positive | —    |
-| U-77     | AKS whose default class is of another driver, with `managed-csi` present: `managed-csi` is recorded                                                                                                      | Boundary | —    |
-| U-78     | OKE: `oci-bv` is recorded                                                                                                                                                                                | Positive | —    |
-| ~~U-79~~ | ~~A vanilla distribution whose default class is provisioned by `ebs.csi.aws.com`: the default class is recorded~~ Superseded by U-104 and U-106: the platform class comes from the environment allowlist | —        | —    |
-| U-80     | A vanilla distribution whose default class is of a driver outside the table (Longhorn): `simplyblock-controlplane-storage` is recorded                                                                   | Negative | —    |
-| U-81     | GKE with no class of `pd.csi.storage.gke.io`: `simplyblock-controlplane-storage` is recorded                                                                                                             | Negative | —    |
-| U-82     | Two default classes: the most recently created one decides                                                                                                                                               | Boundary | —    |
-| U-83     | No default class and a vanilla distribution: `simplyblock-controlplane-storage` is recorded                                                                                                              | Boundary | —    |
+| #        | Scenario                                                                                                                                                                                                 | Type     | Test                                       |
+|----------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|--------------------------------------------|
+| U-76     | GKE with `standard-rwo` of `pd.csi.storage.gke.io` as the default class: it is recorded, and no object of this driver is built                                                                           | Positive | `TestTheAllowlistChoosesThePlatformsClass` |
+| U-77     | AKS whose default class is of another driver, with `managed-csi` present: `managed-csi` is recorded                                                                                                      | Boundary | `TestTheAllowlistChoosesThePlatformsClass` |
+| U-78     | OKE: `oci-bv` is recorded                                                                                                                                                                                | Positive | `TestTheAllowlistChoosesThePlatformsClass` |
+| ~~U-79~~ | ~~A vanilla distribution whose default class is provisioned by `ebs.csi.aws.com`: the default class is recorded~~ Superseded by U-104 and U-106: the platform class comes from the environment allowlist | —        | —                                          |
+| U-80     | A vanilla distribution whose default class is of a driver outside the table (Longhorn): `simplyblock-controlplane-storage` is recorded                                                                   | Negative | `TestTheAllowlistChoosesThePlatformsClass` |
+| U-81     | GKE with no class of `pd.csi.storage.gke.io`: `simplyblock-controlplane-storage` is recorded                                                                                                             | Negative | `TestTheAllowlistChoosesThePlatformsClass` |
+| U-82     | Two default classes: the most recently created one decides                                                                                                                                               | Boundary | `TestTheAllowlistChoosesThePlatformsClass` |
+| U-83     | No default class and a vanilla distribution: `simplyblock-controlplane-storage` is recorded                                                                                                              | Boundary | `TestTheAllowlistChoosesThePlatformsClass` |
 ### Install Steps (design §6.9)
 
 File: `operator/internal/controllers/controlplane/graphs_test.go` and `controlplane_storage_test.go` (planned)
@@ -208,13 +208,13 @@ File: `csi-driver/internal/controlplanestorage/backing_test.go` (planned)
 
 File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` (planned)
 
-| #     | Scenario                                                                                                                                             | Type     | Test |
-|-------|------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
-| U-104 | OpenShift with provider `aws` and the default class `gp3-csi` of `ebs.csi.aws.com`: it is recorded                                                   | Positive | —    |
-| U-105 | OpenShift with provider `gce`, a default class of another driver, and `standard-csi` present: `standard-csi` is recorded                             | Positive | —    |
-| U-106 | A vanilla distribution with provider `aws` and a default class of `ebs.csi.aws.com`: not allowlisted, `simplyblock-controlplane-storage` is recorded | Negative | —    |
-| U-107 | OpenShift without a provider (bare metal): `simplyblock-controlplane-storage` is recorded                                                            | Negative | —    |
-| U-108 | EKS whose nodes carry no `providerID`: not allowlisted, `simplyblock-controlplane-storage` is recorded                                               | Boundary | —    |
+| #     | Scenario                                                                                                                                             | Type     | Test                                       |
+|-------|------------------------------------------------------------------------------------------------------------------------------------------------------|----------|--------------------------------------------|
+| U-104 | OpenShift with provider `aws` and the default class `gp3-csi` of `ebs.csi.aws.com`: it is recorded                                                   | Positive | `TestTheAllowlistChoosesThePlatformsClass` |
+| U-105 | OpenShift with provider `gce`, a default class of another driver, and `standard-csi` present: `standard-csi` is recorded                             | Positive | `TestTheAllowlistChoosesThePlatformsClass` |
+| U-106 | A vanilla distribution with provider `aws` and a default class of `ebs.csi.aws.com`: not allowlisted, `simplyblock-controlplane-storage` is recorded | Negative | `TestTheAllowlistChoosesThePlatformsClass` |
+| U-107 | OpenShift without a provider (bare metal): `simplyblock-controlplane-storage` is recorded                                                            | Negative | `TestTheAllowlistChoosesThePlatformsClass` |
+| U-108 | EKS whose nodes carry no `providerID`: not allowlisted, `simplyblock-controlplane-storage` is recorded                                               | Boundary | `TestTheAllowlistChoosesThePlatformsClass` |
 ### Identity and Configuration (design §5.1, §5.2, §5.7)
 
 File: `csi-driver/internal/controlplanestorage/capacity_test.go`
@@ -398,13 +398,13 @@ Run against a live cluster with the operator installed from this branch. Data-pa
 
 ## 7. Coverage Summary
 
-| Class       | Scenarios | Covered | Not covered                                                                                    |
-|-------------|-----------|---------|------------------------------------------------------------------------------------------------|
-| Unit (`U-`) | 113       | 69      | U-41 … U-43, U-46, U-47, U-61 … U-78, U-80 … U-94, U-97, U-104 … U-108 (U-44 and U-45 in part) |
-| Unit (`L-`) | 9         | 9       | none                                                                                           |
-| Integration | 16        | 2       | I-01 … I-12, I-14, I-15                                                                        |
-| E2E         | 13        | 0       | E-01 … E-13                                                                                    |
-| Manual      | 4         | 0       | M-01 … M-04                                                                                    |
+| Class       | Scenarios | Covered | Not covered                                            |
+|-------------|-----------|---------|--------------------------------------------------------|
+| Unit (`U-`) | 113       | 86      | U-61 … U-75, U-84 … U-94, U-97 (U-44 and U-45 in part) |
+| Unit (`L-`) | 9         | 9       | none                                                   |
+| Integration | 16        | 2       | I-01 … I-12, I-14, I-15                                |
+| E2E         | 13        | 0       | E-01 … E-13                                            |
+| Manual      | 4         | 0       | M-01 … M-04                                            |
 
 U-79 is superseded and counted in neither column's work. U-44 and U-45 are covered for the behavior that exists today: the gp3 choice on EKS and the absent class field. Their new halves (the driver not being applied, and nothing recorded on an existing install) need assertions added to those tests.
 
@@ -412,17 +412,17 @@ U-79 is superseded and counted in neither column's work. U-44 and U-45 are cover
 
 ## 8. What Is Not Yet Covered
 
-| #                                                                      | Gap                                                                   | Reason                                                                                  |
-|------------------------------------------------------------------------|-----------------------------------------------------------------------|-----------------------------------------------------------------------------------------|
-| U-41 … U-43, U-46, U-47, U-61 … U-78, U-80 … U-94, U-97, U-104 … U-108 | Unit scenarios not yet implemented                                    | Not implemented yet                                                                     |
-| U-44, U-45                                                             | The new halves of the two rows (driver not applied, nothing recorded) | Not implemented. The existing tests cover the behavior that exists today                |
-| I-01 … I-12, I-14, I-15                                                | Reconcile loop and API validation                                     | Not implemented yet                                                                     |
-| E-01 … E-13                                                            | Live cluster                                                          | Not implemented yet                                                                     |
-| M-01                                                                   | SELinux relabeling of a directory volume                              | Needs an OpenShift node with loop devices removed                                       |
-| M-02                                                                   | Directory fallback end to end                                         | Needs a node whose `loop` module can be blocked, which the e2e clusters cannot do today |
-| M-03                                                                   | Full power loss                                                       | Needs power control over every node                                                     |
-| M-04                                                                   | Upgrade of a local-path install                                       | Needs an install of the previous release, which the upgrade suite does not script yet   |
-| —                                                                      | 100 or more volumes per node                                          | The control plane creates at most a handful of volumes per node                         |
-| —                                                                      | Plugin restart during `CreateVolume`                                  | Covered by idempotency in unit tests (U-17, U-19), not reproduced live                  |
-| —                                                                      | EKS end to end                                                        | The driver is not used on EKS (design §6.6), and U-44 covers the choice                 |
-| —                                                                      | AKS and OKE end to end                                                | The class choice is covered by U-77 and U-78, and GKE (E-11) runs the same path live    |
+| #                              | Gap                                                                   | Reason                                                                                  |
+|--------------------------------|-----------------------------------------------------------------------|-----------------------------------------------------------------------------------------|
+| U-61 … U-75, U-84 … U-94, U-97 | Unit scenarios not yet implemented                                    | Not implemented yet                                                                     |
+| U-44, U-45                     | The new halves of the two rows (driver not applied, nothing recorded) | Not implemented. The existing tests cover the behavior that exists today                |
+| I-01 … I-12, I-14, I-15        | Reconcile loop and API validation                                     | Not implemented yet                                                                     |
+| E-01 … E-13                    | Live cluster                                                          | Not implemented yet                                                                     |
+| M-01                           | SELinux relabeling of a directory volume                              | Needs an OpenShift node with loop devices removed                                       |
+| M-02                           | Directory fallback end to end                                         | Needs a node whose `loop` module can be blocked, which the e2e clusters cannot do today |
+| M-03                           | Full power loss                                                       | Needs power control over every node                                                     |
+| M-04                           | Upgrade of a local-path install                                       | Needs an install of the previous release, which the upgrade suite does not script yet   |
+| —                              | 100 or more volumes per node                                          | The control plane creates at most a handful of volumes per node                         |
+| —                              | Plugin restart during `CreateVolume`                                  | Covered by idempotency in unit tests (U-17, U-19), not reproduced live                  |
+| —                              | EKS end to end                                                        | The driver is not used on EKS (design §6.6), and U-44 covers the choice                 |
+| —                              | AKS and OKE end to end                                                | The class choice is covered by U-77 and U-78, and GKE (E-11) runs the same path live    |
