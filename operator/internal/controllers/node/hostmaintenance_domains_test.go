@@ -170,8 +170,8 @@ func TestTooFewFailureDomainsAreCountedByWorker(t *testing.T) {
 
 // As many failure domains as a stripe has chunks are too few as well. The
 // control plane refuses the shutdown of the last node of a rack while its rack
-// peers are down, because two racks with an online node are fewer than the
-// three chunks of a stripe. Admitted by domain, the last window of the rack
+// peers are down, because two racks with an online node are below the floor of
+// a 2+1 stripe, its two data chunks plus one. Admitted by domain, the last window of the rack
 // had its shutdown refused until it failed.
 func TestExactlyEnoughFailureDomainsAreCountedByWorker(t *testing.T) {
 	other, itsNode := aWindowIn("another-window", "another-node", opsElsewhere, rackA)
@@ -181,34 +181,35 @@ func TestExactlyEnoughFailureDomainsAreCountedByWorker(t *testing.T) {
 
 	if !held(t, r, aWindow("a-window")) {
 		t.Error("two workers of one domain went down together although the two " +
-			"domains left are fewer than the three chunks of a stripe")
+			"domains left are below the floor of three")
 	}
 }
 
 // The floor is kept by the domains left when every unit the storage can afford
-// is down, so a fault tolerance of two takes two spare domains. Five racks
-// leave three for the four chunks of a 2+2 stripe, and the count is by worker:
-// two workers of one rack are both slots. A sixth rack makes them one.
+// is down, so a fault tolerance of two takes two spare domains above the floor
+// of a 2+2 stripe, its two data chunks plus one. Four racks leave two, and the
+// count is by worker: two workers of one rack are both slots. A fifth rack
+// makes them one.
 func TestAHigherFaultToleranceTakesMoreSpareDomains(t *testing.T) {
 	first, firstNode := aWindowIn("window-a2", "node-a2", "worker-a2", rackA)
 	second, secondNode := aWindowIn("window-a3", "node-a3", "worker-a3", rackA)
 	r, apiClient := anOpsWorld(t, aControlPlane(), first, firstNode, second, secondNode,
 		aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC),
-		aNodeIn("node-d", "worker-d", rackD), aNodeIn("node-e", "worker-e", rackE))
+		aNodeIn("node-d", "worker-d", rackD))
 	laidOutInDomains(t, apiClient, "2x2")
 	allowing(t, apiClient, 2)
 
 	if !held(t, r, aWindow("a-window")) {
 		t.Error("three workers of one domain went down together at a fault tolerance of two " +
-			"although two domains down leave three for the four chunks of a stripe")
+			"although two domains down leave two, below the floor of three")
 	}
 
-	if err := apiClient.Create(context.Background(), aNodeIn("node-f", "worker-f", rackF)); err != nil {
-		t.Fatalf("adding a sixth domain: %v", err)
+	if err := apiClient.Create(context.Background(), aNodeIn("node-e", "worker-e", rackE)); err != nil {
+		t.Fatalf("adding a fifth domain: %v", err)
 	}
 	if held(t, r, aWindow("a-window")) {
 		t.Error("a worker waited for workers of its own failure domain although " +
-			"two domains down leave four for the four chunks of a stripe")
+			"two domains down leave three, the floor of a 2+2 stripe")
 	}
 }
 
