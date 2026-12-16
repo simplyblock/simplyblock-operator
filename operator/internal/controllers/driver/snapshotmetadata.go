@@ -30,6 +30,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/simplyblock/atlas/ptr"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
@@ -57,7 +58,8 @@ const (
 	snapshotMetadataVolumeName = "snapshot-metadata-tls"
 	snapshotMetadataCertDir    = "/etc/snapshot-metadata/tls"
 
-	reasonSnapshotMetadataCRDMissing = "SnapshotMetadataCRDMissing"
+	reasonSnapshotMetadataCRDMissing         = "SnapshotMetadataCRDMissing"
+	reasonSnapshotMetadataCertManagerMissing = "SnapshotMetadataCertManagerMissing"
 )
 
 var (
@@ -112,17 +114,21 @@ func snapshotMetadataVolume(d *simplyblockv1alpha2.SimplyblockDriver) corev1.Vol
 	return corev1.Volume{
 		Name: snapshotMetadataVolumeName,
 		VolumeSource: corev1.VolumeSource{
-			Secret: &corev1.SecretVolumeSource{SecretName: names(d).snapshotMetadataSecret},
+			// Optional, so that the controller pod starts while the
+			// certificate is not issued yet, or never is: only the sidecar
+			// waits for it.
+			Secret: &corev1.SecretVolumeSource{SecretName: names(d).snapshotMetadataSecret, Optional: ptr.To(true)},
 		},
 	}
 }
 
 // snapshotMetadataSet is what desired applies when the feature is on: the
-// Service and Certificate, then the RBAC, roles before the binding.
+// Service, then the RBAC, roles before the binding. The Certificate is
+// applied by reconcileSnapshotMetadata, which tolerates a cluster without
+// cert-manager.
 func snapshotMetadataSet(d *simplyblockv1alpha2.SimplyblockDriver) []client.Object {
 	return []client.Object{
 		snapshotMetadataService(d),
-		snapshotMetadataCertificate(d),
 		snapshotMetadataRunnerRole(d),
 		snapshotMetadataClientRole(d),
 		snapshotMetadataBinding(d),
@@ -252,14 +258,24 @@ func snapshotMetadataServiceObject(d *simplyblockv1alpha2.SimplyblockDriver, ca 
 // the feature applied once it is turned off. Until the certificate is issued
 // there is no CA to publish, and the next resync tries again.
 //
-// A cluster that serves no cbt.storage.k8s.io CRD is reported in an event
-// rather than failing the reconcile: the sidecar still runs, but no backup
-// tool can find it.
+// A cluster that serves no cert-manager or no cbt.storage.k8s.io CRD is
+// reported in an event rather than failing the reconcile: the rest of the
+// driver runs, but no backup tool can reach the sidecar.
 func (r *SimplyblockDriverReconciler) reconcileSnapshotMetadata(
 	ctx context.Context, d *simplyblockv1alpha2.SimplyblockDriver,
 ) error {
 	if !snapshotMetadataEnabled(d) {
 		return r.pruneSnapshotMetadata(ctx, d)
+	}
+
+	if err := r.applyOwned(ctx, d, snapshotMetadataCertificate(d)); err != nil {
+		if meta.IsNoMatchError(err) {
+			r.event(d, corev1.EventTypeWarning, reasonSnapshotMetadataCertManagerMissing,
+				"the cluster serves no cert-manager.io/v1 Certificate, so the snapshot-metadata sidecar "+
+					"has no serving certificate: install cert-manager")
+			return nil
+		}
+		return err
 	}
 
 	n := names(d)
@@ -276,22 +292,14 @@ func (r *SimplyblockDriverReconciler) reconcileSnapshotMetadata(
 		return nil
 	}
 
-	obj := snapshotMetadataServiceObject(d, ca)
-	if err := setOwnership(d, obj, r.Scheme); err != nil {
-		return fmt.Errorf("set ownership on SnapshotMetadataService %s: %w", obj.GetName(), err)
-	}
-	cfg, err := r.applyConfiguration(obj)
-	if err != nil {
-		return fmt.Errorf("encode SnapshotMetadataService %s for apply: %w", obj.GetName(), err)
-	}
-	if err := r.Apply(ctx, cfg, fieldOwner, client.ForceOwnership); err != nil {
+	if err := r.applyOwned(ctx, d, snapshotMetadataServiceObject(d, ca)); err != nil {
 		if meta.IsNoMatchError(err) {
 			r.event(d, corev1.EventTypeWarning, reasonSnapshotMetadataCRDMissing,
 				"the cluster serves no cbt.storage.k8s.io/v1beta1 SnapshotMetadataService, so backup "+
 					"tools cannot find the snapshot-metadata sidecar: install the external-snapshot-metadata CRD")
 			return nil
 		}
-		return fmt.Errorf("apply SnapshotMetadataService %s: %w", obj.GetName(), err)
+		return err
 	}
 	return nil
 }

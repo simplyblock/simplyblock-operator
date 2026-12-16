@@ -39,13 +39,12 @@ func withSnapshotMetadata(d *simplyblockv1alpha2.SimplyblockDriver) *simplyblock
 
 // snapshotMetadataObjects picks the snapshot-metadata objects out of a set.
 type snapshotMetadataObjects struct {
-	sidecar     *corev1.Container
-	pod         *corev1.PodSpec
-	service     *corev1.Service
-	certificate *unstructured.Unstructured
-	runnerRole  *rbacv1.ClusterRole
-	clientRole  *rbacv1.ClusterRole
-	binding     *rbacv1.ClusterRoleBinding
+	sidecar    *corev1.Container
+	pod        *corev1.PodSpec
+	service    *corev1.Service
+	runnerRole *rbacv1.ClusterRole
+	clientRole *rbacv1.ClusterRole
+	binding    *rbacv1.ClusterRoleBinding
 }
 
 func pickSnapshotMetadata(d *simplyblockv1alpha2.SimplyblockDriver, objects []client.Object) snapshotMetadataObjects {
@@ -59,10 +58,6 @@ func pickSnapshotMetadata(d *simplyblockv1alpha2.SimplyblockDriver, objects []cl
 		case *corev1.Service:
 			if o.Name == n.snapshotMetadataService {
 				got.service = o
-			}
-		case *unstructured.Unstructured:
-			if o.GetKind() == "Certificate" && o.GetName() == n.snapshotMetadataService {
-				got.certificate = o
 			}
 		case *rbacv1.ClusterRole:
 			switch o.Name {
@@ -84,19 +79,19 @@ func TestSnapshotMetadataIsDeployedOnlyWhenEnabled(t *testing.T) {
 	r := &SimplyblockDriverReconciler{Scheme: reconcilerScheme(t), Snapshots: servingCluster}
 
 	off := pickSnapshotMetadata(testDriver("simplyblock"), desiredSet(t, r, testDriver("simplyblock")))
-	if off.sidecar != nil || off.service != nil || off.certificate != nil ||
+	if off.sidecar != nil || off.service != nil ||
 		off.runnerRole != nil || off.clientRole != nil || off.binding != nil {
-		t.Errorf("unset: sidecar=%t service=%t certificate=%t runner=%t client=%t binding=%t, want none",
-			off.sidecar != nil, off.service != nil, off.certificate != nil,
+		t.Errorf("unset: sidecar=%t service=%t runner=%t client=%t binding=%t, want none",
+			off.sidecar != nil, off.service != nil,
 			off.runnerRole != nil, off.clientRole != nil, off.binding != nil)
 	}
 
 	d := withSnapshotMetadata(testDriver("simplyblock"))
 	on := pickSnapshotMetadata(d, desiredSet(t, r, d))
-	if on.sidecar == nil || on.service == nil || on.certificate == nil ||
+	if on.sidecar == nil || on.service == nil ||
 		on.runnerRole == nil || on.clientRole == nil || on.binding == nil {
-		t.Errorf("enabled: sidecar=%t service=%t certificate=%t runner=%t client=%t binding=%t, want all",
-			on.sidecar != nil, on.service != nil, on.certificate != nil,
+		t.Errorf("enabled: sidecar=%t service=%t runner=%t client=%t binding=%t, want all",
+			on.sidecar != nil, on.service != nil,
 			on.runnerRole != nil, on.clientRole != nil, on.binding != nil)
 	}
 }
