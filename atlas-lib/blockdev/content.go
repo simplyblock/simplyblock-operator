@@ -158,6 +158,10 @@ const DefaultTimeout = 30 * time.Second
 // degrades in a region smaller than the default. Its devices are still refused,
 // because the first label is at offset 0 and a non-zero head is refused whatever
 // the catalog makes of it.
+//
+// The VMFS volume header reaches further still, at 1 MiB behind a first MiB of
+// zeros, so nothing in a smaller head refuses its volume. It is read by itself
+// instead (pinnedBlocks), at every region size.
 const MinRegionSize = 128 << 10
 
 // Prober reads what a block device carries.
@@ -310,6 +314,28 @@ func (p *Prober) read(ctx context.Context, dev Device) (regions, error) {
 		if grid, err := p.readAt(ctx, r, gridAt, gridEnd-gridAt); err == nil {
 			out.grid, out.gridAt = grid, gridAt
 		}
+	} else {
+		gridEnd = gridAt
+	}
+
+	// The blocks a signature is pinned to that no region above was meant to
+	// reach, which is the case below the default region size, where the window
+	// ends before 1 MiB. Unlike the window, a failure here fails the probe: what
+	// these blocks can name is somebody else's volume, so a block that was not
+	// read is a volume that was not looked for, and the device would read as
+	// blank without it. A block inside the window is left to the window's own
+	// rule rather than read twice.
+	for _, at := range pinnedBlocks {
+		end := at + pinnedBlockSize
+		if end <= int64(len(out.head)) || (at >= gridAt && end <= gridEnd) ||
+			at >= out.tailAt || end > size {
+			continue
+		}
+		block, err := p.readAt(ctx, r, at, pinnedBlockSize)
+		if err != nil {
+			return regions{}, err
+		}
+		out.pinned = append(out.pinned, pinnedBlock{at, block})
 	}
 	return out, nil
 }

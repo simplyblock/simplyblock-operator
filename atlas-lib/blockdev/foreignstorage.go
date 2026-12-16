@@ -2,22 +2,27 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The signatures of disks that belong to another storage system: Ceph, and so
-// ODF and Rook, in each of the three layouts its tools write, and VMware vSAN
-// and ESXi.
+// ODF and Rook, in each of the three layouts its tools write, and VMware vSAN,
+// ESXi, and the VMFS volumes ESXi puts in its partitions.
 //
 // They are kept apart from the rest of the catalog in signatures.go because a
 // reading of one of them is a statement about ownership rather than about a
 // format. A disk carrying one is refused under the reason its format earns:
 // a vSAN disk, an ESXi disk, or a ceph-disk OSD as Partitioned, a raw BlueStore
-// OSD as NotBlank, and a ceph-volume OSD as LVMPhysicalVolume. The overrides
-// apply to them as to any disk. The type only names the owner in the reading.
+// OSD or a VMFS volume as NotBlank, and a ceph-volume OSD as LVMPhysicalVolume.
+// The overrides apply to them as to any disk. The type only names the owner in
+// the reading.
 //
 // The constants are taken from upstream rather than from observation:
 //   - the BlueStore label layout from Ceph's bluestore_bdev_label_t::encode
 //     (src/os/bluestore/bluestore_types.cc), where the magic line, the OSD UUID
 //     as text, and a newline make up the sixty bytes before the encoded label,
 //   - the ceph-volume tag names from src/ceph-volume/ceph_volume/api/lvm.py,
-//   - the partition type GUIDs from util-linux include/pt-gpt-partnames.h.
+//   - the partition type GUIDs from util-linux include/pt-gpt-partnames.h,
+//     except VMFS-L, which is read off an ESXi 8.0.3 boot disk
+//     (testdata/images/esxi), where partedUtil names it vmfsl,
+//   - the VMFS volume header magic and offset from libblkid's vmfs.c, which
+//     the same capture confirms.
 //
 // ceph-disk also defined type GUIDs for BlueStore block, block.db, and
 // block.wal partitions, and LUKS variants of them, that util-linux does not
@@ -38,6 +43,7 @@ const (
 	typeCephDisk      = "ceph_disk"
 	typeVMwareVSAN    = "vmware_vsan"
 	typeVMwareESXi    = "vmware_esxi"
+	typeVMFSVolume    = "VMFS_volume_member" // the name libblkid gives it
 )
 
 // bluestoreMagic opens every BlueStore device, main, DB, and WAL alike. The
@@ -58,6 +64,28 @@ func detectBlueStore(r regions) (find, bool) {
 		detail = fmt.Sprintf("BlueStore label at 0 of Ceph OSD %s", id[:36])
 	}
 	return find{ContentForeign, typeCephBlueStore, 0, detail}, true
+}
+
+// vmfsVolumeMagic opens the LVM header of a VMFS volume, VMFS 5 and 6 and the
+// VMFS-L that ESXi formats ESX-OSData with alike, at vmfsVolumeAt.
+var vmfsVolumeMagic = []byte{0x0d, 0xd0, 0x01, 0xc0}
+
+// vmfsVolumeAt is where a VMFS volume header sits. Everything before it is zero
+// on every VMFS volume captured, so the bytes the blank rule reads say nothing,
+// and the header is past the head region at the default region size: the
+// prober finds it in the window it reads past the head.
+const vmfsVolumeAt = 1 << 20
+
+// detectVMFSVolume matches a VMFS volume header. ESXi writes one at the start of
+// every datastore and of ESX-OSData, inside a GPT partition of its own type. On
+// the whole disk the partition type names ESXi; this names the partition, which
+// a run that proposes partitions would otherwise read as blank.
+func detectVMFSVolume(r regions) (find, bool) {
+	if !r.eq(vmfsVolumeAt, vmfsVolumeMagic) {
+		return find{}, false
+	}
+	return find{ContentForeign, typeVMFSVolume, vmfsVolumeAt,
+		fmt.Sprintf("VMFS volume header at %d", vmfsVolumeAt)}, true
 }
 
 // The ceph-volume tags that name the cluster and the OSD a logical volume
@@ -110,6 +138,7 @@ var partitionOwners = []partitionOwner{
 	{gptGUID("381CFCCC-7288-11E0-92EE-000C2911D0B2"), typeVMwareVSAN, "VMware Virtual SAN"},
 	{gptGUID("77719A0C-A4A0-11E3-A47E-000C29745A24"), typeVMwareVSAN, "VMware Virsto"},
 	{gptGUID("AA31E02A-400F-11DB-9590-000C2911D1B8"), typeVMwareESXi, "VMware VMFS"},
+	{gptGUID("4EB2EA39-7855-4790-A79E-FAE495E21F8D"), typeVMwareESXi, "VMware VMFS-L"},
 	{gptGUID("9D275380-40AD-11DB-BF97-000C2911D1B8"), typeVMwareESXi, "VMware Diagnostic"},
 	{gptGUID("9198EFFC-31C0-11DB-8F78-000C2911D1B8"), typeVMwareESXi, "VMware Reserved"},
 }

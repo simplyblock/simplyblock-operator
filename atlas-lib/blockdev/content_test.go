@@ -71,6 +71,18 @@ var catalog = []want{
 	// with a remedy is there: the label at offset 0 is the whole of the evidence.
 	{"ceph-bluestore", ContentForeign, "ceph_bluestore",
 		"U-70: a raw-mode BlueStore OSD of an ODF cluster, its label at offset 0"},
+	// U-78: an ESXi 8 boot disk and its partitions, captured off a physical host
+	// and read at the region a host probes with. The disk is named by its GPT;
+	// the two VMFS partitions have a first MiB of zeros and their volume header
+	// at 1 MiB, in the window past the head, and read as blank without it.
+	{"esxi", ContentForeign, "vmware_esxi",
+		"U-78: an ESXi boot disk, named by its VMFS and VMFS-L partition types"},
+	{"esxi-esp", ContentForeign, "vfat", "U-78: the EFI system partition of an ESXi boot disk"},
+	{"esxi-bootbank", ContentForeign, "vfat", "U-78: a bootbank of an ESXi boot disk"},
+	{"esxi-vmfsl", ContentForeign, "VMFS_volume_member",
+		"U-78: ESX-OSData, a VMFS-L volume whose header is at 1 MiB behind a zero first MiB"},
+	{"esxi-vmfs", ContentForeign, "VMFS_volume_member",
+		"U-78: a VMFS datastore, whose header is at 1 MiB behind a zero first MiB"},
 	// The block-layer caches. Only bcache writes a signature a whole disk
 	// carries, and the other two rows are here to show that rather than to
 	// assert it: an lvmcache disk is an LVM physical volume, and a dm-cache
