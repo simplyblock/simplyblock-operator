@@ -140,12 +140,8 @@ func peerAPIStatus(cp *simplyblockv1alpha2.ControlPlane, svc *corev1.Service) *s
 	if message != "" {
 		return &simplyblockv1alpha2.ControlPlanePeerAPIStatus{Message: message}
 	}
-	scheme := "http"
-	if cp.Spec.Source.Local.ServesTLS() {
-		scheme = "https"
-	}
 	return &simplyblockv1alpha2.ControlPlanePeerAPIStatus{
-		Endpoint: scheme + "://" + net.JoinHostPort(host, port),
+		Endpoint: servingScheme(cp) + "://" + net.JoinHostPort(host, port),
 	}
 }
 
