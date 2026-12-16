@@ -10,6 +10,7 @@ package controlplane
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -140,8 +141,19 @@ func (r *ControlPlaneReconciler) ensurePrerequisites(
 	// The issuer chain needs cert-manager's webhook, so it is applied only once
 	// nothing is held. A rejection while that webhook starts is a wait, not an error.
 	if len(waiting) == 0 && len(missing) == 0 && local.NeedsCertManager() {
-		if err := prerequisites.EnsureCertManagerIssuerChain(ctx, r.Client, cp.Namespace); err != nil {
+		err := prerequisites.EnsureCertManagerIssuerChain(ctx, r.Client, cp.Namespace, r.CAChain)
+		switch {
+		case err == nil:
+		case !errors.Is(err, prerequisites.ErrSelfSignedCAIssuer):
 			return true, "waiting for cert-manager to accept the simplyblock issuer chain: " + err.Error(), nil
+		case cp.Status.Phase == simplyblockv1alpha2.ControlPlanePhaseAvailable:
+			// It runs on certificates issued before the issuer was replaced.
+			// Holding it would stop a control plane that works; the next
+			// renewal is what breaks it, so it is said now.
+			r.emit(cp, corev1.EventTypeWarning, PrerequisiteMissing, err.Error())
+		default:
+			// No wait: nothing changes until somebody removes the issuer.
+			return true, err.Error(), nil
 		}
 	}
 

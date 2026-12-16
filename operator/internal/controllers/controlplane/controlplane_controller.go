@@ -41,6 +41,7 @@ import (
 
 	"github.com/simplyblock/atlas/statemachine"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/prerequisites"
 )
 
 const (
@@ -91,6 +92,10 @@ type ControlPlaneReconciler struct {
 	// SELinux type the NUMA device plugin runs with (numaplugin.go), and
 	// whether a leftover anyuid SCC grant is removed (scc.go).
 	OpenShift bool
+
+	// CAChain is the issuer chain the operator was started with. The zero
+	// value is the default chain.
+	CAChain prerequisites.CAChain
 }
 
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=controlplanes,verbs=get;list;watch;create;update;patch;delete

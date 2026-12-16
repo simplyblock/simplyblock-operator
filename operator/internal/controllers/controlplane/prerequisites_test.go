@@ -166,6 +166,39 @@ func TestTheIssuerChainIsAppliedOnceCertManagerIsServed(t *testing.T) {
 	}
 }
 
+// Regression: 2026-12-16-self-signed-ca-issuer: an install on a self-signed
+// CA issuer went on to wait for an API the operator could never trust. It is
+// held with the reason. A control plane that is already available runs on
+// certificates issued earlier, and is warned without being stopped.
+func TestASelfSignedCAIssuerHoldsAnInstallButNotARunningControlPlane(t *testing.T) {
+	for _, tc := range []struct {
+		phase    simplyblockv1alpha2.ControlPlanePhase
+		wantHeld bool
+	}{
+		{simplyblockv1alpha2.ControlPlanePhaseInstalling, true},
+		{simplyblockv1alpha2.ControlPlanePhaseAvailable, false},
+	} {
+		cp := localControlPlane()
+		cp.Status.Phase = tc.phase
+		issuer := &unstructured.Unstructured{Object: map[string]any{"spec": map[string]any{"selfSigned": map[string]any{}}}}
+		issuer.SetGroupVersionKind(schema.GroupVersionKind{Group: "cert-manager.io", Version: "v1", Kind: "ClusterIssuer"})
+		issuer.SetName(prerequisites.CAIssuerName)
+		c := gateClient(t, servedExcept(), cp, issuer)
+		r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+
+		held, message, err := r.ensurePrerequisites(context.Background(), cp)
+		if err != nil {
+			t.Fatalf("%s: ensurePrerequisites: %v", tc.phase, err)
+		}
+		if held != tc.wantHeld {
+			t.Errorf("%s: held = %v, want %v (%s)", tc.phase, held, tc.wantHeld, message)
+		}
+		if held && !strings.Contains(message, "self-signed") {
+			t.Errorf("%s: the hold does not say why: %q", tc.phase, message)
+		}
+	}
+}
+
 // servedEverything is a mapper serving every add-on's API except those named.
 func servedExcept(skip ...string) meta.RESTMapper {
 	mapper := meta.NewDefaultRESTMapper(nil)
