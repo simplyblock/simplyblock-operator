@@ -67,6 +67,8 @@ func (client APIClient) snapshotBlocks(
 		if errors.Is(err, ErrSnapshotNotFound) {
 			continue
 		}
+		// ErrSnapshotMetadataUnsupported included: the other pools are
+		// served by the same control plane.
 		return page, err
 	}
 	return nil, ErrSnapshotNotFound
@@ -92,6 +94,9 @@ func (client APIClient) snapshotBlocksInPool(
 	raw, err := client.do(ctx, http.MethodGet,
 		client.v2snapshot(poolID, snapshotID)+endpoint+"?"+query.Encode(), nil)
 	if err != nil {
+		if routeMissing(err) {
+			return nil, ErrSnapshotMetadataUnsupported
+		}
 		if isHTTPStatus(err, http.StatusNotFound) {
 			return nil, ErrSnapshotNotFound
 		}
@@ -102,4 +107,12 @@ func (client APIClient) snapshotBlocksInPool(
 		return nil, fmt.Errorf("failed to unmarshal snapshot %s response: %w", endpoint, err)
 	}
 	return &page, nil
+}
+
+// routeMissing reports the 404 FastAPI answers for a path it has no route
+// for, whose detail is only the words Not Found. The control plane's own
+// 404s name what is missing, for example: Snapshot <id> not found
+func routeMissing(err error) bool {
+	var he *HTTPError
+	return errors.As(err, &he) && he.StatusCode == http.StatusNotFound && he.Message == "Not Found"
 }

@@ -168,9 +168,10 @@ func TestSnapshotMetadataServiceAndCertificateMatchTheSidecar(t *testing.T) {
 	r := &SimplyblockDriverReconciler{Scheme: reconcilerScheme(t), Snapshots: servingCluster}
 	d := withSnapshotMetadata(testDriver("simplyblock"))
 	got := pickSnapshotMetadata(d, desiredSet(t, r, d))
-	if got.service == nil || got.certificate == nil {
-		t.Fatal("service or certificate missing")
+	if got.service == nil {
+		t.Fatal("service missing")
 	}
+	certificate := snapshotMetadataCertificate(d)
 
 	svc := got.service
 	if len(svc.Spec.Ports) != 1 || svc.Spec.Ports[0].Port != 6443 ||
@@ -184,11 +185,11 @@ func TestSnapshotMetadataServiceAndCertificateMatchTheSidecar(t *testing.T) {
 		}
 	}
 
-	secretName, _, _ := unstructured.NestedString(got.certificate.Object, "spec", "secretName")
+	secretName, _, _ := unstructured.NestedString(certificate.Object, "spec", "secretName")
 	if secretName != names(d).snapshotMetadataSecret {
 		t.Errorf("certificate secretName = %q, want %q", secretName, names(d).snapshotMetadataSecret)
 	}
-	dnsNames, _, _ := unstructured.NestedStringSlice(got.certificate.Object, "spec", "dnsNames")
+	dnsNames, _, _ := unstructured.NestedStringSlice(certificate.Object, "spec", "dnsNames")
 	host := strings.Split(snapshotMetadataAddress(d), ":")[0]
 	if !slices.Contains(dnsNames, host) {
 		t.Errorf("certificate dnsNames = %v, missing %q the address names", dnsNames, host)
@@ -387,5 +388,57 @@ func TestTurningSnapshotMetadataOffRemovesIt(t *testing.T) {
 	}
 	if _, err := snapshotMetadataServiceOf(t, c, d); !apierrors.IsNotFound(err) {
 		t.Errorf("SnapshotMetadataService still there with snapshot metadata off (err %v)", err)
+	}
+}
+
+// The controller pod starts before cert-manager issues the serving
+// certificate, and when it never does: only the sidecar waits for it, while
+// provisioning, attach, resize, and snapshots carry on.
+func TestSnapshotMetadataSecretVolumeIsOptional(t *testing.T) {
+	r := &SimplyblockDriverReconciler{Scheme: reconcilerScheme(t), Snapshots: servingCluster}
+	d := withSnapshotMetadata(testDriver("simplyblock"))
+	got := pickSnapshotMetadata(d, desiredSet(t, r, d))
+	if got.pod == nil {
+		t.Fatal("no controller pod")
+	}
+	for _, v := range got.pod.Volumes {
+		if v.Name != snapshotMetadataVolumeName {
+			continue
+		}
+		if v.Secret == nil || v.Secret.Optional == nil || !*v.Secret.Optional {
+			t.Errorf("volume %s = %+v, want an optional Secret", v.Name, v.Secret)
+		}
+		return
+	}
+	t.Fatalf("no %s volume", snapshotMetadataVolumeName)
+}
+
+// A cluster without cert-manager cannot apply the Certificate. The rest of
+// the driver is applied, and an event says why the sidecar has no
+// certificate, as for the missing cbt CRD.
+func TestMissingCertManagerIsReportedNotFatal(t *testing.T) {
+	scheme := reconcilerScheme(t)
+	d := withSnapshotMetadata(testDriver("simplyblock"))
+	noKind := func(ctx context.Context, c client.WithWatch, obj runtime.ApplyConfiguration, opts ...client.ApplyOption) error {
+		if u, ok := obj.(interface{ GetKind() string }); ok && u.GetKind() == certificateGVK.Kind {
+			return &meta.NoKindMatchError{GroupKind: certificateGVK.GroupKind()}
+		}
+		return c.Apply(ctx, obj, opts...)
+	}
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(d).WithStatusSubresource(d).
+		WithInterceptorFuncs(interceptor.Funcs{Apply: noKind}).Build()
+	rec := events.NewFakeRecorder(16)
+	r := &SimplyblockDriverReconciler{Client: c, Scheme: scheme, Snapshots: servingCluster, Recorder: rec}
+
+	reconcileOnce(t, r, d)
+
+	var reported bool
+	for len(rec.Events) > 0 {
+		if strings.Contains(<-rec.Events, "SnapshotMetadataCertManagerMissing") {
+			reported = true
+		}
+	}
+	if !reported {
+		t.Error("no SnapshotMetadataCertManagerMissing event")
 	}
 }

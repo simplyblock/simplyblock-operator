@@ -232,14 +232,19 @@ func TestSnapshotMetadataErrors(t *testing.T) {
 		{"no target", delta(good, ""), nil, nil, codes.InvalidArgument},
 		{"no base", delta("", good), nil, nil, codes.InvalidArgument},
 		{"malformed target", delta(good, "x"), nil, nil, codes.InvalidArgument},
-		{"negative offset", negative, nil, nil, codes.InvalidArgument},
+		// The CSI spec answers a bad starting_offset with OUT_OF_RANGE.
+		{"negative offset", negative, nil, nil, codes.OutOfRange},
 		{"other cluster", delta(smID(smPool, smPool, smBase), good), nil, nil, codes.InvalidArgument},
 		{"other pool", delta(smID(smCluster, smCluster, smBase), good), nil, nil, codes.InvalidArgument},
 		{"base is target", delta(good, good), nil, nil, codes.InvalidArgument},
 		{"striped", delta(base, good+":s3"), nil, nil, codes.Unimplemented},
 		{"not found", delta(base, good), controlplane.ErrSnapshotNotFound, nil, codes.NotFound},
 		{"not an ancestor", delta(base, good), refused(http.StatusBadRequest), nil, codes.InvalidArgument},
-		{"being created", delta(base, good), refused(http.StatusConflict), nil, codes.FailedPrecondition},
+		// A 409 passes (a snapshot being created, a leader switch). FAILED_PRECONDITION
+		// would tell the backup tool to give up on the delta and copy everything.
+		{"being created", delta(base, good), refused(http.StatusConflict), nil, codes.Unavailable},
+		{"past the end", delta(base, good), refused(http.StatusRequestedRangeNotSatisfiable), nil, codes.OutOfRange},
+		{"old control plane", delta(base, good), controlplane.ErrSnapshotMetadataUnsupported, nil, codes.Unimplemented},
 		{"no leader", delta(base, good), refused(http.StatusServiceUnavailable), nil, codes.Unavailable},
 		{"server error", delta(base, good), refused(http.StatusInternalServerError), nil, codes.Internal},
 		{"unreachable", delta(base, good), errors.New("GET: dial tcp: refused"), nil, codes.Unavailable},

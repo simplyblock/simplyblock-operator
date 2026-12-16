@@ -43,6 +43,10 @@ var (
 	// another site than the one it names.
 	ErrSiteConflict = errors.New("the volume's host is on another site")
 
+	// ErrSnapshotMetadataUnsupported means the control plane has no
+	// allocated-blocks or changed-blocks endpoint: it predates them.
+	ErrSnapshotMetadataUnsupported = errors.New("the control plane does not report snapshot blocks")
+
 	// ErrClusterNotFound means the clusterID referenced by a request is no longer
 	// present in the driver's secret configuration, i.e., the cluster has been
 	// removed from management. Any volume/snapshot on such a cluster is

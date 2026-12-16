@@ -149,3 +149,34 @@ func TestSnapshotBlocksWithoutPoolNotFoundAnywhere(t *testing.T) {
 		t.Fatalf("err = %v, want ErrSnapshotNotFound", err)
 	}
 }
+
+// A control plane older than the endpoints answers FastAPI's bare 404 for
+// the route. That is not a missing snapshot: a backup tool would read
+// NotFound as the snapshot having been deleted.
+func TestSnapshotBlocksRouteMissingIsUnsupported(t *testing.T) {
+	c := newTestClient(func(*http.Request) (*http.Response, error) {
+		return blocksResponse(http.StatusNotFound, `{"detail":"Not Found"}`), nil
+	})
+	_, err := c.snapshotBlocks(context.Background(), testPool1UUID, testSnapUUID, testBaseUUID, 0, 0)
+	if !errors.Is(err, ErrSnapshotMetadataUnsupported) {
+		t.Fatalf("err = %v, want ErrSnapshotMetadataUnsupported", err)
+	}
+}
+
+// Without a pool, the first pool that answers for the route settles it: an
+// old control plane lacks the route in every pool.
+func TestSnapshotBlocksWithoutPoolStopsOnAMissingRoute(t *testing.T) {
+	var asked int
+	c := newTestClient(func(r *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(r.URL.Path, "/storage-pools/") {
+			body, _ := json.Marshal([]StoragePool{{UUID: testPool1UUID}, {UUID: testPool2UUID}})
+			return blocksResponse(http.StatusOK, string(body)), nil
+		}
+		asked++
+		return blocksResponse(http.StatusNotFound, `{"detail":"Not Found"}`), nil
+	})
+	_, err := c.snapshotBlocks(context.Background(), "", testSnapUUID, "", 0, 0)
+	if !errors.Is(err, ErrSnapshotMetadataUnsupported) || asked != 1 {
+		t.Fatalf("err = %v after %d pools, want ErrSnapshotMetadataUnsupported after 1", err, asked)
+	}
+}

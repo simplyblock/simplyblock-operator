@@ -140,7 +140,7 @@ func (s *SnapshotMetadataServer) stream(
 	send func(capacity int64, blocks []*csi.BlockMetadata) error,
 ) error {
 	if startingOffset < 0 {
-		return status.Error(codes.InvalidArgument, "starting_offset must not be negative")
+		return status.Error(codes.OutOfRange, "starting_offset must not be negative")
 	}
 	if maxResults > maxSnapshotMetadataResults {
 		// The SP is always free to send fewer than asked.
@@ -194,6 +194,9 @@ func snapshotMetadataStatus(err error) error {
 	if errors.Is(err, controlplane.ErrSnapshotNotFound) {
 		return status.Error(codes.NotFound, err.Error())
 	}
+	if errors.Is(err, controlplane.ErrSnapshotMetadataUnsupported) {
+		return status.Error(codes.Unimplemented, err.Error())
+	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return status.FromContextError(err).Err()
 	}
@@ -207,9 +210,13 @@ func snapshotMetadataStatus(err error) error {
 		return status.Error(codes.InvalidArgument, err.Error())
 	case http.StatusNotFound:
 		return status.Error(codes.NotFound, err.Error())
-	case http.StatusConflict:
-		return status.Error(codes.FailedPrecondition, err.Error())
-	case http.StatusServiceUnavailable, http.StatusTooManyRequests:
+	case http.StatusRequestedRangeNotSatisfiable:
+		return status.Error(codes.OutOfRange, err.Error())
+	case http.StatusConflict, http.StatusServiceUnavailable, http.StatusTooManyRequests:
+		// A 409 passes: a snapshot being created or deleted, or a leader
+		// switch. The CSI spec reserves FAILED_PRECONDITION for changed
+		// block tracking being off, which sends the backup tool to a full
+		// copy; UNAVAILABLE has it retry.
 		return status.Error(codes.Unavailable, err.Error())
 	default:
 		return status.Error(codes.Internal, err.Error())
