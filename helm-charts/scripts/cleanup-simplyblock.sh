@@ -172,8 +172,8 @@ for o in json.load(sys.stdin).get("items", []):
         fi
         nsarg=()
         [[ "$ns" != _ ]] && nsarg=(-n "$ns")
-        $KUBECTL delete "$kind" "$name" "${nsarg[@]}" --ignore-not-found --timeout=60s >/dev/null 2>&1 || \
-            warn "  Could not delete $kind $name ${nsarg[*]}"
+        $KUBECTL delete "$kind" "$name" ${nsarg[@]+"${nsarg[@]}"} --ignore-not-found --timeout=60s >/dev/null 2>&1 || \
+            warn "  Could not delete $kind $name ${nsarg[*]+${nsarg[*]}}"
     done
 }
 
@@ -837,9 +837,9 @@ PY
 while read -r kind ns name; do
     [[ -z "$kind" ]] && continue
     nsarg=(); [[ "$ns" != _ ]] && nsarg=(-n "$ns")
-    info "  Deleting $kind $name ${nsarg[*]}..."
-    $KUBECTL delete "$kind" "$name" "${nsarg[@]}" --ignore-not-found --timeout=60s >/dev/null 2>&1 || \
-        warn "  Could not delete $kind $name ${nsarg[*]}"
+    info "  Deleting $kind $name ${nsarg[*]+${nsarg[*]}}..."
+    $KUBECTL delete "$kind" "$name" ${nsarg[@]+"${nsarg[@]}"} --ignore-not-found --timeout=60s >/dev/null 2>&1 || \
+        warn "  Could not delete $kind $name ${nsarg[*]+${nsarg[*]}}"
 done <<< "$sweep"
 
 # ---------------------------------------------------------------------------
