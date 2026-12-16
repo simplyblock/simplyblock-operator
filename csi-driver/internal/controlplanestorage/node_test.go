@@ -180,9 +180,18 @@ func TestPublishingBindMountsTheVolume(t *testing.T) { // U-35
 			if err := n.publish(tc.backing); err != nil {
 				t.Fatal(err)
 			}
+			// On Linux the fake mounter records a bind mount of a mount point
+			// under that mount's device, so the staged loop device names the
+			// staging directory as well.
+			source := tc.source(n)
+			sources := []string{source}
+			for _, mp := range n.mountsAt(source) {
+				sources = append(sources, mp.Device)
+			}
 			mps := n.mountsAt(n.target)
-			if len(mps) != 1 || !sameFile(mps[0].Device, tc.source(n)) || !slices.Contains(mps[0].Opts, "bind") {
-				t.Fatalf("mounts at target = %+v, want a bind mount of %s", mps, tc.source(n))
+			names := func(s string) bool { return mps[0].Device == s || sameFile(mps[0].Device, s) }
+			if len(mps) != 1 || !slices.ContainsFunc(sources, names) || !slices.Contains(mps[0].Opts, "bind") {
+				t.Fatalf("mounts at target = %+v, want a bind mount of %s", mps, source)
 			}
 		})
 	}
