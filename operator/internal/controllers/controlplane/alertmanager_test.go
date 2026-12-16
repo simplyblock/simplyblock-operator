@@ -278,3 +278,22 @@ func TestOnOpenShiftTheAlertmanagerNamesTheInstalledOperator(t *testing.T) {
 		t.Error("the Alertmanager names no prometheus-operator, so the platform's may take it")
 	}
 }
+
+// Regression (cluster_81, 2026-12-16): a storage node shut down fired
+// SimplyblockStorageNodeOffline, and ten minutes later one
+// SimplyblockStorageDeviceDegraded per device of that node, which only repeat
+// that the node is down.
+func TestANodeThatIsDownMutesItsDevicesAlerts(t *testing.T) {
+	for _, source := range []string{"SimplyblockStorageNodeOffline", "SimplyblockStorageNodeFailed"} {
+		muted := false
+		for _, in := range inhibitions {
+			if slices.Contains(in.sources, source) && slices.Contains(in.targets, "SimplyblockStorageDeviceDegraded") &&
+				slices.Equal(in.equal, []string{"cluster", "node"}) {
+				muted = true
+			}
+		}
+		if !muted {
+			t.Errorf("%s does not mute SimplyblockStorageDeviceDegraded on the same node", source)
+		}
+	}
+}

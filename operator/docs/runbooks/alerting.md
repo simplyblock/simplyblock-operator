@@ -56,13 +56,13 @@ kubectl -n <namespace> port-forward svc/simplyblock-alertmanager 9093
   repeated every 4 hours.
 - **Inhibition.** A cause mutes its own symptoms:
 
-  | While this fires                                                          | These are muted, for the same object                                |
-  |---------------------------------------------------------------------------|---------------------------------------------------------------------|
-  | `SimplyblockStorageDeviceSMARTFailing`                                    | `SimplyblockStorageDeviceSMARTWarning`                              |
-  | `SimplyblockStorageDeviceFailed`                                          | the device's Degraded, Slow, SMART Failing and SMART Warning alerts |
-  | `SimplyblockStorageNodeFailed`, `SimplyblockStorageNodeOffline`           | the node's Degraded, NetworkDetached and HostUnreachable alerts     |
-  | `SimplyblockStorageClusterSuspended`, `SimplyblockStorageClusterReadOnly` | `SimplyblockStorageClusterDegraded`                                 |
-  | `SimplyblockControlPlaneNotReady`                                         | the operator's reconcile-lag warnings in the same namespace         |
+  | While this fires                                                          | These are muted, for the same object                                                              |
+  |---------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------|
+  | `SimplyblockStorageDeviceSMARTFailing`                                    | `SimplyblockStorageDeviceSMARTWarning`                                                            |
+  | `SimplyblockStorageDeviceFailed`                                          | the device's Degraded, Slow, SMART Failing and SMART Warning alerts                               |
+  | `SimplyblockStorageNodeFailed`, `SimplyblockStorageNodeOffline`           | the node's Degraded, NetworkDetached and HostUnreachable alerts, and its devices' Degraded alerts |
+  | `SimplyblockStorageClusterSuspended`, `SimplyblockStorageClusterReadOnly` | `SimplyblockStorageClusterDegraded`                                                               |
+  | `SimplyblockControlPlaneNotReady`                                         | the operator's reconcile-lag warnings in the same namespace                                       |
 
 ## Adding a receiver
 

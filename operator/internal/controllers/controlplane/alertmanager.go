@@ -91,11 +91,12 @@ var inhibitions = []inhibition{
 			"SimplyblockStorageDeviceSMARTFailing", "SimplyblockStorageDeviceSMARTWarning"},
 		equal: []string{"cluster", "node", "device"},
 	},
-	// A node that is down is past degraded, and its networks with it.
+	// A node that is down is past degraded, and its networks and devices with
+	// it: its devices read Degraded or Unknown for as long as it is down.
 	{
 		sources: []string{"SimplyblockStorageNodeFailed", "SimplyblockStorageNodeOffline"},
 		targets: []string{"SimplyblockStorageNodeDegraded", "SimplyblockStorageNodeNetworkDetached",
-			"SimplyblockStorageNodeHostUnreachable"},
+			"SimplyblockStorageNodeHostUnreachable", "SimplyblockStorageDeviceDegraded"},
 		equal: []string{"cluster", "node"},
 	},
 	// A cluster that serves no I/O, or no writes, is past degraded. These
