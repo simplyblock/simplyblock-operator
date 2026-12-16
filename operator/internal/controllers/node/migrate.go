@@ -30,6 +30,7 @@ package node
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -272,6 +273,34 @@ func (r *StorageNodeOpsReconciler) repointTopology(
 		return fmt.Errorf("re-point node %s onto worker %s: %w", node.Name, target, err)
 	}
 	return r.Workload.LabelWorker(ctx, node.Namespace, node.Spec.ClusterRef, target)
+}
+
+// listNodeDevices adds the devices a restart adds to the node's
+// spec.config.deviceNames. It is the restart's half of what repointTopology does
+// for a migration, and like it the operator is the list's one legitimate writer.
+// A device the list already carries writes nothing, so a re-entered step is
+// harmless.
+func (r *StorageNodeOpsReconciler) listNodeDevices(
+	ctx context.Context, ops *simplyblockv1alpha2.StorageNodeOps, devices []string,
+) error {
+	if len(devices) == 0 {
+		return nil
+	}
+	node, err := r.node(ctx, ops)
+	if err != nil {
+		return fmt.Errorf("read node %s to list the devices its restart adds: %w", ops.Spec.NodeRef, err)
+	}
+	existing := node.Spec.Config.DeviceNames
+	merged := mergePCIAddresses(slices.Clone(existing), devices)
+	if len(merged) == len(existing) {
+		return nil
+	}
+	patch := client.MergeFrom(node.DeepCopy())
+	node.Spec.Config.DeviceNames = merged
+	if err := r.Patch(ctx, node, patch); err != nil {
+		return fmt.Errorf("list the devices the restart of node %s adds: %w", node.Name, err)
+	}
+	return nil
 }
 
 // mergePCIAddresses adds the devices a migration bound (PCI addresses or device

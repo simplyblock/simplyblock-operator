@@ -145,3 +145,21 @@ func TestAMigrationsNewDevicesAreDeviceNames(t *testing.T) {
 		})
 	}
 }
+
+// A restart's new devices are spelled like a migration's, for the same reason.
+func TestARestartsNewDevicesAreDeviceNames(t *testing.T) {
+	c := apiServer(t)
+	for _, tc := range newDeviceCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ops := &simplyblockv1alpha2.StorageNodeOps{
+				ObjectMeta: metav1.ObjectMeta{GenerateName: "restart-", Namespace: "default"},
+				Spec: simplyblockv1alpha2.StorageNodeOpsSpec{
+					NodeRef: "node-a",
+					Action:  simplyblockv1alpha2.StorageNodeOpsActionRestart,
+					Restart: &simplyblockv1alpha2.NodeRestartSpec{NewSsdPcie: []string{tc.entry}},
+				},
+			}
+			admitted(t, c, ops, "newSsdPcie", tc.refused)
+		})
+	}
+}

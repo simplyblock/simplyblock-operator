@@ -24,7 +24,7 @@
 //     volumesTotal is the sum of the two, and volumesPending is what is left of
 //     it. A pending count that has to be kept in step with a total is what the
 //     regrouping removes.
-//   - Everything else. status.step's deadline, spec.abort,
+//   - Everything else. status.step's deadline, spec.abort, spec.restart,
 //     status.observedGeneration, and the Aborted phase have nowhere to go here,
 //     so they are stashed on the way down and restored on the way up. The Aborted
 //     phase is the sharp one: this version's Enum marker does not accept the
@@ -60,6 +60,7 @@ const (
 	annoNodeOpsObserved = "storage.simplyblock.io/conversion-status.observedGeneration"
 	annoNodeOpsAbort    = "storage.simplyblock.io/conversion-spec.abort"
 	annoNodeOpsRemoval  = "storage.simplyblock.io/conversion-status.removal"
+	annoNodeOpsRestart  = "storage.simplyblock.io/conversion-spec.restart"
 )
 
 // storageNodeOpsActionToHub maps this version's lowercase actions onto the hub's
@@ -248,6 +249,12 @@ func stashNodeOpsHubOnly(meta *metav1.ObjectMeta, src *v1alpha2.StorageNodeOps) 
 	if err := stash(meta, annoNodeOpsRemoval, src.Status.Removal); err != nil {
 		return err
 	}
+	// A restart's new devices have no field here. This version's flat
+	// newSsdPcie is a migration's, and reading a restart's devices back from it
+	// would give a Restart a migrate block.
+	if err := stash(meta, annoNodeOpsRestart, src.Spec.Restart); err != nil {
+		return err
+	}
 
 	// Only the phase this version cannot spell is recorded. Every other value
 	// survives the narrowing, and an annotation for each would be noise on every
@@ -308,6 +315,9 @@ func restoreNodeOpsHubOnly(meta *metav1.ObjectMeta, dst *v1alpha2.StorageNodeOps
 		return err
 	}
 	if err := unstash(meta, annoNodeOpsRemoval, &dst.Status.Removal); err != nil {
+		return err
+	}
+	if err := unstash(meta, annoNodeOpsRestart, &dst.Spec.Restart); err != nil {
 		return err
 	}
 

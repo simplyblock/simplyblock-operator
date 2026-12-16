@@ -122,9 +122,19 @@ func (r *StorageNodeOpsReconciler) request(
 				"shut the node down first, or set spec.force",
 				ops.Spec.NodeRef, reading.Status)
 		}
+		// The devices the restart adds are listed on the node before the
+		// restart is issued: the node's pod rebuilds its host configuration
+		// from that list on every start, so a device only the control plane
+		// knows is gone again after the next one. Written first, a crash
+		// between the two leaves a device the next start picks up.
+		newDevices := ops.Spec.RestartParams().NewSsdPcie
+		if err := r.listNodeDevices(ctx, ops, newDevices); err != nil {
+			return false, err
+		}
 		params, err := r.withDesiredImages(ctx, ops, RestartParams{
 			Force:          force,
 			ReattachVolume: boolValue(ops.Spec.ReattachVolume),
+			NewSsdPcie:     newDevices,
 		})
 		if err != nil {
 			return false, err

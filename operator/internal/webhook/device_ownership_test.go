@@ -249,3 +249,80 @@ func TestAMigrationOfANodeThatCannotBeReadIsAdmitted(t *testing.T) {
 		t.Errorf("a migration of a missing node was refused here: %s", response.Result.Message)
 	}
 }
+
+// restartOf is a restart of sn-1 adding newDevices to it.
+func restartOf(t *testing.T, newDevices ...string) admission.Request {
+	t.Helper()
+	ops := &simplyblockv1alpha2.StorageNodeOps{
+		ObjectMeta: metav1.ObjectMeta{Name: "restart-sn-1", Namespace: "default"},
+		Spec: simplyblockv1alpha2.StorageNodeOpsSpec{
+			NodeRef: "sn-1",
+			Action:  simplyblockv1alpha2.StorageNodeOpsActionRestart,
+			Restart: &simplyblockv1alpha2.NodeRestartSpec{NewSsdPcie: newDevices},
+		},
+	}
+	encoded, err := json.Marshal(ops)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	return admission.Request{AdmissionRequest: admissionv1.AdmissionRequest{
+		Operation: admissionv1.Create,
+		Object:    runtime.RawExtension{Raw: encoded},
+	}}
+}
+
+// A device a restart adds joins the node's list on its own worker, so one that
+// another node of that worker lists would be claimed twice.
+func TestARestartAddingADeviceAnotherNodeOfTheWorkerListsIsRefused(t *testing.T) {
+	validator := opsValidatorFor(t, nodeTestCluster(nil), testNode(nil),
+		anotherNode("sn-0", "worker-2", "0000:5E:00.0"))
+
+	response := validator.Handle(context.Background(), restartOf(t, "0000:5e:00.0"))
+	if response.Allowed {
+		t.Fatal("the restart was admitted although sn-0 on the same worker lists the device")
+	}
+	for _, want := range []string{"sn-0", "0000:5e:00.0", "worker-2"} {
+		if !strings.Contains(response.Result.Message, want) {
+			t.Errorf("the refusal does not name %s: %s", want, response.Result.Message)
+		}
+	}
+}
+
+// Only the devices the restart adds are judged. An overlap the node's own list
+// had before this guard existed is the control plane's to refuse at restart, and
+// refusing every restart of the node over it would leave no way to restart it.
+func TestARestartIsNotRefusedOverTheNodesOwnList(t *testing.T) {
+	node := testNode(func(n *simplyblockv1alpha2.StorageNode) {
+		n.Spec.Config.DeviceNames = []string{"0000:5e:00.0"}
+	})
+	validator := opsValidatorFor(t, nodeTestCluster(nil), node,
+		anotherNode("sn-0", "worker-2", "0000:5e:00.0"))
+
+	for name, request := range map[string]admission.Request{
+		"adding nothing":        restartOf(t),
+		"adding another device": restartOf(t, "0000:60:00.0"),
+	} {
+		response := validator.Handle(context.Background(), request)
+		if !response.Allowed {
+			t.Errorf("a restart %s was refused over the node's own list: %s", name, response.Result.Message)
+		}
+	}
+}
+
+// The devices a restart adds are held to the cluster's class, like the list
+// they join.
+func TestARestartsNewDevicesAreOfTheClusterSClass(t *testing.T) {
+	validator := opsValidatorFor(t, blockCluster(), testNode(nil))
+
+	refused := validator.Handle(context.Background(), restartOf(t, "0000:5e:00.0"))
+	if refused.Allowed {
+		t.Error("a PCI address was admitted on a logical-block cluster")
+	} else if !strings.Contains(refused.Result.Message, "spec.restart.newSsdPcie") {
+		t.Errorf("the refusal does not name the field: %s", refused.Result.Message)
+	}
+
+	admitted := validator.Handle(context.Background(), restartOf(t, "/dev/disk/by-id/nvme-b"))
+	if !admitted.Allowed {
+		t.Errorf("a device path was refused on a logical-block cluster: %s", admitted.Result.Message)
+	}
+}

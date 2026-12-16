@@ -145,6 +145,7 @@ type RemoveSpec struct {
 // +kubebuilder:validation:XValidation:rule="has(self.force) == has(oldSelf.force) && (!has(self.force) || self.force == oldSelf.force)",message="spec.force is immutable: it is read once, at the step that issues the restart, so a change is honored or ignored by when it lands, and the record would not say which"
 // +kubebuilder:validation:XValidation:rule="has(self.reattachVolume) == has(oldSelf.reattachVolume) && (!has(self.reattachVolume) || self.reattachVolume == oldSelf.reattachVolume)",message="spec.reattachVolume is immutable: it is read once, at the step that issues the restart, so a change is honored or ignored by when it lands, and the record would not say which"
 // +kubebuilder:validation:XValidation:rule="has(self.migrate) == has(oldSelf.migrate) && (!has(self.migrate) || self.migrate == oldSelf.migrate)",message="spec.migrate is immutable: Preparing, Relocating, and Promoting each read it, and the placement of the relocated node follows it, so a change or a removal mid-relocation binds one set of drives and records another, or fails the operation after the restart onto the target"
+// +kubebuilder:validation:XValidation:rule="has(self.restart) == has(oldSelf.restart) && (!has(self.restart) || self.restart == oldSelf.restart)",message="spec.restart is immutable: Requesting lists its devices on the node and sends them with the restart, so a change after that adds devices the node never restarted with"
 // +kubebuilder:validation:XValidation:rule="has(self.remove) == has(oldSelf.remove) && (!has(self.remove) || self.remove == oldSelf.remove)",message="spec.remove is immutable: Validating, MigratingVolumes, and Verifying each read the system-volume pattern, and Verifying deletes the volumes it matches, so a pattern changed mid-drain deletes volumes the drain should have moved"
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.abort) || !oldSelf.abort || (has(self.abort) && self.abort)",message="spec.abort cannot be withdrawn: the operation may already be unwinding, and resuming it would run the forward steps against a partly undone operation"
 type StorageNodeOpsSpec struct {
@@ -189,6 +190,29 @@ type StorageNodeOpsSpec struct {
 	// Remove parameterizes action Remove and is ignored by the others.
 	// +optional
 	Remove *RemoveSpec `json:"remove,omitempty"`
+
+	// Restart parameterizes action Restart and is ignored by the others.
+	// +optional
+	Restart *NodeRestartSpec `json:"restart,omitempty"`
+}
+
+// NodeRestartSpec parameterizes the Restart action and is ignored by the others.
+// It is not named RestartSpec, which is ControlPlaneOps's.
+type NodeRestartSpec struct {
+	// NewSsdPcie lists devices to add to the node on this restart, passed
+	// through to the control-plane restart as new_ssd_pcie and merged into the
+	// node's spec.config.deviceNames before the restart is issued, so they
+	// survive the next start of the node's pod. An entry is spelled the way
+	// deviceNames spells it: a PCI address on an NVMe cluster, a device path on
+	// a logical block one. The StorageNodeOps webhook refuses the spelling the
+	// cluster's class is not, and a device another node of the worker lists.
+	//
+	// The control plane adds a device it does not know as a new device, which
+	// joins the cluster when it is added (sbctl sn device add). A device that
+	// carries one of the node's own alceml headers is that device.
+	// +kubebuilder:validation:items:Pattern=`^([0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]|/dev/[a-zA-Z0-9._:/-]+|[a-zA-Z0-9._-]+)$`
+	// +optional
+	NewSsdPcie []string `json:"newSsdPcie,omitempty"`
 }
 
 // MigrateParams returns the Migrate block, or a zero-valued one when the operation
@@ -204,6 +228,15 @@ func (s *StorageNodeOpsSpec) MigrateParams() MigrateSpec {
 		return MigrateSpec{}
 	}
 	return *s.Migrate
+}
+
+// RestartParams returns the Restart block, or a zero-valued one when the
+// operation did not set it, for the reason MigrateParams does.
+func (s *StorageNodeOpsSpec) RestartParams() NodeRestartSpec {
+	if s.Restart == nil {
+		return NodeRestartSpec{}
+	}
+	return *s.Restart
 }
 
 // RemoveParams returns the Remove block, or a zero-valued one when the operation
