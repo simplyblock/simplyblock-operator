@@ -16,6 +16,12 @@ import (
 	"strings"
 
 	"github.com/container-storage-interface/spec/lib/go/csi"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/simplyblock/atlas/kube"
 	csicommon "github.com/simplyblock/csi-driver/internal/csi/common"
 )
 
@@ -129,59 +135,68 @@ func nodeNameFromTopology(topos []*csi.Topology) string {
 	return "unknown"
 }
 
-// coLocatedHostID extracts the storage-node UUID co-located with the consuming
-// Pod's scheduled worker, scoped to clusterID, from CSI topology requirements.
-// i.e., a csicommon.TopologyKeyStorageNodeUUIDPrefix-prefixed segment written by the
-// simplyblock-operator onto the Kubernetes Node the Pod was scheduled to (see
-// StorageNodeSetReconciler.labelWorkerNodes) and advertised via
-// nodeserver.buildAccessibleTopology. The segment KEY is
-// "<prefix><clusterUUID>.<socketOrdinal>" and the VALUE is the storage-node UUID.
-// Preferred segments are checked first, then Requisite, matching
-// nodeNameFromTopology's fallback order. When a worker hosts more than one
-// storage-node instance (NUMA sockets), one of the matching instances is picked
-// uniformly at random, so volumes routed here via Tier 1 spread across every
-// co-located instance instead of piling onto one. This is a host-level
-// guarantee only, not true socket-level affinity, which isn't resolvable at
-// CreateVolume time (kubelet's Topology Manager pins a Pod to a NUMA socket only
-// at container start). Returns "" if no segment matches.
-func coLocatedHostID(topoReq *csi.TopologyRequirement, clusterID string) string {
-	if topoReq == nil {
+// coLocatedHostID answers the storage node co-located with worker, the
+// Kubernetes node the scheduler selected for the consuming pod, scoped to
+// clusterID, or "" when that worker hosts none of the cluster's storage nodes.
+//
+// It reads the worker's storage-node slot labels from the API at CreateVolume
+// time rather than from the request's topology. The operator adds and removes
+// those labels as storage nodes come and go, while kubelet records a node
+// plugin's topology keys in the CSINode once, at registration, so a key added
+// later never reached the request and one removed later named a storage node
+// that had left (#1090). The node plugin therefore no longer publishes them.
+//
+// A worker that is gone is no co-location. Any other read failure is returned,
+// so that external-provisioner retries rather than placing the volume
+// somewhere it cannot later be moved from.
+func (cs *Server) coLocatedHostID(ctx context.Context, worker, clusterID string) (string, error) {
+	if worker == "" || cs.kubeClient == nil {
+		return "", nil
+	}
+	node, err := cs.kubeClient.CoreV1().Nodes().Get(ctx, worker, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", status.Errorf(codes.Unavailable,
+			"read node %s for pod-affinity placement: %v", worker, err)
+	}
+	return coLocatedFromLabels(node.Labels, clusterID), nil
+}
+
+// coLocatedFromLabels picks the storage node co-located with a worker from its
+// labels. A slot label's KEY is "<prefix><clusterUUID>.<slot>" and its VALUE
+// is the storage node's UUID. When a worker hosts more than one storage node
+// of the cluster (NUMA sockets), one of them is picked uniformly at random, so
+// volumes placed here spread across every co-located instance instead of
+// piling onto one. This is a host-level guarantee only, not socket-level
+// affinity, which is not resolvable at CreateVolume time (kubelet's Topology
+// Manager pins a pod to a NUMA socket only at container start). Returns "" if
+// no label matches.
+func coLocatedFromLabels(labels map[string]string, clusterID string) string {
+	var candidates []string
+	for key, uuid := range labels {
+		if !strings.HasPrefix(key, kube.LabelStorageNodeUUIDPrefix) || uuid == "" {
+			continue
+		}
+		slot := key[len(kube.LabelStorageNodeUUIDPrefix):]
+		sep := strings.LastIndex(slot, ".")
+		if sep < 0 {
+			continue
+		}
+		labelCluster, ordinal := slot[:sep], slot[sep+1:]
+		if labelCluster != clusterID {
+			continue
+		}
+		if _, err := strconv.Atoi(ordinal); err != nil {
+			continue
+		}
+		candidates = append(candidates, uuid)
+	}
+	if len(candidates) == 0 {
 		return ""
 	}
-	find := func(topologies []*csi.Topology) string {
-		var candidates []string
-		for _, topo := range topologies {
-			for key, uuid := range topo.GetSegments() {
-				if !strings.HasPrefix(key, csicommon.TopologyKeyStorageNodeUUIDPrefix) {
-					continue
-				}
-				if uuid == "" {
-					continue
-				}
-				slot := key[len(csicommon.TopologyKeyStorageNodeUUIDPrefix):]
-				sep := strings.LastIndex(slot, ".")
-				if sep < 0 {
-					continue
-				}
-				labelCluster, ordinalStr := slot[:sep], slot[sep+1:]
-				if labelCluster != clusterID {
-					continue
-				}
-				if _, err := strconv.Atoi(ordinalStr); err != nil {
-					continue
-				}
-				candidates = append(candidates, uuid)
-			}
-		}
-		if len(candidates) == 0 {
-			return ""
-		}
-		return candidates[rand.IntN(len(candidates))]
-	}
-	if uuid := find(topoReq.GetPreferred()); uuid != "" {
-		return uuid
-	}
-	return find(topoReq.GetRequisite())
+	return candidates[rand.IntN(len(candidates))]
 }
 
 func matchTopologyWithRegionMap(topo *csi.Topology, regionMap map[string]string) *clusterSelection {

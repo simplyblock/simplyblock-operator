@@ -95,8 +95,7 @@ func (cs *Server) handleSnapshotSource(
 			return nil, err
 		}
 		// 409: a clone with this name already exists, so reconcile it.
-		existingUUID, rerr := reconcileExistingVolume(ctx, sbclient, snapshotName, sizeBytes, 0,
-			syncCluster(sbclient.ClusterID()))
+		existingUUID, rerr := reconcileExistingVolume(ctx, sbclient, snapshotName, sizeBytes, 0)
 		if rerr != nil {
 			return nil, rerr
 		}
@@ -173,8 +172,7 @@ func (cs *Server) handleVolumeSource(
 			return nil, err
 		}
 		// 409: a clone with this name already exists, so reconcile it.
-		existingUUID, rerr := reconcileExistingVolume(ctx, sbclient, cloneName, sizeBytes, 0,
-			syncCluster(sbclient.ClusterID()))
+		existingUUID, rerr := reconcileExistingVolume(ctx, sbclient, cloneName, sizeBytes, 0)
 		if rerr != nil {
 			return nil, rerr
 		}

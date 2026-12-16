@@ -5,8 +5,9 @@
 // CRD schema, run against a real apiserver as cel_validation_test.go does.
 //
 // What a seed may be combined with mirrors what the control plane refuses
-// (sbcli cluster_ops._validate_single_node_seed): a single-node cluster, sync
-// replication, failure domains, multi-attach, and a stretched control plane.
+// (sbcli cluster_ops._validate_single_node_seed): a single-node cluster,
+// failure domains, and multi-attach. The control plane also refuses sync
+// replication and a stretched control plane, which this API no longer has.
 // The rules are in the schema so that a wrong combination is refused at
 // admission, with the reason, rather than as a 400 from the control plane on
 // the cluster's first reconcile. The flag is fixed at creation, as it is on
@@ -47,7 +48,7 @@ func seedCluster(mutate func(*simplyblockv1alpha2.StorageClusterSpec)) *simplybl
 // control plane refuses a seed with, and the ones it accepts.
 func TestStorageClusterCELValidatesSingleNodeSeed(t *testing.T) {
 	apiClient := apiServer(t)
-	const refused = "singleNodeSeed requires clusterMode Standard and cannot be combined with"
+	const refused = "singleNodeSeed requires clusterMode Standard and cannot be combined with enableFailureDomains or multiAttach"
 
 	for _, tc := range []struct {
 		name       string
@@ -61,30 +62,17 @@ func TestStorageClusterCELValidatesSingleNodeSeed(t *testing.T) {
 		{name: "seed with a 2+1 stripe", start: seedCluster(func(s *simplyblockv1alpha2.StorageClusterSpec) {
 			s.Stripe = &simplyblockv1alpha2.StripeSpec{DataChunks: ptr.To(int32(2)), ParityChunks: ptr.To(int32(1))}
 		})},
-		{name: "seed off beside sync replication", start: seedCluster(func(s *simplyblockv1alpha2.StorageClusterSpec) {
-			s.SingleNodeSeed = ptr.To(false)
-			s.EnableSyncReplication = ptr.To(true)
-		})},
 		{name: "seed on a single-node cluster", start: seedCluster(func(s *simplyblockv1alpha2.StorageClusterSpec) {
 			s.ClusterMode = simplyblockv1alpha2.ClusterModeSingle
 		}), wantDenied: refused},
 		{name: "seed on a dual cluster", start: seedCluster(func(s *simplyblockv1alpha2.StorageClusterSpec) {
 			s.ClusterMode = simplyblockv1alpha2.ClusterModeDual
 		}), wantDenied: refused},
-		{name: "seed with sync replication", start: seedCluster(func(s *simplyblockv1alpha2.StorageClusterSpec) {
-			s.EnableSyncReplication = ptr.To(true)
-		}), wantDenied: refused},
 		{name: "seed with failure domains", start: seedCluster(func(s *simplyblockv1alpha2.StorageClusterSpec) {
 			s.EnableFailureDomains = ptr.To(true)
 		}), wantDenied: refused},
 		{name: "seed on a multi-attach cluster", start: multiAttachCluster(func(s *simplyblockv1alpha2.StorageClusterSpec) {
 			s.SingleNodeSeed = ptr.To(true)
-		}), wantDenied: refused},
-		{name: "seed on a stretched cluster", start: seedCluster(func(s *simplyblockv1alpha2.StorageClusterSpec) {
-			s.EnableSyncReplication = ptr.To(true)
-			s.Stretched = &simplyblockv1alpha2.StretchedSpec{
-				Site: "a", PeerSite: "b", Role: simplyblockv1alpha2.StretchedRoleLeader,
-			}
 		}), wantDenied: refused},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -131,7 +131,7 @@ Port int32 `json:"port"`
 
 // Replicas is the gateway Deployment's replica count.
 // +kubebuilder:validation:Minimum=1
-// +kubebuilder:default=1
+// +kubebuilder:default=2
 // +optional
 Replicas *int32 `json:"replicas,omitempty"`
 ```
@@ -270,6 +270,7 @@ Reaching this Service from outside the cluster is not this design's concern (§2
 | The cause of a `Degraded` on the Deployment clears by itself (a node comes back, a registry outage ends)                                      | Degraded     | Returns to `Provisioning` with a fresh deadline once the Deployment is `Available` with no rollout stuck, noticed by the watch on the owned Deployment                                                                            |
 | `ObjectStore` deleted while `S3Bucket`s still reference it                                                                                    | Any          | Finalizer held, phase unchanged, `BucketsRemaining` `True` naming the buckets, gateway keeps serving until the last one is deleted                                                                                                |
 | `spec.replicas` lowered while gateway pods are serving traffic                                                                                | Ready        | Ordinary `Deployment` rolling scale-down. This design adds no draining beyond what the gateway's own readiness probe already gives kubelet                                                                                        |
+| A node drain evicts gateway pods (a MachineConfigPool rollout, a cordon and drain)                                                            | Any          | The ObjectStore's `PodDisruptionBudget` (`maxUnavailable` 1, `unhealthyPodEvictionPolicy` `AlwaysAllow`) lets one gateway pod go at a time; the default of 2 replicas keeps one serving                                           |
 | The Deployment is no longer `Available`                                                                                                       | Ready        | Back to `Provisioning` with a fresh deadline, `DeploymentAvailable` `False`, event `DeploymentUnavailable`; the deadline degrades it if the pods do not return                                                                    |
 | A rollout makes no progress within the Deployment's `progressDeadlineSeconds` (an edited image that cannot be pulled, new pods crash-looping) | Ready        | `Degraded`, `DeploymentProgressing` `False` reason `ProgressDeadlineExceeded`, while the old pods keep serving. Read only once the Deployment controller observed the current spec. A spec edit returns it to `Provisioning` (§6) |
 
@@ -429,7 +430,7 @@ type ObjectStoreSpec struct {
 
 	// Replicas is the gateway Deployment's replica count.
 	// +kubebuilder:validation:Minimum=1
-	// +kubebuilder:default=1
+	// +kubebuilder:default=2
 	// +optional
 	Replicas *int32 `json:"replicas,omitempty"`
 

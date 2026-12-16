@@ -55,7 +55,7 @@ const (
 	defaultThroughputMBWeight = 0.1
 )
 
-// RebalancingConfig holds resolved (defaults applied) values from VolumeRebalancingSpec.
+// RebalancingConfig holds resolved (defaults applied) values from VolumeAutoPlacementSettings.
 type RebalancingConfig struct {
 	EvalInterval       time.Duration
 	PrometheusURL      string
@@ -138,7 +138,7 @@ func ResolveAutoPlacementConfig(
 	}
 
 	if spec.PrometheusURL == nil || *spec.PrometheusURL == "" {
-		return cfg, fmt.Errorf("spec.volumeRebalancing.prometheusURL is required")
+		return cfg, fmt.Errorf("spec.volumeAutoPlacement.prometheusURL is required")
 	}
 	cfg.PrometheusURL = *spec.PrometheusURL
 

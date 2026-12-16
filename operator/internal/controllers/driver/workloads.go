@@ -288,6 +288,9 @@ func controllerStatefulSet(d *simplyblockv1alpha2.SimplyblockDriver, image strin
 	if csiAddonsEnabled(d) {
 		containers = append(containers, csiAddonsSidecarContainer(d, s.csiAddons, sidecarMount))
 	}
+	if snapshotMetadataEnabled(d) {
+		containers = append(containers, snapshotMetadataSidecar(d, s.snapshotMetadata))
+	}
 	// The snapshotter runs privileged in the chart, and the health monitor
 	// exposes a port. Both are properties of the container rather than of the
 	// loop above.
@@ -310,6 +313,9 @@ func controllerStatefulSet(d *simplyblockv1alpha2.SimplyblockDriver, image strin
 		volumes = append(volumes, *v)
 	}
 	volumes = append(volumes, linkVolumes()...)
+	if snapshotMetadataEnabled(d) {
+		volumes = append(volumes, snapshotMetadataVolume(d))
+	}
 
 	return &appsv1.StatefulSet{
 		ObjectMeta: metav1.ObjectMeta{Name: n.controllerStatefulSet, Namespace: d.Namespace},
@@ -412,13 +418,9 @@ func csiAddonsSidecarContainer(
 	}
 }
 
-// controllerPluginName is the controller plugin's container, the one of the
-// controller pod's containers that links to the operator and to the site.
-const controllerPluginName = "csi-controller"
-
 func controllerPluginContainer(d *simplyblockv1alpha2.SimplyblockDriver, image string) corev1.Container {
 	return corev1.Container{
-		Name:            controllerPluginName,
+		Name:            "csi-controller",
 		Image:           image,
 		ImagePullPolicy: pullPolicy(d),
 		Args: append([]string{

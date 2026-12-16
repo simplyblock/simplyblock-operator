@@ -12,6 +12,7 @@ package controlplane
 import (
 	"context"
 	"fmt"
+	"net/http"
 
 	"github.com/simplyblock/atlas/internal/cpapi"
 	"github.com/simplyblock/atlas/ptr"
@@ -30,20 +31,10 @@ type Cluster struct {
 	NPCS              int
 	MaxFaultTolerance int
 	WorkloadNames     ClusterWorkloadNames
-	// SyncReplication is whether the cluster spans two sites, every write
-	// landing on both before it is acknowledged.
-	SyncReplication bool
 	// FlexGeometry is whether the cluster was created with flex geometry, every
 	// lvstore using an 8 MiB cluster whatever its scheme. False from a control
 	// plane that predates the field, which created no cluster with it.
 	FlexGeometry bool
-	// LeaderSite is the site the cluster record names as leader; empty when
-	// none is recorded.
-	LeaderSite string
-	// LostSite is the site recorded as out of service, empty while both are
-	// in, and LostSiteState how far its drain or fence got.
-	LostSite      string
-	LostSiteState string
 	// WriteProtectionV2 is whether every distrib of the cluster runs v2 write
 	// protection. An upgraded cluster stays on v1 until SwitchWriteProtection.
 	// Nil from a control plane that predates the field.
@@ -59,6 +50,11 @@ type Cluster struct {
 	// the control plane accepted it, so a caller that needs to know whether a
 	// spec.backup edit would still succeed reads this instead.
 	BackupConfigured bool
+	// BackupStoreChanging is whether a backup store change is in progress:
+	// the objects are being copied to the new store, and backups, restores,
+	// and deletes wait for it. Nil from a control plane that predates store
+	// changes, which refuses to change a store it already holds.
+	BackupStoreChanging *bool
 }
 
 // ClusterWorkloadNames are the Services a cluster's storage nodes are reached
@@ -129,7 +125,7 @@ type CreateClusterParams struct {
 	// SingleNodeSeed creates a single-node seed: a cluster in the HA shape
 	// (ha_type 'ha', the control plane's default) that activates with one
 	// storage node and grows to HA by expansion. The control plane refuses it
-	// with SingleNode, SyncReplication, EnableFailureDomain, and MultiAttach.
+	// with SingleNode, EnableFailureDomain, and MultiAttach.
 	SingleNodeSeed bool
 	// RaidDevices declares that every data device is protected below
 	// simplyblock (a hardware RAID LUN, md, or dm RAID), which lowers the
@@ -142,17 +138,10 @@ type CreateClusterParams struct {
 	MultiAttach    bool
 	FaultTolerance int
 	WorkloadNames  ClusterWorkloadNames
-	// SyncReplication creates a cluster whose writes land on both of its
-	// sites before they are acknowledged. The backend accepts it at create
-	// only.
-	SyncReplication bool
 	// FlexGeometry gives every lvstore of the cluster an 8 MiB cluster size (and
 	// raid0 strip), whatever its erasure-coding scheme. Off, the lvstore cluster
 	// is one 2 MiB page per data chunk. The backend accepts it at create only.
 	FlexGeometry bool
-	// LeaderSite names the creating site the leader of a sync-replicated
-	// cluster; empty leaves it unset.
-	LeaderSite string
 }
 
 // ClusterCapacityReading is one capacity sample of a cluster, in bytes.
@@ -180,27 +169,35 @@ func (c *Client) CreateCluster(ctx context.Context, params CreateClusterParams) 
 	return clusterFromDTO(d), nil
 }
 
-// SetClusterBackupConfig sets a cluster's backup location. The control plane
-// accepts this only once per cluster: refused with 409 (surfaced as
-// *StatusError, matching errs.ErrAlreadyExists) if the cluster already has a
-// backup configuration, and 400 if the configuration itself is invalid. There
-// is no call to change or clear one that is already set.
-func (c *Client) SetClusterBackupConfig(ctx context.Context, clusterID string, backup ClusterBackup) error {
+// SetClusterBackupConfig gives a cluster a backup store, or moves it to
+// another one, and reports whether this call started that: true for a first
+// store or a different one (202), whose objects the control plane then copies
+// in the background, and false when nothing changed (204) -- the cluster's own
+// store, or the change already in progress -- so a caller that sends its
+// desired store on every pass reports a change once.
+//
+// Refused with 409 (surfaced as *StatusError, matching errs.ErrAlreadyExists)
+// while another store change is in progress, and by a control plane that
+// predates store changes once the cluster has any store; 400 if the store is
+// invalid or would change how the objects already in it are read. A store
+// cannot be cleared.
+func (c *Client) SetClusterBackupConfig(ctx context.Context, clusterID string, backup ClusterBackup) (bool, error) {
 	cluster, err := parseUUID("cluster id", clusterID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	what := fmt.Sprintf("set backup config of cluster %s", clusterID)
 	resp, err := c.api.ClustersUpdateApiV2ClustersClusterIdPutWithResponse(ctx, cluster, cpapi.UpdatableClusterParameters{
 		BackupConfig: backupConfigOf(&backup),
 	})
 	if err != nil {
-		return fmt.Errorf("%s: %w", what, err)
+		return false, fmt.Errorf("%s: %w", what, err)
 	}
-	if code := resp.StatusCode(); code < 200 || code >= 300 {
-		return respError(what, code, resp.Body)
+	code := resp.StatusCode()
+	if code < 200 || code >= 300 {
+		return false, respError(what, code, resp.Body)
 	}
-	return nil
+	return code == http.StatusAccepted, nil
 }
 
 // GetCluster returns one cluster by id. It wraps errs.ErrNotFound when the
@@ -285,12 +282,9 @@ func clusterFromDTO(d cpapi.ClusterDTO) Cluster {
 			SpdkProxyTLSSecret: d.SpdkProxyTlsSecret,
 			NodeLabelSuffix:    d.NodeLabelSuffix,
 		},
-		SyncReplication:  ptr.BoolFromOrFalse(d.SyncReplication),
-		FlexGeometry:     ptr.BoolFromOrFalse(d.FlexGeometry),
-		LeaderSite:       ptr.From(d.LeaderSite, ""),
-		LostSite:         ptr.From(d.LostSite, ""),
-		LostSiteState:    ptr.From(d.LostSiteState, ""),
-		BackupConfigured: d.BackupEnabled,
+		FlexGeometry:        ptr.BoolFromOrFalse(d.FlexGeometry),
+		BackupConfigured:    d.BackupEnabled,
+		BackupStoreChanging: d.BackupStoreChanging,
 
 		WriteProtectionV2:     d.WriteProtectionV2,
 		DefaultSpdkImage:      ptr.From(d.DefaultSpdkImage, ""),
@@ -349,8 +343,6 @@ func clusterParamsOf(p CreateClusterParams) cpapi.ClusterParams {
 		SingleNodeSeed:      isTrue(p.SingleNodeSeed),
 		RaidDevices:         isTrue(p.RaidDevices),
 		FlexGeometry:        isTrue(p.FlexGeometry),
-		SyncReplication:     isTrue(p.SyncReplication),
-		LeaderSite:          nonEmpty(p.LeaderSite),
 		SnodeApiService:     nonEmpty(p.WorkloadNames.NodeAPIService),
 		SpdkProxyService:    nonEmpty(p.WorkloadNames.SpdkProxyService),
 		SpdkProxyTlsSecret:  nonEmpty(p.WorkloadNames.SpdkProxyTLSSecret),

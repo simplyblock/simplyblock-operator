@@ -297,16 +297,6 @@ type NodeGroup struct {
 	// +optional
 	FailureDomain string `json:"failureDomain,omitempty"`
 
-	// Site is the replication site every worker in this group belongs to, one of
-	// the cluster's two sites. Discovery seeds it from topology.kubernetes.io/zone,
-	// as it does FailureDomain, since a sync cluster's two sites are its two zones.
-	// Required when the cluster has enableSyncReplication=true, rejected otherwise.
-	// It expands into StorageNode.spec.config.site, whose shape it shares.
-	// +kubebuilder:validation:MaxLength=63
-	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`
-	// +optional
-	Site string `json:"site,omitempty"`
-
 	// SpdkSystemMemory is the memory the control plane starts SPDK with on these
 	// nodes.
 	//
@@ -735,36 +725,12 @@ type ClusterTemplate struct {
 	// +optional
 	EnableFailureDomains *bool `json:"enableFailureDomains,omitempty"`
 
-	// EnableSyncReplication opts the cluster into synchronous two-site
-	// replication. The cluster then spans exactly two sites and every node group
-	// declares a site (see NodeGroup.Site). It is on the document because it is
-	// immutable on the cluster it lands on: the backend accepts it only at
-	// cluster-create, so a cluster created without it is one nobody can turn it
-	// on for.
-	// +optional
-	EnableSyncReplication *bool `json:"enableSyncReplication,omitempty"`
-
-	// Stretched makes the cluster one site of a stretched cluster, whose two
-	// sites are two Kubernetes clusters: the site this document's nodes join,
-	// the other site, and whether this site creates the cluster or adopts it.
-	// Written by the hub that manages both sites, and expanded verbatim into the
-	// StorageCluster. Requires enableSyncReplication; every node group's site
-	// must equal stretched.site.
-	// +optional
-	// +simplyblock:invisible
-	Stretched *StretchedSpec `json:"stretched,omitempty"`
-
-	// EnableNodeAffinity has the data plane serve an erasure-coded volume's I/O
-	// from the local node's own devices where it can, before crossing the
-	// network.
-	//
-	// It is not Kubernetes affinity, and the name is the one place this API
-	// invites that reading: nothing about it schedules a pod, labels a worker,
-	// or places a volume's primary node. The control plane carries it into the
-	// cluster map it pushes to each node, where it sets the local node's index,
-	// and what changes is which copy of a chunk is read.
-	// Co-locating a workload with the primary node of its volume is a separate
-	// mechanism and is not configured here.
+	// EnableNodeAffinity keeps the data of a volume on the storage node that
+	// owns the volume, its primary node, on a best-effort basis: the volume's
+	// primary chunks are placed on that node's own devices, and background
+	// rebalancing and realignment keep them there. This lowers latency and
+	// network load in hyper-converged and hybrid deployments. It is not
+	// Kubernetes pod affinity and schedules no pods.
 	//
 	// It is on the document because it is immutable on the cluster: the control
 	// plane takes it at cluster create and never re-applies it, so this is the

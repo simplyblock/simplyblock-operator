@@ -14,20 +14,14 @@ package webhook
 
 import "k8s.io/apimachinery/pkg/runtime/schema"
 
-// +kubebuilder:webhook:path=/validate-operator-managed-fields,mutating=false,failurePolicy=fail,matchPolicy=Equivalent,sideEffects=None,groups=storage.simplyblock.io,resources=clusterdeploymentconfigs,verbs=update,versions=v1alpha2,name=vmanaged-clusterdeploymentconfigs.storage.simplyblock.io,admissionReviewVersions=v1
 // +kubebuilder:webhook:path=/validate-operator-managed-fields,mutating=false,failurePolicy=fail,matchPolicy=Equivalent,sideEffects=None,groups=storage.simplyblock.io,resources=controlplanes,verbs=update,versions=v1alpha2,name=vmanaged-controlplanes.storage.simplyblock.io,admissionReviewVersions=v1
 // +kubebuilder:webhook:path=/validate-operator-managed-fields,mutating=false,failurePolicy=fail,matchPolicy=Equivalent,sideEffects=None,groups=storage.simplyblock.io,resources=nfsexports,verbs=update,versions=v1alpha2,name=vmanaged-nfsexports.storage.simplyblock.io,admissionReviewVersions=v1
 // +kubebuilder:webhook:path=/validate-operator-managed-fields,mutating=false,failurePolicy=fail,matchPolicy=Equivalent,sideEffects=None,groups=storage.simplyblock.io,resources=storagebackups,verbs=update,versions=v1alpha2,name=vmanaged-storagebackups.storage.simplyblock.io,admissionReviewVersions=v1
-// +kubebuilder:webhook:path=/validate-operator-managed-fields,mutating=false,failurePolicy=fail,matchPolicy=Equivalent,sideEffects=None,groups=storage.simplyblock.io,resources=storageclusters,verbs=update,versions=v1alpha2,name=vmanaged-storageclusters.storage.simplyblock.io,admissionReviewVersions=v1
 // +kubebuilder:webhook:path=/validate-operator-managed-fields,mutating=false,failurePolicy=fail,matchPolicy=Equivalent,sideEffects=None,groups=storage.simplyblock.io,resources=storagedevices,verbs=update,versions=v1alpha2,name=vmanaged-storagedevices.storage.simplyblock.io,admissionReviewVersions=v1
 // +kubebuilder:webhook:path=/validate-operator-managed-fields,mutating=false,failurePolicy=fail,matchPolicy=Equivalent,sideEffects=None,groups=storage.simplyblock.io,resources=storagenodes,verbs=update,versions=v1alpha2,name=vmanaged-storagenodes.storage.simplyblock.io,admissionReviewVersions=v1
 
 // generatedOperatorManagedFields is the table the validator reads.
 var generatedOperatorManagedFields = map[schema.GroupVersionKind][]OperatorManagedField{
-	{Group: "storage.simplyblock.io", Version: "v1alpha2", Kind: "ClusterDeploymentConfig"}: {
-		{Path: "spec.cluster.stretched.peerCluster", Segments: []string{"spec", "cluster", "stretched", "peerCluster"}, Writers: []string{"hub"}},
-		{Path: "spec.cluster.stretched.role", Segments: []string{"spec", "cluster", "stretched", "role"}, Writers: []string{"hub"}},
-	},
 	{Group: "storage.simplyblock.io", Version: "v1alpha2", Kind: "ControlPlane"}: {
 		{Path: "spec.source.local.image", Segments: []string{"spec", "source", "local", "image"}},
 	},
@@ -36,10 +30,6 @@ var generatedOperatorManagedFields = map[schema.GroupVersionKind][]OperatorManag
 	},
 	{Group: "storage.simplyblock.io", Version: "v1alpha2", Kind: "StorageBackup"}: {
 		{Path: "spec.clusterRef", Segments: []string{"spec", "clusterRef"}},
-	},
-	{Group: "storage.simplyblock.io", Version: "v1alpha2", Kind: "StorageCluster"}: {
-		{Path: "spec.stretched.peerCluster", Segments: []string{"spec", "stretched", "peerCluster"}, Writers: []string{"hub"}},
-		{Path: "spec.stretched.role", Segments: []string{"spec", "stretched", "role"}, Writers: []string{"hub"}},
 	},
 	{Group: "storage.simplyblock.io", Version: "v1alpha2", Kind: "StorageDevice"}: {
 		{Path: "spec.deviceID", Segments: []string{"spec", "deviceID"}},

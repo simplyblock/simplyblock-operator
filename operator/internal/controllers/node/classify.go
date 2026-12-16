@@ -341,21 +341,14 @@ func (r *StorageNodeOpsReconciler) peerTargets(
 	}
 
 	var drained NodeReading
-	for _, reading := range readings {
-		if reading.UUID == nodeID {
-			drained = reading
-			break
-		}
-	}
-	// On a stretched cluster the list carries both sites' nodes, and a volume
-	// moved to the other site leaves this one, so only same-site peers qualify.
 	peers := make([]string, 0, len(readings))
 	replicatesOntoDrained := map[string]bool{}
 	for _, reading := range readings {
-		if reading.UUID == nodeID || reading.Status != nodeStatusOnline {
+		if reading.UUID == nodeID {
+			drained = reading
 			continue
 		}
-		if drained.Site != "" && reading.Site != drained.Site {
+		if reading.Status != nodeStatusOnline {
 			continue
 		}
 		peers = append(peers, reading.UUID)
