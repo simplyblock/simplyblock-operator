@@ -497,7 +497,9 @@ The plugin's ServiceAccount is bound to `system:openshift:scc:privileged` by a R
 
 The plugin's ServiceAccount carries what a distributed external-provisioner needs and nothing else. A ClusterRole grants `get`, `list`, and `watch` on `persistentvolumeclaims`, `storageclasses`, `nodes`, and `csinodes`, `get`, `list`, `watch`, `create`, `patch`, and `delete` on `persistentvolumes`, and `create` and `patch` on `events`. A Role in the plugin's namespace grants `get`, `list`, `watch`, `create`, `update`, `patch`, and `delete` on `csistoragecapacities`, and `get` on `pods` and `daemonsets` to resolve the capacity owner. The registrar needs no Kubernetes permission.
 
-The operator gains `create`, `get`, `list`, `watch`, `update`, `patch`, and `delete` on `validatingadmissionpolicies` and `validatingadmissionpolicybindings`, `csidrivers`, and `namespaces`, and `update` on `persistentvolumes` for the finalizer removal of §6.8. Every other kind it applies it already manages for the CSI driver.
+The operator gains `create`, `get`, `list`, `watch`, `update`, `patch`, and `delete` on `validatingadmissionpolicies`, `validatingadmissionpolicybindings`, and `namespaces`, and `update` on `persistentvolumes` for the finalizer removal of §6.8. It already manages `csidrivers` for the CSI driver.
+
+The operator's DaemonSet writes are confined to its own namespace, and the plugin runs in another. In `simplyblock-controlplane-storage` the operator therefore applies a Role, `controlplane-storage-installer`, granting `create` on DaemonSets and `update`, `patch`, and `delete` on the DaemonSet `controlplane-storage` alone, and binds it to its own ServiceAccount, which a `SelfSubjectReview` names. Its `escalate` and `bind` permissions on roles allow the grant, and the grant reaches no other DaemonSet and no other namespace.
 
 ---
 

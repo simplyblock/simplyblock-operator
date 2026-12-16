@@ -178,14 +178,14 @@ Extend the backing probe in `csi-driver/internal/controlplanestorage/backing.go`
 **Depends on:** W-03
 **Labels:** operator, enhancement, high
 **Design:** §6.1, §6.2, §6.3, §6.4, §6.5, §6.7, §7.1, §7.2, §7.3
-**Scenarios:** U-48, U-49, U-50, U-51, U-52, U-53, U-54, U-55, U-56, U-57, U-58, U-59, U-60, U-95, U-96
+**Scenarios:** U-48, U-49, U-50, U-51, U-52, U-53, U-54, U-55, U-56, U-57, U-58, U-59, U-60, U-95, U-96, U-114, U-115
 **Size:** M
 
-Add pure builders in `operator/internal/controllers/controlplane/controlplane_storage.go` for every object of design §6.1 to §6.5: the namespace `simplyblock-controlplane-storage` with its pod-security labels, the plugin's ServiceAccount, ClusterRole, Role, and bindings, the OpenShift SCC RoleBinding, the CSIDriver, the DaemonSet, the StorageClass, and the `ValidatingAdmissionPolicy` with its binding. The DaemonSet's placement is the union of the FoundationDB and control-plane placements plus a `matchFields` term for every node holding a PV of the driver. The plugin image comes from `ownimage.Sibling` with the entrypoint `/app/controlplane-storage`, and the sidecars from `operator/internal/controllers/driver/sidecars.go`. Add the operator's RBAC markers for `validatingadmissionpolicies`, `validatingadmissionpolicybindings`, and `namespaces`, and `update` on `persistentvolumes`. This item builds the objects and applies none of them: W-10 wires them into the install.
+Add pure builders in `operator/internal/controllers/controlplane/controlplane_storage.go` for every object of design §6.1 to §6.5: the namespace `simplyblock-controlplane-storage` with its pod-security labels, the plugin's ServiceAccount, ClusterRole, Role, and bindings, the OpenShift SCC RoleBinding, the CSIDriver, the DaemonSet, the StorageClass, and the `ValidatingAdmissionPolicy` with its binding. The DaemonSet's placement is the union of the FoundationDB and control-plane placements plus a `matchFields` term for every node holding a PV of the driver. The plugin image comes from `ownimage.Sibling` with the entrypoint `/app/controlplane-storage`, and the sidecars from `operator/internal/controllers/driver/sidecars.go`. Add the operator's RBAC markers for `validatingadmissionpolicies`, `validatingadmissionpolicybindings`, and `namespaces`, and `update` on `persistentvolumes`, and build the Role and RoleBinding through which the operator writes the plugin's DaemonSet outside its own namespace (design §7.3). This item builds the objects and applies none of them: W-10 wires them into the install.
 
 **Acceptance criteria**
 
-- [ ] U-48 to U-60, U-95, and U-96 pass
+- [ ] U-48 to U-60, U-95, U-96, U-114, and U-115 pass
 - [ ] `make -C operator manifests generate` and `make helm-sync` produce no further diff
 - [ ] The chart's and the OLM bundle's operator roles carry the new verbs
 

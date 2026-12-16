@@ -107,21 +107,23 @@ File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` 
 
 File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` (planned)
 
-| #    | Scenario                                                                                                                                                    | Type     | Test |
-|------|-------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
-| U-48 | Both placements set: the DaemonSet carries a required node affinity with one term per placement                                                             | Positive | —    |
-| U-49 | One of the two selectors empty, or both: no node affinity is set                                                                                            | Boundary | —    |
-| U-50 | Nodes holding PVs of the driver appear in a `matchFields` term on `metadata.name`. With no such PV the term is absent                                       | Boundary | —    |
-| U-51 | Tolerations are the union of both lists, with duplicates removed                                                                                            | Positive | —    |
-| U-52 | Plugin container privileged with Bidirectional kubelet mounts and the host's `/dev`, sidecars unprivileged, priority `system-node-critical`                 | Positive | —    |
-| U-53 | Plugin arguments: `--allowed-namespace` is the ControlPlane's namespace, `--reserve-percent=15`, `--root` the fixed path                                    | Positive | —    |
-| U-54 | Image is the operator's `spdkcsi` sibling with entrypoint `/app/controlplane-storage`. Without the operator's image variable the step fails with that cause | Negative | —    |
-| U-55 | Namespace carries the privileged enforcement label. On OpenShift it also carries the label-sync opt-out, elsewhere it does not                              | Positive | —    |
-| U-56 | The CSIDriver's spec is the one of design §6.3                                                                                                              | Positive | —    |
-| U-57 | The StorageClass is `WaitForFirstConsumer`, `Delete`, not expandable, and carries no default annotation                                                     | Positive | —    |
-| U-58 | A default-class annotation added to the class by someone else is removed on the next pass                                                                   | Negative | —    |
-| U-59 | The policy binding's `namespaceSelector` excludes the ControlPlane's namespace and no other                                                                 | Positive | —    |
-| U-60 | The SCC RoleBinding is built on OpenShift only                                                                                                              | Negative | —    |
+| #     | Scenario                                                                                                                                                                    | Type     | Test                                                    |
+|-------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|---------------------------------------------------------|
+| U-48  | Both placements set: the DaemonSet carries a required node affinity with one term per placement                                                                             | Positive | `TestThePluginRunsWhereEitherPlacementRuns`             |
+| U-49  | One of the two selectors empty, or both: no node affinity is set                                                                                                            | Boundary | `TestAnUnconstrainedPlacementPlacesThePluginEverywhere` |
+| U-50  | Nodes holding PVs of the driver appear in a `matchFields` term on `metadata.name`. With no such PV the term is absent                                                       | Boundary | `TestNodesHoldingVolumesKeepThePlugin`                  |
+| U-51  | Tolerations are the union of both lists, with duplicates removed                                                                                                            | Positive | `TestThePluginToleratesBothPlacements`                  |
+| U-52  | Plugin container privileged with Bidirectional kubelet mounts and the host's `/dev`, sidecars unprivileged, priority `system-node-critical`                                 | Positive | `TestOnlyThePluginContainerIsPrivileged`                |
+| U-53  | Plugin arguments: `--allowed-namespace` is the ControlPlane's namespace, `--reserve-percent=15`, `--root` the fixed path                                                    | Positive | `TestThePluginIsConfiguredForTheControlPlane`           |
+| U-54  | Image is the operator's `spdkcsi` sibling with entrypoint `/app/controlplane-storage`. Without the operator's image variable the step fails with that cause                 | Negative | `TestThePluginImageIsTheOperatorsDriverSibling`         |
+| U-55  | Namespace carries the privileged enforcement label. On OpenShift it also carries the label-sync opt-out, elsewhere it does not                                              | Positive | `TestTheNamespaceAllowsThePrivilegedPlugin`             |
+| U-56  | The CSIDriver's spec is the one of design §6.3                                                                                                                              | Positive | `TestTheCSIDriverIsTheDesigns`                          |
+| U-57  | The StorageClass is `WaitForFirstConsumer`, `Delete`, not expandable, and carries no default annotation                                                                     | Positive | `TestTheClassIsLocalAndNeverDefault`                    |
+| U-58  | A default-class annotation added to the class by someone else is removed on the next pass                                                                                   | Negative | `TestADefaultMarkOnTheClassIsRemoved`                   |
+| U-59  | The policy binding's `namespaceSelector` excludes the ControlPlane's namespace and no other                                                                                 | Positive | `TestThePolicyExemptsOnlyTheControlPlanesNamespace`     |
+| U-60  | The SCC RoleBinding is built on OpenShift only                                                                                                                              | Negative | `TestTheSCCBindingIsBuiltOnOpenShiftOnly`               |
+| U-114 | The operator's own grant in the plugin's namespace covers creating DaemonSets and writing the DaemonSet `controlplane-storage` only, bound to the operator's ServiceAccount | Negative | `TestTheOperatorMayWriteOnlyThePluginsDaemonSet`        |
+| U-115 | The objects are applied namespace first, the operator's grant before the DaemonSet, and the policy before the class                                                         | Positive | `TestThePolicyIsAppliedBeforeTheClass`                  |
 ### Status and Orphaned PVs (design §4.2, §6.8)
 
 File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` (planned)
@@ -184,11 +186,11 @@ File: `operator/internal/controllers/controlplane/graphs_test.go` and `controlpl
 
 File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` (planned), and a `helm template` render of the chart
 
-| #    | Scenario                                                                                                         | Type     | Test |
-|------|------------------------------------------------------------------------------------------------------------------|----------|------|
-| U-95 | `reservePercent` reaches the plugin as `--reserve-percent`, and an unset field gives `15`                        | Positive | —    |
-| U-96 | A changed `reservePercent` changes the DaemonSet's argument, and nothing else in the pod template                | Positive | —    |
-| U-97 | The chart renders `controlplane.localStorage.reservePercent` into the ControlPlane, and its default renders `15` | Positive | —    |
+| #    | Scenario                                                                                                         | Type     | Test                                          |
+|------|------------------------------------------------------------------------------------------------------------------|----------|-----------------------------------------------|
+| U-95 | `reservePercent` reaches the plugin as `--reserve-percent`, and an unset field gives `15`                        | Positive | `TestThePluginIsConfiguredForTheControlPlane` |
+| U-96 | A changed `reservePercent` changes the DaemonSet's argument, and nothing else in the pod template                | Positive | `TestAChangedReserveChangesOnlyTheArgument`   |
+| U-97 | The chart renders `controlplane.localStorage.reservePercent` into the ControlPlane, and its default renders `15` | Positive | —                                             |
 ### Loop Detection and SELinux (design §5.3.2, §5.3.3)
 
 File: `csi-driver/internal/controlplanestorage/backing_test.go` (planned)
@@ -396,13 +398,13 @@ Run against a live cluster with the operator installed from this branch. Data-pa
 
 ## 7. Coverage Summary
 
-| Class       | Scenarios | Covered | Not covered                                                                  |
-|-------------|-----------|---------|------------------------------------------------------------------------------|
-| Unit (`U-`) | 111       | 52      | U-41 … U-43, U-46 … U-78, U-80 … U-97, U-104 … U-108 (U-44 and U-45 in part) |
-| Unit (`L-`) | 9         | 9       | none                                                                         |
-| Integration | 16        | 2       | I-01 … I-12, I-14, I-15                                                      |
-| E2E         | 13        | 0       | E-01 … E-13                                                                  |
-| Manual      | 4         | 0       | M-01 … M-04                                                                  |
+| Class       | Scenarios | Covered | Not covered                                                                                    |
+|-------------|-----------|---------|------------------------------------------------------------------------------------------------|
+| Unit (`U-`) | 113       | 69      | U-41 … U-43, U-46, U-47, U-61 … U-78, U-80 … U-94, U-97, U-104 … U-108 (U-44 and U-45 in part) |
+| Unit (`L-`) | 9         | 9       | none                                                                                           |
+| Integration | 16        | 2       | I-01 … I-12, I-14, I-15                                                                        |
+| E2E         | 13        | 0       | E-01 … E-13                                                                                    |
+| Manual      | 4         | 0       | M-01 … M-04                                                                                    |
 
 U-79 is superseded and counted in neither column's work. U-44 and U-45 are covered for the behavior that exists today: the gp3 choice on EKS and the absent class field. Their new halves (the driver not being applied, and nothing recorded on an existing install) need assertions added to those tests.
 
@@ -410,17 +412,17 @@ U-79 is superseded and counted in neither column's work. U-44 and U-45 are cover
 
 ## 8. What Is Not Yet Covered
 
-| #                                                    | Gap                                                                   | Reason                                                                                  |
-|------------------------------------------------------|-----------------------------------------------------------------------|-----------------------------------------------------------------------------------------|
-| U-41 … U-43, U-46 … U-78, U-80 … U-97, U-104 … U-108 | Unit scenarios not yet implemented                                    | Not implemented yet                                                                     |
-| U-44, U-45                                           | The new halves of the two rows (driver not applied, nothing recorded) | Not implemented. The existing tests cover the behavior that exists today                |
-| I-01 … I-12, I-14, I-15                              | Reconcile loop and API validation                                     | Not implemented yet                                                                     |
-| E-01 … E-13                                          | Live cluster                                                          | Not implemented yet                                                                     |
-| M-01                                                 | SELinux relabeling of a directory volume                              | Needs an OpenShift node with loop devices removed                                       |
-| M-02                                                 | Directory fallback end to end                                         | Needs a node whose `loop` module can be blocked, which the e2e clusters cannot do today |
-| M-03                                                 | Full power loss                                                       | Needs power control over every node                                                     |
-| M-04                                                 | Upgrade of a local-path install                                       | Needs an install of the previous release, which the upgrade suite does not script yet   |
-| —                                                    | 100 or more volumes per node                                          | The control plane creates at most a handful of volumes per node                         |
-| —                                                    | Plugin restart during `CreateVolume`                                  | Covered by idempotency in unit tests (U-17, U-19), not reproduced live                  |
-| —                                                    | EKS end to end                                                        | The driver is not used on EKS (design §6.6), and U-44 covers the choice                 |
-| —                                                    | AKS and OKE end to end                                                | The class choice is covered by U-77 and U-78, and GKE (E-11) runs the same path live    |
+| #                                                                      | Gap                                                                   | Reason                                                                                  |
+|------------------------------------------------------------------------|-----------------------------------------------------------------------|-----------------------------------------------------------------------------------------|
+| U-41 … U-43, U-46, U-47, U-61 … U-78, U-80 … U-94, U-97, U-104 … U-108 | Unit scenarios not yet implemented                                    | Not implemented yet                                                                     |
+| U-44, U-45                                                             | The new halves of the two rows (driver not applied, nothing recorded) | Not implemented. The existing tests cover the behavior that exists today                |
+| I-01 … I-12, I-14, I-15                                                | Reconcile loop and API validation                                     | Not implemented yet                                                                     |
+| E-01 … E-13                                                            | Live cluster                                                          | Not implemented yet                                                                     |
+| M-01                                                                   | SELinux relabeling of a directory volume                              | Needs an OpenShift node with loop devices removed                                       |
+| M-02                                                                   | Directory fallback end to end                                         | Needs a node whose `loop` module can be blocked, which the e2e clusters cannot do today |
+| M-03                                                                   | Full power loss                                                       | Needs power control over every node                                                     |
+| M-04                                                                   | Upgrade of a local-path install                                       | Needs an install of the previous release, which the upgrade suite does not script yet   |
+| —                                                                      | 100 or more volumes per node                                          | The control plane creates at most a handful of volumes per node                         |
+| —                                                                      | Plugin restart during `CreateVolume`                                  | Covered by idempotency in unit tests (U-17, U-19), not reproduced live                  |
+| —                                                                      | EKS end to end                                                        | The driver is not used on EKS (design §6.6), and U-44 covers the choice                 |
+| —                                                                      | AKS and OKE end to end                                                | The class choice is covered by U-77 and U-78, and GKE (E-11) runs the same path live    |
