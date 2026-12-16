@@ -626,14 +626,13 @@ driver:
   # service-account token instead of the static cluster secret.
   #
   # The management API accepts a service-account token only from an account in
-  # its SB_K8S_ADMIN_SERVICE_ACCOUNTS list. The control plane this chart
-  # installs lists the operator's account and, when it is trusted, the Control
-  # Center's, and no value adds the plugins' accounts, so with that control
-  # plane their tokens are refused. Turn it on only against a control plane
-  # that lists both plugins' service accounts.
+  # its SB_K8S_ADMIN_SERVICE_ACCOUNTS list, and gives that account administrator
+  # access to every cluster it manages. The control plane this chart installs
+  # lists both plugins' accounts when this is true. Any other control plane has
+  # to list them itself.
   # -- Authenticates both plugins to the management API with their pod service account token instead of
-  # the static cluster secret. The control plane must list both plugins' service accounts in
-  # `SB_K8S_ADMIN_SERVICE_ACCOUNTS`; the one this chart installs does not.
+  # the static cluster secret. The control plane this chart installs then trusts both accounts as
+  # administrators. Any other control plane must list them in `SB_K8S_ADMIN_SERVICE_ACCOUNTS`.
   enableServiceAccountAuth: false
 
   # Overrides for the seven CSI sidecars, as full `repository:tag` references.

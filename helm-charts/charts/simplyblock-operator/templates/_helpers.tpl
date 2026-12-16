@@ -24,6 +24,22 @@ true
 {{- end -}}
 {{- end -}}
 
+{{/*
+The service accounts the management API trusts beside the operator's, separated
+by commas: the Control Center's, and both CSI plugins' when they authenticate
+with their own accounts. The plugins' names derive from the SimplyblockDriver's,
+which the chart always calls simplyblock.
+*/}}
+{{- define "simplyblock.extraAdminServiceAccounts" -}}
+{{- $accounts := list (include "sbcc.trustedAccount" .) -}}
+{{- if and .Values.driver.enableServiceAccountAuth (include "simplyblock.rendersCSIDriver" .) -}}
+{{- range list "node" "controller" -}}
+{{- $accounts = append $accounts (printf "system:serviceaccount:%s:simplyblock-csi-%s-sa" $.Release.Namespace .) -}}
+{{- end -}}
+{{- end -}}
+{{- join "," (compact $accounts) -}}
+{{- end -}}
+
 {{- define "simplyblock.controlPlaneAddr" -}}
 {{- if .Values.csiConfig.simplybk.ip -}}
 {{ .Values.csiConfig.simplybk.ip }}
