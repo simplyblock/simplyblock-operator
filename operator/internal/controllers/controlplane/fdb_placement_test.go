@@ -291,3 +291,20 @@ func TestMisconfiguredProcessGroupsAreReplacedOneAtATime(t *testing.T) {
 		t.Error("automatic replacements are no longer enabled")
 	}
 }
+
+// A process group whose process has been missing for five minutes is replaced.
+// The FoundationDB operator waits two hours by default, and on a node-bound
+// StorageClass a process whose worker is gone never returns, so the database
+// ran without it for those two hours. Five minutes outlasts a reboot and
+// matches the time Kubernetes gives an unreachable node before it evicts. A
+// drain under a HostMaintenance window is unaffected for storage processes,
+// which the FoundationDB operator never replaces inside the maintenance zone.
+func TestFailedProcessGroupsAreReplacedAfterFiveMinutes(t *testing.T) {
+	cluster := foundationDBCluster(localControlPlane(), fdbSpread{})
+	got, found, err := unstructured.NestedInt64(cluster.Object,
+		"spec", "automationOptions", "replacements", "failureDetectionTimeSeconds")
+	if err != nil || !found || got != 300 {
+		t.Errorf("automationOptions.replacements.failureDetectionTimeSeconds = %d (found %v, err %v), want 300",
+			got, found, err)
+	}
+}
