@@ -216,20 +216,21 @@ Files: `operator/api/v1alpha2/controlplane_tls_test.go`,
 
 File: `operator/internal/controllers/controlplane/peerapi_test.go`
 
-| #     | Scenario                                                                                          | Type     | Test                                                  |
-|-------|---------------------------------------------------------------------------------------------------|----------|-------------------------------------------------------|
-| U-638 | Without `peerAPI`, no Service is published and no status is reported                              | Negative | `TestNoPeerAPIPublishesNothing`                       |
-| U-639 | The peer Service selects the management API, on 15000 by default, as LoadBalancer or NodePort     | Positive | `TestThePeerServicePublishesTheManagementAPI`         |
-| U-640 | The endpoint is the load balancer's IP or hostname, with the install's scheme                     | Positive | `TestThePeerEndpointIsTheLoadBalancersAddress`        |
-| U-641 | Without an address, the endpoint is empty and the message names `advertisedAddress`               | Boundary | `TestThePeerEndpointWaitsForAnAddressAndSaysWhatToDo` |
-| U-642 | An advertised host, host:port, and a NodePort's assigned port each decide the endpoint            | Positive | `TestAnAdvertisedAddressWins`                         |
-| U-643 | The certificate names the advertised host and the load balancer's address                         | Positive | `TestTheCertificateNamesThePeerAddress`               |
-| U-644 | Removing `peerAPI` removes the Service                                                            | Negative | `TestRemovingPeerAPIRemovesTheService`                |
-| U-645 | Under mutual TLS, the API trusts its own CA and each distinct peer CA once, and rolls on a change | Positive | `TestTheAPITrustsEveryPeerCAAndItsOwn`                |
-| U-646 | Without a peer, or without mutual TLS, no bundle exists and the API keeps its own CA              | Negative | `TestNoPeerTrustWithoutPeersOrWithoutMutualTLS`       |
-| U-647 | The status reports the endpoint and the number of trusted peer CAs                                | Positive | `TestTheStatusReportsTheEndpointAndTheTrustedPeers`   |
-| U-648 | `port: 5000` is refused at admission                                                              | Negative | —                                                     |
-| U-649 | `expose: NodePort` without `advertisedAddress` is refused at admission                            | Negative | —                                                     |
+| #     | Scenario                                                                                          | Type       | Test                                                  |
+|-------|---------------------------------------------------------------------------------------------------|------------|-------------------------------------------------------|
+| U-638 | Without `peerAPI`, no Service is published and no status is reported                              | Negative   | `TestNoPeerAPIPublishesNothing`                       |
+| U-639 | The peer Service selects the management API, on 15000 by default, as LoadBalancer or NodePort     | Positive   | `TestThePeerServicePublishesTheManagementAPI`         |
+| U-640 | The endpoint is the load balancer's IP or hostname, with the install's scheme                     | Positive   | `TestThePeerEndpointIsTheLoadBalancersAddress`        |
+| U-641 | Without an address, the endpoint is empty and the message names `advertisedAddress`               | Boundary   | `TestThePeerEndpointWaitsForAnAddressAndSaysWhatToDo` |
+| U-642 | An advertised host, host:port, and a NodePort's assigned port each decide the endpoint            | Positive   | `TestAnAdvertisedAddressWins`                         |
+| U-643 | The certificate names the advertised host and the load balancer's address                         | Positive   | `TestTheCertificateNamesThePeerAddress`               |
+| U-644 | Removing `peerAPI` removes the Service                                                            | Negative   | `TestRemovingPeerAPIRemovesTheService`                |
+| U-645 | Under mutual TLS, the API trusts its own CA and each distinct peer CA once, and rolls on a change | Positive   | `TestTheAPITrustsEveryPeerCAAndItsOwn`                |
+| U-646 | Without a peer, or without mutual TLS, no bundle exists and the API keeps its own CA              | Negative   | `TestNoPeerTrustWithoutPeersOrWithoutMutualTLS`       |
+| U-647 | The status reports the endpoint and the number of trusted peer CAs                                | Positive   | `TestTheStatusReportsTheEndpointAndTheTrustedPeers`   |
+| U-648 | `port: 5000` is refused at admission                                                              | Negative   | —                                                     |
+| U-649 | `expose: NodePort` without `advertisedAddress` is refused at admission                            | Negative   | —                                                     |
+| U-650 | A Service or Secret of the peer names that the operator did not create is left alone              | Regression | `TestAPeerServiceTheOperatorDidNotCreateIsLeftAlone`  |
 
 ### The Cluster DNS Domain
 
@@ -465,11 +466,11 @@ forever, and that its message names the coordinator rather than the operator.
 
 | Class       | Scenarios | Covered | Not covered |
 |-------------|-----------|---------|-------------|
-| Unit        | 184       | 55      | 129         |
+| Unit        | 185       | 56      | 129         |
 | Integration | 38        | 0       | 38          |
 | E2E         | 17        | 0       | 17          |
 | Manual      | 3         | 0       | 3           |
-| **Total**   | **242**   | **55**  | **187**     |
+| **Total**   | **243**   | **56**  | **187**     |
 
 Every covered row is a unit test in `operator/internal/controllers/controlplane/`.
 Nothing at the integration or end-to-end level asserts anything about either kind,

@@ -176,7 +176,13 @@ func TestTheCertificateNamesThePeerAddress(t *testing.T) {
 
 func TestRemovingPeerAPIRemovesTheService(t *testing.T) {
 	cp := localControlPlane()
-	c := newClient(t, cp, loadBalancerAt("203.0.113.7", ""))
+	cp.UID = "cp-uid"
+	ours := loadBalancerAt("203.0.113.7", "")
+	ours.OwnerReferences = []metav1.OwnerReference{{
+		APIVersion: "storage.simplyblock.io/v1alpha2", Kind: "ControlPlane", Name: cp.Name, UID: cp.UID,
+		Controller: ptr.To(true),
+	}}
+	c := newClient(t, cp, ours)
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
 	if err := r.applyEverything(context.Background(), cp, tasksHold{}); err != nil {
 		t.Fatalf("apply: %v", err)
@@ -184,6 +190,29 @@ func TestRemovingPeerAPIRemovesTheService(t *testing.T) {
 	err := c.Get(context.Background(), client.ObjectKey{Namespace: testNamespace, Name: PeerServiceName}, &corev1.Service{})
 	if !apierrors.IsNotFound(err) {
 		t.Errorf("the peer Service is still there after peerAPI was removed (err %v)", err)
+	}
+}
+
+// Regression: an admin who published the API by hand, under the same name,
+// before peerAPI existed keeps that Service: the operator removes only what
+// it created (bed run 20261216-0713, the hand-made Service deleted every pass).
+func TestAPeerServiceTheOperatorDidNotCreateIsLeftAlone(t *testing.T) {
+	cp := localControlPlane()
+	cp.UID = "cp-uid"
+	for _, name := range []string{PeerServiceName, PeerTrustSecret} {
+		var obj client.Object = loadBalancerAt("10.70.2.21", "")
+		if name == PeerTrustSecret {
+			obj = &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: name}}
+		}
+		c := newClient(t, cp, obj)
+		r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+		if err := r.applyEverything(context.Background(), cp, tasksHold{}); err != nil {
+			t.Fatalf("apply: %v", err)
+		}
+		fresh := obj.DeepCopyObject().(client.Object)
+		if err := c.Get(context.Background(), client.ObjectKey{Namespace: testNamespace, Name: name}, fresh); err != nil {
+			t.Errorf("%s, which the operator did not create, was deleted (err %v)", name, err)
+		}
 	}
 }
 

@@ -368,7 +368,8 @@ func mountPeerTrust(d *appsv1.Deployment, hash string) {
 }
 
 // removePeerObjects deletes the peer Service once the control plane publishes
-// no peer API, and the trust bundle once no peer needs it. A pod still mounting
+// no peer API, and the trust bundle once no peer needs it, each only when this
+// control plane created it. A pod still mounting
 // the bundle is rolled by the same pass, whose template no longer names it.
 func (r *ControlPlaneReconciler) removePeerObjects(
 	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane, objects []client.Object,
@@ -384,6 +385,18 @@ func (r *ControlPlaneReconciler) removePeerObjects(
 		remove = append(remove, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: PeerTrustSecret, Namespace: cp.Namespace}})
 	}
 	for _, obj := range remove {
+		// Only what this control plane created: an admin who published the
+		// API by hand under the same name, before peerAPI existed, keeps it.
+		err := r.Get(ctx, client.ObjectKeyFromObject(obj), obj)
+		if apierrors.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("read %s: %w", obj.GetName(), err)
+		}
+		if !metav1.IsControlledBy(obj, cp) {
+			continue
+		}
 		if err := r.Delete(ctx, obj); err != nil && !apierrors.IsNotFound(err) {
 			return fmt.Errorf("delete %s: %w", obj.GetName(), err)
 		}
