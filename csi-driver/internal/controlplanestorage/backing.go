@@ -26,9 +26,10 @@ const selinuxContext = "system_u:object_r:container_file_t:s0"
 // module loaded after the plugin started is used from then on:
 //
 //  1. /sys/module/loop exists: the module is loaded or built in.
-//  2. Otherwise, modprobe loop runs against the host's /lib/modules and
-//     /etc/modprobe.d, which the plugin mounts at the same paths, so a host
-//     that refuses the module keeps it unloaded. The module has to appear.
+//  2. Otherwise, modprobe loop runs against the host's /lib/modules and the
+//     host's /etc/modprobe.d, read below the host's /etc the plugin mounts,
+//     so a host that refuses the module keeps it unloaded. The module has to
+//     appear.
 //  3. /dev/loop-control hands out a free index.
 //
 // Any failed step chooses Directory, logged with the step's name.
@@ -52,13 +53,22 @@ func (d *Driver) ensureLoopModule(ctx context.Context) error {
 	if _, err := os.Stat(module); err == nil {
 		return nil
 	}
-	if err := d.run(ctx, "modprobe", "loop"); err != nil {
+	args := []string{"loop"}
+	if conf := filepath.Join(d.deps.HostEtc, "modprobe.d"); isDir(conf) {
+		args = []string{"-C", conf, "loop"}
+	}
+	if err := d.run(ctx, "modprobe", args...); err != nil {
 		return status.Errorf(codes.Unavailable, "load the loop module: %v", status.Convert(err).Message())
 	}
 	if _, err := os.Stat(module); err != nil {
 		return status.Errorf(codes.Unavailable, "modprobe loop succeeded and %s is still absent", module)
 	}
 	return nil
+}
+
+func isDir(path string) bool {
+	st, err := os.Stat(path)
+	return err == nil && st.IsDir()
 }
 
 // labelForSELinux labels a directory volume on a node whose SELinux enforces,

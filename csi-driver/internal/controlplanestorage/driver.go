@@ -92,6 +92,8 @@ type Deps struct {
 	Walk func(dir string) (int64, error)
 	// Sys is the sysfs mount point, /sys unless a test replaces it.
 	Sys string
+	// HostEtc is where the plugin mounts the host's /etc.
+	HostEtc string
 }
 
 // Driver serves the identity, controller, and node services for one node.
@@ -126,6 +128,9 @@ func New(cfg Config, deps Deps) *Driver {
 	}
 	if deps.Sys == "" {
 		deps.Sys = "/sys"
+	}
+	if deps.HostEtc == "" {
+		deps.HostEtc = "/host/etc"
 	}
 	return &Driver{cfg: cfg, deps: deps, usage: map[string]walked{}}
 }

@@ -165,7 +165,7 @@ func TestOnlyThePluginContainerIsPrivileged(t *testing.T) { // U-52
 			t.Errorf("no mount at %s", path)
 		}
 	}
-	for _, path := range []string{"/lib/modules", "/etc/modprobe.d"} {
+	for _, path := range []string{"/lib/modules", hostEtcMount} {
 		if !mounts[path].ReadOnly {
 			t.Errorf("%s is not read-only: %+v", path, mounts[path])
 		}
@@ -409,5 +409,26 @@ func TestThePluginCanSendAClaimBackToTheScheduler(t *testing.T) {
 	}
 	if !slices.Contains(verbs, "update") {
 		t.Fatalf("persistentvolumeclaims verbs = %v, want update", verbs)
+	}
+}
+
+// Talos mounts /etc read-only and has no /etc/modprobe.d. A host path without
+// a type is created when it is missing, so a mount of that directory keeps the
+// plugin's container from starting there. The host's /etc, which every node
+// has, is mounted instead, and must exist (U-127).
+func TestThePluginMountsTheHostsEtcAndNothingBelowIt(t *testing.T) {
+	ds := storageDaemonSetFor(t, localControlPlane())
+	var etc *corev1.HostPathVolumeSource
+	for _, v := range ds.Spec.Template.Spec.Volumes {
+		switch {
+		case v.HostPath == nil:
+		case strings.HasPrefix(v.HostPath.Path, "/etc/"):
+			t.Errorf("volume %s mounts the host's %s", v.Name, v.HostPath.Path)
+		case v.HostPath.Path == "/etc":
+			etc = v.HostPath
+		}
+	}
+	if etc == nil || etc.Type == nil || *etc.Type != corev1.HostPathDirectory {
+		t.Fatalf("the host's /etc is not mounted as an existing directory: %+v", etc)
 	}
 }

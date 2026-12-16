@@ -244,7 +244,7 @@ The size is not enforced: the volume grows until the filesystem is full. Provisi
 Loop devices are detected on each node, when the plugin starts and again in every `CreateVolume`:
 
 1. `/sys/module/loop` exists: the module is loaded, or built into the kernel.
-2. Otherwise, the plugin runs `modprobe loop` against the host's `/lib/modules` and the host's `/etc/modprobe.d`, both mounted read-only, and checks `/sys/module/loop` again. Reading the host's configuration means a module the host refuses (an `install loop /bin/false` line) stays unloaded. A kernel without the module, or one that refuses to load it (Talos loads only the modules its machine configuration names), leaves it absent.
+2. Otherwise, the plugin runs `modprobe loop` against the host's `/lib/modules`, mounted read-only, and checks `/sys/module/loop` again. Where the host has an `/etc/modprobe.d`, modprobe reads it with `-C` from the host's `/etc`, which the plugin mounts read-only at `/host/etc`. The plugin mounts `/etc` rather than `/etc/modprobe.d` because the directory may be missing. The kubelet creates a missing host path, and on Talos, whose `/etc` is read-only, that creation fails and the container does not start. Reading the host's configuration means a module the host refuses (an `install loop /bin/false` line) stays unloaded. A kernel without the module, or one that refuses to load it (Talos loads only the modules its machine configuration names), leaves it absent.
 3. Then the plugin opens `/dev/loop-control` and asks for a free device index (`LOOP_CTL_GET_FREE`).
 
 Success of the last step chooses `LoopFile`, and any failure chooses `Directory`, logged with the step that failed. The probe allocates nothing that outlives it, so it runs per call and follows a module loaded after the plugin started.
@@ -486,7 +486,7 @@ An install interrupted by an operator upgrade, recorded at `ApplyingFoundationDB
 
 ### 7.1 The Node Plugin
 
-The plugin container is privileged. It mounts the kubelet's `pods` and `plugins` directories with `mountPropagation: Bidirectional`, so its staging and bind mounts appear on the host and in the consuming pod, and the kubelet allows that propagation in a privileged container only. It mounts the host's `/dev`, because loop devices are created on the host after the container started. It mounts the host's `/lib/modules` and `/etc/modprobe.d` read-only to load `loop` (§5.3.3), and `--root` from the host. It uses no host network and no host PID namespace. The provisioner and registrar sidecars are unprivileged.
+The plugin container is privileged. It mounts the kubelet's `pods` and `plugins` directories with `mountPropagation: Bidirectional`, so its staging and bind mounts appear on the host and in the consuming pod, and the kubelet allows that propagation in a privileged container only. It mounts the host's `/dev`, because loop devices are created on the host after the container started. It mounts the host's `/lib/modules` and `/etc` read-only to load `loop` (§5.3.3), and `--root` from the host. It uses no host network and no host PID namespace. The provisioner and registrar sidecars are unprivileged.
 
 This is the privilege every Linux CSI node plugin holds, and the same the hostpath driver, topolvm, and local-path-provisioner's helper pods held on these nodes before. The `rbac-hardening` justification is that mounting into another pod's volume directory is impossible without it.
 

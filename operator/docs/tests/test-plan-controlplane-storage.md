@@ -135,6 +135,8 @@ File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` 
 | U-124 | Holes a trim punched in a LoopFile image stay promised: `available` falls by the bytes the image does not occupy                                                            | Regression          | `TestHolesInALoopFileStayPromised`                                                  |
 | U-125 | A LoopFile image is formatted with `-E nodiscard`, so mke2fs does not punch out the space `fallocate` reserved                                                              | Regression          | `TestALoopFileIsAllocatedAndFormatted`                                              |
 | U-126 | A Directory volume's bind mount, which a device-number check misses on kernels before 5.8, is found in the mount table and unmounted on unpublish                           | Regression          | `TestABindMountOnTheSameFilesystemIsUnpublished`                                    |
+| U-127 | The plugin mounts the host's `/etc` as an existing directory and nothing below it, so no missing host path is created on a read-only `/etc`                                 | Regression          | `TestThePluginMountsTheHostsEtcAndNothingBelowIt`                                   |
+| U-128 | A host without `/etc/modprobe.d`: `modprobe loop` runs without `-C`, and the volume gets `LoopFile`                                                                         | Boundary            | `TestModprobeRunsPlainWithoutAHostConfiguration`                                    |
 ### Status and Orphaned PVs (design §4.2, §6.8)
 
 File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` (planned)
@@ -206,15 +208,15 @@ File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` 
 
 File: `csi-driver/internal/controlplanestorage/backing_test.go` (planned)
 
-| #     | Scenario                                                                                                                             | Type                | Test                                          |
-|-------|--------------------------------------------------------------------------------------------------------------------------------------|---------------------|-----------------------------------------------|
-| U-98  | `/sys/module/loop` exists: no `modprobe` is run, as the runner's call count shows                                                    | Negative            | `TestALoadedModuleIsNotLoadedAgain`           |
-| U-99  | `/sys/module/loop` absent, `modprobe loop` succeeds and the module appears: `LoopFile`                                               | Positive            | `TestAnUnloadedModuleIsLoaded`                |
-| U-100 | `/sys/module/loop` absent and `modprobe loop` fails: `Directory`, with the failing step logged                                       | Negative            | `TestAModuleThatWillNotLoadGivesADirectory`   |
-| U-101 | `modprobe loop` exits zero but `/sys/module/loop` is still absent: `Directory`                                                       | Boundary            | `TestAModuleThatDoesNotAppearGivesADirectory` |
-| U-109 | The host's `/etc/modprobe.d` refuses `loop`: `modprobe` is run with the host's configuration, fails, and the volume gets `Directory` | Negative            | `TestTheHostsModprobeConfigurationIsObeyed`   |
-| U-102 | SELinux enforcing: a directory volume is labeled `container_file_t`. Permissive, or no `/sys/fs/selinux`: no label call is made      | Positive + Negative | `TestADirectoryIsLabeledOnAnEnforcingNode`    |
-| U-103 | A loop-file volume is never labeled by the driver                                                                                    | Negative            | `TestALoopFileIsNeverLabeled`                 |
+| #     | Scenario                                                                                                                                | Type                | Test                                          |
+|-------|-----------------------------------------------------------------------------------------------------------------------------------------|---------------------|-----------------------------------------------|
+| U-98  | `/sys/module/loop` exists: no `modprobe` is run, as the runner's call count shows                                                       | Negative            | `TestALoadedModuleIsNotLoadedAgain`           |
+| U-99  | `/sys/module/loop` absent, `modprobe loop` succeeds and the module appears: `LoopFile`                                                  | Positive            | `TestAnUnloadedModuleIsLoaded`                |
+| U-100 | `/sys/module/loop` absent and `modprobe loop` fails: `Directory`, with the failing step logged                                          | Negative            | `TestAModuleThatWillNotLoadGivesADirectory`   |
+| U-101 | `modprobe loop` exits zero but `/sys/module/loop` is still absent: `Directory`                                                          | Boundary            | `TestAModuleThatDoesNotAppearGivesADirectory` |
+| U-109 | The host's `/etc/modprobe.d` refuses `loop`: `modprobe -C` is run with the host's configuration, fails, and the volume gets `Directory` | Negative            | `TestTheHostsModprobeConfigurationIsObeyed`   |
+| U-102 | SELinux enforcing: a directory volume is labeled `container_file_t`. Permissive, or no `/sys/fs/selinux`: no label call is made         | Positive + Negative | `TestADirectoryIsLabeledOnAnEnforcingNode`    |
+| U-103 | A loop-file volume is never labeled by the driver                                                                                       | Negative            | `TestALoopFileIsNeverLabeled`                 |
 ### Environment Allowlist (design §6.6)
 
 File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` (planned)
@@ -411,7 +413,7 @@ Run against a live cluster with the operator installed from this branch. Data-pa
 
 | Class       | Scenarios | Covered | Not covered |
 |-------------|-----------|---------|-------------|
-| Unit (`U-`) | 124       | 124     | none        |
+| Unit (`U-`) | 126       | 126     | none        |
 | Unit (`L-`) | 9         | 9       | none        |
 | Integration | 16        | 16      | none        |
 | E2E         | 13        | 0       | E-01 … E-13 |
