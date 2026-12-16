@@ -64,9 +64,11 @@ type ObjectStoreSpec struct {
 	// +optional
 	Region string `json:"region,omitempty"`
 
-	// Replicas is the gateway Deployment's replica count.
+	// Replicas is the gateway Deployment's replica count. The default of 2
+	// keeps one gateway serving while a node drain evicts the other; 1 makes
+	// every drain of the gateway's node an S3 outage.
 	// +kubebuilder:validation:Minimum=1
-	// +kubebuilder:default=1
+	// +kubebuilder:default=2
 	// +optional
 	Replicas *int32 `json:"replicas,omitempty"`
 

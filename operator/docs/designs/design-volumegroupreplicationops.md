@@ -147,9 +147,7 @@ operation on a single volume. Nothing in the operator's API acts on a
   current primary and promotes this site from replicated data.
 - **Site-level fencing.** csi-addons `NetworkFence`, which Ramen creates from a
   `DRCluster`'s `clusterFence`, blocks a set of client addresses at the storage
-  network. It does not stop a group's replication or mark it demoted, and the
-  stretched-cluster design uses it for a different purpose
-  (`design-stretched-sync-replication-ramen.md` §10).
+  network. It does not stop a group's replication or mark it demoted.
 - **The DR hub's side.** Which hub component writes the order into the site's
   `ManifestWork`, and when it removes it, belongs to the DR stack.
 - **`ReplicationOps`.** It stays at `v1alpha1` and outside the replication redesign

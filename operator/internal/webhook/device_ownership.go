@@ -148,10 +148,8 @@ type deviceClaim struct {
 // claimedDevices returns the devices of the list that a node of another cluster
 // on worker lists. self is the node the list is for, of cluster (its
 // spec.clusterRef, in self's namespace). The nodes of its own cluster on the
-// worker share the worker's list and are no claim against it. A remote node is
-// the other site's, listed here from the control plane, and the worker it names
-// is not a host of this site. A node being deleted is on its way off the
-// worker, and holds nothing back.
+// worker share the worker's list and are no claim against it. A node being
+// deleted is on its way off the worker, and holds nothing back.
 func claimedDevices(
 	ctx context.Context, reader client.Reader, worker string, self client.ObjectKey, cluster string,
 	devices []string,
@@ -168,8 +166,7 @@ func claimedDevices(
 	for i := range nodes.Items {
 		node := &nodes.Items[i]
 		key := client.ObjectKeyFromObject(node)
-		if key == self || node.Spec.WorkerNode != worker || node.IsRemote() ||
-			!node.DeletionTimestamp.IsZero() ||
+		if key == self || node.Spec.WorkerNode != worker || !node.DeletionTimestamp.IsZero() ||
 			(node.Namespace == self.Namespace && node.Spec.ClusterRef == cluster) {
 			continue
 		}

@@ -191,22 +191,6 @@ func TestNodesThatCannotBeListedAreAnError(t *testing.T) {
 	}
 }
 
-// A remote node is the other site's, listed here from the control plane. The
-// worker it names is not one of this site's hosts.
-func TestARemoteNodeClaimsNoDeviceOfThisSite(t *testing.T) {
-	remote := anotherNode("sn-remote", "worker-2", "0000:5e:00.0")
-	remote.Spec.Stretched = &simplyblockv1alpha2.StretchedNodeSpec{Remote: true}
-	validator := validatorFor(t, nodeTestCluster(nil), remote)
-	node := testNode(func(n *simplyblockv1alpha2.StorageNode) {
-		n.Spec.Config.DeviceNames = []string{"0000:5e:00.0"}
-	})
-
-	response := validator.Handle(context.Background(), createReq(t, node, someoneElse))
-	if !response.Allowed {
-		t.Errorf("the other site's node held a device of this site: %s", response.Result.Message)
-	}
-}
-
 // opsValidatorFor is the StorageNodeOps guard over objects.
 func opsValidatorFor(t *testing.T, objects ...client.Object) *StorageNodeOpsValidator {
 	t.Helper()

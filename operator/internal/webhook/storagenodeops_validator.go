@@ -5,10 +5,9 @@
 // withdraw the record of an operation sitting on a step the graph declares no
 // abort edge from.
 //
-// On CREATE it refuses an operation on a stretched cluster's remote node, and a
-// migration or a restart whose devices are not the cluster's class or are
-// listed by another node of the worker they land on (admitMigration,
-// admitRestart).
+// On CREATE it refuses a migration or a restart whose devices are not the
+// cluster's class or are listed by another node of the worker they land on
+// (admitMigration, admitRestart).
 //
 // The operation's finalizer is the other half of this, and it is the weaker
 // half: it releases the node's lock and aborts the fan-out, but it runs only on
@@ -61,9 +60,9 @@ import (
 // object being deleted, which is what makes the answer the same on every replica
 // and immune to a stale cache.
 type StorageNodeOpsValidator struct {
-	// Client reads the target node on CREATE, to refuse an operation on a
-	// stretched cluster's remote node, and the cluster and the worker's nodes
-	// for a migration or a restart that adds devices. The DELETE guard never uses it.
+	// Client reads the operation's node, its cluster and the worker's nodes on
+	// CREATE, for a migration or a restart that adds devices. The DELETE guard
+	// never uses it.
 	Client client.Reader
 }
 
@@ -116,17 +115,12 @@ func (v *StorageNodeOpsValidator) Handle(ctx context.Context, req admission.Requ
 	}
 }
 
-// admitCreate refuses an operation on a stretched cluster's remote node: it is
-// the other site's node, listed here for visibility, and its own site's
-// operator runs its operations. A node that cannot be read is admitted, for the
-// operation's controller to fail with a reason of its own.
+// admitCreate checks the devices a migration or a restart brings onto a
+// worker. Every other operation is admitted.
 func (v *StorageNodeOpsValidator) admitCreate(ctx context.Context, req admission.Request) admission.Response {
 	var ops simplyblockv1alpha2.StorageNodeOps
 	if err := json.Unmarshal(req.Object.Raw, &ops); err != nil {
 		return admission.Errored(http.StatusBadRequest, err)
-	}
-	if response := refuseRemoteNode(ctx, v.Client, ops.Namespace, ops.Spec.NodeRef, "StorageNodeOps"); !response.Allowed {
-		return response
 	}
 	switch ops.Spec.Action {
 	case simplyblockv1alpha2.StorageNodeOpsActionMigrate:

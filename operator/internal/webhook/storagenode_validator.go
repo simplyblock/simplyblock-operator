@@ -97,16 +97,6 @@ func (v *StorageNodeValidator) Handle(
 func (v *StorageNodeValidator) admitCreate(
 	ctx context.Context, node *simplyblockv1alpha2.StorageNode, byOperator bool,
 ) admission.Response {
-	// A remote node is the other site's node, which the operator lists from the
-	// control plane. One written by anyone else is a record of a node no site
-	// manages, and migration and placement would resolve a peer-site UUID to it.
-	if node.IsRemote() && !byOperator {
-		return admission.Denied(fmt.Sprintf(
-			"RemoteNode: StorageNode %s is marked spec.stretched.remote, and only the operator lists "+
-				"the other site's nodes; create a node of this site without the mark instead",
-			node.Name))
-	}
-
 	// The reference is immutable from creation, which is what makes admission the
 	// right place. A node naming a cluster that is not there can never be
 	// corrected — the field cannot be edited, so the only remedy is to delete the
@@ -126,20 +116,17 @@ func (v *StorageNodeValidator) admitCreate(
 		return admission.Denied(denial)
 	}
 	// A device is one cluster's, whoever writes the node: the operator creating
-	// a node from a document is held to it as much as a user. A remote node names
-	// a worker of the other site, which holds none of this site's devices.
-	if !node.IsRemote() {
-		claims, err := claimedDevices(ctx, v.Client, node.Spec.WorkerNode,
-			client.ObjectKeyFromObject(node), node.Spec.ClusterRef, node.Spec.Config.DeviceNames)
-		if err != nil {
-			return admission.Errored(http.StatusInternalServerError, err)
-		}
-		if len(claims) > 0 {
-			return admission.Denied(fmt.Sprintf(
-				"spec.config.deviceNames lists %s on worker %s; a device is listed by one "+
-					"cluster on a worker, or both clusters' nodes claim it as theirs",
-				describeClaims(claims), node.Spec.WorkerNode))
-		}
+	// a node from a document is held to it as much as a user.
+	claims, err := claimedDevices(ctx, v.Client, node.Spec.WorkerNode,
+		client.ObjectKeyFromObject(node), node.Spec.ClusterRef, node.Spec.Config.DeviceNames)
+	if err != nil {
+		return admission.Errored(http.StatusInternalServerError, err)
+	}
+	if len(claims) > 0 {
+		return admission.Denied(fmt.Sprintf(
+			"spec.config.deviceNames lists %s on worker %s; a device is listed by one "+
+				"cluster on a worker, or both clusters' nodes claim it as theirs",
+			describeClaims(claims), node.Spec.WorkerNode))
 	}
 	if denial := dataInterfacesDenial(&node.Spec.Config, &cluster); denial != "" {
 		return admission.Denied(denial)

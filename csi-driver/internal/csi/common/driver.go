@@ -23,6 +23,10 @@ type CSIDriver struct {
 	// which assume arbitrary volumes can be group-snapshotted rather than the
 	// persistent, placement-pinned groups this driver requires (§3, §11.6).
 	groupController bool
+	// snapshotMetadata records whether the driver serves the SnapshotMetadata
+	// service (changed block tracking). Only the controller does; the identity
+	// server advertises SNAPSHOT_METADATA_SERVICE only when it is set.
+	snapshotMetadata bool
 }
 
 // EnableGroupController marks the driver as serving the GroupController service.
@@ -30,6 +34,12 @@ func (d *CSIDriver) EnableGroupController() { d.groupController = true }
 
 // GroupControllerEnabled reports whether the GroupController service is served.
 func (d *CSIDriver) GroupControllerEnabled() bool { return d.groupController }
+
+// EnableSnapshotMetadata marks the driver as serving the SnapshotMetadata service.
+func (d *CSIDriver) EnableSnapshotMetadata() { d.snapshotMetadata = true }
+
+// SnapshotMetadataEnabled reports whether the SnapshotMetadata service is served.
+func (d *CSIDriver) SnapshotMetadataEnabled() bool { return d.snapshotMetadata }
 
 // NewCSIDriver creates a driver object. Assumes vendor version is equal to driver version &
 // does not support optional driver plugin info manifest field. Refer to CSI spec for more details.

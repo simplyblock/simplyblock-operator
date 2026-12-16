@@ -339,7 +339,7 @@ func (r *StorageNodeOpsReconciler) listNodeDevices(
 	for i := range nodes.Items {
 		peer := &nodes.Items[i]
 		if peer.Name != node.Name && (peer.Spec.ClusterRef != node.Spec.ClusterRef ||
-			peer.Spec.WorkerNode != node.Spec.WorkerNode || peer.IsRemote()) {
+			peer.Spec.WorkerNode != node.Spec.WorkerNode) {
 			continue
 		}
 		existing := peer.Spec.Config.DeviceNames

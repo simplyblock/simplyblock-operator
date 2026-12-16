@@ -7,7 +7,6 @@ package node
 
 import (
 	"context"
-	"strings"
 	"time"
 
 	"github.com/container-storage-interface/spec/lib/go/csi"
@@ -72,14 +71,18 @@ func (ns *Server) buildAccessibleTopology(ctx context.Context) map[string]string
 		segments[csicommon.TopologyKeyRegionStable] = region
 	}
 
-	for key, val := range node.Labels {
-		if strings.HasPrefix(key, kube.LabelPoolPrefix) && val == kube.LabelPoolAllowed {
-			segments[key] = val
-		}
-		if strings.HasPrefix(key, csicommon.TopologyKeyStorageNodeUUIDPrefix) {
-			segments[key] = val
-		}
-	}
+	// Two families of operator-written Node labels are left out on purpose:
+	// the per-pool allowed-node labels (kube.LabelPoolPrefix) and the
+	// storage-node slot labels (kube.LabelStorageNodeUUIDPrefix). kubelet
+	// records a plugin's topology keys in the CSINode once, at registration,
+	// while the operator adds and removes these labels at runtime, as a pool's
+	// allowed nodes change and as storage nodes come and go. A key added later
+	// never reaches the CSINode, and one removed later stays in it, which
+	// external-provisioner answers by failing CreateVolume for every claim on
+	// this worker (#1090). The controller reads both elsewhere instead: a DHCHAP
+	// pool's key from the StorageClass's dhchap_node_selector parameter
+	// (dhchapAllowedNodeSegment), and the slots off the selected Node at
+	// CreateVolume time.
 
 	// Whether this node can run a client-side compressed or deduplicated volume,
 	// which is the node half of a pair: the controller service stamps such a

@@ -405,8 +405,6 @@ func (r *StorageDeviceReconciler) upsert(
 		NodeID:       scope[1],
 		// The index the control plane's distrib events name the device by.
 		ClusterDeviceOrder: dto.ClusterDeviceOrder,
-		Site:               node.Spec.Config.Site,
-		Remote:             node.IsRemote(),
 		Message:            deviceMessage(dto),
 	}
 	// unavailable means serving-and-should-not-be only on a node that serves. A
