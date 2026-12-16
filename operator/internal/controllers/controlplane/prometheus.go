@@ -96,6 +96,7 @@ func prometheusObjects(cp *simplyblockv1alpha2.ControlPlane) []client.Object {
 		prometheusDisruptionBudget(ns),
 		problemRules(ns),
 		reconcileLagRules(ns),
+		stateRules(ns),
 		metricsReaderClusterRole(),
 		metricsReaderClusterRoleBinding(ns),
 		operatorMetricsMonitor(ns),
