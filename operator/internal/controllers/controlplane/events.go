@@ -54,6 +54,16 @@ const (
 	// design-controlplane-storage.md). Its data went with the node.
 	ControlPlaneVolumeOrphanRemoved = "ControlPlaneVolumeOrphanRemoved"
 
+	// LocalPathProvisionerMissing is an install whose claims name no class,
+	// which local-path-provisioner used to serve, with none left to serve
+	// them. The operator no longer installs it.
+	LocalPathProvisionerMissing = "LocalPathProvisionerMissing"
+
+	// LocalPathProvisionerReleased is the last PersistentVolume of
+	// local-path-provisioner gone, after which the operator stops upgrading
+	// the one it installed and leaves it in place.
+	LocalPathProvisionerReleased = "LocalPathProvisionerReleased"
+
 	// InstallationFailed is an installation step that cannot finish: the index
 	// backfill Job has used up its attempts. The install stops rather than
 	// retrying on an interval, and this is the event that says so.

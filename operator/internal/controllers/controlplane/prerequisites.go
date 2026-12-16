@@ -33,7 +33,9 @@ type wantedPrerequisite struct {
 // wantedPrerequisites lists the add-ons this control plane needs. cert-manager
 // only when it issues the TLS certificate. When the volumes name no
 // StorageClass of their own, an EKS cluster gets the EBS CSI driver and a gp3
-// class of it (chooseEBSClass), and any other cluster local-path. The snapshot
+// class of it (chooseEBSClass). Any other cluster gets the class the install
+// steps choose, and local-path-provisioner is no longer one of these
+// (localpath.go). The snapshot
 // controller is for the CSI driver and the prometheus-operator for metrics, so
 // both are installed but never waited for. OpenShift gets the prometheus-operator
 // that runs on the platform's CRDs.
@@ -44,13 +46,10 @@ func wantedPrerequisites(cp *simplyblockv1alpha2.ControlPlane, chooseEBSClass, o
 	if local.NeedsCertManager() {
 		wanted = append(wanted, wantedPrerequisite{prerequisites.CertManager, p.InstallsCertManager(), true})
 	}
-	switch {
-	case chooseEBSClass:
+	if chooseEBSClass {
 		wanted = append(wanted,
 			wantedPrerequisite{prerequisites.EBSCSIDriver, p.InstallsEBSCSIDriver(), true},
 			wantedPrerequisite{prerequisites.EBSStorageClass, p.InstallsEBSStorageClass(), true})
-	case storageClassOf(cp) == "":
-		wanted = append(wanted, wantedPrerequisite{prerequisites.LocalPathProvisioner, p.InstallsLocalPathProvisioner(), true})
 	}
 	prometheusOperator := prerequisites.PrometheusOperator
 	if openShift {
@@ -79,6 +78,9 @@ func (r *ControlPlaneReconciler) ensurePrerequisites(
 	}
 	chooseEBSClass, err := r.choosesEBSClass(ctx, cp)
 	if err != nil {
+		return false, "", err
+	}
+	if err := r.maintainLocalPath(ctx, cp, opts); err != nil {
 		return false, "", err
 	}
 	var waiting, missing []string

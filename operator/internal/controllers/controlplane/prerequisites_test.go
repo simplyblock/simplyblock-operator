@@ -66,11 +66,11 @@ func TestMissingPrerequisitesAreInstalledByDefault(t *testing.T) {
 			t.Errorf("CRD %s was not installed", crd)
 		}
 	}
+	// local-path-provisioner left the prerequisites: the control plane's
+	// local storage driver serves its volumes instead (U-70).
 	var sc storagev1.StorageClass
-	if err := c.Get(context.Background(), client.ObjectKey{Name: "local-path"}, &sc); err != nil {
-		t.Errorf("local-path StorageClass was not installed: %v", err)
-	} else if sc.Labels[prerequisites.LabelInstalledBy] != prerequisites.LocalPathProvisioner.Name {
-		t.Errorf("local-path StorageClass labels = %v, want the installed-by label", sc.Labels)
+	if err := c.Get(context.Background(), client.ObjectKey{Name: "local-path"}, &sc); err == nil {
+		t.Errorf("local-path-provisioner was installed on a fresh install: %v", sc.Labels)
 	}
 	if result.RequeueAfter == 0 {
 		t.Error("not requeued, so it would never notice the add-ons becoming served")
@@ -100,10 +100,14 @@ func TestDisabledPrerequisitesAreOnlyChecked(t *testing.T) {
 	if result.RequeueAfter == 0 {
 		t.Error("not requeued, so it would never notice the add-ons arriving")
 	}
-	for _, want := range []string{"apps.foundationdb.org/v1beta2", "cert-manager.io/v1", "rancher.io/local-path"} {
+	for _, want := range []string{"apps.foundationdb.org/v1beta2", "cert-manager.io/v1"} {
 		if !strings.Contains(after.Status.Message, want) {
 			t.Errorf("status.message = %q, want it to name %s", after.Status.Message, want)
 		}
+	}
+	// local-path-provisioner is no prerequisite any more, so nothing waits on it.
+	if strings.Contains(after.Status.Message, "rancher.io/local-path") {
+		t.Errorf("status.message = %q still waits on local-path", after.Status.Message)
 	}
 }
 
