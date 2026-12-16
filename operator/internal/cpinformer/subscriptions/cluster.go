@@ -55,14 +55,6 @@ type ClusterDTO struct {
 	NDCS              int  `json:"distr_ndcs"`
 	NPCS              int  `json:"distr_npcs"`
 	MaxFaultTolerance int  `json:"max_fault_tolerance"`
-	// SyncReplication, LostSite and LostSiteState are the sync-replication
-	// facts, zero on a control plane that does not report them.
-	SyncReplication bool   `json:"sync_replication"`
-	LostSite        string `json:"lost_site"`
-	LostSiteState   string `json:"lost_site_state"`
-	// LeaderSite is the site the record names as a stretched cluster's leader.
-	LeaderSite string `json:"leader_site"`
-
 	// WriteProtectionV2 is whether every distrib runs v2 write protection. Nil
 	// from a control plane that predates the field, which is not the same
 	// answer as false.
@@ -80,6 +72,13 @@ type ClusterDTO struct {
 	// FenceLoops are the lvstores whose client ports a fence loop keeps
 	// fenced, nil on a control plane that does not report them.
 	FenceLoops *[]FenceLoop `json:"fence_loops"`
+
+	// BackupConfigured is whether the cluster has a backup store.
+	BackupConfigured bool `json:"backup_enabled"`
+	// BackupStoreChanging is whether the cluster's backup store is being
+	// moved to another one. Nil from a control plane that predates store
+	// moves, which is not the same answer as false.
+	BackupStoreChanging *bool `json:"backup_store_changing"`
 }
 
 // FenceLoop is one lvstore's client ports left fenced, because SPDK fenced

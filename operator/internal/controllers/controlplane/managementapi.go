@@ -133,6 +133,8 @@ func managementAPIClusterScoped() []client.Object {
 		controlPlaneClusterRoleBinding(""),
 		serviceReaderClusterRole(),
 		serviceReaderClusterRoleBinding(""),
+		metricsReaderClusterRole(),
+		metricsReaderClusterRoleBinding(""),
 	}
 }
 
@@ -378,6 +380,7 @@ func webAPIDeployment(cp *simplyblockv1alpha2.ControlPlane) *appsv1.Deployment {
 	env = append(env, controlPlaneEnv()...)
 	env = append(env, monitoringSecretEnv(managed)...)
 	env = append(env, tlsEnv(managed)...)
+	env = append(env, webAPITLSEnv(managed)...)
 
 	spec := corev1.PodSpec{
 		ServiceAccountName: serviceAccountName,
@@ -652,8 +655,6 @@ func taskServices() []service {
 		{name: "tasks-runner-port-allow", module: "simplyblock_core/services/tasks_runner_port_allow.py"},
 		{name: "tasks-runner-jc-comp-resume", module: "simplyblock_core/services/tasks_runner_jc_comp.py"},
 		{name: "tasks-runner-sync-lvol-del", module: "simplyblock_core/services/tasks_runner_sync_lvol_del.py"},
-		{name: "tasks-runner-sync-promote", module: "simplyblock_core/services/tasks_runner_sync_promote.py"},
-		{name: "tasks-runner-sync-resync", module: "simplyblock_core/services/tasks_runner_sync_resync.py"},
 		{name: "tasks-runner-cluster-expand", module: "simplyblock_core/services/tasks_runner_cluster_expand.py"},
 		{name: "tasks-runner-node-removal", module: "simplyblock_core/services/tasks_runner_node_removal.py"},
 		{name: "tasks-runner-snapshot-replication", module: "simplyblock_core/services/snapshot_replication.py"},

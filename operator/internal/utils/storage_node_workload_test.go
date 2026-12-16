@@ -512,6 +512,55 @@ func TestTheStorageNodeAgentHealthChecksPresentACertificateUnderMutualTLS(t *tes
 	}
 }
 
+// Before deleting an SPDK pod, the agent records what it left behind: its
+// container's end, its events, its log tail and its core (sbcli
+// termination_capture, design-spdk-termination-capture.md §7.1). The events are
+// read by the pod's name, and the core is wherever the host's core_pattern put
+// it: /var/crash, or systemd-coredump's directory. Before the restart it also
+// keeps the SPDK and proxy logs on the host, copied from the kubelet's files
+// under /var/log/pods. The agent only reads them.
+func TestTheStorageNodeAgentCanRecordWhatAnSPDKPodLeftBehind(t *testing.T) {
+	granted := map[string][]string{}
+	for _, rule := range BuildStorageNodeSetClusterRole(false).Rules {
+		for _, group := range rule.APIGroups {
+			for _, res := range rule.Resources {
+				granted[group+"/"+res] = append(granted[group+"/"+res], rule.Verbs...)
+			}
+		}
+	}
+	if verbs := granted["/events"]; !slices.Equal(verbs, []string{"list"}) {
+		t.Errorf("/events verbs = %v, want exactly [list]", verbs)
+	}
+
+	ds := BuildStorageNodeDaemonSet(&simplyblockv1alpha2.StorageCluster{
+		ObjectMeta: metav1.ObjectMeta{Name: "sn", Namespace: "ns"},
+	}, false, false, "", "")
+	hostPathOf := map[string]string{}
+	for _, v := range ds.Spec.Template.Spec.Volumes {
+		if v.HostPath != nil {
+			hostPathOf[v.Name] = v.HostPath.Path
+		}
+	}
+	mounted := map[string]corev1.VolumeMount{}
+	for _, m := range ds.Spec.Template.Spec.Containers[0].VolumeMounts {
+		mounted[hostPathOf[m.Name]] = m
+	}
+	for host, inAgent := range map[string]string{
+		"/var/crash":                "/host/var/crash",
+		"/var/lib/systemd/coredump": "/host/var/lib/systemd/coredump",
+		"/var/log/pods":             "/host/var/log/pods",
+	} {
+		m, ok := mounted[host]
+		if !ok {
+			t.Errorf("the agent does not mount the host's %s", host)
+			continue
+		}
+		if m.MountPath != inAgent || !m.ReadOnly {
+			t.Errorf("host %s is mounted at %s (read-only %v), want %s read-only", host, m.MountPath, m.ReadOnly, inAgent)
+		}
+	}
+}
+
 // hostMount is one host directory as a container sees it: the host path, where
 // it is mounted, and whether the mount is read-only.
 type hostMount struct {
@@ -577,6 +626,11 @@ func TestStorageNodeHostMountsAreTheOnesTheContainersUse(t *testing.T) {
 			{"/var/simplyblock", "/etc/simplyblock", false},
 			{"/sys", "/sys", false},
 			{"/var/run/simplyblock", "/var/run/simplyblock", false},
+			// Read only: the SPDK pod's end, recorded before its delete
+			// (TestTheStorageNodeAgentCanRecordWhatAnSPDKPodLeftBehind).
+			{"/var/crash", "/host/var/crash", true},
+			{"/var/lib/systemd/coredump", "/host/var/lib/systemd/coredump", true},
+			{"/var/log/pods", "/host/var/log/pods", true},
 		},
 	}
 	containers := append(slices.Clone(podSpec.InitContainers), podSpec.Containers...)

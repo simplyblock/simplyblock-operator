@@ -4,6 +4,7 @@
 package autoplacement
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -77,8 +78,14 @@ func TestResolveAutoPlacementConfig_BaselineOverrides(t *testing.T) {
 	}
 }
 
+// The error names the field as it is spelled on the StorageCluster today, so an
+// administrator reading the event can find it.
 func TestResolveAutoPlacementConfig_RequiresPrometheusURL(t *testing.T) {
-	if _, err := ResolveAutoPlacementConfig(simplyblockv1alpha2.VolumeAutoPlacementSettings{}); err == nil {
+	_, err := ResolveAutoPlacementConfig(simplyblockv1alpha2.VolumeAutoPlacementSettings{})
+	if err == nil {
 		t.Fatalf("expected error when prometheusURL is missing")
+	}
+	if want := "spec.volumeAutoPlacement.prometheusURL"; !strings.Contains(err.Error(), want) {
+		t.Errorf("error %q does not name %s", err, want)
 	}
 }

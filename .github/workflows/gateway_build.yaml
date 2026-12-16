@@ -60,14 +60,25 @@ jobs:
     - name: Set up Docker Buildx
       uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
+    # Sanitizes the branch name into a tag, and fails a branch build whose name
+    # would overwrite a release tag before anything is pushed under it.
+    - name: Compute image tag
+      id: image_tag
+      uses: ./.github/actions/image-tag
+      with:
+        version: ${{ inputs.version }}
+        ref: ${{ github.ref_name }}
+
     # Docker Hub is only listed on a release run, matching the login step above.
     - name: Determine target registries
       id: registries
+      env:
+        RELEASE_VERSION: ${{ inputs.version }}
       run: |
         {
           echo "images<<EOF"
           echo "${INTERNAL_IMAGE_NAME}"
-          if [ -n "${{ inputs.version }}" ]; then
+          if [ -n "$RELEASE_VERSION" ]; then
             echo "${DOCKERHUB_IMAGE_NAME}"
           fi
           echo "EOF"
@@ -83,7 +94,7 @@ jobs:
           type=raw,value=latest,enable=${{ github.ref_name == 'main' || github.event_name == 'release' || inputs.version != '' }}
           type=ref,event=branch
           type=ref,event=tag
-          type=sha,prefix=${{ github.ref_name }}-,format=short,enable=${{ github.event_name == 'push' }}
+          type=sha,prefix=${{ steps.image_tag.outputs.tag }}-,format=short,enable=${{ github.event_name == 'push' }}
 
     - name: Build and push
       uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2

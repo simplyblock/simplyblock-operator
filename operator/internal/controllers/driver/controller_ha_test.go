@@ -92,7 +92,7 @@ func TestEveryControllerSidecarElectsALeader(t *testing.T) {
 // so the plugin holds a lease of its own and names itself by its pod.
 func TestTheControllerPluginElectsForItsOwnWork(t *testing.T) {
 	c := containerNamed(
-		controllerStatefulSet(testDriver("simplyblock"), testImage).Spec.Template.Spec.Containers, controllerPluginName)
+		controllerStatefulSet(testDriver("simplyblock"), testImage).Spec.Template.Spec.Containers, "csi-controller")
 	if c == nil {
 		t.Fatal("the controller plugin is not applied")
 	}

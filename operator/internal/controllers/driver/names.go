@@ -88,6 +88,11 @@ type objectNames struct {
 
 	// leaderElectionRole names the controller's Lease Role.
 	leaderElectionRole string
+
+	// The Service the snapshot-metadata sidecar is reached through, which
+	// also names its serving Certificate, and the Secret that holds it.
+	snapshotMetadataService string
+	snapshotMetadataSecret  string
 }
 
 // ControllerServiceAccountName is the service account the CSI controller of d
@@ -117,6 +122,8 @@ func names(d *simplyblockv1alpha2.SimplyblockDriver) objectNames {
 		csiDriver:                driverName(d),
 		csiAddonsRole:            p + csiAddonsComponent + "-role",
 		leaderElectionRole:       p + leaderElectionComponent + "-role",
+		snapshotMetadataService:  p + snapshotMetadataComponent,
+		snapshotMetadataSecret:   p + snapshotMetadataComponent + "-tls",
 	}
 }
 

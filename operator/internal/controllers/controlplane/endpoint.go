@@ -227,6 +227,8 @@ func caBundleTransport(
 			cp.Namespace, ref.Name)}
 	}
 
+	// TLS 1.2 floor: the endpoint is user-supplied and may sit behind a TLS 1.2-only
+	// proxy. TLS 1.3 and post-quantum key exchange are still negotiated when offered.
 	return &http.Client{
 		Timeout: probeTimeout,
 		Transport: &http.Transport{

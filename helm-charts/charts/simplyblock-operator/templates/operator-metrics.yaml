@@ -1,0 +1,79 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
+# The operator's own /metrics endpoint, published for scraping: the Service in
+# front of it, a ServiceMonitor for a Prometheus other than the control plane's
+# own, and the ClusterRoleBindings that let named scrapers past its
+# authorization filter.
+#
+# The Service has the name, labels, and port name of the Kustomize install's
+# (operator/config/default/metrics_service.yaml). The ServiceMonitor the
+# operator applies for the control plane's own Prometheus selects it by those
+# labels on every install path, and the scrape job, which takes the Service's
+# name, is the one the reconcile alerts are written against.
+{{- if .Values.operatorMetrics.enabled }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: simplyblock-operator-controller-manager-metrics-service
+  namespace: {{ .Release.Namespace }}
+  labels:
+    control-plane: controller-manager
+    app.kubernetes.io/name: simplyblock-operator
+spec:
+  type: ClusterIP
+  selector:
+    app: simplyblock-operator
+  ports:
+    - name: https
+      port: {{ .Values.operatorMetrics.port }}
+      targetPort: metrics
+      protocol: TCP
+{{- if and .Values.operatorMetrics.serviceMonitor.enabled (.Capabilities.APIVersions.Has "monitoring.coreos.com/v1") }}
+---
+# The scraper presents its own ServiceAccount token, which needs an
+# operatorMetrics.readers entry. controller-runtime serves the endpoint with a
+# certificate it signs itself at start, so there is no CA to verify it against.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: simplyblock-operator-controller-manager-metrics-monitor
+  namespace: {{ .Release.Namespace }}
+  labels:
+    control-plane: controller-manager
+    app.kubernetes.io/name: simplyblock-operator
+    {{- with .Values.operatorMetrics.serviceMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      control-plane: controller-manager
+      app.kubernetes.io/name: simplyblock-operator
+  endpoints:
+    - port: https
+      path: /metrics
+      scheme: https
+      bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+      tlsConfig:
+        insecureSkipVerify: true
+{{- end }}
+{{- with .Values.operatorMetrics.readers }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: simplyblock-operator-metrics-reader-{{ $.Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: simplyblock-operator-metrics-reader
+subjects:
+  {{- range . }}
+  - kind: ServiceAccount
+    name: {{ required "every operatorMetrics.readers entry needs a name" .name }}
+    namespace: {{ required "every operatorMetrics.readers entry needs a namespace" .namespace }}
+  {{- end }}
+{{- end }}
+{{- end }}

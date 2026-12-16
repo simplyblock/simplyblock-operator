@@ -203,7 +203,9 @@ const (
 	// AnnoPool records the source pool on the PV for observability.
 	AnnoPool = "storage.simplyblock.io/pool"
 	// LabelPoolPrefix opens the per-pool label the operator puts on every node in
-	// a StoragePool's AllowedNodes
+	// a StoragePool's AllowedNodes. It is a Node label only: the CSI node plugin
+	// does not publish it as a topology key, because the label changes after the
+	// plugin registers and a stale key in the CSINode fails provisioning (#1090).
 	LabelPoolPrefix  = "storage.simplyblock.io/storage-pool."
 	LabelPoolAllowed = "allowed"
 	// LabelVDOCapable marks a node whose kernel loaded dm-vdo, self-probed and
@@ -211,6 +213,19 @@ const (
 	// parameter is pinned to a node carrying this label (see
 	// ParamClientCompression, ParamClientDeduplication).
 	LabelVDOCapable = "storage.simplyblock.io/vdo-capable"
+	// LabelStorageNodeUUIDPrefix opens the per-slot label the operator puts on
+	// a worker for every storage node it hosts. The full key is
+	// "<prefix><clusterUUID>.<slot>" and the value is the storage node's UUID.
+	// The CSI controller reads these labels off the selected Node at
+	// CreateVolume time to place a volume's primary on its consumer's worker.
+	//
+	// The node plugin does not publish them as topology keys. kubelet records a
+	// plugin's keys in the CSINode once, at registration, while these labels
+	// come and go with storage nodes, and external-provisioner fails
+	// CreateVolume when the selected Node lacks a key its CSINode lists. The key
+	// keeps the old simplyblock.io prefix until the upgrade tool's key rewrite
+	// moves it, in step with every reader.
+	LabelStorageNodeUUIDPrefix = "simplyblock.io/storage-node-uuid."
 	// AnnoRelocatedTo records, on a PersistentVolume moved to another member of
 	// its supercluster, the handle of the volume serving it now. The PV's own
 	// handle is immutable and names the deleted source. The CSI driver starts

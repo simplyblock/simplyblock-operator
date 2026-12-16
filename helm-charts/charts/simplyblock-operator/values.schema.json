@@ -4,6 +4,34 @@
   "additionalProperties": true,
   "properties": {
     "chartDefaultsVersion": { "type": "string" },
+    "operatorMetrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "serviceMonitor": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "labels": { "type": "object", "additionalProperties": { "type": "string" } }
+          }
+        },
+        "readers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "namespace"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "namespace": { "type": "string", "minLength": 1 }
+            }
+          }
+        }
+      }
+    },
     "operatorControllers": {
       "type": "object",
       "additionalProperties": false,
@@ -47,6 +75,14 @@
         },
         "mutual_enabled": {
           "type": "boolean"
+        },
+        "min_version": {
+          "type": "string",
+          "description": "Lowest TLS version the management API accepts. Quote it in a values file: an unquoted 1.2 is a number.",
+          "enum": [
+            "1.2",
+            "1.3"
+          ]
         },
         "cert-manager": {
           "type": "object",
@@ -100,6 +136,12 @@
       "type": "object",
       "additionalProperties": true,
       "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 63,
+          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+        },
         "observability": {
           "type": "object",
           "additionalProperties": true,
@@ -459,6 +501,9 @@
         "enableServiceAccountAuth": {
           "type": "boolean"
         },
+        "enableSnapshotMetadata": {
+          "type": "boolean"
+        },
         "sidecarImages": {
           "type": "object",
           "additionalProperties": false,
@@ -482,6 +527,9 @@
               "$ref": "#/definitions/imageReference"
             },
             "csiAddons": {
+              "$ref": "#/definitions/imageReference"
+            },
+            "snapshotMetadata": {
               "$ref": "#/definitions/imageReference"
             }
           }

@@ -1137,16 +1137,18 @@ them is load-bearing far outside this document.
 | Label                                                   | Value                         | Read by                                                                      |
 |---------------------------------------------------------|-------------------------------|------------------------------------------------------------------------------|
 | `io.simplyblock.storagenodeset`                         | The node set name             | The DaemonSet's node selector, and the numa-plugin and fluent-bit affinities |
-| `simplyblock.io/storage-node-uuid.<clusterUUID>.<slot>` | The backend storage node UUID | The CSI node plugin and controller plugin                                    |
+| `simplyblock.io/storage-node-uuid.<clusterUUID>.<slot>` | The backend storage node UUID | The CSI controller plugin                                                    |
 
-**The second label's key must never change for a worker's lifetime, and its value
-may change freely.** Kubernetes' external-provisioner caches the *set* of topology
-keys in the `CSINode` object when the node plugin registers, refreshes it only
-when that pod restarts, and then hard-errors `CreateVolume` when a live `Node`'s
-topology keys do not match the cached set. The key is therefore scoped by cluster
-UUID and slot ordinal, both of which are fixed for the slot, while the UUID that
-identifies which backend node currently occupies it is the value, which is always
-read fresh. A node replaced or relocated changes the value alone.
+**The second label is read off the `Node`, never through CSI topology.** The CSI
+controller reads it from the worker the scheduler selected, when it places a
+pod-affinity claim. The node plugin does not publish it as a topology key:
+kubelet records those keys in the `CSINode` once, when the plugin registers,
+while this label is added and removed as storage nodes come and go, and
+external-provisioner fails `CreateVolume` when the selected `Node` lacks a key its
+`CSINode` lists (#1090). The key is scoped by cluster UUID and slot ordinal, both
+of which are fixed for the slot, while the UUID that identifies which backend node
+currently occupies it is the value. A node replaced or relocated changes the value
+alone.
 
 Cluster-scoping the key, rather than only the value, is what lets one worker host
 nodes of two simplyblock clusters without one cluster's slot colliding with the

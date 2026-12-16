@@ -59,36 +59,32 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
+      # The same sanitizing as the operator build, which also refuses a branch
+      # whose name would overwrite a release tag. label_version is the tag
+      # without its leading v, for the OCI `version` label.
       - name: Compute image tag
         id: image_tag
-        # The same sanitizing as the operator build: every character a Docker
-        # tag does not admit becomes a dash, and a leading dash or dot goes.
-        run: |
-          version="${{ inputs.version || github.ref_name }}"
-          tag="$(printf %s "$version" | tr -c 'a-zA-Z0-9_.-' '-' | cut -c1-128)"
-          tag="$(printf %s "$tag" | sed 's/^[^a-zA-Z0-9_]*//')"
-          if [ -z "$tag" ]; then
-            echo "::error::branch name ${version} sanitizes to an empty image tag"
-            exit 1
-          fi
-          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
-          # The Dockerfile reads this as the OCI `version` label, which must not
-          # carry the tag's leading "v."
-          echo "label_version=${tag#v}" >> "$GITHUB_OUTPUT"
+        uses: ./.github/actions/image-tag
+        with:
+          version: ${{ inputs.version }}
+          ref: ${{ github.ref_name }}
 
       # Docker Hub, ECR, and Quay.io are only listed on a release run, matching
       # the login step above. A branch build pushes only to the internal
       # registry.
       - name: Determine target tags
         id: tags
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+          TAG: ${{ steps.image_tag.outputs.tag }}
         run: |
           {
             echo "tags<<EOF"
-            echo "${INTERNAL_IMAGE_NAME}:${{ steps.image_tag.outputs.tag }}"
-            if [ -n "${{ inputs.version }}" ]; then
-              echo "${IMAGE_NAME}:${{ steps.image_tag.outputs.tag }}"
-              echo "${{ steps.login.outputs.ecr-registry }}/${ECR_IMAGE_NAME}:${{ steps.image_tag.outputs.tag }}"
-              echo "${QUAY_IMAGE_NAME}:${{ steps.image_tag.outputs.tag }}"
+            echo "${INTERNAL_IMAGE_NAME}:${TAG}"
+            if [ -n "$RELEASE_VERSION" ]; then
+              echo "${IMAGE_NAME}:${TAG}"
+              echo "${{ steps.login.outputs.ecr-registry }}/${ECR_IMAGE_NAME}:${TAG}"
+              echo "${QUAY_IMAGE_NAME}:${TAG}"
             fi
             echo "EOF"
           } >> "$GITHUB_OUTPUT"

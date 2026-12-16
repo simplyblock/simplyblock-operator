@@ -23,6 +23,7 @@ import (
 	"fmt"
 
 	corev1 "k8s.io/api/core/v1"
+	storagev1 "k8s.io/api/storage/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -438,6 +439,10 @@ func (r *StorageBackupOpsReconciler) ensurePersistentVolume(
 	if err != nil {
 		return err
 	}
+	mountOptions, err := r.classMountOptions(ctx, storageClass)
+	if err != nil {
+		return err
+	}
 
 	size := restoredSize(backup)
 	volume := &corev1.PersistentVolume{
@@ -448,6 +453,7 @@ func (r *StorageBackupOpsReconciler) ensurePersistentVolume(
 		},
 		Spec: corev1.PersistentVolumeSpec{
 			StorageClassName: storageClass,
+			MountOptions:     mountOptions,
 			Capacity:         corev1.ResourceList{corev1.ResourceStorage: size},
 			AccessModes:      []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
 			VolumeMode:       restoredVolumeMode(ops, backup),
@@ -570,6 +576,20 @@ func (r *StorageBackupOpsReconciler) restoreStorageClassName(
 			ops.Spec.Restore.TargetPool, err)
 	}
 	return name, nil
+}
+
+// classMountOptions returns the mount options of the named class, which the
+// external provisioner would have copied onto a provisioned PV. A class that is
+// gone yields none, as it would for any statically bound volume.
+func (r *StorageBackupOpsReconciler) classMountOptions(ctx context.Context, name string) ([]string, error) {
+	var class storagev1.StorageClass
+	if err := r.Get(ctx, types.NamespacedName{Name: name}, &class); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("read the storage class %s: %w", name, err)
+	}
+	return class.MountOptions, nil
 }
 
 // claimIsOurs reports whether a claim of this name exists and was created by
