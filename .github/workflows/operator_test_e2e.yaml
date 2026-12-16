@@ -26,6 +26,15 @@ jobs:
       - name: Clone the code
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
+      # The hosted runner image arrives logged in to Docker Hub with GitHub's
+      # own account. When Docker Hub rejects that login, every pull fails with
+      # "incorrect username or password" (2026-12-16). kind pulls
+      # docker.io/kindest/node and the test builds the operator image from
+      # Docker Hub base images; all are public, so they are pulled anonymously.
+      # The step can go once the runner login works.
+      - name: Drop the runner's Docker Hub login
+        run: docker logout || true
+
       - name: Setup Go
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
