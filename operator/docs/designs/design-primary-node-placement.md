@@ -277,8 +277,6 @@ node driver, sourced from labels on the k8s `Node` object
 
 - `topology.kubernetes.io/zone` / `.../region` — for multi-cluster
   zone/region-mapped StorageClasses.
-- `storage.simplyblock.io/storage-pool.<pool UUID>: allowed` — one segment per pool a node is
-  allowed to serve, for DHCHAP-restricted pools.
 - A `topology.simplyblock.io/hostname` fallback when none of the above is
   present, so `WaitForFirstConsumer` provisioning always has at least one
   topology key to work with.
