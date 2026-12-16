@@ -209,14 +209,14 @@ Replace `choosesEBSClass` in `operator/internal/controllers/controlplane/prerequ
 **Depends on:** W-08, W-09
 **Labels:** operator, enhancement, high
 **Design:** §6, §6.5, §6.9, §8
-**Scenarios:** U-84, U-85, U-86, U-87, U-88, U-89, U-90, U-91, U-92, U-93, U-94, I-01, I-02, I-03, I-04, I-05, I-06, I-07, I-12, I-14, I-15
+**Scenarios:** U-84, U-85, U-86, U-87, U-88, U-89, U-90, U-91, U-92, U-93, U-94, U-116, U-117, U-118, I-01, I-02, I-03, I-04, I-05, I-06, I-07, I-12, I-14, I-15
 **Size:** M
 
 Put the two steps at the head of the installation graph in `operator/internal/controllers/controlplane/graphs.go`, with `ApplyingStorage` as the initial step and budgets of 10 and 15 minutes in `installStepBudgets`. `ApplyingStorage` records the class from W-09 and, when it is `simplyblock-controlplane-storage`, applies the objects from W-08 in the order of design §6.5, policy before class. `AwaitingStorage` finishes at once for any other class, and otherwise holds until `numberReady ≥ min(desiredNumberScheduled, coordinators + 1)` and that many nodes publish a `CSIStorageCapacity` of at least 10G for the class, reporting what it waits on through `AwaitingDependency` and `status.message`. A control plane recorded at `ApplyingFoundationDB` with no `FoundationDBCluster` and no class moves back to `ApplyingStorage`. Add the driver's objects to the steady-state re-apply in `applyEverything` while the class is this driver's.
 
 **Acceptance criteria**
 
-- [ ] U-84 to U-94 pass
+- [ ] U-84 to U-94 and U-116 to U-118 pass
 - [ ] I-01 to I-07, I-12, I-14, and I-15 pass against envtest
 - [ ] An installed control plane, recorded past `ApplyingFoundationDB`, writes nothing on an upgraded operator's first pass (I-03)
 

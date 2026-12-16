@@ -32,6 +32,9 @@ func envNode(key, providerID string) *corev1.Node {
 	return n
 }
 
+// gkeClass is GKE's own class of its persistent-disk driver.
+const gkeClass = "standard-rwo"
+
 var (
 	gkeNode       = envNode("cloud.google.com/gke-nodepool", "gce://p/us-central1-a/a")
 	aksNode       = envNode("kubernetes.azure.com/agentpool", "azure:///subscriptions/s/a")
@@ -117,9 +120,9 @@ func TestTheAllowlistChoosesThePlatformsClass(t *testing.T) {
 		{"U-43", "vanilla", false, []client.Object{vanillaNode}, LocalStorageClassName},
 		{"U-43", "Talos", false, []client.Object{talosNode}, LocalStorageClassName},
 		{"U-76", "GKE default of its driver", false, []client.Object{
-			gkeNode, class("standard-rwo", "pd.csi.storage.gke.io", true, 1)}, "standard-rwo"},
+			gkeNode, class(gkeClass, "pd.csi.storage.gke.io", true, 1)}, gkeClass},
 		{"U-76", "GKE default under another name", false, []client.Object{
-			gkeNode, class("standard-rwo", "pd.csi.storage.gke.io", false, 1),
+			gkeNode, class(gkeClass, "pd.csi.storage.gke.io", false, 1),
 			class("premium", "pd.csi.storage.gke.io", true, 2)}, "premium"},
 		{"U-77", "AKS default of another driver", false, []client.Object{
 			aksNode, class("longhorn", "driver.longhorn.io", true, 1),
@@ -131,14 +134,14 @@ func TestTheAllowlistChoosesThePlatformsClass(t *testing.T) {
 		{"U-81", "GKE without a class of its driver", false, []client.Object{
 			gkeNode, class("standard", "kubernetes.io/no-provisioner", true, 1)}, LocalStorageClassName},
 		{"U-81", "GKE whose fallback is another driver's", false, []client.Object{
-			gkeNode, class("standard-rwo", "driver.longhorn.io", false, 1)}, LocalStorageClassName},
+			gkeNode, class(gkeClass, "driver.longhorn.io", false, 1)}, LocalStorageClassName},
 		{"U-82", "two defaults, the newer decides", false, []client.Object{
 			gkeNode, class("old", "pd.csi.storage.gke.io", true, 1),
 			class("new", "pd.csi.storage.gke.io", true, 2)}, "new"},
 		{"U-82", "two defaults, the newer is another driver's", false, []client.Object{
 			gkeNode, class("old", "pd.csi.storage.gke.io", true, 1),
 			class("new", "driver.longhorn.io", true, 2),
-			class("standard-rwo", "pd.csi.storage.gke.io", false, 1)}, "standard-rwo"},
+			class(gkeClass, "pd.csi.storage.gke.io", false, 1)}, gkeClass},
 		{"U-83", "vanilla without a default", false, []client.Object{
 			vanillaNode, class("x", "driver.longhorn.io", false, 1)}, LocalStorageClassName},
 		{"U-104", "OpenShift on AWS", true, []client.Object{
