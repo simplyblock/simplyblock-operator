@@ -71,7 +71,7 @@ const (
 	kindCRD        = "CustomResourceDefinition"
 	kindDeployment = "Deployment"
 
-	localPathProvisionerName = "rancher.io/local-path"
+	LocalPathProvisionerName = "rancher.io/local-path"
 	defaultClassAnnotation   = "storageclass.kubernetes.io/is-default-class"
 	annotationTrue           = "true"
 )
@@ -188,7 +188,7 @@ var (
 	LocalPathProvisioner = Prerequisite{
 		Name:         "local-path-provisioner",
 		present:      localPathPresent,
-		presentProbe: "a StorageClass using " + localPathProvisionerName,
+		presentProbe: "a StorageClass using " + LocalPathProvisionerName,
 		mutate:       defaultClassIfNone,
 		// Installed beside the control plane, so the SCC and Pod Security
 		// grants an OpenShift install already gives that namespace cover it.
@@ -406,7 +406,7 @@ func localPathPresent(ctx context.Context, c client.Reader) (bool, error) {
 		return false, fmt.Errorf("listing StorageClasses: %w", err)
 	}
 	for _, sc := range classes.Items {
-		if sc.Provisioner == localPathProvisionerName {
+		if sc.Provisioner == LocalPathProvisionerName {
 			return true, nil
 		}
 	}

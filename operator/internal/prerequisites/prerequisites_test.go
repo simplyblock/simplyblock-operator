@@ -89,7 +89,7 @@ func TestLocalPathIsDetectedByProvisioner(t *testing.T) {
 	}
 	withClass := fake.NewClientBuilder().WithScheme(clientgoscheme.Scheme).WithObjects(&storagev1.StorageClass{
 		ObjectMeta:  metav1.ObjectMeta{Name: "k3s-local"},
-		Provisioner: localPathProvisionerName,
+		Provisioner: LocalPathProvisionerName,
 	}).Build()
 	if ok, err := LocalPathProvisioner.Present(ctx, withClass, mapperServing()); err != nil || !ok {
 		t.Fatalf("absent beside a class it provisions: %v, %v", ok, err)

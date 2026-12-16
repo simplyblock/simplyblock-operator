@@ -72,9 +72,11 @@ func TestEKSWantsTheEBSDriverAndAGP3ClassInsteadOfLocalPath(t *testing.T) {
 		t.Errorf("on EKS, local-path is still wanted: %v", eks)
 	}
 
+	// Off EKS the control plane's local storage driver serves the volumes,
+	// installed by the install steps rather than as a prerequisite.
 	other := wantedNames(cp, false)
-	if !slices.Contains(other, prerequisites.LocalPathProvisioner.Name) || slices.Contains(other, prerequisites.EBSCSIDriver.Name) {
-		t.Errorf("off EKS, wanted = %v, want local-path and no EBS driver", other)
+	if slices.Contains(other, prerequisites.LocalPathProvisioner.Name) || slices.Contains(other, prerequisites.EBSCSIDriver.Name) {
+		t.Errorf("off EKS, wanted = %v, want neither local-path nor the EBS driver", other)
 	}
 }
 
