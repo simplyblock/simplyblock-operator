@@ -39,6 +39,7 @@ import (
 	"github.com/simplyblock/atlas/statemachine"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
 // configStep is the document's step type, aliased so the graph reads as the graph.
@@ -250,6 +251,45 @@ func (r *ClusterDeploymentConfigReconciler) activateCluster(
 	return done, nil
 }
 
+// nodeAddInFlight reports a cluster the control plane is still adding a node
+// to, and says so on the document.
+//
+// A node is Online before its add has finished: the control plane's add ends by
+// connecting every other node of the cluster to the new one, some seconds per
+// node, and it writes their records as it goes. An activation asked for in that
+// tail assigned the secondary and tertiary roles while the add was still
+// writing, lost them on half the nodes, and brought a storage node down
+// (sixteen nodes, 2026-12-16). So the last thing waited on is the task rather
+// than the phase.
+//
+// It reads the tasks the StorageCluster publishes, which holds only tasks that
+// have not finished. A cluster object that is gone holds nothing to wait on,
+// and the operation raised for it says so itself. The control plane makes the
+// same check before it activates, which is what covers a window that has not
+// been filled yet and an activation somebody asks for by hand.
+func (r *ClusterDeploymentConfigReconciler) nodeAddInFlight(
+	ctx context.Context, config *simplyblockv1alpha2.ClusterDeploymentConfig, cluster string,
+) (bool, error) {
+	var object simplyblockv1alpha2.StorageCluster
+	key := client.ObjectKey{Namespace: config.Namespace, Name: cluster}
+	if err := r.Get(ctx, key, &object); err != nil {
+		if apierrors.IsNotFound(err) {
+			return false, nil
+		}
+		return false, fmt.Errorf("reading StorageCluster %s: %w", cluster, err)
+	}
+	for _, task := range object.Status.Tasks {
+		if task.Type != utils.TaskTypeNodeAdd || task.Status == utils.TaskStateDone {
+			continue
+		}
+		r.emit(config, corev1.EventTypeNormal, AwaitingNodeAdds, fmt.Sprintf(
+			"every node of cluster %s is Online and its %s task %s is still %s",
+			cluster, task.Type, task.ID, task.Status))
+		return true, nil
+	}
+	return false, nil
+}
+
 // activateTarget asks for one cluster to be activated once every node the
 // document created for it is online. A supercluster's members are independent
 // clusters, so each is activated without waiting for the others.
@@ -279,6 +319,22 @@ func (r *ClusterDeploymentConfigReconciler) activateTarget(
 	}
 
 	name := cluster + "-activate"
+
+	// An activation already asked for is this step done. The node add that
+	// holds it back is one before the request, never one somebody starts after.
+	var raised simplyblockv1alpha2.StorageClusterOps
+	err := r.Get(ctx, client.ObjectKey{Namespace: config.Namespace, Name: name}, &raised)
+	if err == nil {
+		return true, nil
+	}
+	if !apierrors.IsNotFound(err) {
+		return false, fmt.Errorf("reading StorageClusterOps %s: %w", name, err)
+	}
+
+	if held, err := r.nodeAddInFlight(ctx, config, cluster); err != nil || held {
+		return false, err
+	}
+
 	ops := &simplyblockv1alpha2.StorageClusterOps{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: config.Namespace},
 		Spec: simplyblockv1alpha2.StorageClusterOpsSpec{
