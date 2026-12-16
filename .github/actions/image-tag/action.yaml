@@ -1,15 +1,26 @@
 # SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 # SPDX-License-Identifier: Apache-2.0
 
-# Computes the image tag from a version or branch name. A composite action so
-# every job derives the tag itself: a job output carrying it is dropped when the
-# value contains a secret's value, which left the bundle job with an empty tag.
+# Computes the image tag from a release version or a branch name. A composite
+# action so every job derives the tag itself: a job output carrying it is
+# dropped when the value contains a secret's value, which left the bundle job
+# with an empty tag. The work is in image-tag.sh, which test-image-tag.sh runs.
+#
+# A branch build's tag is refused when it would overwrite one a release, the
+# build cache, or the pNFS images own (latest, v26.3.2, cache-amd64, ...). The
+# step then fails before anything is pushed under it. A release run names its
+# version and publishes it as given.
 name: Image tag
-description: Sanitize a version or branch name into a Docker image tag
+description: Sanitize a release version or a branch name into a Docker image tag
 inputs:
   version:
-    description: Version or branch name to turn into a tag
-    required: true
+    description: The release version; when set, it is the tag
+    required: false
+    default: ""
+  ref:
+    description: The branch name, used when version is empty; refused when it would overwrite a reserved tag
+    required: false
+    default: ""
 outputs:
   tag:
     description: The sanitized image tag
@@ -24,15 +35,5 @@ runs:
       shell: bash
       env:
         VERSION: ${{ inputs.version }}
-      # A Docker tag admits [a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}, and a branch name
-      # admits far more, so every character outside the set becomes a dash.
-      run: |
-        tag="$(printf %s "$VERSION" | tr -c 'a-zA-Z0-9_.-' '-' | cut -c1-128)"
-        # A tag's first character may not be a dash or a dot.
-        tag="$(printf %s "$tag" | sed 's/^[^a-zA-Z0-9_]*//')"
-        if [ -z "$tag" ]; then
-          echo "::error::${VERSION} sanitizes to an empty image tag"
-          exit 1
-        fi
-        echo "tag=${tag}" >> "$GITHUB_OUTPUT"
-        echo "label_version=${tag#v}" >> "$GITHUB_OUTPUT"
+        REF: ${{ inputs.ref }}
+      run: bash "$GITHUB_ACTION_PATH/image-tag.sh"

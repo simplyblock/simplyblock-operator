@@ -32,10 +32,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Set up Helm
-        uses: azure/setup-helm@v4
+        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
         with:
           version: latest
 
@@ -43,15 +43,18 @@ jobs:
       # rewrites the two tags it publishes before Helm reads them.
       - name: Stamp the release images into the chart
         if: inputs.version != ''
+        env:
+          RELEASE_TAG: ${{ inputs.version }}
         run: |
           make -C operator yq
           set -a; . ./release-images.env; set +a
           helm-charts/scripts/stamp-release-version.sh \
-            helm-charts/charts/simplyblock-operator "${{ inputs.version }}"
+            helm-charts/charts/simplyblock-operator "$RELEASE_TAG"
 
       - name: Package chart
+        env:
+          RELEASE_TAG: ${{ inputs.version }}
         run: |
-          RELEASE_TAG="${{ inputs.version }}"
           if [ -n "$RELEASE_TAG" ]; then
             # The chart version is semver, so it carries the release tag without
             # its leading "v," and appVersion states the release it installs.
@@ -69,7 +72,7 @@ jobs:
         run: helm repo index helm-charts/charts/ --url https://install.simplyblock.io/helm
 
       - name: Upload chart artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: helm-charts-operator
           path: helm-charts/charts/

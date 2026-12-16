@@ -140,7 +140,7 @@ func (c *Client) GetVolumeReplicationInfo(ctx context.Context, h lvol.VolumeHand
 		return ReplicationStatus{}, err
 	}
 	resp, err := c.api.ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGetWithResponse(
-		ctx, cluster, pool, volume, nil)
+		ctx, cluster, pool, volume)
 	if err != nil {
 		return ReplicationStatus{}, fmt.Errorf("replication status of volume %s: %w", h, err)
 	}

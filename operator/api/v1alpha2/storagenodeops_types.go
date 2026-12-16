@@ -173,8 +173,13 @@ type StorageNodeOpsSpec struct {
 	// +optional
 	Force *bool `json:"force,omitempty"`
 
-	// ReattachVolume asks the control plane to reattach this node's volumes as
-	// part of a restart. Applies to Restart, Migrate, and HostMaintenance.
+	// ReattachVolume has the control plane move the node's AWS EBS volumes, its
+	// storage devices, from the instance it ran on to the instance it restarts
+	// on, and bind them to SPDK there. It takes effect only when the restart
+	// moves the node to another host, which is Migrate; Restart and
+	// HostMaintenance bring the node back where it was and pass it on unused. The
+	// control plane ignores it for a node with partitioned devices and fails the
+	// restart of a node on logical block devices.
 	// +optional
 	ReattachVolume *bool `json:"reattachVolume,omitempty"`
 

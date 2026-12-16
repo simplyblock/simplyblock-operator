@@ -351,16 +351,6 @@ type StorageNodeConfig struct {
 	// +k8s:immutable
 	FailureDomain string `json:"failureDomain,omitempty"`
 
-	// Site is the replication site this node belongs to, one of the cluster's two
-	// sites, copied from the ClusterDeploymentConfig node group that produced the
-	// node. Required when the cluster has enableSyncReplication=true. Immutable: a
-	// host sits entirely on one site for the cluster's life.
-	// +kubebuilder:validation:MaxLength=63
-	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`
-	// +optional
-	// +k8s:immutable
-	Site string `json:"site,omitempty"`
-
 	// Expand marks this node as an addition to an already-active cluster, which
 	// the control plane reads as a request to rebalance onto it rather than to
 	// treat it as part of an initial layout. Immutable once set: it describes how
@@ -372,8 +362,6 @@ type StorageNodeConfig struct {
 
 // StorageNodeSpec is the desired state of one backend storage node, meaning one
 // SPDK process bound to one NUMA socket of one Kubernetes worker.
-// +kubebuilder:validation:XValidation:rule="(has(self.stretched) && self.stretched.remote) || (has(self.workerNode) && size(self.workerNode) > 0)",message="workerNode is required for a node of this site"
-// +kubebuilder:validation:XValidation:rule="has(self.stretched) == has(oldSelf.stretched)",message="stretched cannot be added to or removed from an existing node"
 type StorageNodeSpec struct {
 	// ClusterRef names the StorageCluster this node belongs to. The cluster also
 	// owns this object by controller reference, so deleting the cluster deletes
@@ -396,12 +384,11 @@ type StorageNodeSpec struct {
 
 	// WorkerNode is the Kubernetes worker hostname this node runs on. It is not
 	// immutable, because a migration re-points it, but a change made by anything
-	// outside the operator's namespace is rejected. Required for every node of
-	// this site; a remote node (stretched.remote) runs on no worker of this
-	// cluster and leaves it empty.
-	// +optional
+	// outside the operator's namespace is rejected.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
 	// +simplyblock:operatorManaged
-	WorkerNode string `json:"workerNode,omitempty"`
+	WorkerNode string `json:"workerNode"`
 
 	// SocketID is the NUMA socket this node is bound to, as declared in the node
 	// set's socket list, so 0 or 1. With NodeIndex it decomposes Slot into the
@@ -428,10 +415,11 @@ type StorageNodeSpec struct {
 	// Slot is which storage-node slot on this worker the object occupies, counted
 	// from zero. A worker runs one node per socket per nodesPerSocket, and the
 	// slot is the position among them. It is the identity the operator keys on:
-	// the topology label the CSI driver reads is
-	// storage.simplyblock.io/storage-node-uuid.<clusterUUID>.<slot>, and the slot
-	// outlives the node filling it, because only the UUID behind it changes when a
-	// node is replaced or relocated.
+	// the operator labels the worker with
+	// simplyblock.io/storage-node-uuid.<clusterUUID>.<slot>, whose value is the
+	// UUID of the node filling the slot, and the CSI driver reads that label as a
+	// topology key. The slot outlives the node filling it: when a node is replaced
+	// or relocated, only the label's value changes.
 	// +kubebuilder:validation:Minimum=0
 	// +optional
 	// +k8s:immutable
@@ -445,26 +433,6 @@ type StorageNodeSpec struct {
 	// created afterward.
 	// +kubebuilder:validation:Required
 	Config StorageNodeConfig `json:"config"`
-
-	// Stretched marks a node of a stretched cluster that is listed here but
-	// belongs to the other site. Unset on every node of this site and on a
-	// standalone cluster. Cannot be added or removed after creation.
-	// +optional
-	// +simplyblock:invisible
-	Stretched *StretchedNodeSpec `json:"stretched,omitempty"`
-}
-
-// StretchedNodeSpec describes a node of a stretched cluster's other site.
-type StretchedNodeSpec struct {
-	// Remote marks a node of the other site, listed on this cluster from the
-	// control plane so that either site shows every node. A remote node runs no
-	// workload on this cluster, admits no StorageNodeOps, and is recreated from
-	// the control plane if deleted; its own site's operator manages it.
-	// Immutable.
-	// +optional
-	// +k8s:immutable
-	// +simplyblock:advanced
-	Remote bool `json:"remote,omitempty"`
 }
 
 // NodeLatencyMetrics is the fio-measured 4K NVMe-oF write latency of one backend
@@ -703,6 +671,13 @@ type StorageNodeStatus struct {
 	// +optional
 	Remediation *NodeRemediationStatus `json:"remediation,omitempty"`
 
+	// LastTermination is the latest end of this node's SPDK process, as the
+	// node agent recorded and classified it: what ended it, the core it left,
+	// and the analysis of that core. The control plane keeps the history
+	// (sbctl sn list-spdk-terminations).
+	// +optional
+	LastTermination *StorageNodeTermination `json:"lastTermination,omitempty"`
+
 	// Conditions are the node's standard conditions. Deprecated is True while
 	// the spec sets a field that is removed in the next release, and names
 	// them.
@@ -715,6 +690,90 @@ type StorageNodeStatus struct {
 	// from, so a stale status can be told from a current one.
 	// +optional
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+}
+
+// StorageNodeTermination is one end of a node's SPDK process
+// (design-spdk-termination-capture.md §9.1).
+type StorageNodeTermination struct {
+	// ID is the control plane's id of this end.
+	ID string `json:"id"`
+
+	// EndedAt is when the process ended, as the control plane recorded it.
+	// +optional
+	EndedAt string `json:"endedAt,omitempty"`
+
+	// Category is what ended it, in the control plane's words: self_abort_jc,
+	// self_abort_lvstore, self_abort, seg_fault, fatal_signal,
+	// killed_by_snodeapi, killed_by_kubernetes, killed_by_docker, exited or
+	// unknown.
+	Category string `json:"category"`
+
+	// Cause narrows the category: jcerr, thread_hang, unrecoverable_stripe,
+	// oom, rpc_hang and the like.
+	Cause string `json:"cause"`
+
+	// Detail is what the control plane knows beyond the cause, such as the
+	// deadline a restart missed.
+	// +optional
+	Detail string `json:"detail,omitempty"`
+
+	// Planned is true for an end asked for on purpose: shutdown, removal,
+	// cluster delete.
+	// +optional
+	Planned bool `json:"planned,omitempty"`
+
+	// KillReason is why the control plane asked for a kill, when it did.
+	// +optional
+	KillReason string `json:"killReason,omitempty"`
+
+	// ExitCode is the container's exit code, absent when it was not read.
+	// +optional
+	ExitCode *int32 `json:"exitCode,omitempty"`
+
+	// ImageDigest is the image the process ran, as the container runtime
+	// reported it: the one whose symbols match a core.
+	// +optional
+	ImageDigest string `json:"imageDigest,omitempty"`
+
+	// Core is the core the process left, as the node agent found it.
+	// +optional
+	Core string `json:"core,omitempty"`
+
+	// CoreAnalysis is what gdb made of the core, for an end that crashed.
+	// +optional
+	CoreAnalysis *StorageNodeCoreAnalysis `json:"coreAnalysis,omitempty"`
+}
+
+// The states of a core analysis.
+const (
+	CoreAnalysisAnalyzed = "Analyzed"
+	CoreAnalysisFailed   = "Failed"
+)
+
+// StorageNodeCoreAnalysis is what gdb read from a crashed SPDK's core. The SPDK
+// launcher runs gdb in the SPDK container as the process ends, with the
+// binary that crashed (design-spdk-termination-capture.md §9.3).
+type StorageNodeCoreAnalysis struct {
+	// State is Analyzed when gdb read a stack, Failed when it read none.
+	// +kubebuilder:validation:Enum=Analyzed;Failed
+	State string `json:"state"`
+
+	// Signal is the signal the process died of, as gdb read it from the core.
+	// +optional
+	Signal string `json:"signal,omitempty"`
+
+	// Frames are the faulting thread's top frames, innermost first.
+	// +kubebuilder:validation:MaxItems=20
+	// +optional
+	Frames []string `json:"frames,omitempty"`
+
+	// Output is where the full gdb output is on the worker.
+	// +optional
+	Output string `json:"output,omitempty"`
+
+	// Message says why nothing was read from the core, for a Failed analysis.
+	// +optional
+	Message string `json:"message,omitempty"`
 }
 
 // v1alpha2 is the storage version in the manifests this repository ships, which
@@ -743,8 +802,6 @@ type StorageNodeStatus struct {
 // +kubebuilder:printcolumn:name="Images",type=boolean,JSONPath=".status.imagesCurrent"
 // +kubebuilder:printcolumn:name="UUID",type=string,JSONPath=".status.uuid",priority=1
 // +kubebuilder:printcolumn:name="FD",type=string,JSONPath=".status.failureDomain",priority=1
-// +kubebuilder:printcolumn:name="Site",type=string,JSONPath=".spec.config.site",priority=1
-// +kubebuilder:printcolumn:name="Remote",type=boolean,JSONPath=".spec.stretched.remote",priority=1
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=".metadata.creationTimestamp"
 
 // StorageNode is one backend storage node: one SPDK process bound to one NUMA

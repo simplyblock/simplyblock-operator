@@ -194,3 +194,22 @@ func TestTheBundleServesTheCSILinkFromTheIssuedCertificate(t *testing.T) {
 	}
 	t.Fatalf("volume %s is mounted but not declared", volume)
 }
+
+// No certificate the chain issues requests key encipherment: nothing
+// negotiates RSA key transport, and ML-DSA keys reject the usage (RFC 9881).
+func TestTheIssuerChainRequestsNoKeyEncipherment(t *testing.T) {
+	c := fake.NewClientBuilder().WithScheme(clientgoscheme.Scheme).Build()
+	if err := EnsureCertManagerIssuerChain(context.Background(), c, "simplyblock"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{caBundleCertificateName, operatorClientCertificateName, "simplyblock-csi-link"} {
+		cert := get(t, c, certificateGVK, "simplyblock", name)
+		if cert == nil {
+			t.Fatalf("Certificate %s was not created", name)
+		}
+		usages, _, _ := unstructured.NestedStringSlice(cert.Object, "spec", "usages")
+		if slices.Contains(usages, "key encipherment") {
+			t.Errorf("Certificate %s requests key encipherment: %v", name, usages)
+		}
+	}
+}

@@ -41,10 +41,17 @@ jobs:
         with:
           go-version-file: operator/go.mod
 
+      # A direct run names its version itself, so it is checked here as well as
+      # in repo_release.yaml: it names the bundle zip and the image tags.
       - name: Extract version
         id: version
+        env:
+          TAG: ${{ inputs.version || github.event.release.tag_name }}
         run: |
-          TAG="${{ inputs.version || github.event.release.tag_name }}"
+          if ! [[ "$TAG" =~ ^v[0-9][0-9A-Za-z.-]{0,127}$ ]]; then
+            echo "::error::'$TAG' is not a release tag (v<digit>, then letters, digits, dots, and dashes)"
+            exit 1
+          fi
           VERSION="${TAG#v}"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
@@ -74,11 +81,14 @@ jobs:
 
       # Non-empty pins in release-images.env override the derived image tags.
       - name: Generate bundle
+        env:
+          BUNDLE_VERSION: ${{ steps.version.outputs.bundle_version }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
           set -a; . ../release-images.env; set +a
           make bundle \
-            VERSION=${{ steps.version.outputs.bundle_version }} \
-            IMG_TAG=${{ steps.version.outputs.tag }} \
+            VERSION="$BUNDLE_VERSION" \
+            IMG_TAG="$TAG" \
             ${SIMPLYBLOCK_IMAGE_TAG:+CLUSTER_IMAGE_TAG="$SIMPLYBLOCK_IMAGE_TAG"} \
             ${ULTRA_IMAGE_TAG:+SPDK_IMAGE_TAG="$ULTRA_IMAGE_TAG"}
 
@@ -88,9 +98,11 @@ jobs:
 
       # Red Hat's certification fails a bundle that names any image by tag alone.
       - name: Check every bundle image is pinned to this release
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
           set -a; . ../release-images.env; set +a
-          hack/check-bundle-pinned.sh bundle ${{ steps.version.outputs.tag }}
+          hack/check-bundle-pinned.sh bundle "$TAG"
 
       - name: Log in to Quay.io
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
@@ -100,32 +112,38 @@ jobs:
           password: ${{ secrets.QUAY_PASSWORD }}
 
       - name: Build and push bundle image
+        env:
+          BUNDLE_VERSION: ${{ steps.version.outputs.bundle_version }}
         run: |
-          IMG="quay.io/simplyblock-io/simplyblock-operator-bundle:${{ steps.version.outputs.bundle_version }}"
+          IMG="quay.io/simplyblock-io/simplyblock-operator-bundle:${BUNDLE_VERSION}"
           docker build -f bundle.Dockerfile -t "$IMG" .
           docker push "$IMG"
 
       - name: Package bundle as release asset
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
-          TAG="${{ steps.version.outputs.tag }}"
           zip -r "bundle-${TAG}.zip" bundle/manifests/ bundle/metadata/
 
       - name: Attach bundle zip to GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
-          TAG="${{ steps.version.outputs.tag }}"
           gh release upload "$TAG" "bundle-${TAG}.zip" --clobber
 
       # The installer is not committed; each release carries its own, pinned to
       # the operator image of the same tag.
       - name: Render the installer
-        run: make build-installer IMG_TAG=${{ steps.version.outputs.tag }}
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: make build-installer IMG_TAG="$TAG"
 
       - name: Attach the installer to GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${{ steps.version.outputs.tag }}" dist/install.yaml --clobber
+          TAG: ${{ steps.version.outputs.tag }}
+        run: gh release upload "$TAG" dist/install.yaml --clobber
 
       - name: Upload bundle artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

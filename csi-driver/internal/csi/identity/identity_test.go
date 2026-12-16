@@ -40,3 +40,32 @@ func TestGroupControllerCapabilityGatedOnEnable(t *testing.T) {
 		t.Error("GROUP_CONTROLLER_SERVICE must be advertised after EnableGroupController")
 	}
 }
+
+func advertisesSnapshotMetadata(t *testing.T, d *csicommon.CSIDriver) bool {
+	t.Helper()
+	resp, err := New(d).GetPluginCapabilities(context.Background(), &csi.GetPluginCapabilitiesRequest{})
+	if err != nil {
+		t.Fatalf("GetPluginCapabilities: %v", err)
+	}
+	for _, c := range resp.GetCapabilities() {
+		if c.GetService().GetType() == csi.PluginCapability_Service_SNAPSHOT_METADATA_SERVICE {
+			return true
+		}
+	}
+	return false
+}
+
+// The external-snapshot-metadata sidecar refuses to start against a driver
+// that does not advertise the service, and a node plugin does not serve it.
+func TestSnapshotMetadataCapabilityGatedOnEnable(t *testing.T) {
+	off := csicommon.NewCSIDriver("test.csi.simplyblock.io", "v0", "node")
+	if advertisesSnapshotMetadata(t, off) {
+		t.Error("SNAPSHOT_METADATA_SERVICE must not be advertised before EnableSnapshotMetadata")
+	}
+
+	on := csicommon.NewCSIDriver("test.csi.simplyblock.io", "v0", "node")
+	on.EnableSnapshotMetadata()
+	if !advertisesSnapshotMetadata(t, on) {
+		t.Error("SNAPSHOT_METADATA_SERVICE must be advertised after EnableSnapshotMetadata")
+	}
+}

@@ -521,6 +521,18 @@ recognizably the class this operator would have written. Otherwise
 `StorageClassNameTaken` (§9.1) says so and names the two remedies, which are
 assigning a class by label or deleting the occupant.
 
+**A class of the operator's that provisions on another cluster is replaced.** It is
+what an earlier cluster of the same name in the same namespace left behind: deleting
+the namespace, which is how the operator is reinstalled, does not delete a
+cluster-scoped class. Adopting it as it stands would bind every new claim to the old
+`cluster_id`, where provisioning fails, and its parameters are immutable. The operator
+deletes it, on the condition of its UID, and writes the class again for this cluster,
+and `StorageClassReplaced` (§9.1) says so. A pool that adopted such a class before
+this rule recorded it in `status.defaultStorageClassName`, so a recorded class is
+checked for the same mismatch. A recorded class that is gone stays gone. Volumes
+provisioned through the old class keep what they were provisioned with, since a class
+is read only when a volume is provisioned or expanded.
+
 ```yaml
 kind: StorageClass
 metadata:
@@ -615,6 +627,57 @@ its UUID, or for a pool of a supercluster its UID once a member holds it. Becaus
 class's parameters cannot gain a key later, a DHCHAP pool with allowed nodes gets no
 class until the key can be stated, rather than a class whose volumes may land on any
 node.
+
+### 4.6 A pNFS Pool
+
+**`volumeDefaults.filesystem: pnfs` makes every volume of a pool a pNFS export.** The
+class carries `csi.storage.k8s.io/fstype: pnfs`, which is how the CSI driver is asked for
+an export rather than a block device. The export's own filesystem is the metadata
+server's, so `pnfs` names a kind of volume rather than a format. Exports serve
+`ReadWriteMany` claims mounted by pods, and the buckets of an `ObjectStore`, which the
+gateway pods mount together. Nothing about the pool says which of the two it is for:
+that is the class's binding mode.
+
+**A pool for S3 buckets binds `Immediate`.** No pod mounts a bucket's claim, so under
+`WaitForFirstConsumer` it would never get a first consumer and never bind. The pool
+states it in `spec.storageClass`, which is also what gives
+`ObjectStore.spec.buckets.storageClassName` a class to name:
+
+```yaml
+kind: StoragePool
+metadata:
+  name: buckets
+  namespace: simplyblock
+spec:
+  clusterRef: production
+  volumeDefaults:
+    filesystem: pnfs
+  storageClass:
+    volumeBindingMode: Immediate
+  limits:
+    capacity: 10T
+```
+
+A pNFS pool for pods keeps the default, `WaitForFirstConsumer`. An earlier draft had a
+`spec.enableS3` flag that wrote the class, forced `Immediate`, and replaced the
+filesystem with `pnfs`. It was dropped at review: nothing that picks a pool for
+buckets read it, and it tied pNFS to S3 when pNFS also serves ordinary `ReadWriteMany`
+volumes.
+
+**Rules on the spec refuse what a pNFS pool's claims could not use.** Each of these
+pools would be created fine, and its claims would then stay `Pending`:
+
+- **A `stripeWidth` of 2 or more.** The CSI driver refuses a striped pNFS claim.
+- **`enableClientCompression` or `enableClientDeduplication`.** The CSI driver refuses
+  a `ReadWriteMany` pNFS claim with either, and a `ReadWriteOnce` one would ignore it
+  without saying so.
+- **A non-empty `allowedNodes`.** The metadata server connects to every volume of the
+  pool, and DHCHAP restricted to the allowed nodes refuses it. `allowedNodes` is the
+  one of these that can change after creation, so the rule refuses adding it later too.
+
+The first two are rules on `volumeDefaults`, beside the striping rules, and the third
+is on the spec, since it reads both blocks. `volumeDefaults` is immutable once set
+(§3.2), so a pool cannot become, or stop being, a pNFS pool.
 
 ---
 
@@ -984,32 +1047,33 @@ The pool controller emits no events and exports no metric. Both tables are new.
 Events land on the `StoragePool`, which is what an administrator managing tenancy
 has open, and on the `StoragePoolOps` for an operation.
 
-| Event                                                    | Type      | Reason                             | On               |
-|----------------------------------------------------------|-----------|------------------------------------|------------------|
-| The pool was created in the control plane                | `Normal`  | `PoolCreated`                      | `StoragePool`    |
-| Creation was rejected by the control plane               | `Warning` | `PoolCreationFailed`               | `StoragePool`    |
-| The cluster is not ready, so creation is held            | `Normal`  | `ClusterNotReady`                  | `StoragePool`    |
-| A `StorageClass` was assigned to this pool               | `Normal`  | `StorageClassAssigned`             | `StoragePool`    |
-| The default class was created with the default pool      | `Normal`  | `StorageClassCreated`              | `StoragePool`    |
-| The default class's name is taken by another class       | `Warning` | `StorageClassNameTaken`            | `StoragePool`    |
-| A class assigned to this pool sets both QoS spellings    | `Warning` | `QoSParameterConflict`             | `StoragePool`    |
-| A class assigned to this pool departs from it (§5)       | `Warning` | `StorageClassDisagreesWithPool`    | `StoragePool`    |
-| A class assigned to this pool overrides a default (§5)   | `Normal`  | `StorageClassOverridesPoolDefault` | `StoragePool`    |
-| An entry in `spec.allowedNodes` resolves to no node      | `Warning` | `AllowedNodeMissing`               | `StoragePool`    |
-| Deletion is held because a class is still assigned       | `Warning` | `StorageClassStillAssigned`        | `StoragePool`    |
-| Deletion is held because volumes are still bound         | `Warning` | `VolumesStillBound`                | `StoragePool`    |
-| The control plane refused to delete the pool             | `Warning` | `PoolDeletionFailed`               | `StoragePool`    |
-| The pool's capacity limit has been reached               | `Warning` | `CapacityExhausted`                | `StoragePool`    |
-| The operation is waiting for another to release the lock | `Normal`  | `OperationQueued`                  | `StoragePoolOps` |
-| The operation acquired the lock and started              | `Normal`  | `OperationStarted`                 | `StoragePoolOps` |
-| The operation finished successfully                      | `Normal`  | `OperationSucceeded`               | `StoragePoolOps` |
-| The operation failed                                     | `Warning` | `OperationFailed`                  | `StoragePoolOps` |
-| The operation was aborted and its unwind finished        | `Normal`  | `OperationAborted`                 | `StoragePoolOps` |
-| A step's deadline expired                                | `Warning` | `StepDeadlineExceeded`             | `StoragePoolOps` |
-| The control plane disabled the pool: no volume can be created in it | `Warning` | `PoolInactive` | `StoragePool` |
-| The control plane enabled the pool again | `Normal`  | `PoolActive` | `StoragePool` |
-| Every node in `spec.allowedNodes` resolves to nothing, so the pool can place no volume | `Warning` | `AllowedNodesUnresolved` | `StoragePool` |
-| `spec.allowedNodes` resolves to a node again | `Normal`  | `AllowedNodesResolved` | `StoragePool` |
+| Event                                                                                  | Type      | Reason                             | On               |
+|----------------------------------------------------------------------------------------|-----------|------------------------------------|------------------|
+| The pool was created in the control plane                                              | `Normal`  | `PoolCreated`                      | `StoragePool`    |
+| Creation was rejected by the control plane                                             | `Warning` | `PoolCreationFailed`               | `StoragePool`    |
+| The cluster is not ready, so creation is held                                          | `Normal`  | `ClusterNotReady`                  | `StoragePool`    |
+| A `StorageClass` was assigned to this pool                                             | `Normal`  | `StorageClassAssigned`             | `StoragePool`    |
+| The default class was created with the default pool                                    | `Normal`  | `StorageClassCreated`              | `StoragePool`    |
+| The default class's name is taken by another class                                     | `Warning` | `StorageClassNameTaken`            | `StoragePool`    |
+| The pool's class named another cluster and was rewritten                               | `Normal`  | `StorageClassReplaced`             | `StoragePool`    |
+| A class assigned to this pool sets both QoS spellings                                  | `Warning` | `QoSParameterConflict`             | `StoragePool`    |
+| A class assigned to this pool departs from it (§5)                                     | `Warning` | `StorageClassDisagreesWithPool`    | `StoragePool`    |
+| A class assigned to this pool overrides a default (§5)                                 | `Normal`  | `StorageClassOverridesPoolDefault` | `StoragePool`    |
+| An entry in `spec.allowedNodes` resolves to no node                                    | `Warning` | `AllowedNodeMissing`               | `StoragePool`    |
+| Deletion is held because a class is still assigned                                     | `Warning` | `StorageClassStillAssigned`        | `StoragePool`    |
+| Deletion is held because volumes are still bound                                       | `Warning` | `VolumesStillBound`                | `StoragePool`    |
+| The control plane refused to delete the pool                                           | `Warning` | `PoolDeletionFailed`               | `StoragePool`    |
+| The pool's capacity limit has been reached                                             | `Warning` | `CapacityExhausted`                | `StoragePool`    |
+| The operation is waiting for another to release the lock                               | `Normal`  | `OperationQueued`                  | `StoragePoolOps` |
+| The operation acquired the lock and started                                            | `Normal`  | `OperationStarted`                 | `StoragePoolOps` |
+| The operation finished successfully                                                    | `Normal`  | `OperationSucceeded`               | `StoragePoolOps` |
+| The operation failed                                                                   | `Warning` | `OperationFailed`                  | `StoragePoolOps` |
+| The operation was aborted and its unwind finished                                      | `Normal`  | `OperationAborted`                 | `StoragePoolOps` |
+| A step's deadline expired                                                              | `Warning` | `StepDeadlineExceeded`             | `StoragePoolOps` |
+| The control plane disabled the pool: no volume can be created in it                    | `Warning` | `PoolInactive`                     | `StoragePool`    |
+| The control plane enabled the pool again                                               | `Normal`  | `PoolActive`                       | `StoragePool`    |
+| Every node in `spec.allowedNodes` resolves to nothing, so the pool can place no volume | `Warning` | `AllowedNodesUnresolved`           | `StoragePool`    |
+| `spec.allowedNodes` resolves to a node again                                           | `Normal`  | `AllowedNodesResolved`             | `StoragePool`    |
 
 **`VolumesStillBound` is the load-bearing one**, because it is the only thing
 that explains a `kubectl delete storagecluster` that does not finish (§6). Without
@@ -1300,8 +1364,9 @@ type VolumeDefaults struct {
 
 	// Filesystem is what a volume is formatted with. The values are the kernel's
 	// names for filesystems, which is the exception design-crd-model.md §7.8
-	// carries for a word this group did not invent.
-	// +kubebuilder:validation:Enum=ext4;xfs
+	// carries for a word this group did not invent. pnfs makes every volume a
+	// pNFS export instead (§4.6).
+	// +kubebuilder:validation:Enum=ext4;xfs;pnfs
 	// +kubebuilder:default=xfs
 	// +optional
 	Filesystem string `json:"filesystem,omitempty"`

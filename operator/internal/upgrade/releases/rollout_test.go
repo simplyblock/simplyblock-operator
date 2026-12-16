@@ -166,7 +166,7 @@ func fastOptions() Options {
 // sourceControlPlane is a local control plane still on the source release.
 func sourceControlPlane() *simplyblockv1alpha2.ControlPlane {
 	const image crdtypes.ImageReference = "quay.io/simplyblock-io/simplyblock:26.4.0-beta6.1"
-	cp := &simplyblockv1alpha2.ControlPlane{ObjectMeta: metav1.ObjectMeta{Name: controlPlaneName, Namespace: ns}}
+	cp := &simplyblockv1alpha2.ControlPlane{ObjectMeta: metav1.ObjectMeta{Name: "simplyblock", Namespace: ns}}
 	cp.Spec.Source.Local = &simplyblockv1alpha2.LocalControlPlane{Image: image}
 	return cp
 }

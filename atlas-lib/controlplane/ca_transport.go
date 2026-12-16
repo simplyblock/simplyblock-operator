@@ -34,6 +34,8 @@ func CATransport(bundle []byte) (http.RoundTripper, error) {
 		return nil, err
 	}
 	t := http.DefaultTransport.(*http.Transport).Clone()
+	// TLS 1.2 floor: the endpoint is user-supplied and may sit behind a TLS 1.2-only
+	// proxy. TLS 1.3 and post-quantum key exchange are still negotiated when offered.
 	t.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
 	return t, nil
 }

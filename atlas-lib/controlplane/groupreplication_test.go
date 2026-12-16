@@ -143,3 +143,42 @@ func TestFenceGroupAnythingButDoneIsAnError(t *testing.T) {
 		}
 	}
 }
+
+func TestPromoteGroupPostsTheGroupFailover(t *testing.T) {
+	var gotMethod, gotPath string
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		gotMethod, gotPath = r.Method, r.URL.Path
+		w.WriteHeader(http.StatusNoContent)
+	})
+	gh := lvol.GroupHandle{ClusterID: sourceCluster, GroupID: sourceGroup}
+
+	if err := c.PromoteGroup(context.Background(), gh); err != nil {
+		t.Fatalf("PromoteGroup: %v", err)
+	}
+	want := "/api/v2/clusters/" + sourceCluster + "/consistency-groups/" + sourceGroup + "/replication/failover"
+	if gotMethod != http.MethodPost || gotPath != want {
+		t.Errorf("request = %s %s, want POST %s", gotMethod, gotPath, want)
+	}
+}
+
+func TestGetGroupReplicationInfoReadsTheGroupStatus(t *testing.T) {
+	var gotPath string
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"role": "source", "state": "in_sync", "lag_seconds": 7, "outstanding_count": 2}`))
+	})
+	gh := lvol.GroupHandle{ClusterID: sourceCluster, GroupID: sourceGroup}
+
+	info, err := c.GetGroupReplicationInfo(context.Background(), gh)
+	if err != nil {
+		t.Fatalf("GetGroupReplicationInfo: %v", err)
+	}
+	want := "/api/v2/clusters/" + sourceCluster + "/consistency-groups/" + sourceGroup + "/replication/status"
+	if gotPath != want {
+		t.Errorf("request path %s, want %s", gotPath, want)
+	}
+	if info.Role != "source" || info.State != "in_sync" || info.OutstandingCount != 2 {
+		t.Errorf("info = %+v, want source/in_sync with 2 outstanding", info)
+	}
+}

@@ -32,7 +32,7 @@ func aControlPlaneIn(
 	scheme := testsupport.NewScheme(t, corev1.AddToScheme)
 
 	controlPlane := &simplyblockv1alpha2.ControlPlane{
-		ObjectMeta: metav1.ObjectMeta{Name: singletonControlPlane, Namespace: "simplyblock"},
+		ObjectMeta: metav1.ObjectMeta{Name: "simplyblock", Namespace: "simplyblock"},
 	}
 	controlPlane.Status.Phase = phase
 
