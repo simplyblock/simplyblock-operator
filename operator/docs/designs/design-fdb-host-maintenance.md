@@ -7,7 +7,7 @@
 
 **Status:** Partially Implemented  
 **Author:** geoffrey1330  
-**Date:** 2026-11-11 (last updated 2026-11-11)  
+**Date:** 2026-11-11 (last updated 2026-12-16)  
 **Test Plan:** [`tests/test-plan-fdb-host-maintenance.md`](../tests/test-plan-fdb-host-maintenance.md)  
 **Work Plan:** [`tasks/work-plan-fdb-host-maintenance.md`](../tasks/work-plan-fdb-host-maintenance.md)
 
@@ -153,6 +153,19 @@ node with its data. On a node-bound class, which K3s and most on-premise
 clusters default to, the recreated pod stays `Pending` until the same node
 returns. Either way the database runs without that process for the length of
 the absence.
+
+**A process that does not return is replaced after five minutes.** The cluster
+is applied with `automationOptions.replacements.failureDetectionTimeSeconds` of
+300, where the upstream default is two hours. A process group whose process has
+been missing for that long gets a new process group with a new claim, placed by
+the scheduler on a worker with room, and the old one is excluded and removed.
+On a node-bound class this is the only way back from a worker that is gone, so
+the default left the database short a process for two hours. Five minutes
+outlasts a reboot and matches the time Kubernetes gives an unreachable node
+before it evicts. The upstream operator never replaces a storage process inside
+the maintenance zone, so a window's host keeps its storage processes for as long
+as the zone is set. Its log and stateless processes, whose roles the hand-off of
+§5.12 has already moved, are replaced once the host has been gone five minutes.
 
 How a node pool is maintained decides what the window sees. An EKS managed node
 group update, and every rolling update of its kind, cordons every worker in the

@@ -426,7 +426,17 @@ func foundationDBCluster(cp *simplyblockv1alpha2.ControlPlane, spread fdbSpread)
 			"useExplicitListenAddress":      true,
 			"minimumUptimeSecondsForBounce": int64(60),
 			"automationOptions": map[string]any{
-				"replacements": map[string]any{"enabled": true},
+				// A process group missing its process for five minutes is
+				// replaced, not the FoundationDB operator's default of two
+				// hours: on a node-bound StorageClass a process whose worker
+				// is gone never returns. Five minutes outlasts a reboot and
+				// matches how long Kubernetes waits for an unreachable node.
+				// Storage processes in a HostMaintenance window's maintenance
+				// zone are never replaced by it.
+				"replacements": map[string]any{
+					"enabled":                     true,
+					"failureDetectionTimeSeconds": int64(300),
+				},
 				// Misconfigured process groups are replaced one at a time. A log
 				// pod whose template changed is replaced new before old, and its
 				// required anti-affinity (fdb_placement.go) leaves room for one
