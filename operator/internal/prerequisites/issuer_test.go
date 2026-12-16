@@ -9,6 +9,7 @@ package prerequisites
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -165,6 +166,13 @@ func TestASelfSignedCAIssuerIsReported(t *testing.T) {
 	err := EnsureCertManagerIssuerChain(context.Background(), c, "simplyblock", CAChain{})
 	if !errors.Is(err, ErrSelfSignedCAIssuer) {
 		t.Fatalf("EnsureCertManagerIssuerChain = %v, want ErrSelfSignedCAIssuer", err)
+	}
+	// Deleting the issuer alone leaves the install at the same x509 error:
+	// the operator still trusts the bundle the self-signed issuer signed.
+	for _, secret := range []string{"simplyblock-ca-bundle-tls", "webhook-server-cert"} {
+		if !strings.Contains(err.Error(), secret) {
+			t.Errorf("the report does not name the Secret %s, which has to be deleted too", secret)
+		}
 	}
 	issuer := get(t, c, clusterIssuerGVK, "", CAIssuerName)
 	if _, still, _ := unstructured.NestedMap(issuer.Object, "spec", "selfSigned"); !still {

@@ -70,8 +70,9 @@ var DefaultCAChain = CAChain{RootIssuer: SelfSignedIssuerName, CreateRoot: true}
 // it signed and restarting what holds them, the database included.
 var ErrSelfSignedCAIssuer = errors.New("the ClusterIssuer " + CAIssuerName + " is self-signed, " +
 	"so every certificate it signs is its own CA and no component trusts another's; " +
-	"delete it and the operator creates the CA issuer in its place; " +
-	"certificates it already signed stay as they are until their Secrets are deleted")
+	"delete it and the operator creates the CA issuer in its place, " +
+	"then delete the Secrets it already signed in the operator's namespace, " +
+	caBundleSecretName + " and " + utils.WebhookServerCertSecret + ", so that they are issued again")
 
 // EnsureCAChain creates the cluster-scoped chain unless a CA ClusterIssuer of
 // that name already exists, which means someone else owns it.
