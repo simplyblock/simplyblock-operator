@@ -35,6 +35,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
@@ -340,6 +341,16 @@ func (retireBackupPolicies) Validate(ctx context.Context, s *upgrade.Scope, subj
 }
 
 // Apply releases the finalizer and deletes the policy.
+//
+// migrate runs on the source release, whose BackupPolicy controller adds its
+// finalizer back to a policy that lacks it. A policy deleted while that
+// finalizer is on it goes to the controller's deletion handler, which detaches
+// and deletes the backend policy the StorageBackupPolicy copy adopted. So the
+// delete is conditional on the resourceVersion the finalizer was released at:
+// if the controller wrote the policy in between, the API server refuses the
+// delete as a conflict and the attempt starts again from a fresh read. A delete
+// it accepts removes the policy at once, and the controller's next read finds
+// nothing.
 func (r retireBackupPolicies) Apply(ctx context.Context, s *upgrade.Scope, subject upgrade.Subject) error {
 	policy, ok := backupPolicyOf(subject)
 	if !ok {
@@ -349,22 +360,26 @@ func (r retireBackupPolicies) Apply(ctx context.Context, s *upgrade.Scope, subje
 		return err
 	}
 
-	var live retired.BackupPolicy
-	switch err := s.Client.Get(ctx, client.ObjectKeyFromObject(policy), &live); {
-	case apierrors.IsNotFound(err):
-		return nil
-	case err != nil:
-		return fmt.Errorf("reading it: %w", err)
-	}
-	if controllerutil.RemoveFinalizer(&live, legacyPolicyFinalizer) {
-		if err := s.Client.Update(ctx, &live); err != nil {
-			return fmt.Errorf("releasing the retired controller's finalizer: %w", err)
+	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		var live retired.BackupPolicy
+		switch err := s.Client.Get(ctx, client.ObjectKeyFromObject(policy), &live); {
+		case apierrors.IsNotFound(err):
+			return nil
+		case err != nil:
+			return fmt.Errorf("reading it: %w", err)
 		}
-	}
-	if err := s.Client.Delete(ctx, &live); err != nil && !apierrors.IsNotFound(err) {
-		return fmt.Errorf("deleting it: %w", err)
-	}
-	return nil
+		if controllerutil.RemoveFinalizer(&live, legacyPolicyFinalizer) {
+			if err := s.Client.Update(ctx, &live); err != nil {
+				return fmt.Errorf("releasing the retired controller's finalizer: %w", err)
+			}
+		}
+		released := live.ResourceVersion
+		err := s.Client.Delete(ctx, &live, client.Preconditions{ResourceVersion: &released})
+		if err != nil && !apierrors.IsNotFound(err) {
+			return fmt.Errorf("deleting it: %w", err)
+		}
+		return nil
+	})
 }
 
 // Verify reads the policy back and expects it gone.

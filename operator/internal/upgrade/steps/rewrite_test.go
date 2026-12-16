@@ -12,6 +12,7 @@ package steps
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -51,6 +52,9 @@ func convertingCRD(t *testing.T, stored ...string) *apiextensionsv1.CustomResour
 			continue
 		}
 		crd := installed(definition)
+		// The converting CRDs convert through the operator's webhook, which
+		// installed() leaves out for the CRDs a release upgrade applies.
+		crd.Spec.Conversion = definition.Object.Spec.Conversion.DeepCopy()
 		crd.Status.StoredVersions = stored
 		return crd
 	}
@@ -263,3 +267,46 @@ func TestRewriteStorageVersions_KeepsTheListWhenAWriteFails(t *testing.T) {
 		t.Errorf("storedVersions = %v, and an object is still encoded at v1alpha1", got)
 	}
 }
+
+// TestRewriteStorageVersions_RefusesACRDThatDoesNotConvertByWebhook. Without
+// the webhook, the API server converts by changing apiVersion alone, and an
+// object listed at v1alpha2 and written back loses every field the v1alpha2
+// schema prunes.
+//
+// Regression: GitHub #269.
+func TestRewriteStorageVersions_RefusesACRDThatDoesNotConvertByWebhook(t *testing.T) {
+	crd := convertingCRD(t, "v1alpha1", "v1alpha2")
+	crd.Spec.Conversion = &apiextensionsv1.CustomResourceConversion{Strategy: apiextensionsv1.NoneConverter}
+	scope := rewriteScope(t, nil, crd)
+
+	err := rewriter.Validate(t.Context(), scope, crdSubject())
+	if err == nil {
+		t.Fatal("Validate accepted a converting CRD whose conversion strategy is None")
+	}
+	if !strings.Contains(err.Error(), "Webhook") {
+		t.Errorf("error = %v, want it to name the conversion strategy", err)
+	}
+}
+
+// TestRewriteStorageVersions_RefusesWhenConversionDoesNotAnswer. Reading the
+// kind at the storage version is what goes through the webhook, so a webhook
+// that is not serving is refused before the first write.
+//
+// Regression: GitHub #269.
+func TestRewriteStorageVersions_RefusesWhenConversionDoesNotAnswer(t *testing.T) {
+	funcs := &interceptor.Funcs{
+		List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+			if list.GetObjectKind().GroupVersionKind().Kind == "StorageClusterList" {
+				return apierrors.NewInternalError(fmt.Errorf("conversion webhook for %s failed: connection refused",
+					"storage.simplyblock.io/v1alpha1, Kind=StorageCluster"))
+			}
+			return c.List(ctx, list, opts...)
+		},
+	}
+	scope := rewriteScope(t, funcs, convertingCRD(t, "v1alpha1", "v1alpha2"), storageCluster("simplyblock", "a"))
+
+	if err := rewriter.Validate(t.Context(), scope, crdSubject()); err == nil {
+		t.Fatal("Validate accepted a CRD whose conversion webhook does not answer")
+	}
+}
+

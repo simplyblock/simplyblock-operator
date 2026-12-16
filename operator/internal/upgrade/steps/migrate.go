@@ -3,16 +3,8 @@
 
 // §16's application-level migration: the changes no CRD conversion can carry.
 //
-// Two of them are done here and the rest describe what they would do. The split
-// is not about which are important. It is about which need a type that §29.1
-// has not written. A kind that is renamed or absorbed needs its target type to
-// be constructed, and every one of those targets is a v1alpha2 kind that does
-// not exist. Rewriting an annotation key needs nothing but the key, and
-// deleting a retired kind needs nothing at all.
-//
-// Every step here describes object by object either way, so the plan holds the
-// claims, the policies, and the volumes a run would touch rather than a
-// sentence about them.
+// Every step here describes object by object, so the plan holds the claims, the
+// policies, and the volumes a run would touch rather than a sentence about them.
 
 package steps
 
@@ -28,6 +20,7 @@ import (
 	"github.com/simplyblock/atlas/lvol"
 	"github.com/simplyblock/simplyblock-operator/internal/upgrade"
 	"github.com/simplyblock/simplyblock-operator/internal/upgrade/keys"
+	"github.com/simplyblock/simplyblock-operator/internal/upgrade/retired"
 )
 
 // The identities of §16's steps.
@@ -40,22 +33,13 @@ const (
 	IDNormalizeHandles   upgrade.ID = "normalize-volume-handles"
 )
 
-// What the unimplemented half waits on.
-const needsTargetTypes = "the v1alpha2 target type does not exist yet (§29.1), so the object cannot be constructed"
-
 // Migrate returns §16's steps.
 func Migrate() []upgrade.Step {
 	return []upgrade.Step{
 		rewriteKeys{},
 		deleteBackupImports{},
 		copyBackupPolicies{},
-		renameKind{
-			described: described{id: IDAbsorbMigrations, blocked: needsTargetTypes},
-			summary:   "absorbs each VolumeMigration into a cluster-scoped PersistentVolumeOps",
-			from:      "VolumeMigration",
-			to:        "PersistentVolumeOps",
-			as:        "Migrate",
-		},
+		settleVolumeMigrations{},
 		absorbBackupRestores{},
 		normalizeHandles{id: IDNormalizeHandles},
 		retireBackupPolicies{},
@@ -264,51 +248,85 @@ func (deleteBackupImports) Verify(ctx context.Context, s *upgrade.Scope, subject
 	return nil
 }
 
-// renameKind describes a kind copied to another kind, which §16.2 does four
-// times. The copy is a create and a delete rather than a conversion, because no
-// conversion webhook is invoked across kinds.
-type renameKind struct {
-	described
+// settleVolumeMigrations refuses the migration while a VolumeMigration is still
+// moving a volume, and leaves a finished one where it is.
+//
+// A finished VolumeMigration is history that nothing reads: the move it
+// recorded is over, no operator from this release on reconciles the kind, and
+// its CRD keeps serving it until the CRD is deleted. Absorbing it into
+// a PersistentVolumeOps would create an operation the controller would have to
+// be taught not to run, for a record nobody asks for. A running one is
+// different: the target operator has no controller to finish it, so it is
+// refused until the source release's controller has finished it, or it is
+// deleted. The release check refuses the same set for the same reason.
+type settleVolumeMigrations struct{}
 
-	summary string
-	from    string
-	to      string
+func (settleVolumeMigrations) ID() upgrade.ID         { return IDAbsorbMigrations }
+func (settleVolumeMigrations) Stage() upgrade.Stage   { return upgrade.StageMigrate }
+func (settleVolumeMigrations) Phase() upgrade.Phase   { return upgrade.PhaseTransforming }
+func (settleVolumeMigrations) Requires() []upgrade.ID { return nil }
 
-	// as is the action the target's spec carries, for a kind absorbed into an
-	// Ops rather than renamed.
-	as string
+func (settleVolumeMigrations) Description() string {
+	return "refuses while a VolumeMigration is still moving a volume; a finished one is left as it is"
 }
 
-func (r renameKind) ID() upgrade.ID       { return r.id }
-func (r renameKind) Description() string  { return r.summary }
-func (renameKind) Stage() upgrade.Stage   { return upgrade.StageMigrate }
-func (renameKind) Phase() upgrade.Phase   { return upgrade.PhaseTransforming }
-func (renameKind) Requires() []upgrade.ID { return nil }
-
-// Describe names the object that would be created, which needs the source and
-// not the target type.
-func (r renameKind) Describe(_ context.Context, _ *upgrade.Scope, subject upgrade.Subject) (*upgrade.Action, error) {
-	if subject.Ref.GVK.Kind != r.from {
+// Describe names an unfinished VolumeMigration, the one thing this step waits on.
+func (settleVolumeMigrations) Describe(
+	_ context.Context, _ *upgrade.Scope, subject upgrade.Subject,
+) (*upgrade.Action, error) {
+	migration, ok := subject.Object.(*retired.VolumeMigration)
+	if !ok || volumeMigrationFinished(migration) {
 		return nil, nil
 	}
-
-	detail := fmt.Sprintf("→ %s/%s", r.to, subject.Ref.Name)
-	if r.as != "" {
-		detail += fmt.Sprintf(", action %s", r.as)
-	}
 	return &upgrade.Action{
-		Rule:   r.id,
-		Verb:   upgrade.VerbCreate,
+		Rule:   IDAbsorbMigrations,
+		Verb:   upgrade.VerbAwait,
 		Object: subject.Ref,
-		Detail: detail,
+		Detail: fmt.Sprintf("%s: let it finish on the source release, or delete it", volumeMigrationPhase(migration)),
 	}, nil
 }
 
-// Done is false while the source object is still there. Whether the target
-// exists is a question its implementation will ask of a kind that does not yet
-// exist to be asked about.
-func (renameKind) Done(context.Context, *upgrade.Scope, upgrade.Subject) (bool, error) {
-	return false, nil
+// Done claims a finished VolumeMigration, which needs nothing from the migration.
+func (settleVolumeMigrations) Done(_ context.Context, _ *upgrade.Scope, subject upgrade.Subject) (bool, error) {
+	migration, ok := subject.Object.(*retired.VolumeMigration)
+	return ok && volumeMigrationFinished(migration), nil
+}
+
+// Validate refuses the unfinished VolumeMigration Describe named.
+func (settleVolumeMigrations) Validate(_ context.Context, _ *upgrade.Scope, subject upgrade.Subject) error {
+	migration, ok := subject.Object.(*retired.VolumeMigration)
+	if !ok || volumeMigrationFinished(migration) {
+		return nil
+	}
+	return fmt.Errorf("it is %s rather than finished, and no operator from the target release on finishes it; "+
+		"let it finish on the source release, or delete it, and run migrate again", volumeMigrationPhase(migration))
+}
+
+// Apply is never reached: Validate refuses every subject Describe names.
+func (s settleVolumeMigrations) Apply(ctx context.Context, scope *upgrade.Scope, subject upgrade.Subject) error {
+	return s.Validate(ctx, scope, subject)
+}
+
+// Verify has nothing to read back, since nothing was written.
+func (settleVolumeMigrations) Verify(context.Context, *upgrade.Scope, upgrade.Subject) error { return nil }
+
+// volumeMigrationFinished reports a phase the VolumeMigration controller ended a
+// move in.
+func volumeMigrationFinished(migration *retired.VolumeMigration) bool {
+	switch migration.Status.Phase {
+	case retired.VolumeMigrationPhaseCompleted, retired.VolumeMigrationPhaseFailed,
+		retired.VolumeMigrationPhaseAborted:
+		return true
+	}
+	return false
+}
+
+// volumeMigrationPhase is the phase as a reader sees it.
+func volumeMigrationPhase(migration *retired.VolumeMigration) string {
+	if migration.Status.Phase == "" {
+		return "not started"
+	}
+	return string(migration.Status.Phase)
 }
 
 // normalizeHandles records the resolved handle on every object whose own is

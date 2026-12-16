@@ -113,10 +113,19 @@ func (r rewriteStorageVersions) Done(ctx context.Context, s *upgrade.Scope, subj
 	return len(staleVersions(live, storage)) == 0, nil
 }
 
-// Validate refuses a CRD whose storage version is not yet the one this binary
-// carries (§24 step 1). A write encodes an object at the storage version, so
-// rewriting before the CRD moved re-encodes everything at the old version, and
-// narrowing the list then would claim a drain that did not happen.
+// Validate refuses three states the rewrite would damage or misreport.
+//
+//   - The storage version is not yet the one this binary carries (§24 step 1).
+//     A write encodes an object at the storage version, so rewriting before the
+//     CRD moved re-encodes everything at the old version, and narrowing the list
+//     then would claim a drain that did not happen.
+//   - The CRD serves more than one version and does not convert through the
+//     webhook. The API server then converts by changing apiVersion alone, and an
+//     object read at the storage version and written back loses every field
+//     that version's schema prunes.
+//   - Reading the kind at the storage version fails. That read is what goes
+//     through the conversion webhook, so a webhook that is not serving is
+//     refused here, before the first write.
 func (r rewriteStorageVersions) Validate(ctx context.Context, s *upgrade.Scope, subject upgrade.Subject) error {
 	desired, live, err := r.read(ctx, s, subject)
 	if err != nil || desired == nil {
@@ -132,7 +141,29 @@ func (r rewriteStorageVersions) Validate(ctx context.Context, s *upgrade.Scope, 
 				live.Name, version.Name, storage)
 		}
 	}
+	if servedVersions(live) > 1 && (live.Spec.Conversion == nil ||
+		live.Spec.Conversion.Strategy != apiextensionsv1.WebhookConverter) {
+		return fmt.Errorf("%s serves %d versions and does not convert by Webhook, so an object read at %s "+
+			"and written back would lose what that schema prunes", live.Name, servedVersions(live), storage)
+	}
+	probe := &unstructured.UnstructuredList{}
+	probe.SetGroupVersionKind(desiredGVK(desired, storage, desired.Kind()+"List"))
+	if err := s.Client.List(ctx, probe, client.Limit(1)); err != nil {
+		return fmt.Errorf("reading %s at %s, which goes through the conversion webhook: %w",
+			desired.Kind(), storage, err)
+	}
 	return nil
+}
+
+// servedVersions counts the versions a CRD serves.
+func servedVersions(crd *apiextensionsv1.CustomResourceDefinition) int {
+	n := 0
+	for _, version := range crd.Spec.Versions {
+		if version.Served {
+			n++
+		}
+	}
+	return n
 }
 
 // Apply writes every object back, and narrows the stored versions only once

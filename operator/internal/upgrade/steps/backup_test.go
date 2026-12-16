@@ -13,6 +13,7 @@
 package steps
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 
@@ -21,6 +22,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	"github.com/simplyblock/simplyblock-operator/internal/webhook"
@@ -352,3 +355,71 @@ func TestRetireBackupPoliciesRefusesAPolicyThatWasNotCopied(t *testing.T) {
 		t.Fatal("Validate accepted retiring a policy that has no StorageBackupPolicy copy")
 	}
 }
+
+// TestRetireBackupPoliciesNeverDeletesWhileTheLegacyControllerHoldsTheFinalizer.
+// migrate runs on the source release, whose BackupPolicy controller adds its
+// finalizer back to a policy that lacks it. A delete that lands after that
+// hands the controller a policy marked for deletion, and its deletion handler
+// detaches the backend policy the copy adopted and deletes it.
+//
+// Regression: GitHub #269.
+func TestRetireBackupPoliciesNeverDeletesWhileTheLegacyControllerHoldsTheFinalizer(t *testing.T) {
+	policy := nightlyPolicy()
+	policy.Finalizers = []string{legacyPolicyFinalizer}
+	scope := migration(t, policy,
+		claim("simplyblock", "data", map[string]string{"storage.simplyblock.io/backup-policy": testPolicyName}))
+
+	readded, deletedWhileHeld := false, false
+	key := client.ObjectKey{Name: testPolicyName, Namespace: "simplyblock"}
+	scope.Client = interceptor.NewClient(scope.Client.(client.WithWatch), interceptor.Funcs{
+		Update: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
+			if err := c.Update(ctx, obj, opts...); err != nil {
+				return err
+			}
+			if _, ok := obj.(*retired.BackupPolicy); !ok || readded {
+				return nil
+			}
+			// The legacy controller reconciles the update and adds its
+			// finalizer back.
+			readded = true
+			var held retired.BackupPolicy
+			if err := c.Get(ctx, key, &held); err != nil {
+				return err
+			}
+			controllerutil.AddFinalizer(&held, legacyPolicyFinalizer)
+			return c.Update(ctx, &held)
+		},
+		Delete: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
+			if _, ok := obj.(*retired.BackupPolicy); ok {
+				var current retired.BackupPolicy
+				if err := c.Get(ctx, key, &current); err == nil &&
+					controllerutil.ContainsFinalizer(&current, legacyPolicyFinalizer) {
+					options := (&client.DeleteOptions{}).ApplyOptions(opts)
+					guarded := options.Preconditions != nil && options.Preconditions.ResourceVersion != nil &&
+						*options.Preconditions.ResourceVersion != current.ResourceVersion
+					if !guarded {
+						deletedWhileHeld = true
+					}
+				}
+			}
+			return c.Delete(ctx, obj, opts...)
+		},
+	})
+
+	if err := runRetire(t, scope); err != nil {
+		t.Fatalf("ApplyAll: %v", err)
+	}
+	if !readded {
+		t.Fatal("the legacy controller was never simulated, so the test proves nothing")
+	}
+	if deletedWhileHeld {
+		t.Error("the policy was deleted while the legacy controller held its finalizer, " +
+			"which runs the controller's deletion handler against the adopted backend policy")
+	}
+	var original retired.BackupPolicy
+	if err := scope.Client.Get(t.Context(), key, &original); !apierrors.IsNotFound(err) {
+		t.Errorf("the original is still there (finalizers %v, deleting %v, err %v)",
+			original.Finalizers, original.DeletionTimestamp != nil, err)
+	}
+}
+
