@@ -19,6 +19,7 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	"github.com/simplyblock/atlas/controlplane"
@@ -205,55 +206,38 @@ func TestDeletingAPolicyThatWasNeverCreatedReleasesIt(t *testing.T) {
 	}
 }
 
-// Regression: #134. The fix must not wedge the deletion of a policy whose
-// cluster is gone. A deleted StorageCluster took its backend cluster, and the
-// policies and attachments in it, along, and a control plane asked about it
-// answers with an error forever. The finalizer goes without the call.
-func TestDeletingAPolicyWhoseClusterIsGoneReleasesIt(t *testing.T) {
-	api := &unreachableBackups{memberBackups: newMemberBackups(), down: map[string]bool{testClusterID: true}}
-	r := policyReconciler(t, api, deletingPolicy(simplyblockv1alpha2.StorageBackupPolicyStatus{
-		ClusterID: testClusterID,
-		PolicyID:  testPolicyID,
-		AttachedClaims: []simplyblockv1alpha2.AttachedClaim{
-			{Name: "covered", LvolID: testLvolID, ClusterID: testClusterID},
-		},
-	}))
-
-	res, err := r.Reconcile(context.Background(), policyRequest())
-	if err != nil {
-		t.Fatalf("Reconcile: %v", err)
+// Regression: #134. A pass that created the policy but could not attach a
+// claim recorded no policy ID, because the IDs were written only at the end of
+// a pass that succeeded. Deleting the object then left the policy in the
+// control plane, still taking copies of the claims that did attach.
+func TestAPolicyWhoseAttachFailedIsStillDeletedFromTheControlPlane(t *testing.T) {
+	api := &fakeControlPlane{createdID: testPolicyID, attachErr: errors.New("the control plane refused the attach")}
+	objs := []client.Object{
+		testClusterObject(),
+		policyObject(&metav1.LabelSelector{MatchLabels: map[string]string{"backup": "nightly"}}),
 	}
-
-	if !policyReleased(t, r) {
-		t.Fatalf("the finalizer was kept (result %+v) for a policy whose cluster no longer exists", res)
-	}
-}
-
-// A supercluster's member that is gone is skipped, and a member that is still
-// there is cleaned up. Losing one member does not orphan the other's policy.
-func TestDeletingASuperclusterPolicySkipsOnlyTheMemberThatIsGone(t *testing.T) {
-	api := &unreachableBackups{memberBackups: newMemberBackups(), down: map[string]bool{memberBID: true}}
-	objects := backupSuperclusterObjects()
-	// Drop member b, which went away with its backend cluster, and the policy,
-	// which is added back below in its deleting state.
-	kept := objects[:2]
-	policy := deletingPolicy(simplyblockv1alpha2.StorageBackupPolicyStatus{
-		Members: []simplyblockv1alpha2.BackupPolicyMemberStatus{
-			{Cluster: memberAName, ClusterID: memberAID, PolicyID: "policy-aaaa"},
-			{Cluster: memberBName, ClusterID: memberBID, PolicyID: "policy-bbbb"},
-		},
-	})
-	policy.Spec.ClusterRef = backupSupercluster
-	r := policyReconciler(t, api, append(kept, policy)...)
+	objs = append(objs, coveredClaim("wanted", testLvolID, map[string]string{"backup": "nightly"})...)
+	r := policyReconciler(t, api, objs...)
 
 	if _, err := r.Reconcile(context.Background(), policyRequest()); err != nil {
 		t.Fatalf("Reconcile: %v", err)
 	}
+	if got := readPolicy(t, r).Status.PolicyID; got != testPolicyID {
+		t.Errorf("status.policyID = %q after a failed attach, want %q: the policy exists in the control plane",
+			got, testPolicyID)
+	}
 
-	if !slices.Equal(api.deleted, []string{memberAID + "/policy-aaaa"}) {
-		t.Errorf("deleted %v, want the policy in the member that is still there", api.deleted)
+	if err := r.Delete(context.Background(), readPolicy(t, r)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Reconcile(context.Background(), policyRequest()); err != nil {
+		t.Fatalf("Reconcile: %v", err)
+	}
+
+	if api.deletes != 1 {
+		t.Errorf("the control-plane policy was deleted %d times, want once", api.deletes)
 	}
 	if !policyReleased(t, r) {
-		t.Error("the finalizer was kept although every member that still exists was cleaned up")
+		t.Error("the finalizer was kept after the policy was deleted")
 	}
 }

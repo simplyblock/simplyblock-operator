@@ -71,15 +71,14 @@ File: `operator/internal/controllers/backup/storagebackuppolicy_selector_test.go
 
 ### Policy Deletion (design §4.2)
 
-| #    | Scenario                                                                                                         | Type       | Test                                                          |
-|------|------------------------------------------------------------------------------------------------------------------|------------|---------------------------------------------------------------|
-| U-91 | No policy ID recorded: the policy is found by name, deleted, and the finalizer released (#134)                   | Regression | `TestDeletingAPolicyWhoseIDWasNeverRecordedFindsItByName`     |
-| U-92 | An attached claim with no policy ID recorded: detached from the policy found by name (#134)                      | Regression | `TestDeletingAPolicyDetachesAClaimWhoseIDWasNeverRecorded`    |
-| U-93 | The control plane cannot be asked: the finalizer is kept, `PolicyCleanupBlocked` emitted, requeued (#134)        | Regression | `TestDeletingAPolicyHoldsWhileTheControlPlaneCannotBeAsked`   |
-| U-94 | Recorded policy and claims: detached, deleted, and the finalizer released                                        | Positive   | `TestDeletingAPolicyReleasesItOnceTheCleanupSucceeded`        |
-| U-95 | The control plane has no policy of this name: the finalizer is released without a delete                         | Boundary   | `TestDeletingAPolicyThatWasNeverCreatedReleasesIt`            |
-| U-96 | The cluster is gone: the finalizer is released without a call to its control plane (#134)                        | Regression | `TestDeletingAPolicyWhoseClusterIsGoneReleasesIt`             |
-| U-97 | A supercluster member is gone: only the members that remain are cleaned up, and the finalizer is released (#134) | Regression | `TestDeletingASuperclusterPolicySkipsOnlyTheMemberThatIsGone` |
+| #    | Scenario                                                                                                    | Type       | Test                                                            |
+|------|-------------------------------------------------------------------------------------------------------------|------------|-----------------------------------------------------------------|
+| U-93 | No policy ID recorded: the policy is found by name, deleted, and the finalizer released (#134)              | Regression | `TestDeletingAPolicyWhoseIDWasNeverRecordedFindsItByName`       |
+| U-94 | An attached claim with no policy ID recorded: detached from the policy found by name (#134)                 | Regression | `TestDeletingAPolicyDetachesAClaimWhoseIDWasNeverRecorded`      |
+| U-95 | The control plane cannot be asked: the finalizer is kept, `PolicyCleanupBlocked` emitted, requeued (#134)   | Regression | `TestDeletingAPolicyHoldsWhileTheControlPlaneCannotBeAsked`     |
+| U-96 | Recorded policy and claims: detached, deleted, and the finalizer released                                   | Positive   | `TestDeletingAPolicyReleasesItOnceTheCleanupSucceeded`          |
+| U-97 | The control plane has no policy of this name: the finalizer is released without a delete                    | Boundary   | `TestDeletingAPolicyThatWasNeverCreatedReleasesIt`              |
+| U-98 | A claim fails to attach: the policy ID is still recorded, and deleting the object deletes the policy (#134) | Regression | `TestAPolicyWhoseAttachFailedIsStillDeletedFromTheControlPlane` |
 
 ### Backup Lifecycle (design §5)
 
@@ -337,23 +336,23 @@ producing backups, and the only symptom is the age of the newest one climbing.
 
 | Class       | Scenarios | Covered | Not covered | Withdrawn |
 |-------------|-----------|---------|-------------|-----------|
-| Unit        | 71        | 7       | 64          | 9         |
+| Unit        | 70        | 6       | 64          | 9         |
 | Integration | 15        | 0       | 15          | 1         |
 | E2E         | 13        | 0       | 13          | 1         |
 | Manual      | 3         | 0       | 3           | 0         |
-| **Total**   | **102**   | **7**   | **95**      | **11**    |
+| **Total**   | **101**   | **6**   | **95**      | **11**    |
 
 A withdrawn row is one whose behavior the design removed. Its identifier stays in
 the matrix, struck through, because identifiers are never reused. It counts as
 neither a scenario nor a gap. All eleven are the retired `Import` action.
 
-The covered count is the policy-deletion rows, U-91 to U-97. Two of the four registered kinds have unit test files
+The covered count is the policy-deletion rows, U-93 to U-98. Two of the four registered kinds have unit test files
 (`backuppolicy_controller_unit_test.go` and `backuprestore_controller_test.go`),
 and neither can be cited here: they test kinds that are being renamed or absorbed,
 against a status shape design §5.2 regroups.
 
 The distribution is unusual for this repository in one respect. Thirteen
-end-to-end scenarios against seventy-one unit tests is a higher end-to-end share than
+end-to-end scenarios against seventy unit tests is a higher end-to-end share than
 any other plan here, and it is not padding: a backup layer's correctness is
 whether data comes back, and that is not a property a fake client has an opinion
 about.

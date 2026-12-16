@@ -6,7 +6,6 @@ package backup
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"reflect"
@@ -73,7 +72,6 @@ const (
 	eventReasonPolicyDeleteFailed       = "PolicyDeleteFailed"
 	eventReasonPolicyAttachFailed       = "PolicyAttachFailed"
 	eventReasonPolicyDetachFailed       = "PolicyDetachFailed"
-	eventReasonPolicyCleanupBlocked     = "PolicyCleanupBlocked"
 )
 
 // schedulePattern matches a space-separated list of interval,keep_count pairs
@@ -327,13 +325,6 @@ func enqueuePolicy(pvc client.Object, oldPolicyName string, q workqueue.TypedRat
 
 // handleDeletion detaches all attached lvols and removes the policy from the
 // backend before releasing the finalizer.
-//
-// The finalizer is released only when the backend policy is known to be gone:
-// it was deleted here, the backend has no policy of this name, or the cluster
-// it lived in is gone. Anything else holds the deletion with a Warning event
-// and a status message, because a released finalizer is the last chance to
-// find the backend policy and its attachments, and an orphaned policy keeps
-// taking copies that nothing in Kubernetes accounts for.
 func (r *BackupPolicyReconciler) handleDeletion(
 	ctx context.Context,
 	policyCR *simplyblockv1alpha1.BackupPolicy,
@@ -344,135 +335,53 @@ func (r *BackupPolicyReconciler) handleDeletion(
 		return ctrl.Result{}, nil
 	}
 
-	clusterUUID, err := r.deletionCluster(ctx, policyCR)
-	if err != nil {
-		return r.holdDeletion(ctx, policyCR, eventReasonPolicyCleanupBlocked,
-			fmt.Sprintf("Deletion held: cannot tell whether cluster %s still holds the backup policy: %v",
-				policyCR.Spec.ClusterName, err))
-	}
+	clusterUUID := policyCR.Status.ClusterUUID
+
 	if clusterUUID == "" {
-		log.Info("The policy's cluster is gone or never had a backend cluster; nothing to clean up",
-			"cluster", policyCR.Spec.ClusterName)
-		return r.releaseFinalizer(ctx, policyCR)
+		if resolved, err := utils.ResolveClusterUUID(ctx, r.Client, policyCR.Namespace, policyCR.Spec.ClusterName); err == nil {
+			clusterUUID = resolved
+		}
 	}
 
-	apiClient := r.apiClient()
-
-	// A policy whose id never reached the status (a status write lost after
-	// the create, for example) is still found by the name it was created
-	// under, the same lookup ensurePolicy relies on.
 	policyID := policyCR.Status.PolicyID
-	if policyID == "" {
-		found, err := r.findPolicyByName(ctx, apiClient, clusterUUID, policyBackendName(policyCR))
+
+	if clusterUUID != "" && policyID != "" {
+		apiClient := r.apiClient()
+
+		// Detach from every lvol the policy still covers.
+		for _, a := range policyCR.Status.AttachedLvols {
+			if err := r.detachPolicy(ctx, apiClient, clusterUUID, policyID, a.LvolID); err != nil {
+				log.Error(err, "Failed to detach policy from lvol during deletion",
+					"lvolID", a.LvolID, "pvc", a.PVCName)
+				r.Recorder.Eventf(policyCR, nil, corev1.EventTypeWarning, eventReasonPolicyDetachFailed, eventReasonPolicyDetachFailed,
+					"Failed to detach policy from lvol %s during deletion: %v", a.LvolID, err)
+				return ctrl.Result{RequeueAfter: backupPolicyReconcileRequeue}, nil
+			}
+		}
+
+		// Delete the policy itself.
+		endpoint := fmt.Sprintf("/api/v2/clusters/%s/backups/backup-policies/%s", clusterUUID, policyID)
+		body, status, err := apiClient.Do(ctx, http.MethodDelete, endpoint, nil)
 		if err != nil {
-			return r.holdDeletion(ctx, policyCR, eventReasonPolicyCleanupBlocked,
-				fmt.Sprintf("Deletion held: the policy ID is not recorded and cluster %s could not be asked for a policy named %s: %v",
-					clusterUUID, policyBackendName(policyCR), err))
+			log.Error(err, "Failed to delete backup policy from backend")
+			r.Recorder.Eventf(policyCR, nil, corev1.EventTypeWarning, eventReasonPolicyDeleteFailed, eventReasonPolicyDeleteFailed,
+				"Failed to delete backup policy %s: %v", policyID, err)
+			return ctrl.Result{RequeueAfter: backupPolicyReconcileRequeue}, nil
 		}
-		if found == "" {
-			log.Info("The backend holds no policy of this name; nothing to clean up", "cluster", clusterUUID)
-			return r.releaseFinalizer(ctx, policyCR)
-		}
-		policyID = found
-	}
-
-	// Detach from every lvol the policy still covers.
-	for _, a := range policyCR.Status.AttachedLvols {
-		if err := r.detachPolicy(ctx, apiClient, clusterUUID, policyID, a.LvolID); err != nil {
-			log.Error(err, "Failed to detach policy from lvol during deletion",
-				"lvolID", a.LvolID, "pvc", a.PVCName)
-			return r.holdDeletion(ctx, policyCR, eventReasonPolicyDetachFailed,
-				fmt.Sprintf("Deletion held: failed to detach policy from lvol %s: %v", a.LvolID, err))
+		if status >= 300 && status != http.StatusNotFound {
+			log.Info("Backup policy delete returned non-success status", "status", status, "body", string(body))
+			r.Recorder.Eventf(policyCR, nil, corev1.EventTypeWarning, eventReasonPolicyDeleteFailed, eventReasonPolicyDeleteFailed,
+				"Backup policy delete returned status %d: %s", status, webapi.ErrorDetail(body))
+			return ctrl.Result{RequeueAfter: backupPolicyReconcileRequeue}, nil
 		}
 	}
 
-	// Delete the policy itself.
-	endpoint := fmt.Sprintf("/api/v2/clusters/%s/backups/backup-policies/%s", clusterUUID, policyID)
-	body, status, err := apiClient.Do(ctx, http.MethodDelete, endpoint, nil)
-	if err != nil {
-		log.Error(err, "Failed to delete backup policy from backend")
-		return r.holdDeletion(ctx, policyCR, eventReasonPolicyDeleteFailed,
-			fmt.Sprintf("Deletion held: failed to delete backup policy %s: %v", policyID, err))
-	}
-	if status >= 300 && status != http.StatusNotFound {
-		log.Info("Backup policy delete returned non-success status", "status", status, "body", string(body))
-		return r.holdDeletion(ctx, policyCR, eventReasonPolicyDeleteFailed,
-			fmt.Sprintf("Deletion held: backup policy delete returned status %d: %s", status, webapi.ErrorDetail(body)))
-	}
-
-	return r.releaseFinalizer(ctx, policyCR)
-}
-
-// deletionCluster returns the backend cluster the policy's deletion has to
-// clean up in, or "" when there is provably none: the cluster is gone, or it
-// never got a backend cluster, so no policy can have been created in it. An
-// error means the question could not be answered and the deletion waits.
-func (r *BackupPolicyReconciler) deletionCluster(
-	ctx context.Context, policyCR *simplyblockv1alpha1.BackupPolicy,
-) (string, error) {
-	if recorded := policyCR.Status.ClusterUUID; recorded != "" {
-		gone, err := backendClusterGone(ctx, r.Client, policyCR.Namespace, policyCR.Spec.ClusterName, recorded)
-		switch {
-		case err != nil:
-			return "", err
-		case gone:
-			return "", nil
-		}
-		return recorded, nil
-	}
-
-	resolved, err := utils.ResolveClusterUUID(ctx, r.Client, policyCR.Namespace, policyCR.Spec.ClusterName)
-	switch {
-	case errors.Is(err, utils.ErrClusterNotFound), errors.Is(err, utils.ErrClusterUUIDNotReady):
-		return "", nil
-	case err != nil:
-		return "", err
-	}
-	return resolved, nil
-}
-
-// findPolicyByName returns the ID of the backend policy with the given name,
-// or an empty string when the backend has none. A 404 on the list means the
-// backend no longer knows the cluster, so it holds no policy either; the
-// delete call already treats a 404 the same way.
-func (r *BackupPolicyReconciler) findPolicyByName(
-	ctx context.Context, apiClient *webapi.Client, clusterUUID, name string,
-) (string, error) {
-	policies, err := r.listPolicies(ctx, apiClient, clusterUUID)
-	if errors.Is(err, errPolicyListNotFound) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	for _, p := range policies {
-		if p.Name == name {
-			return p.ID, nil
-		}
-	}
-	return "", nil
-}
-
-// holdDeletion keeps the finalizer, says why in a Warning event and in the
-// status message, and asks to be looked at again.
-func (r *BackupPolicyReconciler) holdDeletion(
-	ctx context.Context, policyCR *simplyblockv1alpha1.BackupPolicy, reason, message string,
-) (ctrl.Result, error) {
-	r.Recorder.Eventf(policyCR, nil, corev1.EventTypeWarning, reason, reason, message)
-	if err := r.patchStatus(ctx, policyCR, func(s *simplyblockv1alpha1.BackupPolicyStatus) {
-		s.Phase = simplyblockv1alpha1.BackupPolicyPhasePending
-		s.Message = message
-	}); err != nil {
+	controllerutil.RemoveFinalizer(policyCR, backupPolicyFinalizer)
+	if err := r.Update(ctx, policyCR); err != nil {
 		return ctrl.Result{}, err
 	}
-	return ctrl.Result{RequeueAfter: backupPolicyReconcileRequeue}, nil
-}
 
-func (r *BackupPolicyReconciler) releaseFinalizer(
-	ctx context.Context, policyCR *simplyblockv1alpha1.BackupPolicy,
-) (ctrl.Result, error) {
-	controllerutil.RemoveFinalizer(policyCR, backupPolicyFinalizer)
-	return ctrl.Result{}, r.Update(ctx, policyCR)
+	return ctrl.Result{}, nil
 }
 
 // ensurePolicy verifies that a backend policy exists for this CR and creates
@@ -516,10 +425,6 @@ func (r *BackupPolicyReconciler) ensurePolicy(
 	return r.createPolicy(ctx, apiClient, clusterUUID, policyCR)
 }
 
-// errPolicyListNotFound is a policy list answered 404: the backend does not
-// know the cluster.
-var errPolicyListNotFound = errors.New("list backup policies failed: status=404")
-
 // listPolicies fetches all backup policies for the given cluster.
 func (r *BackupPolicyReconciler) listPolicies(
 	ctx context.Context,
@@ -530,9 +435,6 @@ func (r *BackupPolicyReconciler) listPolicies(
 	body, status, err := apiClient.Do(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, err
-	}
-	if status == http.StatusNotFound {
-		return nil, fmt.Errorf("%w: body=%s", errPolicyListNotFound, webapi.ErrorDetail(body))
 	}
 	if status >= 300 {
 		return nil, fmt.Errorf("list backup policies failed: status=%d body=%s", status, webapi.ErrorDetail(body))

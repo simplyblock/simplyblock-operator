@@ -173,6 +173,21 @@ func (r *StorageBackupPolicyReconciler) Reconcile(ctx context.Context, req ctrl.
 		})
 	}
 
+	// The IDs are recorded before anything else in the pass can fail. When they
+	// were written only at the end, a claim that would not attach left them
+	// unrecorded, and deleting the object then had no ID to delete the
+	// control-plane policy by. The fields written here are the ones the end of
+	// the pass writes, so a pass that succeeds writes nothing twice.
+	if err := r.writeStatus(ctx, &policy, func(status *simplyblockv1alpha2.StorageBackupPolicyStatus) {
+		if aggregate {
+			status.Members = members
+		} else {
+			status.ClusterID, status.PolicyID, status.Members = members[0].ClusterID, members[0].PolicyID, nil
+		}
+	}); err != nil {
+		return ctrl.Result{}, err
+	}
+
 	// A consistency-group policy covers a whole group as one unit rather than a
 	// set of independent claims, so it attaches to the group rather than
 	// reconciling per-claim membership (§7.1).
@@ -604,11 +619,10 @@ func (r *StorageBackupPolicyReconciler) lastBackupAt(
 // Kubernetes accounts for, and the attachments are the only record of which
 // volumes those were.
 //
-// The finalizer is released only when every control-plane policy the object
-// may have left is known to be gone: deleted here, absent by name, or in a
-// cluster that is gone. Anything that cannot be resolved holds the deletion
-// with a PolicyCleanupBlocked event and a status message, because once the
-// finalizer is released nothing is left to find the policy by.
+// A policy whose id the status does not record is looked up by name first. If
+// that lookup fails, the finalizer is kept, with a PolicyCleanupBlocked event
+// and a status message, because once the finalizer is released nothing is
+// left to find the policy by.
 func (r *StorageBackupPolicyReconciler) teardown(
 	ctx context.Context, policy *simplyblockv1alpha2.StorageBackupPolicy,
 ) (ctrl.Result, error) {
@@ -624,16 +638,8 @@ func (r *StorageBackupPolicyReconciler) teardown(
 
 	for _, claim := range policy.Status.AttachedClaims {
 		cluster := attachmentCluster(policy, claim)
-		if cluster == "" && len(backends) == 1 {
-			// A claim recorded before its cluster was, on a policy whose
-			// cluster was never recorded either, is in the only cluster
-			// there is.
-			for only := range backends {
-				cluster = only
-			}
-		}
-		// A claim in a cluster that is gone, or that holds no policy, has no
-		// attachment left to remove.
+		// A claim in a cluster that holds no policy has no attachment left to
+		// remove.
 		policyID, ok := backends[cluster]
 		if !ok {
 			continue
@@ -663,7 +669,7 @@ func (r *StorageBackupPolicyReconciler) teardown(
 
 // teardownBackends returns the control-plane policies a deletion has to remove,
 // keyed by backend cluster: every cluster the status records and every cluster
-// the policy's spec names now, less the clusters that are gone.
+// the policy's spec names now.
 //
 // The status alone is not enough: a status write can be lost after the
 // control plane created the policy, and the spec's clusters are where that
@@ -708,15 +714,6 @@ func (r *StorageBackupPolicyReconciler) teardownBackends(
 
 	backends := make(map[string]string, len(recorded))
 	for cluster, policyID := range recorded {
-		gone, err := backendClusterGone(ctx, r.Client, policy.Namespace, policy.Spec.ClusterRef, cluster)
-		if err != nil {
-			return nil, err
-		}
-		if gone {
-			logf.FromContext(ctx).Info("the policy's backend cluster is gone; nothing to clean up in it",
-				"policy", policy.Name, "cluster", cluster)
-			continue
-		}
 		if policyID == "" {
 			existing, err := r.API.BackupPolicyByName(ctx, cluster, policy.Name)
 			switch {
@@ -740,34 +737,6 @@ func (r *StorageBackupPolicyReconciler) holdTeardown(
 ) (ctrl.Result, error) {
 	r.Recorder.Eventf(policy, nil, corev1.EventTypeWarning, ReasonPolicyCleanupBlocked, ReasonPolicyCleanupBlocked, message)
 	return r.hold(ctx, policy, message)
-}
-
-// backendClusterGone reports whether a backend cluster is gone: the policy
-// names its cluster by a StorageCluster in its own namespace, and no
-// StorageCluster there carries the id any more. The StorageCluster finalizer
-// deletes the backend cluster before it releases the object, and the
-// cluster's backup policies and attachments are deleted with it, so there is
-// nothing left to clean up. The pool and node finalizers treat a missing
-// cluster the same way.
-//
-// A cluster named by its raw id lives on another Kubernetes cluster and has no
-// local object, so it is never reported gone. Its control plane is asked
-// instead.
-func backendClusterGone(
-	ctx context.Context, c client.Client, namespace, clusterRef, clusterID string,
-) (bool, error) {
-	if utils.IsUUID(clusterRef) {
-		return false, nil
-	}
-	_, err := utils.ResolveClusterCRByUUID(ctx, c, namespace, clusterID)
-	switch {
-	case err == nil:
-		return false, nil
-	case errors.Is(err, utils.ErrClusterNotFound):
-		return true, nil
-	default:
-		return false, err
-	}
 }
 
 // hold reports a policy that cannot proceed yet and is not wrong, and asks to be
