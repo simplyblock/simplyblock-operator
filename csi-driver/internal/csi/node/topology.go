@@ -72,11 +72,15 @@ func (ns *Server) buildAccessibleTopology(ctx context.Context) map[string]string
 		segments[csicommon.TopologyKeyRegionStable] = region
 	}
 
+	// The storage-node slot labels (kube.LabelStorageNodeUUIDPrefix) are left
+	// out on purpose. kubelet records these keys in the CSINode once, at
+	// registration, and the operator adds and removes the slot labels as
+	// storage nodes come and go: a key added later never reaches the CSINode,
+	// and one removed later stays in it, which external-provisioner answers by
+	// failing CreateVolume for every claim on this worker (#1090). The
+	// controller reads them off the selected Node at CreateVolume time instead.
 	for key, val := range node.Labels {
 		if strings.HasPrefix(key, kube.LabelPoolPrefix) && val == kube.LabelPoolAllowed {
-			segments[key] = val
-		}
-		if strings.HasPrefix(key, csicommon.TopologyKeyStorageNodeUUIDPrefix) {
 			segments[key] = val
 		}
 	}
