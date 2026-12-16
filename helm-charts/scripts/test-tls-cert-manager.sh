@@ -60,9 +60,12 @@ operator_env() {
 
 # operator_has_arg reports yes when the operator container carries the argument.
 operator_has_arg() {
-  if "$YQ" -N "select(.kind == \"Deployment\" and .metadata.name == \"simplyblock-operator\")
-    | .spec.template.spec.containers[] | select(.name == \"manager\") | .args[]" <<<"$1" |
-    grep -qxFe "$2"; then
+  # The arguments are captured before grep reads them: grep -q closes the pipe at
+  # its first match, and under pipefail the writer's broken pipe would fail it.
+  local args
+  args="$("$YQ" -N "select(.kind == \"Deployment\" and .metadata.name == \"simplyblock-operator\")
+    | .spec.template.spec.containers[] | select(.name == \"manager\") | .args[]" <<<"$1")"
+  if grep -qxFe "$2" <<<"$args"; then
     echo yes
   else
     echo no
