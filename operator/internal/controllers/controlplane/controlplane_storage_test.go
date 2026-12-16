@@ -396,3 +396,18 @@ func TestTheOperatorMayWriteOnlyThePluginsDaemonSet(t *testing.T) {
 		t.Fatalf("binding = %+v", binding)
 	}
 }
+
+// external-provisioner answers a ResourceExhausted on a WaitForFirstConsumer
+// claim by removing the claim's selected-node annotation, so the scheduler
+// picks another node. That is an update of the claim (U-122).
+func TestThePluginCanSendAClaimBackToTheScheduler(t *testing.T) {
+	var verbs []string
+	for _, rule := range localStorageClusterRole().Rules {
+		if slices.Contains(rule.Resources, "persistentvolumeclaims") {
+			verbs = append(verbs, rule.Verbs...)
+		}
+	}
+	if !slices.Contains(verbs, "update") {
+		t.Fatalf("persistentvolumeclaims verbs = %v, want update", verbs)
+	}
+}
