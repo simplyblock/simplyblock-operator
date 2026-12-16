@@ -148,6 +148,7 @@ spec:
                       enum:
                         - ext4
                         - xfs
+                        - pnfs
                       type: string
                     iops:
                       format: int32
@@ -203,6 +204,10 @@ spec:
                       rule: '!has(self.stripeWidth) || self.stripeWidth < 2 || !((has(self.enableClientCompression) && self.enableClientCompression) || (has(self.enableClientDeduplication) && self.enableClientDeduplication))'
                     - message: a striped volume (stripeWidth of 2 or more) cannot be replicated
                       rule: '!has(self.stripeWidth) || self.stripeWidth < 2 || !(has(self.enableReplication) && self.enableReplication)'
+                    - message: 'a pNFS pool (filesystem: pnfs) cannot be striped'
+                      rule: '!has(self.filesystem) || self.filesystem != ''pnfs'' || !has(self.stripeWidth) || self.stripeWidth < 2'
+                    - message: 'a pNFS pool (filesystem: pnfs) cannot use client-side compression or deduplication'
+                      rule: '!has(self.filesystem) || self.filesystem != ''pnfs'' || !((has(self.enableClientCompression) && self.enableClientCompression) || (has(self.enableClientDeduplication) && self.enableClientDeduplication))'
               required:
                 - clusterRef
               type: object
@@ -213,6 +218,8 @@ spec:
                   rule: '!has(oldSelf.storageClass) || has(self.storageClass)'
                 - message: allowedNodes requires volumeDefaults.enableDHCHAP to be true
                   rule: '!has(self.allowedNodes) || size(self.allowedNodes) == 0 || (has(self.volumeDefaults) && has(self.volumeDefaults.enableDHCHAP) && self.volumeDefaults.enableDHCHAP)'
+                - message: 'a pNFS pool (volumeDefaults.filesystem: pnfs) cannot restrict allowedNodes, because the metadata server could not authenticate to its volumes'
+                  rule: '!has(self.allowedNodes) || size(self.allowedNodes) == 0 || !has(self.volumeDefaults) || !has(self.volumeDefaults.filesystem) || self.volumeDefaults.filesystem != ''pnfs'''
             status:
               properties:
                 activeOpsRef:
