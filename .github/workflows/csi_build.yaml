@@ -40,7 +40,7 @@ jobs:
         arch: [amd64, arm64]
     steps:
     - name: Check out code
-      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
     # Docker Hub, ECR Public, and Quay.io are public registries, so only a
     # release run (one that names a version) logs in and pushes there. A
@@ -61,7 +61,7 @@ jobs:
         internal-password: ${{ secrets.INTERNAL_PASSWORD }}
 
     - name: Set up Docker Buildx
-      uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
     # Rebuilds the OS package layer once a day, in step with the daily image scan.
     - name: Set the package layer cache key
@@ -71,7 +71,7 @@ jobs:
     # the login step above.
     - name: Build and push by digest
       id: build
-      uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+      uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
       with:
         context: .
         file: csi-driver/deploy/image/Dockerfile
@@ -85,7 +85,7 @@ jobs:
       run: mkdir -p digests && echo "${{ steps.build.outputs.digest }}" > "digests/${{ matrix.arch }}"
 
     - name: Upload the digest
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: spdkcsi-digest-${{ matrix.arch }}
         path: digests/${{ matrix.arch }}
@@ -99,7 +99,7 @@ jobs:
       image: ${{ steps.image.outputs.ref }}
     steps:
     - name: Check out code
-      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
     # Docker Hub, ECR Public, and Quay.io are public registries, so only a
     # release run (one that names a version) logs in and pushes there. A
@@ -120,7 +120,7 @@ jobs:
         internal-password: ${{ secrets.INTERNAL_PASSWORD }}
 
     - name: Set up Docker Buildx
-      uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
     # Sanitizes the branch name into a tag, and fails a branch build whose name
     # would overwrite a release tag before anything is pushed under it.
@@ -151,7 +151,7 @@ jobs:
 
     - name: Extract metadata
       id: meta
-      uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
+      uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
       with:
         images: ${{ steps.registries.outputs.images }}
         tags: |
@@ -215,7 +215,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - name: Check out code
-      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
     # Docker Hub, ECR Public, and Quay.io are public registries, so only a
     # release run (one that names a version) logs in and pushes there. A
@@ -236,10 +236,10 @@ jobs:
         internal-password: ${{ secrets.INTERNAL_PASSWORD }}
 
     - name: Set up QEMU
-      uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
+      uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
 
     - name: Set up Docker Buildx
-      uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
     # Sanitizes the branch name into a tag, and fails a branch build whose name
     # would overwrite a release tag before anything is pushed under it.
@@ -270,7 +270,7 @@ jobs:
 
     - name: Extract metadata
       id: meta
-      uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
+      uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
       with:
         images: ${{ steps.registries.outputs.images }}
         flavor: |
@@ -284,7 +284,7 @@ jobs:
           type=sha,prefix=pnfs-mds-${{ steps.image_tag.outputs.tag }}-,format=short,enable=${{ github.event_name == 'push' }}
 
     - name: Build and push
-      uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+      uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
       with:
         context: .
         file: csi-driver/deploy/image/Dockerfile.mds

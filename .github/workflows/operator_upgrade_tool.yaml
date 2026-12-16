@@ -71,7 +71,7 @@ jobs:
       # ref the run started from, so a manual run from main for an older
       # release uploads that release's tool.
       - name: Checkout repository
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
         with:
           ref: ${{ inputs.ref || inputs.version || github.ref }}
 
@@ -89,7 +89,7 @@ jobs:
           fi
 
       - name: Set up Go
-        uses: actions/setup-go@41dfa10bad2bb2ae585af6ee5bb4d7d973ad74ed # v5
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v5
         with:
           go-version-file: operator/go.mod
           cache-dependency-path: operator/go.sum
@@ -112,7 +112,7 @@ jobs:
       # The Makefile adds .exe for Windows, so the glob takes the one binary
       # the build wrote, whatever its suffix.
       - name: Upload the binary
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: simplyblock-upgrade-${{ matrix.goos }}-${{ matrix.goarch }}
           path: operator/build/simplyblock-upgrade-${{ matrix.goos }}-${{ matrix.goarch }}*
@@ -167,12 +167,12 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
         with:
           ref: ${{ inputs.ref || inputs.version || github.ref }}
 
       - name: Set up Go
-        uses: actions/setup-go@41dfa10bad2bb2ae585af6ee5bb4d7d973ad74ed # v5
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v5
         with:
           go-version-file: operator/go.mod
           cache-dependency-path: operator/go.sum
