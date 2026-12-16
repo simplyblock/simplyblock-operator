@@ -33,10 +33,10 @@
 # Usage: capture-host.sh [--region <bytes>] [--include-mounted] [--output <file> | --stdout] [device ...]
 #
 # On OpenShift, run it on a node and stream the archive back in one step:
-#   oc debug node/<node> -q --no-stdin=false -- chroot /host bash -s -- --stdout < capture-host.sh > <node>.tar.gz
-# --no-stdin=false is what sends the script to the node: oc debug passes no stdin
-# to a command by default, and bash then runs an empty script and exits 0, which
-# leaves an empty archive file and no error.
+#   oc debug node/<node> -q --no-tty=true -- chroot /host bash -s -- --stdout < capture-host.sh > <node>.tar.gz
+# --no-tty=true is what sends the script to the node: given a command, oc debug
+# drops stdin unless a TTY flag is set, whatever --no-stdin says, and bash then
+# runs an empty script and exits 0, which leaves an empty archive and no error.
 
 set -euo pipefail
 

@@ -46,10 +46,11 @@
 # The output argument then names only the archive's top-level directory. It is
 # how the device mode is run on an OpenShift node, which the archive never has
 # to be copied off:
-#   oc debug node/<node> -q --no-stdin=false -- chroot /host bash -s -- \
+#   oc debug node/<node> -q --no-tty=true -- chroot /host bash -s -- \
 #       --stdout --device /dev/<disk> capture <name> < capture-image.sh > capture.tar.gz
-# --no-stdin=false is what sends the script to the node: oc debug passes no stdin
-# to a command by default, and bash then runs an empty script and exits 0.
+# --no-tty=true is what sends the script to the node: given a command, oc debug
+# drops stdin unless a TTY flag is set, whatever --no-stdin says, and bash then
+# runs an empty script and exits 0.
 #
 # Usage: capture-image.sh [--region <bytes>] [--wipe] [--fill] [--stdout] <output-dir|archive.tar.gz> [name ...]
 #        capture-image.sh [--region <bytes>] [--stdout] --device <path> <output-dir|archive.tar.gz> <name> [note]

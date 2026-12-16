@@ -36,11 +36,12 @@
 #
 # On OpenShift, run it on every node, a dry run first:
 #   for n in $(oc get nodes -l node-role.kubernetes.io/worker -o name); do
-#     oc debug "$n" -q --no-stdin=false -- chroot /host bash -s -- < release-bluestore.sh
+#     oc debug "$n" -q --no-tty=true -- chroot /host bash -s -- < release-bluestore.sh
 #   done
-# then again with "bash -s -- --apply". --no-stdin=false is what sends the
-# script to the node: oc debug passes no stdin to a command by default, and bash
-# then runs an empty script and exits 0 without a word.
+# then again with "bash -s -- --apply".
+# --no-tty=true is what sends the script to the node: given a command, oc debug
+# drops stdin unless a TTY flag is set, whatever --no-stdin says, and bash then
+# runs an empty script and exits 0 without a word.
 
 set -euo pipefail
 
