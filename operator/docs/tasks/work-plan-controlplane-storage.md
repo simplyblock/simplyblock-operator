@@ -202,7 +202,7 @@ Replace `choosesEBSClass` in `operator/internal/controllers/controlplane/prerequ
 **Acceptance criteria**
 
 - [ ] U-41 to U-47, U-76 to U-78, U-80 to U-83, and U-104 to U-108 pass
-- [ ] `TestEKSWantsTheEBSDriverAndAGP3ClassInsteadOfLocalPath` and `TestTheEBSClassIsChosenOnlyOnEKSBeforeTheDatabaseExists` pass unchanged
+- [ ] `TestEKSWantsTheEBSDriverAndAGP3ClassInsteadOfLocalPath` and `TestTheEBSClassIsChosenOnlyOnEKSBeforeTheDatabaseExists` pass with their bodies unchanged. Their EKS nodes carry an `aws://` providerID, as every EKS node does, because EKS without a provider is not allowlisted (U-108)
 
 ### W-10 — Add the ApplyingStorage and AwaitingStorage install steps
 

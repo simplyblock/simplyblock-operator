@@ -4,7 +4,7 @@
 // Tests for the control plane's volumes on Amazon EKS: before the database
 // exists, the operator brings the EBS CSI driver and a gp3 class of it and
 // records the class; a stated class, another distribution, or a database that
-// exists already keeps the behaviour from before.
+// exists already keeps the behavior from before.
 
 package controlplane
 
@@ -25,10 +25,13 @@ import (
 )
 
 func eksNode(name string) *corev1.Node {
-	return &corev1.Node{ObjectMeta: metav1.ObjectMeta{
-		Name:   name,
-		Labels: map[string]string{"eks.amazonaws.com/nodegroup": "system"},
-	}}
+	return &corev1.Node{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:   name,
+			Labels: map[string]string{"eks.amazonaws.com/nodegroup": "system"},
+		},
+		Spec: corev1.NodeSpec{ProviderID: "aws:///us-east-1a/i-" + name},
+	}
 }
 
 func plainNode(name string) *corev1.Node {

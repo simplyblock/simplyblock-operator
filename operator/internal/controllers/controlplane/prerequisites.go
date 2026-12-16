@@ -15,13 +15,8 @@ import (
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/api/meta"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
-
-	"github.com/simplyblock/atlas/inventory"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/prerequisites"
@@ -170,33 +165,11 @@ func (r *ControlPlaneReconciler) ensurePrerequisites(
 
 // choosesEBSClass reports whether this control plane's volumes are to come
 // from a gp3 class of the EBS CSI driver: on Amazon EKS, when neither the spec
-// nor an earlier choice names a class, and only before the database exists. A
-// control plane installed before the operator chose classes keeps the class
-// its volumes were claimed from, because they cannot move.
+// nor an earlier choice names a class, and only before the database exists
+// (chooseStorageClass).
 func (r *ControlPlaneReconciler) choosesEBSClass(ctx context.Context, cp *simplyblockv1alpha2.ControlPlane) (bool, error) {
-	if storageClassOf(cp) != "" {
-		return false, nil
-	}
-	var nodes corev1.NodeList
-	if err := r.List(ctx, &nodes); err != nil {
-		return false, fmt.Errorf("listing nodes to tell the Kubernetes distribution: %w", err)
-	}
-	if inventory.DetectEnvironment(nil, nodes.Items).Distribution != inventory.DistributionEKS {
-		return false, nil
-	}
-	fdb := &unstructured.Unstructured{}
-	fdb.SetGroupVersionKind(fdbClusterGVK)
-	err := r.Get(ctx, client.ObjectKey{Namespace: cp.Namespace, Name: ComponentFDBCluster}, fdb)
-	switch {
-	case err == nil:
-		return false, nil
-	case apierrors.IsNotFound(err), meta.IsNoMatchError(err):
-		// The FoundationDB CRDs are themselves a prerequisite, so on a fresh
-		// cluster the kind may not be served yet, and nothing of it exists.
-		return true, nil
-	default:
-		return false, fmt.Errorf("reading the FoundationDB cluster: %w", err)
-	}
+	choice, err := r.chooseStorageClass(ctx, cp)
+	return choice.viaEBS, err
 }
 
 // recordStorageClass writes the gp3 class chosen for the control plane's
