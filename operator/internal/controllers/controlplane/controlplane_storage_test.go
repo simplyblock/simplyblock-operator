@@ -432,3 +432,17 @@ func TestThePluginMountsTheHostsEtcAndNothingBelowIt(t *testing.T) {
 		t.Fatalf("the host's /etc is not mounted as an existing directory: %+v", etc)
 	}
 }
+
+// The plugin runs from the operator's tag, which on a development build is a
+// moving one, so it is pulled the way the control plane's own images are
+// (U-129).
+func TestThePluginIsPulledLikeTheControlPlane(t *testing.T) {
+	for _, policy := range []corev1.PullPolicy{corev1.PullAlways, corev1.PullIfNotPresent} {
+		cp := localControlPlane()
+		cp.Spec.Source.Local.ImagePullPolicy = policy
+		c := containerNamed(t, storageDaemonSetFor(t, cp), localStoragePluginContainer)
+		if c.ImagePullPolicy != policy {
+			t.Errorf("spec policy %s: plugin pulls %q", policy, c.ImagePullPolicy)
+		}
+	}
+}

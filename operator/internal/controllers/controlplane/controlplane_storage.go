@@ -368,9 +368,12 @@ func localStoragePlugin(cp *simplyblockv1alpha2.ControlPlane, ref string) corev1
 	reserve := cp.Spec.Source.Local.LocalStorage.ReservePercentOrDefault()
 	bidirectional := ptr.To(corev1.MountPropagationBidirectional)
 	return corev1.Container{
-		Name:    localStoragePluginContainer,
-		Image:   ref,
-		Command: []string{localStorageEntrypoint},
+		Name:  localStoragePluginContainer,
+		Image: ref,
+		// The operator's tag is a moving one on a development build, so the
+		// plugin is pulled the way the control plane's images are.
+		ImagePullPolicy: pullPolicyOf(cp.Spec.Source.Local),
+		Command:         []string{localStorageEntrypoint},
 		Args: []string{
 			"--endpoint=" + csiSocket,
 			"--node-id=$(NODE_NAME)",
