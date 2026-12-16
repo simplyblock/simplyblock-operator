@@ -20,7 +20,7 @@ func (HostFS) Usage(path string) (int64, int64, error) {
 	if err := unix.Statfs(path, &st); err != nil {
 		return 0, 0, err
 	}
-	unit := int64(st.Frsize)
+	unit := st.Frsize
 	return int64(st.Blocks) * unit, int64(st.Bavail) * unit, nil
 }
 
