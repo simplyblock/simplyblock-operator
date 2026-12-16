@@ -85,19 +85,6 @@ spec:
               consistencyGroupName:
                 maxLength: 63
                 type: string
-              maxAge:
-                pattern: ^[1-9]\d*[mhdw]$
-                type: string
-                x-kubernetes-validations:
-                - message: field is immutable
-                  rule: self == oldSelf
-              maxVersions:
-                format: int32
-                minimum: 0
-                type: integer
-                x-kubernetes-validations:
-                - message: field is immutable
-                  rule: self == oldSelf
               schedule:
                 pattern: ^(\d+[mhdw],\d+)( +\d+[mhdw],\d+)*$
                 type: string
@@ -110,10 +97,6 @@ spec:
             x-kubernetes-validations:
             - message: field schedule is immutable once set
               rule: '!has(oldSelf.schedule) || has(self.schedule)'
-            - message: field maxVersions is immutable once set
-              rule: '!has(oldSelf.maxVersions) || has(self.maxVersions)'
-            - message: field maxAge is immutable once set
-              rule: '!has(oldSelf.maxAge) || has(self.maxAge)'
             - message: 'set at most one of claimSelector and consistencyGroupName:
                 a policy backs up either independent claims or one whole consistency
                 group'
@@ -129,14 +112,6 @@ spec:
                 reads it only when the policy is created, so a value added later would
                 be ignored'
               rule: has(self.schedule) == has(oldSelf.schedule)
-            - message: 'spec.maxVersions cannot be set after creation: the control
-                plane reads it only when the policy is created, so a value added later
-                would be ignored'
-              rule: has(self.maxVersions) == has(oldSelf.maxVersions)
-            - message: 'spec.maxAge cannot be set after creation: the control plane
-                reads it only when the policy is created, so a value added later would
-                be ignored'
-              rule: has(self.maxAge) == has(oldSelf.maxAge)
           status:
             properties:
               attachedClaims:
@@ -191,6 +166,14 @@ spec:
                 type: string
               policyID:
                 type: string
+              retention:
+                properties:
+                  maxAge:
+                    type: string
+                  maxVersions:
+                    format: int32
+                    type: integer
+                type: object
             type: object
         required:
         - spec

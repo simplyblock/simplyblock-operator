@@ -85,6 +85,8 @@ func BuildEndpointClient(caPath, certPath, keyPath string) (*http.Client, error)
 		pool.AppendCertsFromPEM(caPEM)
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
+	// TLS 1.2 floor: the endpoint is user-supplied and may sit behind a TLS 1.2-only
+	// proxy. TLS 1.3 and post-quantum key exchange are still negotiated when offered.
 	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool}
 	c := &http.Client{Transport: transport, Timeout: 30 * time.Second}
 	if err := applyClientCertificate(c, certPath, keyPath); err != nil {
@@ -121,7 +123,7 @@ func buildServiceAPIClient(serviceName, namespace, caPath string) (*http.Client,
 	return &http.Client{
 		Transport: &http.Transport{
 			TLSClientConfig: &tls.Config{
-				MinVersion: tls.VersionTLS12,
+				MinVersion: tls.VersionTLS13,
 				RootCAs:    pool,
 				ServerName: fmt.Sprintf("%s.%s.svc", serviceName, namespace),
 			},

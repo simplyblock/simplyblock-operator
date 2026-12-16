@@ -77,10 +77,8 @@ func ActivationNodeCountViolation(
 				"cluster has %d", scheme, minimum, nodes)
 	}
 	return fmt.Sprintf(
-		"the cluster's stripe is %s, which needs at least %d storage nodes (%d to place "+
-			"a stripe across and %d to rebuild onto after a failure), and the cluster "+
-			"has %d", scheme, minimum, scheme.DataChunks+scheme.ParityChunks,
-		scheme.ParityChunks, nodes)
+		"the cluster's stripe is %s, which needs at least %d storage nodes (%s), and "+
+			"the cluster has %d", scheme, minimum, erasurecoding.NodeTiersPhrase(scheme), nodes)
 }
 
 // stripeNodesReady gates an activation on the cluster having the storage nodes
@@ -119,8 +117,7 @@ func (r *StorageClusterOpsReconciler) stripeNodesReady(
 	return false, nil
 }
 
-// storageNodeCount is how many storage nodes belong to one cluster on this
-// site. A remote node is the peer site's and is not counted.
+// storageNodeCount is how many storage nodes belong to one cluster.
 func storageNodeCount(
 	ctx context.Context, c client.Client, namespace, clusterName string,
 ) (int, error) {
@@ -130,7 +127,7 @@ func storageNodeCount(
 	}
 	count := 0
 	for i := range nodes.Items {
-		if nodes.Items[i].Spec.ClusterRef == clusterName && !nodes.Items[i].IsRemote() {
+		if nodes.Items[i].Spec.ClusterRef == clusterName {
 			count++
 		}
 	}

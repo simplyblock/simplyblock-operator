@@ -110,10 +110,6 @@ type StorageClusterReconciler struct {
 	API       ControlPlane
 	Namespace string
 
-	// SiteLink, when set, checks whether the other site's operator answers over
-	// the site link, for status.stretched.siteLink. Nil runs no check.
-	SiteLink SiteLinkProber
-
 	// Clusters is the cluster stream's cache, which is where every
 	// steady-state reading comes from (§4.4). It is root-scoped, so no
 	// reconciler opens it; it is optional, and a deployment without the
@@ -225,14 +221,6 @@ type CSIClusterEntry struct {
 	// across fail-overs, and the chain of relationships behind it alternates
 	// between the sites.
 	Local bool `json:"local,omitempty"`
-	// Sync marks a sync-replication cluster, whose volumes are served from the
-	// site their store is led from, so the driver's node plugin gates staging
-	// on that site rather than taking the async path.
-	Sync bool `json:"sync,omitempty"`
-	// Site is the backend site of the Kubernetes cluster this driver runs on,
-	// set for a sync cluster that is one site of a stretched cluster, so a node
-	// plugin knows its site without reading its Node.
-	Site string `json:"site,omitempty"`
 	// Peer marks an entry a ReplicationPair registered for its target cluster
 	// on another control plane (ReplicationPair.spec.peer): ClusterEndpoint is
 	// that control plane's. This site's control plane does not list the
@@ -350,14 +338,6 @@ func (r *StorageClusterReconciler) create(
 			}
 		}
 		return r.claim(ctx, cluster)
-	}
-
-	// A follower never creates the cluster: it waits for the one its leader
-	// creates, for as long as that takes, so its wait is not bounded by the
-	// step deadline (stretched.go).
-	if cluster.IsStretchedFollower() &&
-		machine.CurrentState() == simplyblockv1alpha2.StorageClusterStepCheckingControlPlane {
-		return r.awaitLeader(ctx, cluster, machine)
 	}
 
 	if machine.TimeoutReached() {
@@ -552,12 +532,6 @@ type adoption struct {
 	NDCS   int
 	NPCS   int
 	FTT    int
-	// SyncReplication is whether the adopted cluster spans two sites, which a
-	// follower requires of the cluster it joins.
-	SyncReplication bool
-	// LeaderSite is the site the cluster record names as leader, which a
-	// follower refuses when it is its own.
-	LeaderSite string
 	// FlexGeometry is whether the cluster was created with flex geometry,
 	// which adoption refuses when the spec states otherwise.
 	FlexGeometry bool
@@ -581,19 +555,6 @@ func (r *StorageClusterReconciler) adopt(
 	found, ok, err := r.upgradeClaim(ctx, cluster)
 	if err != nil {
 		return ctrl.Result{RequeueAfter: clusterRetry}, err
-	}
-	if !ok && cluster.IsStretchedFollower() {
-		// The credentials were withdrawn after the step was entered. A follower
-		// has no other way in: adoption by name carries no cluster secret, and
-		// restarting creation would post one.
-		return ctrl.Result{RequeueAfter: clusterRetry}, r.noteOnce(ctx, cluster,
-			corev1.EventTypeNormal, PeerClusterMissing, fmt.Sprintf(
-				"follower site: waiting for the hub to deliver the credentials to adopt backend cluster %s in Secret %s",
-				cluster.Name, upgradeSecretName(cluster)))
-	}
-	if refusal := refuseFollowerAdoption(cluster, found); ok && refusal != "" {
-		return ctrl.Result{RequeueAfter: clusterRetry}, r.noteOnce(ctx, cluster,
-			corev1.EventTypeWarning, SyncReplicationMismatch, refusal)
 	}
 	if !ok {
 		entry, listed, err := r.API.ClusterByName(ctx, cluster.Name)
@@ -624,6 +585,20 @@ func (r *StorageClusterReconciler) adopt(
 		}
 	}
 	return r.persist(ctx, cluster, found, true)
+}
+
+// noteOnce writes message to status and raises it as an event, but only when
+// it changed, so a hold that requeues every pass leaves one event rather than
+// one per pass.
+func (r *StorageClusterReconciler) noteOnce(
+	ctx context.Context, cluster *simplyblockv1alpha2.StorageCluster,
+	eventType, reason, message string,
+) error {
+	if cluster.Status.Message == message {
+		return nil
+	}
+	r.Recorder.Eventf(cluster, nil, eventType, reason, reason, "%s", message)
+	return r.note(ctx, cluster, message)
 }
 
 // refuseFlexGeometryMismatch is the reason a cluster cannot be adopted for its
@@ -686,7 +661,6 @@ func (r *StorageClusterReconciler) upgradeClaim(
 		UUID: reading.ID, Secret: clusterSecret, NQN: reading.NQN,
 		Status: reading.Status, NDCS: reading.NDCS, NPCS: reading.NPCS,
 		FTT: reading.MaxFaultTolerance, Names: reading.WorkloadNames,
-		SyncReplication: reading.SyncReplication, LeaderSite: reading.LeaderSite,
 		FlexGeometry: reading.FlexGeometry,
 	}, true, nil
 }
@@ -747,7 +721,7 @@ func (r *StorageClusterReconciler) persist(
 	if err := r.writeClusterSecret(ctx, cluster, found); err != nil {
 		return ctrl.Result{RequeueAfter: clusterRetry}, r.note(ctx, cluster, err.Error())
 	}
-	if err := r.upsertCSICredentials(ctx, cluster, found.UUID, found.Secret); err != nil {
+	if err := r.upsertCSICredentials(ctx, found.UUID, found.Secret); err != nil {
 		return ctrl.Result{RequeueAfter: clusterRetry}, r.note(ctx, cluster, err.Error())
 	}
 
@@ -838,7 +812,7 @@ func (r *StorageClusterReconciler) sync(
 
 	secret, err := r.clusterSecret(ctx, cluster)
 	if err == nil && secret != "" {
-		if err := r.upsertCSICredentials(ctx, cluster, cluster.Status.UUID, secret); err != nil {
+		if err := r.upsertCSICredentials(ctx, cluster.Status.UUID, secret); err != nil {
 			log.Error(err, "the CSI credentials entry could not be restored",
 				"cluster", cluster.Name)
 			return ctrl.Result{RequeueAfter: clusterResync}, nil
@@ -866,14 +840,7 @@ func (r *StorageClusterReconciler) sync(
 	serviceClasses, serviceClassesRead := r.applyServiceClasses(readCtx, cluster)
 	array := r.reconcileArray(ctx, readCtx, cluster)
 
-	stretched, err := r.stretchedStatus(ctx, cluster, reading)
-	if err != nil {
-		log.Error(err, "the stretched status could not be computed", "cluster", cluster.Name)
-		return ctrl.Result{RequeueAfter: clusterResync}, nil
-	}
-	r.recordLeaderSite(readCtx, cluster, reading)
-	r.recordBackupConfig(readCtx, cluster)
-	before := cluster.Status.Stretched.DeepCopy()
+	r.recordBackupConfig(readCtx, cluster, reading)
 	previousStatus := cluster.Status.Status
 
 	ftt := int32(reading.MaxFaultTolerance) //nolint:gosec // a fault tolerance is a small count
@@ -890,7 +857,6 @@ func (r *StorageClusterReconciler) sync(
 		status.MaxConcurrentWorkerRestarts = statedWorkerCap(cluster.Spec.MaxConcurrentWorkerRestarts)
 		status.Phase = phaseFor(reading.Status, reading.Rebalancing, reading.Shrinking)
 		status.Tasks = tasks
-		status.Stretched = stretched
 		if serviceClassesRead {
 			status.ServiceClasses = serviceClasses
 		}
@@ -908,7 +874,6 @@ func (r *StorageClusterReconciler) sync(
 	}
 	problems.Announce(r.Recorder, cluster, floorChange)
 	observeProblems(cluster, openProblems)
-	r.announceStretched(cluster, before, stretched)
 	r.announceStatus(cluster, previousStatus, ftt)
 	r.observePhase(cluster)
 	return ctrl.Result{RequeueAfter: clusterResync}, nil
@@ -993,14 +958,13 @@ func (r *StorageClusterReconciler) reading(
 		NDCS:              response.NDCS,
 		NPCS:              response.NPCS,
 		MaxFaultTolerance: response.MaxFaultTolerance,
-		SyncReplication:   response.SyncReplication,
-		LostSite:          response.LostSite,
-		LostSiteState:     response.LostSiteState,
-		LeaderSite:        response.LeaderSite,
 
 		WriteProtectionV2:     response.WriteProtectionV2,
 		DefaultSpdkImage:      response.DefaultSpdkImage,
 		DefaultSpdkProxyImage: response.DefaultSpdkProxyImage,
+
+		BackupConfigured:    response.BackupConfigured,
+		BackupStoreChanging: response.BackupStoreChanging,
 	}, nil
 }
 
@@ -1187,15 +1151,10 @@ func (r *StorageClusterReconciler) teardown(
 		if secret, err := r.clusterSecret(ctx, cluster); err == nil && secret != "" {
 			deleteCtx = webapi.WithBearerToken(ctx, secret)
 		}
-		// A follower's backend cluster is its leader's, with every node of both
-		// sites in it, so deleting the follower's object lets go of it rather
-		// than deleting it.
-		if !cluster.IsStretchedFollower() {
-			if err := r.API.DeleteCluster(deleteCtx, uuid); err != nil && !r.backendClusterGone(ctx, uuid) {
-				log.Error(err, "the cluster could not be deleted; retrying",
-					"cluster", cluster.Name, "uuid", uuid)
-				return ctrl.Result{RequeueAfter: clusterRetry}, nil
-			}
+		if err := r.API.DeleteCluster(deleteCtx, uuid); err != nil && !r.backendClusterGone(ctx, uuid) {
+			log.Error(err, "the cluster could not be deleted; retrying",
+				"cluster", cluster.Name, "uuid", uuid)
+			return ctrl.Result{RequeueAfter: clusterRetry}, nil
 		}
 		if err := r.removeCSICredentials(ctx, uuid); err != nil {
 			log.Error(err, "the CSI credentials entry could not be removed; retrying",
@@ -1272,8 +1231,6 @@ func (r *StorageClusterReconciler) creationParams(
 		CRPlural:            "storageclusters",
 		ClientDataNIC:       cluster.Spec.ClientDataIfname,
 		NvmfBasePort:        ptr.IntFrom(cluster.Spec.NvmfBasePort, 4420),
-		RPCBasePort:         ptr.IntFrom(cluster.Spec.RpcBasePort, 8080),
-		SnodeAPIPort:        ptr.IntFrom(cluster.Spec.SnodeApiPort, 50001),
 		Backup:              backup,
 		KMS:                 kms,
 		EnableFailureDomain: ptr.BoolFromOrFalse(cluster.Spec.EnableFailureDomains),
@@ -1286,8 +1243,6 @@ func (r *StorageClusterReconciler) creationParams(
 		MultiAttach:         cluster.Spec.MultiAttach != nil,
 		FaultTolerance:      multiAttachFaultTolerance(cluster.Spec.MultiAttach),
 		FlexGeometry:        ptr.BoolFromOrFalse(cluster.Spec.FlexGeometry),
-		SyncReplication:     ptr.BoolFromOrFalse(cluster.Spec.EnableSyncReplication),
-		LeaderSite:          creatingLeaderSite(cluster),
 	}, nil
 }
 
@@ -1378,19 +1333,28 @@ func (r *StorageClusterReconciler) backupConfig(
 	}, nil
 }
 
-// recordBackupConfig sends spec.backup to the control plane. Whether that is
-// still necessary is not tracked anywhere of this reconciler's own: spec.backup
-// is settable once, so its presence already says everything there is to say --
-// set, or not -- and a cluster that had it sent already (at creation, or by an
-// earlier pass of this one) answers with errs.ErrAlreadyExists, which is the
-// ordinary outcome of every such pass and carries nothing to report.
+// recordBackupConfig sends spec.backup to the control plane on every pass.
+// Whether that is still necessary is not tracked anywhere of this reconciler's
+// own: the control plane compares it with the store it holds and answers
+// whether this send started anything. The cluster's own store again -- every
+// pass after the one that set it -- changes nothing and is no news.
 //
-// The StorageCluster validating webhook refuses a content change to an
-// already-configured spec.backup before it ever reaches here, so a 400 past
-// that point is a genuine refusal -- an invalid location or credentials, not
-// a change the webhook let through -- and is reported rather than swallowed.
+// A send that starts something is reported once: a first store as
+// BackupConfigured, an edited one on a cluster that already has a store as
+// BackupStoreChangeStarted, the control plane then moving the store in the
+// background (status.tasks shows the move). A control plane that predates
+// moves answers a first store as "nothing changed", which reading -- taken
+// before the send -- tells apart: the cluster had no store, so this send set
+// it.
+//
+// A conflict (errs.ErrAlreadyExists) is a move already in progress, or a
+// control plane that predates moves and holds a store; the webhook refuses
+// the edits that would meet either, so the conflict is a pass's ordinary
+// answer and silent. A 400 past the webhook is a genuine refusal -- an invalid
+// location or credentials, or a store that changes how the existing objects
+// are read -- and is reported rather than swallowed.
 func (r *StorageClusterReconciler) recordBackupConfig(
-	ctx context.Context, cluster *simplyblockv1alpha2.StorageCluster,
+	ctx context.Context, cluster *simplyblockv1alpha2.StorageCluster, reading subscriptions.ClusterDTO,
 ) {
 	if cluster.Spec.Backup == nil {
 		return
@@ -1405,7 +1369,8 @@ func (r *StorageClusterReconciler) recordBackupConfig(
 	if backup == nil {
 		return
 	}
-	if err := r.API.SetClusterBackupConfig(ctx, cluster.Status.UUID, *backup); err != nil {
+	started, err := r.API.SetClusterBackupConfig(ctx, cluster.Status.UUID, *backup)
+	if err != nil {
 		if errors.Is(err, errs.ErrAlreadyExists) {
 			return
 		}
@@ -1413,8 +1378,16 @@ func (r *StorageClusterReconciler) recordBackupConfig(
 			"the backup location was refused: %s", err)
 		return
 	}
-	r.Recorder.Eventf(cluster, nil, corev1.EventTypeNormal, BackupConfigured, BackupConfigured,
-		"the cluster's backup location is now configured")
+	switch {
+	case started && reading.BackupConfigured:
+		r.Recorder.Eventf(cluster, nil, corev1.EventTypeNormal, BackupStoreChangeStarted, BackupStoreChangeStarted,
+			"moving the backup store to bucket %s: the objects of the old bucket are copied there, and "+
+				"backups, restores, and deletes wait until the move ends; the old bucket is left as it is",
+			backup.BucketName)
+	case started || !reading.BackupConfigured:
+		r.Recorder.Eventf(cluster, nil, corev1.EventTypeNormal, BackupConfigured, BackupConfigured,
+			"the cluster's backup location is now configured")
+	}
 }
 
 // kmsConfig is the key store's endpoint. The regrouping under spec.kms is
@@ -1516,7 +1489,7 @@ func ReadClusterSecret(
 // dropped. Until this, the cross-registration was a manual merge of the
 // sites' secrets (realbed `deploy.sh csi`).
 func (r *StorageClusterReconciler) upsertCSICredentials(
-	ctx context.Context, cluster *simplyblockv1alpha2.StorageCluster, clusterID, clusterSecret string,
+	ctx context.Context, clusterID, clusterSecret string,
 ) error {
 	endpoint := r.API.Endpoint(ctx)
 	peers, err := r.API.Clusters(ctx)
@@ -1533,8 +1506,6 @@ func (r *StorageClusterReconciler) upsertCSICredentials(
 			ClusterEndpoint: endpoint,
 			ClusterSecret:   clusterSecret,
 			Local:           true,
-			Sync:            ptr.BoolFromOrFalse(cluster.Spec.EnableSyncReplication),
-			Site:            cluster.StretchedSite(),
 		}, peers, err == nil, remoteClusterIDs(ctx, r.Client, r.Namespace))
 	})
 }

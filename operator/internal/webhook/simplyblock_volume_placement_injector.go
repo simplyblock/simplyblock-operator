@@ -191,11 +191,13 @@ func (h *SimplyblockVolumePlacementInjector) selectPrimaryNode(
 		return "", false
 	}
 
-	// Auto-placement is independent of auto-rebalancing (spec.Enabled): a cluster
-	// may want load-aware initial placement without ongoing migrations, or vice
-	// versa. What placement does require is latency measurement — it ranks nodes by
-	// the same latency-deviation signal — so it is gated on LatencyBenchmarkEnabled
-	// (opt-in, default false), not on the rebalancing Enabled flag.
+	// Auto-placement is independent of auto-rebalancing
+	// (spec.enableVolumeAutoPlacement): a cluster may want load-aware initial
+	// placement without ongoing migrations, or the other way round. What placement
+	// does require is latency measurement, because it ranks nodes by the same
+	// latency-deviation signal, so it is gated on
+	// spec.volumeAutoPlacement.enableLatencyBenchmark (default false) rather than
+	// on enableVolumeAutoPlacement.
 	spec := autoplacement.GetConfig(cr.Spec.VolumeAutoPlacement)
 	if !ptr.BoolFromOrFalse(spec.EnableLatencyBenchmark) {
 		log.V(1).Info("Skipping: latency benchmarking not enabled (auto-placement requires it)", "cluster", cr.Name)

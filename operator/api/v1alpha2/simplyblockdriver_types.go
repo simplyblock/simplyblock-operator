@@ -95,6 +95,14 @@ type SidecarImages struct {
 	// csi-addons project's own registry (quay.io/csiaddons), not simplyblock's.
 	// +optional
 	CSIAddons crdtypes.ImageReference `json:"csiAddons,omitempty"`
+
+	// SnapshotMetadata is external-snapshot-metadata, on the controller
+	// plugin, present when enableSnapshotMetadata is set. It serves the
+	// Kubernetes SnapshotMetadata API that backup tools read changed blocks
+	// from, and passes each request on to the plugin's CSI SnapshotMetadata
+	// service.
+	// +optional
+	SnapshotMetadata crdtypes.ImageReference `json:"snapshotMetadata,omitempty"`
 }
 
 // DriverTLS configures whether this deployment's two plugins reach the
@@ -289,7 +297,7 @@ type SimplyblockDriverSpec struct {
 	// +optional
 	NodeResources corev1.ResourceRequirements `json:"nodeResources,omitempty"`
 
-	// SidecarImages overrides the seven CSI sidecars, one field each. Unset
+	// SidecarImages overrides the eight CSI sidecars, one field each. Unset
 	// takes the version this operator release ships.
 	// +optional
 	SidecarImages SidecarImages `json:"sidecarImages,omitempty"`
@@ -321,6 +329,17 @@ type SimplyblockDriverSpec struct {
 	// +kubebuilder:default=false
 	// +optional
 	EnableCSIAddons *bool `json:"enableCSIAddons,omitempty"`
+
+	// EnableSnapshotMetadata adds changed block tracking: the
+	// external-snapshot-metadata sidecar on the controller plugin, the Service
+	// and serving certificate it is reached through, the permissions it needs,
+	// a ClusterRole backup tools are bound to, and the SnapshotMetadataService
+	// object that tells them where it is. It needs cert-manager and the
+	// cbt.storage.k8s.io CRD; without the CRD the sidecar runs but nothing can
+	// find it, and the driver says so in an event.
+	// +kubebuilder:default=false
+	// +optional
+	EnableSnapshotMetadata *bool `json:"enableSnapshotMetadata,omitempty"`
 
 	// DisableDeviceMapperIndirection stages new volumes directly on their NVMe
 	// device instead of behind a device-mapper linear device. Without that

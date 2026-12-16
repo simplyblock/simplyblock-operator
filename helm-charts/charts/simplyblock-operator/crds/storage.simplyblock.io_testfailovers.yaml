@@ -134,6 +134,10 @@ spec:
                       type: string
                     sourceHandle:
                       type: string
+                    sourceMountOptions:
+                      items:
+                        type: string
+                      type: array
                     sourceRef:
                       type: string
                     sourceVolumeContext:

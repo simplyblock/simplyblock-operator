@@ -671,6 +671,9 @@ func (r *VolumeRebalancerReconciler) SetupWithManager(
 			)).
 		Owns(&simplyblockv1alpha1.VolumeMigration{}).
 		Named("volumerebalancer").
+		// One worker, kept from before the controller-wide default was raised.
+		// It reconciles StorageClusters, usually one, so more workers would
+		// gain nothing.
 		WithOptions(controller.Options{MaxConcurrentReconciles: 1}).
 		Complete(r)
 }

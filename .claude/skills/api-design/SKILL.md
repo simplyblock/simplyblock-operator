@@ -215,13 +215,12 @@ different request.
 set.** A draft takes any edit until it is approved, because correcting the draft
 is what the review is for, and the approval freezes all of it at once: the
 webhook (`internal/webhook/clusterdeploymentconfig_validator.go`, `afterApproval`)
-refuses every spec change to an approved document except the stretched role. So
+refuses every spec change to an approved document. So
 nothing below the CDC's `spec` carries `+k8s:immutable` or an `oldSelf` rule; the
 one update rule its schema has keeps approval one-way.
 
 The trap is a shared type. `ClusterTemplate` embeds the StorageCluster's own
-block types (`StorageNetworkSpec`, `BackupStoreSpec`, `OpenShiftSpec`,
-`StretchedSpec`), so a rule on one of those types lands in the draft too. A
+block types (`StorageNetworkSpec`, `BackupStoreSpec`, `OpenShiftSpec`), so a rule on one of those types lands in the draft too. A
 setting the StorageCluster freezes inside such a type is frozen by a rule on the
 StorageCluster's own spec type (`StorageClusterSpec` or `StorageNodesSpec`),
 guarded with `!has(oldSelf.block) || !has(self.block) || ...` so that it means

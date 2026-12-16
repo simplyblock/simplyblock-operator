@@ -166,8 +166,15 @@ rules:
   - apps
   resources:
   - daemonsets
-  - deployments
   - statefulsets
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - apps
+  resources:
+  - deployments
   verbs:
   - create
   - delete
@@ -205,6 +212,18 @@ rules:
   - batch
   resources:
   - jobs
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - cbt.storage.k8s.io
+  resources:
+  - snapshotmetadataservices
   verbs:
   - create
   - delete
@@ -351,14 +370,6 @@ rules:
   - update
   - watch
 - apiGroups:
-  - ramendr.openshift.io
-  resources:
-  - volumereplicationgroups
-  verbs:
-  - get
-  - list
-  - watch
-- apiGroups:
   - rbac.authorization.k8s.io
   resources:
   - clusterrolebindings
@@ -503,7 +514,6 @@ rules:
   - storagepoolops/finalizers
   - storagepools/finalizers
   - storagesitedeployments/finalizers
-  - stretchedclusters/finalizers
   - tasks/finalizers
   - testfailovers/finalizers
   - volumemigrations/finalizers
@@ -543,7 +553,6 @@ rules:
   - storagepoolops/status
   - storagepools/status
   - storagesitedeployments/status
-  - stretchedclusters/status
   - tasks/status
   - testfailovers/status
   - volumegroupreplicationops/status
@@ -570,7 +579,6 @@ rules:
   - objectstores
   - s3buckets
   - storagefenceremediations
-  - stretchedclusters
   verbs:
   - get
   - list
@@ -613,3 +621,21 @@ rules:
   - patch
   - update
   - watch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: manager-role
+  namespace: system
+rules:
+- apiGroups:
+  - apps
+  resources:
+  - daemonsets
+  - deployments
+  - statefulsets
+  verbs:
+  - create
+  - delete
+  - patch
+  - update

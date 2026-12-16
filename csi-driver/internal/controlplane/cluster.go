@@ -165,7 +165,9 @@ func TLSConnect(endpoint string) (string, http.RoundTripper, error) {
 	}
 
 	endpoint = strings.Replace(endpoint, "http://", "https://", 1)
-	tlsCfg := &tls.Config{RootCAs: pool, ServerName: tlsServerName(endpoint)}
+	// TLS 1.2 floor: the endpoint is user-supplied and may sit behind a TLS 1.2-only
+	// proxy. TLS 1.3 and post-quantum key exchange are still negotiated when offered.
+	tlsCfg := &tls.Config{RootCAs: pool, ServerName: tlsServerName(endpoint), MinVersion: tls.VersionTLS12}
 
 	if mode == tlsAuthenticated {
 		certFile := envOr(envTLSCert, defaultTLSCert)
@@ -266,9 +268,6 @@ type CreateLVolData struct {
 	Namespaced       bool   `json:"namespaced"`
 	PvcName          string `json:"pvc_name,omitempty"`
 	ConsistencyGroup string `json:"consistency_group,omitempty"`
-	// Site is the site a volume of a stretched, sync-replicated cluster is born
-	// led from. The control plane refuses it on any other cluster.
-	Site string `json:"site,omitempty"`
 	// PriorityClass is the I/O service class, by name or by the control
 	// plane's number; absent is Default.
 	PriorityClass string `json:"priority_class,omitempty"`

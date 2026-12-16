@@ -195,9 +195,11 @@ func (r *ControlPlaneReconciler) nodeRequests(ctx context.Context, obj client.Ob
 
 	requests := make([]reconcile.Request, 0, len(namespaces))
 	for namespace := range namespaces {
-		requests = append(requests, reconcile.Request{
-			NamespacedName: client.ObjectKey{Namespace: namespace, Name: SingletonName},
-		})
+		cp, err := utils.FindControlPlane(ctx, r.Client, namespace)
+		if err != nil {
+			continue
+		}
+		requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(cp)})
 	}
 	return requests
 }

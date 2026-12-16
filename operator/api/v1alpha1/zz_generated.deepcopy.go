@@ -1621,16 +1621,6 @@ func (in *StorageClusterSpec) DeepCopyInto(out *StorageClusterSpec) {
 		*out = new(int32)
 		**out = **in
 	}
-	if in.RpcBasePort != nil {
-		in, out := &in.RpcBasePort, &out.RpcBasePort
-		*out = new(int32)
-		**out = **in
-	}
-	if in.SnodeApiPort != nil {
-		in, out := &in.SnodeApiPort, &out.SnodeApiPort
-		*out = new(int32)
-		**out = **in
-	}
 	if in.MaxConcurrentWorkerRestarts != nil {
 		in, out := &in.MaxConcurrentWorkerRestarts, &out.MaxConcurrentWorkerRestarts
 		*out = new(int32)

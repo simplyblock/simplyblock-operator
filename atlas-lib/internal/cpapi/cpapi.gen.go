@@ -850,90 +850,6 @@ func (e SecondaryTarget) Valid() bool {
 	}
 }
 
-// Defines values for SiteNodeDTOStatus.
-const (
-	SiteNodeDTOStatusDown             SiteNodeDTOStatus = "down"
-	SiteNodeDTOStatusInCreation       SiteNodeDTOStatus = "in_creation"
-	SiteNodeDTOStatusInRemoval        SiteNodeDTOStatus = "in_removal"
-	SiteNodeDTOStatusInRestart        SiteNodeDTOStatus = "in_restart"
-	SiteNodeDTOStatusInShutdown       SiteNodeDTOStatus = "in_shutdown"
-	SiteNodeDTOStatusMigratingDevices SiteNodeDTOStatus = "migrating_devices"
-	SiteNodeDTOStatusMigratingLvols   SiteNodeDTOStatus = "migrating_lvols"
-	SiteNodeDTOStatusOffline          SiteNodeDTOStatus = "offline"
-	SiteNodeDTOStatusOnline           SiteNodeDTOStatus = "online"
-	SiteNodeDTOStatusPendingRemoval   SiteNodeDTOStatus = "pending_removal"
-	SiteNodeDTOStatusRemoved          SiteNodeDTOStatus = "removed"
-	SiteNodeDTOStatusRemovedFailed    SiteNodeDTOStatus = "removed_failed"
-	SiteNodeDTOStatusSchedulable      SiteNodeDTOStatus = "schedulable"
-	SiteNodeDTOStatusSuspended        SiteNodeDTOStatus = "suspended"
-	SiteNodeDTOStatusUnreachable      SiteNodeDTOStatus = "unreachable"
-)
-
-// Valid indicates whether the value is a known member of the SiteNodeDTOStatus enum.
-func (e SiteNodeDTOStatus) Valid() bool {
-	switch e {
-	case SiteNodeDTOStatusDown:
-		return true
-	case SiteNodeDTOStatusInCreation:
-		return true
-	case SiteNodeDTOStatusInRemoval:
-		return true
-	case SiteNodeDTOStatusInRestart:
-		return true
-	case SiteNodeDTOStatusInShutdown:
-		return true
-	case SiteNodeDTOStatusMigratingDevices:
-		return true
-	case SiteNodeDTOStatusMigratingLvols:
-		return true
-	case SiteNodeDTOStatusOffline:
-		return true
-	case SiteNodeDTOStatusOnline:
-		return true
-	case SiteNodeDTOStatusPendingRemoval:
-		return true
-	case SiteNodeDTOStatusRemoved:
-		return true
-	case SiteNodeDTOStatusRemovedFailed:
-		return true
-	case SiteNodeDTOStatusSchedulable:
-		return true
-	case SiteNodeDTOStatusSuspended:
-		return true
-	case SiteNodeDTOStatusUnreachable:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for SiteRecordDTOState.
-const (
-	SiteRecordDTOStateDone     SiteRecordDTOState = "done"
-	SiteRecordDTOStateDown     SiteRecordDTOState = "down"
-	SiteRecordDTOStateDraining SiteRecordDTOState = "draining"
-	SiteRecordDTOStateEmpty    SiteRecordDTOState = ""
-	SiteRecordDTOStateFencing  SiteRecordDTOState = "fencing"
-)
-
-// Valid indicates whether the value is a known member of the SiteRecordDTOState enum.
-func (e SiteRecordDTOState) Valid() bool {
-	switch e {
-	case SiteRecordDTOStateDone:
-		return true
-	case SiteRecordDTOStateDown:
-		return true
-	case SiteRecordDTOStateDraining:
-		return true
-	case SiteRecordDTOStateEmpty:
-		return true
-	case SiteRecordDTOStateFencing:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for StorageNodeDTOStatus.
 const (
 	StorageNodeDTOStatusDown             StorageNodeDTOStatus = "down"
@@ -1009,45 +925,6 @@ func (e StoragePoolDTOStatus) Valid() bool {
 	}
 }
 
-// Defines values for SyncReplicationStatusDTORole.
-const (
-	SyncReplicationStatusDTORolePrimary   SyncReplicationStatusDTORole = "primary"
-	SyncReplicationStatusDTORoleSecondary SyncReplicationStatusDTORole = "secondary"
-)
-
-// Valid indicates whether the value is a known member of the SyncReplicationStatusDTORole enum.
-func (e SyncReplicationStatusDTORole) Valid() bool {
-	switch e {
-	case SyncReplicationStatusDTORolePrimary:
-		return true
-	case SyncReplicationStatusDTORoleSecondary:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for SyncReplicationStatusDTOState.
-const (
-	SyncReplicationStatusDTOStateDegraded  SyncReplicationStatusDTOState = "degraded"
-	SyncReplicationStatusDTOStateHealthy   SyncReplicationStatusDTOState = "healthy"
-	SyncReplicationStatusDTOStateResyncing SyncReplicationStatusDTOState = "resyncing"
-)
-
-// Valid indicates whether the value is a known member of the SyncReplicationStatusDTOState enum.
-func (e SyncReplicationStatusDTOState) Valid() bool {
-	switch e {
-	case SyncReplicationStatusDTOStateDegraded:
-		return true
-	case SyncReplicationStatusDTOStateHealthy:
-		return true
-	case SyncReplicationStatusDTOStateResyncing:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for TaskDTOFunctionName.
 const (
 	BalancingOnDevAdd     TaskDTOFunctionName = "balancing_on_dev_add"
@@ -1076,6 +953,7 @@ const (
 	S3BackupDelete        TaskDTOFunctionName = "s3_backup_delete"
 	S3BackupDeleteChain   TaskDTOFunctionName = "s3_backup_delete_chain"
 	S3BackupRestore       TaskDTOFunctionName = "s3_backup_restore"
+	S3BackupStoreChange   TaskDTOFunctionName = "s3_backup_store_change"
 	SnapshotReplication   TaskDTOFunctionName = "snapshot_replication"
 	SyncPromote           TaskDTOFunctionName = "sync_promote"
 	SyncResync            TaskDTOFunctionName = "sync_resync"
@@ -1136,6 +1014,8 @@ func (e TaskDTOFunctionName) Valid() bool {
 	case S3BackupDeleteChain:
 		return true
 	case S3BackupRestore:
+		return true
+	case S3BackupStoreChange:
 		return true
 	case SnapshotReplication:
 		return true
@@ -1450,27 +1330,6 @@ func (e ClustersSubsystemsMigrationsCreateApiV2ClustersClusterIdSubsystemsNqnMig
 	}
 }
 
-// Defines values for ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormat.
-const (
-	ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormatEmpty      ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormat = "empty"
-	ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormatFull       ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormat = "full"
-	ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormatIdentifier ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormat = "identifier"
-)
-
-// Valid indicates whether the value is a known member of the ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormat enum.
-func (e ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormat) Valid() bool {
-	switch e {
-	case ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormatEmpty:
-		return true
-	case ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormatFull:
-		return true
-	case ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormatIdentifier:
-		return true
-	default:
-		return false
-	}
-}
-
 // AlertDTO One condition that currently needs an operator.
 //
 // Deliberately NOT an EventObj. An event is a journal entry -- it happened,
@@ -1775,6 +1634,12 @@ type BatchMigrationDTO struct {
 	TargetNqn          string              `json:"target_nqn"`
 }
 
+// BlockRangeDTO defines model for BlockRangeDTO.
+type BlockRangeDTO struct {
+	Length int `json:"length"`
+	Offset int `json:"offset"`
+}
+
 // CapacityStatDTO defines model for CapacityStatDTO.
 type CapacityStatDTO struct {
 	Date      int `json:"date"`
@@ -1826,6 +1691,7 @@ type ClusterDTO struct {
 	AntiAffinity                bool               `json:"anti_affinity"`
 	Atomic4k                    bool               `json:"atomic_4k"`
 	BackupEnabled               bool               `json:"backup_enabled"`
+	BackupStoreChanging         *bool              `json:"backup_store_changing,omitempty"`
 	BlockSize                   int                `json:"block_size"`
 	Capacity                    CapacityStatDTO    `json:"capacity"`
 	DefaultSpdkImage            *string            `json:"default_spdk_image,omitempty"`
@@ -1833,7 +1699,10 @@ type ClusterDTO struct {
 	DeviceMode                  string             `json:"device_mode"`
 	DistrNdcs                   int                `json:"distr_ndcs"`
 	DistrNpcs                   int                `json:"distr_npcs"`
+	EffectiveFaultTolerance     *int               `json:"effective_fault_tolerance,omitempty"`
 	EnableFailureDomain         bool               `json:"enable_failure_domain"`
+	FaultToleranceReasons       *[]string          `json:"fault_tolerance_reasons,omitempty"`
+	FaultToleranceTier          *string            `json:"fault_tolerance_tier,omitempty"`
 	FenceLoops                  *[]FenceLoopDTO    `json:"fence_loops,omitempty"`
 	FlexGeometry                *bool              `json:"flex_geometry,omitempty"`
 	FloorViolations             *[]string          `json:"floor_violations,omitempty"`
@@ -1844,13 +1713,11 @@ type ClusterDTO struct {
 	IsDegradedByRemoval         *bool              `json:"is_degraded_by_removal,omitempty"`
 	IsReBalancing               bool               `json:"is_re_balancing"`
 	IsShrinking                 *bool              `json:"is_shrinking,omitempty"`
-	LeaderSite                  *string            `json:"leader_site,omitempty"`
-	LostSite                    *string            `json:"lost_site,omitempty"`
-	LostSiteState               *string            `json:"lost_site_state,omitempty"`
 	LvolGeometryEnabled         bool               `json:"lvol_geometry_enabled"`
 	MaxFaultTolerance           int                `json:"max_fault_tolerance"`
 	MdJournal                   *bool              `json:"md_journal,omitempty"`
 	MultiAttach                 *bool              `json:"multi_attach,omitempty"`
+	MultiAttachPreexportStandby *bool              `json:"multi_attach_preexport_standby,omitempty"`
 	MultiAttachWarmStandby      *bool              `json:"multi_attach_warm_standby,omitempty"`
 	Name                        *string            `json:"name"`
 	NodeAffinity                bool               `json:"node_affinity"`
@@ -1865,8 +1732,6 @@ type ClusterDTO struct {
 	SpdkProxyService            string             `json:"spdk_proxy_service"`
 	SpdkProxyTlsSecret          string             `json:"spdk_proxy_tls_secret"`
 	Status                      ClusterDTOStatus   `json:"status"`
-	StretchedControlPlane       *bool              `json:"stretched_control_plane,omitempty"`
-	SyncReplication             *bool              `json:"sync_replication,omitempty"`
 	TlsEnabled                  bool               `json:"tls_enabled"`
 	UtilizationCritical         int                `json:"utilization_critical"`
 	UtilizationWarning          int                `json:"utilization_warning"`
@@ -1900,59 +1765,53 @@ type ClusterLogEntryDTO struct {
 
 // ClusterParams defines model for ClusterParams.
 type ClusterParams struct {
-	Atomic4k               *bool                    `json:"atomic_4k,omitempty"`
-	BackupConfig           *UnresolvedBackupConfig  `json:"backup_config,omitempty"`
-	BlkSize                *ClusterParamsBlkSize    `json:"blk_size,omitempty"`
-	CapCrit                *int                     `json:"cap_crit,omitempty"`
-	CapWarn                *int                     `json:"cap_warn,omitempty"`
-	ClientDataNic          *string                  `json:"client_data_nic,omitempty"`
-	ContainerImagePrefix   *string                  `json:"container_image_prefix,omitempty"`
-	CrName                 *string                  `json:"cr_name,omitempty"`
-	CrNamespace            *string                  `json:"cr_namespace,omitempty"`
-	CrPlural               *string                  `json:"cr_plural,omitempty"`
-	DeviceMode             *ClusterParamsDeviceMode `json:"device_mode,omitempty"`
-	DistrBs                *int                     `json:"distr_bs,omitempty"`
-	DistrChunkBs           *int                     `json:"distr_chunk_bs,omitempty"`
-	DistrNdcs              *int                     `json:"distr_ndcs,omitempty"`
-	DistrNpcs              *int                     `json:"distr_npcs,omitempty"`
-	EnableFailureDomain    *bool                    `json:"enable_failure_domain,omitempty"`
-	EnableNodeAffinity     *bool                    `json:"enable_node_affinity,omitempty"`
-	Fabric                 *string                  `json:"fabric,omitempty"`
-	FlexGeometry           *bool                    `json:"flex_geometry,omitempty"`
-	Ftt                    *ClusterParamsFtt        `json:"ftt,omitempty"`
-	HaType                 *ClusterParamsHaType     `json:"ha_type,omitempty"`
-	HugepagesMem           *int                     `json:"hugepages_mem,omitempty"`
-	InflightIoThreshold    *int                     `json:"inflight_io_threshold,omitempty"`
-	InlineChecksum         *bool                    `json:"inline_checksum,omitempty"`
-	IsSingleNode           *bool                    `json:"is_single_node,omitempty"`
-	KmsSettings            *KMSSettings             `json:"kms_settings,omitempty"`
-	LeaderSite             *string                  `json:"leader_site,omitempty"`
-	LvolGeometryEnabled    *bool                    `json:"lvol_geometry_enabled,omitempty"`
-	MaxQueueSize           *int                     `json:"max_queue_size,omitempty"`
-	MaxSubsys              int                      `json:"max_subsys"`
-	MdJournal              *bool                    `json:"md_journal,omitempty"`
-	MultiAttach            *bool                    `json:"multi_attach,omitempty"`
-	MultiAttachWarmStandby *bool                    `json:"multi_attach_warm_standby,omitempty"`
-	Name                   *string                  `json:"name,omitempty"`
-	NodeLabelSuffix        *string                  `json:"node_label_suffix,omitempty"`
-	NvmfBasePort           *int                     `json:"nvmf_base_port,omitempty"`
-	PageCopy               *bool                    `json:"page_copy,omitempty"`
-	PageSizeInBlocks       *int                     `json:"page_size_in_blocks,omitempty"`
-	ProvCapCrit            *int                     `json:"prov_cap_crit,omitempty"`
-	ProvCapWarn            *int                     `json:"prov_cap_warn,omitempty"`
-	QpairCount             *int                     `json:"qpair_count,omitempty"`
-	RaidDevices            *bool                    `json:"raid_devices,omitempty"`
-	RpcBasePort            *int                     `json:"rpc_base_port,omitempty"`
-	Site                   *string                  `json:"site,omitempty"`
-	SiteApiEndpoint        *string                  `json:"site_api_endpoint,omitempty"`
-	SnodeApiPort           *int                     `json:"snode_api_port,omitempty"`
-	SnodeApiService        *string                  `json:"snode_api_service,omitempty"`
-	SpdkProxyService       *string                  `json:"spdk_proxy_service,omitempty"`
-	SpdkProxyTlsSecret     *string                  `json:"spdk_proxy_tls_secret,omitempty"`
-	SpdkVcpuCount          int                      `json:"spdk_vcpu_count"`
-	StretchedControlPlane  *bool                    `json:"stretched_control_plane,omitempty"`
-	StrictNodeAntiAffinity *bool                    `json:"strict_node_anti_affinity,omitempty"`
-	SyncReplication        *bool                    `json:"sync_replication,omitempty"`
+	Atomic4k                    *bool                    `json:"atomic_4k,omitempty"`
+	BackupConfig                *UnresolvedBackupConfig  `json:"backup_config,omitempty"`
+	BlkSize                     *ClusterParamsBlkSize    `json:"blk_size,omitempty"`
+	CapCrit                     *int                     `json:"cap_crit,omitempty"`
+	CapWarn                     *int                     `json:"cap_warn,omitempty"`
+	ClientDataNic               *string                  `json:"client_data_nic,omitempty"`
+	ContainerImagePrefix        *string                  `json:"container_image_prefix,omitempty"`
+	CrName                      *string                  `json:"cr_name,omitempty"`
+	CrNamespace                 *string                  `json:"cr_namespace,omitempty"`
+	CrPlural                    *string                  `json:"cr_plural,omitempty"`
+	DeviceMode                  *ClusterParamsDeviceMode `json:"device_mode,omitempty"`
+	DistrBs                     *int                     `json:"distr_bs,omitempty"`
+	DistrChunkBs                *int                     `json:"distr_chunk_bs,omitempty"`
+	DistrNdcs                   *int                     `json:"distr_ndcs,omitempty"`
+	DistrNpcs                   *int                     `json:"distr_npcs,omitempty"`
+	EnableFailureDomain         *bool                    `json:"enable_failure_domain,omitempty"`
+	EnableNodeAffinity          *bool                    `json:"enable_node_affinity,omitempty"`
+	Fabric                      *string                  `json:"fabric,omitempty"`
+	FlexGeometry                *bool                    `json:"flex_geometry,omitempty"`
+	Ftt                         *ClusterParamsFtt        `json:"ftt,omitempty"`
+	HaType                      *ClusterParamsHaType     `json:"ha_type,omitempty"`
+	HugepagesMem                *int                     `json:"hugepages_mem,omitempty"`
+	InflightIoThreshold         *int                     `json:"inflight_io_threshold,omitempty"`
+	InlineChecksum              *bool                    `json:"inline_checksum,omitempty"`
+	IsSingleNode                *bool                    `json:"is_single_node,omitempty"`
+	KmsSettings                 *KMSSettings             `json:"kms_settings,omitempty"`
+	LvolGeometryEnabled         *bool                    `json:"lvol_geometry_enabled,omitempty"`
+	MaxQueueSize                *int                     `json:"max_queue_size,omitempty"`
+	MaxSubsys                   int                      `json:"max_subsys"`
+	MdJournal                   *bool                    `json:"md_journal,omitempty"`
+	MultiAttach                 *bool                    `json:"multi_attach,omitempty"`
+	MultiAttachPreexportStandby *bool                    `json:"multi_attach_preexport_standby,omitempty"`
+	MultiAttachWarmStandby      *bool                    `json:"multi_attach_warm_standby,omitempty"`
+	Name                        *string                  `json:"name,omitempty"`
+	NodeLabelSuffix             *string                  `json:"node_label_suffix,omitempty"`
+	NvmfBasePort                *int                     `json:"nvmf_base_port,omitempty"`
+	PageCopy                    *bool                    `json:"page_copy,omitempty"`
+	PageSizeInBlocks            *int                     `json:"page_size_in_blocks,omitempty"`
+	ProvCapCrit                 *int                     `json:"prov_cap_crit,omitempty"`
+	ProvCapWarn                 *int                     `json:"prov_cap_warn,omitempty"`
+	QpairCount                  *int                     `json:"qpair_count,omitempty"`
+	RaidDevices                 *bool                    `json:"raid_devices,omitempty"`
+	SnodeApiService             *string                  `json:"snode_api_service,omitempty"`
+	SpdkProxyService            *string                  `json:"spdk_proxy_service,omitempty"`
+	SpdkProxyTlsSecret          *string                  `json:"spdk_proxy_tls_secret,omitempty"`
+	SpdkVcpuCount               int                      `json:"spdk_vcpu_count"`
+	StrictNodeAntiAffinity      *bool                    `json:"strict_node_anti_affinity,omitempty"`
 }
 
 // ClusterParamsBlkSize defines model for ClusterParams.BlkSize.
@@ -2187,29 +2046,9 @@ type ConsistencyGroupSubsystemMoveVolumeDTO struct {
 	TargetNsid *int    `json:"target_nsid,omitempty"`
 }
 
-// ControlPlaneLeaseDTO defines model for ControlPlaneLeaseDTO.
-type ControlPlaneLeaseDTO struct {
-	Epoch      int    `json:"epoch"`
-	ExpiresAt  string `json:"expires_at"`
-	HolderHost string `json:"holder_host"`
-	HolderSite string `json:"holder_site"`
-	ReleasedBy string `json:"released_by"`
-	State      string `json:"state"`
-	StateSince string `json:"state_since"`
-}
-
-// ControlPlaneStatusDTO defines model for ControlPlaneStatusDTO.
-type ControlPlaneStatusDTO struct {
-	ClusterId             openapi_types.UUID    `json:"cluster_id"`
-	FdbDataState          string                `json:"fdb_data_state"`
-	FdbRegionLagSeconds   *float32              `json:"fdb_region_lag_seconds"`
-	LeaderSite            string                `json:"leader_site"`
-	Lease                 *ControlPlaneLeaseDTO `json:"lease"`
-	LocalSite             string                `json:"local_site"`
-	Mode                  string                `json:"mode"`
-	ModeReason            string                `json:"mode_reason"`
-	Sites                 []SiteReadinessDTO    `json:"sites"`
-	StretchedControlPlane bool                  `json:"stretched_control_plane"`
+// DHCHAPRotationDTO The outcome of a manual DH-HMAC-CHAP key rotation.
+type DHCHAPRotationDTO struct {
+	Generation int `json:"generation"`
 }
 
 // DeleteSnapshotResponse defines model for DeleteSnapshotResponse.
@@ -2705,12 +2544,6 @@ type LandingResponse struct {
 // LandingResponseState defines model for LandingResponse.State.
 type LandingResponseState string
 
-// LeaderSiteParams defines model for LeaderSiteParams.
-type LeaderSiteParams struct {
-	Force *bool  `json:"force,omitempty"`
-	Site  string `json:"site"`
-}
-
 // LocatedManifestsInput Manifests that were read from one location, and that location.
 type LocatedManifestsInput struct {
 	// Location Where a backup's objects are, and how to interpret them. Never secret.
@@ -2738,18 +2571,7 @@ type ManagementNodeDTO struct {
 	Hostname string             `json:"hostname"`
 	Id       openapi_types.UUID `json:"id"`
 	Ip       string             `json:"ip"`
-	Site     *string            `json:"site,omitempty"`
 	Status   string             `json:"status"`
-}
-
-// ManagementNodeParams A control plane registering itself (docs/stretched-control-plane.md):
-// on Kubernetes the operator calls this from the joining site, where no
-// host exists to run “control-plane add“ on.
-type ManagementNodeParams struct {
-	ApiEndpoint *string `json:"api_endpoint,omitempty"`
-	MgmtIp      *string `json:"mgmt_ip,omitempty"`
-	Mode        *string `json:"mode,omitempty"`
-	Site        *string `json:"site,omitempty"`
 }
 
 // ManifestDataPlane How the objects are encoded, so a later format change is detectable.
@@ -2884,15 +2706,6 @@ type NetworkAttachment struct {
 	Name      string    `json:"name"`
 	Namespace *string   `json:"namespace,omitempty"`
 	Resource  *string   `json:"resource,omitempty"`
-}
-
-// NodeReachabilityDTO One node's answer to the storage-node monitor's management-address
-// probe, run once on demand (“GET /clusters/{id}/reachability“).
-type NodeReachabilityDTO struct {
-	Id        string `json:"id"`
-	MgmtIp    string `json:"mgmt_ip"`
-	Reachable bool   `json:"reachable"`
-	Site      string `json:"site"`
 }
 
 // NvmeConnectEntry defines model for NvmeConnectEntry.
@@ -3153,54 +2966,17 @@ type S3Credentials struct {
 // SecondaryTarget The kind of secondary store, numbered as the data plane's RPC expects.
 type SecondaryTarget int
 
-// SiteFenceTaskDTO A site fence in progress (the 202 answer of “fence“): the fence task,
-// also readable at “/clusters/{id}/tasks/{task_id}/“.
-type SiteFenceTaskDTO struct {
-	TaskId openapi_types.UUID `json:"task_id"`
+// SnapshotBlocksDTO One page of a snapshot's allocated or changed byte ranges
+// (snapshot_metadata_controller).
+type SnapshotBlocksDTO struct {
+	// BlockSize The granularity of the ranges: the lvstore's cluster size
+	BlockSize int `json:"block_size"`
+
+	// NextOffset Pass as starting_offset for the next page; null on the last page
+	NextOffset *int            `json:"next_offset,omitempty"`
+	Ranges     []BlockRangeDTO `json:"ranges"`
+	VolumeSize int             `json:"volume_size"`
 }
-
-// SiteNodeDTO A node of a site, as the site record lists it. “id“ is the storage
-// node's id (“StorageNodeDTO.id“).
-type SiteNodeDTO struct {
-	Id     string            `json:"id"`
-	MgmtIp string            `json:"mgmt_ip"`
-	Status SiteNodeDTOStatus `json:"status"`
-}
-
-// SiteNodeDTOStatus defines model for SiteNodeDTO.Status.
-type SiteNodeDTOStatus string
-
-// SiteReadinessDTO defines model for SiteReadinessDTO.
-type SiteReadinessDTO struct {
-	FailbackReady      bool     `json:"failback_ready"`
-	FdbDataState       string   `json:"fdb_data_state"`
-	FdbLagSeconds      *float32 `json:"fdb_lag_seconds"`
-	HoldsLease         bool     `json:"holds_lease"`
-	MgmtNodesOnline    int      `json:"mgmt_nodes_online"`
-	MgmtNodesTotal     int      `json:"mgmt_nodes_total"`
-	Problems           []string `json:"problems"`
-	Role               string   `json:"role"`
-	Site               string   `json:"site"`
-	StorageNodesOnline int      `json:"storage_nodes_online"`
-	StorageNodesTotal  int      `json:"storage_nodes_total"`
-}
-
-// SiteRecordDTO What the control plane records about one site of a sync-replication
-// cluster (“GET /clusters/{id}/sites/{site}/status“, and the 200 answers
-// of “fence“ / “unfence“): “lost“ when the cluster records it as its
-// lost site, “state“ that record's “lost_site_state“ (“draining“ /
-// “down“ written by the storage-node monitor, “fencing“ / “done“
-// by a fence), the latest site-level fence task, the site's nodes.
-type SiteRecordDTO struct {
-	FenceTaskId *openapi_types.UUID `json:"fence_task_id,omitempty"`
-	Lost        bool                `json:"lost"`
-	Nodes       []SiteNodeDTO       `json:"nodes"`
-	Site        string              `json:"site"`
-	State       SiteRecordDTOState  `json:"state"`
-}
-
-// SiteRecordDTOState defines model for SiteRecordDTO.State.
-type SiteRecordDTOState string
 
 // SnapshotDTO defines model for SnapshotDTO.
 type SnapshotDTO struct {
@@ -3284,39 +3060,94 @@ type SourceVolume struct {
 	Record       map[string]interface{} `json:"record"`
 }
 
+// SpdkCoreAnalysisDTO What the SPDK launcher's gdb made of a crashed process's core.
+type SpdkCoreAnalysisDTO struct {
+	File    *string   `json:"file,omitempty"`
+	Frames  *[]string `json:"frames,omitempty"`
+	Message *string   `json:"message,omitempty"`
+	Signal  *string   `json:"signal,omitempty"`
+	State   string    `json:"state"`
+}
+
+// SpdkTerminationDTO One end of a node's SPDK process, with the evidence it was judged on.
+type SpdkTerminationDTO struct {
+	Backtrace       map[string]interface{}   `json:"backtrace"`
+	CapturedAt      string                   `json:"captured_at"`
+	Category        string                   `json:"category"`
+	Cause           string                   `json:"cause"`
+	ContainerReason string                   `json:"container_reason"`
+	CoreAnalysis    *SpdkCoreAnalysisDTO     `json:"core_analysis,omitempty"`
+	Cores           []map[string]interface{} `json:"cores"`
+	Detail          string                   `json:"detail"`
+	EndedAt         string                   `json:"ended_at"`
+	Events          []map[string]interface{} `json:"events"`
+	ExitCode        int                      `json:"exit_code"`
+	HostPath        string                   `json:"host_path"`
+	Id              string                   `json:"id"`
+	Image           string                   `json:"image"`
+	ImageId         string                   `json:"image_id"`
+	KillDetail      string                   `json:"kill_detail"`
+	KillReason      string                   `json:"kill_reason"`
+	Lines           []string                 `json:"lines"`
+	Missing         []string                 `json:"missing"`
+	Mode            string                   `json:"mode"`
+	NodeId          string                   `json:"node_id"`
+	Planned         bool                     `json:"planned"`
+	PodMessage      string                   `json:"pod_message"`
+	PodReason       string                   `json:"pod_reason"`
+	Signal          int                      `json:"signal"`
+	Signs           map[string]int           `json:"signs"`
+}
+
+// SpdkTerminationSummaryDTO The latest end of a node's SPDK process, as its agent recorded and
+// classified it (operator design-spdk-termination-capture.md §8.2).
+type SpdkTerminationSummaryDTO struct {
+	Category     string               `json:"category"`
+	Cause        string               `json:"cause"`
+	Core         *string              `json:"core,omitempty"`
+	CoreAnalysis *SpdkCoreAnalysisDTO `json:"core_analysis,omitempty"`
+	Detail       *string              `json:"detail,omitempty"`
+	EndedAt      *string              `json:"ended_at,omitempty"`
+	ExitCode     *int                 `json:"exit_code,omitempty"`
+	Id           string               `json:"id"`
+	ImageId      *string              `json:"image_id,omitempty"`
+	KillReason   *string              `json:"kill_reason,omitempty"`
+	Planned      *bool                `json:"planned,omitempty"`
+}
+
 // StorageNodeDTO defines model for StorageNodeDTO.
 type StorageNodeDTO struct {
-	Capacity          CapacityStatDTO         `json:"capacity"`
-	ClusterId         openapi_types.UUID      `json:"cluster_id"`
-	CpuPollerCount    int                     `json:"cpu_poller_count"`
-	CpuSpdkCount      int                     `json:"cpu_spdk_count"`
-	CpuTotalCount     int                     `json:"cpu_total_count"`
-	DeviceCount       int                     `json:"device_count"`
-	FailureDomain     int                     `json:"failure_domain"`
-	HealthCheck       *bool                   `json:"health_check"`
-	HostNqn           string                  `json:"host_nqn"`
-	Hostname          string                  `json:"hostname"`
-	HublvolPort       int                     `json:"hublvol_port"`
-	HugepageMemory    int                     `json:"hugepage_memory"`
-	Id                openapi_types.UUID      `json:"id"`
-	LvolSubsysPort    int                     `json:"lvol_subsys_port"`
-	Lvols             int                     `json:"lvols"`
-	LvolsMax          int                     `json:"lvols_max"`
-	Memory            int                     `json:"memory"`
-	MgmtIp            string                  `json:"mgmt_ip"`
-	NvmfPort          int                     `json:"nvmf_port"`
-	OnlineDeviceCount int                     `json:"online_device_count"`
-	RpcPort           int                     `json:"rpc_port"`
-	SecondaryNodeId   *openapi_types.UUID     `json:"secondary_node_id"`
-	Site              *string                 `json:"site,omitempty"`
-	SnapshotsMax      int                     `json:"snapshots_max"`
-	Socket            *int                    `json:"socket,omitempty"`
-	SpdkImage         *string                 `json:"spdk_image,omitempty"`
-	SpdkMem           int                     `json:"spdk_mem"`
-	SpdkProxyImage    *string                 `json:"spdk_proxy_image,omitempty"`
-	Status            StorageNodeDTOStatus    `json:"status"`
-	TertiaryNodeId    *openapi_types.UUID     `json:"tertiary_node_id,omitempty"`
-	Uptime            *openapi_types.Duration `json:"uptime"`
+	Capacity            CapacityStatDTO            `json:"capacity"`
+	ClusterId           openapi_types.UUID         `json:"cluster_id"`
+	CpuPollerCount      int                        `json:"cpu_poller_count"`
+	CpuSpdkCount        int                        `json:"cpu_spdk_count"`
+	CpuTotalCount       int                        `json:"cpu_total_count"`
+	DeviceCount         int                        `json:"device_count"`
+	FailureDomain       int                        `json:"failure_domain"`
+	HealthCheck         *bool                      `json:"health_check"`
+	HostNqn             string                     `json:"host_nqn"`
+	Hostname            string                     `json:"hostname"`
+	HublvolPort         int                        `json:"hublvol_port"`
+	HugepageMemory      int                        `json:"hugepage_memory"`
+	Id                  openapi_types.UUID         `json:"id"`
+	LastSpdkTermination *SpdkTerminationSummaryDTO `json:"last_spdk_termination,omitempty"`
+	LvolSubsysPort      int                        `json:"lvol_subsys_port"`
+	Lvols               int                        `json:"lvols"`
+	LvolsMax            int                        `json:"lvols_max"`
+	Memory              int                        `json:"memory"`
+	MgmtIp              string                     `json:"mgmt_ip"`
+	NvmfPort            int                        `json:"nvmf_port"`
+	OnlineDeviceCount   int                        `json:"online_device_count"`
+	RpcPort             int                        `json:"rpc_port"`
+	SecondaryNodeId     *openapi_types.UUID        `json:"secondary_node_id"`
+	SnapshotsMax        int                        `json:"snapshots_max"`
+	Socket              *int                       `json:"socket,omitempty"`
+	SpdkImage           *string                    `json:"spdk_image,omitempty"`
+	SpdkMem             int                        `json:"spdk_mem"`
+	SpdkProxyImage      *string                    `json:"spdk_proxy_image,omitempty"`
+	Status              StorageNodeDTOStatus       `json:"status"`
+	TertiaryNodeId      *openapi_types.UUID        `json:"tertiary_node_id,omitempty"`
+	Uptime              *openapi_types.Duration    `json:"uptime"`
 }
 
 // StorageNodeDTOStatus defines model for StorageNodeDTO.Status.
@@ -3343,10 +3174,8 @@ type StorageNodeParams struct {
 	Namespace           *string              `json:"namespace,omitempty"`
 	Networks            *[]NetworkAttachment `json:"networks,omitempty"`
 	NodeAddress         string               `json:"node_address"`
-	NodeIp              *string              `json:"node_ip,omitempty"`
 	Partitions          *int                 `json:"partitions,omitempty"`
 	PodNetwork          *bool                `json:"pod_network,omitempty"`
-	Site                *string              `json:"site,omitempty"`
 	SpdkDebug           *bool                `json:"spdk_debug,omitempty"`
 	SpdkImage           *string              `json:"spdk_image,omitempty"`
 	SpdkProxyImage      *string              `json:"spdk_proxy_image,omitempty"`
@@ -3354,21 +3183,30 @@ type StorageNodeParams struct {
 	TestDevice          *bool                `json:"test_device,omitempty"`
 }
 
+// StoragePoolDHCHAPKeysDTO Which DH-HMAC-CHAP key pair of a pool is in force, and how it rotates.
+type StoragePoolDHCHAPKeysDTO struct {
+	Generation       int                     `json:"generation"`
+	RotatedAt        *time.Time              `json:"rotated_at"`
+	RotationInterval *openapi_types.Duration `json:"rotation_interval"`
+	RotationPending  bool                    `json:"rotation_pending"`
+}
+
 // StoragePoolDTO defines model for StoragePoolDTO.
 type StoragePoolDTO struct {
-	AllowedHosts  *[]string            `json:"allowed_hosts,omitempty"`
-	Capacity      *CapacityStatDTO     `json:"capacity"`
-	ClusterId     openapi_types.UUID   `json:"cluster_id"`
-	Dhchap        *bool                `json:"dhchap,omitempty"`
-	Id            openapi_types.UUID   `json:"id"`
-	MaxRMbytes    int                  `json:"max_r_mbytes"`
-	MaxRwIops     int                  `json:"max_rw_iops"`
-	MaxRwMbytes   int                  `json:"max_rw_mbytes"`
-	MaxSize       int                  `json:"max_size"`
-	MaxWMbytes    int                  `json:"max_w_mbytes"`
-	Name          string               `json:"name"`
-	Status        StoragePoolDTOStatus `json:"status"`
-	VolumeMaxSize int                  `json:"volume_max_size"`
+	AllowedHosts  *[]string                 `json:"allowed_hosts,omitempty"`
+	Capacity      *CapacityStatDTO          `json:"capacity"`
+	ClusterId     openapi_types.UUID        `json:"cluster_id"`
+	Dhchap        *bool                     `json:"dhchap,omitempty"`
+	DhchapKeys    *StoragePoolDHCHAPKeysDTO `json:"dhchap_keys,omitempty"`
+	Id            openapi_types.UUID        `json:"id"`
+	MaxRMbytes    int                       `json:"max_r_mbytes"`
+	MaxRwIops     int                       `json:"max_rw_iops"`
+	MaxRwMbytes   int                       `json:"max_rw_mbytes"`
+	MaxSize       int                       `json:"max_size"`
+	MaxWMbytes    int                       `json:"max_w_mbytes"`
+	Name          string                    `json:"name"`
+	Status        StoragePoolDTOStatus      `json:"status"`
+	VolumeMaxSize int                       `json:"volume_max_size"`
 }
 
 // StoragePoolDTOStatus defines model for StoragePoolDTO.Status.
@@ -3376,52 +3214,20 @@ type StoragePoolDTOStatus string
 
 // StoragePoolParams defines model for StoragePoolParams.
 type StoragePoolParams struct {
-	CrName        *string `json:"cr_name,omitempty"`
-	CrNamespace   *string `json:"cr_namespace,omitempty"`
-	CrPlural      *string `json:"cr_plural,omitempty"`
-	Dhchap        *bool   `json:"dhchap,omitempty"`
-	MaxRMbytes    *int    `json:"max_r_mbytes,omitempty"`
-	MaxRwIops     *int    `json:"max_rw_iops,omitempty"`
-	MaxRwMbytes   *int    `json:"max_rw_mbytes,omitempty"`
-	MaxWMbytes    *int    `json:"max_w_mbytes,omitempty"`
-	Name          string  `json:"name"`
-	PoolMax       *int    `json:"pool_max,omitempty"`
-	VolumeMaxSize *int    `json:"volume_max_size,omitempty"`
-}
+	CrName      *string `json:"cr_name,omitempty"`
+	CrNamespace *string `json:"cr_namespace,omitempty"`
+	CrPlural    *string `json:"cr_plural,omitempty"`
+	Dhchap      *bool   `json:"dhchap,omitempty"`
 
-// SyncReplicationStatusDTO The sync-replication status of a volume or consistency group seen from
-// one site (“GET .../replication/sync-status?site=“).
-//
-// Everything but “role“ is cluster-wide (the worst over every LVS), so
-// every volume and group answers the same: csi-addons' GetReplicationStatus
-// (“state“, “last_replicated_at“, “lag_seconds“, “bytes_behind“,
-// “diverged“) and GetSecondaryReadiness (“peer_ready = completed and not
-// degraded and not resyncing“).
-type SyncReplicationStatusDTO struct {
-	BytesBehind      *int                          `json:"bytes_behind,omitempty"`
-	Completed        bool                          `json:"completed"`
-	Degraded         bool                          `json:"degraded"`
-	Diverged         bool                          `json:"diverged"`
-	LagSeconds       *int                          `json:"lag_seconds,omitempty"`
-	LastReplicatedAt *time.Time                    `json:"last_replicated_at,omitempty"`
-	PeerReady        bool                          `json:"peer_ready"`
-	Resyncing        bool                          `json:"resyncing"`
-	Role             SyncReplicationStatusDTORole  `json:"role"`
-	Site             string                        `json:"site"`
-	State            SyncReplicationStatusDTOState `json:"state"`
-}
-
-// SyncReplicationStatusDTORole defines model for SyncReplicationStatusDTO.Role.
-type SyncReplicationStatusDTORole string
-
-// SyncReplicationStatusDTOState defines model for SyncReplicationStatusDTO.State.
-type SyncReplicationStatusDTOState string
-
-// TakeoverParams defines model for TakeoverParams.
-type TakeoverParams struct {
-	ConfirmSiteDown string  `json:"confirm_site_down"`
-	Operator        *string `json:"operator,omitempty"`
-	Site            string  `json:"site"`
+	// DhchapRotationInterval Automatic DH-HMAC-CHAP key rotation interval (ISO 8601 duration or seconds); null never rotates automatically. DHCHAP pools only.
+	DhchapRotationInterval *openapi_types.Duration `json:"dhchap_rotation_interval,omitempty"`
+	MaxRMbytes             *int                    `json:"max_r_mbytes,omitempty"`
+	MaxRwIops              *int                    `json:"max_rw_iops,omitempty"`
+	MaxRwMbytes            *int                    `json:"max_rw_mbytes,omitempty"`
+	MaxWMbytes             *int                    `json:"max_w_mbytes,omitempty"`
+	Name                   string                  `json:"name"`
+	PoolMax                *int                    `json:"pool_max,omitempty"`
+	VolumeMaxSize          *int                    `json:"volume_max_size,omitempty"`
 }
 
 // TargetParams defines model for TargetParams.
@@ -3486,7 +3292,6 @@ type UnresolvedBackupConfig struct {
 // UpdatableClusterParameters defines model for UpdatableClusterParameters.
 type UpdatableClusterParameters struct {
 	BackupConfig            *UnresolvedBackupConfig                            `json:"backup_config,omitempty"`
-	LeaderSite              *string                                            `json:"leader_site,omitempty"`
 	Name                    *string                                            `json:"name,omitempty"`
 	TwoNodeArbitration      *bool                                              `json:"two_node_arbitration,omitempty"`
 	TwoNodeFencingAuthority *UpdatableClusterParametersTwoNodeFencingAuthority `json:"two_node_fencing_authority,omitempty"`
@@ -3509,16 +3314,18 @@ type UpdatableLVolParams struct {
 
 // UpdatableStoragePoolParams defines model for UpdatableStoragePoolParams.
 type UpdatableStoragePoolParams struct {
-	LvolsCrName      *string `json:"lvols_cr_name,omitempty"`
-	LvolsCrNamespace *string `json:"lvols_cr_namespace,omitempty"`
-	LvolsCrPlural    *string `json:"lvols_cr_plural,omitempty"`
-	MaxRMbytes       *int    `json:"max_r_mbytes,omitempty"`
-	MaxRwIops        *int    `json:"max_rw_iops,omitempty"`
-	MaxRwMbytes      *int    `json:"max_rw_mbytes,omitempty"`
-	MaxSize          *int    `json:"max_size,omitempty"`
-	MaxWMbytes       *int    `json:"max_w_mbytes,omitempty"`
-	Name             *string `json:"name,omitempty"`
-	VolumeMaxSize    *int    `json:"volume_max_size,omitempty"`
+	// DhchapRotationInterval Automatic DH-HMAC-CHAP key rotation interval (ISO 8601 duration or seconds); null never rotates automatically. DHCHAP pools only.
+	DhchapRotationInterval *openapi_types.Duration `json:"dhchap_rotation_interval,omitempty"`
+	LvolsCrName            *string                 `json:"lvols_cr_name,omitempty"`
+	LvolsCrNamespace       *string                 `json:"lvols_cr_namespace,omitempty"`
+	LvolsCrPlural          *string                 `json:"lvols_cr_plural,omitempty"`
+	MaxRMbytes             *int                    `json:"max_r_mbytes,omitempty"`
+	MaxRwIops              *int                    `json:"max_rw_iops,omitempty"`
+	MaxRwMbytes            *int                    `json:"max_rw_mbytes,omitempty"`
+	MaxSize                *int                    `json:"max_size,omitempty"`
+	MaxWMbytes             *int                    `json:"max_w_mbytes,omitempty"`
+	Name                   *string                 `json:"name,omitempty"`
+	VolumeMaxSize          *int                    `json:"volume_max_size,omitempty"`
 }
 
 // ValidationError defines model for ValidationError.
@@ -3659,7 +3466,6 @@ type UnderscoreCreateParams struct {
 	PvcName               *string                     `json:"pvc_name,omitempty"`
 	ReplicationClusterId  *string                     `json:"replication_cluster_id,omitempty"`
 	ReplicationPolicy     *string                     `json:"replication_policy,omitempty"`
-	Site                  *string                     `json:"site,omitempty"`
 	Size                  int                         `json:"size"`
 }
 
@@ -3940,31 +3746,8 @@ type ClustersConsistencyGroupsListApiV2ClustersClusterIdConsistencyGroupsGetPara
 
 // ClustersConsistencyGroupsReplicationDemoteApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationDemotePostParams defines parameters for ClustersConsistencyGroupsReplicationDemoteApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationDemotePost.
 type ClustersConsistencyGroupsReplicationDemoteApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationDemotePostParams struct {
-	// Site Sync replication: the site the caller acts from
-	Site *string `form:"site,omitempty" json:"site,omitempty"`
-
 	// Superseded The caller says the volume or group was failed over elsewhere: fence it and stop its replication, with no demote cut
 	Superseded *bool `form:"superseded,omitempty" json:"superseded,omitempty"`
-}
-
-// ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPostParams defines parameters for ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPost.
-type ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPostParams struct {
-	Planned *bool `form:"planned,omitempty" json:"planned,omitempty"`
-
-	// Site Sync replication: the site the caller acts from
-	Site *string `form:"site,omitempty" json:"site,omitempty"`
-}
-
-// ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGetParams defines parameters for ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGet.
-type ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGetParams struct {
-	// Site Sync replication: the site the caller acts from
-	Site *string `form:"site,omitempty" json:"site,omitempty"`
-}
-
-// ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGetParams defines parameters for ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGet.
-type ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGetParams struct {
-	// Site Sync replication: the site the caller acts from
-	Site *string `form:"site,omitempty" json:"site,omitempty"`
 }
 
 // ClustersConsistencyGroupsSnapshotsTakeApiV2ClustersClusterIdConsistencyGroupsGroupIdSnapshotsPostJSONBody defines parameters for ClustersConsistencyGroupsSnapshotsTakeApiV2ClustersClusterIdConsistencyGroupsGroupIdSnapshotsPost.
@@ -3990,15 +3773,6 @@ type ClustersLogsApiV2ClustersClusterIdLogsGetParams struct {
 
 	// Watch Stream state changes as Server-Sent Events instead of returning a plain response: a `snapshot` event with the current state first, then `created`/`updated`/`deleted` events carrying the full resource representation. A `deleted` event carries the resource's final state when it is still retrievable (e.g. a volume whose status became `deleted`), or an empty object once it is gone entirely. Streams do not support resume; reconnecting clients receive a fresh snapshot. Changes written by pre-upgrade components may take up to 30 seconds to appear.
 	Watch *bool `form:"watch,omitempty" json:"watch,omitempty"`
-}
-
-// ClustersReachabilityApiV2ClustersClusterIdReachabilityGetParams defines parameters for ClustersReachabilityApiV2ClustersClusterIdReachabilityGet.
-type ClustersReachabilityApiV2ClustersClusterIdReachabilityGetParams struct {
-	// Site Sync replication: only the nodes of this site
-	Site *string `form:"site,omitempty" json:"site,omitempty"`
-
-	// Address Probe these management addresses (IP literals, repeatable, at most 64) instead of the nodes; not with site
-	Address *[]string `form:"address,omitempty" json:"address,omitempty"`
 }
 
 // ClustersReplicationPoliciesCreateApiV2ClustersClusterIdReplicationPoliciesPostParams defines parameters for ClustersReplicationPoliciesCreateApiV2ClustersClusterIdReplicationPoliciesPost.
@@ -4101,7 +3875,13 @@ type ClustersStorageNodesPrepareRemovalApiV2ClustersClusterIdStorageNodesStorage
 
 // ClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageNodeIdShutdownPostParams defines parameters for ClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageNodeIdShutdownPost.
 type ClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageNodeIdShutdownPostParams struct {
-	Force *bool `form:"force,omitempty" json:"force,omitempty"`
+	Force   *bool `form:"force,omitempty" json:"force,omitempty"`
+	Restart *bool `form:"restart,omitempty" json:"restart,omitempty"`
+}
+
+// ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetParams defines parameters for ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGet.
+type ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetParams struct {
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // ClustersStorageNodesSuspendApiV2ClustersClusterIdStorageNodesStorageNodeIdSuspendPostParams defines parameters for ClustersStorageNodesSuspendApiV2ClustersClusterIdStorageNodesStorageNodeIdSuspendPost.
@@ -4145,6 +3925,27 @@ type ClustersStoragePoolsSnapshotsListApiV2ClustersClusterIdStoragePoolsPoolIdSn
 type ClustersStoragePoolsSnapshotsDetailApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdGetParams struct {
 	// Watch Stream state changes as Server-Sent Events instead of returning a plain response: a `snapshot` event with the current state first, then `created`/`updated`/`deleted` events carrying the full resource representation. A `deleted` event carries the resource's final state when it is still retrievable (e.g. a volume whose status became `deleted`), or an empty object once it is gone entirely. Streams do not support resume; reconnecting clients receive a fresh snapshot. Changes written by pre-upgrade components may take up to 30 seconds to appear.
 	Watch *bool `form:"watch,omitempty" json:"watch,omitempty"`
+}
+
+// ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGetParams defines parameters for ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGet.
+type ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGetParams struct {
+	// StartingOffset Byte offset to start from: 0, or the next_offset of the previous page
+	StartingOffset *int `form:"starting_offset,omitempty" json:"starting_offset,omitempty"`
+
+	// MaxResults Most ranges in one page
+	MaxResults *int `form:"max_results,omitempty" json:"max_results,omitempty"`
+}
+
+// ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGetParams defines parameters for ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGet.
+type ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGetParams struct {
+	// BaseSnapshotId An earlier snapshot of the same chain
+	BaseSnapshotId openapi_types.UUID `form:"base_snapshot_id" json:"base_snapshot_id"`
+
+	// StartingOffset Byte offset to start from: 0, or the next_offset of the previous page
+	StartingOffset *int `form:"starting_offset,omitempty" json:"starting_offset,omitempty"`
+
+	// MaxResults Most ranges in one page
+	MaxResults *int `form:"max_results,omitempty" json:"max_results,omitempty"`
 }
 
 // ClustersStoragePoolsVolumesListApiV2ClustersClusterIdStoragePoolsPoolIdVolumesGetParams defines parameters for ClustersStoragePoolsVolumesListApiV2ClustersClusterIdStoragePoolsPoolIdVolumesGet.
@@ -4194,9 +3995,6 @@ type ClustersStoragePoolsVolumesReplicationCommitApiV2ClustersClusterIdStoragePo
 
 // ClustersStoragePoolsVolumesReplicationDemoteApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationDemotePostParams defines parameters for ClustersStoragePoolsVolumesReplicationDemoteApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationDemotePost.
 type ClustersStoragePoolsVolumesReplicationDemoteApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationDemotePostParams struct {
-	// Site Sync replication: the site the caller acts from
-	Site *string `form:"site,omitempty" json:"site,omitempty"`
-
 	// Superseded The caller says the volume or group was failed over elsewhere: fence it and stop its replication, with no demote cut
 	Superseded *bool `form:"superseded,omitempty" json:"superseded,omitempty"`
 }
@@ -4205,25 +4003,10 @@ type ClustersStoragePoolsVolumesReplicationDemoteApiV2ClustersClusterIdStoragePo
 type ClustersStoragePoolsVolumesReplicationFailoverApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationFailoverPostParams struct {
 	Generation *int  `form:"generation,omitempty" json:"generation,omitempty"`
 	Planned    *bool `form:"planned,omitempty" json:"planned,omitempty"`
-
-	// Site Sync replication: the site the caller acts from
-	Site *string `form:"site,omitempty" json:"site,omitempty"`
 }
 
 // ClustersStoragePoolsVolumesReplicationStartApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStartPostJSONBody defines parameters for ClustersStoragePoolsVolumesReplicationStartApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStartPost.
 type ClustersStoragePoolsVolumesReplicationStartApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStartPostJSONBody = ReplicationStartParams
-
-// ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGetParams defines parameters for ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGet.
-type ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGetParams struct {
-	// Site Sync replication: the site the caller acts from
-	Site *string `form:"site,omitempty" json:"site,omitempty"`
-}
-
-// ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGetParams defines parameters for ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGet.
-type ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGetParams struct {
-	// Site Sync replication: the site the caller acts from
-	Site *string `form:"site,omitempty" json:"site,omitempty"`
-}
 
 // ClustersSubsystemsMigrationsListApiV2ClustersClusterIdSubsystemsNqnMigrationsGet200JSONResponseBody_Item defines parameters for ClustersSubsystemsMigrationsListApiV2ClustersClusterIdSubsystemsNqnMigrationsGet.
 type ClustersSubsystemsMigrationsListApiV2ClustersClusterIdSubsystemsNqnMigrationsGet200JSONResponseBody_Item struct {
@@ -4259,15 +4042,6 @@ type ClustersTasksDetailApiV2ClustersClusterIdTasksTaskIdGetParams struct {
 type ManagementNodesListApiV2ManagementNodesGetParams struct {
 	ClusterId openapi_types.UUID `form:"cluster_id" json:"cluster_id"`
 }
-
-// ManagementNodesCreateApiV2ManagementNodesPostParams defines parameters for ManagementNodesCreateApiV2ManagementNodesPost.
-type ManagementNodesCreateApiV2ManagementNodesPostParams struct {
-	ResponseFormat *ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormat `form:"response-format,omitempty" json:"response-format,omitempty"`
-	ClusterId      openapi_types.UUID                                                 `form:"cluster_id" json:"cluster_id"`
-}
-
-// ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormat defines parameters for ManagementNodesCreateApiV2ManagementNodesPost.
-type ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormat string
 
 // ManagementNodeDetailApiV2ManagementNodesManagementNodeIdGetParams defines parameters for ManagementNodeDetailApiV2ManagementNodesManagementNodeIdGet.
 type ManagementNodeDetailApiV2ManagementNodesManagementNodeIdGetParams struct {
@@ -4381,12 +4155,6 @@ type ClustersConsistencyGroupsSubsystemMovesMoveApiV2ClustersClusterIdConsistenc
 // ClustersConsistencyGroupsSubsystemMovesPrepareApiV2ClustersClusterIdConsistencyGroupsGroupIdSubsystemMovesMoveIdPreparePostJSONRequestBody defines body for ClustersConsistencyGroupsSubsystemMovesPrepareApiV2ClustersClusterIdConsistencyGroupsGroupIdSubsystemMovesMoveIdPreparePost for application/json ContentType.
 type ClustersConsistencyGroupsSubsystemMovesPrepareApiV2ClustersClusterIdConsistencyGroupsGroupIdSubsystemMovesMoveIdPreparePostJSONRequestBody = ClustersConsistencyGroupsSubsystemMovesPrepareApiV2ClustersClusterIdConsistencyGroupsGroupIdSubsystemMovesMoveIdPreparePostJSONBody
 
-// ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostJSONRequestBody defines body for ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePost for application/json ContentType.
-type ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostJSONRequestBody = LeaderSiteParams
-
-// ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostJSONRequestBody defines body for ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPost for application/json ContentType.
-type ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostJSONRequestBody = TakeoverParams
-
 // ClustersMigrationPlansCreateApiV2ClustersClusterIdMigrationPlansPostJSONRequestBody defines body for ClustersMigrationPlansCreateApiV2ClustersClusterIdMigrationPlansPost for application/json ContentType.
 type ClustersMigrationPlansCreateApiV2ClustersClusterIdMigrationPlansPostJSONRequestBody = PlanParams
 
@@ -4455,9 +4223,6 @@ type ClustersSubsystemsMigrationsContinueApiV2ClustersClusterIdSubsystemsNqnMigr
 
 // ClustersUpgradeApiV2ClustersClusterIdUpdatePostJSONRequestBody defines body for ClustersUpgradeApiV2ClustersClusterIdUpdatePost for application/json ContentType.
 type ClustersUpgradeApiV2ClustersClusterIdUpdatePostJSONRequestBody = UnderscoreUpdateParams
-
-// ManagementNodesCreateApiV2ManagementNodesPostJSONRequestBody defines body for ManagementNodesCreateApiV2ManagementNodesPost for application/json ContentType.
-type ManagementNodesCreateApiV2ManagementNodesPostJSONRequestBody = ManagementNodeParams
 
 // AsVaultKMSSettings returns the union data inside the KMSSettings as a VaultKMSSettings
 func (t KMSSettings) AsVaultKMSSettings() (VaultKMSSettings, error) {
@@ -5067,15 +4832,6 @@ func WithRequestEditorFn(fn RequestEditorFn) ClientOption {
 
 // The interface specification for the client above.
 type ClientInterface interface {
-
-	// FdbDatacentersApiV2MetaFdbDatacentersGet Fdb Datacenters
-	//
-	// The FoundationDB data centers (``dcid``) with processes in the database.
-	// A stretched control plane's operator reads it to learn that the other
-	// site's region has joined (docs/stretched-control-plane.md).
-	//
-	// Corresponds with GET /api/v2/_meta/fdb-datacenters (the `FdbDatacentersApiV2MetaFdbDatacentersGet` operationId).
-	FdbDatacentersApiV2MetaFdbDatacentersGet(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// HealthApiV2MetaHealthGet Health
 	//
@@ -5927,8 +5683,7 @@ type ClientInterface interface {
 	// label). A refused attach is a 409: not a consistency-group policy, a missing
 	// policy, or a member that cannot start replicating under it (a policy whose
 	// target is the group's own cluster, refused by replication_start). Unmapped,
-	// the last was an unhandled 500 (run 20261020-1300-ebs, test 2). A no-op on a
-	// sync-replication cluster, where every volume is replicated to the other site.
+	// the last was an unhandled 500 (run 20261020-1300-ebs, test 2).
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -5943,8 +5698,7 @@ type ClientInterface interface {
 	// label). A refused attach is a 409: not a consistency-group policy, a missing
 	// policy, or a member that cannot start replicating under it (a policy whose
 	// target is the group's own cluster, refused by replication_start). Unmapped,
-	// the last was an unhandled 500 (run 20261020-1300-ebs, test 2). A no-op on a
-	// sync-replication cluster, where every volume is replicated to the other site.
+	// the last was an unhandled 500 (run 20261020-1300-ebs, test 2).
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -5958,9 +5712,6 @@ type ClientInterface interface {
 	// queued: 204 once every member is demoted, 202 (with per-member detail) while
 	// any is still converging, 500 on a hard failure.
 	//
-	// On a sync-replication cluster: fence every member on ``site`` (required),
-	// one gate for all - 204, 409 when the gate fails.
-	//
 	// ``superseded=true`` is the fence order for a group failed over elsewhere
 	// (control-plane split): every member is fenced and its replication stopped,
 	// with no demote cut. The caller decides it, never this control plane.
@@ -5972,8 +5723,7 @@ type ClientInterface interface {
 	//
 	// Fail the whole group back: point every member's replication back at the
 	// source cluster (design-csi-addons-replication.md §14.4). The cutover itself is
-	// each member's own commit. A no-op on a sync-replication cluster (its resync
-	// is automatic).
+	// each member's own commit.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -5984,8 +5734,7 @@ type ClientInterface interface {
 	//
 	// Fail the whole group back: point every member's replication back at the
 	// source cluster (design-csi-addons-replication.md §14.4). The cutover itself is
-	// each member's own commit. A no-op on a sync-replication cluster (its resync
-	// is automatic).
+	// each member's own commit.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -6002,14 +5751,8 @@ type ClientInterface interface {
 	// and the promote on the peer restores it from its newest replicated generation
 	// there (failover_group). Only when nothing can be promoted is it a 409.
 	//
-	// On a sync-replication cluster: the promote of every member on ``site``
-	// (required) as one, forced unless ``planned``
-	// (``sync_replication_controller.sync_promote_group``) - 200
-	// ``{"members": [{lvol_id, connection_strings}]}`` once all are served
-	// there; 409 in progress / gate / refused, 412 as for a volume.
-	//
 	// Corresponds with POST /api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/replication/failover (the `ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPost` operationId).
-	ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPost(ctx context.Context, clusterId openapi_types.UUID, groupId openapi_types.UUID, params *ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPostParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+	ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPost(ctx context.Context, clusterId openapi_types.UUID, groupId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ClustersConsistencyGroupsReplicationResolutionApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationResolutionGet Clusters:Consistency-Groups:Replication:Resolution
 	//
@@ -6033,25 +5776,8 @@ type ClientInterface interface {
 	// §14.4/§14.6). Never 404s -- a group with no replicating member reports
 	// ``state: not_replicating``.
 	//
-	// On a sync-replication cluster: the cluster-wide site replication status
-	// (the same for every member, not summed) and the group's role on ``site`` -
-	// ``source`` only when every member is served there. ``site`` is optional (a
-	// status read is cluster-wide; a missing one resolves to the members' led
-	// site), the read the csi-addons adapter makes with no site to assert.
-	//
 	// Corresponds with GET /api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/replication/status (the `ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGet` operationId).
-	ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGet(ctx context.Context, clusterId openapi_types.UUID, groupId openapi_types.UUID, params *ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGetParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGet Clusters:Consistency-Groups:Replication:Sync-Status
-	//
-	// The sync-replication status of the group seen from ``site``: its role
-	// there (``primary`` only when every member is served there) and the
-	// cluster-wide state. ``site`` is optional (a status read is cluster-wide; a
-	// missing one resolves to the members' led site). 400 on a cluster without
-	// sync replication.
-	//
-	// Corresponds with GET /api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/replication/sync-status (the `ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGet` operationId).
-	ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGet(ctx context.Context, clusterId openapi_types.UUID, groupId openapi_types.UUID, params *ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGetParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+	ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGet(ctx context.Context, clusterId openapi_types.UUID, groupId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ClustersConsistencyGroupsSnapshotsListApiV2ClustersClusterIdConsistencyGroupsGroupIdSnapshotsGet Clusters:Consistency-Groups:Snapshots:List
 	//
@@ -6104,7 +5830,7 @@ type ClientInterface interface {
 	// 409 ``SubsystemLimitReached`` (with ``node_id`` and ``limit``) when the
 	// group needs a fresh subsystem on a node at its limit, ``MoveConflict`` while
 	// another move or a migration is active, ``ColocationRefused`` for a volume
-	// that is not a member or a stretched cluster.
+	// that is not a member.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -6121,7 +5847,7 @@ type ClientInterface interface {
 	// 409 ``SubsystemLimitReached`` (with ``node_id`` and ``limit``) when the
 	// group needs a fresh subsystem on a node at its limit, ``MoveConflict`` while
 	// another move or a migration is active, ``ColocationRefused`` for a volume
-	// that is not a member or a stretched cluster.
+	// that is not a member.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -6208,59 +5934,6 @@ type ClientInterface interface {
 	//
 	// Corresponds with POST /api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/subsystem-moves/{move_id}/rollback (the `ClustersConsistencyGroupsSubsystemMovesRollbackApiV2ClustersClusterIdConsistencyGroupsGroupIdSubsystemMovesMoveIdRollbackPost` operationId).
 	ClustersConsistencyGroupsSubsystemMovesRollbackApiV2ClustersClusterIdConsistencyGroupsGroupIdSubsystemMovesMoveIdRollbackPost(ctx context.Context, clusterId openapi_types.UUID, groupId openapi_types.UUID, moveId string, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// ClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGet Clusters:Control-Plane:Status
-	//
-	// The control plane's mode on this site, the lease, and the readiness
-	// of every site (``failback_ready`` per site: what a planned move gates
-	// on).
-	//
-	// Corresponds with GET /api/v2/clusters/{cluster_id}/control-plane/ (the `ClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGet` operationId).
-	ClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGet(ctx context.Context, clusterId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostWithBody Clusters:Control-Plane:Leader-Site
-	//
-	// The planned move: refused while a readiness gate of the site is red
-	// unless ``force``; the lease then drains on the holder and moves within
-	// a few seconds.
-	//
-	// Takes any type of body and a specified content type.
-	//
-	// Corresponds with POST /api/v2/clusters/{cluster_id}/control-plane/leader-site (the `ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePost` operationId).
-	ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostWithBody(ctx context.Context, clusterId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePost Clusters:Control-Plane:Leader-Site
-	//
-	// The planned move: refused while a readiness gate of the site is red
-	// unless ``force``; the lease then drains on the holder and moves within
-	// a few seconds.
-	//
-	// Takes a body of the `application/json` content type.
-	//
-	// Corresponds with POST /api/v2/clusters/{cluster_id}/control-plane/leader-site (the `ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePost` operationId).
-	ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePost(ctx context.Context, clusterId openapi_types.UUID, body ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostWithBody Clusters:Control-Plane:Takeover
-	//
-	// The unplanned move after the leading site is down. FoundationDB must
-	// answer on the surviving site: when the coordinator majority was lost
-	// with the leader, the FDB recovery comes first.
-	//
-	// Takes any type of body and a specified content type.
-	//
-	// Corresponds with POST /api/v2/clusters/{cluster_id}/control-plane/takeover (the `ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPost` operationId).
-	ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostWithBody(ctx context.Context, clusterId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPost Clusters:Control-Plane:Takeover
-	//
-	// The unplanned move after the leading site is down. FoundationDB must
-	// answer on the surviving site: when the coordinator majority was lost
-	// with the leader, the FDB recovery comes first.
-	//
-	// Takes a body of the `application/json` content type.
-	//
-	// Corresponds with POST /api/v2/clusters/{cluster_id}/control-plane/takeover (the `ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPost` operationId).
-	ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPost(ctx context.Context, clusterId openapi_types.UUID, body ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ClustersExpandApiV2ClustersClusterIdExpandPost Clusters:Expand
 	//
@@ -6363,25 +6036,6 @@ type ClientInterface interface {
 	// Corresponds with PUT /api/v2/clusters/{cluster_id}/qos/ (the `ClustersQosSetApiV2ClustersClusterIdQosPut` operationId).
 	ClustersQosSetApiV2ClustersClusterIdQosPut(ctx context.Context, clusterId openapi_types.UUID, body ClustersQosSetApiV2ClustersClusterIdQosPutJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// ClustersReachabilityApiV2ClustersClusterIdReachabilityGet Clusters:Reachability
-	//
-	// Run the storage-node monitor's management-address probe once, now,
-	// against the nodes of ``site`` (every node of the cluster without one;
-	// removed nodes excepted) and answer, per node, whether it answered. Reads
-	// nothing the monitor recorded and records nothing. 400 for a site the
-	// cluster does not have, and for any site on a cluster without sync
-	// replication.
-	//
-	// With ``address`` (repeatable), probe exactly those addresses instead -
-	// hosts that are not storage nodes yet, such as the workers a follower
-	// operator's preflight checks (design-stretched §5.4) - one row per
-	// address in request order, ``id`` and ``site`` empty. 400 together with
-	// ``site``, for an address that is not an IPv4/IPv6 literal (no name is
-	// ever resolved), and for more than MAX_REACHABILITY_ADDRESSES.
-	//
-	// Corresponds with GET /api/v2/clusters/{cluster_id}/reachability (the `ClustersReachabilityApiV2ClustersClusterIdReachabilityGet` operationId).
-	ClustersReachabilityApiV2ClustersClusterIdReachabilityGet(ctx context.Context, clusterId openapi_types.UUID, params *ClustersReachabilityApiV2ClustersClusterIdReachabilityGetParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
 	// ClustersRebalanceApiV2ClustersClusterIdRebalancePost Clusters:Rebalance
 	//
 	// Corresponds with POST /api/v2/clusters/{cluster_id}/rebalance (the `ClustersRebalanceApiV2ClustersClusterIdRebalancePost` operationId).
@@ -6438,8 +6092,6 @@ type ClientInterface interface {
 	// Replication relationship for a volume, resolvable even when the source volume
 	// has been deleted (e.g. after replication-commit --delete-source). The CSI driver
 	// uses this to redirect NodeStageVolume to the active volume on the target cluster.
-	// Always 404 on a sync-replication cluster: its volumes keep their identity on
-	// both sites.
 	//
 	// Corresponds with GET /api/v2/clusters/{cluster_id}/replication/relationships/{lvol_id} (the `ClustersReplicationRelationshipsDetailApiV2ClustersClusterIdReplicationRelationshipsLvolIdGet` operationId).
 	ClustersReplicationRelationshipsDetailApiV2ClustersClusterIdReplicationRelationshipsLvolIdGet(ctx context.Context, clusterId openapi_types.UUID, lvolId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -6526,49 +6178,6 @@ type ClientInterface interface {
 	//
 	// Corresponds with POST /api/v2/clusters/{cluster_id}/shutdown (the `ClustersShutdownApiV2ClustersClusterIdShutdownPost` operationId).
 	ClustersShutdownApiV2ClustersClusterIdShutdownPost(ctx context.Context, clusterId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// ClustersSitesFenceApiV2ClustersClusterIdSitesSiteFencePost Clusters:Sites:Fence
-	//
-	// Fence the site as a whole: the backend's disaster site steps, run once
-	// for the site (sync_replication_controller.fence_site) - the liveness
-	// proof of each of its nodes, then the site recorded lost, its devices
-	// unavailable, its nodes offline, every volume of every store led from it
-	// fenced there. Leadership does not move: a forced promote on the
-	// surviving site opens the volumes afterwards.
-	//
-	// Idempotent and resumable: 202 with the task while the fence runs (the
-	// call that queues it included - call again), 200 with the site's record
-	// once the cluster records the site ``done``, 409 while the fence is
-	// refused - a node of the site may still run, another site is lost, the
-	// monitor drains the site, a site activation runs, no other site serves,
-	// or the last fence task failed its proof (reported once, with its
-	// ``task_id``; the next call queues a new attempt).
-	//
-	// On a stretched control plane, a fence of the leading site asked on the
-	// other site takes over first (control_plane_controller.
-	// take_over_before_fence): 409 with ``alive`` while anything of the site
-	// still answers.
-	//
-	// Corresponds with POST /api/v2/clusters/{cluster_id}/sites/{site}/fence (the `ClustersSitesFenceApiV2ClustersClusterIdSitesSiteFencePost` operationId).
-	ClustersSitesFenceApiV2ClustersClusterIdSitesSiteFencePost(ctx context.Context, clusterId openapi_types.UUID, site string, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// ClustersSitesStatusApiV2ClustersClusterIdSitesSiteStatusGet Clusters:Sites:Status
-	//
-	// The site's record: whether the cluster records it as lost and in
-	// which state (``draining`` / ``down`` by the storage-node monitor,
-	// ``fencing`` / ``done`` by a fence), its latest fence task, its nodes.
-	//
-	// Corresponds with GET /api/v2/clusters/{cluster_id}/sites/{site}/status (the `ClustersSitesStatusApiV2ClustersClusterIdSitesSiteStatusGet` operationId).
-	ClustersSitesStatusApiV2ClustersClusterIdSitesSiteStatusGet(ctx context.Context, clusterId openapi_types.UUID, site string, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// ClustersSitesUnfenceApiV2ClustersClusterIdSitesSiteUnfencePost Clusters:Sites:Unfence
-	//
-	// A confirmation, not an action: the site returns by the backend's own
-	// site activation once its nodes are back. 200 with the site's record once
-	// the cluster no longer records the site as lost, 409 while it does.
-	//
-	// Corresponds with POST /api/v2/clusters/{cluster_id}/sites/{site}/unfence (the `ClustersSitesUnfenceApiV2ClustersClusterIdSitesSiteUnfencePost` operationId).
-	ClustersSitesUnfenceApiV2ClustersClusterIdSitesSiteUnfencePost(ctx context.Context, clusterId openapi_types.UUID, site string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ClustersStartApiV2ClustersClusterIdStartPost Clusters:Start
 	//
@@ -6793,6 +6402,16 @@ type ClientInterface interface {
 	// Corresponds with POST /api/v2/clusters/{cluster_id}/storage-nodes/{storage_node_id}/shutdown (the `ClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageNodeIdShutdownPost` operationId).
 	ClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageNodeIdShutdownPost(ctx context.Context, clusterId openapi_types.UUID, storageNodeId openapi_types.UUID, params *ClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageNodeIdShutdownPostParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGet Clusters:Storage-Nodes:Spdk-Terminations
+	//
+	// The node's recorded SPDK ends, newest first: what ended each and the
+	// evidence it was judged on (operator design-spdk-termination-capture.md
+	// §8.3). The full record and log tail of each are on the node's host, at
+	// ``host_path``.
+	//
+	// Corresponds with GET /api/v2/clusters/{cluster_id}/storage-nodes/{storage_node_id}/spdk-terminations (the `ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGet` operationId).
+	ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGet(ctx context.Context, clusterId openapi_types.UUID, storageNodeId openapi_types.UUID, params *ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ClustersStorageNodesStartApiV2ClustersClusterIdStorageNodesStorageNodeIdStartPostWithBody Clusters:Storage-Nodes:Start
 	//
 	// Takes any type of body and a specified content type.
@@ -6864,6 +6483,15 @@ type ClientInterface interface {
 	// Corresponds with PUT /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/ (the `ClustersStoragePoolsUpdateApiV2ClustersClusterIdStoragePoolsPoolIdPut` operationId).
 	ClustersStoragePoolsUpdateApiV2ClustersClusterIdStoragePoolsPoolIdPut(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, body ClustersStoragePoolsUpdateApiV2ClustersClusterIdStoragePoolsPoolIdPutJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ClustersStoragePoolsRotateDhchapKeysApiV2ClustersClusterIdStoragePoolsPoolIdDhchapRotatePost Clusters:Storage-Pools:Rotate-Dhchap-Keys
+	//
+	// Rotate the pool's DH-HMAC-CHAP key pair now. A rejected rotation
+	// (no DHCHAP, a disabled pool) is a 400, one another rotation of the pool
+	// holds up a 409, and a key lock or KMS that cannot be reached a 503.
+	//
+	// Corresponds with POST /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/dhchap/rotate (the `ClustersStoragePoolsRotateDhchapKeysApiV2ClustersClusterIdStoragePoolsPoolIdDhchapRotatePost` operationId).
+	ClustersStoragePoolsRotateDhchapKeysApiV2ClustersClusterIdStoragePoolsPoolIdDhchapRotatePost(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ClustersStoragePoolsRemoveHostApiV2ClustersClusterIdStoragePoolsPoolIdHostDeleteWithBody Clusters:Storage-Pools:Remove-Host
 	//
 	// Takes any type of body and a specified content type.
@@ -6911,6 +6539,22 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/snapshots/{snapshot_id}/ (the `ClustersStoragePoolsSnapshotsDetailApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdGet` operationId).
 	ClustersStoragePoolsSnapshotsDetailApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdGet(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, snapshotId openapi_types.UUID, params *ClustersStoragePoolsSnapshotsDetailApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdGetParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGet Clusters:Storage-Pools:Snapshots:Allocated-Blocks
+	//
+	// The byte ranges of the snapshot that may hold data, at the lvstore's
+	// cluster granularity. Ranges not listed read as zeroes.
+	//
+	// Corresponds with GET /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/snapshots/{snapshot_id}/allocated-blocks (the `ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGet` operationId).
+	ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGet(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, snapshotId openapi_types.UUID, params *ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGetParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGet Clusters:Storage-Pools:Snapshots:Changed-Blocks
+	//
+	// The byte ranges that may differ between the base snapshot and this one,
+	// at the lvstore's cluster granularity. Ranges not listed are unchanged.
+	//
+	// Corresponds with GET /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/snapshots/{snapshot_id}/changed-blocks (the `ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGet` operationId).
+	ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGet(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, snapshotId openapi_types.UUID, params *ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGetParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ClustersStoragePoolsVolumesListApiV2ClustersClusterIdStoragePoolsPoolIdVolumesGet Clusters:Storage-Pools:Volumes:List
 	//
@@ -7013,12 +6657,6 @@ type ClientInterface interface {
 
 	// ClustersStoragePoolsVolumesConnectApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdConnectGet Clusters:Storage-Pools:Volumes:Connect
 	//
-	// The volume's connection entries. On a sync-replication cluster the
-	// paths are those of the site the volume's LVS is currently led from
-	// (``lvs_active_site``, which promote and demote set); the caller does not
-	// choose a site - leadership is control-plane state, so connect reads it
-	// rather than being told it.
-	//
 	// Corresponds with GET /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/volumes/{volume_id}/connect (the `ClustersStoragePoolsVolumesConnectApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdConnectGet` operationId).
 	ClustersStoragePoolsVolumesConnectApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdConnectGet(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, volumeId openapi_types.UUID, params *ClustersStoragePoolsVolumesConnectApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdConnectGetParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -7112,10 +6750,6 @@ type ClientInterface interface {
 	// until it reports 204. A 202 means still waiting -- call again, the same
 	// way `GET .../status` is re-read rather than pushed.
 	//
-	// On a sync-replication cluster: fence the volume on ``site`` (required),
-	// synchronously - 204 (also when it is not served there), 409 when the gate
-	// fails (the replicas are not in sync).
-	//
 	// ``superseded=true`` is the fence order for a volume failed over elsewhere
 	// (control-plane split): it is fenced and its replication stopped, with no
 	// demote cut, and the route answers 204. The caller decides it, never this
@@ -7127,7 +6761,7 @@ type ClientInterface interface {
 	// ClustersStoragePoolsVolumesReplicationFailbackApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationFailbackPostWithBody Clusters:Storage-Pools:Volumes:Replication:Failback
 	//
 	// Point replication back at a source cluster. The cutover itself is
-	// `commit`. A no-op on a sync-replication cluster (its resync is automatic).
+	// `commit`.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -7137,7 +6771,7 @@ type ClientInterface interface {
 	// ClustersStoragePoolsVolumesReplicationFailbackApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationFailbackPost Clusters:Storage-Pools:Volumes:Replication:Failback
 	//
 	// Point replication back at a source cluster. The cutover itself is
-	// `commit`. A no-op on a sync-replication cluster (its resync is automatic).
+	// `commit`.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -7172,15 +6806,6 @@ type ClientInterface interface {
 	// force-escalation take over. Unplanned failover (the default) ignores
 	// demote state entirely, unchanged from today: its whole premise is that
 	// the source may never have been reachable to demote.
-	//
-	// On a sync-replication cluster this is the promote of the volume on
-	// ``site`` (required), forced unless ``planned``
-	// (``sync_replication_controller.sync_promote_lvol``): 200 with its
-	// connection strings on ``site`` once served there; 409 while the promote
-	// task runs (the call that queues it included - call again), for a gate
-	// that fails or a promote the decision table refuses (a volume still served
-	// on the other site, the list in ``detail.volumes``); 412 when the site the
-	// volume is served from is not online and the call is not forced.
 	//
 	// Corresponds with POST /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/volumes/{volume_id}/replication/failover (the `ClustersStoragePoolsVolumesReplicationFailoverApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationFailoverPost` operationId).
 	ClustersStoragePoolsVolumesReplicationFailoverApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationFailoverPost(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, volumeId openapi_types.UUID, params *ClustersStoragePoolsVolumesReplicationFailoverApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationFailoverPostParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -7225,31 +6850,13 @@ type ClientInterface interface {
 	// valid answer for an unreplicated volume. The csi-addons adapter derives
 	// its conditions and ``lastSyncTime`` from this read on every reconcile.
 	//
-	// On a sync-replication cluster the same DTO carries the site replication's
-	// status: role ``source`` on the site the volume is served from, state
-	// ``in_sync`` or ``degraded`` (``resyncing`` set while a catch-up runs),
-	// ``outstanding_bytes`` = the bytes behind. ``site`` is optional - a status
-	// read is cluster-wide, so a caller with no site to assert (the csi-addons
-	// adapter) is answered for the volume's led site.
-	//
 	// Corresponds with GET /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/volumes/{volume_id}/replication/status (the `ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGet` operationId).
-	ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGet(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, volumeId openapi_types.UUID, params *ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGetParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+	ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGet(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, volumeId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ClustersStoragePoolsVolumesReplicationStopApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStopPost Clusters:Storage-Pools:Volumes:Replication:Stop
 	//
 	// Corresponds with POST /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/volumes/{volume_id}/replication/stop (the `ClustersStoragePoolsVolumesReplicationStopApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStopPost` operationId).
 	ClustersStoragePoolsVolumesReplicationStopApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStopPost(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, volumeId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGet Clusters:Storage-Pools:Volumes:Replication:Sync-Status
-	//
-	// The sync-replication status of the volume seen from ``site``: its role
-	// there and the cluster-wide state (the worst over every LVS, the same for
-	// every volume). ``site`` is optional (a status read is cluster-wide; a
-	// missing one resolves to the volume's led site). 400 on a cluster without
-	// sync replication.
-	//
-	// Corresponds with GET /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/volumes/{volume_id}/replication/sync-status (the `ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGet` operationId).
-	ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGet(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, volumeId openapi_types.UUID, params *ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGetParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ClustersStoragePoolsVolumesReplicationTasksApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationTasksGet Clusters:Storage-Pools:Volumes:Replication:Tasks
 	//
@@ -7385,51 +6992,10 @@ type ClientInterface interface {
 	// Corresponds with GET /api/v2/management-nodes/ (the `ManagementNodesListApiV2ManagementNodesGet` operationId).
 	ManagementNodesListApiV2ManagementNodesGet(ctx context.Context, params *ManagementNodesListApiV2ManagementNodesGetParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// ManagementNodesCreateApiV2ManagementNodesPostWithBody Management Nodes:Create
-	//
-	// Register a management node of ``cluster``: the second site's control
-	// plane of a stretched cluster announces itself with its ``site`` and the
-	// API endpoint the other site redirects to.
-	//
-	// Takes any type of body and a specified content type.
-	//
-	// Corresponds with POST /api/v2/management-nodes/ (the `ManagementNodesCreateApiV2ManagementNodesPost` operationId).
-	ManagementNodesCreateApiV2ManagementNodesPostWithBody(ctx context.Context, params *ManagementNodesCreateApiV2ManagementNodesPostParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// ManagementNodesCreateApiV2ManagementNodesPost Management Nodes:Create
-	//
-	// Register a management node of ``cluster``: the second site's control
-	// plane of a stretched cluster announces itself with its ``site`` and the
-	// API endpoint the other site redirects to.
-	//
-	// Takes a body of the `application/json` content type.
-	//
-	// Corresponds with POST /api/v2/management-nodes/ (the `ManagementNodesCreateApiV2ManagementNodesPost` operationId).
-	ManagementNodesCreateApiV2ManagementNodesPost(ctx context.Context, params *ManagementNodesCreateApiV2ManagementNodesPostParams, body ManagementNodesCreateApiV2ManagementNodesPostJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
 	// ManagementNodeDetailApiV2ManagementNodesManagementNodeIdGet Management Node:Detail
 	//
 	// Corresponds with GET /api/v2/management-nodes/{management_node_id}/ (the `ManagementNodeDetailApiV2ManagementNodesManagementNodeIdGet` operationId).
 	ManagementNodeDetailApiV2ManagementNodesManagementNodeIdGet(ctx context.Context, managementNodeId openapi_types.UUID, params *ManagementNodeDetailApiV2ManagementNodesManagementNodeIdGetParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-}
-
-// FdbDatacentersApiV2MetaFdbDatacentersGet Fdb Datacenters
-//
-// The FoundationDB data centers (“dcid“) with processes in the database.
-// A stretched control plane's operator reads it to learn that the other
-// site's region has joined (docs/stretched-control-plane.md).
-//
-// Corresponds with GET /api/v2/_meta/fdb-datacenters (the `FdbDatacentersApiV2MetaFdbDatacentersGet` operationId).
-func (c *Client) FdbDatacentersApiV2MetaFdbDatacentersGet(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewFdbDatacentersApiV2MetaFdbDatacentersGetRequest(c.Server)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
 }
 
 // HealthApiV2MetaHealthGet Health
@@ -9229,8 +8795,7 @@ func (c *Client) ClustersConsistencyGroupsMigrationStartApiV2ClustersClusterIdCo
 // label). A refused attach is a 409: not a consistency-group policy, a missing
 // policy, or a member that cannot start replicating under it (a policy whose
 // target is the group's own cluster, refused by replication_start). Unmapped,
-// the last was an unhandled 500 (run 20261020-1300-ebs, test 2). A no-op on a
-// sync-replication cluster, where every volume is replicated to the other site.
+// the last was an unhandled 500 (run 20261020-1300-ebs, test 2).
 //
 // Takes any type of body and a specified content type.
 //
@@ -9255,8 +8820,7 @@ func (c *Client) ClustersConsistencyGroupsReplicationConfigureApiV2ClustersClust
 // label). A refused attach is a 409: not a consistency-group policy, a missing
 // policy, or a member that cannot start replicating under it (a policy whose
 // target is the group's own cluster, refused by replication_start). Unmapped,
-// the last was an unhandled 500 (run 20261020-1300-ebs, test 2). A no-op on a
-// sync-replication cluster, where every volume is replicated to the other site.
+// the last was an unhandled 500 (run 20261020-1300-ebs, test 2).
 //
 // Takes a body of the `application/json` content type.
 //
@@ -9280,9 +8844,6 @@ func (c *Client) ClustersConsistencyGroupsReplicationConfigureApiV2ClustersClust
 // queued: 204 once every member is demoted, 202 (with per-member detail) while
 // any is still converging, 500 on a hard failure.
 //
-// On a sync-replication cluster: fence every member on “site“ (required),
-// one gate for all - 204, 409 when the gate fails.
-//
 // “superseded=true“ is the fence order for a group failed over elsewhere
 // (control-plane split): every member is fenced and its replication stopped,
 // with no demote cut. The caller decides it, never this control plane.
@@ -9304,8 +8865,7 @@ func (c *Client) ClustersConsistencyGroupsReplicationDemoteApiV2ClustersClusterI
 //
 // Fail the whole group back: point every member's replication back at the
 // source cluster (design-csi-addons-replication.md §14.4). The cutover itself is
-// each member's own commit. A no-op on a sync-replication cluster (its resync
-// is automatic).
+// each member's own commit.
 //
 // Takes any type of body and a specified content type.
 //
@@ -9326,8 +8886,7 @@ func (c *Client) ClustersConsistencyGroupsReplicationFailbackApiV2ClustersCluste
 //
 // Fail the whole group back: point every member's replication back at the
 // source cluster (design-csi-addons-replication.md §14.4). The cutover itself is
-// each member's own commit. A no-op on a sync-replication cluster (its resync
-// is automatic).
+// each member's own commit.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -9354,15 +8913,9 @@ func (c *Client) ClustersConsistencyGroupsReplicationFailbackApiV2ClustersCluste
 // and the promote on the peer restores it from its newest replicated generation
 // there (failover_group). Only when nothing can be promoted is it a 409.
 //
-// On a sync-replication cluster: the promote of every member on “site“
-// (required) as one, forced unless “planned“
-// (“sync_replication_controller.sync_promote_group“) - 200
-// “{"members": [{lvol_id, connection_strings}]}“ once all are served
-// there; 409 in progress / gate / refused, 412 as for a volume.
-//
 // Corresponds with POST /api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/replication/failover (the `ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPost` operationId).
-func (c *Client) ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPost(ctx context.Context, clusterId openapi_types.UUID, groupId openapi_types.UUID, params *ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPostParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPostRequest(c.Server, clusterId, groupId, params)
+func (c *Client) ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPost(ctx context.Context, clusterId openapi_types.UUID, groupId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPostRequest(c.Server, clusterId, groupId)
 	if err != nil {
 		return nil, err
 	}
@@ -9405,36 +8958,9 @@ func (c *Client) ClustersConsistencyGroupsReplicationResolutionApiV2ClustersClus
 // §14.4/§14.6). Never 404s -- a group with no replicating member reports
 // “state: not_replicating“.
 //
-// On a sync-replication cluster: the cluster-wide site replication status
-// (the same for every member, not summed) and the group's role on “site“ -
-// “source“ only when every member is served there. “site“ is optional (a
-// status read is cluster-wide; a missing one resolves to the members' led
-// site), the read the csi-addons adapter makes with no site to assert.
-//
 // Corresponds with GET /api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/replication/status (the `ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGet` operationId).
-func (c *Client) ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGet(ctx context.Context, clusterId openapi_types.UUID, groupId openapi_types.UUID, params *ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGetParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGetRequest(c.Server, clusterId, groupId, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGet Clusters:Consistency-Groups:Replication:Sync-Status
-//
-// The sync-replication status of the group seen from “site“: its role
-// there (“primary“ only when every member is served there) and the
-// cluster-wide state. “site“ is optional (a status read is cluster-wide; a
-// missing one resolves to the members' led site). 400 on a cluster without
-// sync replication.
-//
-// Corresponds with GET /api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/replication/sync-status (the `ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGet` operationId).
-func (c *Client) ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGet(ctx context.Context, clusterId openapi_types.UUID, groupId openapi_types.UUID, params *ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGetParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGetRequest(c.Server, clusterId, groupId, params)
+func (c *Client) ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGet(ctx context.Context, clusterId openapi_types.UUID, groupId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGetRequest(c.Server, clusterId, groupId)
 	if err != nil {
 		return nil, err
 	}
@@ -9546,7 +9072,7 @@ func (c *Client) ClustersConsistencyGroupsSnapshotsDetailApiV2ClustersClusterIdC
 // 409 “SubsystemLimitReached“ (with “node_id“ and “limit“) when the
 // group needs a fresh subsystem on a node at its limit, “MoveConflict“ while
 // another move or a migration is active, “ColocationRefused“ for a volume
-// that is not a member or a stretched cluster.
+// that is not a member.
 //
 // Takes any type of body and a specified content type.
 //
@@ -9573,7 +9099,7 @@ func (c *Client) ClustersConsistencyGroupsSubsystemMovesCreateApiV2ClustersClust
 // 409 “SubsystemLimitReached“ (with “node_id“ and “limit“) when the
 // group needs a fresh subsystem on a node at its limit, “MoveConflict“ while
 // another move or a migration is active, “ColocationRefused“ for a volume
-// that is not a member or a stretched cluster.
+// that is not a member.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -9731,109 +9257,6 @@ func (c *Client) ClustersConsistencyGroupsSubsystemMovesPrepareApiV2ClustersClus
 // Corresponds with POST /api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/subsystem-moves/{move_id}/rollback (the `ClustersConsistencyGroupsSubsystemMovesRollbackApiV2ClustersClusterIdConsistencyGroupsGroupIdSubsystemMovesMoveIdRollbackPost` operationId).
 func (c *Client) ClustersConsistencyGroupsSubsystemMovesRollbackApiV2ClustersClusterIdConsistencyGroupsGroupIdSubsystemMovesMoveIdRollbackPost(ctx context.Context, clusterId openapi_types.UUID, groupId openapi_types.UUID, moveId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewClustersConsistencyGroupsSubsystemMovesRollbackApiV2ClustersClusterIdConsistencyGroupsGroupIdSubsystemMovesMoveIdRollbackPostRequest(c.Server, clusterId, groupId, moveId)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// ClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGet Clusters:Control-Plane:Status
-//
-// The control plane's mode on this site, the lease, and the readiness
-// of every site (“failback_ready“ per site: what a planned move gates
-// on).
-//
-// Corresponds with GET /api/v2/clusters/{cluster_id}/control-plane/ (the `ClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGet` operationId).
-func (c *Client) ClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGet(ctx context.Context, clusterId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGetRequest(c.Server, clusterId)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostWithBody Clusters:Control-Plane:Leader-Site
-//
-// The planned move: refused while a readiness gate of the site is red
-// unless “force“; the lease then drains on the holder and moves within
-// a few seconds.
-//
-// Takes any type of body and a specified content type.
-//
-// Corresponds with POST /api/v2/clusters/{cluster_id}/control-plane/leader-site (the `ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePost` operationId).
-func (c *Client) ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostWithBody(ctx context.Context, clusterId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostRequestWithBody(c.Server, clusterId, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePost Clusters:Control-Plane:Leader-Site
-//
-// The planned move: refused while a readiness gate of the site is red
-// unless “force“; the lease then drains on the holder and moves within
-// a few seconds.
-//
-// Takes a body of the `application/json` content type.
-//
-// Corresponds with POST /api/v2/clusters/{cluster_id}/control-plane/leader-site (the `ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePost` operationId).
-func (c *Client) ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePost(ctx context.Context, clusterId openapi_types.UUID, body ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostRequest(c.Server, clusterId, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostWithBody Clusters:Control-Plane:Takeover
-//
-// The unplanned move after the leading site is down. FoundationDB must
-// answer on the surviving site: when the coordinator majority was lost
-// with the leader, the FDB recovery comes first.
-//
-// Takes any type of body and a specified content type.
-//
-// Corresponds with POST /api/v2/clusters/{cluster_id}/control-plane/takeover (the `ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPost` operationId).
-func (c *Client) ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostWithBody(ctx context.Context, clusterId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostRequestWithBody(c.Server, clusterId, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPost Clusters:Control-Plane:Takeover
-//
-// The unplanned move after the leading site is down. FoundationDB must
-// answer on the surviving site: when the coordinator majority was lost
-// with the leader, the FDB recovery comes first.
-//
-// Takes a body of the `application/json` content type.
-//
-// Corresponds with POST /api/v2/clusters/{cluster_id}/control-plane/takeover (the `ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPost` operationId).
-func (c *Client) ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPost(ctx context.Context, clusterId openapi_types.UUID, body ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostRequest(c.Server, clusterId, body)
 	if err != nil {
 		return nil, err
 	}
@@ -10065,35 +9488,6 @@ func (c *Client) ClustersQosSetApiV2ClustersClusterIdQosPut(ctx context.Context,
 	return c.Client.Do(req)
 }
 
-// ClustersReachabilityApiV2ClustersClusterIdReachabilityGet Clusters:Reachability
-//
-// Run the storage-node monitor's management-address probe once, now,
-// against the nodes of “site“ (every node of the cluster without one;
-// removed nodes excepted) and answer, per node, whether it answered. Reads
-// nothing the monitor recorded and records nothing. 400 for a site the
-// cluster does not have, and for any site on a cluster without sync
-// replication.
-//
-// With “address“ (repeatable), probe exactly those addresses instead -
-// hosts that are not storage nodes yet, such as the workers a follower
-// operator's preflight checks (design-stretched §5.4) - one row per
-// address in request order, “id“ and “site“ empty. 400 together with
-// “site“, for an address that is not an IPv4/IPv6 literal (no name is
-// ever resolved), and for more than MAX_REACHABILITY_ADDRESSES.
-//
-// Corresponds with GET /api/v2/clusters/{cluster_id}/reachability (the `ClustersReachabilityApiV2ClustersClusterIdReachabilityGet` operationId).
-func (c *Client) ClustersReachabilityApiV2ClustersClusterIdReachabilityGet(ctx context.Context, clusterId openapi_types.UUID, params *ClustersReachabilityApiV2ClustersClusterIdReachabilityGetParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewClustersReachabilityApiV2ClustersClusterIdReachabilityGetRequest(c.Server, clusterId, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
 // ClustersRebalanceApiV2ClustersClusterIdRebalancePost Clusters:Rebalance
 //
 // Corresponds with POST /api/v2/clusters/{cluster_id}/rebalance (the `ClustersRebalanceApiV2ClustersClusterIdRebalancePost` operationId).
@@ -10230,8 +9624,6 @@ func (c *Client) ClustersReplicationPoliciesLatestGenerationApiV2ClustersCluster
 // Replication relationship for a volume, resolvable even when the source volume
 // has been deleted (e.g. after replication-commit --delete-source). The CSI driver
 // uses this to redirect NodeStageVolume to the active volume on the target cluster.
-// Always 404 on a sync-replication cluster: its volumes keep their identity on
-// both sites.
 //
 // Corresponds with GET /api/v2/clusters/{cluster_id}/replication/relationships/{lvol_id} (the `ClustersReplicationRelationshipsDetailApiV2ClustersClusterIdReplicationRelationshipsLvolIdGet` operationId).
 func (c *Client) ClustersReplicationRelationshipsDetailApiV2ClustersClusterIdReplicationRelationshipsLvolIdGet(ctx context.Context, clusterId openapi_types.UUID, lvolId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -10419,79 +9811,6 @@ func (c *Client) ClustersReplicationTargetsFailoverApiV2ClustersClusterIdReplica
 // Corresponds with POST /api/v2/clusters/{cluster_id}/shutdown (the `ClustersShutdownApiV2ClustersClusterIdShutdownPost` operationId).
 func (c *Client) ClustersShutdownApiV2ClustersClusterIdShutdownPost(ctx context.Context, clusterId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewClustersShutdownApiV2ClustersClusterIdShutdownPostRequest(c.Server, clusterId)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// ClustersSitesFenceApiV2ClustersClusterIdSitesSiteFencePost Clusters:Sites:Fence
-//
-// Fence the site as a whole: the backend's disaster site steps, run once
-// for the site (sync_replication_controller.fence_site) - the liveness
-// proof of each of its nodes, then the site recorded lost, its devices
-// unavailable, its nodes offline, every volume of every store led from it
-// fenced there. Leadership does not move: a forced promote on the
-// surviving site opens the volumes afterwards.
-//
-// Idempotent and resumable: 202 with the task while the fence runs (the
-// call that queues it included - call again), 200 with the site's record
-// once the cluster records the site “done“, 409 while the fence is
-// refused - a node of the site may still run, another site is lost, the
-// monitor drains the site, a site activation runs, no other site serves,
-// or the last fence task failed its proof (reported once, with its
-// “task_id“; the next call queues a new attempt).
-//
-// On a stretched control plane, a fence of the leading site asked on the
-// other site takes over first (control_plane_controller.
-// take_over_before_fence): 409 with “alive“ while anything of the site
-// still answers.
-//
-// Corresponds with POST /api/v2/clusters/{cluster_id}/sites/{site}/fence (the `ClustersSitesFenceApiV2ClustersClusterIdSitesSiteFencePost` operationId).
-func (c *Client) ClustersSitesFenceApiV2ClustersClusterIdSitesSiteFencePost(ctx context.Context, clusterId openapi_types.UUID, site string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewClustersSitesFenceApiV2ClustersClusterIdSitesSiteFencePostRequest(c.Server, clusterId, site)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// ClustersSitesStatusApiV2ClustersClusterIdSitesSiteStatusGet Clusters:Sites:Status
-//
-// The site's record: whether the cluster records it as lost and in
-// which state (“draining“ / “down“ by the storage-node monitor,
-// “fencing“ / “done“ by a fence), its latest fence task, its nodes.
-//
-// Corresponds with GET /api/v2/clusters/{cluster_id}/sites/{site}/status (the `ClustersSitesStatusApiV2ClustersClusterIdSitesSiteStatusGet` operationId).
-func (c *Client) ClustersSitesStatusApiV2ClustersClusterIdSitesSiteStatusGet(ctx context.Context, clusterId openapi_types.UUID, site string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewClustersSitesStatusApiV2ClustersClusterIdSitesSiteStatusGetRequest(c.Server, clusterId, site)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// ClustersSitesUnfenceApiV2ClustersClusterIdSitesSiteUnfencePost Clusters:Sites:Unfence
-//
-// A confirmation, not an action: the site returns by the backend's own
-// site activation once its nodes are back. 200 with the site's record once
-// the cluster no longer records the site as lost, 409 while it does.
-//
-// Corresponds with POST /api/v2/clusters/{cluster_id}/sites/{site}/unfence (the `ClustersSitesUnfenceApiV2ClustersClusterIdSitesSiteUnfencePost` operationId).
-func (c *Client) ClustersSitesUnfenceApiV2ClustersClusterIdSitesSiteUnfencePost(ctx context.Context, clusterId openapi_types.UUID, site string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewClustersSitesUnfenceApiV2ClustersClusterIdSitesSiteUnfencePostRequest(c.Server, clusterId, site)
 	if err != nil {
 		return nil, err
 	}
@@ -11055,6 +10374,26 @@ func (c *Client) ClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesS
 	return c.Client.Do(req)
 }
 
+// ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGet Clusters:Storage-Nodes:Spdk-Terminations
+//
+// The node's recorded SPDK ends, newest first: what ended each and the
+// evidence it was judged on (operator design-spdk-termination-capture.md
+// §8.3). The full record and log tail of each are on the node's host, at
+// “host_path“.
+//
+// Corresponds with GET /api/v2/clusters/{cluster_id}/storage-nodes/{storage_node_id}/spdk-terminations (the `ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGet` operationId).
+func (c *Client) ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGet(ctx context.Context, clusterId openapi_types.UUID, storageNodeId openapi_types.UUID, params *ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetRequest(c.Server, clusterId, storageNodeId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ClustersStorageNodesStartApiV2ClustersClusterIdStorageNodesStorageNodeIdStartPostWithBody Clusters:Storage-Nodes:Start
 //
 // Takes any type of body and a specified content type.
@@ -11236,6 +10575,25 @@ func (c *Client) ClustersStoragePoolsUpdateApiV2ClustersClusterIdStoragePoolsPoo
 	return c.Client.Do(req)
 }
 
+// ClustersStoragePoolsRotateDhchapKeysApiV2ClustersClusterIdStoragePoolsPoolIdDhchapRotatePost Clusters:Storage-Pools:Rotate-Dhchap-Keys
+//
+// Rotate the pool's DH-HMAC-CHAP key pair now. A rejected rotation
+// (no DHCHAP, a disabled pool) is a 400, one another rotation of the pool
+// holds up a 409, and a key lock or KMS that cannot be reached a 503.
+//
+// Corresponds with POST /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/dhchap/rotate (the `ClustersStoragePoolsRotateDhchapKeysApiV2ClustersClusterIdStoragePoolsPoolIdDhchapRotatePost` operationId).
+func (c *Client) ClustersStoragePoolsRotateDhchapKeysApiV2ClustersClusterIdStoragePoolsPoolIdDhchapRotatePost(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewClustersStoragePoolsRotateDhchapKeysApiV2ClustersClusterIdStoragePoolsPoolIdDhchapRotatePostRequest(c.Server, clusterId, poolId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ClustersStoragePoolsRemoveHostApiV2ClustersClusterIdStoragePoolsPoolIdHostDeleteWithBody Clusters:Storage-Pools:Remove-Host
 //
 // Takes any type of body and a specified content type.
@@ -11354,6 +10712,42 @@ func (c *Client) ClustersStoragePoolsSnapshotsDeleteApiV2ClustersClusterIdStorag
 // Corresponds with GET /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/snapshots/{snapshot_id}/ (the `ClustersStoragePoolsSnapshotsDetailApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdGet` operationId).
 func (c *Client) ClustersStoragePoolsSnapshotsDetailApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdGet(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, snapshotId openapi_types.UUID, params *ClustersStoragePoolsSnapshotsDetailApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdGetParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewClustersStoragePoolsSnapshotsDetailApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdGetRequest(c.Server, clusterId, poolId, snapshotId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGet Clusters:Storage-Pools:Snapshots:Allocated-Blocks
+//
+// The byte ranges of the snapshot that may hold data, at the lvstore's
+// cluster granularity. Ranges not listed read as zeroes.
+//
+// Corresponds with GET /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/snapshots/{snapshot_id}/allocated-blocks (the `ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGet` operationId).
+func (c *Client) ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGet(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, snapshotId openapi_types.UUID, params *ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGetParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGetRequest(c.Server, clusterId, poolId, snapshotId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGet Clusters:Storage-Pools:Snapshots:Changed-Blocks
+//
+// The byte ranges that may differ between the base snapshot and this one,
+// at the lvstore's cluster granularity. Ranges not listed are unchanged.
+//
+// Corresponds with GET /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/snapshots/{snapshot_id}/changed-blocks (the `ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGet` operationId).
+func (c *Client) ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGet(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, snapshotId openapi_types.UUID, params *ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGetParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGetRequest(c.Server, clusterId, poolId, snapshotId, params)
 	if err != nil {
 		return nil, err
 	}
@@ -11605,12 +10999,6 @@ func (c *Client) ClustersStoragePoolsVolumesCloneApiV2ClustersClusterIdStoragePo
 
 // ClustersStoragePoolsVolumesConnectApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdConnectGet Clusters:Storage-Pools:Volumes:Connect
 //
-// The volume's connection entries. On a sync-replication cluster the
-// paths are those of the site the volume's LVS is currently led from
-// (“lvs_active_site“, which promote and demote set); the caller does not
-// choose a site - leadership is control-plane state, so connect reads it
-// rather than being told it.
-//
 // Corresponds with GET /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/volumes/{volume_id}/connect (the `ClustersStoragePoolsVolumesConnectApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdConnectGet` operationId).
 func (c *Client) ClustersStoragePoolsVolumesConnectApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdConnectGet(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, volumeId openapi_types.UUID, params *ClustersStoragePoolsVolumesConnectApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdConnectGetParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewClustersStoragePoolsVolumesConnectApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdConnectGetRequest(c.Server, clusterId, poolId, volumeId, params)
@@ -11814,10 +11202,6 @@ func (c *Client) ClustersStoragePoolsVolumesReplicationCutoverProceedApiV2Cluste
 // until it reports 204. A 202 means still waiting -- call again, the same
 // way `GET .../status` is re-read rather than pushed.
 //
-// On a sync-replication cluster: fence the volume on “site“ (required),
-// synchronously - 204 (also when it is not served there), 409 when the gate
-// fails (the replicas are not in sync).
-//
 // “superseded=true“ is the fence order for a volume failed over elsewhere
 // (control-plane split): it is fenced and its replication stopped, with no
 // demote cut, and the route answers 204. The caller decides it, never this
@@ -11839,7 +11223,7 @@ func (c *Client) ClustersStoragePoolsVolumesReplicationDemoteApiV2ClustersCluste
 // ClustersStoragePoolsVolumesReplicationFailbackApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationFailbackPostWithBody Clusters:Storage-Pools:Volumes:Replication:Failback
 //
 // Point replication back at a source cluster. The cutover itself is
-// `commit`. A no-op on a sync-replication cluster (its resync is automatic).
+// `commit`.
 //
 // Takes any type of body and a specified content type.
 //
@@ -11859,7 +11243,7 @@ func (c *Client) ClustersStoragePoolsVolumesReplicationFailbackApiV2ClustersClus
 // ClustersStoragePoolsVolumesReplicationFailbackApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationFailbackPost Clusters:Storage-Pools:Volumes:Replication:Failback
 //
 // Point replication back at a source cluster. The cutover itself is
-// `commit`. A no-op on a sync-replication cluster (its resync is automatic).
+// `commit`.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -11904,15 +11288,6 @@ func (c *Client) ClustersStoragePoolsVolumesReplicationFailbackApiV2ClustersClus
 // force-escalation take over. Unplanned failover (the default) ignores
 // demote state entirely, unchanged from today: its whole premise is that
 // the source may never have been reachable to demote.
-//
-// On a sync-replication cluster this is the promote of the volume on
-// “site“ (required), forced unless “planned“
-// (“sync_replication_controller.sync_promote_lvol“): 200 with its
-// connection strings on “site“ once served there; 409 while the promote
-// task runs (the call that queues it included - call again), for a gate
-// that fails or a promote the decision table refuses (a volume still served
-// on the other site, the list in “detail.volumes“); 412 when the site the
-// volume is served from is not online and the call is not forced.
 //
 // Corresponds with POST /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/volumes/{volume_id}/replication/failover (the `ClustersStoragePoolsVolumesReplicationFailoverApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationFailoverPost` operationId).
 func (c *Client) ClustersStoragePoolsVolumesReplicationFailoverApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationFailoverPost(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, volumeId openapi_types.UUID, params *ClustersStoragePoolsVolumesReplicationFailoverApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationFailoverPostParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -11987,16 +11362,9 @@ func (c *Client) ClustersStoragePoolsVolumesReplicationStartApiV2ClustersCluster
 // valid answer for an unreplicated volume. The csi-addons adapter derives
 // its conditions and “lastSyncTime“ from this read on every reconcile.
 //
-// On a sync-replication cluster the same DTO carries the site replication's
-// status: role “source“ on the site the volume is served from, state
-// “in_sync“ or “degraded“ (“resyncing“ set while a catch-up runs),
-// “outstanding_bytes“ = the bytes behind. “site“ is optional - a status
-// read is cluster-wide, so a caller with no site to assert (the csi-addons
-// adapter) is answered for the volume's led site.
-//
 // Corresponds with GET /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/volumes/{volume_id}/replication/status (the `ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGet` operationId).
-func (c *Client) ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGet(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, volumeId openapi_types.UUID, params *ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGetParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGetRequest(c.Server, clusterId, poolId, volumeId, params)
+func (c *Client) ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGet(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, volumeId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGetRequest(c.Server, clusterId, poolId, volumeId)
 	if err != nil {
 		return nil, err
 	}
@@ -12012,27 +11380,6 @@ func (c *Client) ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersCluste
 // Corresponds with POST /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/volumes/{volume_id}/replication/stop (the `ClustersStoragePoolsVolumesReplicationStopApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStopPost` operationId).
 func (c *Client) ClustersStoragePoolsVolumesReplicationStopApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStopPost(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, volumeId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewClustersStoragePoolsVolumesReplicationStopApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStopPostRequest(c.Server, clusterId, poolId, volumeId)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGet Clusters:Storage-Pools:Volumes:Replication:Sync-Status
-//
-// The sync-replication status of the volume seen from “site“: its role
-// there and the cluster-wide state (the worst over every LVS, the same for
-// every volume). “site“ is optional (a status read is cluster-wide; a
-// missing one resolves to the volume's led site). 400 on a cluster without
-// sync replication.
-//
-// Corresponds with GET /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/volumes/{volume_id}/replication/sync-status (the `ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGet` operationId).
-func (c *Client) ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGet(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, volumeId openapi_types.UUID, params *ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGetParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGetRequest(c.Server, clusterId, poolId, volumeId, params)
 	if err != nil {
 		return nil, err
 	}
@@ -12387,48 +11734,6 @@ func (c *Client) ManagementNodesListApiV2ManagementNodesGet(ctx context.Context,
 	return c.Client.Do(req)
 }
 
-// ManagementNodesCreateApiV2ManagementNodesPostWithBody Management Nodes:Create
-//
-// Register a management node of “cluster“: the second site's control
-// plane of a stretched cluster announces itself with its “site“ and the
-// API endpoint the other site redirects to.
-//
-// Takes any type of body and a specified content type.
-//
-// Corresponds with POST /api/v2/management-nodes/ (the `ManagementNodesCreateApiV2ManagementNodesPost` operationId).
-func (c *Client) ManagementNodesCreateApiV2ManagementNodesPostWithBody(ctx context.Context, params *ManagementNodesCreateApiV2ManagementNodesPostParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewManagementNodesCreateApiV2ManagementNodesPostRequestWithBody(c.Server, params, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// ManagementNodesCreateApiV2ManagementNodesPost Management Nodes:Create
-//
-// Register a management node of “cluster“: the second site's control
-// plane of a stretched cluster announces itself with its “site“ and the
-// API endpoint the other site redirects to.
-//
-// Takes a body of the `application/json` content type.
-//
-// Corresponds with POST /api/v2/management-nodes/ (the `ManagementNodesCreateApiV2ManagementNodesPost` operationId).
-func (c *Client) ManagementNodesCreateApiV2ManagementNodesPost(ctx context.Context, params *ManagementNodesCreateApiV2ManagementNodesPostParams, body ManagementNodesCreateApiV2ManagementNodesPostJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewManagementNodesCreateApiV2ManagementNodesPostRequest(c.Server, params, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
 // ManagementNodeDetailApiV2ManagementNodesManagementNodeIdGet Management Node:Detail
 //
 // Corresponds with GET /api/v2/management-nodes/{management_node_id}/ (the `ManagementNodeDetailApiV2ManagementNodesManagementNodeIdGet` operationId).
@@ -12442,33 +11747,6 @@ func (c *Client) ManagementNodeDetailApiV2ManagementNodesManagementNodeIdGet(ctx
 		return nil, err
 	}
 	return c.Client.Do(req)
-}
-
-// NewFdbDatacentersApiV2MetaFdbDatacentersGetRequest constructs an http.Request for the FdbDatacentersApiV2MetaFdbDatacentersGet method
-func NewFdbDatacentersApiV2MetaFdbDatacentersGetRequest(server string) (*http.Request, error) {
-	var err error
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/api/v2/_meta/fdb-datacenters")
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
 }
 
 // NewHealthApiV2MetaHealthGetRequest constructs an http.Request for the HealthApiV2MetaHealthGet method
@@ -15775,18 +15053,6 @@ func NewClustersConsistencyGroupsReplicationDemoteApiV2ClustersClusterIdConsiste
 		// per the OpenAPI spec (e.g. "color=blue,black,brown").
 		var rawQueryFragments []string
 
-		if params.Site != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "site", *params.Site, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
 		if params.Superseded != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "superseded", *params.Superseded, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
@@ -15868,7 +15134,7 @@ func NewClustersConsistencyGroupsReplicationFailbackApiV2ClustersClusterIdConsis
 }
 
 // NewClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPostRequest constructs an http.Request for the ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPost method
-func NewClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPostRequest(server string, clusterId openapi_types.UUID, groupId openapi_types.UUID, params *ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPostParams) (*http.Request, error) {
+func NewClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPostRequest(server string, clusterId openapi_types.UUID, groupId openapi_types.UUID) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -15898,45 +15164,6 @@ func NewClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsis
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
-	}
-
-	if params != nil {
-		// queryValues collects non-styled parameters (passthrough, JSON)
-		// that are safe to round-trip through url.Values.Encode().
-		queryValues := queryURL.Query()
-		// rawQueryFragments collects pre-encoded query fragments from
-		// styled parameters, preserving literal commas as delimiters
-		// per the OpenAPI spec (e.g. "color=blue,black,brown").
-		var rawQueryFragments []string
-
-		if params.Planned != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "planned", *params.Planned, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if params.Site != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "site", *params.Site, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if encoded := queryValues.Encode(); encoded != "" {
-			rawQueryFragments = append(rawQueryFragments, encoded)
-		}
-		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
 	}
 
 	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
@@ -15989,7 +15216,7 @@ func NewClustersConsistencyGroupsReplicationResolutionApiV2ClustersClusterIdCons
 }
 
 // NewClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGetRequest constructs an http.Request for the ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGet method
-func NewClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGetRequest(server string, clusterId openapi_types.UUID, groupId openapi_types.UUID, params *ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGetParams) (*http.Request, error) {
+func NewClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGetRequest(server string, clusterId openapi_types.UUID, groupId openapi_types.UUID) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -16019,101 +15246,6 @@ func NewClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsiste
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
-	}
-
-	if params != nil {
-		// queryValues collects non-styled parameters (passthrough, JSON)
-		// that are safe to round-trip through url.Values.Encode().
-		queryValues := queryURL.Query()
-		// rawQueryFragments collects pre-encoded query fragments from
-		// styled parameters, preserving literal commas as delimiters
-		// per the OpenAPI spec (e.g. "color=blue,black,brown").
-		var rawQueryFragments []string
-
-		if params.Site != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "site", *params.Site, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if encoded := queryValues.Encode(); encoded != "" {
-			rawQueryFragments = append(rawQueryFragments, encoded)
-		}
-		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
-	}
-
-	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGetRequest constructs an http.Request for the ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGet method
-func NewClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGetRequest(server string, clusterId openapi_types.UUID, groupId openapi_types.UUID, params *ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGetParams) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "cluster_id", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "group_id", groupId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/api/v2/clusters/%s/consistency-groups/%s/replication/sync-status", pathParam0, pathParam1)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		// queryValues collects non-styled parameters (passthrough, JSON)
-		// that are safe to round-trip through url.Values.Encode().
-		queryValues := queryURL.Query()
-		// rawQueryFragments collects pre-encoded query fragments from
-		// styled parameters, preserving literal commas as delimiters
-		// per the OpenAPI spec (e.g. "color=blue,black,brown").
-		var rawQueryFragments []string
-
-		if params.Site != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "site", *params.Site, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if encoded := queryValues.Encode(); encoded != "" {
-			rawQueryFragments = append(rawQueryFragments, encoded)
-		}
-		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -16635,134 +15767,6 @@ func NewClustersConsistencyGroupsSubsystemMovesRollbackApiV2ClustersClusterIdCon
 	return req, nil
 }
 
-// NewClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGetRequest constructs an http.Request for the ClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGet method
-func NewClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGetRequest(server string, clusterId openapi_types.UUID) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "cluster_id", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/api/v2/clusters/%s/control-plane/", pathParam0)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostRequest calls the generic ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePost builder with application/json body
-func NewClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostRequest(server string, clusterId openapi_types.UUID, body ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostRequestWithBody(server, clusterId, "application/json", bodyReader)
-}
-
-// NewClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostRequestWithBody constructs an http.Request for the ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePost method, with any body, and a specified content type
-func NewClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostRequestWithBody(server string, clusterId openapi_types.UUID, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "cluster_id", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/api/v2/clusters/%s/control-plane/leader-site", pathParam0)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
-// NewClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostRequest calls the generic ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPost builder with application/json body
-func NewClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostRequest(server string, clusterId openapi_types.UUID, body ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostRequestWithBody(server, clusterId, "application/json", bodyReader)
-}
-
-// NewClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostRequestWithBody constructs an http.Request for the ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPost method, with any body, and a specified content type
-func NewClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostRequestWithBody(server string, clusterId openapi_types.UUID, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "cluster_id", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/api/v2/clusters/%s/control-plane/takeover", pathParam0)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
 // NewClustersExpandApiV2ClustersClusterIdExpandPostRequest constructs an http.Request for the ClustersExpandApiV2ClustersClusterIdExpandPost method
 func NewClustersExpandApiV2ClustersClusterIdExpandPostRequest(server string, clusterId openapi_types.UUID) (*http.Request, error) {
 	var err error
@@ -17244,79 +16248,6 @@ func NewClustersQosSetApiV2ClustersClusterIdQosPutRequestWithBody(server string,
 	}
 
 	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
-// NewClustersReachabilityApiV2ClustersClusterIdReachabilityGetRequest constructs an http.Request for the ClustersReachabilityApiV2ClustersClusterIdReachabilityGet method
-func NewClustersReachabilityApiV2ClustersClusterIdReachabilityGetRequest(server string, clusterId openapi_types.UUID, params *ClustersReachabilityApiV2ClustersClusterIdReachabilityGetParams) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "cluster_id", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/api/v2/clusters/%s/reachability", pathParam0)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		// queryValues collects non-styled parameters (passthrough, JSON)
-		// that are safe to round-trip through url.Values.Encode().
-		queryValues := queryURL.Query()
-		// rawQueryFragments collects pre-encoded query fragments from
-		// styled parameters, preserving literal commas as delimiters
-		// per the OpenAPI spec (e.g. "color=blue,black,brown").
-		var rawQueryFragments []string
-
-		if params.Site != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "site", *params.Site, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if params.Address != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "address", *params.Address, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if encoded := queryValues.Encode(); encoded != "" {
-			rawQueryFragments = append(rawQueryFragments, encoded)
-		}
-		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
-	}
-
-	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
 
 	return req, nil
 }
@@ -18053,129 +16984,6 @@ func NewClustersShutdownApiV2ClustersClusterIdShutdownPostRequest(server string,
 	}
 
 	operationPath := fmt.Sprintf("/api/v2/clusters/%s/shutdown", pathParam0)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewClustersSitesFenceApiV2ClustersClusterIdSitesSiteFencePostRequest constructs an http.Request for the ClustersSitesFenceApiV2ClustersClusterIdSitesSiteFencePost method
-func NewClustersSitesFenceApiV2ClustersClusterIdSitesSiteFencePostRequest(server string, clusterId openapi_types.UUID, site string) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "cluster_id", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "site", site, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/api/v2/clusters/%s/sites/%s/fence", pathParam0, pathParam1)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewClustersSitesStatusApiV2ClustersClusterIdSitesSiteStatusGetRequest constructs an http.Request for the ClustersSitesStatusApiV2ClustersClusterIdSitesSiteStatusGet method
-func NewClustersSitesStatusApiV2ClustersClusterIdSitesSiteStatusGetRequest(server string, clusterId openapi_types.UUID, site string) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "cluster_id", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "site", site, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/api/v2/clusters/%s/sites/%s/status", pathParam0, pathParam1)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewClustersSitesUnfenceApiV2ClustersClusterIdSitesSiteUnfencePostRequest constructs an http.Request for the ClustersSitesUnfenceApiV2ClustersClusterIdSitesSiteUnfencePost method
-func NewClustersSitesUnfenceApiV2ClustersClusterIdSitesSiteUnfencePostRequest(server string, clusterId openapi_types.UUID, site string) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "cluster_id", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "site", site, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/api/v2/clusters/%s/sites/%s/unfence", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -19940,6 +18748,18 @@ func NewClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageNod
 
 		}
 
+		if params.Restart != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "restart", *params.Restart, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if encoded := queryValues.Encode(); encoded != "" {
 			rawQueryFragments = append(rawQueryFragments, encoded)
 		}
@@ -19947,6 +18767,74 @@ func NewClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageNod
 	}
 
 	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetRequest constructs an http.Request for the ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGet method
+func NewClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetRequest(server string, clusterId openapi_types.UUID, storageNodeId openapi_types.UUID, params *ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "cluster_id", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "storage_node_id", storageNodeId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v2/clusters/%s/storage-nodes/%s/spdk-terminations", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -20415,6 +19303,47 @@ func NewClustersStoragePoolsUpdateApiV2ClustersClusterIdStoragePoolsPoolIdPutReq
 	return req, nil
 }
 
+// NewClustersStoragePoolsRotateDhchapKeysApiV2ClustersClusterIdStoragePoolsPoolIdDhchapRotatePostRequest constructs an http.Request for the ClustersStoragePoolsRotateDhchapKeysApiV2ClustersClusterIdStoragePoolsPoolIdDhchapRotatePost method
+func NewClustersStoragePoolsRotateDhchapKeysApiV2ClustersClusterIdStoragePoolsPoolIdDhchapRotatePostRequest(server string, clusterId openapi_types.UUID, poolId openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "cluster_id", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "pool_id", poolId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v2/clusters/%s/storage-pools/%s/dhchap/rotate", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewClustersStoragePoolsRemoveHostApiV2ClustersClusterIdStoragePoolsPoolIdHostDeleteRequest calls the generic ClustersStoragePoolsRemoveHostApiV2ClustersClusterIdStoragePoolsPoolIdHostDelete builder with application/json body
 func NewClustersStoragePoolsRemoveHostApiV2ClustersClusterIdStoragePoolsPoolIdHostDeleteRequest(server string, clusterId openapi_types.UUID, poolId openapi_types.UUID, body ClustersStoragePoolsRemoveHostApiV2ClustersClusterIdStoragePoolsPoolIdHostDeleteJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -20771,6 +19700,188 @@ func NewClustersStoragePoolsSnapshotsDetailApiV2ClustersClusterIdStoragePoolsPoo
 		if params.Watch != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "watch", *params.Watch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGetRequest constructs an http.Request for the ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGet method
+func NewClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGetRequest(server string, clusterId openapi_types.UUID, poolId openapi_types.UUID, snapshotId openapi_types.UUID, params *ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGetParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "cluster_id", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "pool_id", poolId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "snapshot_id", snapshotId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v2/clusters/%s/storage-pools/%s/snapshots/%s/allocated-blocks", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.StartingOffset != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "starting_offset", *params.StartingOffset, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.MaxResults != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "max_results", *params.MaxResults, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGetRequest constructs an http.Request for the ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGet method
+func NewClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGetRequest(server string, clusterId openapi_types.UUID, poolId openapi_types.UUID, snapshotId openapi_types.UUID, params *ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGetParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "cluster_id", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "pool_id", poolId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "snapshot_id", snapshotId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v2/clusters/%s/storage-pools/%s/snapshots/%s/changed-blocks", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "base_snapshot_id", params.BaseSnapshotId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "uuid"}); err != nil {
+			return nil, err
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if params.StartingOffset != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "starting_offset", *params.StartingOffset, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.MaxResults != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "max_results", *params.MaxResults, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -22070,18 +21181,6 @@ func NewClustersStoragePoolsVolumesReplicationDemoteApiV2ClustersClusterIdStorag
 		// per the OpenAPI spec (e.g. "color=blue,black,brown").
 		var rawQueryFragments []string
 
-		if params.Site != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "site", *params.Site, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
 		if params.Superseded != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "superseded", *params.Superseded, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
@@ -22242,18 +21341,6 @@ func NewClustersStoragePoolsVolumesReplicationFailoverApiV2ClustersClusterIdStor
 
 		}
 
-		if params.Site != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "site", *params.Site, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
 		if encoded := queryValues.Encode(); encoded != "" {
 			rawQueryFragments = append(rawQueryFragments, encoded)
 		}
@@ -22330,7 +21417,7 @@ func NewClustersStoragePoolsVolumesReplicationStartApiV2ClustersClusterIdStorage
 }
 
 // NewClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGetRequest constructs an http.Request for the ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGet method
-func NewClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGetRequest(server string, clusterId openapi_types.UUID, poolId openapi_types.UUID, volumeId openapi_types.UUID, params *ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGetParams) (*http.Request, error) {
+func NewClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGetRequest(server string, clusterId openapi_types.UUID, poolId openapi_types.UUID, volumeId openapi_types.UUID) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -22367,33 +21454,6 @@ func NewClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStorag
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
-	}
-
-	if params != nil {
-		// queryValues collects non-styled parameters (passthrough, JSON)
-		// that are safe to round-trip through url.Values.Encode().
-		queryValues := queryURL.Query()
-		// rawQueryFragments collects pre-encoded query fragments from
-		// styled parameters, preserving literal commas as delimiters
-		// per the OpenAPI spec (e.g. "color=blue,black,brown").
-		var rawQueryFragments []string
-
-		if params.Site != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "site", *params.Site, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if encoded := queryValues.Encode(); encoded != "" {
-			rawQueryFragments = append(rawQueryFragments, encoded)
-		}
-		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -22445,81 +21505,6 @@ func NewClustersStoragePoolsVolumesReplicationStopApiV2ClustersClusterIdStorageP
 	}
 
 	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGetRequest constructs an http.Request for the ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGet method
-func NewClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGetRequest(server string, clusterId openapi_types.UUID, poolId openapi_types.UUID, volumeId openapi_types.UUID, params *ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGetParams) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "cluster_id", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "pool_id", poolId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam2 string
-
-	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "volume_id", volumeId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/api/v2/clusters/%s/storage-pools/%s/volumes/%s/replication/sync-status", pathParam0, pathParam1, pathParam2)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		// queryValues collects non-styled parameters (passthrough, JSON)
-		// that are safe to round-trip through url.Values.Encode().
-		queryValues := queryURL.Query()
-		// rawQueryFragments collects pre-encoded query fragments from
-		// styled parameters, preserving literal commas as delimiters
-		// per the OpenAPI spec (e.g. "color=blue,black,brown").
-		var rawQueryFragments []string
-
-		if params.Site != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "site", *params.Site, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if encoded := queryValues.Encode(); encoded != "" {
-			rawQueryFragments = append(rawQueryFragments, encoded)
-		}
-		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
-	}
-
-	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -23415,81 +22400,6 @@ func NewManagementNodesListApiV2ManagementNodesGetRequest(server string, params 
 	return req, nil
 }
 
-// NewManagementNodesCreateApiV2ManagementNodesPostRequest calls the generic ManagementNodesCreateApiV2ManagementNodesPost builder with application/json body
-func NewManagementNodesCreateApiV2ManagementNodesPostRequest(server string, params *ManagementNodesCreateApiV2ManagementNodesPostParams, body ManagementNodesCreateApiV2ManagementNodesPostJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewManagementNodesCreateApiV2ManagementNodesPostRequestWithBody(server, params, "application/json", bodyReader)
-}
-
-// NewManagementNodesCreateApiV2ManagementNodesPostRequestWithBody constructs an http.Request for the ManagementNodesCreateApiV2ManagementNodesPost method, with any body, and a specified content type
-func NewManagementNodesCreateApiV2ManagementNodesPostRequestWithBody(server string, params *ManagementNodesCreateApiV2ManagementNodesPostParams, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/api/v2/management-nodes/")
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		// queryValues collects non-styled parameters (passthrough, JSON)
-		// that are safe to round-trip through url.Values.Encode().
-		queryValues := queryURL.Query()
-		// rawQueryFragments collects pre-encoded query fragments from
-		// styled parameters, preserving literal commas as delimiters
-		// per the OpenAPI spec (e.g. "color=blue,black,brown").
-		var rawQueryFragments []string
-
-		if params.ResponseFormat != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "response-format", *params.ResponseFormat, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "cluster_id", params.ClusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "uuid"}); err != nil {
-			return nil, err
-		} else {
-			for _, qp := range strings.Split(queryFrag, "&") {
-				rawQueryFragments = append(rawQueryFragments, qp)
-			}
-		}
-
-		if encoded := queryValues.Encode(); encoded != "" {
-			rawQueryFragments = append(rawQueryFragments, encoded)
-		}
-		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
-	}
-
-	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
 // NewManagementNodeDetailApiV2ManagementNodesManagementNodeIdGetRequest constructs an http.Request for the ManagementNodeDetailApiV2ManagementNodesManagementNodeIdGet method
 func NewManagementNodeDetailApiV2ManagementNodesManagementNodeIdGetRequest(server string, managementNodeId openapi_types.UUID, params *ManagementNodeDetailApiV2ManagementNodesManagementNodeIdGetParams) (*http.Request, error) {
 	var err error
@@ -23590,17 +22500,6 @@ func WithBaseURL(baseURL string) ClientOption {
 
 // ClientWithResponsesInterface is the interface specification for the client with responses above.
 type ClientWithResponsesInterface interface {
-
-	// FdbDatacentersApiV2MetaFdbDatacentersGetWithResponse Fdb Datacenters
-	//
-	// The FoundationDB data centers (``dcid``) with processes in the database.
-	// A stretched control plane's operator reads it to learn that the other
-	// site's region has joined (docs/stretched-control-plane.md).
-	//
-	// Returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with GET /api/v2/_meta/fdb-datacenters (the `FdbDatacentersApiV2MetaFdbDatacentersGet` operationId).
-	FdbDatacentersApiV2MetaFdbDatacentersGetWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*FdbDatacentersApiV2MetaFdbDatacentersGetResponse, error)
 
 	// HealthApiV2MetaHealthGetWithResponse Health
 	//
@@ -24526,8 +23425,7 @@ type ClientWithResponsesInterface interface {
 	// label). A refused attach is a 409: not a consistency-group policy, a missing
 	// policy, or a member that cannot start replicating under it (a policy whose
 	// target is the group's own cluster, refused by replication_start). Unmapped,
-	// the last was an unhandled 500 (run 20261020-1300-ebs, test 2). A no-op on a
-	// sync-replication cluster, where every volume is replicated to the other site.
+	// the last was an unhandled 500 (run 20261020-1300-ebs, test 2).
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -24542,8 +23440,7 @@ type ClientWithResponsesInterface interface {
 	// label). A refused attach is a 409: not a consistency-group policy, a missing
 	// policy, or a member that cannot start replicating under it (a policy whose
 	// target is the group's own cluster, refused by replication_start). Unmapped,
-	// the last was an unhandled 500 (run 20261020-1300-ebs, test 2). A no-op on a
-	// sync-replication cluster, where every volume is replicated to the other site.
+	// the last was an unhandled 500 (run 20261020-1300-ebs, test 2).
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -24556,9 +23453,6 @@ type ClientWithResponsesInterface interface {
 	// write replicated (design-csi-addons-replication.md §14.4). Re-drivable, not
 	// queued: 204 once every member is demoted, 202 (with per-member detail) while
 	// any is still converging, 500 on a hard failure.
-	//
-	// On a sync-replication cluster: fence every member on ``site`` (required),
-	// one gate for all - 204, 409 when the gate fails.
 	//
 	// ``superseded=true`` is the fence order for a group failed over elsewhere
 	// (control-plane split): every member is fenced and its replication stopped,
@@ -24573,8 +23467,7 @@ type ClientWithResponsesInterface interface {
 	//
 	// Fail the whole group back: point every member's replication back at the
 	// source cluster (design-csi-addons-replication.md §14.4). The cutover itself is
-	// each member's own commit. A no-op on a sync-replication cluster (its resync
-	// is automatic).
+	// each member's own commit.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -24585,8 +23478,7 @@ type ClientWithResponsesInterface interface {
 	//
 	// Fail the whole group back: point every member's replication back at the
 	// source cluster (design-csi-addons-replication.md §14.4). The cutover itself is
-	// each member's own commit. A no-op on a sync-replication cluster (its resync
-	// is automatic).
+	// each member's own commit.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -24603,16 +23495,10 @@ type ClientWithResponsesInterface interface {
 	// and the promote on the peer restores it from its newest replicated generation
 	// there (failover_group). Only when nothing can be promoted is it a 409.
 	//
-	// On a sync-replication cluster: the promote of every member on ``site``
-	// (required) as one, forced unless ``planned``
-	// (``sync_replication_controller.sync_promote_group``) - 200
-	// ``{"members": [{lvol_id, connection_strings}]}`` once all are served
-	// there; 409 in progress / gate / refused, 412 as for a volume.
-	//
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/replication/failover (the `ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPost` operationId).
-	ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPostWithResponse(ctx context.Context, clusterId openapi_types.UUID, groupId openapi_types.UUID, params *ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPostParams, reqEditors ...RequestEditorFn) (*ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPostResponse, error)
+	ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPostWithResponse(ctx context.Context, clusterId openapi_types.UUID, groupId openapi_types.UUID, reqEditors ...RequestEditorFn) (*ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPostResponse, error)
 
 	// ClustersConsistencyGroupsReplicationResolutionApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationResolutionGetWithResponse Clusters:Consistency-Groups:Replication:Resolution
 	//
@@ -24638,29 +23524,10 @@ type ClientWithResponsesInterface interface {
 	// §14.4/§14.6). Never 404s -- a group with no replicating member reports
 	// ``state: not_replicating``.
 	//
-	// On a sync-replication cluster: the cluster-wide site replication status
-	// (the same for every member, not summed) and the group's role on ``site`` -
-	// ``source`` only when every member is served there. ``site`` is optional (a
-	// status read is cluster-wide; a missing one resolves to the members' led
-	// site), the read the csi-addons adapter makes with no site to assert.
-	//
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with GET /api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/replication/status (the `ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGet` operationId).
-	ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGetWithResponse(ctx context.Context, clusterId openapi_types.UUID, groupId openapi_types.UUID, params *ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGetParams, reqEditors ...RequestEditorFn) (*ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGetResponse, error)
-
-	// ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGetWithResponse Clusters:Consistency-Groups:Replication:Sync-Status
-	//
-	// The sync-replication status of the group seen from ``site``: its role
-	// there (``primary`` only when every member is served there) and the
-	// cluster-wide state. ``site`` is optional (a status read is cluster-wide; a
-	// missing one resolves to the members' led site). 400 on a cluster without
-	// sync replication.
-	//
-	// Returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with GET /api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/replication/sync-status (the `ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGet` operationId).
-	ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGetWithResponse(ctx context.Context, clusterId openapi_types.UUID, groupId openapi_types.UUID, params *ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGetParams, reqEditors ...RequestEditorFn) (*ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGetResponse, error)
+	ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGetWithResponse(ctx context.Context, clusterId openapi_types.UUID, groupId openapi_types.UUID, reqEditors ...RequestEditorFn) (*ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGetResponse, error)
 
 	// ClustersConsistencyGroupsSnapshotsListApiV2ClustersClusterIdConsistencyGroupsGroupIdSnapshotsGetWithResponse Clusters:Consistency-Groups:Snapshots:List
 	//
@@ -24719,7 +23586,7 @@ type ClientWithResponsesInterface interface {
 	// 409 ``SubsystemLimitReached`` (with ``node_id`` and ``limit``) when the
 	// group needs a fresh subsystem on a node at its limit, ``MoveConflict`` while
 	// another move or a migration is active, ``ColocationRefused`` for a volume
-	// that is not a member or a stretched cluster.
+	// that is not a member.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -24736,7 +23603,7 @@ type ClientWithResponsesInterface interface {
 	// 409 ``SubsystemLimitReached`` (with ``node_id`` and ``limit``) when the
 	// group needs a fresh subsystem on a node at its limit, ``MoveConflict`` while
 	// another move or a migration is active, ``ColocationRefused`` for a volume
-	// that is not a member or a stretched cluster.
+	// that is not a member.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -24829,61 +23696,6 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/subsystem-moves/{move_id}/rollback (the `ClustersConsistencyGroupsSubsystemMovesRollbackApiV2ClustersClusterIdConsistencyGroupsGroupIdSubsystemMovesMoveIdRollbackPost` operationId).
 	ClustersConsistencyGroupsSubsystemMovesRollbackApiV2ClustersClusterIdConsistencyGroupsGroupIdSubsystemMovesMoveIdRollbackPostWithResponse(ctx context.Context, clusterId openapi_types.UUID, groupId openapi_types.UUID, moveId string, reqEditors ...RequestEditorFn) (*ClustersConsistencyGroupsSubsystemMovesRollbackApiV2ClustersClusterIdConsistencyGroupsGroupIdSubsystemMovesMoveIdRollbackPostResponse, error)
-
-	// ClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGetWithResponse Clusters:Control-Plane:Status
-	//
-	// The control plane's mode on this site, the lease, and the readiness
-	// of every site (``failback_ready`` per site: what a planned move gates
-	// on).
-	//
-	// Returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with GET /api/v2/clusters/{cluster_id}/control-plane/ (the `ClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGet` operationId).
-	ClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGetWithResponse(ctx context.Context, clusterId openapi_types.UUID, reqEditors ...RequestEditorFn) (*ClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGetResponse, error)
-
-	// ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostWithBodyWithResponse Clusters:Control-Plane:Leader-Site
-	//
-	// The planned move: refused while a readiness gate of the site is red
-	// unless ``force``; the lease then drains on the holder and moves within
-	// a few seconds.
-	//
-	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with POST /api/v2/clusters/{cluster_id}/control-plane/leader-site (the `ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePost` operationId).
-	ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostWithBodyWithResponse(ctx context.Context, clusterId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostResponse, error)
-
-	// ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostWithResponse Clusters:Control-Plane:Leader-Site
-	//
-	// The planned move: refused while a readiness gate of the site is red
-	// unless ``force``; the lease then drains on the holder and moves within
-	// a few seconds.
-	//
-	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with POST /api/v2/clusters/{cluster_id}/control-plane/leader-site (the `ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePost` operationId).
-	ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostWithResponse(ctx context.Context, clusterId openapi_types.UUID, body ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostJSONRequestBody, reqEditors ...RequestEditorFn) (*ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostResponse, error)
-
-	// ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostWithBodyWithResponse Clusters:Control-Plane:Takeover
-	//
-	// The unplanned move after the leading site is down. FoundationDB must
-	// answer on the surviving site: when the coordinator majority was lost
-	// with the leader, the FDB recovery comes first.
-	//
-	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with POST /api/v2/clusters/{cluster_id}/control-plane/takeover (the `ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPost` operationId).
-	ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostWithBodyWithResponse(ctx context.Context, clusterId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostResponse, error)
-
-	// ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostWithResponse Clusters:Control-Plane:Takeover
-	//
-	// The unplanned move after the leading site is down. FoundationDB must
-	// answer on the surviving site: when the coordinator majority was lost
-	// with the leader, the FDB recovery comes first.
-	//
-	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with POST /api/v2/clusters/{cluster_id}/control-plane/takeover (the `ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPost` operationId).
-	ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostWithResponse(ctx context.Context, clusterId openapi_types.UUID, body ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostJSONRequestBody, reqEditors ...RequestEditorFn) (*ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostResponse, error)
 
 	// ClustersExpandApiV2ClustersClusterIdExpandPostWithResponse Clusters:Expand
 	//
@@ -25002,27 +23814,6 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with PUT /api/v2/clusters/{cluster_id}/qos/ (the `ClustersQosSetApiV2ClustersClusterIdQosPut` operationId).
 	ClustersQosSetApiV2ClustersClusterIdQosPutWithResponse(ctx context.Context, clusterId openapi_types.UUID, body ClustersQosSetApiV2ClustersClusterIdQosPutJSONRequestBody, reqEditors ...RequestEditorFn) (*ClustersQosSetApiV2ClustersClusterIdQosPutResponse, error)
 
-	// ClustersReachabilityApiV2ClustersClusterIdReachabilityGetWithResponse Clusters:Reachability
-	//
-	// Run the storage-node monitor's management-address probe once, now,
-	// against the nodes of ``site`` (every node of the cluster without one;
-	// removed nodes excepted) and answer, per node, whether it answered. Reads
-	// nothing the monitor recorded and records nothing. 400 for a site the
-	// cluster does not have, and for any site on a cluster without sync
-	// replication.
-	//
-	// With ``address`` (repeatable), probe exactly those addresses instead -
-	// hosts that are not storage nodes yet, such as the workers a follower
-	// operator's preflight checks (design-stretched §5.4) - one row per
-	// address in request order, ``id`` and ``site`` empty. 400 together with
-	// ``site``, for an address that is not an IPv4/IPv6 literal (no name is
-	// ever resolved), and for more than MAX_REACHABILITY_ADDRESSES.
-	//
-	// Returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with GET /api/v2/clusters/{cluster_id}/reachability (the `ClustersReachabilityApiV2ClustersClusterIdReachabilityGet` operationId).
-	ClustersReachabilityApiV2ClustersClusterIdReachabilityGetWithResponse(ctx context.Context, clusterId openapi_types.UUID, params *ClustersReachabilityApiV2ClustersClusterIdReachabilityGetParams, reqEditors ...RequestEditorFn) (*ClustersReachabilityApiV2ClustersClusterIdReachabilityGetResponse, error)
-
 	// ClustersRebalanceApiV2ClustersClusterIdRebalancePostWithResponse Clusters:Rebalance
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -25091,8 +23882,6 @@ type ClientWithResponsesInterface interface {
 	// Replication relationship for a volume, resolvable even when the source volume
 	// has been deleted (e.g. after replication-commit --delete-source). The CSI driver
 	// uses this to redirect NodeStageVolume to the active volume on the target cluster.
-	// Always 404 on a sync-replication cluster: its volumes keep their identity on
-	// both sites.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -25197,55 +23986,6 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /api/v2/clusters/{cluster_id}/shutdown (the `ClustersShutdownApiV2ClustersClusterIdShutdownPost` operationId).
 	ClustersShutdownApiV2ClustersClusterIdShutdownPostWithResponse(ctx context.Context, clusterId openapi_types.UUID, reqEditors ...RequestEditorFn) (*ClustersShutdownApiV2ClustersClusterIdShutdownPostResponse, error)
-
-	// ClustersSitesFenceApiV2ClustersClusterIdSitesSiteFencePostWithResponse Clusters:Sites:Fence
-	//
-	// Fence the site as a whole: the backend's disaster site steps, run once
-	// for the site (sync_replication_controller.fence_site) - the liveness
-	// proof of each of its nodes, then the site recorded lost, its devices
-	// unavailable, its nodes offline, every volume of every store led from it
-	// fenced there. Leadership does not move: a forced promote on the
-	// surviving site opens the volumes afterwards.
-	//
-	// Idempotent and resumable: 202 with the task while the fence runs (the
-	// call that queues it included - call again), 200 with the site's record
-	// once the cluster records the site ``done``, 409 while the fence is
-	// refused - a node of the site may still run, another site is lost, the
-	// monitor drains the site, a site activation runs, no other site serves,
-	// or the last fence task failed its proof (reported once, with its
-	// ``task_id``; the next call queues a new attempt).
-	//
-	// On a stretched control plane, a fence of the leading site asked on the
-	// other site takes over first (control_plane_controller.
-	// take_over_before_fence): 409 with ``alive`` while anything of the site
-	// still answers.
-	//
-	// Returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with POST /api/v2/clusters/{cluster_id}/sites/{site}/fence (the `ClustersSitesFenceApiV2ClustersClusterIdSitesSiteFencePost` operationId).
-	ClustersSitesFenceApiV2ClustersClusterIdSitesSiteFencePostWithResponse(ctx context.Context, clusterId openapi_types.UUID, site string, reqEditors ...RequestEditorFn) (*ClustersSitesFenceApiV2ClustersClusterIdSitesSiteFencePostResponse, error)
-
-	// ClustersSitesStatusApiV2ClustersClusterIdSitesSiteStatusGetWithResponse Clusters:Sites:Status
-	//
-	// The site's record: whether the cluster records it as lost and in
-	// which state (``draining`` / ``down`` by the storage-node monitor,
-	// ``fencing`` / ``done`` by a fence), its latest fence task, its nodes.
-	//
-	// Returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with GET /api/v2/clusters/{cluster_id}/sites/{site}/status (the `ClustersSitesStatusApiV2ClustersClusterIdSitesSiteStatusGet` operationId).
-	ClustersSitesStatusApiV2ClustersClusterIdSitesSiteStatusGetWithResponse(ctx context.Context, clusterId openapi_types.UUID, site string, reqEditors ...RequestEditorFn) (*ClustersSitesStatusApiV2ClustersClusterIdSitesSiteStatusGetResponse, error)
-
-	// ClustersSitesUnfenceApiV2ClustersClusterIdSitesSiteUnfencePostWithResponse Clusters:Sites:Unfence
-	//
-	// A confirmation, not an action: the site returns by the backend's own
-	// site activation once its nodes are back. 200 with the site's record once
-	// the cluster no longer records the site as lost, 409 while it does.
-	//
-	// Returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with POST /api/v2/clusters/{cluster_id}/sites/{site}/unfence (the `ClustersSitesUnfenceApiV2ClustersClusterIdSitesSiteUnfencePost` operationId).
-	ClustersSitesUnfenceApiV2ClustersClusterIdSitesSiteUnfencePostWithResponse(ctx context.Context, clusterId openapi_types.UUID, site string, reqEditors ...RequestEditorFn) (*ClustersSitesUnfenceApiV2ClustersClusterIdSitesSiteUnfencePostResponse, error)
 
 	// ClustersStartApiV2ClustersClusterIdStartPostWithResponse Clusters:Start
 	//
@@ -25524,6 +24264,18 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /api/v2/clusters/{cluster_id}/storage-nodes/{storage_node_id}/shutdown (the `ClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageNodeIdShutdownPost` operationId).
 	ClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageNodeIdShutdownPostWithResponse(ctx context.Context, clusterId openapi_types.UUID, storageNodeId openapi_types.UUID, params *ClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageNodeIdShutdownPostParams, reqEditors ...RequestEditorFn) (*ClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageNodeIdShutdownPostResponse, error)
 
+	// ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetWithResponse Clusters:Storage-Nodes:Spdk-Terminations
+	//
+	// The node's recorded SPDK ends, newest first: what ended each and the
+	// evidence it was judged on (operator design-spdk-termination-capture.md
+	// §8.3). The full record and log tail of each are on the node's host, at
+	// ``host_path``.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v2/clusters/{cluster_id}/storage-nodes/{storage_node_id}/spdk-terminations (the `ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGet` operationId).
+	ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetWithResponse(ctx context.Context, clusterId openapi_types.UUID, storageNodeId openapi_types.UUID, params *ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetParams, reqEditors ...RequestEditorFn) (*ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetResponse, error)
+
 	// ClustersStorageNodesStartApiV2ClustersClusterIdStorageNodesStorageNodeIdStartPostWithBodyWithResponse Clusters:Storage-Nodes:Start
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
@@ -25605,6 +24357,17 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with PUT /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/ (the `ClustersStoragePoolsUpdateApiV2ClustersClusterIdStoragePoolsPoolIdPut` operationId).
 	ClustersStoragePoolsUpdateApiV2ClustersClusterIdStoragePoolsPoolIdPutWithResponse(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, body ClustersStoragePoolsUpdateApiV2ClustersClusterIdStoragePoolsPoolIdPutJSONRequestBody, reqEditors ...RequestEditorFn) (*ClustersStoragePoolsUpdateApiV2ClustersClusterIdStoragePoolsPoolIdPutResponse, error)
 
+	// ClustersStoragePoolsRotateDhchapKeysApiV2ClustersClusterIdStoragePoolsPoolIdDhchapRotatePostWithResponse Clusters:Storage-Pools:Rotate-Dhchap-Keys
+	//
+	// Rotate the pool's DH-HMAC-CHAP key pair now. A rejected rotation
+	// (no DHCHAP, a disabled pool) is a 400, one another rotation of the pool
+	// holds up a 409, and a key lock or KMS that cannot be reached a 503.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/dhchap/rotate (the `ClustersStoragePoolsRotateDhchapKeysApiV2ClustersClusterIdStoragePoolsPoolIdDhchapRotatePost` operationId).
+	ClustersStoragePoolsRotateDhchapKeysApiV2ClustersClusterIdStoragePoolsPoolIdDhchapRotatePostWithResponse(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, reqEditors ...RequestEditorFn) (*ClustersStoragePoolsRotateDhchapKeysApiV2ClustersClusterIdStoragePoolsPoolIdDhchapRotatePostResponse, error)
+
 	// ClustersStoragePoolsRemoveHostApiV2ClustersClusterIdStoragePoolsPoolIdHostDeleteWithBodyWithResponse Clusters:Storage-Pools:Remove-Host
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
@@ -25660,6 +24423,26 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/snapshots/{snapshot_id}/ (the `ClustersStoragePoolsSnapshotsDetailApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdGet` operationId).
 	ClustersStoragePoolsSnapshotsDetailApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdGetWithResponse(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, snapshotId openapi_types.UUID, params *ClustersStoragePoolsSnapshotsDetailApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdGetParams, reqEditors ...RequestEditorFn) (*ClustersStoragePoolsSnapshotsDetailApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdGetResponse, error)
+
+	// ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGetWithResponse Clusters:Storage-Pools:Snapshots:Allocated-Blocks
+	//
+	// The byte ranges of the snapshot that may hold data, at the lvstore's
+	// cluster granularity. Ranges not listed read as zeroes.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/snapshots/{snapshot_id}/allocated-blocks (the `ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGet` operationId).
+	ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGetWithResponse(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, snapshotId openapi_types.UUID, params *ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGetParams, reqEditors ...RequestEditorFn) (*ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGetResponse, error)
+
+	// ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGetWithResponse Clusters:Storage-Pools:Snapshots:Changed-Blocks
+	//
+	// The byte ranges that may differ between the base snapshot and this one,
+	// at the lvstore's cluster granularity. Ranges not listed are unchanged.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/snapshots/{snapshot_id}/changed-blocks (the `ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGet` operationId).
+	ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGetWithResponse(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, snapshotId openapi_types.UUID, params *ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGetParams, reqEditors ...RequestEditorFn) (*ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGetResponse, error)
 
 	// ClustersStoragePoolsVolumesListApiV2ClustersClusterIdStoragePoolsPoolIdVolumesGetWithResponse Clusters:Storage-Pools:Volumes:List
 	//
@@ -25778,12 +24561,6 @@ type ClientWithResponsesInterface interface {
 
 	// ClustersStoragePoolsVolumesConnectApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdConnectGetWithResponse Clusters:Storage-Pools:Volumes:Connect
 	//
-	// The volume's connection entries. On a sync-replication cluster the
-	// paths are those of the site the volume's LVS is currently led from
-	// (``lvs_active_site``, which promote and demote set); the caller does not
-	// choose a site - leadership is control-plane state, so connect reads it
-	// rather than being told it.
-	//
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with GET /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/volumes/{volume_id}/connect (the `ClustersStoragePoolsVolumesConnectApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdConnectGet` operationId).
@@ -25891,10 +24668,6 @@ type ClientWithResponsesInterface interface {
 	// until it reports 204. A 202 means still waiting -- call again, the same
 	// way `GET .../status` is re-read rather than pushed.
 	//
-	// On a sync-replication cluster: fence the volume on ``site`` (required),
-	// synchronously - 204 (also when it is not served there), 409 when the gate
-	// fails (the replicas are not in sync).
-	//
 	// ``superseded=true`` is the fence order for a volume failed over elsewhere
 	// (control-plane split): it is fenced and its replication stopped, with no
 	// demote cut, and the route answers 204. The caller decides it, never this
@@ -25908,7 +24681,7 @@ type ClientWithResponsesInterface interface {
 	// ClustersStoragePoolsVolumesReplicationFailbackApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationFailbackPostWithBodyWithResponse Clusters:Storage-Pools:Volumes:Replication:Failback
 	//
 	// Point replication back at a source cluster. The cutover itself is
-	// `commit`. A no-op on a sync-replication cluster (its resync is automatic).
+	// `commit`.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -25918,7 +24691,7 @@ type ClientWithResponsesInterface interface {
 	// ClustersStoragePoolsVolumesReplicationFailbackApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationFailbackPostWithResponse Clusters:Storage-Pools:Volumes:Replication:Failback
 	//
 	// Point replication back at a source cluster. The cutover itself is
-	// `commit`. A no-op on a sync-replication cluster (its resync is automatic).
+	// `commit`.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -25953,15 +24726,6 @@ type ClientWithResponsesInterface interface {
 	// force-escalation take over. Unplanned failover (the default) ignores
 	// demote state entirely, unchanged from today: its whole premise is that
 	// the source may never have been reachable to demote.
-	//
-	// On a sync-replication cluster this is the promote of the volume on
-	// ``site`` (required), forced unless ``planned``
-	// (``sync_replication_controller.sync_promote_lvol``): 200 with its
-	// connection strings on ``site`` once served there; 409 while the promote
-	// task runs (the call that queues it included - call again), for a gate
-	// that fails or a promote the decision table refuses (a volume still served
-	// on the other site, the list in ``detail.volumes``); 412 when the site the
-	// volume is served from is not online and the call is not forced.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -26008,17 +24772,10 @@ type ClientWithResponsesInterface interface {
 	// valid answer for an unreplicated volume. The csi-addons adapter derives
 	// its conditions and ``lastSyncTime`` from this read on every reconcile.
 	//
-	// On a sync-replication cluster the same DTO carries the site replication's
-	// status: role ``source`` on the site the volume is served from, state
-	// ``in_sync`` or ``degraded`` (``resyncing`` set while a catch-up runs),
-	// ``outstanding_bytes`` = the bytes behind. ``site`` is optional - a status
-	// read is cluster-wide, so a caller with no site to assert (the csi-addons
-	// adapter) is answered for the volume's led site.
-	//
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with GET /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/volumes/{volume_id}/replication/status (the `ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGet` operationId).
-	ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGetWithResponse(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, volumeId openapi_types.UUID, params *ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGetParams, reqEditors ...RequestEditorFn) (*ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGetResponse, error)
+	ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGetWithResponse(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, volumeId openapi_types.UUID, reqEditors ...RequestEditorFn) (*ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGetResponse, error)
 
 	// ClustersStoragePoolsVolumesReplicationStopApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStopPostWithResponse Clusters:Storage-Pools:Volumes:Replication:Stop
 	//
@@ -26026,19 +24783,6 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/volumes/{volume_id}/replication/stop (the `ClustersStoragePoolsVolumesReplicationStopApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStopPost` operationId).
 	ClustersStoragePoolsVolumesReplicationStopApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStopPostWithResponse(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, volumeId openapi_types.UUID, reqEditors ...RequestEditorFn) (*ClustersStoragePoolsVolumesReplicationStopApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStopPostResponse, error)
-
-	// ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGetWithResponse Clusters:Storage-Pools:Volumes:Replication:Sync-Status
-	//
-	// The sync-replication status of the volume seen from ``site``: its role
-	// there and the cluster-wide state (the worst over every LVS, the same for
-	// every volume). ``site`` is optional (a status read is cluster-wide; a
-	// missing one resolves to the volume's led site). 400 on a cluster without
-	// sync replication.
-	//
-	// Returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with GET /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/volumes/{volume_id}/replication/sync-status (the `ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGet` operationId).
-	ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGetWithResponse(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, volumeId openapi_types.UUID, params *ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGetParams, reqEditors ...RequestEditorFn) (*ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGetResponse, error)
 
 	// ClustersStoragePoolsVolumesReplicationTasksApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationTasksGetWithResponse Clusters:Storage-Pools:Volumes:Replication:Tasks
 	//
@@ -26200,75 +24944,12 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /api/v2/management-nodes/ (the `ManagementNodesListApiV2ManagementNodesGet` operationId).
 	ManagementNodesListApiV2ManagementNodesGetWithResponse(ctx context.Context, params *ManagementNodesListApiV2ManagementNodesGetParams, reqEditors ...RequestEditorFn) (*ManagementNodesListApiV2ManagementNodesGetResponse, error)
 
-	// ManagementNodesCreateApiV2ManagementNodesPostWithBodyWithResponse Management Nodes:Create
-	//
-	// Register a management node of ``cluster``: the second site's control
-	// plane of a stretched cluster announces itself with its ``site`` and the
-	// API endpoint the other site redirects to.
-	//
-	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with POST /api/v2/management-nodes/ (the `ManagementNodesCreateApiV2ManagementNodesPost` operationId).
-	ManagementNodesCreateApiV2ManagementNodesPostWithBodyWithResponse(ctx context.Context, params *ManagementNodesCreateApiV2ManagementNodesPostParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ManagementNodesCreateApiV2ManagementNodesPostResponse, error)
-
-	// ManagementNodesCreateApiV2ManagementNodesPostWithResponse Management Nodes:Create
-	//
-	// Register a management node of ``cluster``: the second site's control
-	// plane of a stretched cluster announces itself with its ``site`` and the
-	// API endpoint the other site redirects to.
-	//
-	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with POST /api/v2/management-nodes/ (the `ManagementNodesCreateApiV2ManagementNodesPost` operationId).
-	ManagementNodesCreateApiV2ManagementNodesPostWithResponse(ctx context.Context, params *ManagementNodesCreateApiV2ManagementNodesPostParams, body ManagementNodesCreateApiV2ManagementNodesPostJSONRequestBody, reqEditors ...RequestEditorFn) (*ManagementNodesCreateApiV2ManagementNodesPostResponse, error)
-
 	// ManagementNodeDetailApiV2ManagementNodesManagementNodeIdGetWithResponse Management Node:Detail
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with GET /api/v2/management-nodes/{management_node_id}/ (the `ManagementNodeDetailApiV2ManagementNodesManagementNodeIdGet` operationId).
 	ManagementNodeDetailApiV2ManagementNodesManagementNodeIdGetWithResponse(ctx context.Context, managementNodeId openapi_types.UUID, params *ManagementNodeDetailApiV2ManagementNodesManagementNodeIdGetParams, reqEditors ...RequestEditorFn) (*ManagementNodeDetailApiV2ManagementNodesManagementNodeIdGetResponse, error)
-}
-
-type FdbDatacentersApiV2MetaFdbDatacentersGetResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *map[string]interface{}
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r FdbDatacentersApiV2MetaFdbDatacentersGetResponse) GetJSON200() *map[string]interface{} {
-	return r.JSON200
-}
-
-// GetBody returns the raw response body bytes
-func (r FdbDatacentersApiV2MetaFdbDatacentersGetResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r FdbDatacentersApiV2MetaFdbDatacentersGetResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r FdbDatacentersApiV2MetaFdbDatacentersGetResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r FdbDatacentersApiV2MetaFdbDatacentersGetResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
 }
 
 type HealthApiV2MetaHealthGetResponse struct {
@@ -29391,13 +28072,13 @@ type ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsisten
 	Body         []byte
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *interface{}
+	JSON200 *map[string]interface{}
 	// JSON422 the response for an HTTP 422 `application/json` response
 	JSON422 *HTTPValidationError
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPostResponse) GetJSON200() *interface{} {
+func (r ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPostResponse) GetJSON200() *map[string]interface{} {
 	return r.JSON200
 }
 
@@ -29525,54 +28206,6 @@ func (r ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsiste
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGetResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
-type ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGetResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *SyncReplicationStatusDTO
-	// JSON422 the response for an HTTP 422 `application/json` response
-	JSON422 *HTTPValidationError
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGetResponse) GetJSON200() *SyncReplicationStatusDTO {
-	return r.JSON200
-}
-
-// GetJSON422 returns the response for an HTTP 422 `application/json` response
-func (r ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGetResponse) GetJSON422() *HTTPValidationError {
-	return r.JSON422
-}
-
-// GetBody returns the raw response body bytes
-func (r ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGetResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGetResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGetResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGetResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -30032,150 +28665,6 @@ func (r ClustersConsistencyGroupsSubsystemMovesRollbackApiV2ClustersClusterIdCon
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ClustersConsistencyGroupsSubsystemMovesRollbackApiV2ClustersClusterIdConsistencyGroupsGroupIdSubsystemMovesMoveIdRollbackPostResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
-type ClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGetResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *ControlPlaneStatusDTO
-	// JSON422 the response for an HTTP 422 `application/json` response
-	JSON422 *HTTPValidationError
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r ClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGetResponse) GetJSON200() *ControlPlaneStatusDTO {
-	return r.JSON200
-}
-
-// GetJSON422 returns the response for an HTTP 422 `application/json` response
-func (r ClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGetResponse) GetJSON422() *HTTPValidationError {
-	return r.JSON422
-}
-
-// GetBody returns the raw response body bytes
-func (r ClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGetResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r ClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGetResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r ClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGetResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r ClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGetResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
-type ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *SiteReadinessDTO
-	// JSON422 the response for an HTTP 422 `application/json` response
-	JSON422 *HTTPValidationError
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostResponse) GetJSON200() *SiteReadinessDTO {
-	return r.JSON200
-}
-
-// GetJSON422 returns the response for an HTTP 422 `application/json` response
-func (r ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostResponse) GetJSON422() *HTTPValidationError {
-	return r.JSON422
-}
-
-// GetBody returns the raw response body bytes
-func (r ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
-type ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *ControlPlaneStatusDTO
-	// JSON422 the response for an HTTP 422 `application/json` response
-	JSON422 *HTTPValidationError
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostResponse) GetJSON200() *ControlPlaneStatusDTO {
-	return r.JSON200
-}
-
-// GetJSON422 returns the response for an HTTP 422 `application/json` response
-func (r ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostResponse) GetJSON422() *HTTPValidationError {
-	return r.JSON422
-}
-
-// GetBody returns the raw response body bytes
-func (r ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -30642,54 +29131,6 @@ func (r ClustersQosSetApiV2ClustersClusterIdQosPutResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ClustersQosSetApiV2ClustersClusterIdQosPutResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
-type ClustersReachabilityApiV2ClustersClusterIdReachabilityGetResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *[]NodeReachabilityDTO
-	// JSON422 the response for an HTTP 422 `application/json` response
-	JSON422 *HTTPValidationError
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r ClustersReachabilityApiV2ClustersClusterIdReachabilityGetResponse) GetJSON200() *[]NodeReachabilityDTO {
-	return r.JSON200
-}
-
-// GetJSON422 returns the response for an HTTP 422 `application/json` response
-func (r ClustersReachabilityApiV2ClustersClusterIdReachabilityGetResponse) GetJSON422() *HTTPValidationError {
-	return r.JSON422
-}
-
-// GetBody returns the raw response body bytes
-func (r ClustersReachabilityApiV2ClustersClusterIdReachabilityGetResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r ClustersReachabilityApiV2ClustersClusterIdReachabilityGetResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r ClustersReachabilityApiV2ClustersClusterIdReachabilityGetResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r ClustersReachabilityApiV2ClustersClusterIdReachabilityGetResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -31464,157 +29905,6 @@ func (r ClustersShutdownApiV2ClustersClusterIdShutdownPostResponse) StatusCode()
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ClustersShutdownApiV2ClustersClusterIdShutdownPostResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
-type ClustersSitesFenceApiV2ClustersClusterIdSitesSiteFencePostResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *interface{}
-	// JSON202 the response for an HTTP 202 `application/json` response
-	JSON202 *SiteFenceTaskDTO
-	// JSON422 the response for an HTTP 422 `application/json` response
-	JSON422 *HTTPValidationError
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r ClustersSitesFenceApiV2ClustersClusterIdSitesSiteFencePostResponse) GetJSON200() *interface{} {
-	return r.JSON200
-}
-
-// GetJSON202 returns the response for an HTTP 202 `application/json` response
-func (r ClustersSitesFenceApiV2ClustersClusterIdSitesSiteFencePostResponse) GetJSON202() *SiteFenceTaskDTO {
-	return r.JSON202
-}
-
-// GetJSON422 returns the response for an HTTP 422 `application/json` response
-func (r ClustersSitesFenceApiV2ClustersClusterIdSitesSiteFencePostResponse) GetJSON422() *HTTPValidationError {
-	return r.JSON422
-}
-
-// GetBody returns the raw response body bytes
-func (r ClustersSitesFenceApiV2ClustersClusterIdSitesSiteFencePostResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r ClustersSitesFenceApiV2ClustersClusterIdSitesSiteFencePostResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r ClustersSitesFenceApiV2ClustersClusterIdSitesSiteFencePostResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r ClustersSitesFenceApiV2ClustersClusterIdSitesSiteFencePostResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
-type ClustersSitesStatusApiV2ClustersClusterIdSitesSiteStatusGetResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *SiteRecordDTO
-	// JSON422 the response for an HTTP 422 `application/json` response
-	JSON422 *HTTPValidationError
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r ClustersSitesStatusApiV2ClustersClusterIdSitesSiteStatusGetResponse) GetJSON200() *SiteRecordDTO {
-	return r.JSON200
-}
-
-// GetJSON422 returns the response for an HTTP 422 `application/json` response
-func (r ClustersSitesStatusApiV2ClustersClusterIdSitesSiteStatusGetResponse) GetJSON422() *HTTPValidationError {
-	return r.JSON422
-}
-
-// GetBody returns the raw response body bytes
-func (r ClustersSitesStatusApiV2ClustersClusterIdSitesSiteStatusGetResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r ClustersSitesStatusApiV2ClustersClusterIdSitesSiteStatusGetResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r ClustersSitesStatusApiV2ClustersClusterIdSitesSiteStatusGetResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r ClustersSitesStatusApiV2ClustersClusterIdSitesSiteStatusGetResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
-type ClustersSitesUnfenceApiV2ClustersClusterIdSitesSiteUnfencePostResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *SiteRecordDTO
-	// JSON422 the response for an HTTP 422 `application/json` response
-	JSON422 *HTTPValidationError
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r ClustersSitesUnfenceApiV2ClustersClusterIdSitesSiteUnfencePostResponse) GetJSON200() *SiteRecordDTO {
-	return r.JSON200
-}
-
-// GetJSON422 returns the response for an HTTP 422 `application/json` response
-func (r ClustersSitesUnfenceApiV2ClustersClusterIdSitesSiteUnfencePostResponse) GetJSON422() *HTTPValidationError {
-	return r.JSON422
-}
-
-// GetBody returns the raw response body bytes
-func (r ClustersSitesUnfenceApiV2ClustersClusterIdSitesSiteUnfencePostResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r ClustersSitesUnfenceApiV2ClustersClusterIdSitesSiteUnfencePostResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r ClustersSitesUnfenceApiV2ClustersClusterIdSitesSiteUnfencePostResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r ClustersSitesUnfenceApiV2ClustersClusterIdSitesSiteUnfencePostResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -32949,6 +31239,54 @@ func (r ClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageNod
 	return ""
 }
 
+type ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *[]SpdkTerminationDTO
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *HTTPValidationError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetResponse) GetJSON200() *[]SpdkTerminationDTO {
+	return r.JSON200
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetResponse) GetJSON422() *HTTPValidationError {
+	return r.JSON422
+}
+
+// GetBody returns the raw response body bytes
+func (r ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ClustersStorageNodesStartApiV2ClustersClusterIdStorageNodesStorageNodeIdStartPostResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -33298,6 +31636,54 @@ func (r ClustersStoragePoolsUpdateApiV2ClustersClusterIdStoragePoolsPoolIdPutRes
 	return ""
 }
 
+type ClustersStoragePoolsRotateDhchapKeysApiV2ClustersClusterIdStoragePoolsPoolIdDhchapRotatePostResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *DHCHAPRotationDTO
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *HTTPValidationError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ClustersStoragePoolsRotateDhchapKeysApiV2ClustersClusterIdStoragePoolsPoolIdDhchapRotatePostResponse) GetJSON200() *DHCHAPRotationDTO {
+	return r.JSON200
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r ClustersStoragePoolsRotateDhchapKeysApiV2ClustersClusterIdStoragePoolsPoolIdDhchapRotatePostResponse) GetJSON422() *HTTPValidationError {
+	return r.JSON422
+}
+
+// GetBody returns the raw response body bytes
+func (r ClustersStoragePoolsRotateDhchapKeysApiV2ClustersClusterIdStoragePoolsPoolIdDhchapRotatePostResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ClustersStoragePoolsRotateDhchapKeysApiV2ClustersClusterIdStoragePoolsPoolIdDhchapRotatePostResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ClustersStoragePoolsRotateDhchapKeysApiV2ClustersClusterIdStoragePoolsPoolIdDhchapRotatePostResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ClustersStoragePoolsRotateDhchapKeysApiV2ClustersClusterIdStoragePoolsPoolIdDhchapRotatePostResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ClustersStoragePoolsRemoveHostApiV2ClustersClusterIdStoragePoolsPoolIdHostDeleteResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -33559,6 +31945,102 @@ func (r ClustersStoragePoolsSnapshotsDetailApiV2ClustersClusterIdStoragePoolsPoo
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ClustersStoragePoolsSnapshotsDetailApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdGetResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGetResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *SnapshotBlocksDTO
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *HTTPValidationError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGetResponse) GetJSON200() *SnapshotBlocksDTO {
+	return r.JSON200
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGetResponse) GetJSON422() *HTTPValidationError {
+	return r.JSON422
+}
+
+// GetBody returns the raw response body bytes
+func (r ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGetResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGetResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGetResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGetResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGetResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *SnapshotBlocksDTO
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *HTTPValidationError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGetResponse) GetJSON200() *SnapshotBlocksDTO {
+	return r.JSON200
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGetResponse) GetJSON422() *HTTPValidationError {
+	return r.JSON422
+}
+
+// GetBody returns the raw response body bytes
+func (r ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGetResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGetResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGetResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGetResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -34701,54 +33183,6 @@ func (r ClustersStoragePoolsVolumesReplicationStopApiV2ClustersClusterIdStorageP
 	return ""
 }
 
-type ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGetResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *SyncReplicationStatusDTO
-	// JSON422 the response for an HTTP 422 `application/json` response
-	JSON422 *HTTPValidationError
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGetResponse) GetJSON200() *SyncReplicationStatusDTO {
-	return r.JSON200
-}
-
-// GetJSON422 returns the response for an HTTP 422 `application/json` response
-func (r ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGetResponse) GetJSON422() *HTTPValidationError {
-	return r.JSON422
-}
-
-// GetBody returns the raw response body bytes
-func (r ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGetResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGetResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGetResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGetResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
 type ClustersStoragePoolsVolumesReplicationTasksApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationTasksGetResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -35530,54 +33964,6 @@ func (r ManagementNodesListApiV2ManagementNodesGetResponse) ContentType() string
 	return ""
 }
 
-type ManagementNodesCreateApiV2ManagementNodesPostResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON201 the response for an HTTP 201 `application/json` response
-	JSON201 *interface{}
-	// JSON422 the response for an HTTP 422 `application/json` response
-	JSON422 *HTTPValidationError
-}
-
-// GetJSON201 returns the response for an HTTP 201 `application/json` response
-func (r ManagementNodesCreateApiV2ManagementNodesPostResponse) GetJSON201() *interface{} {
-	return r.JSON201
-}
-
-// GetJSON422 returns the response for an HTTP 422 `application/json` response
-func (r ManagementNodesCreateApiV2ManagementNodesPostResponse) GetJSON422() *HTTPValidationError {
-	return r.JSON422
-}
-
-// GetBody returns the raw response body bytes
-func (r ManagementNodesCreateApiV2ManagementNodesPostResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r ManagementNodesCreateApiV2ManagementNodesPostResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r ManagementNodesCreateApiV2ManagementNodesPostResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r ManagementNodesCreateApiV2ManagementNodesPostResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
 type ManagementNodeDetailApiV2ManagementNodesManagementNodeIdGetResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -35624,23 +34010,6 @@ func (r ManagementNodeDetailApiV2ManagementNodesManagementNodeIdGetResponse) Con
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
 	return ""
-}
-
-// FdbDatacentersApiV2MetaFdbDatacentersGetWithResponse Fdb Datacenters
-//
-// The FoundationDB data centers (“dcid“) with processes in the database.
-// A stretched control plane's operator reads it to learn that the other
-// site's region has joined (docs/stretched-control-plane.md).
-//
-// Returns a wrapper object for the known response body format(s).
-//
-// Corresponds with GET /api/v2/_meta/fdb-datacenters (the `FdbDatacentersApiV2MetaFdbDatacentersGet` operationId).
-func (c *ClientWithResponses) FdbDatacentersApiV2MetaFdbDatacentersGetWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*FdbDatacentersApiV2MetaFdbDatacentersGetResponse, error) {
-	rsp, err := c.FdbDatacentersApiV2MetaFdbDatacentersGet(ctx, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseFdbDatacentersApiV2MetaFdbDatacentersGetResponse(rsp)
 }
 
 // HealthApiV2MetaHealthGetWithResponse Health
@@ -37136,8 +35505,7 @@ func (c *ClientWithResponses) ClustersConsistencyGroupsMigrationStartApiV2Cluste
 // label). A refused attach is a 409: not a consistency-group policy, a missing
 // policy, or a member that cannot start replicating under it (a policy whose
 // target is the group's own cluster, refused by replication_start). Unmapped,
-// the last was an unhandled 500 (run 20261020-1300-ebs, test 2). A no-op on a
-// sync-replication cluster, where every volume is replicated to the other site.
+// the last was an unhandled 500 (run 20261020-1300-ebs, test 2).
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -37158,8 +35526,7 @@ func (c *ClientWithResponses) ClustersConsistencyGroupsReplicationConfigureApiV2
 // label). A refused attach is a 409: not a consistency-group policy, a missing
 // policy, or a member that cannot start replicating under it (a policy whose
 // target is the group's own cluster, refused by replication_start). Unmapped,
-// the last was an unhandled 500 (run 20261020-1300-ebs, test 2). A no-op on a
-// sync-replication cluster, where every volume is replicated to the other site.
+// the last was an unhandled 500 (run 20261020-1300-ebs, test 2).
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -37178,9 +35545,6 @@ func (c *ClientWithResponses) ClustersConsistencyGroupsReplicationConfigureApiV2
 // write replicated (design-csi-addons-replication.md §14.4). Re-drivable, not
 // queued: 204 once every member is demoted, 202 (with per-member detail) while
 // any is still converging, 500 on a hard failure.
-//
-// On a sync-replication cluster: fence every member on “site“ (required),
-// one gate for all - 204, 409 when the gate fails.
 //
 // “superseded=true“ is the fence order for a group failed over elsewhere
 // (control-plane split): every member is fenced and its replication stopped,
@@ -37201,8 +35565,7 @@ func (c *ClientWithResponses) ClustersConsistencyGroupsReplicationDemoteApiV2Clu
 //
 // Fail the whole group back: point every member's replication back at the
 // source cluster (design-csi-addons-replication.md §14.4). The cutover itself is
-// each member's own commit. A no-op on a sync-replication cluster (its resync
-// is automatic).
+// each member's own commit.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -37219,8 +35582,7 @@ func (c *ClientWithResponses) ClustersConsistencyGroupsReplicationFailbackApiV2C
 //
 // Fail the whole group back: point every member's replication back at the
 // source cluster (design-csi-addons-replication.md §14.4). The cutover itself is
-// each member's own commit. A no-op on a sync-replication cluster (its resync
-// is automatic).
+// each member's own commit.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -37243,17 +35605,11 @@ func (c *ClientWithResponses) ClustersConsistencyGroupsReplicationFailbackApiV2C
 // and the promote on the peer restores it from its newest replicated generation
 // there (failover_group). Only when nothing can be promoted is it a 409.
 //
-// On a sync-replication cluster: the promote of every member on “site“
-// (required) as one, forced unless “planned“
-// (“sync_replication_controller.sync_promote_group“) - 200
-// “{"members": [{lvol_id, connection_strings}]}“ once all are served
-// there; 409 in progress / gate / refused, 412 as for a volume.
-//
 // Returns a wrapper object for the known response body format(s).
 //
 // Corresponds with POST /api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/replication/failover (the `ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPost` operationId).
-func (c *ClientWithResponses) ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPostWithResponse(ctx context.Context, clusterId openapi_types.UUID, groupId openapi_types.UUID, params *ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPostParams, reqEditors ...RequestEditorFn) (*ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPostResponse, error) {
-	rsp, err := c.ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPost(ctx, clusterId, groupId, params, reqEditors...)
+func (c *ClientWithResponses) ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPostWithResponse(ctx context.Context, clusterId openapi_types.UUID, groupId openapi_types.UUID, reqEditors ...RequestEditorFn) (*ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPostResponse, error) {
+	rsp, err := c.ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPost(ctx, clusterId, groupId, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -37290,40 +35646,15 @@ func (c *ClientWithResponses) ClustersConsistencyGroupsReplicationResolutionApiV
 // §14.4/§14.6). Never 404s -- a group with no replicating member reports
 // “state: not_replicating“.
 //
-// On a sync-replication cluster: the cluster-wide site replication status
-// (the same for every member, not summed) and the group's role on “site“ -
-// “source“ only when every member is served there. “site“ is optional (a
-// status read is cluster-wide; a missing one resolves to the members' led
-// site), the read the csi-addons adapter makes with no site to assert.
-//
 // Returns a wrapper object for the known response body format(s).
 //
 // Corresponds with GET /api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/replication/status (the `ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGet` operationId).
-func (c *ClientWithResponses) ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGetWithResponse(ctx context.Context, clusterId openapi_types.UUID, groupId openapi_types.UUID, params *ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGetParams, reqEditors ...RequestEditorFn) (*ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGetResponse, error) {
-	rsp, err := c.ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGet(ctx, clusterId, groupId, params, reqEditors...)
+func (c *ClientWithResponses) ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGetWithResponse(ctx context.Context, clusterId openapi_types.UUID, groupId openapi_types.UUID, reqEditors ...RequestEditorFn) (*ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGetResponse, error) {
+	rsp, err := c.ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGet(ctx, clusterId, groupId, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
 	return ParseClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGetResponse(rsp)
-}
-
-// ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGetWithResponse Clusters:Consistency-Groups:Replication:Sync-Status
-//
-// The sync-replication status of the group seen from “site“: its role
-// there (“primary“ only when every member is served there) and the
-// cluster-wide state. “site“ is optional (a status read is cluster-wide; a
-// missing one resolves to the members' led site). 400 on a cluster without
-// sync replication.
-//
-// Returns a wrapper object for the known response body format(s).
-//
-// Corresponds with GET /api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/replication/sync-status (the `ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGet` operationId).
-func (c *ClientWithResponses) ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGetWithResponse(ctx context.Context, clusterId openapi_types.UUID, groupId openapi_types.UUID, params *ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGetParams, reqEditors ...RequestEditorFn) (*ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGetResponse, error) {
-	rsp, err := c.ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGet(ctx, clusterId, groupId, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGetResponse(rsp)
 }
 
 // ClustersConsistencyGroupsSnapshotsListApiV2ClustersClusterIdConsistencyGroupsGroupIdSnapshotsGetWithResponse Clusters:Consistency-Groups:Snapshots:List
@@ -37413,7 +35744,7 @@ func (c *ClientWithResponses) ClustersConsistencyGroupsSnapshotsDetailApiV2Clust
 // 409 “SubsystemLimitReached“ (with “node_id“ and “limit“) when the
 // group needs a fresh subsystem on a node at its limit, “MoveConflict“ while
 // another move or a migration is active, “ColocationRefused“ for a volume
-// that is not a member or a stretched cluster.
+// that is not a member.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -37436,7 +35767,7 @@ func (c *ClientWithResponses) ClustersConsistencyGroupsSubsystemMovesCreateApiV2
 // 409 “SubsystemLimitReached“ (with “node_id“ and “limit“) when the
 // group needs a fresh subsystem on a node at its limit, “MoveConflict“ while
 // another move or a migration is active, “ColocationRefused“ for a volume
-// that is not a member or a stretched cluster.
+// that is not a member.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -37576,91 +35907,6 @@ func (c *ClientWithResponses) ClustersConsistencyGroupsSubsystemMovesRollbackApi
 		return nil, err
 	}
 	return ParseClustersConsistencyGroupsSubsystemMovesRollbackApiV2ClustersClusterIdConsistencyGroupsGroupIdSubsystemMovesMoveIdRollbackPostResponse(rsp)
-}
-
-// ClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGetWithResponse Clusters:Control-Plane:Status
-//
-// The control plane's mode on this site, the lease, and the readiness
-// of every site (“failback_ready“ per site: what a planned move gates
-// on).
-//
-// Returns a wrapper object for the known response body format(s).
-//
-// Corresponds with GET /api/v2/clusters/{cluster_id}/control-plane/ (the `ClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGet` operationId).
-func (c *ClientWithResponses) ClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGetWithResponse(ctx context.Context, clusterId openapi_types.UUID, reqEditors ...RequestEditorFn) (*ClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGetResponse, error) {
-	rsp, err := c.ClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGet(ctx, clusterId, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGetResponse(rsp)
-}
-
-// ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostWithBodyWithResponse Clusters:Control-Plane:Leader-Site
-//
-// The planned move: refused while a readiness gate of the site is red
-// unless “force“; the lease then drains on the holder and moves within
-// a few seconds.
-//
-// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
-//
-// Corresponds with POST /api/v2/clusters/{cluster_id}/control-plane/leader-site (the `ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePost` operationId).
-func (c *ClientWithResponses) ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostWithBodyWithResponse(ctx context.Context, clusterId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostResponse, error) {
-	rsp, err := c.ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostWithBody(ctx, clusterId, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostResponse(rsp)
-}
-
-// ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostWithResponse Clusters:Control-Plane:Leader-Site
-//
-// The planned move: refused while a readiness gate of the site is red
-// unless “force“; the lease then drains on the holder and moves within
-// a few seconds.
-//
-// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-//
-// Corresponds with POST /api/v2/clusters/{cluster_id}/control-plane/leader-site (the `ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePost` operationId).
-func (c *ClientWithResponses) ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostWithResponse(ctx context.Context, clusterId openapi_types.UUID, body ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostJSONRequestBody, reqEditors ...RequestEditorFn) (*ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostResponse, error) {
-	rsp, err := c.ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePost(ctx, clusterId, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostResponse(rsp)
-}
-
-// ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostWithBodyWithResponse Clusters:Control-Plane:Takeover
-//
-// The unplanned move after the leading site is down. FoundationDB must
-// answer on the surviving site: when the coordinator majority was lost
-// with the leader, the FDB recovery comes first.
-//
-// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
-//
-// Corresponds with POST /api/v2/clusters/{cluster_id}/control-plane/takeover (the `ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPost` operationId).
-func (c *ClientWithResponses) ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostWithBodyWithResponse(ctx context.Context, clusterId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostResponse, error) {
-	rsp, err := c.ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostWithBody(ctx, clusterId, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostResponse(rsp)
-}
-
-// ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostWithResponse Clusters:Control-Plane:Takeover
-//
-// The unplanned move after the leading site is down. FoundationDB must
-// answer on the surviving site: when the coordinator majority was lost
-// with the leader, the FDB recovery comes first.
-//
-// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-//
-// Corresponds with POST /api/v2/clusters/{cluster_id}/control-plane/takeover (the `ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPost` operationId).
-func (c *ClientWithResponses) ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostWithResponse(ctx context.Context, clusterId openapi_types.UUID, body ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostJSONRequestBody, reqEditors ...RequestEditorFn) (*ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostResponse, error) {
-	rsp, err := c.ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPost(ctx, clusterId, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostResponse(rsp)
 }
 
 // ClustersExpandApiV2ClustersClusterIdExpandPostWithResponse Clusters:Expand
@@ -37852,33 +36098,6 @@ func (c *ClientWithResponses) ClustersQosSetApiV2ClustersClusterIdQosPutWithResp
 	return ParseClustersQosSetApiV2ClustersClusterIdQosPutResponse(rsp)
 }
 
-// ClustersReachabilityApiV2ClustersClusterIdReachabilityGetWithResponse Clusters:Reachability
-//
-// Run the storage-node monitor's management-address probe once, now,
-// against the nodes of “site“ (every node of the cluster without one;
-// removed nodes excepted) and answer, per node, whether it answered. Reads
-// nothing the monitor recorded and records nothing. 400 for a site the
-// cluster does not have, and for any site on a cluster without sync
-// replication.
-//
-// With “address“ (repeatable), probe exactly those addresses instead -
-// hosts that are not storage nodes yet, such as the workers a follower
-// operator's preflight checks (design-stretched §5.4) - one row per
-// address in request order, “id“ and “site“ empty. 400 together with
-// “site“, for an address that is not an IPv4/IPv6 literal (no name is
-// ever resolved), and for more than MAX_REACHABILITY_ADDRESSES.
-//
-// Returns a wrapper object for the known response body format(s).
-//
-// Corresponds with GET /api/v2/clusters/{cluster_id}/reachability (the `ClustersReachabilityApiV2ClustersClusterIdReachabilityGet` operationId).
-func (c *ClientWithResponses) ClustersReachabilityApiV2ClustersClusterIdReachabilityGetWithResponse(ctx context.Context, clusterId openapi_types.UUID, params *ClustersReachabilityApiV2ClustersClusterIdReachabilityGetParams, reqEditors ...RequestEditorFn) (*ClustersReachabilityApiV2ClustersClusterIdReachabilityGetResponse, error) {
-	rsp, err := c.ClustersReachabilityApiV2ClustersClusterIdReachabilityGet(ctx, clusterId, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseClustersReachabilityApiV2ClustersClusterIdReachabilityGetResponse(rsp)
-}
-
 // ClustersRebalanceApiV2ClustersClusterIdRebalancePostWithResponse Clusters:Rebalance
 //
 // Returns a wrapper object for the known response body format(s).
@@ -37995,8 +36214,6 @@ func (c *ClientWithResponses) ClustersReplicationPoliciesLatestGenerationApiV2Cl
 // Replication relationship for a volume, resolvable even when the source volume
 // has been deleted (e.g. after replication-commit --delete-source). The CSI driver
 // uses this to redirect NodeStageVolume to the active volume on the target cluster.
-// Always 404 on a sync-replication cluster: its volumes keep their identity on
-// both sites.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -38166,73 +36383,6 @@ func (c *ClientWithResponses) ClustersShutdownApiV2ClustersClusterIdShutdownPost
 		return nil, err
 	}
 	return ParseClustersShutdownApiV2ClustersClusterIdShutdownPostResponse(rsp)
-}
-
-// ClustersSitesFenceApiV2ClustersClusterIdSitesSiteFencePostWithResponse Clusters:Sites:Fence
-//
-// Fence the site as a whole: the backend's disaster site steps, run once
-// for the site (sync_replication_controller.fence_site) - the liveness
-// proof of each of its nodes, then the site recorded lost, its devices
-// unavailable, its nodes offline, every volume of every store led from it
-// fenced there. Leadership does not move: a forced promote on the
-// surviving site opens the volumes afterwards.
-//
-// Idempotent and resumable: 202 with the task while the fence runs (the
-// call that queues it included - call again), 200 with the site's record
-// once the cluster records the site “done“, 409 while the fence is
-// refused - a node of the site may still run, another site is lost, the
-// monitor drains the site, a site activation runs, no other site serves,
-// or the last fence task failed its proof (reported once, with its
-// “task_id“; the next call queues a new attempt).
-//
-// On a stretched control plane, a fence of the leading site asked on the
-// other site takes over first (control_plane_controller.
-// take_over_before_fence): 409 with “alive“ while anything of the site
-// still answers.
-//
-// Returns a wrapper object for the known response body format(s).
-//
-// Corresponds with POST /api/v2/clusters/{cluster_id}/sites/{site}/fence (the `ClustersSitesFenceApiV2ClustersClusterIdSitesSiteFencePost` operationId).
-func (c *ClientWithResponses) ClustersSitesFenceApiV2ClustersClusterIdSitesSiteFencePostWithResponse(ctx context.Context, clusterId openapi_types.UUID, site string, reqEditors ...RequestEditorFn) (*ClustersSitesFenceApiV2ClustersClusterIdSitesSiteFencePostResponse, error) {
-	rsp, err := c.ClustersSitesFenceApiV2ClustersClusterIdSitesSiteFencePost(ctx, clusterId, site, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseClustersSitesFenceApiV2ClustersClusterIdSitesSiteFencePostResponse(rsp)
-}
-
-// ClustersSitesStatusApiV2ClustersClusterIdSitesSiteStatusGetWithResponse Clusters:Sites:Status
-//
-// The site's record: whether the cluster records it as lost and in
-// which state (“draining“ / “down“ by the storage-node monitor,
-// “fencing“ / “done“ by a fence), its latest fence task, its nodes.
-//
-// Returns a wrapper object for the known response body format(s).
-//
-// Corresponds with GET /api/v2/clusters/{cluster_id}/sites/{site}/status (the `ClustersSitesStatusApiV2ClustersClusterIdSitesSiteStatusGet` operationId).
-func (c *ClientWithResponses) ClustersSitesStatusApiV2ClustersClusterIdSitesSiteStatusGetWithResponse(ctx context.Context, clusterId openapi_types.UUID, site string, reqEditors ...RequestEditorFn) (*ClustersSitesStatusApiV2ClustersClusterIdSitesSiteStatusGetResponse, error) {
-	rsp, err := c.ClustersSitesStatusApiV2ClustersClusterIdSitesSiteStatusGet(ctx, clusterId, site, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseClustersSitesStatusApiV2ClustersClusterIdSitesSiteStatusGetResponse(rsp)
-}
-
-// ClustersSitesUnfenceApiV2ClustersClusterIdSitesSiteUnfencePostWithResponse Clusters:Sites:Unfence
-//
-// A confirmation, not an action: the site returns by the backend's own
-// site activation once its nodes are back. 200 with the site's record once
-// the cluster no longer records the site as lost, 409 while it does.
-//
-// Returns a wrapper object for the known response body format(s).
-//
-// Corresponds with POST /api/v2/clusters/{cluster_id}/sites/{site}/unfence (the `ClustersSitesUnfenceApiV2ClustersClusterIdSitesSiteUnfencePost` operationId).
-func (c *ClientWithResponses) ClustersSitesUnfenceApiV2ClustersClusterIdSitesSiteUnfencePostWithResponse(ctx context.Context, clusterId openapi_types.UUID, site string, reqEditors ...RequestEditorFn) (*ClustersSitesUnfenceApiV2ClustersClusterIdSitesSiteUnfencePostResponse, error) {
-	rsp, err := c.ClustersSitesUnfenceApiV2ClustersClusterIdSitesSiteUnfencePost(ctx, clusterId, site, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseClustersSitesUnfenceApiV2ClustersClusterIdSitesSiteUnfencePostResponse(rsp)
 }
 
 // ClustersStartApiV2ClustersClusterIdStartPostWithResponse Clusters:Start
@@ -38710,6 +36860,24 @@ func (c *ClientWithResponses) ClustersStorageNodesShutdownApiV2ClustersClusterId
 	return ParseClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageNodeIdShutdownPostResponse(rsp)
 }
 
+// ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetWithResponse Clusters:Storage-Nodes:Spdk-Terminations
+//
+// The node's recorded SPDK ends, newest first: what ended each and the
+// evidence it was judged on (operator design-spdk-termination-capture.md
+// §8.3). The full record and log tail of each are on the node's host, at
+// “host_path“.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v2/clusters/{cluster_id}/storage-nodes/{storage_node_id}/spdk-terminations (the `ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGet` operationId).
+func (c *ClientWithResponses) ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetWithResponse(ctx context.Context, clusterId openapi_types.UUID, storageNodeId openapi_types.UUID, params *ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetParams, reqEditors ...RequestEditorFn) (*ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetResponse, error) {
+	rsp, err := c.ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGet(ctx, clusterId, storageNodeId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetResponse(rsp)
+}
+
 // ClustersStorageNodesStartApiV2ClustersClusterIdStorageNodesStorageNodeIdStartPostWithBodyWithResponse Clusters:Storage-Nodes:Start
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
@@ -38857,6 +37025,23 @@ func (c *ClientWithResponses) ClustersStoragePoolsUpdateApiV2ClustersClusterIdSt
 	return ParseClustersStoragePoolsUpdateApiV2ClustersClusterIdStoragePoolsPoolIdPutResponse(rsp)
 }
 
+// ClustersStoragePoolsRotateDhchapKeysApiV2ClustersClusterIdStoragePoolsPoolIdDhchapRotatePostWithResponse Clusters:Storage-Pools:Rotate-Dhchap-Keys
+//
+// Rotate the pool's DH-HMAC-CHAP key pair now. A rejected rotation
+// (no DHCHAP, a disabled pool) is a 400, one another rotation of the pool
+// holds up a 409, and a key lock or KMS that cannot be reached a 503.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/dhchap/rotate (the `ClustersStoragePoolsRotateDhchapKeysApiV2ClustersClusterIdStoragePoolsPoolIdDhchapRotatePost` operationId).
+func (c *ClientWithResponses) ClustersStoragePoolsRotateDhchapKeysApiV2ClustersClusterIdStoragePoolsPoolIdDhchapRotatePostWithResponse(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, reqEditors ...RequestEditorFn) (*ClustersStoragePoolsRotateDhchapKeysApiV2ClustersClusterIdStoragePoolsPoolIdDhchapRotatePostResponse, error) {
+	rsp, err := c.ClustersStoragePoolsRotateDhchapKeysApiV2ClustersClusterIdStoragePoolsPoolIdDhchapRotatePost(ctx, clusterId, poolId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseClustersStoragePoolsRotateDhchapKeysApiV2ClustersClusterIdStoragePoolsPoolIdDhchapRotatePostResponse(rsp)
+}
+
 // ClustersStoragePoolsRemoveHostApiV2ClustersClusterIdStoragePoolsPoolIdHostDeleteWithBodyWithResponse Clusters:Storage-Pools:Remove-Host
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
@@ -38959,6 +37144,38 @@ func (c *ClientWithResponses) ClustersStoragePoolsSnapshotsDetailApiV2ClustersCl
 		return nil, err
 	}
 	return ParseClustersStoragePoolsSnapshotsDetailApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdGetResponse(rsp)
+}
+
+// ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGetWithResponse Clusters:Storage-Pools:Snapshots:Allocated-Blocks
+//
+// The byte ranges of the snapshot that may hold data, at the lvstore's
+// cluster granularity. Ranges not listed read as zeroes.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/snapshots/{snapshot_id}/allocated-blocks (the `ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGet` operationId).
+func (c *ClientWithResponses) ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGetWithResponse(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, snapshotId openapi_types.UUID, params *ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGetParams, reqEditors ...RequestEditorFn) (*ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGetResponse, error) {
+	rsp, err := c.ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGet(ctx, clusterId, poolId, snapshotId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGetResponse(rsp)
+}
+
+// ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGetWithResponse Clusters:Storage-Pools:Snapshots:Changed-Blocks
+//
+// The byte ranges that may differ between the base snapshot and this one,
+// at the lvstore's cluster granularity. Ranges not listed are unchanged.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/snapshots/{snapshot_id}/changed-blocks (the `ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGet` operationId).
+func (c *ClientWithResponses) ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGetWithResponse(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, snapshotId openapi_types.UUID, params *ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGetParams, reqEditors ...RequestEditorFn) (*ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGetResponse, error) {
+	rsp, err := c.ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGet(ctx, clusterId, poolId, snapshotId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGetResponse(rsp)
 }
 
 // ClustersStoragePoolsVolumesListApiV2ClustersClusterIdStoragePoolsPoolIdVolumesGetWithResponse Clusters:Storage-Pools:Volumes:List
@@ -39162,12 +37379,6 @@ func (c *ClientWithResponses) ClustersStoragePoolsVolumesCloneApiV2ClustersClust
 
 // ClustersStoragePoolsVolumesConnectApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdConnectGetWithResponse Clusters:Storage-Pools:Volumes:Connect
 //
-// The volume's connection entries. On a sync-replication cluster the
-// paths are those of the site the volume's LVS is currently led from
-// (“lvs_active_site“, which promote and demote set); the caller does not
-// choose a site - leadership is control-plane state, so connect reads it
-// rather than being told it.
-//
 // Returns a wrapper object for the known response body format(s).
 //
 // Corresponds with GET /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/volumes/{volume_id}/connect (the `ClustersStoragePoolsVolumesConnectApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdConnectGet` operationId).
@@ -39341,10 +37552,6 @@ func (c *ClientWithResponses) ClustersStoragePoolsVolumesReplicationCutoverProce
 // until it reports 204. A 202 means still waiting -- call again, the same
 // way `GET .../status` is re-read rather than pushed.
 //
-// On a sync-replication cluster: fence the volume on “site“ (required),
-// synchronously - 204 (also when it is not served there), 409 when the gate
-// fails (the replicas are not in sync).
-//
 // “superseded=true“ is the fence order for a volume failed over elsewhere
 // (control-plane split): it is fenced and its replication stopped, with no
 // demote cut, and the route answers 204. The caller decides it, never this
@@ -39364,7 +37571,7 @@ func (c *ClientWithResponses) ClustersStoragePoolsVolumesReplicationDemoteApiV2C
 // ClustersStoragePoolsVolumesReplicationFailbackApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationFailbackPostWithBodyWithResponse Clusters:Storage-Pools:Volumes:Replication:Failback
 //
 // Point replication back at a source cluster. The cutover itself is
-// `commit`. A no-op on a sync-replication cluster (its resync is automatic).
+// `commit`.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -39380,7 +37587,7 @@ func (c *ClientWithResponses) ClustersStoragePoolsVolumesReplicationFailbackApiV
 // ClustersStoragePoolsVolumesReplicationFailbackApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationFailbackPostWithResponse Clusters:Storage-Pools:Volumes:Replication:Failback
 //
 // Point replication back at a source cluster. The cutover itself is
-// `commit`. A no-op on a sync-replication cluster (its resync is automatic).
+// `commit`.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -39421,15 +37628,6 @@ func (c *ClientWithResponses) ClustersStoragePoolsVolumesReplicationFailbackApiV
 // force-escalation take over. Unplanned failover (the default) ignores
 // demote state entirely, unchanged from today: its whole premise is that
 // the source may never have been reachable to demote.
-//
-// On a sync-replication cluster this is the promote of the volume on
-// “site“ (required), forced unless “planned“
-// (“sync_replication_controller.sync_promote_lvol“): 200 with its
-// connection strings on “site“ once served there; 409 while the promote
-// task runs (the call that queues it included - call again), for a gate
-// that fails or a promote the decision table refuses (a volume still served
-// on the other site, the list in “detail.volumes“); 412 when the site the
-// volume is served from is not online and the call is not forced.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -39494,18 +37692,11 @@ func (c *ClientWithResponses) ClustersStoragePoolsVolumesReplicationStartApiV2Cl
 // valid answer for an unreplicated volume. The csi-addons adapter derives
 // its conditions and “lastSyncTime“ from this read on every reconcile.
 //
-// On a sync-replication cluster the same DTO carries the site replication's
-// status: role “source“ on the site the volume is served from, state
-// “in_sync“ or “degraded“ (“resyncing“ set while a catch-up runs),
-// “outstanding_bytes“ = the bytes behind. “site“ is optional - a status
-// read is cluster-wide, so a caller with no site to assert (the csi-addons
-// adapter) is answered for the volume's led site.
-//
 // Returns a wrapper object for the known response body format(s).
 //
 // Corresponds with GET /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/volumes/{volume_id}/replication/status (the `ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGet` operationId).
-func (c *ClientWithResponses) ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGetWithResponse(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, volumeId openapi_types.UUID, params *ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGetParams, reqEditors ...RequestEditorFn) (*ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGetResponse, error) {
-	rsp, err := c.ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGet(ctx, clusterId, poolId, volumeId, params, reqEditors...)
+func (c *ClientWithResponses) ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGetWithResponse(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, volumeId openapi_types.UUID, reqEditors ...RequestEditorFn) (*ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGetResponse, error) {
+	rsp, err := c.ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGet(ctx, clusterId, poolId, volumeId, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -39523,25 +37714,6 @@ func (c *ClientWithResponses) ClustersStoragePoolsVolumesReplicationStopApiV2Clu
 		return nil, err
 	}
 	return ParseClustersStoragePoolsVolumesReplicationStopApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStopPostResponse(rsp)
-}
-
-// ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGetWithResponse Clusters:Storage-Pools:Volumes:Replication:Sync-Status
-//
-// The sync-replication status of the volume seen from “site“: its role
-// there and the cluster-wide state (the worst over every LVS, the same for
-// every volume). “site“ is optional (a status read is cluster-wide; a
-// missing one resolves to the volume's led site). 400 on a cluster without
-// sync replication.
-//
-// Returns a wrapper object for the known response body format(s).
-//
-// Corresponds with GET /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/volumes/{volume_id}/replication/sync-status (the `ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGet` operationId).
-func (c *ClientWithResponses) ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGetWithResponse(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, volumeId openapi_types.UUID, params *ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGetParams, reqEditors ...RequestEditorFn) (*ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGetResponse, error) {
-	rsp, err := c.ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGet(ctx, clusterId, poolId, volumeId, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGetResponse(rsp)
 }
 
 // ClustersStoragePoolsVolumesReplicationTasksApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationTasksGetWithResponse Clusters:Storage-Pools:Volumes:Replication:Tasks
@@ -39830,40 +38002,6 @@ func (c *ClientWithResponses) ManagementNodesListApiV2ManagementNodesGetWithResp
 	return ParseManagementNodesListApiV2ManagementNodesGetResponse(rsp)
 }
 
-// ManagementNodesCreateApiV2ManagementNodesPostWithBodyWithResponse Management Nodes:Create
-//
-// Register a management node of “cluster“: the second site's control
-// plane of a stretched cluster announces itself with its “site“ and the
-// API endpoint the other site redirects to.
-//
-// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
-//
-// Corresponds with POST /api/v2/management-nodes/ (the `ManagementNodesCreateApiV2ManagementNodesPost` operationId).
-func (c *ClientWithResponses) ManagementNodesCreateApiV2ManagementNodesPostWithBodyWithResponse(ctx context.Context, params *ManagementNodesCreateApiV2ManagementNodesPostParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ManagementNodesCreateApiV2ManagementNodesPostResponse, error) {
-	rsp, err := c.ManagementNodesCreateApiV2ManagementNodesPostWithBody(ctx, params, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseManagementNodesCreateApiV2ManagementNodesPostResponse(rsp)
-}
-
-// ManagementNodesCreateApiV2ManagementNodesPostWithResponse Management Nodes:Create
-//
-// Register a management node of “cluster“: the second site's control
-// plane of a stretched cluster announces itself with its “site“ and the
-// API endpoint the other site redirects to.
-//
-// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-//
-// Corresponds with POST /api/v2/management-nodes/ (the `ManagementNodesCreateApiV2ManagementNodesPost` operationId).
-func (c *ClientWithResponses) ManagementNodesCreateApiV2ManagementNodesPostWithResponse(ctx context.Context, params *ManagementNodesCreateApiV2ManagementNodesPostParams, body ManagementNodesCreateApiV2ManagementNodesPostJSONRequestBody, reqEditors ...RequestEditorFn) (*ManagementNodesCreateApiV2ManagementNodesPostResponse, error) {
-	rsp, err := c.ManagementNodesCreateApiV2ManagementNodesPost(ctx, params, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseManagementNodesCreateApiV2ManagementNodesPostResponse(rsp)
-}
-
 // ManagementNodeDetailApiV2ManagementNodesManagementNodeIdGetWithResponse Management Node:Detail
 //
 // Returns a wrapper object for the known response body format(s).
@@ -39875,32 +38013,6 @@ func (c *ClientWithResponses) ManagementNodeDetailApiV2ManagementNodesManagement
 		return nil, err
 	}
 	return ParseManagementNodeDetailApiV2ManagementNodesManagementNodeIdGetResponse(rsp)
-}
-
-// ParseFdbDatacentersApiV2MetaFdbDatacentersGetResponse parses an HTTP response from a FdbDatacentersApiV2MetaFdbDatacentersGetWithResponse call
-func ParseFdbDatacentersApiV2MetaFdbDatacentersGetResponse(rsp *http.Response) (*FdbDatacentersApiV2MetaFdbDatacentersGetResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &FdbDatacentersApiV2MetaFdbDatacentersGetResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest map[string]interface{}
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	}
-
-	return response, nil
 }
 
 // ParseHealthApiV2MetaHealthGetResponse parses an HTTP response from a HealthApiV2MetaHealthGetWithResponse call
@@ -40378,6 +38490,12 @@ func ParseClustersUpdateApiV2ClustersClusterIdPutResponse(rsp *http.Response) (*
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case rsp.StatusCode == 202:
+		break // No content-type
+
+	case rsp.StatusCode == 204:
+		break // No content-type
 
 	case rsp.StatusCode == 400:
 		break // No content-type
@@ -42086,7 +40204,7 @@ func ParseClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdCons
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest interface{}
+		var dest map[string]interface{}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -42153,39 +40271,6 @@ func ParseClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsis
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest ConsistencyGroupReplicationStatusDTO
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
-		var dest HTTPValidationError
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON422 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGetResponse parses an HTTP response from a ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGetWithResponse call
-func ParseClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGetResponse(rsp *http.Response) (*ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGetResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGetResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest SyncReplicationStatusDTO
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -42521,117 +40606,6 @@ func ParseClustersConsistencyGroupsSubsystemMovesRollbackApiV2ClustersClusterIdC
 	return response, nil
 }
 
-// ParseClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGetResponse parses an HTTP response from a ClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGetWithResponse call
-func ParseClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGetResponse(rsp *http.Response) (*ClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGetResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &ClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGetResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest ControlPlaneStatusDTO
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
-		var dest HTTPValidationError
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON422 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostResponse parses an HTTP response from a ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostWithResponse call
-func ParseClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostResponse(rsp *http.Response) (*ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest SiteReadinessDTO
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case rsp.StatusCode == 400:
-		break // No content-type
-
-	case rsp.StatusCode == 409:
-		break // No content-type
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
-		var dest HTTPValidationError
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON422 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostResponse parses an HTTP response from a ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostWithResponse call
-func ParseClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostResponse(rsp *http.Response) (*ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest ControlPlaneStatusDTO
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case rsp.StatusCode == 400:
-		break // No content-type
-
-	case rsp.StatusCode == 409:
-		break // No content-type
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
-		var dest HTTPValidationError
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON422 = &dest
-
-	}
-
-	return response, nil
-}
-
 // ParseClustersExpandApiV2ClustersClusterIdExpandPostResponse parses an HTTP response from a ClustersExpandApiV2ClustersClusterIdExpandPostWithResponse call
 func ParseClustersExpandApiV2ClustersClusterIdExpandPostResponse(rsp *http.Response) (*ClustersExpandApiV2ClustersClusterIdExpandPostResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -42946,42 +40920,6 @@ func ParseClustersQosSetApiV2ClustersClusterIdQosPutResponse(rsp *http.Response)
 
 	switch {
 	case rsp.StatusCode == 204:
-		break // No content-type
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
-		var dest HTTPValidationError
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON422 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseClustersReachabilityApiV2ClustersClusterIdReachabilityGetResponse parses an HTTP response from a ClustersReachabilityApiV2ClustersClusterIdReachabilityGetWithResponse call
-func ParseClustersReachabilityApiV2ClustersClusterIdReachabilityGetResponse(rsp *http.Response) (*ClustersReachabilityApiV2ClustersClusterIdReachabilityGetResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &ClustersReachabilityApiV2ClustersClusterIdReachabilityGetResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest []NodeReachabilityDTO
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case rsp.StatusCode == 400:
 		break // No content-type
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
@@ -43519,118 +41457,6 @@ func ParseClustersShutdownApiV2ClustersClusterIdShutdownPostResponse(rsp *http.R
 
 	switch {
 	case rsp.StatusCode == 202:
-		break // No content-type
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
-		var dest HTTPValidationError
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON422 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseClustersSitesFenceApiV2ClustersClusterIdSitesSiteFencePostResponse parses an HTTP response from a ClustersSitesFenceApiV2ClustersClusterIdSitesSiteFencePostWithResponse call
-func ParseClustersSitesFenceApiV2ClustersClusterIdSitesSiteFencePostResponse(rsp *http.Response) (*ClustersSitesFenceApiV2ClustersClusterIdSitesSiteFencePostResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &ClustersSitesFenceApiV2ClustersClusterIdSitesSiteFencePostResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest interface{}
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
-		var dest SiteFenceTaskDTO
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON202 = &dest
-
-	case rsp.StatusCode == 409:
-		break // No content-type
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
-		var dest HTTPValidationError
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON422 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseClustersSitesStatusApiV2ClustersClusterIdSitesSiteStatusGetResponse parses an HTTP response from a ClustersSitesStatusApiV2ClustersClusterIdSitesSiteStatusGetWithResponse call
-func ParseClustersSitesStatusApiV2ClustersClusterIdSitesSiteStatusGetResponse(rsp *http.Response) (*ClustersSitesStatusApiV2ClustersClusterIdSitesSiteStatusGetResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &ClustersSitesStatusApiV2ClustersClusterIdSitesSiteStatusGetResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest SiteRecordDTO
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
-		var dest HTTPValidationError
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON422 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseClustersSitesUnfenceApiV2ClustersClusterIdSitesSiteUnfencePostResponse parses an HTTP response from a ClustersSitesUnfenceApiV2ClustersClusterIdSitesSiteUnfencePostWithResponse call
-func ParseClustersSitesUnfenceApiV2ClustersClusterIdSitesSiteUnfencePostResponse(rsp *http.Response) (*ClustersSitesUnfenceApiV2ClustersClusterIdSitesSiteUnfencePostResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &ClustersSitesUnfenceApiV2ClustersClusterIdSitesSiteUnfencePostResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest SiteRecordDTO
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case rsp.StatusCode == 409:
 		break // No content-type
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
@@ -44598,6 +42424,39 @@ func ParseClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageN
 	return response, nil
 }
 
+// ParseClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetResponse parses an HTTP response from a ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetWithResponse call
+func ParseClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetResponse(rsp *http.Response) (*ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest []SpdkTerminationDTO
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest HTTPValidationError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseClustersStorageNodesStartApiV2ClustersClusterIdStorageNodesStorageNodeIdStartPostResponse parses an HTTP response from a ClustersStorageNodesStartApiV2ClustersClusterIdStorageNodesStorageNodeIdStartPostWithResponse call
 func ParseClustersStorageNodesStartApiV2ClustersClusterIdStorageNodesStorageNodeIdStartPostResponse(rsp *http.Response) (*ClustersStorageNodesStartApiV2ClustersClusterIdStorageNodesStorageNodeIdStartPostResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -44851,6 +42710,39 @@ func ParseClustersStoragePoolsUpdateApiV2ClustersClusterIdStoragePoolsPoolIdPutR
 	return response, nil
 }
 
+// ParseClustersStoragePoolsRotateDhchapKeysApiV2ClustersClusterIdStoragePoolsPoolIdDhchapRotatePostResponse parses an HTTP response from a ClustersStoragePoolsRotateDhchapKeysApiV2ClustersClusterIdStoragePoolsPoolIdDhchapRotatePostWithResponse call
+func ParseClustersStoragePoolsRotateDhchapKeysApiV2ClustersClusterIdStoragePoolsPoolIdDhchapRotatePostResponse(rsp *http.Response) (*ClustersStoragePoolsRotateDhchapKeysApiV2ClustersClusterIdStoragePoolsPoolIdDhchapRotatePostResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ClustersStoragePoolsRotateDhchapKeysApiV2ClustersClusterIdStoragePoolsPoolIdDhchapRotatePostResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DHCHAPRotationDTO
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest HTTPValidationError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseClustersStoragePoolsRemoveHostApiV2ClustersClusterIdStoragePoolsPoolIdHostDeleteResponse parses an HTTP response from a ClustersStoragePoolsRemoveHostApiV2ClustersClusterIdStoragePoolsPoolIdHostDeleteWithResponse call
 func ParseClustersStoragePoolsRemoveHostApiV2ClustersClusterIdStoragePoolsPoolIdHostDeleteResponse(rsp *http.Response) (*ClustersStoragePoolsRemoveHostApiV2ClustersClusterIdStoragePoolsPoolIdHostDeleteResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -45037,6 +42929,96 @@ func ParseClustersStoragePoolsSnapshotsDetailApiV2ClustersClusterIdStoragePoolsP
 
 	case rsp.StatusCode == 200:
 		// Content-type (text/event-stream) unsupported
+
+	}
+
+	return response, nil
+}
+
+// ParseClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGetResponse parses an HTTP response from a ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGetWithResponse call
+func ParseClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGetResponse(rsp *http.Response) (*ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGetResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdAllocatedBlocksGetResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest SnapshotBlocksDTO
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case rsp.StatusCode == 400:
+		break // No content-type
+
+	case rsp.StatusCode == 409:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest HTTPValidationError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case rsp.StatusCode == 502:
+		break // No content-type
+
+	case rsp.StatusCode == 503:
+		break // No content-type
+
+	}
+
+	return response, nil
+}
+
+// ParseClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGetResponse parses an HTTP response from a ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGetWithResponse call
+func ParseClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGetResponse(rsp *http.Response) (*ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGetResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStoragePoolsPoolIdSnapshotsSnapshotIdChangedBlocksGetResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest SnapshotBlocksDTO
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case rsp.StatusCode == 400:
+		break // No content-type
+
+	case rsp.StatusCode == 409:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest HTTPValidationError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case rsp.StatusCode == 502:
+		break // No content-type
+
+	case rsp.StatusCode == 503:
+		break // No content-type
 
 	}
 
@@ -45743,9 +43725,6 @@ func ParseClustersStoragePoolsVolumesReplicationFailoverApiV2ClustersClusterIdSt
 	}
 
 	switch {
-	case rsp.StatusCode == 200:
-		break // No content-type
-
 	case rsp.StatusCode == 204:
 		break // No content-type
 
@@ -45842,39 +43821,6 @@ func ParseClustersStoragePoolsVolumesReplicationStopApiV2ClustersClusterIdStorag
 	switch {
 	case rsp.StatusCode == 204:
 		break // No content-type
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
-		var dest HTTPValidationError
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON422 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGetResponse parses an HTTP response from a ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGetWithResponse call
-func ParseClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGetResponse(rsp *http.Response) (*ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGetResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGetResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest SyncReplicationStatusDTO
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
 		var dest HTTPValidationError
@@ -46425,45 +44371,6 @@ func ParseManagementNodesListApiV2ManagementNodesGetResponse(rsp *http.Response)
 			return nil, err
 		}
 		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
-		var dest HTTPValidationError
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON422 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseManagementNodesCreateApiV2ManagementNodesPostResponse parses an HTTP response from a ManagementNodesCreateApiV2ManagementNodesPostWithResponse call
-func ParseManagementNodesCreateApiV2ManagementNodesPostResponse(rsp *http.Response) (*ManagementNodesCreateApiV2ManagementNodesPostResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &ManagementNodesCreateApiV2ManagementNodesPostResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
-		var dest interface{}
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON201 = &dest
-
-	case rsp.StatusCode == 400:
-		break // No content-type
-
-	case rsp.StatusCode == 409:
-		break // No content-type
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
 		var dest HTTPValidationError

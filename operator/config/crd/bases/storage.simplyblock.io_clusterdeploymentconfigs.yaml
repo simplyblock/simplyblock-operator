@@ -8,8 +8,7 @@ metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.21.0
     simplyblock.io/advanced-fields: '{"v1alpha2":["spec.cluster.network.podNetwork","spec.cluster.network.spdkOnHostNetwork","spec.cluster.openshift.machineConfigPool"]}'
-    simplyblock.io/invisible-fields: '{"v1alpha2":["spec.cluster.stretched","spec.nodeSets.groups.spdkSystemMemory"]}'
-    simplyblock.io/operator-managed-fields: '{"v1alpha2":["spec.cluster.stretched.peerCluster","spec.cluster.stretched.role"]}'
+    simplyblock.io/invisible-fields: '{"v1alpha2":["spec.nodeSets.groups.spdkSystemMemory"]}'
   name: clusterdeploymentconfigs.storage.simplyblock.io
 spec:
   group: storage.simplyblock.io
@@ -171,8 +170,6 @@ spec:
                     enableMetadataJournal:
                       type: boolean
                     enableNodeAffinity:
-                      type: boolean
-                    enableSyncReplication:
                       type: boolean
                     fabricType:
                       maxLength: 32
@@ -450,20 +447,8 @@ spec:
                       type: object
                     ports:
                       properties:
-                        nodeAgent:
-                          default: 50001
-                          format: int32
-                          maximum: 65535
-                          minimum: 1024
-                          type: integer
                         nvmf:
                           default: 4420
-                          format: int32
-                          maximum: 65535
-                          minimum: 1024
-                          type: integer
-                        rpc:
-                          default: 8080
                           format: int32
                           maximum: 65535
                           minimum: 1024
@@ -478,32 +463,6 @@ spec:
                       maxItems: 16
                       type: array
                       x-kubernetes-list-type: set
-                    stretched:
-                      properties:
-                        peerCluster:
-                          maxLength: 63
-                          type: string
-                        peerSite:
-                          maxLength: 63
-                          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$
-                          type: string
-                        role:
-                          enum:
-                            - Leader
-                            - Follower
-                          type: string
-                        site:
-                          maxLength: 63
-                          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$
-                          type: string
-                      required:
-                        - peerSite
-                        - role
-                        - site
-                      type: object
-                      x-kubernetes-validations:
-                        - message: site and peerSite must differ
-                          rule: self.site != self.peerSite
                     stripe:
                       properties:
                         dataChunks:
@@ -744,10 +703,6 @@ spec:
                             reservedSystemCPU:
                               maxLength: 63
                               pattern: ^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$
-                              type: string
-                            site:
-                              maxLength: 63
-                              pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$
                               type: string
                             spdkSystemMemory:
                               maxLength: 32

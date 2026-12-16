@@ -13,6 +13,10 @@
 // (detail as an object) arrived as raw JSON, a body with a stack trace and no
 // message field passed the stack trace through, a validation failure lost the
 // field it named, and an error its detail repeated was printed twice.
+//
+// Regression: simplyblock-operator#1019. Unicode format characters (category
+// Cf) passed through, so a bidi override or isolate in a control-plane message
+// could make an event or status message read differently from what it says.
 
 package controlplane
 
@@ -71,12 +75,38 @@ func TestErrorDetail(t *testing.T) {
 		{name: "an empty body", body: "  ", want: "empty response"},
 		{name: "JSON without a message", body: `{"results":[1,2,3]}`, want: noErrorMessage},
 		{name: "lines folded into one", body: "first line\r\n\tsecond line", want: "first line second line"},
+		{
+			name: "a bidi override in a detail",
+			body: `{"detail":"volume \u202Eevil.lvol not found"}`,
+			want: "volume evil.lvol not found",
+		},
+		{
+			name: "bidi isolates in a detail",
+			body: `{"detail":"pool \u2066a\u2069, \u2067b\u2069 and \u2068c\u2069 are full"}`,
+			want: "pool a, b and c are full",
+		},
+		{name: "a bidi override in plain text", body: "volume \u202e evil", want: "volume evil"},
+		{name: "a format character inside a word is removed, not spaced", body: "vol\u00adume\u200b-1", want: "volume-1"},
+		{
+			name: "multibyte text unchanged",
+			body: `{"detail":"Größe für „daten“ überschritten: 日本語 ✓ é"}`,
+			want: "Größe für „daten“ überschritten: 日本語 ✓ é",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := ErrorDetail([]byte(tc.body)); got != tc.want {
 				t.Errorf("ErrorDetail(%q) = %q, want %q", tc.body, got, tc.want)
 			}
 		})
+	}
+}
+
+// A refusal type's Error bounds its parsed message through boundedMessage,
+// which must drop format characters the way ErrorDetail does.
+func TestBoundedMessageRemovesFormatCharacters(t *testing.T) {
+	message := "site \u202Ebeta\u202C is \u2066offline\u2069"
+	if got, want := boundedMessage(message), "site beta is offline"; got != want {
+		t.Errorf("boundedMessage(%q) = %q, want %q", message, got, want)
 	}
 }
 

@@ -13,13 +13,15 @@
 // host do.
 //
 // The control plane also refuses a planned shutdown that leaves fewer failure
-// domains with an online node than a stripe has chunks. A failure domain is
-// therefore the unit only when the failure domains that remain keep that
-// floor: domains - tolerance >= ndcs + npcs, where tolerance is the number of
-// units the storage can afford down at once (status.maxFaultTolerance, read as
-// 1 when unknown). Otherwise, the unit stays the worker. 1+1 on three failure
-// domains at a tolerance of 1 is counted by domain, 2+1 on three by worker,
-// and 2+2 at a tolerance of 2 takes six.
+// domains with an online node than its failure-domain floor, the data chunks
+// plus one. A failure domain is therefore the unit only when the failure
+// domains that remain keep that floor: domains - tolerance >= ndcs + 1, where
+// tolerance is the number of units the storage can afford down at once
+// (status.maxFaultTolerance, read as 1 when unknown), on a cluster with at
+// least as many domains as a stripe has chunks (utils.FailureDomainIsTheUnit).
+// Otherwise, the unit stays the worker. 1+1 on three failure domains at a
+// tolerance of 1 is counted by domain, 2+1 on three by worker, and 2+2 at a
+// tolerance of 2 takes five.
 //
 // The control plane applies its rule to every shutdown, and refuses the one
 // that breaks it; this file is why the operator does not ask for it.
@@ -44,8 +46,7 @@ import (
 
 // maintenanceLayout is the cluster's nodes as the maintenance gates read them.
 type maintenanceLayout struct {
-	// nodes are the cluster's own nodes that have not been removed. A remote
-	// node is the peer site's, and its maintenance is the peer site's too.
+	// nodes are the cluster's nodes that have not been removed.
 	nodes []simplyblockv1alpha2.StorageNode
 
 	// byDomain says a whole failure domain is one unit of unavailability.
@@ -64,7 +65,7 @@ func (r *StorageNodeOpsReconciler) maintenanceLayout(
 	var layout maintenanceLayout
 	for i := range list.Items {
 		node := &list.Items[i]
-		if node.Spec.ClusterRef != cluster.Name || node.IsRemote() ||
+		if node.Spec.ClusterRef != cluster.Name ||
 			node.Status.Status == utils.NodeStatusRemoved {
 			continue
 		}

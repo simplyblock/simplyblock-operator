@@ -33,8 +33,10 @@ jobs:
           fetch-depth: 0
 
       - name: Summarize the expectation changes
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          operator/hack/summarize-discovery-expectations.sh "origin/${{ github.base_ref }}" HEAD > summary.md
+          operator/hack/summarize-discovery-expectations.sh "origin/${BASE_REF}" HEAD > summary.md
           cat summary.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Post or update the comment

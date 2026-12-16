@@ -70,6 +70,17 @@ func tlsEnv(local *simplyblockv1alpha2.LocalControlPlane) []corev1.EnvVar {
 	)
 }
 
+// webAPITLSEnv is what only the management API reads: the lowest TLS version it
+// accepts. It is the one server external clients reach, so it is the one whose
+// minimum a deployment may lower. The image defaults to TLS 1.3, so the other
+// control-plane servers need nothing.
+func webAPITLSEnv(local *simplyblockv1alpha2.LocalControlPlane) []corev1.EnvVar {
+	if !local.ServesTLS() {
+		return nil
+	}
+	return []corev1.EnvVar{{Name: "SB_TLS_MIN_VERSION", Value: string(local.TLSMinVersion())}}
+}
+
 // tlsMount is the mount that goes with it, and nothing when the deployment is
 // plaintext.
 func tlsMount(local *simplyblockv1alpha2.LocalControlPlane) []corev1.VolumeMount {
@@ -125,7 +136,7 @@ func servingCertificateObjects(cp *simplyblockv1alpha2.ControlPlane) []client.Ob
 	cert := utils.BuildServiceServingCertificate(cp.Namespace, ComponentWebAPI, ServingCertSecret)
 	if local.RequiresClientCertificate() {
 		if spec, ok := cert.Object["spec"].(map[string]any); ok {
-			spec["usages"] = []any{"digital signature", "key encipherment", "server auth", "client auth"}
+			spec["usages"] = []any{"digital signature", "server auth", "client auth"}
 		}
 	}
 	return []client.Object{cert}
@@ -248,7 +259,7 @@ func fdbPeerCertificate(cp *simplyblockv1alpha2.ControlPlane) []client.Object {
 				"name": utils.CertManagerClusterIssuerName,
 			},
 			"usages": []any{
-				"digital signature", "key encipherment", "server auth", "client auth",
+				"digital signature", "server auth", "client auth",
 			},
 			"dnsNames": names,
 		},
