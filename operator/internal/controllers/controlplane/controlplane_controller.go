@@ -429,6 +429,11 @@ func (r *ControlPlaneReconciler) steadyState(
 	phase, reason := derivePhase(ok, message, components)
 	r.announce(cp, phase, reason)
 
+	peer, err := r.peerAPIReport(ctx, cp)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+
 	return ctrl.Result{RequeueAfter: steadyStateInterval}, r.publish(ctx, cp, statusUpdate{
 		phase:      phase,
 		message:    reason,
@@ -437,6 +442,7 @@ func (r *ControlPlaneReconciler) steadyState(
 		components: components,
 		probed:     true,
 		installed:  true,
+		peerAPI:    peer,
 	})
 }
 
@@ -461,6 +467,9 @@ func (r *ControlPlaneReconciler) applyEverything(
 		if err := applyAll(ctx, r.Client, cp, r.Scheme, set); err != nil {
 			return err
 		}
+	}
+	if err := r.removePeerObjects(ctx, cp, api); err != nil {
+		return err
 	}
 	if err := r.removeObjectStore(ctx, cp.Namespace); err != nil {
 		return err
@@ -526,6 +535,9 @@ type statusUpdate struct {
 	// installed marks the installation complete, which a local control plane
 	// in steady state is.
 	installed bool
+
+	// peerAPI is status.peerAPI, nil when the control plane publishes none.
+	peerAPI *simplyblockv1alpha2.ControlPlanePeerAPIStatus
 }
 
 // publish writes the conclusion of one pass.
@@ -537,6 +549,7 @@ func (r *ControlPlaneReconciler) publish(
 		status.Message = update.message
 		status.Endpoint = update.endpoint
 		status.Components = update.components
+		status.PeerAPI = update.peerAPI
 		if update.version != "" {
 			status.Version = update.version
 		}

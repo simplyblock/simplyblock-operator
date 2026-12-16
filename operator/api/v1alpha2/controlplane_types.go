@@ -209,6 +209,91 @@ func (l *LocalControlPlane) TLSMinVersion() ControlPlaneTLSVersion {
 	return l.TLS.MinVersion
 }
 
+// ControlPlanePeerExposure is the Service type that publishes the management
+// API to another site.
+// +kubebuilder:validation:Enum=LoadBalancer;NodePort
+type ControlPlanePeerExposure string
+
+const (
+	// ControlPlanePeerExposureLoadBalancer publishes the API on the address a
+	// load-balancer implementation assigns to the Service.
+	ControlPlanePeerExposureLoadBalancer ControlPlanePeerExposure = "LoadBalancer"
+
+	// ControlPlanePeerExposureNodePort publishes the API on a node port of every
+	// node. The address the other site uses is then advertisedAddress.
+	ControlPlanePeerExposureNodePort ControlPlanePeerExposure = "NodePort"
+)
+
+// DefaultPeerAPIPort is the port the peer API is published on when port is
+// unset.
+const DefaultPeerAPIPort int32 = 15000
+
+// ControlPlanePeerAPI publishes the management API to the control plane of
+// another site, which calls it to replicate volumes between the two sites.
+// +kubebuilder:validation:XValidation:rule="!has(self.expose) || self.expose != 'NodePort' || has(self.advertisedAddress)",message="peerAPI.advertisedAddress is required with expose NodePort: a node port has no address of its own to report"
+type ControlPlanePeerAPI struct {
+	// Expose is how the API is published. LoadBalancer needs a load-balancer
+	// implementation in the cluster. NodePort publishes it on a port of every
+	// node and needs advertisedAddress. Unset is LoadBalancer.
+	// +kubebuilder:default=LoadBalancer
+	// +optional
+	Expose ControlPlanePeerExposure `json:"expose,omitempty"`
+
+	// Port is the load balancer's port. It cannot be 5000, the port every
+	// storage node's own API listens on: a load balancer that publishes its port
+	// on the nodes would take those calls. Ignored with NodePort, where the
+	// cluster assigns the port. Unset is 15000.
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=65535
+	// +kubebuilder:validation:XValidation:rule="self != 5000",message="peerAPI.port cannot be 5000, the port of the storage nodes' own API"
+	// +optional
+	Port *int32 `json:"port,omitempty"`
+
+	// AdvertisedAddress is the host, or host:port, the other site connects to,
+	// when it is not the load balancer's own address: behind NAT, under a DNS
+	// name, or with NodePort. Without a port, the published port is added. The
+	// host is also added to the management API's certificate.
+	// +kubebuilder:validation:MaxLength=261
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9.-]+(:[0-9]{1,5})?$`
+	// +optional
+	AdvertisedAddress string `json:"advertisedAddress,omitempty"`
+}
+
+// PeerPort is Port with its default applied.
+func (p *ControlPlanePeerAPI) PeerPort() int32 {
+	if p == nil || p.Port == nil {
+		return DefaultPeerAPIPort
+	}
+	return *p.Port
+}
+
+// PeerExposure is Expose with its default applied.
+func (p *ControlPlanePeerAPI) PeerExposure() ControlPlanePeerExposure {
+	if p == nil || p.Expose == "" {
+		return ControlPlanePeerExposureLoadBalancer
+	}
+	return p.Expose
+}
+
+// ControlPlanePeerAPIStatus is where another site reaches the management API.
+type ControlPlanePeerAPIStatus struct {
+	// Endpoint is the URL another site's control plane calls, such as
+	// https://203.0.113.7:15000. Empty until the address is known.
+	// +optional
+	Endpoint string `json:"endpoint,omitempty"`
+
+	// Message says why Endpoint is empty. Empty when it is set.
+	// +optional
+	Message string `json:"message,omitempty"`
+
+	// TrustedPeerCAs is the number of other sites' certificate authorities the
+	// management API accepts client certificates from: one for each distinct
+	// "ca.crt" in the credentials Secrets of the ReplicationPairs naming a peer.
+	// It stays zero without mutual TLS, which asks no client for a certificate.
+	// +optional
+	TrustedPeerCAs int32 `json:"trustedPeerCAs,omitempty"`
+}
+
 // LocalControlPlane is a control plane this cluster hosts, installed and owned
 // by the operator. Its objects carry a controller reference to the ControlPlane,
 // so the ownership spine starts at a real edge rather than at a Helm release.
@@ -277,6 +362,12 @@ type LocalControlPlane struct {
 	// +kubebuilder:default={}
 	// +optional
 	TLS ControlPlaneTLS `json:"tls,omitempty"`
+
+	// PeerAPI publishes the management API to the control plane of another
+	// site, for replication between two sites that each run their own. Absent,
+	// the API is reachable inside this cluster only.
+	// +optional
+	PeerAPI *ControlPlanePeerAPI `json:"peerAPI,omitempty"`
 
 	// AdminTokenSecretRef names a Secret in this namespace holding a static
 	// admin bearer token this control plane accepts, under the `token` key, in
@@ -619,6 +710,11 @@ type ControlPlaneStatus struct {
 	// +listType=map
 	// +listMapKey=name
 	Components []ControlPlaneComponentStatus `json:"components,omitempty"`
+
+	// PeerAPI is where another site reaches the management API. Set only while
+	// spec.source.local.peerAPI publishes it.
+	// +optional
+	PeerAPI *ControlPlanePeerAPIStatus `json:"peerAPI,omitempty"`
 
 	// ActiveOpsRef names the ControlPlaneOps currently allowed to act on this
 	// control plane. Empty when none is running.
