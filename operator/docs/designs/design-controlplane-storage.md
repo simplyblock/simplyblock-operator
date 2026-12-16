@@ -56,7 +56,7 @@ The driver is installed only where the platform provides no block-storage CSI dr
 
 A volume is a preallocated file under `/var/lib/simplyblock/controlplane-storage/`, attached as a loop device with direct I/O and formatted ext4. Its size is enforced by the file's size, and the space is taken from the root filesystem when the volume is created. A node that cannot use loop devices serves a plain directory instead. That fallback is decided per node, fixed for the volume's life, and reported. Provisioning keeps a configurable share of the filesystem free, 15% by default (the kubelet's default hard eviction threshold plus a margin), and refuses any volume that does not fit above it, and every node publishes its remaining capacity so the scheduler places pods only where their volumes fit.
 
-Each node runs its own provisioner (external-provisioner in distributed mode), so the driver has no central controller. The node plugin runs in its own namespace, `simplyblock-controlplane-storage`, as a DaemonSet the operator places on exactly the nodes where control-plane pods can run. The StorageClass `simplyblock-controlplane-storage` is reserved for the control plane: the driver refuses any other namespace, and a `ValidatingAdmissionPolicy` rejects such claims at admission.
+Each node runs its own provisioner (external-provisioner in distributed mode), so the driver has no central controller. The node plugin runs in the control plane's namespace as a DaemonSet the operator places on exactly the nodes where control-plane pods can run. The StorageClass `simplyblock-controlplane-storage` is reserved for the control plane: the driver refuses any other namespace, and a `ValidatingAdmissionPolicy` rejects such claims at admission.
 
 The class is chosen for a control plane once, before its database first exists, by the rule the gp3 class on Amazon EKS already follows. Existing installs keep the class their volumes were claimed from. local-path-provisioner stops being a prerequisite for new installs, and an existing one the operator installed is maintained for as long as a volume uses it. Data loss on a node is acceptable by construction: FoundationDB runs at least three processes with replicated data and reseeds a lost process elsewhere, and the control plane's Prometheus runs two replicas.
 
@@ -83,7 +83,7 @@ local-path-provisioner hands out directories without a size limit, so one contro
 - The scheduler places a control-plane pod only on a node with room for its volume.
 - The driver runs wherever a control-plane pod can run, including tainted master and infrastructure nodes, and nowhere else.
 - The class serves the control plane's namespace only.
-- Deleting the control plane's namespace never waits on the driver it uses.
+- Deleting the ControlPlane never removes the driver while its volumes are mounted, and an uninstall with the chart's cleanup script completes without manual help.
 - A node without loop devices still provisions, and the unbounded volumes it holds are visible on the ControlPlane.
 - A PV whose node no longer exists is removed rather than retried forever.
 
@@ -119,9 +119,9 @@ local-path-provisioner hands out directories without a size limit, so one contro
 │                   foundationDB.{nodeSelector,tolerations}}               │
 │                   status.{storageClassName,localStorage,components}      │
 └──────────────────────────────────────────────────────────────────────────┘
-        │ applies, in namespace simplyblock-controlplane-storage
+        │ applies, in the control plane's namespace
 ┌───────▼──────────────────────────────────────────────────────────────────┐
-│  DaemonSet controlplane-storage (one pod per eligible node)              │
+│  DaemonSet simplyblock-controlplane-storage (one pod per eligible node)  │
 │  ┌──────────────────────┐ ┌───────────────────────┐ ┌─────────────────┐  │
 │  │ controlplane-storage │ │ csi-provisioner       │ │ node-driver-    │  │
 │  │ (privileged)         │ │ --node-deployment     │ │ registrar       │  │
@@ -333,9 +333,11 @@ The ControlPlane's installation machine applies every object below in its `Apply
 
 ### 6.1 Namespace
 
-The plugin runs in `simplyblock-controlplane-storage`, which the operator creates. Deleting a namespace removes the plugin pods in it together with every other pod, and a volume cannot be unmounted once the plugin serving it is gone, so the plugin never shares a namespace with a pod using its volumes. Deleting the control plane's namespace finds the plugin still serving.
+The plugin runs in the control plane's namespace, which is the operator's own (#204), under the DaemonSet writes the operator holds there. Its objects are named `simplyblock-controlplane-storage`. The namespace already admits privileged pods, because the CSI driver's node plugin runs there too, so the plugin adds no Pod Security requirement.
 
-The namespace carries `pod-security.kubernetes.io/enforce: privileged`, and on OpenShift also `security.openshift.io/scc.podSecurityLabelSync: "false"`, so OpenShift's label synchronization does not replace the enforcement level the plugin needs.
+None of the plugin's objects carries an owner reference to the ControlPlane, and each carries the `storage.simplyblock.io/managed-by` label instead. Deleting the ControlPlane would otherwise have the garbage collector remove the plugin together with the FoundationDB and Prometheus pods, and a volume cannot be unmounted once the plugin serving it is gone.
+
+Deleting the namespace itself removes the plugin pods together with every other pod, in no order, so a pod whose plugin left first stays `Terminating` with its volume mounted. An uninstall therefore runs in order, which the chart's cleanup script follows: it deletes every other workload, then the claims of the class, waiting while the plugin deletes each volume's file on its node, then the plugin, and the namespace last.
 
 ### 6.2 Placement
 
@@ -494,15 +496,13 @@ This is the privilege every Linux CSI node plugin holds, and the same the hostpa
 
 ### 7.2 OpenShift
 
-The plugin's ServiceAccount is bound to `system:openshift:scc:privileged` by a RoleBinding, `controlplane-storage-scc-privileged`, in the plugin's namespace. The operator may create the binding because its own ServiceAccount already uses that SCC (P0-5), and the API server allows binding a role whose permissions the binder holds. The control plane's namespace needs no new grant.
+The plugin's ServiceAccount is bound to `system:openshift:scc:privileged` by a RoleBinding, `simplyblock-controlplane-storage-scc-privileged`, in the control plane's namespace. The operator may create the binding because its own ServiceAccount already uses that SCC (P0-5), and the API server allows binding a role whose permissions the binder holds. The control plane's namespace needs no new grant.
 
 ### 7.3 RBAC
 
-The plugin's ServiceAccount carries what a distributed external-provisioner needs and nothing else. A ClusterRole grants `get`, `list`, `watch`, and `update` on `persistentvolumeclaims`, because a claim a node refused for capacity is sent back to the scheduler by removing its selected-node annotation. It grants `get`, `list`, and `watch` on `storageclasses`, `nodes`, and `csinodes`, `get`, `list`, `watch`, `create`, `patch`, and `delete` on `persistentvolumes`, and `create` and `patch` on `events`. A Role in the plugin's namespace grants `get`, `list`, `watch`, `create`, `update`, `patch`, and `delete` on `csistoragecapacities`, and `get` on `pods` and `daemonsets` to resolve the capacity owner. The registrar needs no Kubernetes permission.
+The plugin's ServiceAccount carries what a distributed external-provisioner needs and nothing else. A ClusterRole grants `get`, `list`, `watch`, and `update` on `persistentvolumeclaims`, because a claim a node refused for capacity is sent back to the scheduler by removing its selected-node annotation. It grants `get`, `list`, and `watch` on `storageclasses`, `nodes`, and `csinodes`, `get`, `list`, `watch`, `create`, `patch`, and `delete` on `persistentvolumes`, and `create` and `patch` on `events`. A Role in the control plane's namespace grants `get`, `list`, `watch`, `create`, `update`, `patch`, and `delete` on `csistoragecapacities`, and `get` on `pods` and `daemonsets` to resolve the capacity owner. The registrar needs no Kubernetes permission.
 
-The operator gains `get`, `create`, and `patch` on `validatingadmissionpolicies`, `validatingadmissionpolicybindings`, and `namespaces`, which it applies and never reads back or removes, and `patch` and `delete` on `persistentvolumes` for the orphan removal of §6.8. It already manages `csidrivers` for the CSI driver.
-
-The operator's DaemonSet writes are confined to its own namespace, and the plugin runs in another. In `simplyblock-controlplane-storage` the operator therefore applies a Role, `controlplane-storage-installer`, granting `create` on DaemonSets and `update`, `patch`, and `delete` on the DaemonSet `controlplane-storage` alone, and binds it to its own ServiceAccount, which a `SelfSubjectReview` names. Its `escalate` and `bind` permissions on roles allow the grant, and the grant reaches no other DaemonSet and no other namespace.
+The operator gains `get`, `create`, and `patch` on `validatingadmissionpolicies` and `validatingadmissionpolicybindings`, which it applies and never reads back or removes, `get`, `list`, `watch`, `patch`, and `delete` on `persistentvolumes` for the orphan removal of §6.8, and `get`, `list`, and `watch` on `csistoragecapacities` for `AwaitingStorage`. It already manages `csidrivers` for the CSI driver, and it writes the plugin's DaemonSet with the namespaced DaemonSet writes it holds in its own namespace.
 
 ---
 

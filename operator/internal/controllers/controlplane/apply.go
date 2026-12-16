@@ -84,6 +84,24 @@ func applyOne(
 	if err := setOwnership(owner, obj, scheme); err != nil {
 		return fmt.Errorf("set ownership on %s %s: %w", kindOf(obj, scheme), obj.GetName(), err)
 	}
+	return write(ctx, c, scheme, obj)
+}
+
+// applyAllUnowned applies objects marked with the managed-by label only, for
+// objects that must not be collected with the ControlPlane even though they
+// share its namespace.
+func applyAllUnowned(ctx context.Context, c applier, scheme *runtime.Scheme, objects []client.Object) error {
+	for _, obj := range objects {
+		markManaged(obj)
+		if err := write(ctx, c, scheme, obj); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// write server-side applies one object as this controller's field manager.
+func write(ctx context.Context, c applier, scheme *runtime.Scheme, obj client.Object) error {
 	cfg, err := applyConfiguration(obj, scheme)
 	if err != nil {
 		return fmt.Errorf("encode %s %s for apply: %w", kindOf(obj, scheme), obj.GetName(), err)
@@ -100,19 +118,23 @@ func applyOne(
 // running object for no reason.
 func setOwnership(owner client.Object, obj client.Object, scheme *runtime.Scheme) error {
 	// An owner reference resolves within the owner's namespace only, so an
-	// object in another namespace, like the local storage plugin's, is marked
-	// the way a cluster-scoped one is.
+	// object in another namespace is marked the way a cluster-scoped one is.
 	if obj.GetNamespace() != "" && obj.GetNamespace() == owner.GetNamespace() {
 		return controllerutil.SetControllerReference(owner, obj, scheme)
 	}
 
+	markManaged(obj)
+	return nil
+}
+
+// markManaged sets the managed-by label, keeping any label already there.
+func markManaged(obj client.Object) {
 	labels := obj.GetLabels()
 	if labels == nil {
 		labels = map[string]string{}
 	}
 	labels[managedByLabel] = managedByValue
 	obj.SetLabels(labels)
-	return nil
 }
 
 // mayDelete reports whether this controller marked obj and may therefore remove

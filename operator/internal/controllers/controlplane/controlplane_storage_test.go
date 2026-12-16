@@ -31,8 +31,6 @@ import (
 
 const testOperatorImage = "quay.io/simplyblock-io/simplyblock-operator:v26.4.0"
 
-var testOperatorSubject = rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: "simplyblock-operator", Namespace: "simplyblock"}
-
 func storageDaemonSetFor(t *testing.T, cp *simplyblockv1alpha2.ControlPlane, volumeNodes ...string) *appsv1.DaemonSet {
 	t.Helper()
 	t.Setenv(ownimage.Env, testOperatorImage)
@@ -244,19 +242,6 @@ func TestThePluginImageIsTheOperatorsDriverSibling(t *testing.T) { // U-54
 	}
 }
 
-func TestTheNamespaceAllowsThePrivilegedPlugin(t *testing.T) { // U-55
-	ns := localStorageNamespace(false)
-	if ns.Name != LocalStorageNamespace || ns.Labels["pod-security.kubernetes.io/enforce"] != "privileged" {
-		t.Fatalf("namespace = %s %v", ns.Name, ns.Labels)
-	}
-	if _, ok := ns.Labels["security.openshift.io/scc.podSecurityLabelSync"]; ok {
-		t.Error("the OpenShift opt-out is set off OpenShift")
-	}
-	if localStorageNamespace(true).Labels["security.openshift.io/scc.podSecurityLabelSync"] != "false" {
-		t.Error("the OpenShift opt-out is missing on OpenShift")
-	}
-}
-
 func TestTheCSIDriverIsTheDesigns(t *testing.T) { // U-56
 	d := localStorageCSIDriver()
 	want := storagev1.CSIDriverSpec{
@@ -334,13 +319,13 @@ func TestThePolicyExemptsOnlyTheControlPlanesNamespace(t *testing.T) { // U-59
 func TestTheSCCBindingIsBuiltOnOpenShiftOnly(t *testing.T) { // U-60
 	t.Setenv(ownimage.Env, testOperatorImage)
 	for _, openShift := range []bool{false, true} {
-		objects, err := localStorageObjects(localControlPlane(), openShift, nil, testOperatorSubject)
+		objects, err := localStorageObjects(localControlPlane(), openShift, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		var binding *rbacv1.RoleBinding
 		for _, o := range objects {
-			if rb, ok := o.(*rbacv1.RoleBinding); ok && rb.Name == "controlplane-storage-scc-privileged" {
+			if rb, ok := o.(*rbacv1.RoleBinding); ok && rb.Name == localStorageSCCBinding {
 				binding = rb
 			}
 		}
@@ -355,7 +340,7 @@ func TestTheSCCBindingIsBuiltOnOpenShiftOnly(t *testing.T) { // U-60
 
 func TestThePolicyIsAppliedBeforeTheClass(t *testing.T) {
 	t.Setenv(ownimage.Env, testOperatorImage)
-	objects, err := localStorageObjects(localControlPlane(), false, nil, testOperatorSubject)
+	objects, err := localStorageObjects(localControlPlane(), false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -367,33 +352,8 @@ func TestThePolicyIsAppliedBeforeTheClass(t *testing.T) {
 	if p, c := index("ValidatingAdmissionPolicy"), index("StorageClass"); p < 0 || c < 0 || p > c {
 		t.Fatalf("policy at %d, class at %d", p, c)
 	}
-	if index("Namespace") != 0 {
-		t.Fatal("the namespace is not applied first")
-	}
 	if r, d := index("Role"), index("DaemonSet"); r < 0 || r > d {
-		t.Fatalf("installer role at %d, DaemonSet at %d", r, d)
-	}
-}
-
-// The operator writes DaemonSets in its own namespace only (#204), so it grants
-// itself the plugin's DaemonSet in the plugin's namespace and nothing more.
-func TestTheOperatorMayWriteOnlyThePluginsDaemonSet(t *testing.T) {
-	operator := rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: "simplyblock-operator", Namespace: "simplyblock"}
-	role, binding := localStorageInstallerRole(), localStorageInstallerBinding(operator)
-	if role.Namespace != LocalStorageNamespace || binding.Namespace != LocalStorageNamespace {
-		t.Fatalf("role in %s, binding in %s", role.Namespace, binding.Namespace)
-	}
-	want := []rbacv1.PolicyRule{{
-		APIGroups: []string{"apps"}, Resources: []string{"daemonsets"},
-		ResourceNames: []string{localStorageName}, Verbs: []string{"update", "patch", "delete"},
-	}, {
-		APIGroups: []string{"apps"}, Resources: []string{"daemonsets"}, Verbs: []string{"create"},
-	}}
-	if !reflect.DeepEqual(role.Rules, want) {
-		t.Fatalf("rules = %+v, want %+v", role.Rules, want)
-	}
-	if binding.RoleRef.Name != role.Name || !reflect.DeepEqual(binding.Subjects, []rbacv1.Subject{operator}) {
-		t.Fatalf("binding = %+v", binding)
+		t.Fatalf("the plugin's RBAC at %d, DaemonSet at %d", r, d)
 	}
 }
 
@@ -443,6 +403,30 @@ func TestThePluginIsPulledLikeTheControlPlane(t *testing.T) {
 		c := containerNamed(t, storageDaemonSetFor(t, cp), localStoragePluginContainer)
 		if c.ImagePullPolicy != policy {
 			t.Errorf("spec policy %s: plugin pulls %q", policy, c.ImagePullPolicy)
+		}
+	}
+}
+
+// The plugin runs in the control plane's namespace, where #204 already lets the
+// operator write DaemonSets, so nothing creates a namespace and no RoleBinding
+// grants anyone but the plugin's own account (U-131).
+func TestThePluginRunsInTheControlPlanesNamespace(t *testing.T) {
+	t.Setenv(ownimage.Env, testOperatorImage)
+	cp := localControlPlane()
+	objects, err := localStorageObjects(cp, true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plugin := rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: localStorageName, Namespace: cp.Namespace}
+	for _, obj := range objects {
+		if _, ok := obj.(*corev1.Namespace); ok {
+			t.Errorf("the Namespace %s is applied", obj.GetName())
+		}
+		if ns := obj.GetNamespace(); ns != "" && ns != cp.Namespace {
+			t.Errorf("%T %s is in %s, want %s", obj, obj.GetName(), ns, cp.Namespace)
+		}
+		if rb, ok := obj.(*rbacv1.RoleBinding); ok && !reflect.DeepEqual(rb.Subjects, []rbacv1.Subject{plugin}) {
+			t.Errorf("the RoleBinding %s binds %v", rb.Name, rb.Subjects)
 		}
 	}
 }

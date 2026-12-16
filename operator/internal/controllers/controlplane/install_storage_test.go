@@ -17,7 +17,6 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
-	rbacv1 "k8s.io/api/rbac/v1"
 	storagev1 "k8s.io/api/storage/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -113,7 +112,6 @@ func storageReconciler(t *testing.T, objs ...client.Object) (*ControlPlaneReconc
 	})
 	return &ControlPlaneReconciler{
 		Client: c, Scheme: testScheme(t), Recorder: &recordingRecorder{},
-		OperatorSubject: func(context.Context) (rbacv1.Subject, error) { return testOperatorSubject, nil },
 	}, tr
 }
 
@@ -132,7 +130,7 @@ func localClassControlPlane() *simplyblockv1alpha2.ControlPlane {
 // pluginDaemonSet is the plugin's DaemonSet with the given counts.
 func pluginDaemonSet(desired, ready int32) *appsv1.DaemonSet {
 	return &appsv1.DaemonSet{
-		ObjectMeta: metav1.ObjectMeta{Name: localStorageName, Namespace: LocalStorageNamespace},
+		ObjectMeta: metav1.ObjectMeta{Name: localStorageName, Namespace: testNamespace},
 		Status:     appsv1.DaemonSetStatus{DesiredNumberScheduled: desired, NumberReady: ready},
 	}
 }
@@ -140,7 +138,7 @@ func pluginDaemonSet(desired, ready int32) *appsv1.DaemonSet {
 // capacityOn is the capacity a node publishes for the class.
 func capacityOn(node, quantity string) *storagev1.CSIStorageCapacity {
 	return &storagev1.CSIStorageCapacity{
-		ObjectMeta:       metav1.ObjectMeta{Name: "csisc-" + node, Namespace: LocalStorageNamespace},
+		ObjectMeta:       metav1.ObjectMeta{Name: "csisc-" + node, Namespace: testNamespace},
 		StorageClassName: LocalStorageClassName,
 		NodeTopology: &metav1.LabelSelector{MatchLabels: map[string]string{
 			"topology.controlplane-storage.csi.simplyblock.io/node": node,
@@ -209,11 +207,13 @@ func TestTheLocalClassIsRecordedAndItsDriverApplied(t *testing.T) {
 		t.Fatalf("recorded class = %q", after.Status.StorageClassName)
 	}
 	var ds appsv1.DaemonSet
-	if err := r.Get(ctx, client.ObjectKey{Namespace: LocalStorageNamespace, Name: localStorageName}, &ds); err != nil {
-		t.Fatalf("the plugin's DaemonSet: %v", err)
+	if err := r.Get(ctx, client.ObjectKey{Namespace: cp.Namespace, Name: localStorageName}, &ds); err != nil {
+		t.Fatalf("the plugin's DaemonSet in the control plane's namespace: %v", err)
 	}
+	// No owner reference, so deleting the ControlPlane does not collect the
+	// plugin while its volumes are still mounted (U-132).
 	if len(ds.OwnerReferences) != 0 || ds.Labels[managedByLabel] != managedByValue {
-		t.Fatalf("DaemonSet owners %v, labels %v: want no cross-namespace owner and the managed-by label",
+		t.Fatalf("DaemonSet owners %v, labels %v: want no owner and the managed-by label",
 			ds.OwnerReferences, ds.Labels)
 	}
 	var sc storagev1.StorageClass
@@ -362,7 +362,7 @@ func TestTheDriversVolumesPlaceThePlugin(t *testing.T) {
 		t.Fatal(err)
 	}
 	var ds appsv1.DaemonSet
-	if err := r.Get(ctx, client.ObjectKey{Namespace: LocalStorageNamespace, Name: localStorageName}, &ds); err != nil {
+	if err := r.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: localStorageName}, &ds); err != nil {
 		t.Fatal(err)
 	}
 	terms := requiredTerms(&ds)

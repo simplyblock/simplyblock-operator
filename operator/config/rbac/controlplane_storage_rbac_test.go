@@ -4,7 +4,7 @@
 // Checks the manager role against what the control plane's local storage code
 // does with it (design-controlplane-storage.md §7.3): every verb it calls is
 // granted, because envtest and the fake client enforce no RBAC, and no verb it
-// never calls is granted cluster-wide on a kind as broad as namespaces.
+// never calls is granted cluster-wide on the admission policy kinds.
 
 package rbac
 
@@ -37,12 +37,11 @@ func TestTheManagerCanRemoveAnOrphanedVolume(t *testing.T) {
 	}
 }
 
-// The plugin's namespace and the class's admission policy are only applied:
-// nothing reads them back through the cache, and nothing removes them.
+// The class's admission policy is only applied: nothing reads it back through
+// the cache, and nothing removes it.
 func TestTheLocalStorageObjectsAreOnlyApplied(t *testing.T) {
 	want := []string{"create", "get", "patch"}
 	for _, r := range []struct{ group, resource string }{
-		{"", "namespaces"},
 		{"admissionregistration.k8s.io", "validatingadmissionpolicies"},
 		{"admissionregistration.k8s.io", "validatingadmissionpolicybindings"},
 	} {
