@@ -287,3 +287,35 @@ func sameFile(a, b string) bool {
 	rb, errB := filepath.EvalSymlinks(b)
 	return errA == nil && errB == nil && ra == rb
 }
+
+// sameDeviceMounter answers IsLikelyNotMountPoint the way a kernel without
+// statx mount-root support does for a bind mount from the same filesystem:
+// not a mount point, because the device numbers match. Its mount table, which
+// IsMountPoint consults, still lists the mount.
+type sameDeviceMounter struct{ *mount.FakeMounter }
+
+func (sameDeviceMounter) IsLikelyNotMountPoint(string) (bool, error) { return true, nil }
+
+// A Directory volume is a bind mount from the root filesystem, which the
+// cheap device-number check misses on kernels before 5.8. Unpublish still
+// unmounts it, or removing the target fails with EBUSY and the pod stays
+// Terminating (U-126).
+func TestABindMountOnTheSameFilesystemIsUnpublished(t *testing.T) {
+	n := newNodeHarness(t, BackingDirectory)
+	ctx := context.Background()
+	if err := n.stage(BackingDirectory); err != nil {
+		t.Fatal(err)
+	}
+	if err := n.publish(BackingDirectory); err != nil {
+		t.Fatal(err)
+	}
+	n.d.deps.Mounter = sameDeviceMounter{n.mounter}
+	if _, err := n.d.Node().NodeUnpublishVolume(ctx, &csi.NodeUnpublishVolumeRequest{
+		VolumeId: "pvc-a", TargetPath: n.target,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(n.mounter.MountPoints) != 0 {
+		t.Fatalf("mounts left = %+v", n.mounter.MountPoints)
+	}
+}

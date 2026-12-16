@@ -134,6 +134,7 @@ File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` 
 | U-123 | The manager role grants `patch` and `delete` on PersistentVolumes, and exactly `get`, `create`, and `patch` on namespaces and the admission policy kinds                    | Positive + Negative | `TestTheManagerCanRemoveAnOrphanedVolume, TestTheLocalStorageObjectsAreOnlyApplied` |
 | U-124 | Holes a trim punched in a LoopFile image stay promised: `available` falls by the bytes the image does not occupy                                                            | Regression          | `TestHolesInALoopFileStayPromised`                                                  |
 | U-125 | A LoopFile image is formatted with `-E nodiscard`, so mke2fs does not punch out the space `fallocate` reserved                                                              | Regression          | `TestALoopFileIsAllocatedAndFormatted`                                              |
+| U-126 | A Directory volume's bind mount, which a device-number check misses on kernels before 5.8, is found in the mount table and unmounted on unpublish                           | Regression          | `TestABindMountOnTheSameFilesystemIsUnpublished`                                    |
 ### Status and Orphaned PVs (design §4.2, §6.8)
 
 File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` (planned)
@@ -410,7 +411,7 @@ Run against a live cluster with the operator installed from this branch. Data-pa
 
 | Class       | Scenarios | Covered | Not covered |
 |-------------|-----------|---------|-------------|
-| Unit (`U-`) | 123       | 123     | none        |
+| Unit (`U-`) | 124       | 124     | none        |
 | Unit (`L-`) | 9         | 9       | none        |
 | Integration | 16        | 16      | none        |
 | E2E         | 13        | 0       | E-01 … E-13 |

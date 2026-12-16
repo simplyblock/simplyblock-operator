@@ -26,16 +26,19 @@ import (
 const walkInterval = time.Minute
 
 // mounted reports whether path is a mount point. A path that does not exist is
-// not one.
+// not one. The device-number comparison alone misses a bind mount from the
+// same filesystem on kernels without statx mount-root support (before 5.8),
+// which is what a Directory volume is. IsMountPoint reads the mount table
+// whenever the fast check cannot tell.
 func (d *Driver) mounted(path string) (bool, error) {
-	notMnt, err := d.deps.Mounter.IsLikelyNotMountPoint(path)
+	mnt, err := d.deps.Mounter.IsMountPoint(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
 	}
 	if err != nil {
 		return false, fmt.Errorf("check %s: %w", path, err)
 	}
-	return !notMnt, nil
+	return mnt, nil
 }
 
 // backingOf reads a volume's backing from the volume context, and from its
