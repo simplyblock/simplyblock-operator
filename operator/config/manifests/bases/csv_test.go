@@ -11,31 +11,39 @@
 // install the operator at all. A Prometheus other than the control plane's own
 // is pointed at the operator's metrics Service by the ServiceMonitor and the
 // ClusterRoleBinding the description lists, which the reader applies after the
-// install. These tests keep those manifests in step with the Service's name,
-// labels, and port and with the reader ClusterRole the bundle ships.
+// install. These tests build config/manifests the way `make bundle` does and
+// keep those manifests in step with the Service, the reader ClusterRole, and
+// the manager's metrics flags in that output.
 
 package bases
 
 import (
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/kustomize/api/krusty"
+	"sigs.k8s.io/kustomize/kyaml/filesys"
 	"sigs.k8s.io/yaml"
 )
 
 const (
-	csvFile            = "simplyblock-operator.clusterserviceversion.yaml"
-	defaultOverlay     = "../../default"
-	manifestsOverlay   = ".."
-	metricsServiceFile = defaultOverlay + "/metrics_service.yaml"
-	metricsReaderFile  = "../../rbac/metrics_reader_role.yaml"
+	csvFile = "simplyblock-operator.clusterserviceversion.yaml"
+	// manifestsOverlay is what `make bundle` hands operator-sdk.
+	manifestsOverlay = ".."
+
+	metricsServiceName = "simplyblock-operator-controller-manager-metrics-service"
+	metricsReaderName  = "simplyblock-operator-metrics-reader"
+	managerDeployment  = "simplyblock-operator-controller-manager"
+	managerContainer   = "manager"
 )
 
 // clusterServiceVersion is the part of the CSV base these tests read.
@@ -48,27 +56,69 @@ type clusterServiceVersion struct {
 	} `json:"spec"`
 }
 
-// kustomization is the part of a kustomization.yaml these tests read.
-type kustomization struct {
-	NamePrefix string   `json:"namePrefix"`
-	Resources  []string `json:"resources"`
+func readCSV(t *testing.T) clusterServiceVersion {
+	t.Helper()
+	raw, err := os.ReadFile(csvFile)
+	if err != nil {
+		t.Fatalf("reading %s: %v", csvFile, err)
+	}
+	var out clusterServiceVersion
+	if err := yaml.Unmarshal(raw, &out); err != nil {
+		t.Fatalf("parsing %s: %v", csvFile, err)
+	}
+	return out
 }
 
-func readYAML(t *testing.T, path string, into any) {
+var (
+	builtOnce sync.Once
+	builtObjs []*unstructured.Unstructured
+	builtErr  error
+)
+
+// built is every object `kustomize build config/manifests` writes, the input
+// operator-sdk turns into the bundle.
+func built(t *testing.T) []*unstructured.Unstructured {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.FromSlash(path))
-	if err != nil {
-		t.Fatalf("reading %s: %v", path, err)
+	builtOnce.Do(func() {
+		resources, err := krusty.MakeKustomizer(krusty.MakeDefaultOptions()).Run(filesys.MakeFsOnDisk(), manifestsOverlay)
+		if err != nil {
+			builtErr = err
+			return
+		}
+		for _, r := range resources.Resources() {
+			obj, err := r.Map()
+			if err != nil {
+				builtErr = err
+				return
+			}
+			builtObjs = append(builtObjs, &unstructured.Unstructured{Object: obj})
+		}
+	})
+	if builtErr != nil {
+		t.Fatalf("building %s: %v", manifestsOverlay, builtErr)
 	}
-	if err := yaml.Unmarshal(raw, into); err != nil {
-		t.Fatalf("parsing %s: %v", path, err)
+	return builtObjs
+}
+
+// builtObject decodes the built object of the given kind and name.
+func builtObject(t *testing.T, kind, name string, into any) {
+	t.Helper()
+	for _, o := range built(t) {
+		if o.GetKind() == kind && o.GetName() == name {
+			if err := runtime.DefaultUnstructuredConverter.FromUnstructured(o.Object, into); err != nil {
+				t.Fatalf("converting %s %s: %v", kind, name, err)
+			}
+			return
+		}
 	}
+	t.Fatalf("the bundle carries no %s %s", kind, name)
 }
 
 var yamlBlock = regexp.MustCompile("(?s)```yaml\n(.*?)```")
 
-// documented is every object in the description's YAML blocks.
-func documented(t *testing.T, description string) []*unstructured.Unstructured {
+// documented is every object of the given kind in the description's YAML
+// blocks.
+func documented(t *testing.T, description, kind string) []*unstructured.Unstructured {
 	t.Helper()
 	var out []*unstructured.Unstructured
 	for _, block := range yamlBlock.FindAllStringSubmatch(description, -1) {
@@ -80,28 +130,27 @@ func documented(t *testing.T, description string) []*unstructured.Unstructured {
 			if err := yaml.Unmarshal([]byte(doc), &obj); err != nil {
 				t.Fatalf("a YAML block in the CSV description does not parse: %v\n%s", err, doc)
 			}
-			out = append(out, &unstructured.Unstructured{Object: obj})
+			if u := (&unstructured.Unstructured{Object: obj}); u.GetKind() == kind {
+				out = append(out, u)
+			}
 		}
 	}
 	return out
 }
 
-// installedName is a name in the Kustomize sources as the bundle carries it.
-func installedName(t *testing.T, name string) string {
+// documentedEndpoint is the one endpoint of the one ServiceMonitor the
+// description lists.
+func documentedEndpoint(t *testing.T, base clusterServiceVersion) (*unstructured.Unstructured, map[string]any) {
 	t.Helper()
-	var k kustomization
-	readYAML(t, defaultOverlay+"/kustomization.yaml", &k)
-	return k.NamePrefix + name
-}
-
-func documentedOfKind(objects []*unstructured.Unstructured, kind string) []*unstructured.Unstructured {
-	var out []*unstructured.Unstructured
-	for _, o := range objects {
-		if o.GetKind() == kind {
-			out = append(out, o)
-		}
+	monitors := documented(t, base.Spec.Description, "ServiceMonitor")
+	if len(monitors) != 1 {
+		t.Fatalf("the CSV description documents %d ServiceMonitors, want 1", len(monitors))
 	}
-	return out
+	endpoints, _, _ := unstructured.NestedSlice(monitors[0].Object, "spec", "endpoints")
+	if len(endpoints) != 1 {
+		t.Fatalf("the ServiceMonitor has %d endpoints, want 1", len(endpoints))
+	}
+	return monitors[0], endpoints[0].(map[string]any)
 }
 
 // Regression: #468. An OLM install shipped no ServiceMonitor and said nothing
@@ -110,16 +159,10 @@ func documentedOfKind(objects []*unstructured.Unstructured, kind string) []*unst
 // select the Service the bundle installs, on its port, in the namespace the
 // operator runs in.
 func TestTheDocumentedServiceMonitorSelectsTheMetricsService(t *testing.T) {
-	var base clusterServiceVersion
-	readYAML(t, csvFile, &base)
+	base := readCSV(t)
 	var service corev1.Service
-	readYAML(t, metricsServiceFile, &service)
-
-	monitors := documentedOfKind(documented(t, base.Spec.Description), "ServiceMonitor")
-	if len(monitors) != 1 {
-		t.Fatalf("the CSV description documents %d ServiceMonitors, want 1", len(monitors))
-	}
-	monitor := monitors[0]
+	builtObject(t, "Service", metricsServiceName, &service)
+	monitor, endpoint := documentedEndpoint(t, base)
 
 	if want := base.Metadata.Annotations["operatorframework.io/suggested-namespace"]; monitor.GetNamespace() != want {
 		t.Errorf("the ServiceMonitor is in namespace %q, the operator runs in %q", monitor.GetNamespace(), want)
@@ -134,11 +177,6 @@ func TestTheDocumentedServiceMonitorSelectsTheMetricsService(t *testing.T) {
 		}
 	}
 
-	endpoints, _, _ := unstructured.NestedSlice(monitor.Object, "spec", "endpoints")
-	if len(endpoints) != 1 {
-		t.Fatalf("the ServiceMonitor has %d endpoints, want 1", len(endpoints))
-	}
-	endpoint := endpoints[0].(map[string]any)
 	if !slices.ContainsFunc(service.Spec.Ports, func(p corev1.ServicePort) bool { return p.Name == endpoint["port"] }) {
 		t.Errorf("the ServiceMonitor scrapes port %v, which the metrics Service does not name", endpoint["port"])
 	}
@@ -153,52 +191,66 @@ func TestTheDocumentedServiceMonitorSelectsTheMetricsService(t *testing.T) {
 	}
 }
 
+// Without --metrics-cert-path the manager serves a certificate that
+// controller-runtime signs itself at startup, which no CA a Prometheus holds
+// can verify. A documented monitor that verifies it fails every scrape.
+func TestTheDocumentedServiceMonitorAcceptsTheSelfSignedCertificate(t *testing.T) {
+	var deployment appsv1.Deployment
+	builtObject(t, "Deployment", managerDeployment, &deployment)
+	var args []string
+	for _, c := range deployment.Spec.Template.Spec.Containers {
+		if c.Name == managerContainer {
+			args = c.Args
+		}
+	}
+	if slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "--metrics-cert-path") }) {
+		t.Skip("the manager serves a configured certificate; the monitor should verify it against its CA")
+	}
+
+	_, endpoint := documentedEndpoint(t, readCSV(t))
+	tls, _ := endpoint["tlsConfig"].(map[string]any)
+	if tls["insecureSkipVerify"] != true {
+		t.Errorf("the ServiceMonitor verifies the metrics certificate (tlsConfig %v), "+
+			"which the manager signs itself, so every scrape fails", tls)
+	}
+}
+
 // The endpoint authorizes a scrape with a SubjectAccessReview for get on the
 // /metrics path, which the bundle's reader ClusterRole grants. The description
 // has to bind that role under the name the bundle installs it as.
 func TestTheDocumentedBindingGrantsTheBundledMetricsReader(t *testing.T) {
-	var base clusterServiceVersion
-	readYAML(t, csvFile, &base)
 	var reader rbacv1.ClusterRole
-	readYAML(t, metricsReaderFile, &reader)
+	builtObject(t, "ClusterRole", metricsReaderName, &reader)
 	if !slices.ContainsFunc(reader.Rules, func(r rbacv1.PolicyRule) bool {
 		return slices.Contains(r.NonResourceURLs, "/metrics") && slices.Contains(r.Verbs, "get")
 	}) {
-		t.Fatalf("%s no longer grants get on /metrics", metricsReaderFile)
+		t.Fatalf("the ClusterRole %s no longer grants get on /metrics", metricsReaderName)
 	}
-	want := installedName(t, reader.Name)
 
-	for _, obj := range documentedOfKind(documented(t, base.Spec.Description), "ClusterRoleBinding") {
-		raw, err := yaml.Marshal(obj.Object)
-		if err != nil {
-			t.Fatal(err)
-		}
+	for _, obj := range documented(t, readCSV(t).Spec.Description, "ClusterRoleBinding") {
 		var binding rbacv1.ClusterRoleBinding
-		if err := yaml.Unmarshal(raw, &binding); err != nil {
+		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj.Object, &binding); err != nil {
 			t.Fatal(err)
 		}
-		if binding.RoleRef.Kind == "ClusterRole" && binding.RoleRef.Name == want {
+		if binding.RoleRef.Kind == "ClusterRole" && binding.RoleRef.Name == metricsReaderName {
 			if len(binding.Subjects) == 0 || binding.Subjects[0].Kind != rbacv1.ServiceAccountKind {
-				t.Errorf("the binding of %s names no Prometheus service account: %v", want, binding.Subjects)
+				t.Errorf("the binding of %s names no Prometheus service account: %v", metricsReaderName, binding.Subjects)
 			}
 			return
 		}
 	}
-	t.Errorf("the CSV description binds no Prometheus to the ClusterRole %s, so its scrapes are refused with 403", want)
+	t.Errorf("the CSV description binds no Prometheus to the ClusterRole %s, so its scrapes are refused with 403",
+		metricsReaderName)
 }
 
-// The guard behind the two tests above: nothing in the bundle is of a
-// monitoring.coreos.com kind, so the bundle still installs on a cluster that
-// does not serve them.
+// The guard behind the tests above: no object in the bundle is of a
+// monitoring.coreos.com kind, however it got into config/manifests, so the
+// bundle still installs on a cluster that does not serve them.
 func TestTheBundleCarriesNoPrometheusOperatorObject(t *testing.T) {
-	for _, overlay := range []string{defaultOverlay, manifestsOverlay} {
-		var k kustomization
-		readYAML(t, overlay+"/kustomization.yaml", &k)
-		for _, resource := range k.Resources {
-			if strings.TrimSuffix(filepath.Base(resource), "/") == "prometheus" {
-				t.Errorf("%s/kustomization.yaml includes %s: OLM fails the install plan "+
-					"on a cluster without the monitoring.coreos.com CRDs", overlay, resource)
-			}
+	for _, o := range built(t) {
+		if o.GroupVersionKind().Group == "monitoring.coreos.com" {
+			t.Errorf("the bundle carries %s %s: OLM fails the install plan on a cluster without the "+
+				"monitoring.coreos.com CRDs", o.GetKind(), o.GetName())
 		}
 	}
 }
