@@ -21,6 +21,7 @@ import (
 
 	"github.com/simplyblock/atlas/ptr"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/csisidecars"
 )
 
 // altDriverName is a driver name other than the CRD's default. It is what
@@ -133,14 +134,14 @@ func TestSidecarsDefaultToTheOperatorsRelease(t *testing.T) {
 	got := sidecars(testDriver("simplyblock"))
 
 	want := resolvedSidecars{
-		provisioner:         defaultProvisionerImage,
-		attacher:            defaultAttacherImage,
-		resizer:             defaultResizerImage,
-		snapshotter:         defaultSnapshotterImage,
-		healthMonitor:       defaultHealthMonitorImage,
-		nodeDriverRegistrar: defaultNodeDriverRegistrarImage,
-		csiAddons:           defaultCSIAddonsImage,
-		snapshotMetadata:    defaultSnapshotMetadataImage,
+		provisioner:         csisidecars.Provisioner,
+		attacher:            csisidecars.Attacher,
+		resizer:             csisidecars.Resizer,
+		snapshotter:         csisidecars.Snapshotter,
+		healthMonitor:       csisidecars.HealthMonitor,
+		nodeDriverRegistrar: csisidecars.NodeDriverRegistrar,
+		csiAddons:           csisidecars.CSIAddons,
+		snapshotMetadata:    csisidecars.SnapshotMetadata,
 	}
 	if got != want {
 		t.Errorf("sidecars = %+v, want %+v", got, want)
@@ -150,7 +151,7 @@ func TestSidecarsDefaultToTheOperatorsRelease(t *testing.T) {
 // The csi-addons sidecar's default names the quay.io/simplyblock-io copy of
 // the upstream image (quay.io/csiaddons/k8s-sidecar), like the other six
 // sidecars. TestSidecarsDefaultToTheOperatorsRelease checks
-// defaultCSIAddonsImage against itself, so a wrong constant would still pass
+// csisidecars.CSIAddons against itself, so a wrong constant would still pass
 // it; this pins the literal a pod actually pulls.
 func TestTheCSIAddonsSidecarDefaultsToTheSimplyblockCopy(t *testing.T) {
 	const wantImage = "quay.io/simplyblock-io/csi-addons-k8s-sidecar:v0.15.0"
@@ -193,11 +194,11 @@ func TestOneSidecarOverrideReachesOnlyItsOwn(t *testing.T) {
 	if got.attacher != pinned {
 		t.Errorf("attacher = %q, want the pin %q", got.attacher, pinned)
 	}
-	if got.provisioner != defaultProvisionerImage ||
-		got.resizer != defaultResizerImage ||
-		got.snapshotter != defaultSnapshotterImage ||
-		got.healthMonitor != defaultHealthMonitorImage ||
-		got.nodeDriverRegistrar != defaultNodeDriverRegistrarImage {
+	if got.provisioner != csisidecars.Provisioner ||
+		got.resizer != csisidecars.Resizer ||
+		got.snapshotter != csisidecars.Snapshotter ||
+		got.healthMonitor != csisidecars.HealthMonitor ||
+		got.nodeDriverRegistrar != csisidecars.NodeDriverRegistrar {
 		t.Errorf("a pin on one sidecar moved another: %+v", got)
 	}
 }

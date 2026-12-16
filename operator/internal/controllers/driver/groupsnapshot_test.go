@@ -23,6 +23,7 @@ import (
 	"k8s.io/client-go/discovery"
 	"k8s.io/utils/ptr"
 
+	"github.com/simplyblock/simplyblock-operator/internal/csisidecars"
 	groupsnapshotapi "github.com/simplyblock/simplyblock-operator/internal/groupsnapshot"
 )
 
@@ -118,10 +119,10 @@ func TestTheSnapshotterMatchesTheServedGroupSnapshotVersion(t *testing.T) {
 	}{
 		{version: "v1", image: snapshotterImageV1, gate: groupGateOn},
 		{version: "v1beta2", image: snapshotterImageV1beta2, gate: groupGateOn},
-		{version: "v1beta1", image: defaultSnapshotterImage, gate: groupGateOn},
+		{version: "v1beta1", image: csisidecars.Snapshotter, gate: groupGateOn},
 		// No group snapshot API: the sidecar still serves VolumeSnapshots, with
 		// the group watch off so it does not fail and log on every retry.
-		{version: "", image: defaultSnapshotterImage, gate: groupGateOff},
+		{version: "", image: csisidecars.Snapshotter, gate: groupGateOff},
 	} {
 		d := testDriver("simplyblock")
 		image, args := snapshotterOf(t, withGroupSnapshotAPI(controllerStatefulSet(d, testImage), d, tc.version))
