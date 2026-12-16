@@ -10,6 +10,7 @@ package controlplane
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -367,5 +368,24 @@ func TestTheDriversVolumesPlaceThePlugin(t *testing.T) {
 	terms := requiredTerms(&ds)
 	if len(terms) != 2 || len(terms[1].MatchFields) != 1 || terms[1].MatchFields[0].Values[0] != "old-worker" {
 		t.Fatalf("terms = %+v, want the placement and old-worker", terms)
+	}
+}
+
+// An install waiting for the plugin re-applies it on every pass, so a plugin
+// an earlier operator built wrong is repaired by the next one instead of
+// holding the install past its deadline (U-130).
+func TestAwaitingStorageRepairsAStalePlugin(t *testing.T) {
+	cp := atStep(localClassControlPlane(), stepAwaitingStorage)
+	stale := pluginDaemonSet(4, 0)
+	r, _ := storageReconciler(t, cp, stale)
+	if done, _ := awaitStorage(t, r, cp); done {
+		t.Fatal("the step finished with no ready plugin")
+	}
+	var ds appsv1.DaemonSet
+	if err := r.Get(context.Background(), client.ObjectKeyFromObject(stale), &ds); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(ds.Spec.Template.Spec.Volumes, func(v corev1.Volume) bool { return v.Name == "host-etc" }) {
+		t.Fatalf("the plugin was not re-applied: volumes %v", ds.Spec.Template.Spec.Volumes)
 	}
 }
