@@ -12,12 +12,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	appsv1 "k8s.io/api/apps/v1"
-	authenticationv1 "k8s.io/api/authentication/v1"
 	corev1 "k8s.io/api/core/v1"
-	rbacv1 "k8s.io/api/rbac/v1"
 	storagev1 "k8s.io/api/storage/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -48,52 +45,23 @@ func (r *ControlPlaneReconciler) recordChosenClass(ctx context.Context, cp *simp
 	return nil
 }
 
-// applyLocalStorage applies every object of the driver. The objects in the
-// plugin's namespace cannot carry an owner reference to the ControlPlane in
-// another, so they are marked with the managed-by label instead.
+// applyLocalStorage applies every object of the driver. None carries an owner
+// reference to the ControlPlane: deleting the ControlPlane would otherwise
+// collect the plugin while its volumes are still mounted, so every object is
+// marked with the managed-by label instead.
 func (r *ControlPlaneReconciler) applyLocalStorage(ctx context.Context, cp *simplyblockv1alpha2.ControlPlane) error {
-	operator, err := r.operatorSubject(ctx)
-	if err != nil {
-		return err
-	}
 	nodes, err := r.localStorageVolumeNodes(ctx)
 	if err != nil {
 		return err
 	}
-	objects, err := localStorageObjects(cp, r.OpenShift, nodes, operator)
+	objects, err := localStorageObjects(cp, r.OpenShift, nodes)
 	if err != nil {
 		return err
 	}
-	if err := applyAll(ctx, r.Client, cp, r.Scheme, objects); err != nil {
+	if err := applyAllUnowned(ctx, r.Client, r.Scheme, objects); err != nil {
 		return err
 	}
 	return unmarkLocalStorageClassDefault(ctx, r.Client)
-}
-
-// operatorSubject is the operator's own account, for the grant that lets it
-// write the plugin's DaemonSet. A SelfSubjectReview needs no permission.
-func (r *ControlPlaneReconciler) operatorSubject(ctx context.Context) (rbacv1.Subject, error) {
-	if r.OperatorSubject != nil {
-		return r.OperatorSubject(ctx)
-	}
-	review := &authenticationv1.SelfSubjectReview{}
-	if err := r.Create(ctx, review); err != nil {
-		return rbacv1.Subject{}, fmt.Errorf("asking the API server which account the operator runs as: %w", err)
-	}
-	return subjectOf(review.Status.UserInfo.Username), nil
-}
-
-// subjectOf turns a user name into the subject a RoleBinding names: a
-// ServiceAccount for system:serviceaccount:<namespace>:<name>, and a user
-// otherwise, which is how an operator run from a workstation is named.
-func subjectOf(username string) rbacv1.Subject {
-	const prefix = "system:serviceaccount:"
-	if rest, ok := strings.CutPrefix(username, prefix); ok {
-		if namespace, name, ok := strings.Cut(rest, ":"); ok {
-			return rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: namespace, Name: name}
-		}
-	}
-	return rbacv1.Subject{Kind: rbacv1.UserKind, APIGroup: rbacv1.GroupName, Name: username}
 }
 
 // localStorageVolumeNodes is every node holding a PV of the driver, read from
@@ -139,7 +107,7 @@ func (r *ControlPlaneReconciler) awaitLocalStorage(
 	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane,
 ) (done bool, held string, err error) {
 	var ds appsv1.DaemonSet
-	err = r.Get(ctx, client.ObjectKey{Namespace: LocalStorageNamespace, Name: localStorageName}, &ds)
+	err = r.Get(ctx, client.ObjectKey{Namespace: cp.Namespace, Name: localStorageName}, &ds)
 	if apierrors.IsNotFound(err) {
 		return false, "the control plane's storage plugin has not been created yet", nil
 	}
@@ -156,7 +124,7 @@ func (r *ControlPlaneReconciler) awaitLocalStorage(
 	if ready := int64(ds.Status.NumberReady); ready < needed {
 		return false, fmt.Sprintf("the control plane's storage plugin is ready on %d of %d nodes", ready, needed), nil
 	}
-	room, err := r.nodesWithRoom(ctx)
+	room, err := r.nodesWithRoom(ctx, cp.Namespace)
 	if err != nil {
 		return false, "", err
 	}
@@ -169,9 +137,9 @@ func (r *ControlPlaneReconciler) awaitLocalStorage(
 
 // nodesWithRoom counts the nodes whose published capacity for the class holds
 // one FoundationDB volume.
-func (r *ControlPlaneReconciler) nodesWithRoom(ctx context.Context) (int64, error) {
+func (r *ControlPlaneReconciler) nodesWithRoom(ctx context.Context, namespace string) (int64, error) {
 	var capacities storagev1.CSIStorageCapacityList
-	if err := r.List(ctx, &capacities, client.InNamespace(LocalStorageNamespace)); err != nil {
+	if err := r.List(ctx, &capacities, client.InNamespace(namespace)); err != nil {
 		return 0, fmt.Errorf("listing the storage plugin's published capacity: %w", err)
 	}
 	volume := resource.MustParse(fdbCoordinatorDisk)

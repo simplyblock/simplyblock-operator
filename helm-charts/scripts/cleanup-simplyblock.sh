@@ -86,6 +86,9 @@ done
 NAMESPACE="${NAMESPACE:-simplyblock}"
 CRD_GROUP="storage.simplyblock.io"
 CSI_DRIVER="${CSI_DRIVER_ARG:-${CSI_DRIVER:-csi.simplyblock.io}}"
+# The control plane's local storage driver: its plugin, class, and admission
+# policy all carry this name.
+CP_STORAGE="simplyblock-controlplane-storage"
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -583,12 +586,15 @@ section "Removing remaining workloads in namespace '$NAMESPACE'"
 
 # Jobs first: the storage node Jobs (CPU topology, core isolation, and the
 # others the control plane starts) restart their pods on failure, so a running
-# Job brings back a pod deleted before it.
+# Job brings back a pod deleted before it. The control plane's storage plugin
+# stays: it unmounts the volumes of the pods deleted here, and step 4 deletes
+# its volumes through it.
+keep="app.kubernetes.io/name!=$CP_STORAGE"
 for kind in job pod daemonset deployment statefulset replicaset; do
-    count=$($KUBECTL get "$kind" -n "$NAMESPACE" --ignore-not-found --no-headers 2>/dev/null | wc -l | tr -d ' ')
+    count=$($KUBECTL get "$kind" -n "$NAMESPACE" -l "$keep" --ignore-not-found --no-headers 2>/dev/null | wc -l | tr -d ' ')
     if [[ "$count" -gt 0 ]]; then
         info "Deleting ${count} ${kind}(s)..."
-        $KUBECTL delete "$kind" --all -n "$NAMESPACE" \
+        $KUBECTL delete "$kind" -l "$keep" -n "$NAMESPACE" \
             --ignore-not-found --timeout=60s 2>/dev/null || true
     else
         info "No ${kind}s found."
@@ -643,6 +649,27 @@ fi
 # 4. Remove PVCs and their associated PVs
 # ---------------------------------------------------------------------------
 section "Removing PVCs and associated PVs"
+
+# The control plane's local volumes are deleted through their plugin, which
+# removes each volume's file on its node. Their claims are deleted without
+# stripping a finalizer, and the plugin goes once their PVs are gone. A volume
+# still there after the wait falls to the forced removal below, which leaves
+# its file on the node.
+local_claims=$($KUBECTL get pvc -n "$NAMESPACE" --ignore-not-found -o jsonpath="{range .items[?(@.spec.storageClassName==\"$CP_STORAGE\")]}{.metadata.name} {.spec.volumeName}{\"\n\"}{end}" 2>/dev/null || true)
+local_pvs=()
+while read -r pvc pv; do
+    [[ -z "$pvc" ]] && continue
+    [[ -n "$pv" ]] && local_pvs+=("pv/$pv")
+    info "Deleting the control plane's local PVC $pvc through its plugin..."
+    $KUBECTL delete pvc "$pvc" -n "$NAMESPACE" --ignore-not-found --wait=false 2>/dev/null || true
+done <<< "$local_claims"
+if [[ "${#local_pvs[@]}" -gt 0 ]]; then
+    $KUBECTL wait --for=delete "${local_pvs[@]}" --timeout=180s >/dev/null 2>&1 || \
+        warn "Some of the control plane's local volumes outlived the wait; their files stay on their nodes."
+fi
+$KUBECTL delete daemonset "$CP_STORAGE" -n "$NAMESPACE" --ignore-not-found --timeout=60s 2>/dev/null || true
+$KUBECTL delete pod -l "app.kubernetes.io/name=$CP_STORAGE" -n "$NAMESPACE" \
+    --ignore-not-found --timeout=60s 2>/dev/null || true
 
 pvcs=$($KUBECTL get pvc -n "$NAMESPACE" --ignore-not-found -o jsonpath='{.items[*].metadata.name}' 2>/dev/null || true)
 pvs_to_delete=()
@@ -1013,6 +1040,9 @@ else
         clusterrole/simplyblock-storage-node-role \
         validatingadmissionpolicybinding/simplyblock-pnfs-mds-state \
         validatingadmissionpolicy/simplyblock-pnfs-mds-state \
+        "validatingadmissionpolicybinding/$CP_STORAGE" \
+        "validatingadmissionpolicy/$CP_STORAGE" \
+        "storageclass/$CP_STORAGE" \
         apiservice/v1alpha2.metrics.simplyblock.io 2>/dev/null || \
         warn "Could not delete some unlabeled operator objects"
 

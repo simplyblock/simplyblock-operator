@@ -209,7 +209,6 @@ rules:
 - apiGroups:
   - authentication.k8s.io
   resources:
-  - selfsubjectreviews
   - tokenreviews
   verbs:
   - create

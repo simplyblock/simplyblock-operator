@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The objects of the control plane's local storage driver,
-// controlplane-storage.csi.simplyblock.io: its namespace, RBAC, CSIDriver,
-// DaemonSet, StorageClass, and the admission policy that reserves the class
+// controlplane-storage.csi.simplyblock.io: its RBAC, CSIDriver, DaemonSet, StorageClass, and the admission policy that reserves the class
 // (design-controlplane-storage.md §6.1 to §6.5 and §7). The builders here are
 // pure, and the install steps of the ControlPlane's machine apply them.
 
@@ -33,23 +32,17 @@ import (
 )
 
 const (
-	// LocalStorageNamespace is where the plugin runs. It never shares a
-	// namespace with a pod using its volumes, because deleting that namespace
-	// would remove the plugin before the volumes are unmounted (§6.1).
-	LocalStorageNamespace = "simplyblock-controlplane-storage"
 	// LocalStorageDriverName is the CSI driver's name.
 	LocalStorageDriverName = "controlplane-storage.csi.simplyblock.io"
 	// LocalStorageClassName is the class the control plane's claims name.
 	LocalStorageClassName = "simplyblock-controlplane-storage"
 
-	// localStorageName names the DaemonSet, its ServiceAccount, and its
-	// namespaced RBAC.
-	localStorageName = "controlplane-storage"
-	// localStorageClusterName names the cluster-scoped RBAC and the policy,
-	// which share a namespace of names with everything else on the cluster.
-	localStorageClusterName = "simplyblock-controlplane-storage"
+	// localStorageName names every object of the plugin: the DaemonSet, its
+	// ServiceAccount, its RBAC, and the class's policy. The plugin runs in the
+	// control plane's namespace (§6.1), beside the operator's other workloads.
+	localStorageName = "simplyblock-controlplane-storage"
 	// localStorageSCCBinding binds the plugin to the privileged SCC (§7.2).
-	localStorageSCCBinding = "controlplane-storage-scc-privileged"
+	localStorageSCCBinding = "simplyblock-controlplane-storage-scc-privileged"
 
 	localStoragePluginContainer = "controlplane-storage"
 	localStorageRoot            = "/var/lib/simplyblock/controlplane-storage"
@@ -69,28 +62,25 @@ const (
 )
 
 // localStorageObjects is every object of the driver, in the order they are
-// applied: the namespace first, then the operator's own grant to write the
-// DaemonSet, the RBAC before the workload that runs under it, and the policy before the class it reserves, so a claim naming the class
-// is never admitted unreserved.
+// applied: the RBAC before the workload that runs under it, and the policy
+// before the class it reserves, so a claim naming the class is never admitted
+// unreserved.
 func localStorageObjects(
-	cp *simplyblockv1alpha2.ControlPlane, openShift bool, volumeNodes []string, operator rbacv1.Subject,
+	cp *simplyblockv1alpha2.ControlPlane, openShift bool, volumeNodes []string,
 ) ([]client.Object, error) {
 	ds, err := localStorageDaemonSet(cp, volumeNodes)
 	if err != nil {
 		return nil, err
 	}
 	objects := []client.Object{
-		localStorageNamespace(openShift),
-		localStorageInstallerRole(),
-		localStorageInstallerBinding(operator),
-		localStorageServiceAccount(),
+		localStorageServiceAccount(cp.Namespace),
 		localStorageClusterRole(),
-		localStorageClusterRoleBinding(),
-		localStorageRole(),
-		localStorageRoleBinding(),
+		localStorageClusterRoleBinding(cp.Namespace),
+		localStorageRole(cp.Namespace),
+		localStorageRoleBinding(cp.Namespace),
 	}
 	if openShift {
-		objects = append(objects, localStorageSCCRoleBinding())
+		objects = append(objects, localStorageSCCRoleBinding(cp.Namespace))
 	}
 	return append(objects,
 		localStorageCSIDriver(),
@@ -101,61 +91,15 @@ func localStorageObjects(
 	), nil
 }
 
-// localStorageNamespace admits the privileged plugin. On OpenShift the label
-// synchronization is turned off, which would otherwise replace the enforcement
-// level with the one the namespace's SCCs imply.
-func localStorageNamespace(openShift bool) *corev1.Namespace {
-	labels := map[string]string{
-		"pod-security.kubernetes.io/enforce": "privileged",
-		"pod-security.kubernetes.io/audit":   "privileged",
-		"pod-security.kubernetes.io/warn":    "privileged",
-	}
-	if openShift {
-		labels["security.openshift.io/scc.podSecurityLabelSync"] = "false"
-	}
-	return &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: LocalStorageNamespace, Labels: labels}}
-}
-
-// localStorageInstaller names the Role that lets the operator write the
-// plugin's DaemonSet.
-const localStorageInstaller = "controlplane-storage-installer"
-
-// localStorageInstallerRole lets the operator write the plugin's DaemonSet. Its
-// own DaemonSet writes are confined to its namespace (#204), and the plugin
-// runs outside it (§6.1), so the operator grants itself exactly this DaemonSet
-// in exactly this namespace, which its escalate and bind permissions on roles
-// allow. Create takes no resource name, so it is its own rule.
-func localStorageInstallerRole() *rbacv1.Role {
-	return &rbacv1.Role{
-		ObjectMeta: metav1.ObjectMeta{Name: localStorageInstaller, Namespace: LocalStorageNamespace},
-		Rules: []rbacv1.PolicyRule{{
-			APIGroups: []string{"apps"}, Resources: []string{"daemonsets"},
-			ResourceNames: []string{localStorageName}, Verbs: []string{"update", "patch", "delete"},
-		}, {
-			APIGroups: []string{"apps"}, Resources: []string{"daemonsets"}, Verbs: []string{"create"},
-		}},
-	}
-}
-
-// localStorageInstallerBinding binds the installer Role to the operator's own
-// account, as a SelfSubjectReview names it.
-func localStorageInstallerBinding(operator rbacv1.Subject) *rbacv1.RoleBinding {
-	return &rbacv1.RoleBinding{
-		ObjectMeta: metav1.ObjectMeta{Name: localStorageInstaller, Namespace: LocalStorageNamespace},
-		RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: localStorageInstaller},
-		Subjects:   []rbacv1.Subject{operator},
-	}
-}
-
-func localStorageServiceAccount() *corev1.ServiceAccount {
-	return &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: localStorageName, Namespace: LocalStorageNamespace}}
+func localStorageServiceAccount(namespace string) *corev1.ServiceAccount {
+	return &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: localStorageName, Namespace: namespace}}
 }
 
 // localStorageClusterRole is what a distributed external-provisioner reads and
 // writes cluster-wide (§7.3).
 func localStorageClusterRole() *rbacv1.ClusterRole {
 	return &rbacv1.ClusterRole{
-		ObjectMeta: metav1.ObjectMeta{Name: localStorageClusterName},
+		ObjectMeta: metav1.ObjectMeta{Name: localStorageName},
 		Rules: []rbacv1.PolicyRule{
 			// A claim is updated to send it back to the scheduler after its
 			// node refused it for capacity.
@@ -171,20 +115,20 @@ func localStorageClusterRole() *rbacv1.ClusterRole {
 	}
 }
 
-func localStorageClusterRoleBinding() *rbacv1.ClusterRoleBinding {
+func localStorageClusterRoleBinding(namespace string) *rbacv1.ClusterRoleBinding {
 	return &rbacv1.ClusterRoleBinding{
-		ObjectMeta: metav1.ObjectMeta{Name: localStorageClusterName},
-		RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: localStorageClusterName},
-		Subjects:   []rbacv1.Subject{localStorageSubject()},
+		ObjectMeta: metav1.ObjectMeta{Name: localStorageName},
+		RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: localStorageName},
+		Subjects:   []rbacv1.Subject{localStorageSubject(namespace)},
 	}
 }
 
 // localStorageRole is the capacity tracking's: the CSIStorageCapacity objects
-// in the plugin's namespace, and the pod and DaemonSet the provisioner names as
+// in the control plane's namespace, and the pod and DaemonSet the provisioner names as
 // their owner.
-func localStorageRole() *rbacv1.Role {
+func localStorageRole(namespace string) *rbacv1.Role {
 	return &rbacv1.Role{
-		ObjectMeta: metav1.ObjectMeta{Name: localStorageName, Namespace: LocalStorageNamespace},
+		ObjectMeta: metav1.ObjectMeta{Name: localStorageName, Namespace: namespace},
 		Rules: []rbacv1.PolicyRule{
 			{APIGroups: []string{"storage.k8s.io"}, Resources: []string{"csistoragecapacities"},
 				Verbs: []string{"get", "list", "watch", "create", "update", "patch", "delete"}},
@@ -194,27 +138,27 @@ func localStorageRole() *rbacv1.Role {
 	}
 }
 
-func localStorageRoleBinding() *rbacv1.RoleBinding {
+func localStorageRoleBinding(namespace string) *rbacv1.RoleBinding {
 	return &rbacv1.RoleBinding{
-		ObjectMeta: metav1.ObjectMeta{Name: localStorageName, Namespace: LocalStorageNamespace},
+		ObjectMeta: metav1.ObjectMeta{Name: localStorageName, Namespace: namespace},
 		RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: localStorageName},
-		Subjects:   []rbacv1.Subject{localStorageSubject()},
+		Subjects:   []rbacv1.Subject{localStorageSubject(namespace)},
 	}
 }
 
 // localStorageSCCRoleBinding lets the plugin use OpenShift's privileged SCC.
-func localStorageSCCRoleBinding() *rbacv1.RoleBinding {
+func localStorageSCCRoleBinding(namespace string) *rbacv1.RoleBinding {
 	return &rbacv1.RoleBinding{
-		ObjectMeta: metav1.ObjectMeta{Name: localStorageSCCBinding, Namespace: LocalStorageNamespace},
+		ObjectMeta: metav1.ObjectMeta{Name: localStorageSCCBinding, Namespace: namespace},
 		RoleRef: rbacv1.RoleRef{
 			APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: "system:openshift:scc:privileged",
 		},
-		Subjects: []rbacv1.Subject{localStorageSubject()},
+		Subjects: []rbacv1.Subject{localStorageSubject(namespace)},
 	}
 }
 
-func localStorageSubject() rbacv1.Subject {
-	return rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: localStorageName, Namespace: LocalStorageNamespace}
+func localStorageSubject(namespace string) rbacv1.Subject {
+	return rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: localStorageName, Namespace: namespace}
 }
 
 // localStorageCSIDriver is §6.3's. SELinux mounts are off because a directory
@@ -274,7 +218,7 @@ func unmarkLocalStorageClassDefault(ctx context.Context, c client.Client) error 
 // rather than left Pending until the driver refuses it (§6.5).
 func localStoragePolicy() *admissionregistrationv1.ValidatingAdmissionPolicy {
 	return &admissionregistrationv1.ValidatingAdmissionPolicy{
-		ObjectMeta: metav1.ObjectMeta{Name: localStorageClusterName},
+		ObjectMeta: metav1.ObjectMeta{Name: localStorageName},
 		Spec: admissionregistrationv1.ValidatingAdmissionPolicySpec{
 			FailurePolicy: ptr.To(admissionregistrationv1.Fail),
 			MatchConstraints: &admissionregistrationv1.MatchResources{
@@ -300,9 +244,9 @@ func localStoragePolicy() *admissionregistrationv1.ValidatingAdmissionPolicy {
 
 func localStoragePolicyBinding(controlPlaneNamespace string) *admissionregistrationv1.ValidatingAdmissionPolicyBinding {
 	return &admissionregistrationv1.ValidatingAdmissionPolicyBinding{
-		ObjectMeta: metav1.ObjectMeta{Name: localStorageClusterName},
+		ObjectMeta: metav1.ObjectMeta{Name: localStorageName},
 		Spec: admissionregistrationv1.ValidatingAdmissionPolicyBindingSpec{
-			PolicyName:        localStorageClusterName,
+			PolicyName:        localStorageName,
 			ValidationActions: []admissionregistrationv1.ValidationAction{admissionregistrationv1.Deny},
 			MatchResources: &admissionregistrationv1.MatchResources{
 				NamespaceSelector: &metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{{
@@ -347,7 +291,7 @@ func localStorageDaemonSet(cp *simplyblockv1alpha2.ControlPlane, volumeNodes []s
 		},
 	}
 	return &appsv1.DaemonSet{
-		ObjectMeta: metav1.ObjectMeta{Name: localStorageName, Namespace: LocalStorageNamespace, Labels: labels},
+		ObjectMeta: metav1.ObjectMeta{Name: localStorageName, Namespace: cp.Namespace, Labels: labels},
 		Spec: appsv1.DaemonSetSpec{
 			Selector: &metav1.LabelSelector{MatchLabels: labels},
 			UpdateStrategy: appsv1.DaemonSetUpdateStrategy{

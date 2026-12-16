@@ -46,7 +46,6 @@ func envReconciler(c client.Client, openShift bool) (*ControlPlaneReconciler, *r
 	rec := &recordingRecorder{}
 	return &ControlPlaneReconciler{
 		Client: c, Scheme: scheme.Scheme, OpenShift: openShift, Recorder: rec,
-		OperatorSubject: func(context.Context) (rbacv1.Subject, error) { return testOperatorSubject, nil },
 	}, rec
 }
 
@@ -125,20 +124,18 @@ func eventually(t *testing.T, check func() error) {
 }
 
 // driverObjects is every object of the driver the API server holds now, by
-// name, with its resourceVersion.
-func driverObjects(t *testing.T, c client.Client) map[string]string {
+// name, with its resourceVersion, for a control plane in namespace.
+func driverObjects(t *testing.T, c client.Client, namespace string) map[string]string {
 	t.Helper()
 	ctx := context.Background()
 	out := map[string]string{}
 	for _, o := range []client.Object{
-		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: LocalStorageNamespace}},
-		&rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: localStorageClusterName}},
-		&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: localStorageClusterName}},
-		&rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Name: localStorageName, Namespace: LocalStorageNamespace}},
-		&rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Name: localStorageInstaller, Namespace: LocalStorageNamespace}},
-		&corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: localStorageName, Namespace: LocalStorageNamespace}},
+		&rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: localStorageName}},
+		&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: localStorageName}},
+		&rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Name: localStorageName, Namespace: namespace}},
+		&corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: localStorageName, Namespace: namespace}},
 		&storagev1.CSIDriver{ObjectMeta: metav1.ObjectMeta{Name: LocalStorageDriverName}},
-		&appsv1.DaemonSet{ObjectMeta: metav1.ObjectMeta{Name: localStorageName, Namespace: LocalStorageNamespace}},
+		&appsv1.DaemonSet{ObjectMeta: metav1.ObjectMeta{Name: localStorageName, Namespace: namespace}},
 		&storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: LocalStorageClassName}},
 		localStoragePolicy(),
 		localStoragePolicyBinding(""),
@@ -255,7 +252,7 @@ func envGKEUsesItsPlatformClass(t *testing.T, c client.Client) {
 	if after.Status.StorageClassName != gkeClass {
 		t.Fatalf("recorded class = %q", after.Status.StorageClassName)
 	}
-	if objs := driverObjects(t, c); len(objs) != 0 {
+	if objs := driverObjects(t, c, cp.Namespace); len(objs) != 0 {
 		t.Fatalf("objects of the driver exist: %v", objs)
 	}
 	spec := volumeClaimSpec(storageClassOf(after))
@@ -286,7 +283,7 @@ func envExistingDatabaseGetsNoDriver(t *testing.T, c client.Client) {
 		t.Fatalf("status changed: class %q, resourceVersion %s -> %s",
 			after.Status.StorageClassName, before.ResourceVersion, after.ResourceVersion)
 	}
-	if objs := driverObjects(t, c); len(objs) != 0 {
+	if objs := driverObjects(t, c, cp.Namespace); len(objs) != 0 {
 		t.Fatalf("objects of the driver exist: %v", objs)
 	}
 }
@@ -304,9 +301,9 @@ func envFreshInstallAppliesTheDriver(t *testing.T, c client.Client) {
 	if envInstalled.Status.StorageClassName != LocalStorageClassName {
 		t.Fatalf("recorded class = %q", envInstalled.Status.StorageClassName)
 	}
-	objs := driverObjects(t, c)
-	if len(objs) != 11 {
-		t.Fatalf("driver objects = %v, want all 11", objs)
+	objs := driverObjects(t, c, cp.Namespace)
+	if len(objs) != 9 {
+		t.Fatalf("driver objects = %v, want all 9", objs)
 	}
 	db := &unstructured.Unstructured{}
 	db.SetGroupVersionKind(fdbClusterGVK)
@@ -318,13 +315,13 @@ func envFreshInstallAppliesTheDriver(t *testing.T, c client.Client) {
 
 // envAnotherPassWritesNothing: another pass, or a restarted operator, writes nothing (I-03 I-04).
 func envAnotherPassWritesNothing(t *testing.T, c client.Client) {
-	before := driverObjects(t, c)
+	before := driverObjects(t, c, envInstalled.Namespace)
 	cpBefore := refreshed(t, c, envInstalled).ResourceVersion
 	for range 2 {
 		r, _ := envReconciler(c, false)
 		step(t, r, refreshed(t, c, envInstalled), stepApplyingStorage)
 	}
-	if after := driverObjects(t, c); !equalMaps(before, after) {
+	if after := driverObjects(t, c, envInstalled.Namespace); !equalMaps(before, after) {
 		t.Fatalf("objects changed:\n%v\n%v", before, after)
 	}
 	after := refreshed(t, c, envInstalled)
@@ -350,9 +347,6 @@ func envTheClassIsReserved(t *testing.T, c client.Client) {
 	})
 	if err := c.Create(ctx, classClaim(envInstalled.Namespace), client.DryRunAll); err != nil {
 		t.Fatalf("a claim in the control plane's namespace was refused: %v", err)
-	}
-	if err := c.Create(ctx, classClaim(LocalStorageNamespace), client.DryRunAll); err == nil {
-		t.Fatal("a claim in the plugin's namespace was admitted")
 	}
 }
 
@@ -392,7 +386,7 @@ func envTheDatabaseWaitsForThePlugin(t *testing.T, c client.Client) {
 	}
 
 	var ds appsv1.DaemonSet
-	if err := c.Get(ctx, client.ObjectKey{Namespace: LocalStorageNamespace, Name: localStorageName}, &ds); err != nil {
+	if err := c.Get(ctx, client.ObjectKey{Namespace: cp.Namespace, Name: localStorageName}, &ds); err != nil {
 		t.Fatal(err)
 	}
 	ds.Status = appsv1.DaemonSetStatus{DesiredNumberScheduled: 3, NumberReady: 3}
@@ -400,7 +394,9 @@ func envTheDatabaseWaitsForThePlugin(t *testing.T, c client.Client) {
 		t.Fatal(err)
 	}
 	for _, n := range []string{"a", "b", "c"} {
-		if err := c.Create(ctx, capacityOn(n, "20G")); err != nil && !apierrors.IsAlreadyExists(err) {
+		capacity := capacityOn(n, "20G")
+		capacity.Namespace = cp.Namespace
+		if err := c.Create(ctx, capacity); err != nil && !apierrors.IsAlreadyExists(err) {
 			t.Fatal(err)
 		}
 	}
@@ -460,7 +456,7 @@ func envThePluginFollowsThePlacement(t *testing.T, c client.Client) {
 			t.Fatal(err)
 		}
 		var ds appsv1.DaemonSet
-		if err := c.Get(ctx, client.ObjectKey{Namespace: LocalStorageNamespace, Name: localStorageName}, &ds); err != nil {
+		if err := c.Get(ctx, client.ObjectKey{Namespace: envInstalled.Namespace, Name: localStorageName}, &ds); err != nil {
 			t.Fatal(err)
 		}
 		terms := requiredTerms(&ds)
@@ -530,14 +526,13 @@ func envAnOrphanedVolumeIsRemoved(t *testing.T, c client.Client) {
 }
 
 // envDeletedObjectsComeBack: the driver's objects deleted by hand are put
-// back on the next pass (I-11). Envtest runs no namespace controller, so the
-// namespace's contents are deleted rather than the namespace itself.
+// back on the next pass (I-11).
 func envDeletedObjectsComeBack(t *testing.T, c client.Client) {
 	ctx := context.Background()
 	for _, o := range []client.Object{
-		&appsv1.DaemonSet{ObjectMeta: metav1.ObjectMeta{Name: localStorageName, Namespace: LocalStorageNamespace}},
-		&rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Name: localStorageName, Namespace: LocalStorageNamespace}},
-		&corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: localStorageName, Namespace: LocalStorageNamespace}},
+		&appsv1.DaemonSet{ObjectMeta: metav1.ObjectMeta{Name: localStorageName, Namespace: envInstalled.Namespace}},
+		&rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Name: localStorageName, Namespace: envInstalled.Namespace}},
+		&corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: localStorageName, Namespace: envInstalled.Namespace}},
 		&storagev1.CSIDriver{ObjectMeta: metav1.ObjectMeta{Name: LocalStorageDriverName}},
 		&storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: LocalStorageClassName}},
 	} {
@@ -549,8 +544,8 @@ func envDeletedObjectsComeBack(t *testing.T, c client.Client) {
 	if err := r.applyLocalStorage(ctx, envInstalled); err != nil {
 		t.Fatal(err)
 	}
-	if objs := driverObjects(t, c); len(objs) != 11 {
-		t.Fatalf("driver objects = %v, want all 11 back", objs)
+	if objs := driverObjects(t, c, envInstalled.Namespace); len(objs) != 9 {
+		t.Fatalf("driver objects = %v, want all 9 back", objs)
 	}
 }
 

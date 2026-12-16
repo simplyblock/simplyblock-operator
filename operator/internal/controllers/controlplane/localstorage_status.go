@@ -138,7 +138,7 @@ func (r *ControlPlaneReconciler) observePlugin(
 ) (simplyblockv1alpha2.ControlPlaneComponentStatus, error) {
 	status := simplyblockv1alpha2.ControlPlaneComponentStatus{Name: ComponentLocalStorage}
 	var ds appsv1.DaemonSet
-	err := r.Get(ctx, client.ObjectKey{Namespace: LocalStorageNamespace, Name: localStorageName}, &ds)
+	err := r.Get(ctx, client.ObjectKey{Namespace: cp.Namespace, Name: localStorageName}, &ds)
 	switch {
 	case apierrors.IsNotFound(err):
 		return status, nil
@@ -151,7 +151,7 @@ func (r *ControlPlaneReconciler) observePlugin(
 	}
 
 	var pods corev1.PodList
-	if err := r.List(ctx, &pods, client.InNamespace(LocalStorageNamespace),
+	if err := r.List(ctx, &pods, client.InNamespace(cp.Namespace),
 		client.MatchingLabels(ds.Spec.Selector.MatchLabels)); err != nil {
 		return status, fmt.Errorf("listing the storage plugin's pods: %w", err)
 	}
@@ -179,7 +179,7 @@ func (r *ControlPlaneReconciler) observePlugin(
 // recordAvailable exports the capacity each node publishes for the class.
 func (r *ControlPlaneReconciler) recordAvailable(ctx context.Context, cp *simplyblockv1alpha2.ControlPlane) error {
 	var capacities storagev1.CSIStorageCapacityList
-	if err := r.List(ctx, &capacities, client.InNamespace(LocalStorageNamespace)); err != nil {
+	if err := r.List(ctx, &capacities, client.InNamespace(cp.Namespace)); err != nil {
 		return fmt.Errorf("listing the storage plugin's published capacity: %w", err)
 	}
 	localStorageAvailable.DeletePartialMatch(map[string]string{"namespace": cp.Namespace})
