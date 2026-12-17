@@ -896,12 +896,8 @@ func (r *StorageNodeReconciler) resolve(
 // add or the add of the node holding the slot ahead of it, and waiting is right
 // either way.
 func addInFlight(cluster *simplyblockv1alpha2.StorageCluster) bool {
-	for _, task := range cluster.Status.Tasks {
-		if task.Type == nodeAddTask && task.Status != taskDone {
-			return true
-		}
-	}
-	return false
+	_, inFlight := utils.UnfinishedTask(cluster, nodeAddTask)
+	return inFlight
 }
 
 // eventNoteLimit is the most bytes an event note takes.
@@ -924,10 +920,6 @@ func clip(s string, limit int) string {
 // taskSuspended is the control plane's status for a task it has stopped working
 // and will pick up again.
 const taskSuspended = "suspended"
-
-// taskDone is the control plane's terminal task status. Everything else it
-// publishes — new, running, suspended — is a task still being worked through.
-const taskDone = utils.TaskStateDone
 
 func (r *StorageNodeReconciler) resolveUUID(
 	ctx context.Context,
