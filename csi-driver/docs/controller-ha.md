@@ -89,6 +89,15 @@ volume of the same name and the driver reuses the first, deleting a volume that
 is already gone succeeds, and attaching makes no control-plane call), but there
 is no reason to have the overlap.
 
+With `rbac.create=false`, the chart does not create the Role
+`simplyblock-csi-leader-election-role` or its RoleBinding, and the sidecars
+still run with leader election. Before upgrading, grant the controller's
+service account (`simplyblock-csi-controller-sa`, or your own) these verbs on
+`leases` in the `coordination.k8s.io` group, in the release namespace: `get`,
+`watch`, `list`, `delete`, `update`, `create`. Without them no sidecar becomes
+leader, and provisioning, attaching, resizing, and snapshots stop, even with one
+replica.
+
 ## What it does not fix: RWO volumes on a dead node
 
 More controller replicas do not speed up moving a ReadWriteOnce volume off a
