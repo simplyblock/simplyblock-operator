@@ -53,25 +53,30 @@ replica with no node left to run on stays `Pending`.
 - **One replica** behaves as before, including on node failure: no controller
   runs until the stuck pod is recovered. The Leases are still taken. A
   restarted pod takes them back at once when it has the identity they name
-  (below), and otherwise once they expire.
+  (below), and otherwise once they expire. The provisioner never has the same
+  identity twice, so a restarted pod provisions nothing for about 15 seconds,
+  even as the only replica.
 
 ### Who holds a Lease
 
 Each holder is named in its Lease (`kubectl get lease -o
 jsonpath='{.spec.holderIdentity}'`), and the names differ by install:
 
-| Holder                                                                     | Name in the Lease, operator | Name in the Lease, `spdk-csi` chart |
-|----------------------------------------------------------------------------|-----------------------------|-------------------------------------|
-| CSI sidecars (provisioner, attacher, resizer, snapshotter, health monitor) | the pod name                | the node name                       |
-| Controller plugin (consistency-group label watcher)                        | the pod name                | the pod name                        |
+| Holder                                                              | Name in the Lease, operator | Name in the Lease, `spdk-csi` chart |
+|---------------------------------------------------------------------|-----------------------------|-------------------------------------|
+| Provisioner                                                         | a new ID at each start      | a new ID at each start              |
+| Other CSI sidecars (attacher, resizer, snapshotter, health monitor) | the pod name                | the node name                       |
+| Controller plugin (consistency-group label watcher)                 | the pod name                | the pod name                        |
 
-The sidecars name themselves by the pod's hostname (csi-lib-utils). The chart's
-controller runs with `hostNetwork: true`, so that hostname is the node name.
-The operator's controller does not run on the host network. Either name is
-unique, because required anti-affinity puts each replica on its own node. A
-chart replica rescheduled to another node therefore holds a new name and waits
-for its old Leases to expire like any standby, while one restarted on the same
-node takes them back at once.
+The provisioner (csi-provisioner v5.1.0) names itself `<start time in
+ms>-<random>-csi-simplyblock-io`, generated each time it starts, so its Lease
+is always waited out after a restart. The other sidecars name themselves by the
+pod's hostname (csi-lib-utils). The chart's controller runs with `hostNetwork:
+true`, so that hostname is the node name. The operator's controller does not
+run on the host network. Either name is unique, because required anti-affinity
+puts each replica on its own node. A chart replica rescheduled to another node
+therefore holds a new name and waits for its old Leases to expire like any
+standby, while one restarted on the same node takes them back at once.
 
 ### CSI-Addons
 
@@ -97,6 +102,17 @@ same request. That is safe for volumes (the control plane refuses a second
 volume of the same name and the driver reuses the first, deleting a volume that
 is already gone succeeds, and attaching makes no control-plane call), but there
 is no reason to have the overlap.
+
+The controller plugin is now always started with `--leader-election`, by the
+operator and by the `spdk-csi` chart alike. A plugin built before leader
+election does not know the flag, exits, and crash-loops. Before upgrading,
+check that no older driver is pinned:
+
+- Operator: clear `spec.image` on the `SimplyblockDriver` so it follows the
+  operator's release, or set it to a driver of the same release.
+- `spdk-csi` chart: set `image.csi.tag` to a driver with leader election. The
+  chart's default, `v26.2.6`, was released before it and does not have the
+  flag.
 
 ## What it does not fix: RWO volumes on a dead node
 
