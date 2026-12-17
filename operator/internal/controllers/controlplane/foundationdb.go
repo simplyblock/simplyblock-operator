@@ -96,8 +96,19 @@ const fdbCoordinatorDisk = "10G"
 // the controller, then the cluster the controller reconciles.
 //
 // spread is whether each class may share a worker with another of its class
-// (decideFDBSpread).
+// (decideFDBSpread). The cluster is sized as the spec asks, which is what the
+// install writes; steady state sizes it by the scale decision
+// (sizedFoundationDBObjects).
 func foundationDBObjects(cp *simplyblockv1alpha2.ControlPlane, spread fdbSpread) []client.Object {
+	return sizedFoundationDBObjects(cp, spread, coordinatorCount(foundationDBSpecOf(cp)))
+}
+
+// sizedFoundationDBObjects is foundationDBObjects with the cluster at the given
+// coordinator count, which is the spec's or, while a change is held, the one
+// the database already runs (scaling.go).
+func sizedFoundationDBObjects(
+	cp *simplyblockv1alpha2.ControlPlane, spread fdbSpread, processes int64,
+) []client.Object {
 	ns := cp.Namespace
 	//nolint:prealloc // the literal is the declaration; the append below is the conditional set
 	objects := []client.Object{
@@ -110,7 +121,7 @@ func foundationDBObjects(cp *simplyblockv1alpha2.ControlPlane, spread fdbSpread)
 		fdbPodRoleObject(ns),
 		fdbPodRoleBindingObject(ns),
 		fdbOperatorDeployment(cp),
-		foundationDBCluster(cp, spread),
+		sizedFoundationDBCluster(cp, spread, processes),
 	}
 	return append(objects, fdbPeerCertificate(cp)...)
 }
@@ -351,8 +362,17 @@ func fdbOperatorDeployment(cp *simplyblockv1alpha2.ControlPlane) *appsv1.Deploym
 // class, the resources, and whether a log or storage pod may share a worker
 // with another of its class (fdb_placement.go).
 func foundationDBCluster(cp *simplyblockv1alpha2.ControlPlane, spread fdbSpread) *unstructured.Unstructured {
+	return sizedFoundationDBCluster(cp, spread, coordinatorCount(foundationDBSpecOf(cp)))
+}
+
+// sizedFoundationDBCluster is foundationDBCluster at a coordinator count the
+// caller decided. The count sets the process counts and, through
+// redundancyMode, how many copies the database keeps, so the two never
+// disagree whoever chose the count.
+func sizedFoundationDBCluster(
+	cp *simplyblockv1alpha2.ControlPlane, spread fdbSpread, processes int64,
+) *unstructured.Unstructured {
 	fdb := foundationDBSpecOf(cp)
-	processes := coordinatorCount(fdb)
 
 	// The class templates are identical apart from their anti-affinity, and the
 	// FoundationDB operator replaces general.podTemplate wholesale when a class
@@ -674,6 +694,42 @@ type fdbHealth struct {
 	// ones it has finished with, which is what the component table publishes.
 	desired    int32
 	reconciled int32
+
+	// processes and mode are the coordinator count and the redundancy mode the
+	// cluster's spec carries: what the database was last told, which is what a
+	// held change keeps writing (scaling.go). Zero and empty on a cluster
+	// without them.
+	processes int64
+	mode      string
+
+	// runningMode and coordinators are what the FoundationDB operator reports
+	// the database runs: the redundancy mode it reads back from the database
+	// (status.databaseConfiguration), and the coordinators its connection
+	// string names (status.connectionString). They trail processes and mode
+	// while a change is under way, and are empty and zero until the operator
+	// has reported them.
+	runningMode  string
+	coordinators int64
+
+	// generation is the spec the FoundationDB operator was given, and
+	// reconciledGeneration the one it reports finished with. The two differing
+	// is a change under way. generationsKnown is whether the operator has
+	// reported one at all, which it has not on a cluster it has not reconciled
+	// yet.
+	generation           int64
+	reconciledGeneration int64
+	generationsKnown     bool
+}
+
+// settled is a database running what it was last told: available, fully
+// replicated, and with the FoundationDB operator finished with the spec it was
+// given. A change handed over while this is false lands on a database still
+// moving, which is what every hold in scaling.go is for.
+func (h fdbHealth) settled() bool {
+	if !h.found || !h.available || !h.fullReplication {
+		return false
+	}
+	return !h.generationsKnown || h.reconciledGeneration >= h.generation
 }
 
 // readFoundationDB reads the cluster's status. A cluster that is not there yet
@@ -698,7 +754,36 @@ func readFoundationDB(ctx context.Context, c client.Reader, namespace string) (f
 	if v, ok, _ := unstructured.NestedInt64(obj.Object, "status", "reconciledProcessGroups"); ok {
 		health.reconciled = int32(v)
 	}
+	health.processes, _, _ = unstructured.NestedInt64(obj.Object, "spec", "processCounts", "storage")
+	health.mode, _, _ = unstructured.NestedString(obj.Object, "spec", "databaseConfiguration", "redundancy_mode")
+	health.runningMode, _, _ = unstructured.NestedString(obj.Object, "status", "databaseConfiguration",
+		"redundancy_mode")
+	if cs, ok, _ := unstructured.NestedString(obj.Object, "status", "connectionString"); ok {
+		health.coordinators = coordinatorsIn(cs)
+	}
+	health.generation = obj.GetGeneration()
+	if v, ok, _ := unstructured.NestedInt64(obj.Object, "status", "generations", "reconciled"); ok {
+		health.reconciledGeneration = v
+		health.generationsKnown = true
+	}
 	return health, nil
+}
+
+// coordinatorsIn counts the coordinators a connection string names. The string
+// is description:ID@address,address,..., so they are the comma-separated
+// addresses after the @; zero for a string without one.
+func coordinatorsIn(connectionString string) int64 {
+	_, addresses, found := strings.Cut(connectionString, "@")
+	if !found {
+		return 0
+	}
+	var count int64
+	for address := range strings.SplitSeq(addresses, ",") {
+		if strings.TrimSpace(address) != "" {
+			count++
+		}
+	}
+	return count
 }
 
 // waitingOn is what a held AwaitingFoundationDB step reports, read from the

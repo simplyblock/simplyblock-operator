@@ -27,6 +27,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/tools/events"
@@ -352,7 +353,7 @@ func (r *ControlPlaneReconciler) performInstallStep(
 ) (done bool, held string, err error) {
 	switch current {
 	case stepApplyingFoundationDB:
-		spread, err := decideFDBSpread(ctx, r.Client, cp)
+		spread, err := decideFDBSpread(ctx, r.Client, cp, coordinatorCount(foundationDBSpecOf(cp)))
 		if err != nil {
 			return false, "", err
 		}
@@ -398,9 +399,17 @@ func (r *ControlPlaneReconciler) performInstallStep(
 func (r *ControlPlaneReconciler) steadyState(
 	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane,
 ) (ctrl.Result, error) {
-	if err := r.applyEverything(ctx, cp); err != nil {
+	// The database's size is decided before anything is applied, because the
+	// apply is what hands a change to the FoundationDB operator and a held
+	// change has to be applied at the count the database already runs.
+	scale, err := r.decideFDBScale(ctx, cp)
+	if err != nil {
 		return ctrl.Result{}, err
 	}
+	if err := r.applySized(ctx, cp, scale.apply); err != nil {
+		return ctrl.Result{}, err
+	}
+	r.announceScale(cp, scale)
 
 	// An installed control plane is reached on the Service this install created,
 	// so there is no token to present -- and, where it serves TLS, the CA this
@@ -429,20 +438,31 @@ func (r *ControlPlaneReconciler) steadyState(
 		components: components,
 		probed:     true,
 		installed:  true,
+		conditions: scaleConditions(cp, scale),
 	})
 }
 
-// applyEverything writes every object of every step, which is the re-apply
-// steady state performs. The order is the installation's, because the
-// dependencies between the objects do not change once they exist.
+// applyEverything writes every object of every step as the spec asks for it,
+// which is the re-apply steady state performs. The order is the installation's,
+// because the dependencies between the objects do not change once they exist.
 func (r *ControlPlaneReconciler) applyEverything(
 	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane,
 ) error {
-	spread, err := decideFDBSpread(ctx, r.Client, cp)
+	return r.applySized(ctx, cp, coordinatorCount(foundationDBSpecOf(cp)))
+}
+
+// applySized is applyEverything with the database at the coordinator count the
+// scale decision allows, which differs from the spec's while a change is held.
+func (r *ControlPlaneReconciler) applySized(
+	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane, processes int64,
+) error {
+	// The spread is sized by the same count as the cluster: a held change
+	// reaches neither the process counts nor the pod templates.
+	spread, err := decideFDBSpread(ctx, r.Client, cp, processes)
 	if err != nil {
 		return err
 	}
-	if err := applyAll(ctx, r.Client, cp, r.Scheme, foundationDBObjects(cp, spread)); err != nil {
+	if err := applyAll(ctx, r.Client, cp, r.Scheme, sizedFoundationDBObjects(cp, spread, processes)); err != nil {
 		return err
 	}
 	if err := r.applyManagementAPI(ctx, cp); err != nil {
@@ -512,6 +532,11 @@ type statusUpdate struct {
 	// installed marks the installation complete, which a local control plane
 	// in steady state is.
 	installed bool
+
+	// conditions are set on the status, each replacing the one of its type and
+	// keeping its transition time where nothing but the time changed. A pass
+	// that computed none leaves the conditions as they are.
+	conditions []metav1.Condition
 }
 
 // publish writes the conclusion of one pass.
@@ -534,6 +559,10 @@ func (r *ControlPlaneReconciler) publish(
 			status.Step = statemachine.KubeSnapshot{
 				State: string(simplyblockv1alpha2.ControlPlaneStepInstalled),
 			}
+		}
+		for _, condition := range update.conditions {
+			condition.ObservedGeneration = cp.Generation
+			meta.SetStatusCondition(&status.Conditions, condition)
 		}
 	})
 }

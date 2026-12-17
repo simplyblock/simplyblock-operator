@@ -80,6 +80,68 @@ const (
 	ControlPlaneStepInstalled ControlPlaneStep = "Installed"
 )
 
+// The condition types status.conditions carries, and the reasons each takes.
+const (
+	// ControlPlaneConditionFoundationDBScaled is True while the database runs
+	// the coordinator count and redundancy mode spec.source.local.foundationDB
+	// asks for, and False while a change is under way or held.
+	ControlPlaneConditionFoundationDBScaled = "FoundationDBScaled"
+	// ControlPlaneConditionFaultTolerant is True while the control plane
+	// survives the loss of one worker: at least three coordinators, so the
+	// database keeps two copies, the data fully replicated to them, and at
+	// least two management API replicas. It is judged by what the FoundationDB
+	// operator reports the database runs, not by the count last handed to it,
+	// so it turns True only once a grow has been carried out.
+	ControlPlaneConditionFaultTolerant = "FaultTolerant"
+
+	// ControlPlaneReasonReconciled is FoundationDBScaled True: the FoundationDB
+	// operator reports the generation it was given reconciled and the
+	// database fully replicated.
+	ControlPlaneReasonReconciled = "Reconciled"
+	// ControlPlaneReasonScaling is a change handed to the FoundationDB
+	// operator and not finished: processes being recruited or excluded, the
+	// redundancy mode being changed, or the coordinators being re-elected.
+	ControlPlaneReasonScaling = "Scaling"
+	// ControlPlaneReasonHostMaintenanceActive is a change held because a
+	// HostMaintenance window has the coordinators moved off a worker and its
+	// zone in maintenance mode. The window ending releases it.
+	ControlPlaneReasonHostMaintenanceActive = "HostMaintenanceActive"
+	// ControlPlaneReasonOperationActive is a change held because another
+	// ControlPlaneOps holds status.activeOpsRef. The operation ending
+	// releases it.
+	ControlPlaneReasonOperationActive = "OperationActive"
+	// ControlPlaneReasonDatabaseNotSettled is a change held because the
+	// database is not available, not fully replicated, or still carrying out
+	// an earlier change: a shrink then would remove copies the data still
+	// needs, and a grow would be configured on a database that cannot accept
+	// it. The database becoming whole releases it.
+	ControlPlaneReasonDatabaseNotSettled = "DatabaseNotSettled"
+	// ControlPlaneReasonNotEnoughWorkers is a grow held because fewer workers
+	// may run the database than coordinators are asked for. The FoundationDB
+	// operator elects one coordinator per worker and never two, so the grow
+	// would leave it electing forever. Workers joining release it.
+	ControlPlaneReasonNotEnoughWorkers = "NotEnoughWorkers"
+
+	// ControlPlaneReasonRedundant is FaultTolerant True.
+	ControlPlaneReasonRedundant = "Redundant"
+	// ControlPlaneReasonSingleCoordinator is one coordinator with single
+	// redundancy: the data has one copy, and the loss of its worker stops the
+	// control plane until the worker is back.
+	ControlPlaneReasonSingleCoordinator = "SingleCoordinator"
+	// ControlPlaneReasonSingleAPIReplica is one management API replica: every
+	// restart of it is an outage of every controller in the operator.
+	ControlPlaneReasonSingleAPIReplica = "SingleAPIReplica"
+	// ControlPlaneReasonNoRedundancy is both at once, which is what a one-node
+	// cluster runs.
+	ControlPlaneReasonNoRedundancy = "NoRedundancy"
+	// ControlPlaneReasonNotFullyReplicated is a database that runs enough
+	// coordinators and has not copied its data to every copy its redundancy
+	// mode keeps: after a worker was lost, or while a grow copies the data to
+	// the new processes. Until it has, some data has one copy, and the loss of
+	// the worker holding it stops the control plane.
+	ControlPlaneReasonNotFullyReplicated = "NotFullyReplicated"
+)
+
 // FoundationDBSpec is the sizing of the FoundationDB the operator installs.
 type FoundationDBSpec struct {
 	// Replicas is the number of coordinators. Three is the smallest count that
@@ -630,6 +692,19 @@ type ControlPlaneStatus struct {
 	// control plane's own error rather than a paraphrase of it.
 	// +optional
 	Message string `json:"message,omitempty"`
+
+	// Conditions carry what the phase cannot: FoundationDBScaled is whether the
+	// database runs the coordinator count and redundancy mode the spec asks
+	// for, False with the reason while the FoundationDB operator carries a
+	// change out or while the operator holds one it cannot hand over safely.
+	// FaultTolerant is whether the control plane survives the loss of one
+	// worker, False with what it cannot survive when it runs one coordinator
+	// or one management API replica. They are empty for a remote control
+	// plane, which the operator sizes nothing of.
+	// +listType=map
+	// +listMapKey=type
+	// +optional
+	Conditions []metav1.Condition `json:"conditions,omitempty"`
 
 	// ObservedGeneration is the generation the rest of this status was computed
 	// from, so a stale status can be told from a current one.
