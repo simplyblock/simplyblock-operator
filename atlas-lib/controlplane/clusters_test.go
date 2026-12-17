@@ -82,6 +82,10 @@ func TestClientCreateClusterSendsTheSpecsFieldNames(t *testing.T) {
 	if kms["base_url"] != "https://vault:8200" || kms["provider"] != "vault" {
 		t.Errorf("kms_settings = %v", body["kms_settings"])
 	}
+	// Unset, the control plane's own default applies, so nothing is sent.
+	if _, ok := kms["tls_min_version"]; ok {
+		t.Errorf("kms_settings = %v, want no tls_min_version", body["kms_settings"])
+	}
 
 	if got.ID != testCluster || got.Secret != "s3cret" || got.NDCS != 2 || got.NPCS != 1 || !got.Shrinking {
 		t.Errorf("CreateCluster = %+v", got)
@@ -560,5 +564,25 @@ func TestAClusterReadsItsFlexGeometry(t *testing.T) {
 				t.Errorf("FlexGeometry = %v, want %v", cluster.FlexGeometry, tc.want)
 			}
 		})
+	}
+}
+
+// A TLS minimum reaches kms_settings for either provider.
+func TestKMSSettingsCarryTheTLSMinimum(t *testing.T) {
+	for _, kms := range []*ClusterKMS{
+		{VaultEndpoint: "https://vault:8200", TLSMinVersion: "1.3"},
+		{KMIPEndpoint: "kmip:5696", TLSMinVersion: "1.3"},
+	} {
+		raw, err := json.Marshal(kmsSettingsOf(kms))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var body map[string]any
+		if err := json.Unmarshal(raw, &body); err != nil {
+			t.Fatal(err)
+		}
+		if body["tls_min_version"] != "1.3" {
+			t.Errorf("kms_settings for %+v = %s, want tls_min_version 1.3", kms, raw)
+		}
 	}
 }

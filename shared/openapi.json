@@ -16668,6 +16668,15 @@
             "type": "string",
             "minLength": 1,
             "title": "Server Url"
+          },
+          "tls_min_version": {
+            "type": "string",
+            "enum": [
+              "1.2",
+              "1.3"
+            ],
+            "title": "Tls Min Version",
+            "default": "1.2"
           }
         },
         "additionalProperties": false,
@@ -20573,6 +20582,15 @@
               }
             ],
             "title": "Credentials Cert Role"
+          },
+          "tls_min_version": {
+            "type": "string",
+            "enum": [
+              "1.2",
+              "1.3"
+            ],
+            "title": "Tls Min Version",
+            "default": "1.2"
           }
         },
         "additionalProperties": false,

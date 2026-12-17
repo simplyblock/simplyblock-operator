@@ -154,6 +154,11 @@ type CapacityThresholdSpec struct {
 	ProvisionedCapacity *int64 `json:"provisionedCapacity,omitempty"`
 }
 
+// KMSTLSVersion is the lowest TLS protocol version the control plane accepts
+// from a key store.
+// +kubebuilder:validation:Enum="1.2";"1.3"
+type KMSTLSVersion string
+
 // VaultKMS configures the HashiCorp Vault key store.
 type VaultKMS struct {
 	// Endpoint is the Vault endpoint, for example, https://vault.example.com:8200.
@@ -164,6 +169,13 @@ type VaultKMS struct {
 	// +kubebuilder:validation:XValidation:rule="self.startsWith('https://')",message="the Vault endpoint must use https://, for example https://vault.example.com:8200, because the control plane refuses any other scheme"
 	// +kubebuilder:validation:Required
 	Endpoint string `json:"endpoint"`
+
+	// TLSMinVersion is the lowest TLS version the control plane accepts from
+	// the key store, "1.2" or "1.3". Unset is "1.2", so a key store that lacks
+	// TLS 1.3 keeps working. A key store that supports TLS 1.3 negotiates it,
+	// with post-quantum key exchange where it offers one, whatever this says.
+	// +optional
+	TLSMinVersion KMSTLSVersion `json:"tlsMinVersion,omitempty"`
 }
 
 // KMIPKMS configures a KMIP-speaking key management appliance.
@@ -175,6 +187,13 @@ type KMIPKMS struct {
 	// +kubebuilder:validation:Pattern=`^[a-zA-Z0-9.-]+:[0-9]{1,5}$`
 	// +kubebuilder:validation:Required
 	Endpoint string `json:"endpoint"`
+
+	// TLSMinVersion is the lowest TLS version the control plane accepts from
+	// the key store, "1.2" or "1.3". Unset is "1.2", so a key store that lacks
+	// TLS 1.3 keeps working. A key store that supports TLS 1.3 negotiates it,
+	// with post-quantum key exchange where it offers one, whatever this says.
+	// +optional
+	TLSMinVersion KMSTLSVersion `json:"tlsMinVersion,omitempty"`
 }
 
 // KMSSpec selects where the cluster stores volume encryption keys. It is a

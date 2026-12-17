@@ -145,6 +145,32 @@ func TestAKMIPEndpointThatIsNotExternalIsRefused(t *testing.T) {
 	}
 }
 
+// The TLS minimum travels with whichever provider is set, and an unset one
+// stays empty so the control plane applies its own default.
+func TestTheKeyStoreTLSMinimumIsCarriedThrough(t *testing.T) {
+	for name, tc := range map[string]struct {
+		kms  *simplyblockv1alpha2.KMSSpec
+		want string
+	}{
+		"vault 1.3": {&simplyblockv1alpha2.KMSSpec{Vault: &simplyblockv1alpha2.VaultKMS{
+			Endpoint: "https://203.0.113.10:8200", TLSMinVersion: "1.3"}}, "1.3"},
+		"kmip 1.3": {&simplyblockv1alpha2.KMSSpec{KMIP: &simplyblockv1alpha2.KMIPKMS{
+			Endpoint: "203.0.113.10:5696", TLSMinVersion: "1.3"}}, "1.3"},
+		"kmip unset": {&simplyblockv1alpha2.KMSSpec{KMIP: &simplyblockv1alpha2.KMIPKMS{
+			Endpoint: "203.0.113.10:5696"}}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := kmsConfig(tc.kms)
+			if err != nil {
+				t.Fatalf("kmsConfig: %v", err)
+			}
+			if got == nil || got.TLSMinVersion != tc.want {
+				t.Errorf("kmsConfig = %+v, want TLSMinVersion %q", got, tc.want)
+			}
+		})
+	}
+}
+
 // An absent key store is absent on the wire rather than an empty block, which
 // is what stops the control plane being told to store keys nowhere.
 func TestAnAbsentKeyStoreSendsNothing(t *testing.T) {

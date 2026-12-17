@@ -268,6 +268,44 @@ func TestAVaultEndpointMustUseHTTPS(t *testing.T) {
 	}
 }
 
+// The key store's TLS minimum is "1.2" or "1.3"; anything else is refused at
+// admission rather than by the control plane once the cluster is created.
+func TestAKeyStoreTLSMinimumMustBeKnown(t *testing.T) {
+	apiClient := apiServer(t)
+	ctx := context.Background()
+
+	for version, wantDenied := range map[simplyblockv1alpha2.KMSTLSVersion]bool{
+		"1.2": false,
+		"1.3": false,
+		"1.1": true,
+	} {
+		t.Run(string(version), func(t *testing.T) {
+			cluster := &simplyblockv1alpha2.StorageCluster{
+				ObjectMeta: metav1.ObjectMeta{GenerateName: "kms-tls-", Namespace: "default"},
+				Spec: simplyblockv1alpha2.StorageClusterSpec{
+					MaxSubsystemCount: ptr.To(int32(10)),
+					VCPUCount:         ptr.To(int32(6)),
+					KMS: &simplyblockv1alpha2.KMSSpec{
+						KMIP: &simplyblockv1alpha2.KMIPKMS{Endpoint: "kmip.example.com:5696", TLSMinVersion: version},
+					},
+				},
+			}
+			err := apiClient.Create(ctx, cluster)
+			if err == nil {
+				t.Cleanup(func() { _ = apiClient.Delete(ctx, cluster) })
+			}
+			switch {
+			case wantDenied && err == nil:
+				t.Fatal("the version was admitted")
+			case wantDenied && !strings.Contains(err.Error(), "tlsMinVersion"):
+				t.Fatalf("refused for the wrong reason: %v", err)
+			case !wantDenied && err != nil:
+				t.Fatalf("the version was refused: %v", err)
+			}
+		})
+	}
+}
+
 // TestStorageClusterDeviceClassIsImmutableFromCreation pins the ninth
 // immutable field (§3.2). It is defaulted rather than optional, so it is never
 // absent, and the field rule applies from creation with no first assignment to

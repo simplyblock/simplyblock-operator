@@ -450,7 +450,7 @@ func TestStorageClusterKMIPSurvivesTheV1Alpha1RoundTrip(t *testing.T) {
 			VCPUCount:         ptr.To(int32(8)),
 			DeviceClass:       v1alpha2.StorageClusterDeviceClassNVMe,
 			KMS: &v1alpha2.KMSSpec{
-				KMIP: &v1alpha2.KMIPKMS{Endpoint: "kmip.example.com:5696"},
+				KMIP: &v1alpha2.KMIPKMS{Endpoint: "kmip.example.com:5696", TLSMinVersion: "1.3"},
 			},
 		},
 	}
@@ -470,6 +470,34 @@ func TestStorageClusterKMIPSurvivesTheV1Alpha1RoundTrip(t *testing.T) {
 		t.Fatalf("ConvertTo: %v", err)
 	}
 
+	if diff := cmp.Diff(hub, &back); diff != "" {
+		t.Errorf("storing and reading back changed the object (-written +read):\n%s", diff)
+	}
+}
+
+// The key store's TLS minimum has no v1alpha1 field for either provider, and
+// spec.kms is immutable, so it must survive a round trip through Vault too.
+func TestStorageClusterVaultTLSMinimumSurvivesTheV1Alpha1RoundTrip(t *testing.T) {
+	hub := &v1alpha2.StorageCluster{
+		ObjectMeta: metav1.ObjectMeta{Name: "production", Namespace: "sb"},
+		Spec: v1alpha2.StorageClusterSpec{
+			MaxSubsystemCount: ptr.To(int32(20)),
+			VCPUCount:         ptr.To(int32(8)),
+			DeviceClass:       v1alpha2.StorageClusterDeviceClassNVMe,
+			KMS: &v1alpha2.KMSSpec{
+				Vault: &v1alpha2.VaultKMS{Endpoint: "https://vault.example.com:8200", TLSMinVersion: "1.3"},
+			},
+		},
+	}
+
+	var stored StorageCluster
+	if err := stored.ConvertFrom(hub); err != nil {
+		t.Fatalf("ConvertFrom: %v", err)
+	}
+	var back v1alpha2.StorageCluster
+	if err := stored.ConvertTo(&back); err != nil {
+		t.Fatalf("ConvertTo: %v", err)
+	}
 	if diff := cmp.Diff(hub, &back); diff != "" {
 		t.Errorf("storing and reading back changed the object (-written +read):\n%s", diff)
 	}

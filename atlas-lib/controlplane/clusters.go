@@ -70,10 +70,13 @@ type ClusterWorkloadNames struct {
 
 // ClusterKMS selects where a cluster stores volume encryption keys. At most
 // one of VaultEndpoint/KMIPEndpoint may be set; both empty means no external
-// KMS (DEKs are held in the control plane's own FoundationDB).
+// KMS (DEKs are held in the control plane's own FoundationDB). TLSMinVersion
+// is the lowest TLS version accepted from the KMS, "1.2" or "1.3"; empty
+// leaves it to the control plane's default.
 type ClusterKMS struct {
 	VaultEndpoint string
 	KMIPEndpoint  string
+	TLSMinVersion string
 }
 
 // ClusterBackup is where a cluster's backups go.
@@ -375,15 +378,17 @@ func kmsSettingsOf(kms *ClusterKMS) *cpapi.KMSSettings {
 		// kms_settings is a discriminated union and resolves the variant by
 		// this field, so an absent one fails validation rather than defaulting.
 		if err := settings.FromVaultKMSSettings(cpapi.VaultKMSSettings{
-			BaseUrl:  kms.VaultEndpoint,
-			Provider: ptr.To(cpapi.Vault),
+			BaseUrl:       kms.VaultEndpoint,
+			Provider:      ptr.To(cpapi.Vault),
+			TlsMinVersion: optionalEnum[cpapi.VaultKMSSettingsTlsMinVersion](kms.TLSMinVersion),
 		}); err != nil {
 			panic(fmt.Sprintf("marshal VaultKMSSettings: %v", err))
 		}
 	case kms.KMIPEndpoint != "":
 		if err := settings.FromKMIPKMSSettings(cpapi.KMIPKMSSettings{
-			ServerUrl: kms.KMIPEndpoint,
-			Provider:  ptr.To(cpapi.KMIPKMSSettingsProviderKmip),
+			ServerUrl:     kms.KMIPEndpoint,
+			Provider:      ptr.To(cpapi.KMIPKMSSettingsProviderKmip),
+			TlsMinVersion: optionalEnum[cpapi.KMIPKMSSettingsTlsMinVersion](kms.TLSMinVersion),
 		}); err != nil {
 			panic(fmt.Sprintf("marshal KMIPKMSSettings: %v", err))
 		}
@@ -391,6 +396,15 @@ func kmsSettingsOf(kms *ClusterKMS) *cpapi.KMSSettings {
 		return nil
 	}
 	return settings
+}
+
+// optionalEnum is nil for an empty value, so the control plane applies its own
+// default, and the value as T otherwise.
+func optionalEnum[T ~string](v string) *T {
+	if v == "" {
+		return nil
+	}
+	return ptr.To(T(v))
 }
 
 func backupConfigOf(b *ClusterBackup) *cpapi.UnresolvedBackupConfig {

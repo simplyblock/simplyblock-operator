@@ -342,6 +342,11 @@ spec:
                                 endpoint:
                                   pattern: ^[a-zA-Z0-9.-]+:[0-9]{1,5}$
                                   type: string
+                                tlsMinVersion:
+                                  enum:
+                                    - "1.2"
+                                    - "1.3"
+                                  type: string
                               required:
                                 - endpoint
                               type: object
@@ -353,6 +358,11 @@ spec:
                                   x-kubernetes-validations:
                                     - message: the Vault endpoint must use https://, for example https://vault.example.com:8200, because the control plane refuses any other scheme
                                       rule: self.startsWith('https://')
+                                tlsMinVersion:
+                                  enum:
+                                    - "1.2"
+                                    - "1.3"
+                                  type: string
                               required:
                                 - endpoint
                               type: object

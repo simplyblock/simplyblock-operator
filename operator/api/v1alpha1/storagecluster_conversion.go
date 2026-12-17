@@ -152,6 +152,11 @@ const (
 	// failure for a write that never meant to touch the key store at all.
 	annoClusterKMSKMIPEndpoint = "storage.simplyblock.io/conversion-spec.kms.kmip.endpoint"
 
+	// Neither provider has a TLS minimum in this version. Only one provider is
+	// ever set, so one key carries it for whichever that is. spec.kms is
+	// immutable, so losing it would fail the next write the same way.
+	annoClusterKMSTLSMinVersion = "storage.simplyblock.io/conversion-spec.kms.tlsMinVersion"
+
 	// The metadata journal is immutable on the cluster, so losing it would
 	// read back as a cluster that asked for none.
 	annoClusterMetadataJournal = "storage.simplyblock.io/conversion-spec.enableMetadataJournal"
@@ -425,6 +430,14 @@ func stashClusterHubOnly(meta *metav1.ObjectMeta, src *v1alpha2.StorageCluster) 
 		clear(meta, annoClusterKMSKMIPEndpoint)
 	}
 
+	if v := kmsTLSMinVersion(src.Spec.KMS); v != "" {
+		if err := stash(meta, annoClusterKMSTLSMinVersion, v); err != nil {
+			return err
+		}
+	} else {
+		clear(meta, annoClusterKMSTLSMinVersion)
+	}
+
 	// A threshold is stashed only when it does not fit the narrower type, so an
 	// ordinary percentage costs no annotation and an out-of-range one is not
 	// silently truncated.
@@ -514,6 +527,19 @@ func restoreClusterHubOnly(meta *metav1.ObjectMeta, dst *v1alpha2.StorageCluster
 	// wins over a stale stash rather than being silently overwritten by one.
 	if kmipEndpoint != "" && dst.Spec.KMS == nil {
 		dst.Spec.KMS = &v1alpha2.KMSSpec{KMIP: &v1alpha2.KMIPKMS{Endpoint: kmipEndpoint}}
+	}
+
+	var tlsMinVersion v1alpha2.KMSTLSVersion
+	if err := unstash(meta, annoClusterKMSTLSMinVersion, &tlsMinVersion); err != nil {
+		return err
+	}
+	if k := dst.Spec.KMS; k != nil && tlsMinVersion != "" {
+		switch {
+		case k.Vault != nil:
+			k.Vault.TLSMinVersion = tlsMinVersion
+		case k.KMIP != nil:
+			k.KMIP.TLSMinVersion = tlsMinVersion
+		}
 	}
 
 	if err := restoreWideThreshold(meta, annoClusterWarnThreshold, &dst.Spec.WarningThreshold); err != nil {
@@ -639,6 +665,19 @@ func kmsToHub(v *HashicorpVaultSettings) *v1alpha2.KMSSpec {
 		return nil
 	}
 	return &v1alpha2.KMSSpec{Vault: &v1alpha2.VaultKMS{Endpoint: v.BaseURL}}
+}
+
+// kmsTLSMinVersion is the TLS minimum of whichever provider k sets.
+func kmsTLSMinVersion(k *v1alpha2.KMSSpec) v1alpha2.KMSTLSVersion {
+	switch {
+	case k == nil:
+		return ""
+	case k.Vault != nil:
+		return k.Vault.TLSMinVersion
+	case k.KMIP != nil:
+		return k.KMIP.TLSMinVersion
+	}
+	return ""
 }
 
 func kmsFromHub(k *v1alpha2.KMSSpec) *HashicorpVaultSettings {

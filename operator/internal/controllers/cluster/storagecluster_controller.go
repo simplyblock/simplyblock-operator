@@ -1403,13 +1403,19 @@ func kmsConfig(kms *simplyblockv1alpha2.KMSSpec) (*atlascp.ClusterKMS, error) {
 		if err := atlasnet.ValidateExternalURL(kms.Vault.Endpoint); err != nil {
 			return nil, fmt.Errorf("spec.kms.vault.endpoint: %w", err)
 		}
-		return &atlascp.ClusterKMS{VaultEndpoint: kms.Vault.Endpoint}, nil
+		return &atlascp.ClusterKMS{
+			VaultEndpoint: kms.Vault.Endpoint,
+			TLSMinVersion: string(kms.Vault.TLSMinVersion),
+		}, nil
 	}
 	if kms.KMIP != nil && kms.KMIP.Endpoint != "" {
 		if err := atlasnet.ValidateExternalHostPort(kms.KMIP.Endpoint); err != nil {
 			return nil, fmt.Errorf("spec.kms.kmip.endpoint: %w", err)
 		}
-		return &atlascp.ClusterKMS{KMIPEndpoint: kms.KMIP.Endpoint}, nil
+		return &atlascp.ClusterKMS{
+			KMIPEndpoint:  kms.KMIP.Endpoint,
+			TLSMinVersion: string(kms.KMIP.TLSMinVersion),
+		}, nil
 	}
 	return nil, nil
 }

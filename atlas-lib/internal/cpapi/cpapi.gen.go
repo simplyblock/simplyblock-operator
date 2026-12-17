@@ -529,6 +529,24 @@ func (e KMIPKMSSettingsProvider) Valid() bool {
 	}
 }
 
+// Defines values for KMIPKMSSettingsTlsMinVersion.
+const (
+	KMIPKMSSettingsTlsMinVersionN12 KMIPKMSSettingsTlsMinVersion = "1.2"
+	KMIPKMSSettingsTlsMinVersionN13 KMIPKMSSettingsTlsMinVersion = "1.3"
+)
+
+// Valid indicates whether the value is a known member of the KMIPKMSSettingsTlsMinVersion enum.
+func (e KMIPKMSSettingsTlsMinVersion) Valid() bool {
+	switch e {
+	case KMIPKMSSettingsTlsMinVersionN12:
+		return true
+	case KMIPKMSSettingsTlsMinVersionN13:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for KMIPKeyDescriptorType.
 const (
 	KMIPKeyDescriptorTypeKmip KMIPKeyDescriptorType = "kmip"
@@ -1081,6 +1099,24 @@ const (
 func (e VaultKMSSettingsProvider) Valid() bool {
 	switch e {
 	case Vault:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for VaultKMSSettingsTlsMinVersion.
+const (
+	VaultKMSSettingsTlsMinVersionN12 VaultKMSSettingsTlsMinVersion = "1.2"
+	VaultKMSSettingsTlsMinVersionN13 VaultKMSSettingsTlsMinVersion = "1.3"
+)
+
+// Valid indicates whether the value is a known member of the VaultKMSSettingsTlsMinVersion enum.
+func (e VaultKMSSettingsTlsMinVersion) Valid() bool {
+	switch e {
+	case VaultKMSSettingsTlsMinVersionN12:
+		return true
+	case VaultKMSSettingsTlsMinVersionN13:
 		return true
 	default:
 		return false
@@ -2483,12 +2519,16 @@ type HubPathTrtype string
 
 // KMIPKMSSettings A KMIP-speaking key management appliance.
 type KMIPKMSSettings struct {
-	Provider  *KMIPKMSSettingsProvider `json:"provider,omitempty"`
-	ServerUrl string                   `json:"server_url"`
+	Provider      *KMIPKMSSettingsProvider      `json:"provider,omitempty"`
+	ServerUrl     string                        `json:"server_url"`
+	TlsMinVersion *KMIPKMSSettingsTlsMinVersion `json:"tls_min_version,omitempty"`
 }
 
 // KMIPKMSSettingsProvider defines model for KMIPKMSSettings.Provider.
 type KMIPKMSSettingsProvider string
+
+// KMIPKMSSettingsTlsMinVersion defines model for KMIPKMSSettings.TlsMinVersion.
+type KMIPKMSSettingsTlsMinVersion string
 
 // KMIPKeyDescriptor Keys held in a KMIP-speaking appliance, wrapped under a named key.
 type KMIPKeyDescriptor struct {
@@ -3351,16 +3391,20 @@ type ValidationError_Loc_Item struct {
 // VaultKMSSettings HashiCorp Vault (or an OpenBao-compatible server): a Transit mount
 // wraps/unwraps DEKs, a KV mount stores the wrapped ciphertext.
 type VaultKMSSettings struct {
-	BaseUrl             string                    `json:"base_url"`
-	CertRole            *string                   `json:"cert_role,omitempty"`
-	CredentialsCertRole *string                   `json:"credentials_cert_role,omitempty"`
-	KvMount             *string                   `json:"kv_mount,omitempty"`
-	Provider            *VaultKMSSettingsProvider `json:"provider,omitempty"`
-	TransitMount        *string                   `json:"transit_mount,omitempty"`
+	BaseUrl             string                         `json:"base_url"`
+	CertRole            *string                        `json:"cert_role,omitempty"`
+	CredentialsCertRole *string                        `json:"credentials_cert_role,omitempty"`
+	KvMount             *string                        `json:"kv_mount,omitempty"`
+	Provider            *VaultKMSSettingsProvider      `json:"provider,omitempty"`
+	TlsMinVersion       *VaultKMSSettingsTlsMinVersion `json:"tls_min_version,omitempty"`
+	TransitMount        *string                        `json:"transit_mount,omitempty"`
 }
 
 // VaultKMSSettingsProvider defines model for VaultKMSSettings.Provider.
 type VaultKMSSettingsProvider string
+
+// VaultKMSSettingsTlsMinVersion defines model for VaultKMSSettings.TlsMinVersion.
+type VaultKMSSettingsTlsMinVersion string
 
 // VolumeDTO defines model for VolumeDTO.
 type VolumeDTO struct {
