@@ -294,6 +294,16 @@ func (c *ClusterClient) GetVolumeSize(ctx context.Context, lvolID string) (strin
 	return size, err
 }
 
+// CheckVolume returns a 404 HTTPError when lvolID is gone. Unlike VolumeInfo it
+// needs no host NQN, which a volume with allowed hosts requires.
+func (c *ClusterClient) CheckVolume(ctx context.Context, lvolID string) error {
+	volume, err := c.API.getVolumeByUUID(ctx, c.poolID, lvolID)
+	if err == nil && volume.Status == "deleted" {
+		return &HTTPError{Method: http.MethodGet, StatusCode: http.StatusNotFound, Message: "volume is deleted"}
+	}
+	return err
+}
+
 // ListVolumes returns a list of volumes
 func (c *ClusterClient) ListVolumes(ctx context.Context) ([]*LvolResp, error) {
 	return c.API.listVolumes(ctx, c.poolID)
