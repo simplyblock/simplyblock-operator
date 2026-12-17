@@ -225,6 +225,12 @@ spec:
                               is no other machine to use, and the run includes them. An explicit false
                               keeps them out even then.
 
+                              Including them tolerates the taint that marks them,
+                              node-role.kubernetes.io/control-plane or the older
+                              node-role.kubernetes.io/master, on control-plane nodes only, and the
+                              draft adds that toleration for the ones it includes. Any other taint on
+                              them still needs an entry in Tolerations.
+
                               There is no field beside it for infrastructure nodes, because those are used
                               without asking: an OpenShift infra node is the tier a cluster's own
                               infrastructure runs on, and simplyblock storage is infrastructure. A fleet
@@ -823,13 +829,20 @@ spec:
                               Tolerations are what the probe pods tolerate, and what the draft states
                               for the storage nodes it proposes.
 
-                              A probe is pinned to its worker with spec.nodeName rather than scheduled
-                              onto it, which bypasses the scheduler and not the taints: a NoSchedule
-                              taint still keeps the pod off, and a NoExecute taint evicts one that
-                              landed. A fleet that dedicates machines to storage taints them, so a run
-                              against one that tolerates nothing inspects nothing. A worker carrying a
-                              NoSchedule or NoExecute taint that none of these tolerates is not
-                              inspected, and its WorkerDeclined event names that taint.
+                              A worker carrying a NoSchedule or NoExecute taint that none of these
+                              tolerates is not inspected, and its WorkerDeclined event names that taint.
+                              A probe is pinned to its worker with spec.nodeName, so only a NoExecute
+                              taint would stop the probe itself, but the storage-node DaemonSet is
+                              scheduled and lands on neither, so both effects decline the worker. A
+                              fleet that dedicates machines to storage taints them, so a run against one
+                              that tolerates nothing inspects nothing. PreferNoSchedule is ignored.
+
+                              Two kinds of taint are handled without an entry here. A run that includes
+                              control-plane nodes tolerates the control-plane taint on them, and the
+                              draft states that toleration for the ones it includes. A taint Kubernetes
+                              sets for a node condition, such as node.kubernetes.io/not-ready or
+                              node.kubernetes.io/memory-pressure, declines the worker until it clears,
+                              and tolerating one here would copy it onto every storage node.
 
                               They reach the draft as well, because the taints a run was allowed to
                               probe through are the taints the cluster it proposes has to live with.

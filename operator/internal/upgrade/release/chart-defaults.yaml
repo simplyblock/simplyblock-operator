@@ -242,19 +242,24 @@ discovery:
   # What the run's probe pods tolerate, in the ordinary Kubernetes shape.
   #
   # A fleet that dedicates machines to storage taints them, and a run that
-  # tolerates nothing inspects nothing. They reach the draft as well, because the
-  # taints a probe had to tolerate are the taints the storage nodes have to live
-  # with, so this is also what the storage-node DaemonSet ends up tolerating:
+  # tolerates nothing inspects nothing: a worker with a NoSchedule or NoExecute
+  # taint none of these tolerates is left out, and the run's WorkerDeclined
+  # event names the taint. They reach the draft as well, because the taints a
+  # probe had to tolerate are the taints the storage nodes have to live with, so
+  # this is also what the storage-node DaemonSet ends up tolerating:
   #
   #   tolerations:
   #     - key: storage.simplyblock.io/dedicated
   #       operator: Equal
   #       value: "true"
   #       effect: NoSchedule
-  #     - key: node.kubernetes.io/unreachable
-  #       operator: Exists
-  #       effect: NoExecute
-  #       tolerationSeconds: 300
+  #
+  # Two kinds of taint need no entry. The control-plane taint is tolerated on
+  # control-plane nodes when enableControlPlaneNodes includes them. The taints
+  # Kubernetes sets for a node condition (node.kubernetes.io/not-ready,
+  # unreachable, memory-pressure, and the like) are not worth tolerating: the
+  # worker is left out until the condition clears, and an entry here would be
+  # copied onto every storage node.
   # -- Tolerations of the discovery probe pods. They are copied into the draft, so the storage nodes
   # tolerate the same taints.
   tolerations: []
@@ -268,8 +273,13 @@ discovery:
   # control-plane node. Left false, the run still includes them on a cluster whose
   # every node is a control-plane node that also carries the worker role, which
   # is how OpenShift labels a compact cluster.
-  # -- Lets the discovery run inspect Kubernetes control plane nodes. Implied when every node is a
-  # control-plane node that also carries the worker role.
+  #
+  # Including them tolerates the node-role.kubernetes.io/control-plane (or the
+  # older node-role.kubernetes.io/master) taint that kubeadm and most
+  # distributions put on them, and the draft carries that toleration to the
+  # storage nodes. Any other taint on them still needs an entry in tolerations.
+  # -- Lets the discovery run inspect Kubernetes control plane nodes, tolerating their control-plane
+  # taint. Implied when every node is a control-plane node that also carries the worker role.
   enableControlPlaneNodes: false
 
   # Scan each worker's logical block devices instead of its NVMe devices. It
