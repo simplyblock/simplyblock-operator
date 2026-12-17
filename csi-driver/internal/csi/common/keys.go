@@ -53,6 +53,10 @@ const (
 	CtxExportService  = "export_service"
 	CtxExportPath     = "export_path"
 
+	// CtxNFSMountOptions carries comma-separated options added to a pNFS
+	// mount. The operator's S3 bucket delivery writes it.
+	CtxNFSMountOptions = "nfs_mount_options"
+
 	// AccessProtocolNFS is what CtxAccessProtocol carries for a pNFS volume,
 	// and the value the node branches on.
 	AccessProtocolNFS = "nfs"
