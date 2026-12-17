@@ -273,10 +273,17 @@ func TestHoldsDHCHAPSecret(t *testing.T) {
 // write takes the controller's path through the states in afterWrite, one per
 // state read, and the path is live again once they are used up, unless stuck
 // names it. It records every write and every return to live, in order.
+//
+// A controller in down is down from the start, reads connecting whether it was
+// written or not, and fails its writes with failWrite. onWrite, if set, runs
+// after each write.
 type pathSim struct {
 	afterWrite []string
 	stuck      map[nvme.ControllerID]bool
 	removed    map[nvme.ControllerID]bool
+	down       map[nvme.ControllerID]bool
+	failWrite  map[nvme.ControllerID]error
+	onWrite    func(ctrl nvme.ControllerID)
 
 	pending map[nvme.ControllerID][]string
 	written map[nvme.ControllerID]bool
@@ -289,6 +296,8 @@ func newPathSim(afterWrite ...string) *pathSim {
 		afterWrite: afterWrite,
 		stuck:      map[nvme.ControllerID]bool{},
 		removed:    map[nvme.ControllerID]bool{},
+		down:       map[nvme.ControllerID]bool{},
+		failWrite:  map[nvme.ControllerID]error{},
 		pending:    map[nvme.ControllerID][]string{},
 		written:    map[nvme.ControllerID]bool{},
 		back:       map[nvme.ControllerID]bool{},
@@ -298,14 +307,25 @@ func newPathSim(afterWrite ...string) *pathSim {
 func (s *pathSim) write(path, val string) error {
 	ctrl := nvme.ControllerID(filepath.Base(filepath.Dir(path)))
 	s.events = append(s.events, "write "+string(ctrl)+" "+filepath.Base(path))
+	if err := s.failWrite[ctrl]; err != nil {
+		return err
+	}
 	s.pending[ctrl] = slices.Clone(s.afterWrite)
 	s.written[ctrl] = true
 	s.back[ctrl] = false
-	return os.WriteFile(path, []byte(val), 0o600)
+	if err := os.WriteFile(path, []byte(val), 0o600); err != nil {
+		return err
+	}
+	if s.onWrite != nil {
+		s.onWrite(ctrl)
+	}
+	return nil
 }
 
 func (s *pathSim) state(ctrl nvme.Controller) (string, error) {
 	switch {
+	case s.down[ctrl.ID]:
+		return "connecting", nil
 	case !s.written[ctrl.ID]:
 		return "live", nil
 	case s.removed[ctrl.ID]:
@@ -404,29 +424,197 @@ func TestRefresh_StopsOnAPathThatDoesNotComeBack(t *testing.T) {
 	}
 }
 
-// Nothing is written while a path of the subsystem is down: the rekey of the
-// other one would leave the subsystem without a live path for a moment. The
-// state is read from sysfs.
-func TestRefresh_WritesNothingWhileAPathIsDown(t *testing.T) {
+// setState puts ctrl of the tree at root in the kernel state state.
+func setState(t *testing.T, root, ctrl, state string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(root, "class", "nvme", ctrl, "state"), []byte(state+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A path that is down still needs the new key, and more than any other: its
+// next reconnect presents the key it holds, and the target that switched
+// refuses the old one. Rocky 9.5 retries the refused key until ctrl_loss_tmo
+// and then removes the controller, 6.12 removes it at once. So every down
+// path is written, and none is waited for: a down path carries no I/O, and
+// its reconnect, not the write, authenticates it. A controller that is being
+// deleted, or is dead, never authenticates again and is left alone. The state
+// is read from sysfs.
+func TestRefresh_GivesEveryDownPathTheKey(t *testing.T) {
+	for state, want := range map[string]bool{
+		"connecting":       true,
+		"resetting":        true,
+		"deleting":         false,
+		"deleting (no IO)": false,
+		"dead":             false,
+	} {
+		t.Run(state, func(t *testing.T) {
+			root := loadSysfs(t, "healthy")
+			for _, ctrl := range []string{"nvme5", "nvme7"} {
+				authenticate(t, root, ctrl, oldSecret, oldCtrlSecret)
+				setState(t, root, ctrl, state)
+			}
+
+			rekeyed, err := fast(nil).Refresh(context.Background(), subsystemsOf(root), sharedNQN, rotatedKeys)
+			if err != nil {
+				t.Fatalf("Refresh with every path %s: %v", state, err)
+			}
+			if got := len(rekeyed) == 2; got != want || (!want && len(rekeyed) != 0) {
+				t.Fatalf("rekeyed %v with every path %s, want both: %v", rekeyed, state, want)
+			}
+			for _, ctrl := range []string{"nvme5", "nvme7"} {
+				secret, ctrlSecret := heldKeys(t, root, ctrl)
+				if got := secret == newSecret && ctrlSecret == newCtrlSecret; got != want {
+					t.Errorf("%s %s holds the new keys: %v, want %v", ctrl, state, got, want)
+				}
+			}
+		})
+	}
+}
+
+// addController gives the subsystem of the tree at root another controller,
+// to, a copy of its controller from, for the tests that need three paths.
+func addController(t *testing.T, root, subsystem, from, to string) {
+	t.Helper()
+	for _, dir := range []struct{ src, dst string }{
+		{filepath.Join(root, "class", "nvme", from), filepath.Join(root, "class", "nvme", to)},
+		{
+			filepath.Join(root, "class", "nvme-subsystem", subsystem, from),
+			filepath.Join(root, "class", "nvme-subsystem", subsystem, to),
+		},
+	} {
+		entries, err := os.ReadDir(dir.src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(dir.dst, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			if e.IsDir() {
+				continue
+			}
+			b, err := os.ReadFile(filepath.Join(dir.src, e.Name()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir.dst, e.Name()), b, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+// threePaths is the healthy tree with a third controller, nvme8, on the shared
+// subsystem, every controller holding the old keys, and the subsystem's
+// controllers in the order the resolver lists them.
+func threePaths(t *testing.T) (root string, ctrls []nvme.ControllerID) {
+	t.Helper()
+	root = loadSysfs(t, "healthy")
+	addController(t, root, "nvme-subsys5", "nvme7", "nvme8")
+	for _, ctrl := range []string{"nvme5", "nvme7", "nvme8"} {
+		authenticate(t, root, ctrl, oldSecret, oldCtrlSecret)
+	}
+	sub, err := subsystemsOf(root).ByNQN(context.Background(), sharedNQN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range sub.Controllers {
+		ctrls = append(ctrls, c.ID)
+	}
+	if len(ctrls) != 3 {
+		t.Fatalf("the shared subsystem has controllers %v, want three", ctrls)
+	}
+	return root, ctrls
+}
+
+// With paths down and paths live, the down ones are written first, since
+// their write takes nothing away, and the live ones after them, one at a
+// time: the second live one is not written until the first is live again.
+// The down path, listed last, is not waited for; it stays connecting, and a
+// wait for it would end the refresh with ErrRekeyedPathDown.
+func TestRefresh_WritesTheDownPathsFirstThenTheLiveOnesOneAtATime(t *testing.T) {
+	root, ctrls := threePaths(t)
+	sim := newPathSim("live", "connecting", "connecting")
+	down := ctrls[2]
+	sim.down[down] = true
+
+	rekeyed, err := sim.rekeyer().Refresh(context.Background(), subsystemsOf(root), sharedNQN, rotatedKeys)
+	if err != nil {
+		t.Fatalf("Refresh: %v", err)
+	}
+	if want := []nvme.ControllerID{down, ctrls[0], ctrls[1]}; !slices.Equal(rekeyed, want) {
+		t.Fatalf("rekeyed %v, want %v: the down path first, then the live ones", rekeyed, want)
+	}
+	downWritten := sim.index("write " + string(down) + " dhchap_ctrl_secret")
+	for _, live := range ctrls[:2] {
+		if i := sim.index("write " + string(live) + " dhchap_secret"); i < downWritten {
+			t.Errorf("live %s was written before down %s: %v", live, down, sim.events)
+		}
+	}
+	back := sim.index("live " + string(ctrls[0]))
+	if back < 0 || sim.index("write "+string(ctrls[1])+" dhchap_secret") < back {
+		t.Errorf("%s was written before %s was live again: %v", ctrls[1], ctrls[0], sim.events)
+	}
+	for _, ctrl := range ctrls {
+		if secret, ctrlSecret := heldKeys(t, root, string(ctrl)); secret != newSecret || ctrlSecret != newCtrlSecret {
+			t.Errorf("%s does not hold the new keys", ctrl)
+		}
+	}
+}
+
+// A live path that goes down while an earlier one is waited for is written as
+// a down one when its turn comes: it is not waited for, since it went down on
+// its own, and waiting would take it for a path whose key was refused.
+func TestRefresh_ALivePathThatWentDownMeanwhileIsWrittenAsADownOne(t *testing.T) {
+	root, ctrls := threePaths(t)
+	sim := newPathSim("live", "connecting")
+	sim.onWrite = func(ctrl nvme.ControllerID) {
+		if ctrl == ctrls[0] {
+			sim.down[ctrls[1]] = true
+		}
+	}
+
+	rekeyed, err := sim.rekeyer().Refresh(context.Background(), subsystemsOf(root), sharedNQN, rotatedKeys)
+	if err != nil {
+		t.Fatalf("Refresh: %v", err)
+	}
+	if len(rekeyed) != 3 {
+		t.Errorf("rekeyed %v, want all three controllers", rekeyed)
+	}
+	if secret, _ := heldKeys(t, root, string(ctrls[1])); secret != newSecret {
+		t.Errorf("%s, down when its turn came, was not given the new key", ctrls[1])
+	}
+}
+
+// A write to a down path can fail, the controller having been removed since
+// the subsystem was read, or the kernel refusing it. That path is no worse off
+// than before, and the others are not held back: the live ones are still
+// rekeyed, and the refresh reports the failure, naming the controller, so its
+// caller tries again.
+func TestRefresh_ADownPathWhoseWriteFailsHoldsNothingBack(t *testing.T) {
 	root := loadSysfs(t, "healthy")
 	for _, ctrl := range []string{"nvme5", "nvme7"} {
 		authenticate(t, root, ctrl, oldSecret, oldCtrlSecret)
 	}
-	state := filepath.Join(root, "class", "nvme", "nvme7", "state")
-	if err := os.WriteFile(state, []byte("connecting\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	var writes []string
-	write := func(path, _ string) error {
-		writes = append(writes, path)
-		return nil
-	}
+	sim := newPathSim("live", "connecting")
+	sim.down["nvme7"] = true
+	sim.failWrite["nvme7"] = errors.New("invalid argument")
 
-	rekeyed, err := fast(write).Refresh(context.Background(), subsystemsOf(root), sharedNQN, rotatedKeys)
-	if !errors.Is(err, ErrPathNotLive) {
-		t.Fatalf("Refresh = %v, want ErrPathNotLive", err)
+	rekeyed, err := sim.rekeyer().Refresh(context.Background(), subsystemsOf(root), sharedNQN, rotatedKeys)
+	if err == nil {
+		t.Fatal("a refresh whose write to a down path failed reported success")
 	}
-	if len(rekeyed) != 0 || len(writes) != 0 {
-		t.Errorf("rekeyed %v with writes %v while nvme7 was down, want none", rekeyed, writes)
+	if errors.Is(err, ErrRekeyedPathDown) {
+		t.Errorf("a failed write to a path that was down is reported as a refused key: %v", err)
+	}
+	if !strings.Contains(err.Error(), "nvme7") || !strings.Contains(err.Error(), "dhchap_secret") {
+		t.Errorf("the error does not name the down controller and the attribute: %v", err)
+	}
+	if !slices.Equal(rekeyed, []nvme.ControllerID{"nvme5"}) {
+		t.Errorf("rekeyed %v, want the live nvme5", rekeyed)
+	}
+	if secret, ctrlSecret := heldKeys(t, root, "nvme5"); secret != newSecret || ctrlSecret != newCtrlSecret {
+		t.Error("the live nvme5 was not rekeyed after the down nvme7's write failed")
 	}
 }

@@ -7,10 +7,10 @@
 // A hold kept only in the process ends with it, and a plugin restart is an
 // ordinary event: a crash, a DaemonSet rollout, or an operator who restarts the
 // plugin because a path went away. The restarted watcher's first sight of a
-// settled pool is a pass, and on a kernel that removed the refused controller
-// (6.12) the subsystem's remaining paths are all live, so the next one would be
-// given the key the target just refused and the subsystem would be left without
-// a usable path.
+// settled pool is a pass, which rekeys the subsystem's next live path whatever
+// state the refused one is in, removed (6.12) or still reconnecting (Rocky
+// 9.5), so the next one would be given the key the target just refused and the
+// subsystem would be left without a usable path.
 
 package keyrotation
 

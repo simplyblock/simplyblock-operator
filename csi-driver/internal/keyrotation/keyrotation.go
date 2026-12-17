@@ -53,22 +53,30 @@
 // connect string for the host NQN its controllers present, reads the pool list
 // again to confirm that the generation has not moved and no new rotation is
 // under way (the keys just fetched would be newer than the targets), and hands
-// the keys to nvmeof.Rekeyer, which rekeys the subsystem's controllers one
-// path at a time and waits for each to be live again before the next. Other
-// subsystems are not touched.
+// the keys to nvmeof.Rekeyer. It writes the subsystem's down paths first,
+// without waiting for them, since a down path carries no I/O and needs the key
+// for its next reconnect, and then rekeys the live ones one path at a time,
+// waiting for each to be live again before the next. A path stuck
+// reconnecting therefore holds back neither its own key nor the live paths'.
+// Other subsystems are not touched.
 //
-// A rekeyed path that does not come back means the target refused the key
-// although the control plane reported it switched. The pass ends there, the
-// pool is not recorded, and the pool is not rekeyed again at that generation
-// for haltAfterFailedPath. Without the hold, a kernel that removes a
-// controller on the first refused key (6.12) would leave the subsystem's other
-// paths all live on the next tick, and they would be rekeyed in turn.
+// A write to a down path that fails fails the pass, so the pool is not
+// recorded and the next tick tries again, but it does not hold the pool: the
+// path was down before, and no path that carried I/O was lost.
+//
+// A live path that does not come back after its rekey means the target
+// refused the key although the control plane reported it switched. The pass
+// ends there, the pool is not recorded, and the pool is not rekeyed again at
+// that generation for haltAfterFailedPath. Without the hold, the next tick
+// would rekey the subsystem's next live path with the same key, whether the
+// kernel removed the refused controller (6.12) or keeps retrying it
+// (Rocky 9.5).
 //
 // The hold is kept in a file on the host (holds.go), because a plugin restart
 // would otherwise end it and the restarted watcher's first pass would rekey
 // the next path. It is written before a subsystem's keys are, so a plugin that
 // dies while it waits for a rekeyed path leaves it behind too, and it is
-// dropped once every path written to came back.
+// dropped once every live path written to came back.
 package keyrotation
 
 import (
@@ -374,9 +382,10 @@ func (w *Watcher) rekeyPool(
 // rekeySubsystem fetches the keys the control plane issues host for the
 // subsystem now, and writes them into the subsystem's controllers.
 //
-// The pool is held before the first write and released once every path
-// written to came back. A path that did not, or whose wait the plugin's
-// shutdown cut short, keeps the pool held from that moment on.
+// The pool is held before the first write and released once every live path
+// written to came back; down paths are not waited for. A live path that did
+// not come back, or a write whose wait the plugin's shutdown cut short, keeps
+// the pool held from that moment on.
 func (w *Watcher) rekeySubsystem(
 	ctx context.Context, client poolClient, key poolKey, generation int64, subsystemNQN, lvolID, host string,
 ) error {

@@ -732,3 +732,82 @@ func TestTick_UnreadableHoldsHoldEveryPool(t *testing.T) {
 	tick(t, w)
 	assertGeneration(t, root, rotatingPool, 2, rotatingControllers)
 }
+
+// downPaths makes w see the controllers in down as reconnecting, whatever key
+// they hold, as paths whose storage node dropped them are.
+func downPaths(w *Watcher, down ...string) {
+	states := map[bool]string{true: "connecting", false: "live"}
+	w.rekeyer.State = func(ctrl nvme.Controller) (string, error) {
+		return states[slices.Contains(down, string(ctrl.ID))], nil
+	}
+}
+
+// A path that is down when the pool settles is given the new key with the
+// others: its next reconnect presents the key it holds, and the targets that
+// switched refuse the old one. That includes a subsystem whose every path is
+// down, and a path stuck reconnecting does not keep its subsystem's live
+// paths on the old key either. The pass succeeds and leaves no hold, so the
+// pool is recorded and the next tick asks for nothing.
+func TestTick_APathThatIsDownIsGivenTheKey(t *testing.T) {
+	root := node(t)
+	cp := newFakeControlPlane()
+	w := watcherOn(root, cp)
+	tick(t, w)
+
+	// nvme7 is one of the shared subsystem's two paths, nvme3 and nvme6 are
+	// both of the plain subsystem's.
+	downPaths(w, "nvme7", "nvme3", "nvme6")
+	cp.rotate(false)
+	tick(t, w)
+	assertGeneration(t, root, rotatingPool, 2, rotatingControllers)
+
+	cp.reset()
+	tick(t, w)
+	if len(cp.connections) != 0 {
+		t.Errorf("the pool was not recorded after its down paths were rekeyed: fetched %v", cp.connections)
+	}
+	cp.rotate(false)
+	restarted := watcherOn(root, cp)
+	tick(t, restarted)
+	assertGeneration(t, root, rotatingPool, 3, rotatingControllers)
+}
+
+// A down path whose write fails holds nothing back: the pool's other paths
+// are rekeyed, live ones included. The pass fails, so the pool is not
+// recorded, but it is not held either, since no path that carried I/O was
+// lost, and the next tick writes the path that failed.
+func TestTick_ADownPathWhoseWriteFailsIsRetriedWithoutAHold(t *testing.T) {
+	root := node(t)
+	cp := newFakeControlPlane()
+	w := watcherOn(root, cp)
+	tick(t, w)
+
+	downPaths(w, "nvme7")
+	attrs := []string{"dhchap_secret", "dhchap_ctrl_secret"}
+	for _, attr := range attrs {
+		if err := os.Chmod(nvmetest.SysfsPath(root, "/sys/class/nvme/nvme7/"+attr), 0o400); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cp.rotate(false)
+	err := w.Tick(context.Background())
+	if err == nil {
+		if os.Geteuid() == 0 {
+			t.Skip("root writes a read-only file")
+		}
+		t.Fatal("a tick whose write to a down path failed reported success")
+	}
+	if errors.Is(err, nvmeof.ErrRekeyedPathDown) {
+		t.Errorf("a failed write to a down path is reported as a refused key: %v", err)
+	}
+	assertGeneration(t, root, rotatingPool, 2, []string{"nvme5", "nvme3", "nvme6"})
+	assertGeneration(t, root, rotatingPool, 1, []string{"nvme7"})
+
+	for _, attr := range attrs {
+		if err := os.Chmod(nvmetest.SysfsPath(root, "/sys/class/nvme/nvme7/"+attr), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tick(t, w)
+	assertGeneration(t, root, rotatingPool, 2, rotatingControllers)
+}

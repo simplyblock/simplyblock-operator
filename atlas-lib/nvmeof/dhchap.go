@@ -38,18 +38,11 @@ type DHCHAPKeys struct {
 	CtrlSecret string
 }
 
-var (
-	// ErrPathNotLive is returned when a controller of the subsystem was not
-	// live when a rekey was due. Nothing is written then: a rekey takes its
-	// path down for a moment, and with another path already down that moment
-	// could leave the subsystem with none.
-	ErrPathNotLive = errors.New("a path of the subsystem is not live")
-	// ErrRekeyedPathDown is returned when a controller that was just rekeyed
-	// did not stay live again within the timeout, or was removed. The target
-	// most likely refused the new key, so the refresh stops there and leaves
-	// the subsystem's other paths on the key they hold.
-	ErrRekeyedPathDown = errors.New("a rekeyed path did not come back live")
-)
+// ErrRekeyedPathDown is returned when a controller that was live when it was
+// rekeyed did not stay live again within the timeout, or was removed. The
+// target most likely refused the new key, so the refresh stops there and
+// leaves the subsystem's other live paths on the key they hold.
+var ErrRekeyedPathDown = errors.New("a rekeyed path did not come back live")
 
 // Default pacing of a Rekeyer.
 const (
@@ -96,8 +89,9 @@ func RefreshDHCHAPKeys(
 	return Rekeyer{}.Refresh(ctx, subs, subsystemNQN, keys)
 }
 
-// Refresh gives every controller of the subsystem subsystemNQN the keys, one
-// controller at a time, and returns the controllers it wrote to.
+// Refresh gives every controller of the subsystem subsystemNQN the keys, the
+// ones that are down first and then the live ones one at a time, and returns
+// the controllers it wrote to.
 //
 // A rotation switches the target to the new key, and SPDK holds one key per
 // host, so from then on the target accepts only the new key. A controller that
@@ -116,13 +110,28 @@ func RefreshDHCHAPKeys(
 // target already serves, and Refresh limits the damage when that does not
 // hold:
 //
-//   - nothing is written while any controller of the subsystem is not live
-//     (ErrPathNotLive);
-//   - after a controller is rekeyed, the next one is not touched until the
-//     rekeyed one has stayed live for Settle, within LiveTimeout;
-//   - a rekeyed controller that does not come back, or is removed, ends the
-//     refresh (ErrRekeyedPathDown), and the controllers after it keep the key
-//     they hold.
+//   - the controllers that are down, reconnecting or resetting, are written
+//     first, and none of them is waited for. A down path carries no I/O, so
+//     its write takes nothing away, and it needs the key more than any other:
+//     its next reconnect presents whatever key it holds, and the target that
+//     switched refuses the old one. The kernel's re-authentication skips a
+//     controller that is not live, and the reconnect authenticates with the
+//     key just written. A write to one that fails is reported, and does not
+//     stop the others or the live ones;
+//   - then the live controllers, one at a time: after one is rekeyed, the
+//     next one is not touched until the rekeyed one has stayed live for
+//     Settle, within LiveTimeout. Down paths do not hold this back, so a path
+//     stuck reconnecting for as long as its ctrl_loss_tmo does not keep the
+//     subsystem's live paths on a key the target no longer accepts;
+//   - a live controller that does not come back after its rekey, or is
+//     removed, ends the refresh (ErrRekeyedPathDown), and the live controllers
+//     after it keep the key they hold;
+//   - a controller that is being deleted, or is dead, is left alone: it never
+//     authenticates again.
+//
+// The state a controller is in right before its write decides whether it is
+// waited for, so a live controller that went down while an earlier one was
+// waited for is written as a down one.
 //
 // Only what can and has to change is written:
 //
@@ -161,22 +170,59 @@ func (r Rekeyer) Refresh(
 		return nil, fmt.Errorf("refresh the DHCHAP keys of %s: %w", subsystemNQN, err)
 	}
 
-	var rekeyed []nvme.ControllerID
+	// The controllers that need a write, down ones first. Everything is read
+	// before anything is written, so a controller that cannot be read fails
+	// the refresh before it changed anything.
+	var down, live []dueRekey
 	for _, ctrl := range sub.Controllers {
-		if err := ctx.Err(); err != nil {
-			return rekeyed, fmt.Errorf("refresh the DHCHAP keys of %s: %w", subsystemNQN, err)
-		}
 		if keys.HostNQN != "" && ctrl.HostNQN != keys.HostNQN {
 			continue
 		}
-		wrote, err := r.rekeyController(ctx, sub.Controllers, ctrl, keys)
-		if wrote {
-			rekeyed = append(rekeyed, ctrl.ID)
-		}
+		due, err := dueWrites(ctrl, keys)
 		if err != nil {
-			return rekeyed, fmt.Errorf("refresh the DHCHAP keys of %s: controller %s: %w",
-				subsystemNQN, ctrl.ID, err)
+			return nil, fmt.Errorf("refresh the DHCHAP keys of %s: controller %s: %w", subsystemNQN, ctrl.ID, err)
 		}
+		if len(due) == 0 {
+			continue
+		}
+		state, err := r.state(ctrl)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			// Removed since the subsystem was read.
+			continue
+		case err != nil:
+			return nil, fmt.Errorf("refresh the DHCHAP keys of %s: controller %s: read the state: %w",
+				subsystemNQN, ctrl.ID, err)
+		case state == controllerLive:
+			live = append(live, dueRekey{ctrl, due})
+		case !finished(state):
+			down = append(down, dueRekey{ctrl, due})
+		}
+	}
+
+	var rekeyed []nvme.ControllerID
+	var failures []error
+	for i, p := range append(down, live...) {
+		if err := ctx.Err(); err != nil {
+			failures = append(failures, err)
+			break
+		}
+		wrote, err := r.rekeyController(ctx, p)
+		if wrote {
+			rekeyed = append(rekeyed, p.ctrl.ID)
+		}
+		if err == nil {
+			continue
+		}
+		failures = append(failures, fmt.Errorf("controller %s: %w", p.ctrl.ID, err))
+		// A down path that could not be written takes nothing away from the
+		// others. Anything that went wrong with a live one ends the refresh.
+		if i >= len(down) || errors.Is(err, ErrRekeyedPathDown) || ctx.Err() != nil {
+			break
+		}
+	}
+	if err := errors.Join(failures...); err != nil {
+		return rekeyed, fmt.Errorf("refresh the DHCHAP keys of %s: %w", subsystemNQN, err)
 	}
 	return rekeyed, nil
 }
@@ -193,17 +239,35 @@ const (
 
 type attrWrite struct{ name, value string }
 
-// rekeyController writes the keys ctrl does not hold yet, host secret first,
-// and waits for it to be live again. It reports whether it wrote anything.
-func (r Rekeyer) rekeyController(
-	ctx context.Context, siblings []nvme.Controller, ctrl nvme.Controller, keys DHCHAPKeys,
-) (bool, error) {
-	due, err := dueWrites(ctrl, keys)
-	if err != nil || len(due) == 0 {
-		return false, err
+// dueRekey is a controller and the attributes it has to be written.
+type dueRekey struct {
+	ctrl nvme.Controller
+	due  []attrWrite
+}
+
+// finished reports whether a controller in the kernel state state will never
+// connect again, so that a key written into it would never be presented.
+func finished(state string) bool {
+	switch state {
+	case "deleting", "deleting (no IO)", "dead":
+		return true
 	}
-	if err := r.allLive(siblings); err != nil {
-		return false, err
+	return false
+}
+
+// rekeyController writes the keys p.ctrl does not hold yet, host secret first.
+// A controller that is live right before the write is waited for until it is
+// live again; one that is down is not, since its reconnect, not the write,
+// authenticates it. It reports whether it wrote anything.
+func (r Rekeyer) rekeyController(ctx context.Context, p dueRekey) (bool, error) {
+	state, err := r.state(p.ctrl)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("read the state: %w", err)
+	case finished(state):
+		return false, nil
 	}
 	write := r.write
 	if write == nil {
@@ -211,19 +275,19 @@ func (r Rekeyer) rekeyController(
 	}
 	wrote := false
 	var writeErr error
-	for _, w := range due {
-		if err := write(filepath.Join(ctrl.SysfsPath, w.name), w.value); err != nil {
+	for _, w := range p.due {
+		if err := write(filepath.Join(p.ctrl.SysfsPath, w.name), w.value); err != nil {
 			writeErr = fmt.Errorf("write %s: %w", w.name, err)
 			break
 		}
 		wrote = true
 	}
-	if !wrote {
-		return false, writeErr
+	if !wrote || state != controllerLive {
+		return wrote, writeErr
 	}
 	// Even a half-written pair started a re-authentication, so the path is
 	// waited for either way.
-	return true, errors.Join(writeErr, r.waitLive(ctx, ctrl))
+	return true, errors.Join(writeErr, r.waitLive(ctx, p.ctrl))
 }
 
 // dueWrites is the attributes of ctrl that have to be written for it to hold
@@ -247,20 +311,6 @@ func dueWrites(ctrl nvme.Controller, keys DHCHAPKeys) ([]attrWrite, error) {
 		due = append(due, attr)
 	}
 	return due, nil
-}
-
-// allLive fails unless every controller of the subsystem is live now.
-func (r Rekeyer) allLive(ctrls []nvme.Controller) error {
-	for _, c := range ctrls {
-		state, err := r.state(c)
-		if err != nil {
-			return fmt.Errorf("read the state of controller %s: %w: %w", c.ID, err, ErrPathNotLive)
-		}
-		if state != controllerLive {
-			return fmt.Errorf("controller %s is %s: %w", c.ID, state, ErrPathNotLive)
-		}
-	}
-	return nil
 }
 
 // waitLive waits until ctrl has stayed live for Settle, and fails with
