@@ -54,8 +54,10 @@ Caller pipes through `nindent N`.
   secret:
     # simplyblock-ca-bundle-tls is issued in the release namespace by the chart's
     # ClusterIssuer, so pods can mount it. The CA secret itself lives in the
-    # cert-manager namespace and is not directly mountable from here.
+    # cert-manager namespace and is not directly mountable from here. Optional
+    # because the operator creates the issuer that signs it.
     secretName: simplyblock-ca-bundle-tls
+    optional: true
     items:
     - key: ca.crt
       path: ca.crt
