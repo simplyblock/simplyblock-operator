@@ -11,6 +11,7 @@ import (
 
 	ginkgo "github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	storagev1 "k8s.io/api/storage/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
@@ -243,6 +244,9 @@ func deleteMultiPvcsAndTestPodWithMultiPvcs(ns string) {
 // components, not test resources, so they use the global nameSpace /
 // systemNamespace rather than a per-It namespace.
 //
+// waitForControllerReady polls until the controller StatefulSet can serve
+// (controllerServes) or until timeout.
+//
 //nolint:unparam // e2e helper; timeout kept for call-site readability
 func waitForControllerReady(c kubernetes.Interface, timeout time.Duration) error {
 	ns := nameSpace
@@ -255,12 +259,93 @@ func waitForControllerReady(c kubernetes.Interface, timeout time.Duration) error
 			if err != nil {
 				return false, err
 			}
-			return sts.Status.Replicas == sts.Status.ReadyReplicas, nil
+			return controllerServes(ctx, c, sts)
 		})
 	if err != nil {
 		return fmt.Errorf("controller StatefulSet %q not ready within %s: %w", controllerStsName, timeout, err)
 	}
 	return nil
+}
+
+// controllerServes reports whether the controller serves with every replica it
+// can have: each replica is Ready unless it cannot be, and at least one is.
+//
+// A replica cannot be Ready on a node that is not Ready, and the StatefulSet
+// keeps it there until the node is removed; the sidecars and the plugin elect
+// one leader per lease, so a Ready standby serves meanwhile. Nor can a replica
+// the scheduler has no node for (required anti-affinity with fewer eligible
+// nodes than replicas, controller-ha.md). Any other replica that is not Ready,
+// a crash-looping one on a Ready node, fails the check: "one Ready is enough"
+// passed with two of three crash-looping (review on #1190).
+func controllerServes(ctx context.Context, c kubernetes.Interface, sts *appsv1.StatefulSet) (bool, error) {
+	selector, err := metav1.LabelSelectorAsSelector(sts.Spec.Selector)
+	if err != nil {
+		return false, err
+	}
+	pods, err := c.CoreV1().Pods(sts.Namespace).List(ctx, metav1.ListOptions{LabelSelector: selector.String()})
+	if err != nil {
+		return false, err
+	}
+	nodeReady, err := readyNodes(ctx, c)
+	if err != nil {
+		return false, err
+	}
+	ready := 0
+	for i := range pods.Items {
+		pod := &pods.Items[i]
+		switch {
+		case podReady(pod):
+			ready++
+		case pod.Spec.NodeName == "" || !nodeReady[pod.Spec.NodeName]:
+			// Cannot be Ready: no node to run on, or its node is lost.
+		default:
+			return false, nil
+		}
+	}
+	return ready > 0, nil
+}
+
+// readyNodes maps every node's name to whether it is Ready.
+func readyNodes(ctx context.Context, c kubernetes.Interface) (map[string]bool, error) {
+	nodes, err := c.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, err
+	}
+	ready := make(map[string]bool, len(nodes.Items))
+	for i := range nodes.Items {
+		ready[nodes.Items[i].Name] = nodeIsReady(&nodes.Items[i])
+	}
+	return ready, nil
+}
+
+// daemonPodNode is the node a DaemonSet pod is for: the one it is bound to, or,
+// before the scheduler binds it, the one its node affinity names.
+func daemonPodNode(pod *corev1.Pod) string {
+	if pod.Spec.NodeName != "" {
+		return pod.Spec.NodeName
+	}
+	if pod.Spec.Affinity == nil || pod.Spec.Affinity.NodeAffinity == nil ||
+		pod.Spec.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution == nil {
+		return ""
+	}
+	for _, term := range pod.Spec.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms {
+		for _, field := range term.MatchFields {
+			if field.Key == "metadata.name" && len(field.Values) == 1 {
+				return field.Values[0]
+			}
+		}
+	}
+	return ""
+}
+
+// nodeIsReady reports whether the node's Ready condition is True.
+func nodeIsReady(node *corev1.Node) bool {
+	for _, condition := range node.Status.Conditions {
+		if condition.Type == corev1.NodeReady {
+			return condition.Status == corev1.ConditionTrue
+		}
+	}
+	return false
 }
 
 //nolint:unparam // e2e helper; timeout kept for call-site readability
@@ -271,16 +356,62 @@ func waitForNodeServerReady(c kubernetes.Interface, timeout time.Duration) error
 	}
 	err := wait.PollUntilContextTimeout(context.Background(), 3*time.Second, timeout, true,
 		func(ctx context.Context) (bool, error) {
-			ds, err := c.AppsV1().DaemonSets(ns).Get(ctx, nodeDsName, metav1.GetOptions{})
-			if err != nil {
-				return false, err
-			}
-			return ds.Status.NumberReady == ds.Status.DesiredNumberScheduled, nil
+			return nodeServerReady(ctx, c, ns)
 		})
 	if err != nil {
 		return fmt.Errorf("node DaemonSet %q not ready within %s: %w", nodeDsName, timeout, err)
 	}
 	return nil
+}
+
+// nodeServerReady reports whether the node plugin runs Ready on every Ready
+// node it is scheduled to. A plugin pod on a node that is not Ready is left
+// out: it cannot be Ready while its node is lost, and no volume is staged
+// there meanwhile. A Ready node still missing its pod, or with the pod not
+// Ready, keeps the answer false.
+func nodeServerReady(ctx context.Context, c kubernetes.Interface, ns string) (bool, error) {
+	ds, err := c.AppsV1().DaemonSets(ns).Get(ctx, nodeDsName, metav1.GetOptions{})
+	if err != nil {
+		return false, err
+	}
+	selector, err := metav1.LabelSelectorAsSelector(ds.Spec.Selector)
+	if err != nil {
+		return false, err
+	}
+	pods, err := c.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{LabelSelector: selector.String()})
+	if err != nil {
+		return false, err
+	}
+	nodeReady, err := readyNodes(ctx, c)
+	if err != nil {
+		return false, err
+	}
+	onLostNodes, readyOnReadyNodes := int32(0), int32(0)
+	for i := range pods.Items {
+		pod := &pods.Items[i]
+		// An unbound pod is the pod of the node its affinity names: not Ready
+		// yet for a Ready node, left out for a lost one. A pod naming no node
+		// at all is counted as not Ready (review on #1190: it was counted as
+		// one on a lost node).
+		if target := daemonPodNode(pod); target != "" && !nodeReady[target] {
+			onLostNodes++
+			continue
+		}
+		if !podReady(pod) {
+			return false, nil
+		}
+		readyOnReadyNodes++
+	}
+	// Every Ready node the DaemonSet wants must run a Ready pod. The DaemonSet
+	// controller drops a lost node from its counts a little after the node is
+	// lost (on cluster_81 within a minute): once it has, it schedules fewer pods
+	// than exist and the desired count already leaves the lost nodes out;
+	// before, their pods are subtracted here.
+	want := ds.Status.DesiredNumberScheduled
+	if int32(len(pods.Items)) <= ds.Status.CurrentNumberScheduled {
+		want -= onLostNodes
+	}
+	return readyOnReadyNodes > 0 && readyOnReadyNodes >= want, nil
 }
 
 // waitForTestPodReady polls until podName in ns is Running with every
