@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -32,8 +33,9 @@ import (
 	"github.com/simplyblock/csi-driver/internal/nfsexport"
 )
 
-// aliasDir is where the kernel looks for the device the layout names.
-const aliasDir = "/dev/disk/by-id"
+// aliasDir is where the kernel looks for the device the layout names. A variable
+// so a test can stage without root.
+var aliasDir = "/dev/disk/by-id"
 
 // aliasPrefix is `nvme-eui.`, not `nvme-eui64.`. The kernel builds the path as
 // "/dev/disk/by-id/%s%*phN" and tries dm-uuid-mpath-0x, wwn-0x, then this. A
@@ -64,6 +66,22 @@ const aliasPrefix = "nvme-eui."
 // is not mistaken for a dead one, bounded enough that it does not hang this
 // node the same way.
 var nfsMountOptions = []string{"vers=4.2", "soft", "timeo=100", "retrans=2"}
+
+// nfsMountOptionsFor returns the options for the mount staged at stagingPath.
+//
+// A bucket is served by several gateway pods, each through its own node's
+// mount, and S3 promises that a completed write is visible to the next
+// request. With cached attributes, a gateway reports the size an object had
+// before another gateway replaced it, so a bucket mount caches none.
+//
+// The path decides, so a dead mount restaged by publish keeps the option.
+func nfsMountOptionsFor(stagingPath string) []string {
+	options := slices.Clone(nfsMountOptions)
+	if strings.HasPrefix(filepath.Clean(stagingPath), s3BucketStagingRoot+"/") {
+		options = append(options, "actimeo=0")
+	}
+	return options
+}
 
 // aliasPath is where the alias for a namespace goes.
 func aliasPath(nguid string) string {
@@ -222,7 +240,7 @@ func stagePNFS(
 		return fmt.Errorf("pnfs: creating %s: %w", stagingPath, err)
 	}
 	source := nfsSource(serviceAddress, exportPath)
-	if err := mounter.Mount(source, stagingPath, "nfs", nfsMountOptions); err != nil {
+	if err := mounter.Mount(source, stagingPath, "nfs", nfsMountOptionsFor(stagingPath)); err != nil {
 		return fmt.Errorf("pnfs: mounting %s at %s: %w", source, stagingPath, err)
 	}
 

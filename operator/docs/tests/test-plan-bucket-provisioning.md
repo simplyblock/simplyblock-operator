@@ -59,6 +59,15 @@ File: `operator/internal/controllers/objectstore/s3bucket_naming_unit_test.go`
 
 ~~U-19 `mountHolderNameFor`~~ **Moved.** The deterministic `target_path` naming this scenario covered is now `DeliverBucket`'s own concern inside `csi-driver` (`W-11`), not this reconciler's. A replacement scenario belongs in `csi-driver`'s own test suite, not here.
 
+### Bucket Mount Options (§5.2)
+
+File: `csi-driver/internal/csi/node/pnfs_test.go`
+
+| #    | Scenario                                                                                                                                                                                                                                         | Type       | Test                                           |
+|------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------|------------------------------------------------|
+| U-22 | A bucket is staged → its NFS mount carries `actimeo=0` and every ordinary pNFS option. Regression: 2026-12-17-s3-gateway-stale-head (e2e run 49980156596: a HEAD through one gateway returned the size from before an overwrite through another) | Regression | `TestABucketMountDoesNotCacheAttributes`       |
+| U-23 | An ordinary pNFS volume is staged → its NFS mount keeps the kernel's attribute caching                                                                                                                                                           | Negative   | `TestAnOrdinaryPNFSMountKeepsAttributeCaching` |
+
 ### Observability (§10)
 
 File: `operator/internal/controllers/objectstore/collector_test.go`
