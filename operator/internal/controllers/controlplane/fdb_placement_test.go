@@ -83,7 +83,8 @@ func isRequired(t *testing.T, cluster *unstructured.Unstructured, class string) 
 
 func decide(t *testing.T, cp *simplyblockv1alpha2.ControlPlane, objects ...client.Object) fdbSpread {
 	t.Helper()
-	spread, err := decideFDBSpread(context.Background(), newClient(t, objects...), cp)
+	spread, err := decideFDBSpread(context.Background(), newClient(t, objects...), cp,
+		coordinatorCount(foundationDBSpecOf(cp)))
 	if err != nil {
 		t.Fatalf("decideFDBSpread: %v", err)
 	}
