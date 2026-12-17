@@ -36,8 +36,7 @@ type mockVolume struct {
 	// storage_node_id.
 	HostID string
 
-	// RestrictsHosts makes the volume answer connect as one with allowed hosts
-	// does: 400 for a request that names no host NQN.
+	// RestrictsHosts makes connect refuse a request without a host NQN.
 	RestrictsHosts bool
 
 	// ReplicationPolicyID is the policy this volume currently follows, ""
@@ -548,14 +547,7 @@ func (m *mockSBCLI) handleVolumeConnect(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if volume.RestrictsHosts && r.URL.Query().Get("host_nqn") == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{
-			"detail": "Volume " + volumeID + " has allowed hosts configured; --host-nqn is required"})
-		return
-	}
-	// The control plane keeps the record of a deleted volume for a while, and
-	// answers a connect to it as it does one to a volume that does not exist.
-	if volume.status() == "deleted" {
-		writeJSON(w, http.StatusNotFound, map[string]string{"detail": "Failed to find volume"})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"detail": "--host-nqn is required"})
 		return
 	}
 	writeJSON(w, http.StatusOK, []map[string]any{{
