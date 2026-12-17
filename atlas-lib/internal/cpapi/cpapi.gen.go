@@ -1807,6 +1807,7 @@ type ClusterParams struct {
 	ProvCapWarn                 *int                     `json:"prov_cap_warn,omitempty"`
 	QpairCount                  *int                     `json:"qpair_count,omitempty"`
 	RaidDevices                 *bool                    `json:"raid_devices,omitempty"`
+	SingleNodeSeed              *bool                    `json:"single_node_seed,omitempty"`
 	SnodeApiService             *string                  `json:"snode_api_service,omitempty"`
 	SpdkProxyService            *string                  `json:"spdk_proxy_service,omitempty"`
 	SpdkProxyTlsSecret          *string                  `json:"spdk_proxy_tls_secret,omitempty"`
@@ -42962,6 +42963,9 @@ func ParseClustersStoragePoolsSnapshotsAllocatedBlocksApiV2ClustersClusterIdStor
 	case rsp.StatusCode == 409:
 		break // No content-type
 
+	case rsp.StatusCode == 416:
+		break // No content-type
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
 		var dest HTTPValidationError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -43005,6 +43009,9 @@ func ParseClustersStoragePoolsSnapshotsChangedBlocksApiV2ClustersClusterIdStorag
 		break // No content-type
 
 	case rsp.StatusCode == 409:
+		break // No content-type
+
+	case rsp.StatusCode == 416:
 		break // No content-type
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
@@ -43725,6 +43732,9 @@ func ParseClustersStoragePoolsVolumesReplicationFailoverApiV2ClustersClusterIdSt
 	}
 
 	switch {
+	case rsp.StatusCode == 200:
+		break // No content-type
+
 	case rsp.StatusCode == 204:
 		break // No content-type
 

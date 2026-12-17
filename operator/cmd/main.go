@@ -586,10 +586,12 @@ func main() {
 		os.Exit(1)
 	}
 	ctrlMgr := gatedManager{Manager: mgr, gate: webhookGate.open}
+	var configuredCAChain prerequisites.CAChain
 	if caChain {
+		configuredCAChain = prerequisites.CAChain{RootIssuer: caRootIssuer, CreateRoot: caCreateRoot}
 		if err := mgr.Add(&prerequisites.CAChainKeeper{
 			Client:    mgr.GetClient(),
-			Chain:     prerequisites.CAChain{RootIssuer: caRootIssuer, CreateRoot: caCreateRoot},
+			Chain:     configuredCAChain,
 			Namespace: operatorNamespace,
 			Interval:  time.Minute,
 		}); err != nil {
@@ -851,6 +853,7 @@ func main() {
 
 		NUMAPluginImage: os.Getenv(controlplanecontroller.NUMAPluginImageEnv),
 		OpenShift:       isOpenShift,
+		CAChain:         configuredCAChain,
 	}).SetupWithManager(ctrlMgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "ControlPlane")
 		os.Exit(1)

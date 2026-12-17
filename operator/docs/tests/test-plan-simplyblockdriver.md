@@ -90,6 +90,13 @@ File: `operator/internal/controllers/driver/simplyblockdriver_controller_unit_te
 | U-114 | A non-Ubuntu host, or one without `os-release`, is left alone and exits 0            | Negative | `TestNVMeTCPGuardLeavesOtherHostsAlone`                |
 | U-115 | `maxAttachedVolumesPerWorker` reaches the node plugin's flag, not the controller     | Positive | `TestAttachedVolumeLimitReachesOnlyTheNodePlugin`      |
 | U-116 | No limit renders no flag, so the node plugin's template is unchanged                 | Negative | `TestNoAttachedVolumeLimitRendersNothing`              |
+| U-118 | The controller StatefulSet keeps its serviceName, selector, and default policy       | Boundary | `TestTheControllerStaysAnUpdatableStatefulSet`         |
+| U-119 | Every controller sidecar elects in the pod's namespace, with `POD_NAMESPACE` defined | Positive | `TestEveryControllerSidecarElectsALeader`              |
+| U-120 | The controller plugin elects for the label watcher and names itself by its pod       | Positive | `TestTheControllerPluginElectsForItsOwnWork`           |
+| U-121 | Replicas carry required anti-affinity on `kubernetes.io/hostname`                    | Positive | `TestControllerReplicasAreSpreadAcrossNodes`           |
+| U-122 | The disruption budget allows one controller pod down at a time                       | Positive | `TestControllerDisruptionBudgetAllowsOneAtATime`       |
+| U-123 | The leader-election Role grants Leases only, bound to the controller account         | Negative | `TestTheLeaderElectionRoleCoversLeasesOnly`            |
+| U-124 | The set carries the StatefulSet, budget, and Lease Role                              | Positive | `TestTheObjectSetCarriesTheHAObjects`                  |
 
 `U-44` holds the boundary design §4.1 draws. The `csi-snapshotter` sidecar is part
 of this driver's controller plugin, and the detection applies to the cluster's
