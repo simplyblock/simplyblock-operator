@@ -18,7 +18,7 @@ import (
 func renderedNodeEnv(cluster *simplyblockv1alpha2.StorageCluster) map[string]string {
 	node := &simplyblockv1alpha2.StorageNode{
 		Spec: simplyblockv1alpha2.StorageNodeSpec{
-			Config: simplyblockv1alpha2.StorageNodeConfig{DeviceNames: []string{"/dev/nvme0n1"}},
+			Config: simplyblockv1alpha2.StorageNodeConfig{DeviceNames: &[]string{"/dev/nvme0n1"}},
 		},
 	}
 	out := map[string]string{}

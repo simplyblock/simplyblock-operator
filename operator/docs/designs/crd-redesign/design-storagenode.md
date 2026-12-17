@@ -343,6 +343,29 @@ cluster is not (§3.4). One field still carries both spellings, because a node's
 devices are one set however each of them was reached and the cluster is what says
 which spelling that set is written in.
 
+**Unset and empty are two statements, so the field is a pointer.** Unset is no
+filter: the configure is passed no `--pci-allowed` or `--blk-names` and takes
+every eligible device of the worker (as narrowed by the deprecated filters). A
+device a restart or a migration adds is among them already, so the operator
+leaves an unset list unset; listing the device would narrow the node to it and
+lose the rest at its next pod start. An empty list names no device, which the
+configure cannot be told, because an empty filter is no filter: admission takes
+it only on a multi-attach cluster whose journals are LUNs on the array, where a
+node uses no local device, and the per-node configuration writes no entry for
+such a node elsewhere. A non-empty list is exactly those devices.
+
+**A device is claimed by one cluster on a worker.** A node claims the devices of
+its list and of the deprecated `pcieAllowList`, every device of the worker when
+it lists neither, and nothing when its list is empty. A StorageNode create, a
+Migrate onto a worker and a Restart adding devices are refused when a node of
+another cluster on the worker claims one of the devices, and the StorageNodeOps
+controller asks again right before it commits them (before the restart, before
+the list, and in Migrate's Preparing step), because a node created on the
+worker after the operation was admitted passed its own check while the devices
+were not listed yet. A check and a write across objects cannot exclude that race
+outright; Dynamic Resource Allocation, which allocates a device to one claim
+atomically, is the mechanism that would.
+
 **A generated deployment writes the persistent path, not the kernel one.** Both
 are device paths and the field takes either, but they answer different questions.
 `/dev/sdb` names whichever disk the kernel found second this boot: on the QEMU
@@ -629,6 +652,8 @@ compares the node's sizing against the cluster it is joining and rejects a misma
 | `config.sizing.vcpuCount`                                  | It differs from the cluster's stamp value                                 |
 | `config.sizing.minHugePagesSize`                           | It differs from the cluster's stamp value, an unset value included        |
 | `config.deviceNames`                                       | An entry is of a class other than the cluster's `spec.deviceClass`        |
+| `config.deviceNames`                                       | It is an empty list and the cluster's journals are not LUNs on the array  |
+| `config.deviceNames`, `config.pcieAllowList`               | A node of another cluster on the worker claims one of the devices         |
 | `config.pcieAllowList`, `config.pcieDenyList`, `pcieModel` | Any of them is set and the cluster's `spec.deviceClass` is `LogicalBlock` |
 
 **The device rows are the cluster's layout reaching down one level.** An entry is

@@ -272,10 +272,19 @@ type StorageNodeConfig struct {
 	// controller folds the deprecated pcieAllowList into it. The webhook
 	// refuses a change from anyone else; an immutability marker would refuse the
 	// migration too.
+	//
+	// Unset and empty mean different things, which is why the field is a
+	// pointer. Unset is no filter: the node takes every eligible device of its
+	// worker, as narrowed by the deprecated filters, and a device the operator
+	// adds is already among them, so the list stays unset. An empty list names
+	// no device, which the backend cannot be told (an empty filter is no
+	// filter), so the webhook admits it only on a multi-attach cluster whose
+	// journals are LUNs on the array, where a node uses no local device. A
+	// non-empty list is exactly these devices.
 	// +kubebuilder:validation:items:Pattern=`^([0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]|/dev/[a-zA-Z0-9._:/-]+|[a-zA-Z0-9._-]+)$`
 	// +optional
 	// +simplyblock:operatorManaged
-	DeviceNames []string `json:"deviceNames,omitempty"`
+	DeviceNames *[]string `json:"deviceNames,omitempty"`
 
 	// PcieAllowList selects devices by PCI address. Each entry is a PCI address
 	// in domain:bus:device.function form, such as 0000:3b:00.0.

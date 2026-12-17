@@ -37,7 +37,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"slices"
 
 	admissionv1 "k8s.io/api/admission/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -45,6 +44,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/deviceclaim"
 )
 
 // +kubebuilder:webhook:path=/validate-storage-simplyblock-io-v1alpha2-storagenodeops,mutating=false,failurePolicy=fail,sideEffects=None,groups=storage.simplyblock.io,resources=storagenodeops,verbs=create;delete,versions=v1alpha2,name=vstoragenodeops.simplyblock.io,admissionReviewVersions=v1
@@ -149,18 +149,20 @@ func (v *StorageNodeOpsValidator) admitMigration(
 		return response
 	}
 
-	devices := append(slices.Clone(node.Spec.Config.DeviceNames), params.NewSsdPcie...)
-	claims, err := claimedDevices(ctx, v.Client, params.TargetWorkerNode, client.ObjectKeyFromObject(node),
-		node.Spec.ClusterRef, devices)
+	// A node that lists no device takes every eligible device wherever it
+	// runs, so it brings all of the target's devices there.
+	claim := deviceclaim.Of(&node.Spec.Config).With(params.NewSsdPcie...)
+	conflicts, err := deviceclaim.Conflicts(ctx, v.Client, params.TargetWorkerNode,
+		client.ObjectKeyFromObject(node), node.Spec.ClusterRef, claim)
 	if err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
 	}
-	if len(claims) > 0 {
+	if len(conflicts) > 0 {
 		return admission.Denied(fmt.Sprintf(
-			"migrating StorageNode %s onto worker %s brings %s there; a device is listed by one "+
+			"migrating StorageNode %s onto worker %s brings %s there; a device is claimed by one "+
 				"cluster on a worker, or both clusters' nodes claim it as theirs. Bind the node's "+
-				"devices on a worker no other cluster's node lists, or take them off the other node first",
-			client.ObjectKeyFromObject(node), params.TargetWorkerNode, describeClaims(claims)))
+				"devices on a worker no other cluster's node claims, or take them off the other node first",
+			client.ObjectKeyFromObject(node), params.TargetWorkerNode, deviceclaim.Describe(conflicts)))
 	}
 	return admission.Allowed("")
 }
@@ -185,17 +187,17 @@ func (v *StorageNodeOpsValidator) admitRestart(
 		return response
 	}
 
-	claims, err := claimedDevices(ctx, v.Client, node.Spec.WorkerNode, client.ObjectKeyFromObject(node),
-		node.Spec.ClusterRef, added)
+	conflicts, err := deviceclaim.Conflicts(ctx, v.Client, node.Spec.WorkerNode,
+		client.ObjectKeyFromObject(node), node.Spec.ClusterRef, deviceclaim.Listing(added))
 	if err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
 	}
-	if len(claims) > 0 {
+	if len(conflicts) > 0 {
 		return admission.Denied(fmt.Sprintf(
-			"restarting StorageNode %s would add %s on worker %s; a device is listed by one "+
+			"restarting StorageNode %s would add %s on worker %s; a device is claimed by one "+
 				"cluster on a worker, or both clusters' nodes claim it as theirs. Take it off the other "+
-				"node first, or add a device no other cluster's node of the worker lists",
-			client.ObjectKeyFromObject(node), describeClaims(claims), node.Spec.WorkerNode))
+				"node first, or add a device no other cluster's node of the worker claims",
+			client.ObjectKeyFromObject(node), deviceclaim.Describe(conflicts), node.Spec.WorkerNode))
 	}
 	return admission.Allowed("")
 }

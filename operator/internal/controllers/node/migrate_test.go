@@ -332,6 +332,7 @@ func TestAPromoteIsRefusedWhileTheNodeIsNotBack(t *testing.T) {
 func TestThePromoteIsFollowedByTheTopologyRepoint(t *testing.T) {
 	api := aControlPlane()
 	r, apiClient := anOpsWorld(t, api, aWorker(opsTarget, true))
+	listingDevices(t, apiClient, "0000:02:00.0")
 	ops := aRelocation()
 	ops.Spec.Migrate.NewSsdPcie = []string{"0000:04:00.0"}
 
@@ -355,10 +356,9 @@ func TestThePromoteIsFollowedByTheTopologyRepoint(t *testing.T) {
 		t.Errorf("the node still names worker %q, so Kubernetes and the control plane disagree",
 			node.Spec.WorkerNode)
 	}
-	if len(node.Spec.Config.DeviceNames) != 1 ||
-		node.Spec.Config.DeviceNames[0] != "0000:04:00.0" {
+	if got := node.Spec.Config.Devices(); len(got) != 2 || got[1] != "0000:04:00.0" {
 		t.Errorf("the device list is %v, want the drives the migration bound on the target",
-			node.Spec.Config.DeviceNames)
+			node.Spec.Config.Devices())
 	}
 }
 

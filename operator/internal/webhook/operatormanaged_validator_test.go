@@ -134,9 +134,22 @@ func TestAnOmittedFieldAndItsZeroValueAreNoChange(t *testing.T) {
 	oldNode := map[string]any{"apiVersion": "storage.simplyblock.io/v1alpha2", "kind": "StorageNode",
 		"spec": map[string]any{"clusterRef": "c"}}
 	newNode := map[string]any{"apiVersion": "storage.simplyblock.io/v1alpha2", "kind": "StorageNode",
-		"spec": map[string]any{"clusterRef": "c", "workerNode": "", "config": map[string]any{"deviceNames": []any{}}}}
+		"spec": map[string]any{"clusterRef": "c", "workerNode": "", "config": map[string]any{"pcieAllowList": []any{}}}}
 	if resp := v.Handle(context.Background(), updateRequest(t, nodeGVK, testUser, oldNode, newNode)); !resp.Allowed {
 		t.Fatalf("an explicit zero value was read as a change: %s", resp.Result.Message)
+	}
+}
+
+// spec.config.deviceNames is the exception: unset takes every eligible device
+// and an empty list names none, so writing one over the other is a change.
+func TestAnEmptyDeviceListIsAChangeFromAnUnsetOne(t *testing.T) {
+	v := operatorManagedValidator(t)
+	oldNode := map[string]any{"apiVersion": "storage.simplyblock.io/v1alpha2", "kind": "StorageNode",
+		"spec": map[string]any{"clusterRef": "c"}}
+	newNode := map[string]any{"apiVersion": "storage.simplyblock.io/v1alpha2", "kind": "StorageNode",
+		"spec": map[string]any{"clusterRef": "c", "config": map[string]any{"deviceNames": []any{}}}}
+	if resp := v.Handle(context.Background(), updateRequest(t, nodeGVK, testUser, oldNode, newNode)); resp.Allowed {
+		t.Fatal("an empty spec.config.deviceNames written over an unset one was admitted from a user")
 	}
 }
 

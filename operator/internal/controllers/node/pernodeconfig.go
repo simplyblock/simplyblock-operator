@@ -74,12 +74,31 @@ func (w *Workload) ReconcileConfig(
 				"set spec.maxSubsystemCount and spec.vcpuCount", cluster.Name)
 	}
 
+	// A node stating an empty device list names no device, and an entry cannot
+	// say so: an empty filter takes every eligible device. The webhook refuses
+	// such a node outside an array-journal cluster, and this holds its entry
+	// back rather than write the opposite of what it states, while the other
+	// workers' entries are written.
 	data := map[string]string{}
+	var unrenderable []string
 	for i := range nodes {
+		if nodes[i].Spec.Config.SelectsNoDevice() && !cluster.Spec.MultiAttach.JournalOnLUN() {
+			unrenderable = append(unrenderable, nodes[i].Name)
+			continue
+		}
 		data[nodes[i].Spec.WorkerNode] = renderNodeConfig(cluster, &nodes[i])
 	}
 
-	return w.applyConfigMap(ctx, cluster, data)
+	if err := w.applyConfigMap(ctx, cluster, data); err != nil {
+		return err
+	}
+	if len(unrenderable) > 0 {
+		return fmt.Errorf("nodes %s state an empty spec.config.deviceNames, which names no device; "+
+			"a node's configuration cannot take none, so their workers' entries are not written. "+
+			"Recreate them with the devices listed, or with the field unset for every eligible device",
+			strings.Join(unrenderable, ", "))
+	}
+	return nil
 }
 
 // CloneWorkerConfig copies one worker's entry onto another, merging any drives a
@@ -205,7 +224,7 @@ func renderNodeConfig(
 	fmt.Fprintf(&entry, "MAX_SUBSYS_COUNT=%s\n", ptr.StringOrDefault(cluster.Spec.MaxSubsystemCount, ""))
 	fmt.Fprintf(&entry, "MAX_HUGE_PAGES_SIZE=%s\n", utils.ShellQuote(config.Sizing.MinHugePagesSize))
 	fmt.Fprintf(&entry, "VCPU_COUNT=%s\n", ptr.StringOrDefault(config.Sizing.VCPUCount, ""))
-	addresses, names := splitDeviceNames(config.DeviceNames)
+	addresses, names := splitDeviceNames(config.Devices())
 	// The PCI addresses among the device names and the deprecated allow list
 	// are one allow list. The controller folds the allow list into the device
 	// names, and until it has, neither may silently drop the other.
@@ -352,6 +371,12 @@ func mergeAllowedIntoEntry(entry string, added []string) string {
 }
 
 // mergeIntoEntryList adds devices to one comma-separated list of an entry.
+//
+// A list that is empty, or absent from an entry that predates it, is no filter:
+// the configure is passed no --pci-allowed or --blk-names and takes every
+// eligible device, the added ones among them. Writing them into it would turn
+// "every device" into "these devices" and leave the node one drive, so it is
+// left as it is.
 func mergeIntoEntryList(entry, variable string, added []string) string {
 	if len(added) == 0 {
 		return entry
@@ -363,13 +388,14 @@ func mergeIntoEntryList(entry, variable string, added []string) string {
 			continue
 		}
 		existing := parseShellList(strings.TrimPrefix(line, prefix))
+		if len(existing) == 0 {
+			return entry
+		}
 		merged := mergePCIAddresses(existing, added)
 		lines[i] = prefix + utils.ShellQuote(strings.Join(merged, ","))
 		return strings.Join(lines, "\n")
 	}
-	// The entry predates the field. Appending it is what a node whose list was
-	// empty needs, and the init container reads the last assignment.
-	return entry + prefix + utils.ShellQuote(strings.Join(mergePCIAddresses(nil, added), ",")) + "\n"
+	return entry
 }
 
 // parseShellList reads back a comma-separated value this file wrote, stripping the

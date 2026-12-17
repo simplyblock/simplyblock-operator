@@ -792,7 +792,7 @@ func (r *ClusterDeploymentConfigReconciler) buildNode(
 				// rather than to treat it as part of an initial layout. A growth
 				// document is exactly that case.
 				Expand:      expansionOf(config),
-				DeviceNames: devicesOf(group),
+				DeviceNames: listedDevicesOf(group),
 				// The NICs are the node's own: a fleet's workers do not agree on
 				// what their NICs are called, and the node-add is made per node.
 				MgmtInterface:  group.MgmtInterface,
@@ -896,6 +896,17 @@ func expansionOf(config *simplyblockv1alpha2.ClusterDeploymentConfig) *bool {
 		return nil
 	}
 	return ptr.To(true)
+}
+
+// listedDevicesOf is the group's devices as a node's spec.config.deviceNames:
+// unset when the group names none, which leaves the node every eligible device
+// of its worker. An empty list would name no device.
+func listedDevicesOf(group simplyblockv1alpha2.NodeGroup) *[]string {
+	devices := devicesOf(group)
+	if len(devices) == 0 {
+		return nil
+	}
+	return &devices
 }
 
 // devicesOf expands a group's device selection into the one list a node carries.

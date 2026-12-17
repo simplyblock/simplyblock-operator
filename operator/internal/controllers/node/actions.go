@@ -30,10 +30,12 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/simplyblock/atlas/statemachine"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/deviceclaim"
 )
 
 // perform runs one step of one action and reports whether it has finished.
@@ -133,6 +135,17 @@ func (r *StorageNodeOpsReconciler) request(
 			return false, err
 		}
 		call = func() error {
+			if added := params.NewSsdPcie; len(added) > 0 {
+				node, err := r.node(ctx, ops)
+				if err != nil {
+					return err
+				}
+				if err := r.refuseClaimedDevices(ctx, node, node.Spec.WorkerNode,
+					deviceclaim.Listing(added), "the restart would add "+strings.Join(added, ", "),
+					"The restart was not issued. Take the devices off the other node, or add others"); err != nil {
+					return err
+				}
+			}
 			return answered(r.API.RestartNode(ctx, clusterID, nodeID, params),
 				ActionDeferred, "the restart of node "+ops.Spec.NodeRef, "")
 		}
@@ -216,6 +229,18 @@ func (r *StorageNodeOpsReconciler) await(
 	// plane made of it. Listing is idempotent, so a pass that crashed after it
 	// lists nothing new.
 	if ops.Spec.Action == simplyblockv1alpha2.StorageNodeOpsActionRestart {
+		if added := addedDevices(ops); len(added) > 0 {
+			node, err := r.node(ctx, ops)
+			if err != nil {
+				return false, err
+			}
+			if err := r.refuseClaimedDevices(ctx, node, node.Spec.WorkerNode, deviceclaim.Listing(added),
+				"node "+node.Name+" is back online with "+strings.Join(added, ", "),
+				"They are not listed in its spec.config.deviceNames, so its next start does not "+
+					"configure them. Take them off the other node, then restart with them again"); err != nil {
+				return false, err
+			}
+		}
 		if err := r.listNodeDevices(ctx, ops, addedDevices(ops)); err != nil {
 			return false, err
 		}

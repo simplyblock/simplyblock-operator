@@ -44,6 +44,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/deviceclaim"
 )
 
 // matchPolicy=Equivalent is load-bearing rather than a default worth inheriting.
@@ -115,18 +116,27 @@ func (v *StorageNodeValidator) admitCreate(
 	if denial := deviceClassDenial(&node.Spec.Config, &cluster); denial != "" {
 		return admission.Denied(denial)
 	}
+	if denial := noDeviceDenial(&node.Spec.Config, &cluster); denial != "" {
+		return admission.Denied(denial)
+	}
 	// A device is one cluster's, whoever writes the node: the operator creating
 	// a node from a document is held to it as much as a user.
-	claims, err := claimedDevices(ctx, v.Client, node.Spec.WorkerNode,
-		client.ObjectKeyFromObject(node), node.Spec.ClusterRef, node.Spec.Config.DeviceNames)
+	claim := deviceclaim.Of(&node.Spec.Config)
+	conflicts, err := deviceclaim.Conflicts(ctx, v.Client, node.Spec.WorkerNode,
+		client.ObjectKeyFromObject(node), node.Spec.ClusterRef, claim)
 	if err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
 	}
-	if len(claims) > 0 {
+	if len(conflicts) > 0 {
+		what := "spec.config.deviceNames lists"
+		if claim.Every {
+			what = "spec.config.deviceNames is unset, so the node takes every eligible device of its " +
+				"worker, and that includes"
+		}
 		return admission.Denied(fmt.Sprintf(
-			"spec.config.deviceNames lists %s on worker %s; a device is listed by one "+
-				"cluster on a worker, or both clusters' nodes claim it as theirs",
-			describeClaims(claims), node.Spec.WorkerNode))
+			"%s %s on worker %s; a device is claimed by one cluster on a worker, or both "+
+				"clusters' nodes claim it as theirs",
+			what, deviceclaim.Describe(conflicts), node.Spec.WorkerNode))
 	}
 	if denial := dataInterfacesDenial(&node.Spec.Config, &cluster); denial != "" {
 		return admission.Denied(denial)
@@ -237,10 +247,28 @@ func equalIndex(old, new *int32) bool {
 // one's rate (§3.1). So every entry of a node's list is of its cluster's class,
 // a list holding both is rejected, and so is a list of the class the cluster is
 // not.
+// noDeviceDenial refuses an empty spec.config.deviceNames on a node that
+// needs a local device. An empty list names no device, and the node's
+// configure cannot be told to take none: an empty filter is no filter, and the
+// node would take every eligible device of the worker, the opposite of what it
+// states. A multi-attach node whose journal is a LUN on the array uses no local
+// device, and an empty list is what describes it.
+func noDeviceDenial(
+	config *simplyblockv1alpha2.StorageNodeConfig, cluster *simplyblockv1alpha2.StorageCluster,
+) string {
+	if !config.SelectsNoDevice() || cluster.Spec.MultiAttach.JournalOnLUN() {
+		return ""
+	}
+	return "spec.config.deviceNames is an empty list, which names no device, and a storage " +
+		"node's configure cannot be told to take none (an empty filter takes every eligible " +
+		"device). Leave the field unset to use every eligible device of the worker, or list " +
+		"the devices"
+}
+
 func deviceClassDenial(
 	config *simplyblockv1alpha2.StorageNodeConfig, cluster *simplyblockv1alpha2.StorageCluster,
 ) string {
-	if denial := deviceSpellingDenial("spec.config.deviceNames", config.DeviceNames, cluster); denial != "" {
+	if denial := deviceSpellingDenial("spec.config.deviceNames", config.Devices(), cluster); denial != "" {
 		return denial
 	}
 

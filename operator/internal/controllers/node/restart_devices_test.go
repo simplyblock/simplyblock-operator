@@ -39,7 +39,7 @@ func opsNodeDevices(t *testing.T, apiClient client.Client) []string {
 	if err := apiClient.Get(context.Background(), key, &node); err != nil {
 		t.Fatalf("reading the node: %v", err)
 	}
-	return node.Spec.Config.DeviceNames
+	return node.Spec.Config.Devices()
 }
 
 // nodeDevices reads a node's device list back from the API server.
@@ -49,7 +49,7 @@ func nodeDevices(t *testing.T, apiClient client.Client, name string) []string {
 	if err := apiClient.Get(context.Background(), client.ObjectKey{Namespace: opsNamespace, Name: name}, &node); err != nil {
 		t.Fatalf("reading node %s: %v", name, err)
 	}
-	return node.Spec.Config.DeviceNames
+	return node.Spec.Config.Devices()
 }
 
 // aNodeOf is another storage node on a worker, of the given cluster, listing the
@@ -59,7 +59,7 @@ func aNodeOf(name, cluster, worker string, devices ...string) *simplyblockv1alph
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: opsNamespace},
 		Spec:       simplyblockv1alpha2.StorageNodeSpec{ClusterRef: cluster, WorkerNode: worker},
 	}
-	node.Spec.Config.DeviceNames = devices
+	node.Spec.Config.DeviceNames = listedDevices(devices)
 	return node
 }
 
@@ -78,7 +78,7 @@ func listingDevices(t *testing.T, apiClient client.Client, devices ...string) {
 	if err := apiClient.Get(context.Background(), key, &node); err != nil {
 		t.Fatalf("reading the node: %v", err)
 	}
-	node.Spec.Config.DeviceNames = devices
+	node.Spec.Config.DeviceNames = listedDevices(devices)
 	if err := apiClient.Update(context.Background(), &node); err != nil {
 		t.Fatalf("listing the node's devices: %v", err)
 	}

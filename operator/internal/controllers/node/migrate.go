@@ -41,6 +41,7 @@ import (
 	"github.com/simplyblock/atlas/ptr"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/deviceclaim"
 )
 
 // performMigrateStep runs one step of the relocation.
@@ -107,6 +108,16 @@ func (r *StorageNodeOpsReconciler) migratePrepare(
 	}
 	if !workerReady(&worker) {
 		return false, fatalf("target worker %s is not Ready", target)
+	}
+
+	// The devices the migration brings onto the target are asked about again,
+	// here, where the migration can still stop: past Promoting it has no abort
+	// edge.
+	claim := deviceclaim.Of(&node.Spec.Config).With(addedDevices(ops)...)
+	if err := r.refuseClaimedDevices(ctx, node, target, claim,
+		"migrating node "+node.Name+" brings devices",
+		"The migration stops before the node moves"); err != nil {
+		return false, err
 	}
 
 	// The target's per-node configuration is written before it is labeled, so the
@@ -269,7 +280,7 @@ func (r *StorageNodeOpsReconciler) repointTopology(
 ) error {
 	patch := client.MergeFrom(node.DeepCopy())
 	node.Spec.WorkerNode = target
-	node.Spec.Config.DeviceNames = mergePCIAddresses(node.Spec.Config.DeviceNames, newSsdPcie)
+	listDevices(&node.Spec.Config, newSsdPcie)
 	if err := r.Patch(ctx, node, patch); err != nil {
 		return fmt.Errorf("re-point node %s onto worker %s: %w", node.Name, target, err)
 	}
@@ -342,19 +353,36 @@ func (r *StorageNodeOpsReconciler) listNodeDevices(
 			peer.Spec.WorkerNode != node.Spec.WorkerNode) {
 			continue
 		}
-		existing := peer.Spec.Config.DeviceNames
-		merged := mergePCIAddresses(slices.Clone(existing), devices)
-		if len(merged) == len(existing) {
+		before := peer.DeepCopy()
+		if !listDevices(&peer.Spec.Config, devices) {
 			continue
 		}
-		patch := client.MergeFromWithOptions(peer.DeepCopy(), client.MergeFromWithOptimisticLock{})
-		peer.Spec.Config.DeviceNames = merged
+		patch := client.MergeFromWithOptions(before, client.MergeFromWithOptimisticLock{})
 		if err := r.Patch(ctx, peer, patch); err != nil {
 			return fmt.Errorf("list the devices the restart of node %s adds on node %s: %w",
 				node.Name, peer.Name, err)
 		}
 	}
 	return nil
+}
+
+// listDevices adds devices to the node's list and reports whether that changed
+// it. A node that lists no device takes every eligible device of its worker,
+// the added ones among them, so its list stays unset: listing them would narrow
+// it to them (and a node filtered by the deprecated model or size filters to
+// them alone). A node with only the deprecated allow list gets a list, which
+// the render and the fold merge with the allow list.
+func listDevices(config *simplyblockv1alpha2.StorageNodeConfig, devices []string) bool {
+	if len(devices) == 0 || config.SelectsEveryDevice() {
+		return false
+	}
+	existing := config.Devices()
+	merged := mergePCIAddresses(slices.Clone(existing), devices)
+	if config.DeviceNames != nil && len(merged) == len(existing) {
+		return false
+	}
+	config.SetDevices(merged)
+	return true
 }
 
 // mergePCIAddresses adds the devices a migration bound (PCI addresses or device

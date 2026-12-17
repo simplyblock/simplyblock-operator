@@ -52,7 +52,7 @@ func anotherNode(name, worker string, devices ...string) *simplyblockv1alpha2.St
 		n.Name = name
 		n.Spec.ClusterRef = otherCluster
 		n.Spec.WorkerNode = worker
-		n.Spec.Config.DeviceNames = devices
+		n.Spec.Config.DeviceNames = listedDevices(devices)
 	})
 }
 
@@ -62,7 +62,7 @@ func aSlotNode(name, worker string, devices ...string) *simplyblockv1alpha2.Stor
 	return testNode(func(n *simplyblockv1alpha2.StorageNode) {
 		n.Name = name
 		n.Spec.WorkerNode = worker
-		n.Spec.Config.DeviceNames = devices
+		n.Spec.Config.DeviceNames = listedDevices(devices)
 	})
 }
 
@@ -86,7 +86,7 @@ func TestADeviceAnotherNodeOfTheWorkerListsIsRefused(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			validator := validatorFor(t, tc.cluster, anotherNode("sn-0", "worker-2", tc.theirs))
 			node := testNode(func(n *simplyblockv1alpha2.StorageNode) {
-				n.Spec.Config.DeviceNames = []string{tc.ours}
+				n.Spec.Config.SetDevices([]string{tc.ours})
 			})
 
 			for _, user := range []string{someoneElse, operatorUser} {
@@ -109,7 +109,7 @@ func TestADeviceAnotherNodeOfTheWorkerListsIsRefused(t *testing.T) {
 func TestTheSameDeviceNameOnAnotherWorkerIsAdmitted(t *testing.T) {
 	validator := validatorFor(t, nodeTestCluster(nil), anotherNode("sn-0", "worker-1", "0000:5e:00.0"))
 	node := testNode(func(n *simplyblockv1alpha2.StorageNode) {
-		n.Spec.Config.DeviceNames = []string{"0000:5e:00.0"}
+		n.Spec.Config.SetDevices([]string{"0000:5e:00.0"})
 	})
 
 	response := validator.Handle(context.Background(), createReq(t, node, someoneElse))
@@ -123,7 +123,7 @@ func TestTheSameDeviceNameOnAnotherWorkerIsAdmitted(t *testing.T) {
 func TestNodesOfAWorkerWithDisjointDevicesAreAdmitted(t *testing.T) {
 	validator := validatorFor(t, nodeTestCluster(nil), anotherNode("sn-0", "worker-2", "0000:5e:00.0"))
 	node := testNode(func(n *simplyblockv1alpha2.StorageNode) {
-		n.Spec.Config.DeviceNames = []string{"0000:5f:00.0"}
+		n.Spec.Config.SetDevices([]string{"0000:5f:00.0"})
 	})
 
 	response := validator.Handle(context.Background(), createReq(t, node, someoneElse))
@@ -139,7 +139,7 @@ func TestNodesOfOneClusterOnAWorkerShareItsList(t *testing.T) {
 	validator := validatorFor(t, nodeTestCluster(nil),
 		aSlotNode("sn-0", "worker-2", "0000:5e:00.0", "0000:5f:00.0"))
 	node := testNode(func(n *simplyblockv1alpha2.StorageNode) {
-		n.Spec.Config.DeviceNames = []string{"0000:5e:00.0", "0000:5f:00.0"}
+		n.Spec.Config.SetDevices([]string{"0000:5e:00.0", "0000:5f:00.0"})
 	})
 
 	for _, user := range []string{someoneElse, operatorUser} {
@@ -158,7 +158,7 @@ func TestANodeBeingDeletedClaimsNoDevice(t *testing.T) {
 	leaving.Finalizers = []string{"storage.simplyblock.io/test"}
 	validator := validatorFor(t, nodeTestCluster(nil), leaving)
 	node := testNode(func(n *simplyblockv1alpha2.StorageNode) {
-		n.Spec.Config.DeviceNames = []string{"0000:5e:00.0"}
+		n.Spec.Config.SetDevices([]string{"0000:5e:00.0"})
 	})
 
 	response := validator.Handle(context.Background(), createReq(t, node, someoneElse))
@@ -182,7 +182,7 @@ func TestNodesThatCannotBeListedAreAnError(t *testing.T) {
 			},
 		}).Build()
 	node := testNode(func(n *simplyblockv1alpha2.StorageNode) {
-		n.Spec.Config.DeviceNames = []string{"0000:5e:00.0"}
+		n.Spec.Config.SetDevices([]string{"0000:5e:00.0"})
 	})
 
 	response := validator.Handle(context.Background(), createReq(t, node, someoneElse))
@@ -231,7 +231,7 @@ func migrationOf(t *testing.T, newDevices ...string) admission.Request {
 // that a node of the target lists would be claimed twice there.
 func TestAMigrationOntoAWorkerWhoseNodeListsTheDevicesIsRefused(t *testing.T) {
 	moving := testNode(func(n *simplyblockv1alpha2.StorageNode) {
-		n.Spec.Config.DeviceNames = []string{"0000:5e:00.0"}
+		n.Spec.Config.SetDevices([]string{"0000:5e:00.0"})
 	})
 	for _, tc := range []struct {
 		name       string
@@ -262,7 +262,7 @@ func TestAMigrationOntoAWorkerWhoseNodeListsTheDevicesIsRefused(t *testing.T) {
 // not the one that matters.
 func TestAMigrationOntoAWorkerWithOtherDevicesIsAdmitted(t *testing.T) {
 	moving := testNode(func(n *simplyblockv1alpha2.StorageNode) {
-		n.Spec.Config.DeviceNames = []string{"0000:5e:00.0"}
+		n.Spec.Config.SetDevices([]string{"0000:5e:00.0"})
 	})
 	validator := opsValidatorFor(t, nodeTestCluster(nil), moving,
 		anotherNode("sn-7", "worker-3", "0000:5f:00.0"),
@@ -358,7 +358,7 @@ func TestARestartAddingADeviceAnotherNodeOfTheWorkerListsIsRefused(t *testing.T)
 // refusing every restart of the node over it would leave no way to restart it.
 func TestARestartIsNotRefusedOverTheNodesOwnList(t *testing.T) {
 	node := testNode(func(n *simplyblockv1alpha2.StorageNode) {
-		n.Spec.Config.DeviceNames = []string{"0000:5e:00.0"}
+		n.Spec.Config.SetDevices([]string{"0000:5e:00.0"})
 	})
 	validator := opsValidatorFor(t, nodeTestCluster(nil), node,
 		anotherNode("sn-0", "worker-2", "0000:5e:00.0"))

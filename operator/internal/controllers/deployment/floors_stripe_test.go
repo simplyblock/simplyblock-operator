@@ -173,7 +173,7 @@ func TestAGrowthDocumentCountsTheDevicesAndDomainsTheClusterHas(t *testing.T) {
 	existing := func(name, worker, domain string, devices []string, reported *int32) *simplyblockv1alpha2.StorageNode {
 		node := aNode(name, worker).(*simplyblockv1alpha2.StorageNode)
 		node.Spec.Config.FailureDomain = domain
-		node.Spec.Config.DeviceNames = devices
+		node.Spec.Config.DeviceNames = listedDevices(devices)
 		if reported != nil {
 			node.Status.Resources = &simplyblockv1alpha2.StorageNodeResources{
 				Devices: &simplyblockv1alpha2.StorageNodeDevices{Online: *reported, Total: *reported},
