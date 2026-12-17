@@ -365,28 +365,54 @@ func TestAWorkerInTwoGroupsIsReported(t *testing.T) {
 	}
 }
 
-// One DaemonSet serves every node of a cluster, so groups that name different
-// interfaces describe something the expansion cannot build.
-func TestGroupsThatDisagreeAboutInterfacesAreReported(t *testing.T) {
+// secondGroup is a group of worker-3 that names its NICs as stated, beside the
+// fixture's group on eth1 and eth2.
+func secondGroup(mgmt string, data ...string) simplyblockv1alpha2.NodeGroup {
+	return simplyblockv1alpha2.NodeGroup{
+		Name:           "second",
+		Workers:        []string{"worker-3"},
+		MgmtInterface:  mgmt,
+		DataInterfaces: data,
+		Devices:        &simplyblockv1alpha2.DeviceSelection{NVMe: []string{"0000:88:00.0"}},
+	}
+}
+
+// Groups exist partly so that machines naming their NICs differently can share a
+// cluster. Each node is added with its own group's interfaces, so groups that
+// disagree about the names describe a cluster the expansion can build.
+func TestGroupsOnDifferentlyNamedInterfacesAreValid(t *testing.T) {
+	for _, testCase := range []struct {
+		name  string
+		group simplyblockv1alpha2.NodeGroup
+	}{
+		{"a different management interface", secondGroup("eth9", "eth2")},
+		{"different data interfaces", secondGroup("eth1", "ens6f0", "ens6f1")},
+		{"both different", secondGroup("ens1f0", "ens1f1")},
+		{"no data interfaces", secondGroup("ens1f0")},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			config := aDocument(func(c *simplyblockv1alpha2.ClusterDeploymentConfig) {
+				c.Spec.Approved = false
+				c.Spec.NodeSets[0].Groups = append(c.Spec.NodeSets[0].Groups, testCase.group)
+			})
+			if found := findingsOf(t, config, workers("worker-1", "worker-2", "worker-3")...); len(found) > 0 {
+				t.Errorf("findings = %+v, want none", found)
+			}
+		})
+	}
+}
+
+// Lifting the sameness across groups keeps the rule each group is held to on its
+// own: a group on host NICs names the management interface its nodes bind.
+func TestAGroupBesideOthersStillNamesAManagementInterface(t *testing.T) {
 	config := aDocument(func(c *simplyblockv1alpha2.ClusterDeploymentConfig) {
 		c.Spec.Approved = false
-		c.Spec.NodeSets[0].Groups = append(c.Spec.NodeSets[0].Groups,
-			simplyblockv1alpha2.NodeGroup{
-				Name:          "second",
-				Workers:       []string{"worker-3"},
-				MgmtInterface: "eth9",
-				Devices:       &simplyblockv1alpha2.DeviceSelection{NVMe: []string{"0000:88:00.0"}},
-			})
+		c.Spec.NodeSets[0].Groups = append(c.Spec.NodeSets[0].Groups, secondGroup("", "eth2"))
 	})
-	objects := append(workers("worker-1", "worker-2", "worker-3"), config)
-	r := reconcilerFor(t, objects...)
-
-	findings, err := r.validate(context.Background(), config)
-	if err != nil {
-		t.Fatalf("validate: %v", err)
-	}
-	if !saidSomethingAbout(findings, "management interfaces") {
-		t.Errorf("nothing reported the disagreement: %+v", findings)
+	found := findingsOf(t, config, workers("worker-1", "worker-2", "worker-3")...)
+	if len(found) != 1 || found[0].reason != NoManagementInterface ||
+		!strings.Contains(found[0].message, "second") || strings.Contains(found[0].message, "saturn") {
+		t.Errorf("findings = %+v, want one %s naming group second alone", found, NoManagementInterface)
 	}
 }
 
