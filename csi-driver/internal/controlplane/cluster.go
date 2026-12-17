@@ -294,6 +294,25 @@ func (c *ClusterClient) GetVolumeSize(ctx context.Context, lvolID string) (strin
 	return size, err
 }
 
+// lvolDeleted is the status of a volume the control plane has deleted.
+const lvolDeleted = "deleted"
+
+// CheckVolume returns nil when lvolID exists, and a 404 HTTPError when it does
+// not. It reads the volume rather than its connection details, which the
+// control plane refuses without the NQN of an allowed host.
+func (c *ClusterClient) CheckVolume(ctx context.Context, lvolID string) error {
+	volume, err := c.API.getVolumeByUUID(ctx, c.poolID, lvolID)
+	if err != nil {
+		return err
+	}
+	// The control plane may still serve the record of a volume it has deleted.
+	if volume.Status == lvolDeleted {
+		return &HTTPError{Method: http.MethodGet, StatusCode: http.StatusNotFound,
+			Message: fmt.Sprintf("volume %s is deleted", lvolID)}
+	}
+	return nil
+}
+
 // ListVolumes returns a list of volumes
 func (c *ClusterClient) ListVolumes(ctx context.Context) ([]*LvolResp, error) {
 	return c.API.listVolumes(ctx, c.poolID)

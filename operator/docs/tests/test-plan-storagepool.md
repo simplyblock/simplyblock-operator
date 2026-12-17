@@ -107,10 +107,11 @@ label per pool on each of them, whose key the generated class republishes as
 length is the whole reason it is derived that way, so the rule is tested in
 `atlas-lib/kube`.
 
-| #    | Scenario                                                                                                     | Type       | Test                                           |
-|------|--------------------------------------------------------------------------------------------------------------|------------|------------------------------------------------|
-| U-54 | The label key is within the 63 bytes a label name may have, whatever a pool and its cluster are named (#505) | Regression | `TestPoolNodeLabelKey`                         |
-| U-55 | The generated class's `dhchap_node_selector` is the same key that is written on the node                     | Positive   | `TestTheDHCHAPClassRepublishesTheNodeLabelKey` |
+| #     | Scenario                                                                                                     | Type       | Test                                                    |
+|-------|--------------------------------------------------------------------------------------------------------------|------------|---------------------------------------------------------|
+| U-54  | The label key is within the 63 bytes a label name may have, whatever a pool and its cluster are named (#505) | Regression | `TestPoolNodeLabelKey`                                  |
+| U-55  | The generated class's `dhchap_node_selector` is the same key that is written on the node                     | Positive   | `TestTheDHCHAPClassRepublishesTheNodeLabelKey`          |
+| U-138 | A volume with allowed hosts is healthy and validated without a host NQN (`csi-driver`, `inspect_test.go`)    | Regression | `TestAVolumeWithAllowedHostsIsInspectedWithoutAHostNQN` |
 
 ### Deletion and the Bound-Volume Hold (design §6)
 
