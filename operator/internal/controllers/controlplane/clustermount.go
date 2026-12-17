@@ -178,7 +178,7 @@ func handOverFields(
 
 func decodeFields(f *metav1.FieldsV1) (*fieldpath.Set, error) {
 	set := &fieldpath.Set{}
-	if err := set.FromJSON(bytes.NewReader(f.Raw)); err != nil {
+	if err := set.FromJSON(bytes.NewReader(f.GetRawBytes())); err != nil {
 		return nil, fmt.Errorf("decode managed fields: %w", err)
 	}
 	return set, nil
@@ -189,5 +189,7 @@ func encodeFields(set *fieldpath.Set) (*metav1.FieldsV1, error) {
 	if err != nil {
 		return nil, fmt.Errorf("encode managed fields: %w", err)
 	}
-	return &metav1.FieldsV1{Raw: raw}, nil
+	fields := &metav1.FieldsV1{}
+	fields.SetRawBytes(raw)
+	return fields, nil
 }

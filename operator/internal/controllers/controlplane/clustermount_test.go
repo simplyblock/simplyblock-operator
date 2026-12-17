@@ -162,7 +162,7 @@ func managersOf(t *testing.T, d *appsv1.Deployment, container, mountPath string)
 			continue
 		}
 		set := &fieldpath.Set{}
-		if err := set.FromJSON(bytes.NewReader(e.FieldsV1.Raw)); err != nil {
+		if err := set.FromJSON(bytes.NewReader(e.FieldsV1.GetRawBytes())); err != nil {
 			t.Fatalf("decode the fields of %s: %v", e.Manager, err)
 		}
 		if set.Has(path) {
