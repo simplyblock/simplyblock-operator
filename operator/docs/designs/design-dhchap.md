@@ -132,31 +132,55 @@ the node's file-seeded default.
 
 The control plane rotates a DHCHAP pool's shared key pair on demand or at the
 pool's rotation interval (`dhchap_keys.rotation_interval` in the v2 pool API,
-an ISO 8601 duration). It switches every subsystem of the pool
-to the new pair first, and SPDK holds one key per host, so no window exists in
-which both pairs are accepted. A controller attached under the old pair stays
-connected, but its next authentication, the reconnect after a path flap
-included, fails until `ctrl_loss_tmo` removes it.
+an ISO 8601 duration). It bumps the pool's key generation first, and from then
+on every connect string carries the new pair. Then it switches the pool's
+subsystems on the storage nodes to the new pair, node by node, which on a large
+pool takes minutes; `dhchap_keys.rotation_pending` holds until every subsystem
+on every storage node that is not removed has switched. SPDK holds one key per
+host, so a target accepts the old pair until it switches and only the new pair
+after. A controller attached under the old pair stays connected, but its next
+authentication after its target switched, the reconnect after a path flap
+included, is refused. A controller given the new pair before its target
+switched is refused the same way. What the kernel does with a refused key
+depends on its version: Rocky 9.5 retries until `ctrl_loss_tmo`, 6.12 removes
+the controller at once.
 
 The CSI node plugin follows a rotation without a restage
 (`csi-driver/internal/keyrotation`):
 
 - Every 15 seconds it reads the pool list of each cluster it has a DHCHAP
-  subsystem attached from, and compares each pool's `dhchap_keys.generation`
-  and `dhchap_keys.rotation_pending` with what it last applied. A pool whose
-  `dhchap_keys` is null has no keys to follow. The interval leaves
-  most of the one-minute `ctrl_loss_tmo` for the reconnects that follow.
-- When they differ, it lists the pool's volumes, fetches the connect string of
-  each attached subsystem of the pool for the host NQN its controllers present,
-  and writes the keys into `/sys/class/nvme/nvmeX/dhchap_secret` and
-  `dhchap_ctrl_secret` of every controller of that subsystem
-  (`nvmeof.RefreshDHCHAPKeys` in atlas-lib). The kernel keeps them for the next
-  reconnect and re-authenticates the live controller at once. Other subsystems
-  are not touched, and neither is a key a controller already holds.
-- The first sight of a pool is such a pass too, so a plugin that restarted
-  after a rotation catches up. A rotation that settles (`rotation_pending`
-  turning false) gets one more pass, for a volume staged while it was under
-  way. A pass that fails is not recorded and runs again on the next tick.
+  subsystem attached from. A pool whose `dhchap_keys` is null has no keys to
+  follow.
+- A pool whose `rotation_pending` holds is left alone, single-path volumes
+  included. The control plane publishes no per-node or per-subsystem switch
+  state, so the settled pool is the first moment at which every path's target
+  is known to serve the new pair.
+- Once a pool is settled at a generation other than the one last applied, it
+  lists the pool's volumes and goes through the attached subsystems of the pool
+  one at a time. For each, it fetches the connect string for the host NQN its
+  controllers present, reads the pool list again to confirm that the generation
+  has not moved and no new rotation started, and writes the keys into
+  `/sys/class/nvme/nvmeX/dhchap_secret` and `dhchap_ctrl_secret`
+  (`nvmeof.Rekeyer` in atlas-lib). Other subsystems are not touched, and
+  neither is a key a controller already holds.
+- Each rekey starts a re-authentication that can take its path down for a
+  moment (about two seconds measured on Rocky 9.5), so the paths go one at a
+  time: nothing is written while a path of the subsystem is not `live`, and a
+  rekeyed controller has to stay `live` for three seconds, within thirty,
+  before the next path is touched.
+- A rekeyed path that does not come back ends the pool's pass, and the pool is
+  left alone at that generation for ten minutes. That bounds the damage of a
+  key the targets refuse to one path per pool in that time; without the hold,
+  on 6.12 the failed controller would be gone by the next tick and the
+  subsystem's remaining path would be rekeyed in turn.
+- The first sight of a settled pool is such a pass too, so a plugin that
+  restarted after a rotation catches up. A pass that fails is not recorded and
+  runs again on the next tick.
+
+Not covered yet: volumes moved by a migration
+([#1247](https://github.com/simplyblock/simplyblock-operator/issues/1247)) and
+the volumes behind NFS exports
+([#1248](https://github.com/simplyblock/simplyblock-operator/issues/1248)).
 
 It polls rather than watching the pool event stream because the node plugin's
 control-plane client is request and response only. Comparing connect strings
