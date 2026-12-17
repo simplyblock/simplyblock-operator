@@ -61,6 +61,10 @@ const (
 	// AwaitingNodes is the expansion waiting for a node it created to come
 	// online before it asks for the cluster to be activated.
 	AwaitingNodes = "AwaitingNodes"
+	// AwaitingNodeAdds is the expansion with every node online, waiting for the
+	// control plane to finish adding the last of them before it asks for the
+	// activation.
+	AwaitingNodeAdds = "AwaitingNodeAdds"
 	// ActivatedLate is a document that failed waiting for its nodes and whose
 	// nodes then came online: the activation it still owed was asked for.
 	ActivatedLate = "ActivatedLate"

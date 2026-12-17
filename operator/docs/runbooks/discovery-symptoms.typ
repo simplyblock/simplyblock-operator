@@ -203,7 +203,7 @@ D 12.
   [A listed problem, another approved CDC for the same cluster, or a change to an approved CDC.],
   [R 7],
   [Approved, and nothing happens], [The CDC's phase and events],
-  [`ControlPlaneNotReady`: waiting for the control plane. `AwaitingNodes`: waiting for a storage node to come online.],
+  [`ControlPlaneNotReady`: waiting for the control plane. `AwaitingNodes`: waiting for a storage node to come online. `AwaitingNodeAdds`: waiting for the control plane to finish adding a node.],
   [R 8.2],
   [The approved CDC is `Failed`], [`status.message` of the CDC],
   [A document check failed after approval, the cluster exists already or is missing (`ClusterExists`, `ClusterNotFound`), or a step outlived its deadline (`StepDeadlineExceeded`).],

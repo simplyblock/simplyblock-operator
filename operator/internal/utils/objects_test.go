@@ -251,6 +251,66 @@ func TestClusterRebalancing(t *testing.T) {
 	}
 }
 
+// UnfinishedTask is the first task of the asked-for types that is not done, in
+// the order the list holds them, and nothing when there is none.
+func TestUnfinishedTask(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		tasks  []simplyblockv1alpha2.ClusterTask
+		types  []string
+		wantID string
+		want   bool
+	}{
+		{
+			name:  "an empty list holds nothing",
+			types: []string{"node_add"},
+		},
+		{
+			name: "a task of another type is not one",
+			tasks: []simplyblockv1alpha2.ClusterTask{
+				{ID: "a", Type: "device_migration", Status: "running"},
+			},
+			types: []string{"node_add"},
+		},
+		{
+			name: "a done task is not one",
+			tasks: []simplyblockv1alpha2.ClusterTask{
+				{ID: "a", Type: "node_add", Status: "done"},
+			},
+			types: []string{"node_add"},
+		},
+		{
+			name: "the first unfinished task of any asked-for type, in list order",
+			tasks: []simplyblockv1alpha2.ClusterTask{
+				{ID: "a", Type: "node_add", Status: "done"},
+				{ID: "b", Type: "device_test", Status: "running"},
+				{ID: "c", Type: "cluster_expand", Status: "suspended"},
+				{ID: "d", Type: "node_add", Status: "new"},
+			},
+			types:  []string{"node_add", "cluster_expand"},
+			wantID: "c",
+			want:   true,
+		},
+		{
+			name: "no types asked for matches nothing",
+			tasks: []simplyblockv1alpha2.ClusterTask{
+				{ID: "a", Type: "node_add", Status: "running"},
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cluster := &simplyblockv1alpha2.StorageCluster{
+				Status: simplyblockv1alpha2.StorageClusterStatus{Tasks: tc.tasks},
+			}
+
+			task, got := UnfinishedTask(cluster, tc.types...)
+			if got != tc.want || task.ID != tc.wantID {
+				t.Errorf("UnfinishedTask() = (%q, %v), want (%q, %v)", task.ID, got, tc.wantID, tc.want)
+			}
+		})
+	}
+}
+
 // U-115: a supercluster has no backend cluster, so its identifier is one the
 // control plane does not know. Resolving it is refused with a named error
 // rather than handed to a caller that would send it to the control plane and

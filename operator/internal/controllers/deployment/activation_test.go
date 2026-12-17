@@ -29,6 +29,7 @@ import (
 	"github.com/simplyblock/atlas/statemachine"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
 // anExpandedDocument is a document whose nodes have been created, with the node
@@ -104,6 +105,132 @@ func TestTheDeploymentWaitsWhileANodeIsStillComingUp(t *testing.T) {
 	}
 }
 
+// Regression: 2026-12-16 — a node is Online before the control plane has
+// finished adding it, and an activation asked for in that tail lost the roles
+// it assigned. Every node online with a node add still running is a deployment
+// that is not finished.
+func TestTheDeploymentWaitsWhileANodeAddIsStillRunning(t *testing.T) {
+	ctx := context.Background()
+	for _, status := range []string{"new", "running", "suspended"} {
+		t.Run(status, func(t *testing.T) {
+			config, r := anExpandedDocument(t, simplyblockv1alpha2.StorageNodePhaseOnline)
+			withClusterTasks(t, r,
+				simplyblockv1alpha2.ClusterTask{ID: "task-1", Type: utils.TaskTypeNodeAdd, Status: status})
+
+			done, err := r.activateCluster(ctx, config)
+			if err != nil {
+				t.Fatalf("activate: %v", err)
+			}
+			if done {
+				t.Error("the step finished while a node add was still in flight")
+			}
+			var ops simplyblockv1alpha2.StorageClusterOpsList
+			if err := r.List(ctx, &ops, client.InNamespace(theNamespace)); err != nil {
+				t.Fatalf("listing the operations: %v", err)
+			}
+			if len(ops.Items) != 0 {
+				t.Errorf("raised %d operations beside a node add", len(ops.Items))
+			}
+			if !emitted(r, AwaitingNodeAdds) {
+				t.Error("a document waiting on a node add emitted no AwaitingNodeAdds")
+			}
+
+			// The add finishes and leaves the window.
+			withClusterTasks(t, r)
+			done, err = r.activateCluster(ctx, config)
+			if err != nil {
+				t.Fatalf("activate once the add is over: %v", err)
+			}
+			if !done {
+				t.Error("the step did not finish once the node add was over")
+			}
+			if err := r.List(ctx, &ops, client.InNamespace(theNamespace)); err != nil {
+				t.Fatalf("listing the operations: %v", err)
+			}
+			if len(ops.Items) != 1 {
+				t.Errorf("raised %d operations once the add was over, want the one activation", len(ops.Items))
+			}
+		})
+	}
+}
+
+// The window also holds the cluster's other work, and a task of another type
+// running beside the deployment does not hold the activation. A node add that
+// is over leaves the window, which TestTheDeploymentWaitsWhileANodeAddIsStillRunning
+// covers.
+func TestATaskOfAnotherTypeDoesNotHoldTheActivation(t *testing.T) {
+	ctx := context.Background()
+	config, r := anExpandedDocument(t, simplyblockv1alpha2.StorageNodePhaseOnline)
+	withClusterTasks(t, r,
+		simplyblockv1alpha2.ClusterTask{ID: "task-1", Type: "device_migration", Status: "running"})
+
+	done, err := r.activateCluster(ctx, config)
+	if err != nil {
+		t.Fatalf("activate: %v", err)
+	}
+	if !done {
+		t.Error("the step was held by a task that is not a node add")
+	}
+	if n := activationsAsked(t, r); n != 1 {
+		t.Errorf("%d activations asked for beside a task of another type, want one", n)
+	}
+}
+
+// A node add the control plane never finishes is not a wait anybody bounds, so
+// it runs out the step's deadline like a node that stopped short of Online. The
+// failed document still owes the activation, and asks for it once the add is
+// over (activateLate).
+func TestANodeAddThatNeverFinishesRunsOutTheActivationDeadline(t *testing.T) {
+	ctx := context.Background()
+	config, r := anExpandedDocument(t, simplyblockv1alpha2.StorageNodePhaseOnline)
+	withClusterTasks(t, r,
+		simplyblockv1alpha2.ClusterTask{ID: "task-1", Type: utils.TaskTypeNodeAdd, Status: "suspended"})
+	config = withActivatingStep(t, r, config, time.Now().Add(-time.Minute))
+
+	if _, err := r.expand(ctx, config); err != nil {
+		t.Fatalf("expand: %v", err)
+	}
+	if got := reread(t, r, config); got.Status.Phase != simplyblockv1alpha2.ClusterDeploymentConfigPhaseFailed {
+		t.Fatalf("phase = %q; want Failed, or the document waits for good on an add nothing is finishing",
+			got.Status.Phase)
+	}
+
+	if _, err := r.Reconcile(ctx, requestFor(config)); err != nil {
+		t.Fatalf("reconcile with the add still in flight: %v", err)
+	}
+	if n := activationsAsked(t, r); n != 0 {
+		t.Errorf("%d activations asked for late beside a node add", n)
+	}
+
+	withClusterTasks(t, r)
+	if _, err := r.Reconcile(ctx, requestFor(config)); err != nil {
+		t.Fatalf("reconcile once the add is over: %v", err)
+	}
+	if n := activationsAsked(t, r); n != 1 {
+		t.Errorf("%d activations asked for once the add was over, want one", n)
+	}
+	if got := reread(t, r, config).Status.Phase; got != simplyblockv1alpha2.ClusterDeploymentConfigPhaseExpanded {
+		t.Errorf("phase = %q, want Expanded", got)
+	}
+}
+
+// withClusterTasks publishes a task window on the document's cluster.
+func withClusterTasks(
+	t *testing.T, r *ClusterDeploymentConfigReconciler, tasks ...simplyblockv1alpha2.ClusterTask,
+) {
+	t.Helper()
+	ctx := context.Background()
+	var cluster simplyblockv1alpha2.StorageCluster
+	key := client.ObjectKey{Namespace: theNamespace, Name: theCluster}
+	if err := r.Get(ctx, key, &cluster); err != nil {
+		t.Fatalf("reading the cluster: %v", err)
+	}
+	cluster.Status.Tasks = tasks
+	if err := r.Status().Update(ctx, &cluster); err != nil {
+		t.Fatalf("publishing the task window: %v", err)
+	}
+}
+
 // Re-entering the step finds the operation it raised rather than raising a
 // second one, which is what makes the step safe to repeat.
 func TestTheActivationIsAskedForOnce(t *testing.T) {
@@ -121,6 +248,37 @@ func TestTheActivationIsAskedForOnce(t *testing.T) {
 	}
 	if len(ops.Items) != 1 {
 		t.Errorf("three passes raised %d operations", len(ops.Items))
+	}
+}
+
+// An activation already asked for is the step done, whatever the nodes do
+// afterward. A node that leaves Online after the request, or a node add that
+// starts after it, does not take the step back and raises nothing new.
+func TestAnActivationAlreadyAskedForIsDoneWhateverTheNodesDoSince(t *testing.T) {
+	ctx := context.Background()
+	config, r := anExpandedDocument(t, simplyblockv1alpha2.StorageNodePhaseOnline)
+	if done, err := r.activateCluster(ctx, config); err != nil || !done {
+		t.Fatalf("activate with every node online: done = %v, err = %v", done, err)
+	}
+
+	setPhaseOf(t, r, config.Status.NodeRefs[1], simplyblockv1alpha2.StorageNodePhaseOffline)
+	withClusterTasks(t, r,
+		simplyblockv1alpha2.ClusterTask{ID: "task-1", Type: utils.TaskTypeNodeAdd, Status: "running"})
+	for emitted(r, "") { // drain what the first pass emitted
+	}
+
+	done, err := r.activateCluster(ctx, config)
+	if err != nil {
+		t.Fatalf("activate after a node left Online: %v", err)
+	}
+	if !done {
+		t.Error("the step was taken back by a node that left Online after the activation was asked for")
+	}
+	if n := activationsAsked(t, r); n != 1 {
+		t.Errorf("%d operations after a node left Online, want the one activation", n)
+	}
+	if emitted(r, AwaitingNodes) {
+		t.Error("a document whose activation was asked for reports AwaitingNodes")
 	}
 }
 
