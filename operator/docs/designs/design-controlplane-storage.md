@@ -7,7 +7,7 @@
 
 **Status:** Accepted  
 **Author:** Christoph Engelbert (noctarius)  
-**Date:** 2026-12-15  
+**Date:** 2026-12-15 (last updated 2026-12-17)  
 **Test Plan:** [`tests/test-plan-controlplane-storage.md`](../tests/test-plan-controlplane-storage.md)  
 **Work Plan:** [`tasks/work-plan-controlplane-storage.md`](../tasks/work-plan-controlplane-storage.md)
 
@@ -325,6 +325,16 @@ The backing in the PV is what the operator reads for `status.localStorage` (§4.
 
 Access modes are `SINGLE_NODE_WRITER` and `SINGLE_NODE_SINGLE_WRITER`, filesystem only. A claim asking for block mode or a shared access mode fails `CreateVolume` with `InvalidArgument`.
 
+### 5.8 Volumes No PV Describes
+
+The driver's PVs are the record of which volumes a node holds, and the plugin deletes a volume under its root that no PV describes. Such a volume is left when the operator removed the PVs of a node that was gone (§6.8) and the same machine joins again under its old name with its root filesystem intact. Nothing calls `DeleteVolume` for its image or directory, and the capacity computation (§5.4) counts it, so the node offers less capacity for as long as the volume stays.
+
+The plugin sweeps its root when it starts and every ten minutes after. A sweep lists the driver's PVs once, then reads every metadata file under the root. A volume is kept when a PV whose `spec.csi.volumeHandle` is the volume's name names this node in its node affinity. Any other volume is deleted the way `DeleteVolume` deletes it, under the same lock, once three conditions hold. Its metadata file is older than ten minutes, because `CreateVolume` returns before the provisioner creates the PV and a volume just created has no PV yet. Its loop file is attached to no loop device, or its directory is the source of no mount. And the PV list was read in this sweep: a sweep whose list fails deletes nothing.
+
+A volume whose PV names another node is deleted as well. Volume names are PV names, and a replacement process always gets a new claim and so a new name, so the copy on this node is not the data that PV refers to.
+
+Each deletion is logged with the volume's name and emits a `ControlPlaneVolumeLeftoverDeleted` event on the node's `Node` object (§9). A volume image without a metadata file is not swept: that is an interrupted `CreateVolume`, which its retry cleans up (§5.5).
+
 ---
 
 ## 6. Deployment by the Operator
@@ -425,7 +435,7 @@ The plugin's image is the operator's sibling `spdkcsi` image, so an operator upg
 
 ### 6.8 PVs Whose Node Is Gone
 
-In distributed provisioning only the provisioner on a PV's node deletes the PV. When the node is gone, a released PV stays with its provisioner finalizer forever. The reconciler lists the driver's PVs, and for each one whose node affinity names a node with no `Node` object and whose phase is `Released` or `Failed`, it removes `external-provisioner.volume.kubernetes.io/finalizer` and deletes the PV. A `NotReady` node is not gone, and its PVs are left alone. The data went with the node, so nothing on a host is cleaned up.
+In distributed provisioning only the provisioner on a PV's node deletes the PV. When the node is gone, a released PV stays with its provisioner finalizer forever. The reconciler lists the driver's PVs, and for each one whose node affinity names a node with no `Node` object and whose phase is `Released` or `Failed`, it removes `external-provisioner.volume.kubernetes.io/finalizer` and deletes the PV. A `NotReady` node is not gone, and its PVs are left alone. The operator touches no host. When the node joins again under the same name with its root filesystem, the plugin there deletes the volumes the removed PVs described (§5.8).
 
 ### 6.9 Install Steps
 
@@ -500,7 +510,7 @@ The plugin's ServiceAccount is bound to `system:openshift:scc:privileged` by a R
 
 ### 7.3 RBAC
 
-The plugin's ServiceAccount carries what a distributed external-provisioner needs and nothing else. A ClusterRole grants `get`, `list`, `watch`, and `update` on `persistentvolumeclaims`, because a claim a node refused for capacity is sent back to the scheduler by removing its selected-node annotation. It grants `get`, `list`, and `watch` on `storageclasses`, `nodes`, and `csinodes`, `get`, `list`, `watch`, `create`, `patch`, and `delete` on `persistentvolumes`, and `create` and `patch` on `events`. A Role in the control plane's namespace grants `get`, `list`, `watch`, `create`, `update`, `patch`, and `delete` on `csistoragecapacities`, and `get` on `pods` and `daemonsets` to resolve the capacity owner. The registrar needs no Kubernetes permission.
+The plugin's ServiceAccount carries what a distributed external-provisioner needs and nothing else. The plugin's own sweep (§5.8) lists PVs and creates its event with the same grants. A ClusterRole grants `get`, `list`, `watch`, and `update` on `persistentvolumeclaims`, because a claim a node refused for capacity is sent back to the scheduler by removing its selected-node annotation. It grants `get`, `list`, and `watch` on `storageclasses`, `nodes`, and `csinodes`, `get`, `list`, `watch`, `create`, `patch`, and `delete` on `persistentvolumes`, and `create` and `patch` on `events`. A Role in the control plane's namespace grants `get`, `list`, `watch`, `create`, `update`, `patch`, and `delete` on `csistoragecapacities`, and `get` on `pods` and `daemonsets` to resolve the capacity owner. The registrar needs no Kubernetes permission.
 
 The operator gains `get`, `create`, and `patch` on `validatingadmissionpolicies` and `validatingadmissionpolicybindings`, which it applies and never reads back or removes, `get`, `list`, `watch`, `patch`, and `delete` on `persistentvolumes` for the orphan removal of §6.8, and `get`, `list`, and `watch` on `csistoragecapacities` for `AwaitingStorage`. It already manages `csidrivers` for the CSI driver, and it writes the plugin's DaemonSet with the namespaced DaemonSet writes it holds in its own namespace.
 
@@ -519,6 +529,7 @@ The operator gains `get`, `create`, and `patch` on `validatingadmissionpolicies`
 | Plugin restarts mid-`NodeStageVolume`                        | The kubelet retries the call                                                                                | The retry finds the attached device or the existing mount and completes                                                                      |
 | `CreateVolume` interrupted between allocation and metadata   | Image present, metadata absent                                                                              | The retry removes the image and creates the volume again                                                                                     |
 | Node deleted while holding volumes                           | No `Node` object for a PV's affinity                                                                        | Pods are recreated elsewhere with new claims. The released PVs are removed by the operator (§6.8), `ControlPlaneVolumeOrphanRemoved` event   |
+| Deleted node rejoins under its name, volumes on disk         | The plugin's sweep finds metadata files no PV on this node describes                                        | Each volume older than ten minutes and in no mount is deleted (§5.8), `ControlPlaneVolumeLeftoverDeleted` event on the `Node`                |
 | Root filesystem fills from outside the driver                | `available` drops to zero                                                                                   | Loop-file volumes are unaffected, their space being allocated. New volumes are refused. A directory volume's writes fail with `ENOSPC`       |
 | Plugin namespace deleted by hand                             | DaemonSet gone                                                                                              | The operator recreates the namespace and its objects on the next pass. Teardown on the nodes waits until the plugin is back                  |
 | OpenShift without the `privileged` SCC for the operator      | Creating the RoleBinding is forbidden                                                                       | The install step fails with the API server's message, `ControlPlaneStorageUnavailable` event, and requeue                                    |
@@ -530,19 +541,20 @@ The operator gains `get`, `create`, and `patch` on `validatingadmissionpolicies`
 
 ## 9. Observability
 
-The ControlPlane reconciler emits events and exports `simplyblock_controlplane_*` metrics, and reports each component in `status.components`. The events and metrics below are additions to that surface. The two new install steps report through the existing `AwaitingDependency` and `StepDeadlineExceeded` events and the existing `simplyblock_controlplane_install_step_duration_seconds` histogram, labeled with the step. The driver itself emits no events and exports no metrics. The provisioner sidecar's own `ProvisioningFailed` and `ProvisioningSucceeded` events on the PVC are upstream behavior and unchanged.
+The ControlPlane reconciler emits events and exports `simplyblock_controlplane_*` metrics, and reports each component in `status.components`. The events and metrics below are additions to that surface. The two new install steps report through the existing `AwaitingDependency` and `StepDeadlineExceeded` events and the existing `simplyblock_controlplane_install_step_duration_seconds` histogram, labeled with the step. The driver exports no metrics, and emits one event, from its sweep (§5.8). The provisioner sidecar's own `ProvisioningFailed` and `ProvisioningSucceeded` events on the PVC are upstream behavior and unchanged.
 
 ### Kubernetes Events
 
-Events land on the `ControlPlane`. It is the object a user owns and looks at for the control plane's health, and it outlives the claims and pods, which fdb-kubernetes-operator and the prometheus-operator create and replace.
+Events land on the `ControlPlane`. It is the object a user owns and looks at for the control plane's health, and it outlives the claims and pods, which fdb-kubernetes-operator and the prometheus-operator create and replace. The one exception is `ControlPlaneVolumeLeftoverDeleted`, which the plugin emits on its node's `Node` object: the plugin reads no `ControlPlane`, and the volume it deleted belongs to no object that still exists.
 
-| Event                                                                                                            | Type      | Reason                            |
-|------------------------------------------------------------------------------------------------------------------|-----------|-----------------------------------|
-| A control-plane volume was provisioned without a size limit, because its node provides no loop devices           | `Warning` | `ControlPlaneVolumeUnbounded`     |
-| A node holding control-plane volumes has no ready storage plugin, so pods there cannot start or stop             | `Warning` | `ControlPlaneStorageUnavailable`  |
-| A released control-plane volume's node no longer exists, so its PV was removed                                   | `Normal`  | `ControlPlaneVolumeOrphanRemoved` |
-| The control plane's claims name no class and no local-path-provisioner exists to serve them                      | `Warning` | `LocalPathProvisionerMissing`     |
-| No PersistentVolume uses local-path-provisioner any more, so the operator stopped upgrading the one it installed | `Normal`  | `LocalPathProvisionerReleased`    |
+| Event                                                                                                            | Type      | Reason                              |
+|------------------------------------------------------------------------------------------------------------------|-----------|-------------------------------------|
+| A control-plane volume was provisioned without a size limit, because its node provides no loop devices           | `Warning` | `ControlPlaneVolumeUnbounded`       |
+| A node holding control-plane volumes has no ready storage plugin, so pods there cannot start or stop             | `Warning` | `ControlPlaneStorageUnavailable`    |
+| A released control-plane volume's node no longer exists, so its PV was removed                                   | `Normal`  | `ControlPlaneVolumeOrphanRemoved`   |
+| A node's plugin deleted a volume under its root that no PV on that node describes (§5.8)                         | `Normal`  | `ControlPlaneVolumeLeftoverDeleted` |
+| The control plane's claims name no class and no local-path-provisioner exists to serve them                      | `Warning` | `LocalPathProvisionerMissing`       |
+| No PersistentVolume uses local-path-provisioner any more, so the operator stopped upgrading the one it installed | `Normal`  | `LocalPathProvisionerReleased`      |
 
 `ControlPlaneVolumeUnbounded` is emitted once per PV the first time a reconciler process observes it, so an operator restart repeats it once and a steady state is quiet.
 

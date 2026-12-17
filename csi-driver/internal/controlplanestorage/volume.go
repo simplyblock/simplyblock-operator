@@ -206,24 +206,39 @@ func (s *ControllerServer) DeleteVolume(
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
-	if _, err := os.Stat(d.imagePath(name)); err == nil {
-		dev, attached, err := d.deps.Loops.Find(d.imagePath(name))
-		if err != nil {
-			return nil, status.Error(codes.Internal, err.Error())
-		}
-		if attached {
-			return nil, status.Errorf(codes.FailedPrecondition,
-				"volume %s is still attached as %s", name, dev)
-		}
-	}
-	// The data goes first and the metadata last, so an interrupted delete
-	// leaves metadata the retry finds, never data nothing describes.
-	if err := d.removeData(name); err != nil {
+	dev, attached, err := d.attachedImage(name)
+	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
-	if err := os.Remove(d.metaPath(name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if attached {
+		return nil, status.Errorf(codes.FailedPrecondition,
+			"volume %s is still attached as %s", name, dev)
+	}
+	if err := d.removeVolume(name); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 	klog.Infof("deleted volume %s", name)
 	return &csi.DeleteVolumeResponse{}, nil
+}
+
+// attachedImage reports the loop device a volume's image is attached to. A
+// volume without an image is never attached.
+func (d *Driver) attachedImage(name string) (string, bool, error) {
+	if _, err := os.Stat(d.imagePath(name)); err != nil {
+		return "", false, nil
+	}
+	return d.deps.Loops.Find(d.imagePath(name))
+}
+
+// removeVolume removes a volume's data and then its metadata, so an
+// interrupted removal leaves metadata a retry finds, never data nothing
+// describes. The caller holds d.mu.
+func (d *Driver) removeVolume(name string) error {
+	if err := d.removeData(name); err != nil {
+		return err
+	}
+	if err := os.Remove(d.metaPath(name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
