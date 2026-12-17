@@ -1,6 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (c) Arm Limited and Contributors
 # Copyright (c) Intel Corporation
+#
+# The controller plugin runs controller.replicas pods, of which one acts: every
+# sidecar elects a leader through a Lease (controller-rbac.yaml grants the
+# Leases), and the replicas are kept on separate nodes. The plugin itself does
+# nothing outside the sidecars' calls, so it needs no Lease. serviceName and
+# the default podManagementPolicy stay as earlier releases applied them,
+# because a StatefulSet refuses a change to either. The spdk-csi chart
+# renders the same StatefulSet (csi-driver/charts/spdk-csi, issue #1136).
 ---
 kind: StatefulSet
 apiVersion: apps/v1
@@ -34,6 +42,13 @@ spec:
       {{- end }}
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchLabels:
+                app: csi-controller
+            topologyKey: kubernetes.io/hostname
       {{- if .Values.controller.tolerations.create }}
       tolerations:
       {{- range .Values.node.tolerations.list }}
@@ -61,9 +76,15 @@ spec:
         - "--kube-api-burst=100"
         - "--worker-threads=1"
         - "--retry-interval-start=2s"
-        - "--leader-election=false"
         - "--extra-create-metadata=true"
         - "--feature-gates=Topology=true"
+        - "--leader-election=true"
+        - "--leader-election-namespace=$(POD_NAMESPACE)"
+        env:
+        - name: POD_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
         volumeMounts:
         - name: socket-dir
           mountPath: /csi
@@ -73,7 +94,13 @@ spec:
         - "--csi-address=unix:///csi/csi-provisioner.sock"
         - "--v=5"
         - "--timeout=150s"
-        - "--leader-election=false"
+        - "--leader-election=true"
+        - "--leader-election-namespace=$(POD_NAMESPACE)"
+        env:
+        - name: POD_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
         imagePullPolicy: {{ .Values.image.csiProvisioner.pullPolicy }}
         securityContext:
           privileged: true
@@ -86,7 +113,13 @@ spec:
         args:
         - "--v=5"
         - "--csi-address=unix:///csi/csi-provisioner.sock"
-        - "--leader-election=false"
+        - "--leader-election=true"
+        - "--leader-election-namespace=$(POD_NAMESPACE)"
+        env:
+        - name: POD_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
         volumeMounts:
         - name: socket-dir
           mountPath: /csi
@@ -96,7 +129,13 @@ spec:
         args:
           - "--v=5"
           - "--csi-address=unix:///csi/csi-provisioner.sock"
-          - "--leader-election=false"
+          - "--leader-election=true"
+          - "--leader-election-namespace=$(POD_NAMESPACE)"
+        env:
+        - name: POD_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
         volumeMounts:
           - name: socket-dir
             mountPath: /csi
@@ -106,8 +145,14 @@ spec:
         args:
           - "--v=5"
           - "--csi-address=unix:///csi/csi-provisioner.sock"
-          - "--leader-election=false"
+          - "--leader-election=true"
+          - "--leader-election-namespace=$(POD_NAMESPACE)"
          # - "--http-endpoint=:8081"
+        env:
+        - name: POD_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
         volumeMounts:
           - name: socket-dir
             mountPath:  /csi
@@ -154,3 +199,18 @@ spec:
         secret:
           secretName: simplyblock-csi-secret-v2
       {{- include "simplyblock.clientTlsVolume" (dict "ctx" . "clientSecret" "simplyblock-csi-controller-client-tls") | nindent 6 }}
+---
+# A drain evicts one controller replica at a time, so a standby is serving
+# while the evicted one is rescheduled. With one replica it allows that
+# replica's eviction, as for a pod with no budget.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: simplyblock-csi-controller
+  namespace: {{ .Release.Namespace }}
+{{ include "spdk.labels" . | indent 2 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: csi-controller
