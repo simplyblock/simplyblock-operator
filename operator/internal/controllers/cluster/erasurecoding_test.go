@@ -145,7 +145,7 @@ func TestTheActivationNodeCountRule(t *testing.T) {
 		scheme := simplyblockv1alpha2.StripeSpec{
 			DataChunks: ptr.To(testCase.data), ParityChunks: ptr.To(testCase.parity),
 		}
-		reason := ActivationNodeCountViolation(&scheme, erasurecoding.Topology{}, testCase.nodes)
+		reason := ActivationNodeCountViolation(&scheme, erasurecoding.Topology{}, testCase.nodes, FirstActivation)
 		if held := reason != ""; held != testCase.held {
 			t.Errorf("%d+%d with %d nodes: held = %v, want %v (%s)",
 				testCase.data, testCase.parity, testCase.nodes, held, testCase.held, reason)
@@ -175,7 +175,7 @@ func TestTwoNodeActivationGate(t *testing.T) {
 		{"unstated stripe two-node, 2 nodes", nil, true, 2, false},
 		{"2+1 two-node, 2 nodes", stripe(2, 1), true, 2, true},
 	} {
-		reason := ActivationNodeCountViolation(tc.stripe, erasurecoding.Topology{TwoNode: tc.twoNode}, tc.nodes)
+		reason := ActivationNodeCountViolation(tc.stripe, erasurecoding.Topology{TwoNode: tc.twoNode}, tc.nodes, FirstActivation)
 		if held := reason != ""; held != tc.held {
 			t.Errorf("%s: held = %v, want %v (%s)", tc.name, held, tc.held, reason)
 		}
@@ -208,7 +208,7 @@ func TestSingleNodeActivationGate(t *testing.T) {
 		{"2+1 undeclared, 1 node", stripe(2, 1), erasurecoding.Topology{}, 1, true},
 		{"1+1 undeclared, 1 node", stripe(1, 1), erasurecoding.Topology{}, 1, true},
 	} {
-		reason := ActivationNodeCountViolation(tc.stripe, tc.topology, tc.nodes)
+		reason := ActivationNodeCountViolation(tc.stripe, tc.topology, tc.nodes, FirstActivation)
 		if held := reason != ""; held != tc.held {
 			t.Errorf("%s: held = %v, want %v (%s)", tc.name, held, tc.held, reason)
 		}
@@ -243,7 +243,7 @@ func TestASeedActivatesOnItsFirstNode(t *testing.T) {
 		{"1+1 undeclared, 1 node", stripe(1, 1), erasurecoding.Topology{}, 1, true},
 		{"2+1 undeclared, 1 node", stripe(2, 1), erasurecoding.Topology{}, 1, true},
 	} {
-		reason := ActivationNodeCountViolation(tc.stripe, tc.topology, tc.nodes)
+		reason := ActivationNodeCountViolation(tc.stripe, tc.topology, tc.nodes, FirstActivation)
 		if held := reason != ""; held != tc.held {
 			t.Errorf("%s: held = %v, want %v (%s)", tc.name, held, tc.held, reason)
 		}

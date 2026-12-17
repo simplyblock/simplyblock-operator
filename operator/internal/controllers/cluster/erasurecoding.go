@@ -32,7 +32,40 @@ import (
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/erasurecoding"
+	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
+
+// ActivationKind is whether an activation brings a cluster up for the first
+// time or brings an activated one back.
+type ActivationKind int
+
+const (
+	// FirstActivation is a cluster the control plane has never activated. It is
+	// the zero value, because it is the stricter of the two.
+	FirstActivation ActivationKind = iota
+	// Reactivation is a cluster an activation brought up before, such as a
+	// suspended one.
+	Reactivation
+)
+
+func (k ActivationKind) String() string {
+	if k == Reactivation {
+		return "re-activation"
+	}
+	return "first activation"
+}
+
+// ActivationKindOf reads which activation a cluster's control-plane status asks
+// for. Unready is the status the control plane creates a cluster at and keeps
+// until its first activation succeeds (cluster_ops: a fresh activation is one
+// from unready); every other status is one an activation has left behind. A
+// status not reported yet reads as a first activation, the side that holds.
+func ActivationKindOf(status string) ActivationKind {
+	if status == "" || status == utils.ClusterStatusUnready {
+		return FirstActivation
+	}
+	return Reactivation
+}
 
 // ActivationNodeCountViolation reports why a cluster with this many storage
 // nodes must not be activated with this stripe, and the empty string when it
@@ -46,11 +79,19 @@ import (
 // spec.singleNodeSeed): a single-node cluster activates any scheme on its one
 // node, a two-node cluster 1+1 on exactly two, and a single-node seed any
 // scheme on exactly one, from which it grows by expansion
-// (erasurecoding.Scheme.MinimumNodesFor). A seed with more nodes than one is
-// held rather than activated as a plain cluster: the control plane's seed
-// activation is the one-node case, and every further node is an expansion.
+// (erasurecoding.Scheme.MinimumNodesFor).
+//
+// A seed's first activation with more nodes than one is held rather than run
+// as a plain cluster's: the control plane's seed activation is the one-node
+// case (cluster_ops.is_seed_activation), and every further node is an
+// expansion. That rule is the first activation's only. A seed stays a seed
+// once it has grown (spec.singleNodeSeed is immutable), and a re-activation
+// brings back the nodes the cluster already has, so it is held only below the
+// seed's floor of one node; holding it at more than one would leave a grown
+// seed that was suspended with no way back through an Activate.
 func ActivationNodeCountViolation(
 	stripe *simplyblockv1alpha2.StripeSpec, topology erasurecoding.Topology, nodes int,
+	kind ActivationKind,
 ) string {
 	scheme := erasurecoding.SchemeOf(stripe)
 	if topology.SingleNode {
@@ -72,7 +113,7 @@ func ActivationNodeCountViolation(
 			return fmt.Sprintf(
 				"the cluster is a single-node seed with stripe %s, which activates on its "+
 					"first storage node, and the cluster has none", scheme)
-		case nodes > 1:
+		case nodes > 1 && kind == FirstActivation:
 			return fmt.Sprintf(
 				"the cluster is a single-node seed, which activates on exactly one storage "+
 					"node and takes every further node as an expansion, and the cluster has %d",
@@ -112,9 +153,10 @@ func ActivationNodeCountViolation(
 // is one somebody has to notice and re-issue. What it counts is the StorageNode
 // objects of the cluster rather than what the control plane reports, because the
 // objects are what the deployment states it will have; whether each of them is
-// online is the expansion's own gate, one step earlier.
+// online is the expansion's own gate, one step earlier. kind is which
+// activation the cluster's status asks for (ActivationKindOf).
 func (r *StorageClusterOpsReconciler) stripeNodesReady(
-	ctx context.Context, ops *simplyblockv1alpha2.StorageClusterOps,
+	ctx context.Context, ops *simplyblockv1alpha2.StorageClusterOps, kind ActivationKind,
 ) (bool, error) {
 	var cluster simplyblockv1alpha2.StorageCluster
 	key := client.ObjectKey{Name: ops.Spec.ClusterRef, Namespace: ops.Namespace}
@@ -129,7 +171,7 @@ func (r *StorageClusterOpsReconciler) stripeNodesReady(
 
 	topology := erasurecoding.TopologyOf(cluster.Spec.ClusterMode)
 	topology.Seed = ptr.BoolFromOrFalse(cluster.Spec.SingleNodeSeed)
-	reason := ActivationNodeCountViolation(cluster.Spec.Stripe, topology, nodes)
+	reason := ActivationNodeCountViolation(cluster.Spec.Stripe, topology, nodes, kind)
 	if reason == "" {
 		return true, nil
 	}

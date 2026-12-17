@@ -110,7 +110,7 @@ func (r *StorageClusterOpsReconciler) request(
 		// cluster that is already serving is never held: the gate exists to
 		// stop a layout being brought up wrong, and a live cluster's layout is
 		// already a fact.
-		if ready, err := r.stripeNodesReady(ctx, ops); err != nil || !ready {
+		if ready, err := r.stripeNodesReady(ctx, ops, ActivationKindOf(reading.Status)); err != nil || !ready {
 			return false, err
 		}
 		call = func() error {
