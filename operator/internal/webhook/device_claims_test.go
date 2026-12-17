@@ -9,7 +9,8 @@
 // claims all of them: a device of another cluster's list is one of its own, and
 // any device another cluster's node lists is one of its. A node stating an
 // empty list names no device and claims nothing, and it is admitted only where
-// a node uses no local device.
+// a node uses no local device. Elsewhere an empty list is one stored before the
+// field told empty from unset, when it meant every device, and it still does.
 
 package webhook
 
@@ -17,6 +18,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 )
@@ -70,12 +73,65 @@ func TestANodeListingNoDeviceClaimsEveryDeviceOfItsWorker(t *testing.T) {
 	}
 }
 
+// arrayJournalCluster is a cluster of another name whose journals are LUNs on
+// the array, the one kind of cluster an empty device list names no device on.
+func arrayJournalCluster(name string) *simplyblockv1alpha2.StorageCluster {
+	return nodeTestCluster(func(c *simplyblockv1alpha2.StorageCluster) {
+		c.Name = name
+		c.Spec.MultiAttach = &simplyblockv1alpha2.MultiAttachSpec{Array: &simplyblockv1alpha2.StorageArraySpec{}}
+	})
+}
+
 func TestANodeStatingAnEmptyListClaimsNothing(t *testing.T) {
-	validator := validatorFor(t, nodeTestCluster(nil), anotherNodeListingNone("sn-0", "worker-2"))
+	validator := validatorFor(t, nodeTestCluster(nil), arrayJournalCluster(otherCluster),
+		anotherNodeListingNone("sn-0", "worker-2"))
 
 	response := validator.Handle(context.Background(), createReq(t, listing("0000:5e:00.0"), someoneElse))
 	if !response.Allowed {
 		t.Errorf("a node that names no device was taken for an owner: %s", response.Result.Message)
+	}
+}
+
+// An empty list stored before the field told empty from unset was admitted on
+// any cluster, and it meant every device. Outside an array-journal cluster it
+// still does, and so does a node whose cluster is gone, whose meaning nothing
+// can narrow.
+func TestAStoredEmptyListOutsideAnArrayJournalClusterClaimsEveryDevice(t *testing.T) {
+	for name, objects := range map[string][]client.Object{
+		"its cluster uses local devices": {nodeTestCluster(nil), nodeTestCluster(func(c *simplyblockv1alpha2.StorageCluster) {
+			c.Name = otherCluster
+		})},
+		"its cluster is gone": {nodeTestCluster(nil)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			validator := validatorFor(t, append(objects, anotherNodeListingNone("sn-0", "worker-2"))...)
+
+			response := validator.Handle(context.Background(), createReq(t, listing("0000:5e:00.0"), someoneElse))
+			if response.Allowed {
+				t.Fatal("a device was admitted next to a stored empty list, which takes every device")
+			}
+			for _, want := range []string{"sn-0", "every eligible"} {
+				if !strings.Contains(response.Result.Message, want) {
+					t.Errorf("the refusal does not name %q: %s", want, response.Result.Message)
+				}
+			}
+		})
+	}
+}
+
+// A node of the cluster stored with an empty list takes every device wherever
+// it runs, so moving it next to another cluster's list is refused.
+func TestAMigrationOfAStoredEmptyListOntoAnotherClustersWorkerIsRefused(t *testing.T) {
+	stored := testNode(func(n *simplyblockv1alpha2.StorageNode) { n.Spec.Config.SetDevices(nil) })
+	validator := opsValidatorFor(t, nodeTestCluster(nil), stored,
+		anotherNode("sn-7", migrationTarget, "0000:5e:00.0"))
+
+	response := validator.Handle(context.Background(), migrationOf(t))
+	if response.Allowed {
+		t.Fatal("a node taking every device was moved next to sn-7's list")
+	}
+	if !strings.Contains(response.Result.Message, "sn-7") {
+		t.Errorf("the refusal does not name sn-7: %s", response.Result.Message)
 	}
 }
 

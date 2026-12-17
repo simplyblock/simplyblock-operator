@@ -281,6 +281,11 @@ type StorageNodeConfig struct {
 	// filter), so the webhook admits it only on a multi-attach cluster whose
 	// journals are LUNs on the array, where a node uses no local device. A
 	// non-empty list is exactly these devices.
+	//
+	// An empty list on any other cluster was stored before the field told empty
+	// from unset, when it meant every device, and it is read as unset: in the
+	// per-node configuration, in the device claims, and by the operator adding
+	// devices to it (EmptyDeviceListNamesNoDevice).
 	// +kubebuilder:validation:items:Pattern=`^([0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]|/dev/[a-zA-Z0-9._:/-]+|[a-zA-Z0-9._-]+)$`
 	// +optional
 	// +simplyblock:operatorManaged

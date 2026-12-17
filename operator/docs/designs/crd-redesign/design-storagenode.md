@@ -351,12 +351,26 @@ leaves an unset list unset; listing the device would narrow the node to it and
 lose the rest at its next pod start. An empty list names no device, which the
 configure cannot be told, because an empty filter is no filter: admission takes
 it only on a multi-attach cluster whose journals are LUNs on the array, where a
-node uses no local device, and the per-node configuration writes no entry for
-such a node elsewhere. A non-empty list is exactly those devices.
+node uses no local device. A non-empty list is exactly those devices.
+
+**An empty list stored before the pointer keeps its old meaning.** The CRD and
+the webhook used to admit an explicit `deviceNames: []` from any YAML client, and
+it rendered as an empty filter: every device. Go decodes it as a non-nil empty
+slice, and `spec.config` is operator-only on update, so nobody can rewrite it.
+Everywhere a node uses local devices, an empty list is therefore read as unset:
+the per-node configuration renders it as every device, the claim is every device
+of the worker, and a restart or a migration adding a device leaves it as it is.
+The meaning is a function of the node and its cluster
+(`EmptyDeviceListNamesNoDevice`), so every reader of the list takes the cluster,
+and the device claims read the cluster of any other node whose list is empty. On
+an array-journal cluster the old operator rendered an empty list exactly as an
+unset one, handing the node no device, so "no device" is what it did there
+already and those nodes need nothing.
 
 **A device is claimed by one cluster on a worker.** A node claims the devices of
 its list and of the deprecated `pcieAllowList`, every device of the worker when
-it lists neither, and nothing when its list is empty. A StorageNode create, a
+it lists neither, and nothing when its list is empty on an array-journal cluster
+(every device elsewhere, see above). A StorageNode create, a
 Migrate onto a worker and a Restart adding devices are refused when a node of
 another cluster on the worker claims one of the devices, and the StorageNodeOps
 controller asks again right before it commits them (before the restart, before

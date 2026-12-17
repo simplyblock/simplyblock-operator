@@ -144,14 +144,14 @@ func (v *StorageNodeOpsValidator) admitMigration(
 	ctx context.Context, ops *simplyblockv1alpha2.StorageNodeOps,
 ) admission.Response {
 	params := ops.Spec.MigrateParams()
-	node, response := v.checkNewDevices(ctx, ops, "spec.migrate.newSsdPcie", params.NewSsdPcie)
+	node, cluster, response := v.checkNewDevices(ctx, ops, "spec.migrate.newSsdPcie", params.NewSsdPcie)
 	if node == nil {
 		return response
 	}
 
 	// A node that lists no device takes every eligible device wherever it
 	// runs, so it brings all of the target's devices there.
-	claim := deviceclaim.Of(&node.Spec.Config).With(params.NewSsdPcie...)
+	claim := deviceclaim.Of(&node.Spec.Config, cluster).With(params.NewSsdPcie...)
 	conflicts, err := deviceclaim.Conflicts(ctx, v.Client, params.TargetWorkerNode,
 		client.ObjectKeyFromObject(node), node.Spec.ClusterRef, claim)
 	if err != nil {
@@ -182,7 +182,7 @@ func (v *StorageNodeOpsValidator) admitRestart(
 	if len(added) == 0 {
 		return admission.Allowed("")
 	}
-	node, response := v.checkNewDevices(ctx, ops, "spec.restart.newSsdPcie", added)
+	node, _, response := v.checkNewDevices(ctx, ops, "spec.restart.newSsdPcie", added)
 	if node == nil {
 		return response
 	}
@@ -204,42 +204,42 @@ func (v *StorageNodeOpsValidator) admitRestart(
 
 // checkNewDevices reads the operation's node and its cluster and holds the
 // devices the operation adds to the cluster's class, and on a logical block
-// cluster to persistent names (kernelNameDenial). It returns the node when
-// the caller has more to check, and nil with the answer otherwise: a refusal, an
+// cluster to persistent names (kernelNameDenial). It returns the node and its
+// cluster when the caller has more to check, and nil with the answer otherwise: a refusal, an
 // error, or an admission when the node or its cluster cannot be found, for the
 // operation's controller to fail with a reason of its own.
 func (v *StorageNodeOpsValidator) checkNewDevices(
 	ctx context.Context, ops *simplyblockv1alpha2.StorageNodeOps, field string, added []string,
-) (*simplyblockv1alpha2.StorageNode, admission.Response) {
+) (*simplyblockv1alpha2.StorageNode, *simplyblockv1alpha2.StorageCluster, admission.Response) {
 	if v.Client == nil {
-		return nil, admission.Allowed("")
+		return nil, nil, admission.Allowed("")
 	}
 	var node simplyblockv1alpha2.StorageNode
 	nodeKey := client.ObjectKey{Namespace: ops.Namespace, Name: ops.Spec.NodeRef}
 	switch err := v.Client.Get(ctx, nodeKey, &node); {
 	case apierrors.IsNotFound(err):
-		return nil, admission.Allowed("")
+		return nil, nil, admission.Allowed("")
 	case err != nil:
-		return nil, admission.Errored(http.StatusInternalServerError, err)
+		return nil, nil, admission.Errored(http.StatusInternalServerError, err)
 	}
 
 	var cluster simplyblockv1alpha2.StorageCluster
 	clusterKey := client.ObjectKey{Namespace: node.Namespace, Name: node.Spec.ClusterRef}
 	switch err := v.Client.Get(ctx, clusterKey, &cluster); {
 	case apierrors.IsNotFound(err):
-		return nil, admission.Allowed("")
+		return nil, nil, admission.Allowed("")
 	case err != nil:
-		return nil, admission.Errored(http.StatusInternalServerError, err)
+		return nil, nil, admission.Errored(http.StatusInternalServerError, err)
 	}
 	if denial := deviceSpellingDenial(field, added, &cluster); denial != "" {
-		return nil, admission.Denied(denial)
+		return nil, nil, admission.Denied(denial)
 	}
 	if clusterDeviceClass(&cluster) == simplyblockv1alpha2.StorageClusterDeviceClassLogicalBlock {
 		if denial := kernelNameDenial(field, added); denial != "" {
-			return nil, admission.Denied(denial)
+			return nil, nil, admission.Denied(denial)
 		}
 	}
-	return &node, admission.Allowed("")
+	return &node, &cluster, admission.Allowed("")
 }
 
 // admitDelete reads the object from req.OldObject, which is what the API server

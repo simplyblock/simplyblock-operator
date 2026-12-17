@@ -121,7 +121,7 @@ func (v *StorageNodeValidator) admitCreate(
 	}
 	// A device is one cluster's, whoever writes the node: the operator creating
 	// a node from a document is held to it as much as a user.
-	claim := deviceclaim.Of(&node.Spec.Config)
+	claim := deviceclaim.Of(&node.Spec.Config, &cluster)
 	conflicts, err := deviceclaim.Conflicts(ctx, v.Client, node.Spec.WorkerNode,
 		client.ObjectKeyFromObject(node), node.Spec.ClusterRef, claim)
 	if err != nil {
@@ -253,10 +253,15 @@ func equalIndex(old, new *int32) bool {
 // node would take every eligible device of the worker, the opposite of what it
 // states. A multi-attach node whose journal is a LUN on the array uses no local
 // device, and an empty list is what describes it.
+//
+// It runs on create only. A node stored with an empty list before this check
+// existed is read as listing no device at all, which is what it meant then
+// (simplyblockv1alpha2.EmptyDeviceListNamesNoDevice); a new one is refused,
+// because whoever writes `[]` today means "none".
 func noDeviceDenial(
 	config *simplyblockv1alpha2.StorageNodeConfig, cluster *simplyblockv1alpha2.StorageCluster,
 ) string {
-	if !config.SelectsNoDevice() || cluster.Spec.MultiAttach.JournalOnLUN() {
+	if !config.StatesEmptyDeviceList() || simplyblockv1alpha2.EmptyDeviceListNamesNoDevice(cluster) {
 		return ""
 	}
 	return "spec.config.deviceNames is an empty list, which names no device, and a storage " +

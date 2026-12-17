@@ -8,7 +8,9 @@
 // every eligible device of the worker. A device a restart or a migration adds
 // is among them already, so the list stays unset; listing the device would
 // narrow the node to it and lose the rest at the next pod start. An empty list
-// names no device, which a configure cannot be told, so the node gets no entry.
+// names no device only on an array-journal cluster, where the render hands the
+// node none; elsewhere it was stored before the field told empty from unset and
+// still means every device (stored_empty_device_list_test.go).
 //
 // The devices an operation adds are checked against the nodes of other
 // clusters on the worker once more right before they are committed, because a
@@ -24,12 +26,9 @@ import (
 	"strings"
 	"testing"
 
-	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
-	"github.com/simplyblock/simplyblock-operator/internal/controllers/testsupport"
 )
 
 // nodeConfig reads a node's configuration back from the API server.
@@ -180,37 +179,6 @@ func TestAMigrationStopsWhenAnotherClusterOnTheTargetClaimsItsDevices(t *testing
 				t.Errorf("the refusal does not name the other node: %v", err)
 			}
 		})
-	}
-}
-
-// A node stating an empty device list gets no entry, since an entry cannot say
-// "no device"; the other workers' entries are written and the pass reports it.
-func TestANodeListingNoDeviceGetsNoEntry(t *testing.T) {
-	scheme := testsupport.NewScheme(t, corev1.AddToScheme)
-	cluster := aSnapshotCluster()
-	none := aClusterNode("n-w1", "w1")
-	none.Spec.Config.SetDevices(nil)
-	listed := aClusterNode("n-w2", "w2")
-	listed.Spec.Config.SetDevices([]string{"0000:02:00.0"})
-	apiClient := fake.NewClientBuilder().WithScheme(scheme).WithObjects(cluster).Build()
-	workload := &Workload{Client: apiClient}
-
-	err := workload.ReconcileConfig(context.Background(), cluster,
-		[]simplyblockv1alpha2.StorageNode{*none, *listed})
-	if err == nil || !strings.Contains(err.Error(), "n-w1") {
-		t.Errorf("the pass reported %v, want the node with no device named", err)
-	}
-
-	var config corev1.ConfigMap
-	key := client.ObjectKey{Namespace: cluster.Namespace, Name: PerNodeConfigMapName(cluster.Name)}
-	if err := apiClient.Get(context.Background(), key, &config); err != nil {
-		t.Fatalf("reading the per-node configuration: %v", err)
-	}
-	if _, ok := config.Data["w1"]; ok {
-		t.Error("the node listing no device got an entry, which takes every device")
-	}
-	if _, ok := config.Data["w2"]; !ok {
-		t.Error("the other worker's entry was not written")
 	}
 }
 

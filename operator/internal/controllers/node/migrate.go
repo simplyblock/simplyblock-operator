@@ -113,7 +113,11 @@ func (r *StorageNodeOpsReconciler) migratePrepare(
 	// The devices the migration brings onto the target are asked about again,
 	// here, where the migration can still stop: past Promoting it has no abort
 	// edge.
-	claim := deviceclaim.Of(&node.Spec.Config).With(addedDevices(ops)...)
+	cluster, err := deviceclaim.ClusterOf(ctx, r.claimReader(), node)
+	if err != nil {
+		return false, err
+	}
+	claim := deviceclaim.Of(&node.Spec.Config, cluster).With(addedDevices(ops)...)
 	if err := r.refuseClaimedDevices(ctx, node, target, claim,
 		"migrating node "+node.Name+" brings devices",
 		"The migration stops before the node moves"); err != nil {
@@ -124,7 +128,7 @@ func (r *StorageNodeOpsReconciler) migratePrepare(
 	// entry exists by the time the pod's init container sources it. Any drives
 	// spec.migrate.newSsdPcie names are merged into the cloned allow list, so the
 	// target host binds them on start and they survive a later rebuild (§3.2).
-	err := r.Workload.CloneWorkerConfig(ctx, node.Namespace, node.Spec.ClusterRef,
+	err = r.Workload.CloneWorkerConfig(ctx, node.Namespace, node.Spec.ClusterRef,
 		node.Spec.WorkerNode, target, addedDevices(ops))
 	if err != nil {
 		return false, fmt.Errorf("clone the node's configuration onto worker %s: %w", target, err)
@@ -278,9 +282,13 @@ func (r *StorageNodeOpsReconciler) repointTopology(
 	target string,
 	newSsdPcie []string,
 ) error {
+	cluster, err := deviceclaim.ClusterOf(ctx, r.Client, node)
+	if err != nil {
+		return err
+	}
 	patch := client.MergeFrom(node.DeepCopy())
 	node.Spec.WorkerNode = target
-	listDevices(&node.Spec.Config, newSsdPcie)
+	listDevices(&node.Spec.Config, cluster, newSsdPcie)
 	if err := r.Patch(ctx, node, patch); err != nil {
 		return fmt.Errorf("re-point node %s onto worker %s: %w", node.Name, target, err)
 	}
@@ -343,6 +351,11 @@ func (r *StorageNodeOpsReconciler) listNodeDevices(
 	if err != nil {
 		return fmt.Errorf("read node %s to list the devices its restart adds: %w", ops.Spec.NodeRef, err)
 	}
+	// The peers are of the node's cluster, so one reading serves them all.
+	cluster, err := deviceclaim.ClusterOf(ctx, r.Client, node)
+	if err != nil {
+		return err
+	}
 	var nodes simplyblockv1alpha2.StorageNodeList
 	if err := r.List(ctx, &nodes, client.InNamespace(node.Namespace)); err != nil {
 		return fmt.Errorf("list the nodes of worker %s: %w", node.Spec.WorkerNode, err)
@@ -354,7 +367,7 @@ func (r *StorageNodeOpsReconciler) listNodeDevices(
 			continue
 		}
 		before := peer.DeepCopy()
-		if !listDevices(&peer.Spec.Config, devices) {
+		if !listDevices(&peer.Spec.Config, cluster, devices) {
 			continue
 		}
 		patch := client.MergeFromWithOptions(before, client.MergeFromWithOptimisticLock{})
@@ -370,10 +383,15 @@ func (r *StorageNodeOpsReconciler) listNodeDevices(
 // it. A node that lists no device takes every eligible device of its worker,
 // the added ones among them, so its list stays unset: listing them would narrow
 // it to them (and a node filtered by the deprecated model or size filters to
-// them alone). A node with only the deprecated allow list gets a list, which
-// the render and the fold merge with the allow list.
-func listDevices(config *simplyblockv1alpha2.StorageNodeConfig, devices []string) bool {
-	if len(devices) == 0 || config.SelectsEveryDevice() {
+// them alone). That includes an empty list stored before the field told empty
+// from unset, on a cluster whose nodes use local devices, which meant every
+// device and still does. A node with only the deprecated allow list gets a
+// list, which the render and the fold merge with the allow list. cluster is
+// the node's, nil when it is gone.
+func listDevices(
+	config *simplyblockv1alpha2.StorageNodeConfig, cluster *simplyblockv1alpha2.StorageCluster, devices []string,
+) bool {
+	if len(devices) == 0 || config.SelectsEveryDevice(cluster) {
 		return false
 	}
 	existing := config.Devices()

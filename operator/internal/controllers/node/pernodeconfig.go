@@ -74,31 +74,20 @@ func (w *Workload) ReconcileConfig(
 				"set spec.maxSubsystemCount and spec.vcpuCount", cluster.Name)
 	}
 
-	// A node stating an empty device list names no device, and an entry cannot
-	// say so: an empty filter takes every eligible device. The webhook refuses
-	// such a node outside an array-journal cluster, and this holds its entry
-	// back rather than write the opposite of what it states, while the other
-	// workers' entries are written.
+	// Every node gets its entry, an empty device list included. An empty list
+	// renders as an empty filter, which takes every eligible device, and that
+	// is what it means wherever a node uses local devices: such a list was
+	// stored before the field told empty from unset, and admission takes a new
+	// one only on an array-journal cluster
+	// (simplyblockv1alpha2.EmptyDeviceListNamesNoDevice). There the render
+	// hands the node no device at all. So no node's list can be unrenderable,
+	// and no node's list stops the pass that writes every other worker's entry
+	// and enrolls the workers.
 	data := map[string]string{}
-	var unrenderable []string
 	for i := range nodes {
-		if nodes[i].Spec.Config.SelectsNoDevice() && !cluster.Spec.MultiAttach.JournalOnLUN() {
-			unrenderable = append(unrenderable, nodes[i].Name)
-			continue
-		}
 		data[nodes[i].Spec.WorkerNode] = renderNodeConfig(cluster, &nodes[i])
 	}
-
-	if err := w.applyConfigMap(ctx, cluster, data); err != nil {
-		return err
-	}
-	if len(unrenderable) > 0 {
-		return fmt.Errorf("nodes %s state an empty spec.config.deviceNames, which names no device; "+
-			"a node's configuration cannot take none, so their workers' entries are not written. "+
-			"Recreate them with the devices listed, or with the field unset for every eligible device",
-			strings.Join(unrenderable, ", "))
-	}
-	return nil
+	return w.applyConfigMap(ctx, cluster, data)
 }
 
 // CloneWorkerConfig copies one worker's entry onto another, merging any drives a

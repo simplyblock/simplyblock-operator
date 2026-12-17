@@ -19,7 +19,15 @@
 //     controller folds it in;
 //   - every device of the worker when it lists neither, because an unset filter
 //     takes every eligible device;
-//   - nothing when it states an empty deviceNames, which names no device.
+//   - nothing when it states an empty deviceNames on a multi-attach cluster
+//     whose journals are LUNs on the array, where the list names no device;
+//   - every device of the worker when it states an empty deviceNames anywhere
+//     else. Such a list was stored before the field told empty from unset, and
+//     it meant, and renders as, every device
+//     (simplyblockv1alpha2.EmptyDeviceListNamesNoDevice).
+//
+// So a claim is read against the node's cluster, and Conflicts reads the
+// cluster of each other node whose list is empty.
 //
 // The StorageNode and StorageNodeOps webhooks ask it before a list is written,
 // and the StorageNodeOps controller asks again right before it writes, because
@@ -40,6 +48,7 @@ import (
 	"slices"
 	"strings"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
@@ -56,13 +65,31 @@ type Claim struct {
 	Devices []string
 }
 
-// Of is the claim of a node's configuration.
-func Of(config *simplyblockv1alpha2.StorageNodeConfig) Claim {
-	if config.SelectsEveryDevice() {
+// Of is the claim of a node's configuration, on a node of cluster. A nil
+// cluster is a node that outlived its cluster.
+func Of(config *simplyblockv1alpha2.StorageNodeConfig, cluster *simplyblockv1alpha2.StorageCluster) Claim {
+	if config.SelectsEveryDevice(cluster) {
 		return Claim{Every: true}
 	}
 	devices := slices.Clone(config.PcieAllowList) //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
 	return Claim{Devices: append(devices, config.Devices()...)}
+}
+
+// ClusterOf reads the cluster node belongs to, which an empty device list is
+// read against. A cluster that is gone is nil and no error: the node outlived
+// it, and its list keeps the meaning it had when it was admitted.
+func ClusterOf(
+	ctx context.Context, reader client.Reader, node *simplyblockv1alpha2.StorageNode,
+) (*simplyblockv1alpha2.StorageCluster, error) {
+	var cluster simplyblockv1alpha2.StorageCluster
+	key := client.ObjectKey{Namespace: node.Namespace, Name: node.Spec.ClusterRef}
+	if err := reader.Get(ctx, key, &cluster); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("read cluster %s of node %s: %w", key, node.Name, err)
+	}
+	return &cluster, nil
 }
 
 // Listing is the claim of a list of devices.
@@ -129,7 +156,15 @@ func Conflicts(
 			(node.Namespace == self.Namespace && node.Spec.ClusterRef == cluster) {
 			continue
 		}
-		theirs := Of(&node.Spec.Config)
+		// Only an empty list needs the other node's cluster to be read.
+		var theirCluster *simplyblockv1alpha2.StorageCluster
+		if node.Spec.Config.StatesEmptyDeviceList() {
+			var err error
+			if theirCluster, err = ClusterOf(ctx, reader, node); err != nil {
+				return nil, err
+			}
+		}
+		theirs := Of(&node.Spec.Config, theirCluster)
 		switch {
 		case theirs.Empty():
 			continue
