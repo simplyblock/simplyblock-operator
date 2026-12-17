@@ -619,6 +619,19 @@ on `DatabaseNotSettled`.
 The management API replica count is a Deployment field and needs no hold: the
 apply writes it, and `FaultTolerant` says what one replica cannot survive.
 
+The chart renders the count from `controlplane.foundationdb.redundancyMode`,
+and the bootstrap reconciler applies the rendered `ControlPlane` with force
+whenever it changes, which is every chart version. An upgrade therefore keeps
+the count the live `ControlPlane` has unless the release changed
+`redundancyMode`, which the chart tells from the `ControlPlane` the previous
+release rendered into the bootstrap ConfigMap; without that record it keeps
+the live count. A count changed on the `ControlPlane` survives `helm upgrade`,
+and a changed `redundancyMode` still reaches it. The bootstrap reconciler is
+left generic rather than taught to skip the field: an apply that leaves out a
+field its manager owns removes it, so skipping it would reset the count to the
+default rather than leave it alone. A render that cannot read the cluster
+(`helm template`, GitOps tools) renders the mode's count.
+
 ---
 
 ## 5. Reuse and Install Are One Kind
