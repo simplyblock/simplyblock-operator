@@ -1239,6 +1239,7 @@ func (r *StorageClusterReconciler) creationParams(
 		MetadataJournal:     ptr.BoolFromOrTrue(cluster.Spec.EnableMetadataJournal),
 		DeviceMode:          deviceMode(cluster.Spec.DeviceClass),
 		SingleNode:          cluster.Spec.ClusterMode == simplyblockv1alpha2.ClusterModeSingle,
+		SingleNodeSeed:      ptr.BoolFromOrFalse(cluster.Spec.SingleNodeSeed),
 		RaidDevices:         ptr.BoolFromOrFalse(cluster.Spec.RaidDevices),
 		MultiAttach:         cluster.Spec.MultiAttach != nil,
 		FaultTolerance:      multiAttachFaultTolerance(cluster.Spec.MultiAttach),
