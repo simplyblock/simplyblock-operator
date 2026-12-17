@@ -73,6 +73,12 @@ const (
 	// deployed but a node the control plane never finished creating.
 	NodeAddsRunningLong = "NodeAddsRunningLong"
 
+	// NodeAddHoldLifted is a pass that leaves the task runner's budget open
+	// while node adds are in flight, because the runner sits on a worker that
+	// is being drained while it is still being added: the adds wait on that
+	// drain, and the hold would refuse it (taskshold.go).
+	NodeAddHoldLifted = "NodeAddHoldLifted"
+
 	// PrerequisiteMissing is an install held on something the cluster has to
 	// provide and does not, such as the FoundationDB CRDs.
 	PrerequisiteMissing = "PrerequisiteMissing"

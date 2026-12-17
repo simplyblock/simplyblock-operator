@@ -36,6 +36,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/simplyblock/atlas/kube"
 	"github.com/simplyblock/atlas/ptr"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
@@ -673,7 +674,31 @@ func monitoringDeployment(cp *simplyblockv1alpha2.ControlPlane) *appsv1.Deployme
 }
 
 func tasksDeployment(cp *simplyblockv1alpha2.ControlPlane) *appsv1.Deployment {
-	return servicePoolDeployment(cp, ComponentTasks, taskServices())
+	d := servicePoolDeployment(cp, ComponentTasks, taskServices())
+	d.Spec.Template.Spec.Affinity = outsideTheStoragePlane()
+	return d
+}
+
+// outsideTheStoragePlane is the task runner's preference for a worker that
+// carries no storage node. A storage worker is drained when it joins the
+// storage plane and again for every maintenance of it, and the runner on it is
+// evicted with whatever add it is driving (taskshold.go). Preferred and not
+// required, because on a cluster where every worker is a storage worker it has
+// to run on one anyway.
+//
+// It keys on the storage-plane label as a whole and not on the workers still
+// being added, on purpose. The term is part of the pod template, and a term
+// that followed the adds would change the template, and so roll the runner, on
+// every add: the restart the hold is there to prevent.
+func outsideTheStoragePlane() *corev1.Affinity {
+	return &corev1.Affinity{NodeAffinity: &corev1.NodeAffinity{
+		PreferredDuringSchedulingIgnoredDuringExecution: []corev1.PreferredSchedulingTerm{{
+			Weight: 100,
+			Preference: corev1.NodeSelectorTerm{MatchExpressions: []corev1.NodeSelectorRequirement{{
+				Key: kube.LabelStorageNodeSet, Operator: corev1.NodeSelectorOpDoesNotExist,
+			}}},
+		}},
+	}}
 }
 
 // servicePoolDeployment builds one pod holding a list of the control plane's
