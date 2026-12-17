@@ -240,6 +240,26 @@ File: `csi-driver/internal/controlplanestorage/capacity_test.go`
 |-----------|---------------------------------------------------------------------------------------------------------------------------------|----------|-----------------------------------------------|
 | ~~U-110~~ | ~~`NodeGetInfo` reports the node as its own segment, and the capabilities are those of design §5.7~~ Duplicate of U-39 and U-40 | —        | —                                             |
 | U-111     | Without `--node-id`, `--root`, or `--allowed-namespace` the binary exits at startup naming the missing flag                     | Negative | `TestValidateRequiresTheNodeRootAndNamespace` |
+
+### Volumes No PV Describes (design §5.8)
+
+File: `csi-driver/internal/controlplanestorage/sweep_test.go`
+
+| #     | Scenario                                                                                                                                              | Type     | Test                                           |
+|-------|-------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------------------------------------------------|
+| U-133 | A `LoopFile` volume older than ten minutes with no PV: its image and metadata are deleted, and one `ControlPlaneVolumeLeftoverDeleted` event names it | Positive | `TestTheSweepDeletesAVolumeNoPVDescribes`      |
+| U-134 | A `Directory` volume older than ten minutes with no PV: its directory and metadata are deleted                                                        | Positive | `TestTheSweepDeletesAVolumeNoPVDescribes`      |
+| U-135 | A volume whose PV names this node is kept, its files unchanged and no event emitted                                                                   | Negative | `TestTheSweepKeepsAVolumeItsPVPlacesHere`      |
+| U-136 | A volume whose PV names another node is deleted                                                                                                       | Positive | `TestTheSweepDeletesAVolumeWhosePVIsElsewhere` |
+| U-137 | A PV of another driver whose volume handle matches does not keep the volume                                                                           | Negative | `TestTheSweepReadsOnlyThisDriversPVs`          |
+| U-138 | A volume whose metadata is five minutes old and has no PV is kept                                                                                     | Negative | `TestTheSweepWaitsOutTheGracePeriod`           |
+| U-139 | A volume whose metadata is exactly ten minutes old is kept, and one a second older is deleted                                                         | Boundary | `TestTheSweepWaitsOutTheGracePeriod`           |
+| U-140 | A `LoopFile` volume with no PV whose image is attached to a loop device is kept                                                                       | Negative | `TestTheSweepKeepsAVolumeInUse`                |
+| U-141 | A `Directory` volume with no PV whose directory is the source of a bind mount is kept                                                                 | Negative | `TestTheSweepKeepsAVolumeInUse`                |
+| U-142 | The PV list fails: no volume is deleted and the sweep returns the error                                                                               | Negative | `TestTheSweepDeletesNothingWithoutThePVList`   |
+| U-143 | An image under the root without a metadata file is left alone                                                                                         | Negative | `TestTheSweepLeavesAnImageWithoutMetadata`     |
+| U-144 | An empty root, and a root whose every volume has a PV here: the sweep deletes nothing and emits nothing                                               | Boundary | `TestTheSweepKeepsAVolumeItsPVPlacesHere`      |
+| U-145 | After a `Directory` volume is swept, the node's available capacity grows by its size                                                                  | Positive | `TestTheSweepReturnsTheCapacity`               |
 ---
 
 ## 2. `atlas-lib` Unit Tests
@@ -349,6 +369,12 @@ Run against a live cluster with the operator installed from this branch. Data-pa
 | #    | Scenario                                                                                        | Type     | Test |
 |------|-------------------------------------------------------------------------------------------------|----------|------|
 | E-13 | A node with `loop` unloaded: the plugin loads it, and the node's volumes get `LoopFile` backing | Positive | —    |
+
+### Volumes No PV Describes (design §5.8)
+
+| #    | Scenario                                                                                                                                                                                                                                                                      | Type     | Test |
+|------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| E-15 | A node holding a FoundationDB volume is deleted and joins again under its name with its root filesystem: within one sweep after its plugin starts, the volume's files are gone, `ControlPlaneVolumeLeftoverDeleted` is on the `Node`, and its `CSIStorageCapacity` grows back | Positive | —    |
 ---
 
 ## 5. Manual Scenarios and Test Concepts
@@ -402,15 +428,15 @@ Run against a live cluster with the operator installed from this branch. Data-pa
 
 ## 6. Axis Coverage
 
-| Axis                            | Values covered                                                                             | IDs                                                                                          | Not covered                                         |
-|---------------------------------|--------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------|-----------------------------------------------------|
-| Eligible node count             | 1, 3, at least 5, asymmetric free space                                                    | E-07, E-01, E-08, E-06                                                                       | —                                                   |
-| Namespace scope                 | control plane's, another, uninstall                                                        | U-20, U-131, I-05, I-06, I-11, E-14                                                          | —                                                   |
-| Object scale (volumes per node) | 0, 1, several                                                                              | U-03, U-61, U-62, U-63, U-02, E-07                                                           | 100 or more volumes, which the design never creates |
-| Lifecycle                       | reboot, plugin restart, operator restart, node deletion, upgrade, power loss               | E-03, U-31, I-04, E-04, E-09, M-03                                                           | plugin restart during `CreateVolume`                |
-| Actor                           | scheduler, kubelet, user claim, administrator edit                                         | E-06, U-30, I-05, U-58                                                                       | —                                                   |
-| Backing                         | `LoopFile`, `Directory`, change between calls, module loaded by the plugin, module refused | U-15, U-16, U-14, U-99, U-100, E-13, M-02                                                    | `Directory` on OpenShift, automated (M-01)          |
-| Platform                        | vanilla or Talos, OpenShift on bare metal, AWS, and Google Cloud, EKS, GKE, AKS, OKE       | E-01, U-55, U-60, I-12, M-01, U-44, U-76, U-77, U-78, U-104, U-105, U-106, U-107, E-11, E-12 | AKS and OKE end to end, OpenShift on Azure          |
+| Axis                            | Values covered                                                                               | IDs                                                                                          | Not covered                                         |
+|---------------------------------|----------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------|-----------------------------------------------------|
+| Eligible node count             | 1, 3, at least 5, asymmetric free space                                                      | E-07, E-01, E-08, E-06                                                                       | —                                                   |
+| Namespace scope                 | control plane's, another, uninstall                                                          | U-20, U-131, I-05, I-06, I-11, E-14                                                          | —                                                   |
+| Object scale (volumes per node) | 0, 1, several                                                                                | U-03, U-61, U-62, U-63, U-02, E-07                                                           | 100 or more volumes, which the design never creates |
+| Lifecycle                       | reboot, plugin restart, operator restart, node deletion, node rejoining, upgrade, power loss | E-03, U-31, I-04, E-04, E-15, E-09, M-03                                                     | plugin restart during `CreateVolume`                |
+| Actor                           | scheduler, kubelet, user claim, administrator edit                                           | E-06, U-30, I-05, U-58                                                                       | —                                                   |
+| Backing                         | `LoopFile`, `Directory`, change between calls, module loaded by the plugin, module refused   | U-15, U-16, U-14, U-99, U-100, E-13, M-02                                                    | `Directory` on OpenShift, automated (M-01)          |
+| Platform                        | vanilla or Talos, OpenShift on bare metal, AWS, and Google Cloud, EKS, GKE, AKS, OKE         | E-01, U-55, U-60, I-12, M-01, U-44, U-76, U-77, U-78, U-104, U-105, U-106, U-107, E-11, E-12 | AKS and OKE end to end, OpenShift on Azure          |
 
 ---
 
@@ -418,10 +444,10 @@ Run against a live cluster with the operator installed from this branch. Data-pa
 
 | Class       | Scenarios | Covered | Not covered              |
 |-------------|-----------|---------|--------------------------|
-| Unit (`U-`) | 127       | 127     | none                     |
+| Unit (`U-`) | 140       | 140     | none                     |
 | Unit (`L-`) | 9         | 9       | none                     |
 | Integration | 15        | 15      | none                     |
-| E2E         | 13        | 0       | E-01 … E-09, E-11 … E-14 |
+| E2E         | 14        | 0       | E-01 … E-09, E-11 … E-15 |
 | Manual      | 4         | 0       | M-01 … M-04              |
 
 U-79 is superseded and counted in neither column's work, and U-55, U-114, U-118, I-07, and E-10 are withdrawn. U-44 and U-45 are covered for the behavior that exists today: the gp3 choice on EKS and the absent class field. Their new halves (the driver not being applied, and nothing recorded on an existing install) need assertions added to those tests.
@@ -433,7 +459,7 @@ U-79 is superseded and counted in neither column's work, and U-55, U-114, U-118,
 | #                        | Gap                                                                   | Reason                                                                                  |
 |--------------------------|-----------------------------------------------------------------------|-----------------------------------------------------------------------------------------|
 | U-44, U-45               | The new halves of the two rows (driver not applied, nothing recorded) | Not implemented. The existing tests cover the behavior that exists today                |
-| E-01 … E-09, E-11 … E-14 | Live cluster                                                          | Not implemented yet                                                                     |
+| E-01 … E-09, E-11 … E-15 | Live cluster                                                          | Not implemented yet                                                                     |
 | M-01                     | SELinux relabeling of a directory volume                              | Needs an OpenShift node with loop devices removed                                       |
 | M-02                     | Directory fallback end to end                                         | Needs a node whose `loop` module can be blocked, which the e2e clusters cannot do today |
 | M-03                     | Full power loss                                                       | Needs power control over every node                                                     |

@@ -14,9 +14,18 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"os"
 
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/kubernetes/scheme"
+	typedcorev1 "k8s.io/client-go/kubernetes/typed/core/v1"
+	"k8s.io/client-go/rest"
+	"k8s.io/client-go/tools/record"
 	"k8s.io/klog"
 	"k8s.io/mount-utils"
 
@@ -55,16 +64,57 @@ func main() {
 		klog.Exitf("create %s: %v", cfg.Root, err)
 	}
 
-	d := controlplanestorage.New(cfg, controlplanestorage.Deps{
+	deps := controlplanestorage.Deps{
 		FS:      controlplanestorage.HostFS{},
 		Run:     blockdev.Exec,
 		Loops:   controlplanestorage.HostLoops(loopdev.New()),
 		Mounter: mount.New(""),
-	})
+	}
+	kube, err := kubeClient()
+	if err != nil {
+		// The volumes are served without the API server. Only the sweep of
+		// volumes no PV describes needs it (design §5.8).
+		klog.Errorf("no Kubernetes client, so volumes no PV describes are not swept: %v", err)
+	} else {
+		deps.PersistentVolumes = func(ctx context.Context) ([]corev1.PersistentVolume, error) {
+			list, err := kube.CoreV1().PersistentVolumes().List(ctx, metav1.ListOptions{})
+			if err != nil {
+				return nil, err
+			}
+			return list.Items, nil
+		}
+		deps.Event = nodeEvents(kube, cfg.NodeID)
+	}
+	d := controlplanestorage.New(cfg, deps)
 	klog.Infof("%s %s serving node %s from %s, reserve %d%%, claims from namespace %s",
 		controlplanestorage.DriverName, version, cfg.NodeID, cfg.Root, cfg.ReservePercent, cfg.AllowedNamespace)
 
 	server := csicommon.NewNonBlockingGRPCServer()
 	server.Start(*endpoint, d.Identity(), d.Controller(), d.Node())
+	if kube != nil {
+		go d.RunSweeps(context.Background(), controlplanestorage.SweepInterval)
+	}
 	server.Wait()
+}
+
+// kubeClient connects with the pod's ServiceAccount.
+func kubeClient() (kubernetes.Interface, error) {
+	config, err := rest.InClusterConfig()
+	if err != nil {
+		return nil, err
+	}
+	return kubernetes.NewForConfig(config)
+}
+
+// nodeEvents records events on the node's Node object, the way the kubelet
+// does: the reference carries the node's name as its UID.
+func nodeEvents(kube kubernetes.Interface, node string) func(reason, message string) {
+	broadcaster := record.NewBroadcaster()
+	broadcaster.StartRecordingToSink(&typedcorev1.EventSinkImpl{Interface: kube.CoreV1().Events("")})
+	recorder := broadcaster.NewRecorder(scheme.Scheme,
+		corev1.EventSource{Component: controlplanestorage.DriverName, Host: node})
+	ref := &corev1.ObjectReference{Kind: "Node", Name: node, UID: types.UID(node)}
+	return func(reason, message string) {
+		recorder.Event(ref, corev1.EventTypeNormal, reason, message)
+	}
 }

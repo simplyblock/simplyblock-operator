@@ -14,10 +14,12 @@
 package controlplanestorage
 
 import (
+	"context"
 	"fmt"
 	"sync"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/mount-utils"
 
 	"github.com/simplyblock/atlas/blockdev"
@@ -94,6 +96,10 @@ type Deps struct {
 	Sys string
 	// HostEtc is where the plugin mounts the host's /etc.
 	HostEtc string
+	// PersistentVolumes lists the cluster's PVs for the sweep (§5.8).
+	PersistentVolumes func(context.Context) ([]corev1.PersistentVolume, error)
+	// Event records an event on this node's Node object.
+	Event func(reason, message string)
 }
 
 // Driver serves the identity, controller, and node services for one node.
