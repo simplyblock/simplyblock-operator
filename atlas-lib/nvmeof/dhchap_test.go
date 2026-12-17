@@ -10,11 +10,13 @@ package nvmeof
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/simplyblock/atlas/nvme"
 )
@@ -64,15 +66,26 @@ func subsystemsOf(root string) nvme.SubsystemResolver {
 	return nvme.NewSysfsSubsystemResolver(nvme.SysfsConfig{SysRoot: root})
 }
 
+// fast is a Rekeyer that waits milliseconds rather than seconds for a rekeyed
+// path, and writes through write, or to the file when write is nil.
+func fast(write func(path, val string) error) Rekeyer {
+	return Rekeyer{
+		LiveTimeout: 200 * time.Millisecond,
+		Settle:      10 * time.Millisecond,
+		Poll:        time.Millisecond,
+		write:       write,
+	}
+}
+
 func TestRefreshDHCHAPKeys_RekeysEveryControllerOfTheSubsystem(t *testing.T) {
 	root := loadSysfs(t, "healthy")
 	for _, ctrl := range []string{"nvme5", "nvme7"} {
 		authenticate(t, root, ctrl, oldSecret, oldCtrlSecret)
 	}
 
-	rekeyed, err := RefreshDHCHAPKeys(context.Background(), subsystemsOf(root), sharedNQN, rotatedKeys)
+	rekeyed, err := fast(nil).Refresh(context.Background(), subsystemsOf(root), sharedNQN, rotatedKeys)
 	if err != nil {
-		t.Fatalf("RefreshDHCHAPKeys: %v", err)
+		t.Fatalf("Refresh: %v", err)
 	}
 
 	slices.Sort(rekeyed)
@@ -96,8 +109,8 @@ func TestRefreshDHCHAPKeys_LeavesOtherSubsystemsAlone(t *testing.T) {
 		authenticate(t, root, ctrl, oldSecret, oldCtrlSecret)
 	}
 
-	if _, err := RefreshDHCHAPKeys(context.Background(), subsystemsOf(root), sharedNQN, rotatedKeys); err != nil {
-		t.Fatalf("RefreshDHCHAPKeys: %v", err)
+	if _, err := fast(nil).Refresh(context.Background(), subsystemsOf(root), sharedNQN, rotatedKeys); err != nil {
+		t.Fatalf("Refresh: %v", err)
 	}
 
 	for _, ctrl := range []string{"nvme3", "nvme6"} {
@@ -124,9 +137,9 @@ func TestRefreshDHCHAPKeys_SkipsControllersConnectedWithoutDHCHAP(t *testing.T) 
 		return nil
 	}
 
-	rekeyed, err := refreshDHCHAPKeys(context.Background(), subsystemsOf(root), openNQN, rotatedKeys, write)
+	rekeyed, err := fast(write).Refresh(context.Background(), subsystemsOf(root), openNQN, rotatedKeys)
 	if err != nil {
-		t.Fatalf("refreshDHCHAPKeys: %v", err)
+		t.Fatalf("Refresh: %v", err)
 	}
 	if len(rekeyed) != 0 || len(writes) != 0 {
 		t.Errorf("rekeyed %v with writes %v, want none for controllers holding no secret", rekeyed, writes)
@@ -147,9 +160,9 @@ func TestRefreshDHCHAPKeys_KeepsKeysTheControllerAlreadyHolds(t *testing.T) {
 		return os.WriteFile(path, []byte(val), 0o600)
 	}
 
-	rekeyed, err := refreshDHCHAPKeys(context.Background(), subsystemsOf(root), sharedNQN, rotatedKeys, write)
+	rekeyed, err := fast(write).Refresh(context.Background(), subsystemsOf(root), sharedNQN, rotatedKeys)
 	if err != nil {
-		t.Fatalf("refreshDHCHAPKeys: %v", err)
+		t.Fatalf("Refresh: %v", err)
 	}
 	want := []string{filepath.Join(root, "class", "nvme", "nvme7", "dhchap_secret")}
 	if !slices.Equal(writes, want) {
@@ -170,9 +183,9 @@ func TestRefreshDHCHAPKeys_OnlyRekeysTheIdentityTheKeysWereIssuedFor(t *testing.
 	keys := rotatedKeys
 	keys.HostNQN = "nqn.2014-08.io.simplyblock:uuid:00000099-0000-4000-8000-000000000099"
 
-	rekeyed, err := RefreshDHCHAPKeys(context.Background(), subsystemsOf(root), sharedNQN, keys)
+	rekeyed, err := fast(nil).Refresh(context.Background(), subsystemsOf(root), sharedNQN, keys)
 	if err != nil {
-		t.Fatalf("RefreshDHCHAPKeys: %v", err)
+		t.Fatalf("Refresh: %v", err)
 	}
 	if len(rekeyed) != 0 {
 		t.Errorf("rekeyed %v under another host's keys", rekeyed)
@@ -190,8 +203,8 @@ func TestRefreshDHCHAPKeys_OneWayLeavesTheControllerSecretAlone(t *testing.T) {
 	authenticate(t, root, "nvme7", oldSecret, "none")
 	keys := DHCHAPKeys{HostNQN: snapshotHostNQN, Secret: newSecret}
 
-	if _, err := RefreshDHCHAPKeys(context.Background(), subsystemsOf(root), sharedNQN, keys); err != nil {
-		t.Fatalf("RefreshDHCHAPKeys: %v", err)
+	if _, err := fast(nil).Refresh(context.Background(), subsystemsOf(root), sharedNQN, keys); err != nil {
+		t.Fatalf("Refresh: %v", err)
 	}
 	for _, ctrl := range []string{"nvme5", "nvme7"} {
 		secret, ctrlSecret := heldKeys(t, root, ctrl)
@@ -204,8 +217,8 @@ func TestRefreshDHCHAPKeys_OneWayLeavesTheControllerSecretAlone(t *testing.T) {
 	}
 }
 
-// The refresh fails a controller it could not rekey, and the error names the
-// controller and the attribute, never the value.
+// The refresh fails on a controller it could not rekey and goes no further,
+// and the error names the controller and the attribute, never the value.
 func TestRefreshDHCHAPKeys_ErrorNeverCarriesTheSecret(t *testing.T) {
 	root := loadSysfs(t, "healthy")
 	authenticate(t, root, "nvme5", oldSecret, oldCtrlSecret)
@@ -214,7 +227,7 @@ func TestRefreshDHCHAPKeys_ErrorNeverCarriesTheSecret(t *testing.T) {
 		return errors.New("write " + path + ": invalid argument")
 	}
 
-	_, err := refreshDHCHAPKeys(context.Background(), subsystemsOf(root), sharedNQN, rotatedKeys, write)
+	_, err := fast(write).Refresh(context.Background(), subsystemsOf(root), sharedNQN, rotatedKeys)
 	if err == nil {
 		t.Fatal("a refresh whose writes failed reported success")
 	}
@@ -223,19 +236,20 @@ func TestRefreshDHCHAPKeys_ErrorNeverCarriesTheSecret(t *testing.T) {
 			t.Fatalf("the error carries a secret: %v", err)
 		}
 	}
-	for _, ctrl := range []string{"nvme5", "nvme7"} {
-		if !strings.Contains(err.Error(), ctrl) {
-			t.Errorf("the error does not name %s: %v", ctrl, err)
-		}
+	if !strings.Contains(err.Error(), "nvme5") || !strings.Contains(err.Error(), "dhchap_secret") {
+		t.Errorf("the error does not name the controller and the attribute: %v", err)
+	}
+	if strings.Contains(err.Error(), "nvme7") {
+		t.Errorf("the refresh went on to nvme7 after nvme5 failed: %v", err)
 	}
 }
 
 func TestRefreshDHCHAPKeys_ASubsystemThatIsGoneHasNothingToRekey(t *testing.T) {
 	root := loadSysfs(t, "healthy")
-	rekeyed, err := RefreshDHCHAPKeys(context.Background(), subsystemsOf(root),
+	rekeyed, err := fast(nil).Refresh(context.Background(), subsystemsOf(root),
 		snapshotCluster+":lvol:000000ff-0000-4000-8000-0000000000ff", rotatedKeys)
 	if err != nil || len(rekeyed) != 0 {
-		t.Errorf("RefreshDHCHAPKeys on a detached subsystem = %v, %v; want nothing and no error", rekeyed, err)
+		t.Errorf("Refresh on a detached subsystem = %v, %v; want nothing and no error", rekeyed, err)
 	}
 }
 
@@ -252,5 +266,167 @@ func TestHoldsDHCHAPSecret(t *testing.T) {
 		if got := HoldsDHCHAPSecret(ctrl); got != want {
 			t.Errorf("HoldsDHCHAPSecret(%s) = %v, want %v", ctrl.ID, got, want)
 		}
+	}
+}
+
+// pathSim plays the kernel's side of a rekey for the State and write hooks: a
+// write takes the controller's path through the states in afterWrite, one per
+// state read, and the path is live again once they are used up, unless stuck
+// names it. It records every write and every return to live, in order.
+type pathSim struct {
+	afterWrite []string
+	stuck      map[nvme.ControllerID]bool
+	removed    map[nvme.ControllerID]bool
+
+	pending map[nvme.ControllerID][]string
+	written map[nvme.ControllerID]bool
+	back    map[nvme.ControllerID]bool
+	events  []string
+}
+
+func newPathSim(afterWrite ...string) *pathSim {
+	return &pathSim{
+		afterWrite: afterWrite,
+		stuck:      map[nvme.ControllerID]bool{},
+		removed:    map[nvme.ControllerID]bool{},
+		pending:    map[nvme.ControllerID][]string{},
+		written:    map[nvme.ControllerID]bool{},
+		back:       map[nvme.ControllerID]bool{},
+	}
+}
+
+func (s *pathSim) write(path, val string) error {
+	ctrl := nvme.ControllerID(filepath.Base(filepath.Dir(path)))
+	s.events = append(s.events, "write "+string(ctrl)+" "+filepath.Base(path))
+	s.pending[ctrl] = slices.Clone(s.afterWrite)
+	s.written[ctrl] = true
+	s.back[ctrl] = false
+	return os.WriteFile(path, []byte(val), 0o600)
+}
+
+func (s *pathSim) state(ctrl nvme.Controller) (string, error) {
+	switch {
+	case !s.written[ctrl.ID]:
+		return "live", nil
+	case s.removed[ctrl.ID]:
+		return "", fs.ErrNotExist
+	case s.stuck[ctrl.ID]:
+		return "connecting", nil
+	}
+	if p := s.pending[ctrl.ID]; len(p) > 0 {
+		s.pending[ctrl.ID] = p[1:]
+		return p[0], nil
+	}
+	if !s.back[ctrl.ID] {
+		s.back[ctrl.ID] = true
+		s.events = append(s.events, "live "+string(ctrl.ID))
+	}
+	return "live", nil
+}
+
+func (s *pathSim) rekeyer() Rekeyer {
+	r := fast(s.write)
+	r.State = s.state
+	return r
+}
+
+func (s *pathSim) index(event string) int {
+	return slices.Index(s.events, event)
+}
+
+// Each rekey takes its path down for a moment, so the paths of a subsystem are
+// rekeyed one after the other: the second controller is not written until the
+// first has come back live. The first state read after the write still says
+// live, as it does while the re-authentication the write started is queued,
+// and is not taken for the path having come back.
+func TestRefresh_RekeysOnePathAtATime(t *testing.T) {
+	root := loadSysfs(t, "healthy")
+	for _, ctrl := range []string{"nvme5", "nvme7"} {
+		authenticate(t, root, ctrl, oldSecret, oldCtrlSecret)
+	}
+	sim := newPathSim("live", "connecting", "connecting", "connecting")
+
+	rekeyed, err := sim.rekeyer().Refresh(context.Background(), subsystemsOf(root), sharedNQN, rotatedKeys)
+	if err != nil {
+		t.Fatalf("Refresh: %v", err)
+	}
+	if len(rekeyed) != 2 {
+		t.Fatalf("rekeyed %v, want both controllers", rekeyed)
+	}
+	first, second := rekeyed[0], rekeyed[1]
+	back := sim.index("live " + string(first))
+	if back < 0 {
+		t.Fatalf("%s was never seen live again after its rekey: %v", first, sim.events)
+	}
+	for _, attr := range []string{"dhchap_secret", "dhchap_ctrl_secret"} {
+		if i := sim.index("write " + string(second) + " " + attr); i < back {
+			t.Errorf("%s %s was written before %s was live again: %v", second, attr, first, sim.events)
+		}
+	}
+}
+
+// A rekeyed path that does not come back ends the refresh: the target most
+// likely refused the new key, and the subsystem's other path keeps the key it
+// holds and its connection.
+func TestRefresh_StopsOnAPathThatDoesNotComeBack(t *testing.T) {
+	for name, fail := range map[string]func(s *pathSim, ctrl nvme.ControllerID){
+		"stays connecting": func(s *pathSim, ctrl nvme.ControllerID) { s.stuck[ctrl] = true },
+		"is removed":       func(s *pathSim, ctrl nvme.ControllerID) { s.removed[ctrl] = true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := loadSysfs(t, "healthy")
+			for _, ctrl := range []string{"nvme5", "nvme7"} {
+				authenticate(t, root, ctrl, oldSecret, oldCtrlSecret)
+			}
+			sim := newPathSim()
+			// Whichever controller the refresh starts with fails.
+			fail(sim, "nvme5")
+			fail(sim, "nvme7")
+
+			rekeyed, err := sim.rekeyer().Refresh(context.Background(), subsystemsOf(root), sharedNQN, rotatedKeys)
+			if !errors.Is(err, ErrRekeyedPathDown) {
+				t.Fatalf("Refresh = %v, want ErrRekeyedPathDown", err)
+			}
+			if len(rekeyed) != 1 {
+				t.Fatalf("rekeyed %v, want only the controller that failed", rekeyed)
+			}
+			other := nvme.ControllerID("nvme7")
+			if rekeyed[0] == other {
+				other = "nvme5"
+			}
+			if sim.written[other] {
+				t.Errorf("%s was written after %s failed to come back: %v", other, rekeyed[0], sim.events)
+			}
+			if secret, ctrlSecret := heldKeys(t, root, string(other)); secret != oldSecret || ctrlSecret != oldCtrlSecret {
+				t.Errorf("%s lost the key it was connected with", other)
+			}
+		})
+	}
+}
+
+// Nothing is written while a path of the subsystem is down: the rekey of the
+// other one would leave the subsystem without a live path for a moment. The
+// state is read from sysfs.
+func TestRefresh_WritesNothingWhileAPathIsDown(t *testing.T) {
+	root := loadSysfs(t, "healthy")
+	for _, ctrl := range []string{"nvme5", "nvme7"} {
+		authenticate(t, root, ctrl, oldSecret, oldCtrlSecret)
+	}
+	state := filepath.Join(root, "class", "nvme", "nvme7", "state")
+	if err := os.WriteFile(state, []byte("connecting\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var writes []string
+	write := func(path, _ string) error {
+		writes = append(writes, path)
+		return nil
+	}
+
+	rekeyed, err := fast(write).Refresh(context.Background(), subsystemsOf(root), sharedNQN, rotatedKeys)
+	if !errors.Is(err, ErrPathNotLive) {
+		t.Fatalf("Refresh = %v, want ErrPathNotLive", err)
+	}
+	if len(rekeyed) != 0 || len(writes) != 0 {
+		t.Errorf("rekeyed %v with writes %v while nvme7 was down, want none", rekeyed, writes)
 	}
 }

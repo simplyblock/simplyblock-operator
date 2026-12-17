@@ -47,7 +47,7 @@ atlas/
 │   │                       WaitForPathsToServe: wait out a new path's namespace scan
 │   ├── reconcile.go        ReconcilePaths: make attached paths match the control plane + PathState
 │   ├── detach.go           DetachDevice: disconnect unless the subsystem is shared
-│   ├── dhchap.go           RefreshDHCHAPKeys: rekey attached controllers after a pool key rotation
+│   ├── dhchap.go           RefreshDHCHAPKeys: rekey attached controllers, one path at a time, after a pool key rotation
 │   └── multipath.go        the halves: ConnectPaths (ordered per-path connect) + PathResult
 ├── nqn/                    Build & parse simplyblock lvol NQNs
 │   └── default_host.go     DefaultHost: the node's nvme-cli default host NQN; NVMeHost
@@ -1090,10 +1090,12 @@ attached, e.g., before deciding to clean up.
 
 #### Follow a DHCHAP key rotation
 
-A rotation switches the target to a new key pair at once, so a controller
+Once a rotation has switched the target to a new key pair, a controller
 attached under the old pair fails its next authentication, a reconnect
 included. Rekey the controllers in place, from the connect string the control
-plane answers for the host they present, rather than reconnecting them:
+plane answers for the host they present, rather than reconnecting them. Do it
+only after the target serves the new pair: a controller given a key the target
+does not accept yet loses its path.
 
 ```go
 rekeyed, err := nvmeof.RefreshDHCHAPKeys(ctx, store.SubsystemResolver, conn.NQN, nvmeof.DHCHAPKeys{
@@ -1103,13 +1105,18 @@ rekeyed, err := nvmeof.RefreshDHCHAPKeys(ctx, store.SubsystemResolver, conn.NQN,
 })
 ```
 
-It writes `dhchap_secret` and `dhchap_ctrl_secret` under each controller, skips
-a key the controller already holds and a controller connected without DHCHAP,
-and names no secret in its error. `nvmeof.HoldsDHCHAPSecret(ctrl)` answers which
+It writes `dhchap_secret` and `dhchap_ctrl_secret` under one controller at a
+time, skips a key the controller already holds and a controller connected
+without DHCHAP, and names no secret in its error. A rekey takes its path down
+for a moment, so it writes nothing while any path of the subsystem is not
+`live` (`ErrPathNotLive`), waits for each rekeyed controller to stay `live`
+before the next, and stops at one that does not come back
+(`ErrRekeyedPathDown`). `nvmeof.Rekeyer` sets that pacing. `nvmeof.HoldsDHCHAPSecret(ctrl)` answers which
 controllers authenticate at all without handing the caller the secret.
 
 *Today:* the CSI node plugin's `internal/keyrotation` watches each pool's
-`dhchap_keys.generation` and calls it for the pool's attached subsystems.
+`dhchap_keys` and calls it for the pool's attached subsystems once the
+rotation has reached every storage node.
 
 #### Find the other devices of one volume
 
