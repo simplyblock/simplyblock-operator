@@ -797,6 +797,45 @@ checkSnapshotController() {
   [ "$ok" -eq 1 ] && echo "  snapshot controller: rendered on Kubernetes, left to the platform on OpenShift"
 }
 
+# checkPluginTrust asserts that driver.enableServiceAccountAuth also has the
+# management API trust both CSI plugins' accounts, beside the Control Center's,
+# and that the default trusts neither.
+checkPluginTrust() {
+  local yq="${YQ:-yq}"
+  local sa=system:serviceaccount:simplyblock: plugins console got ok=1
+  plugins="${sa}simplyblock-csi-node-sa,${sa}simplyblock-csi-controller-sa"
+
+  # trusted prints the extra admin accounts the operator Deployment is given.
+  trusted() {
+    chart_template --namespace simplyblock "${CAPABILITIES[@]}" "$@" 2>/dev/null |
+      "$yq" 'select(.kind == "Deployment" and .metadata.name == "simplyblock-operator")
+        | .spec.template.spec.containers[].env[]
+        | select(.name == "SB_EXTRA_ADMIN_SERVICE_ACCOUNTS") | .value'
+  }
+
+  console="$(trusted --set controlCenter.enabled=true)"
+  if [ -z "$console" ] || [[ "$console" == *-csi-* ]]; then
+    echo "  plugin trust: by default the trusted accounts are [${console}], want the Control Center's alone"
+    ok=0
+  fi
+  got="$(trusted --set controlCenter.enabled=false --set driver.enableServiceAccountAuth=true)"
+  if [ "$got" != "$plugins" ]; then
+    echo "  plugin trust: without the Control Center the trusted accounts are [${got}], want [${plugins}]"
+    ok=0
+  fi
+  got="$(trusted --set controlCenter.enabled=true --set driver.enableServiceAccountAuth=true)"
+  if [ "$got" != "${console},${plugins}" ]; then
+    echo "  plugin trust: with the Control Center the trusted accounts are [${got}], want [${console},${plugins}]"
+    ok=0
+  fi
+
+  if [ "$ok" -eq 1 ]; then
+    echo "  plugin trust: the CSI plugins' accounts are trusted when they authenticate with them"
+  else
+    fail=1
+  fi
+}
+
 checkBootstrapNotRendered
 check standalone "${COMMON[@]}"
 check managed "${COMMON[@]}"
@@ -812,5 +851,6 @@ checkNUMAPlugin
 checkCSILinkCertificate
 checkOperatorRollout
 checkSnapshotController
+checkPluginTrust
 
 exit "$fail"

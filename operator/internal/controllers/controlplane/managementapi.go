@@ -903,7 +903,8 @@ func intstrFromInt(port int32) intstr.IntOrString {
 // extraAdminAccountsEnv names the operator's own environment variable listing
 // further service accounts the management API must trust as administrators:
 // the Control Center's, which reads every storage cluster through the control
-// plane API on a hub whose clusters are not CRDs here. The chart sets it; an
+// plane API on a hub whose clusters are not CRDs here, and the CSI plugins' when
+// they authenticate with their own accounts. The chart sets it; an
 // operator without it trusts only itself, as before.
 const extraAdminAccountsEnv = "SB_EXTRA_ADMIN_SERVICE_ACCOUNTS"
 
