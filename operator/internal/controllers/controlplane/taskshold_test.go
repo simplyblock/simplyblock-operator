@@ -15,6 +15,7 @@ import (
 	"time"
 
 	policyv1 "k8s.io/api/policy/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -26,7 +27,7 @@ import (
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 )
 
-// The literal is deliberate, as for the stamp: it is what an administrator
+// The literal is deliberate: it is what an administrator
 // reading the budget sees.
 const holdSinceAnnotation = "storage.simplyblock.io/node-add-hold-since"
 
@@ -87,30 +88,26 @@ func TestACoordinatorMoveDuringANodeAddDoesNotRollTheTaskRunner(t *testing.T) {
 	if err := onePass(ctx, r, cp); err != nil {
 		t.Fatalf("first apply: %v", err)
 	}
-	before := stampOf(t, c, ComponentTasks)
+	before := podTemplates(t, c)[ComponentTasks]
 
 	setStep(t, c, simplyblockv1alpha2.StorageNodeStepResolving)
 	moveCoordinators(t, c, "sb:def@10.0.0.2:4500")
 	if err := onePass(ctx, r, cp); err != nil {
 		t.Fatalf("apply during the add: %v", err)
 	}
-
-	if got := stampOf(t, c, ComponentTasks); got != before {
-		t.Errorf("the task runner was restamped %s -> %s while it was adding a node, which replaces "+
-			"its pod and starts the add again", before, got)
-	}
-	if got := stampOf(t, c, ComponentWebAPI); got == before {
-		t.Error("the management API kept its stamp across a coordinator move; only the task runner is held")
+	if after := podTemplates(t, c)[ComponentTasks]; !equality.Semantic.DeepEqual(before, after) {
+		t.Errorf("the task runner's pod template changed while it was adding a node, which replaces "+
+			"its pod and starts the add again: annotations %v -> %v", before.Annotations, after.Annotations)
 	}
 
-	// The add settles, and the runner catches up with the file.
+	// The add settles, and there is nothing for the runner to catch up with.
 	setStep(t, c, "")
 	if err := onePass(ctx, r, cp); err != nil {
 		t.Fatalf("apply after the add: %v", err)
 	}
-	if got, want := stampOf(t, c, ComponentTasks), stampOf(t, c, ComponentWebAPI); got != want {
-		t.Errorf("the task runner carries %s after the add settled and the management API %s; "+
-			"a held stamp that is never applied leaves the runner on a file that is gone", got, want)
+	if after := podTemplates(t, c)[ComponentTasks]; !equality.Semantic.DeepEqual(before, after) {
+		t.Errorf("the task runner's pod template changed once the add settled: annotations %v -> %v",
+			before.Annotations, after.Annotations)
 	}
 }
 
@@ -200,8 +197,6 @@ func TestTheHoldOpensAfterItsLimit(t *testing.T) {
 	if began != "2026-11-25T19:50:00Z" {
 		t.Fatalf("the hold began at %q, want the time of the first held pass", began)
 	}
-	held := stampOf(t, c, ComponentTasks)
-
 	// Within the limit the hold keeps the time it began, whatever else changes:
 	// the turns are counted from it.
 	now = now.Add(tasksHoldLimit - time.Minute)
@@ -214,10 +209,6 @@ func TestTheHoldOpensAfterItsLimit(t *testing.T) {
 		t.Errorf("within the limit the budget allows %d and began %q; want 0 and %q",
 			budget.Spec.MaxUnavailable.IntValue(), budget.Annotations[holdSinceAnnotation], began)
 	}
-	if got := stampOf(t, c, ComponentTasks); got != held {
-		t.Errorf("the runner was restamped within the limit: %s -> %s", held, got)
-	}
-
 	now = now.Add(2 * time.Minute)
 	if err := onePass(ctx, r, cp); err != nil {
 		t.Fatalf("apply past the limit: %v", err)
@@ -229,9 +220,6 @@ func TestTheHoldOpensAfterItsLimit(t *testing.T) {
 	if budget.Annotations[holdSinceAnnotation] != began {
 		t.Error("the budget forgot when the hold began while an add is still in flight, " +
 			"so the next pass would hold again from now and the open window would never come")
-	}
-	if got, want := stampOf(t, c, ComponentTasks), stampOf(t, c, ComponentWebAPI); got != want {
-		t.Errorf("past the limit the runner still carries %s and the management API %s", got, want)
 	}
 }
 
@@ -375,7 +363,7 @@ func TestTheBudgetIsWrittenByItself(t *testing.T) {
 	c := newClient(t, cp, storageNodeIn(simplyblockv1alpha2.StorageNodeStepResolving))
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t), Now: func() time.Time { return now }}
 
-	if _, err := r.applyTasksBudget(ctx, cp); err != nil {
+	if err := r.applyTasksBudget(ctx, cp); err != nil {
 		t.Fatalf("apply the budget: %v", err)
 	}
 	budget := tasksBudget(t, c)
@@ -388,7 +376,7 @@ func TestTheBudgetIsWrittenByItself(t *testing.T) {
 	}
 
 	now = now.Add(tasksHoldLimit + time.Minute)
-	if _, err := r.applyTasksBudget(ctx, cp); err != nil {
+	if err := r.applyTasksBudget(ctx, cp); err != nil {
 		t.Fatalf("apply the budget in the open window: %v", err)
 	}
 	if got := tasksBudget(t, c).Spec.MaxUnavailable.IntValue(); got != 1 {
@@ -396,7 +384,7 @@ func TestTheBudgetIsWrittenByItself(t *testing.T) {
 	}
 
 	now = now.Add(tasksHoldRelease)
-	if _, err := r.applyTasksBudget(ctx, cp); err != nil {
+	if err := r.applyTasksBudget(ctx, cp); err != nil {
 		t.Fatalf("apply the budget in the next turn: %v", err)
 	}
 	if got := tasksBudget(t, c).Spec.MaxUnavailable.IntValue(); got != 0 {
@@ -445,14 +433,13 @@ func TestAPassThatFailsElsewhereStillOpensTheHold(t *testing.T) {
 	}
 }
 
-// onePass does what a reconcile pass does with the hold: work it out once,
-// write the runner's budget from it, and apply everything else on that reading.
+// onePass does what a reconcile pass of a local control plane applies: the
+// runner's budget by itself, then everything else.
 func onePass(ctx context.Context, r *ControlPlaneReconciler, cp *simplyblockv1alpha2.ControlPlane) error {
-	hold, err := r.applyTasksBudget(ctx, cp)
-	if err != nil {
+	if err := r.applyTasksBudget(ctx, cp); err != nil {
 		return err
 	}
-	return r.applyEverything(ctx, cp, hold)
+	return r.applyEverything(ctx, cp)
 }
 
 // A run that began in the future is a clock that went back, or a leader change
@@ -469,7 +456,7 @@ func TestARunThatBeganInTheFutureStartsAgainFromNow(t *testing.T) {
 		storageNodeIn(simplyblockv1alpha2.StorageNodeStepResolving))
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t), Now: func() time.Time { return now }}
 
-	if _, err := r.applyTasksBudget(ctx, cp); err != nil {
+	if err := r.applyTasksBudget(ctx, cp); err != nil {
 		t.Fatalf("apply the budget: %v", err)
 	}
 	budget := tasksBudget(t, c)
@@ -484,45 +471,11 @@ func TestARunThatBeganInTheFutureStartsAgainFromNow(t *testing.T) {
 	// One turn later the window opens, counted from the moved start. Counted
 	// from the annotation it would still be an hour off.
 	now = now.Add(tasksHoldLimit + time.Minute)
-	if _, err := r.applyTasksBudget(ctx, cp); err != nil {
+	if err := r.applyTasksBudget(ctx, cp); err != nil {
 		t.Fatalf("apply the budget a turn later: %v", err)
 	}
 	if got := tasksBudget(t, c).Spec.MaxUnavailable.IntValue(); got != 1 {
 		t.Errorf("a turn after the run was moved the budget allows %d disruptions; the window has to open", got)
-	}
-}
-
-// The budget and the stamp of one pass come from one reading of the hold. Read
-// twice, a pass that straddled the end of a turn could write the budget open
-// and keep the runner's stamp held, or the other way round.
-func TestTheStampFollowsTheHoldThePassWasHandedIn(t *testing.T) {
-	ctx := context.Background()
-	cp := localControlPlane()
-	c := newClient(t, cp, clusterFileConfigMap("sb:abc@10.0.0.1:4500"),
-		storageNodeIn(simplyblockv1alpha2.StorageNodeStepResolving))
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
-
-	if err := r.applyEverything(ctx, cp, tasksHold{}); err != nil {
-		t.Fatalf("first apply: %v", err)
-	}
-	before := stampOf(t, c, ComponentTasks)
-	moveCoordinators(t, c, "sb:def@10.0.0.2:4500")
-
-	// A node is being added, and the pass is handed a hold that is on.
-	if err := r.applyEverything(ctx, cp, tasksHold{held: true}); err != nil {
-		t.Fatalf("apply with the hold on: %v", err)
-	}
-	if got := stampOf(t, c, ComponentTasks); got != before {
-		t.Errorf("the runner was restamped %s -> %s on a pass handed a hold that is on", before, got)
-	}
-
-	// The same node is still being added, and the pass is handed one that is off.
-	if err := r.applyEverything(ctx, cp, tasksHold{}); err != nil {
-		t.Fatalf("apply with the hold off: %v", err)
-	}
-	if got, want := stampOf(t, c, ComponentTasks), stampOf(t, c, ComponentWebAPI); got != want {
-		t.Errorf("the runner carries %s and the management API %s on a pass handed a hold that is off; "+
-			"the pass worked the hold out again for itself", got, want)
 	}
 }
 
@@ -550,7 +503,7 @@ func TestARunOfAddsThatGoesOnIsReported(t *testing.T) {
 				Client: c, Scheme: testScheme(t), Recorder: recorder,
 				Now: func() time.Time { return began.Add(tc.into) },
 			}
-			if _, err := r.applyTasksBudget(ctx, cp); err != nil {
+			if err := r.applyTasksBudget(ctx, cp); err != nil {
 				t.Fatalf("apply the budget: %v", err)
 			}
 			message := recorder.last(NodeAddsRunningLong)

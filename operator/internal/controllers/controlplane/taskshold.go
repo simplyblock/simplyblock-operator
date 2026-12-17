@@ -7,16 +7,15 @@
 // The runner drives a node add as one long call. A pod replaced in the middle of
 // it abandons the add after the node's SPDK pod has been started and before the
 // control plane has recorded the node, and the add is started again from the
-// beginning. Two things replace the pod without anybody asking for it: the
-// cluster-file stamp, which rolls every workload mounting the file each time the
-// FoundationDB coordinators move, and a node drain, which evicts it. A
-// MachineConfig rollout does both to every worker in turn, so an add running
-// through one was restarted once per worker (OpenShift, 2026-11-25: five
-// restarts in twenty-one minutes, and the deployment outlived its deadline).
+// beginning. A node drain replaces the pod without anybody asking for it, and a
+// MachineConfig rollout drains every worker in turn, so an add running through
+// one was restarted once per worker (OpenShift, 2026-11-25: five restarts in
+// twenty-one minutes, and the deployment outlived its deadline). Each of those
+// drains also moved a FoundationDB coordinator, which rolled the runner as well
+// until the cluster file was mounted as a directory (clusterFileMount).
 //
-// While an add is in flight the stamp the runner already carries is kept, and
-// its PodDisruptionBudget allows no disruption. Both are released when the add
-// has settled.
+// While an add is in flight the runner's PodDisruptionBudget allows no
+// disruption. It is released when the add has settled.
 //
 // A hold that only an add can end is a drain refused for as long as adds keep
 // coming, and a fleet's adds follow one another without a gap. So the hold runs
@@ -127,9 +126,8 @@ func heldAt(into time.Duration) bool {
 	return into%(tasksHoldLimit+tasksHoldRelease) < tasksHoldLimit
 }
 
-// applyTasksBudget works out the hold for this pass, writes the task runner's
-// budget from it by itself, and returns it for the rest of the pass to use.
-// Reconcile calls it ahead of everything else a pass applies. Releasing the hold
+// applyTasksBudget works out the hold for this pass and writes the task
+// runner's budget from it by itself. Reconcile calls it ahead of everything else a pass applies. Releasing the hold
 // must not depend on the rest of the pass going through: a budget left at no
 // disruption by a pass that failed further on is a drain refused with nothing
 // counting its turn.
@@ -138,10 +136,10 @@ func heldAt(into time.Duration) bool {
 // pass, which the event recorder folds into one event with a count.
 func (r *ControlPlaneReconciler) applyTasksBudget(
 	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane,
-) (tasksHold, error) {
+) error {
 	hold, err := r.tasksHoldNow(ctx, cp.Namespace)
 	if err != nil {
-		return tasksHold{}, err
+		return err
 	}
 	if hold.into >= tasksHoldRunReport {
 		r.emit(cp, corev1.EventTypeWarning, NodeAddsRunningLong, fmt.Sprintf(
@@ -150,7 +148,7 @@ func (r *ControlPlaneReconciler) applyTasksBudget(
 			hold.since.UTC().Format(time.RFC3339), hold.node,
 			tasksHoldLimit, tasksHoldLimit+tasksHoldRelease))
 	}
-	return hold, applyOne(ctx, r.Client, cp, r.Scheme, tasksDisruptionBudget(cp.Namespace, hold))
+	return applyOne(ctx, r.Client, cp, r.Scheme, tasksDisruptionBudget(cp.Namespace, hold))
 }
 
 // nodeAddInFlight names a storage node the control plane is adding
