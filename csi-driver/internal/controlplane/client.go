@@ -118,11 +118,9 @@ type StoragePool struct {
 	Name string `json:"name"`
 	UUID string `json:"id"`
 
-	// DHCHAP reports that the pool's subsystems authenticate their hosts with
-	// DH-HMAC-CHAP, under one key pair the pool shares.
-	DHCHAP bool `json:"dhchap,omitempty"`
-	// DHCHAPKeys is where that key pair stands, null for a pool without DHCHAP
-	// and from a control plane that does not rotate keys. Read it through Keys.
+	// DHCHAPKeys is where the key pair a DHCHAP pool shares across its
+	// subsystems stands, null for a pool without DHCHAP and from a control plane
+	// that does not rotate keys. Read it through Keys.
 	DHCHAPKeys *PoolDHCHAPKeys `json:"dhchap_keys,omitempty"`
 }
 
