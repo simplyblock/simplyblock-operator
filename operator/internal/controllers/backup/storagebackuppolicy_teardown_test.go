@@ -212,11 +212,10 @@ func TestDeletingAPolicyThatWasNeverCreatedReleasesIt(t *testing.T) {
 // control plane, still taking copies of the claims that did attach.
 func TestAPolicyWhoseAttachFailedIsStillDeletedFromTheControlPlane(t *testing.T) {
 	api := &fakeControlPlane{createdID: testPolicyID, attachErr: errors.New("the control plane refused the attach")}
-	objs := []client.Object{
+	objs := append([]client.Object{
 		testClusterObject(),
 		policyObject(&metav1.LabelSelector{MatchLabels: map[string]string{"backup": "nightly"}}),
-	}
-	objs = append(objs, coveredClaim("wanted", testLvolID, map[string]string{"backup": "nightly"})...)
+	}, coveredClaim("wanted", testLvolID, map[string]string{"backup": "nightly"})...)
 	r := policyReconciler(t, api, objs...)
 
 	if _, err := r.Reconcile(context.Background(), policyRequest()); err != nil {
