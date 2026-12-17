@@ -458,14 +458,14 @@ func TestTick_APathThatDoesNotComeBackStopsThePool(t *testing.T) {
 	if err := w.Tick(context.Background()); !errors.Is(err, nvmeof.ErrRekeyedPathDown) {
 		t.Fatalf("Tick = %v, want ErrRekeyedPathDown", err)
 	}
-	if got := onGeneration(t, root, rotatingPool, 2); len(got) != 1 {
+	if got := onRotatedKey(t, root); len(got) != 1 {
 		t.Fatalf("controllers %v hold the new key, want only the one that failed", got)
 	}
 
 	refused = false
 	cp.reset()
 	tick(t, w)
-	if got := onGeneration(t, root, rotatingPool, 2); len(got) != 1 {
+	if got := onRotatedKey(t, root); len(got) != 1 {
 		t.Errorf("controllers %v hold the new key during the hold, want only the one that failed", got)
 	}
 	if len(cp.connections) != 0 {
@@ -498,11 +498,12 @@ func TestTick_AConnectStringWithoutASecretIsRetried(t *testing.T) {
 	assertGeneration(t, root, rotatingPool, 2, rotatingControllers)
 }
 
-// onGeneration is the controllers of the rotating pool that hold pool's host
-// secret of generation. A controller the kernel removed holds nothing.
-func onGeneration(t *testing.T, root, pool string, generation int64) []string {
+// onRotatedKey is the controllers of the rotating pool that hold its host
+// secret of generation 2, the rotated one. A controller the kernel removed
+// holds nothing.
+func onRotatedKey(t *testing.T, root string) []string {
 	t.Helper()
-	want, _ := secrets(pool, generation)
+	want, _ := secrets(rotatingPool, 2)
 	var out []string
 	for _, ctrl := range rotatingControllers {
 		if _, err := os.Stat(nvmetest.SysfsPath(root, "/sys/class/nvme/"+ctrl)); errors.Is(err, os.ErrNotExist) {
@@ -619,7 +620,7 @@ func TestTick_ARestartedWatcherKeepsTheHold(t *testing.T) {
 	if err := w.Tick(context.Background()); !errors.Is(err, nvmeof.ErrRekeyedPathDown) {
 		t.Fatalf("Tick = %v, want ErrRekeyedPathDown", err)
 	}
-	failed := onGeneration(t, root, rotatingPool, 2)
+	failed := onRotatedKey(t, root)
 	if len(failed) != 1 {
 		t.Fatalf("controllers %v hold the new key, want only the one that failed", failed)
 	}
@@ -631,7 +632,7 @@ func TestTick_ARestartedWatcherKeepsTheHold(t *testing.T) {
 	if err := restarted.Tick(context.Background()); err != nil {
 		t.Fatalf("the restarted watcher's Tick: %v", err)
 	}
-	if got := onGeneration(t, root, rotatingPool, 2); len(got) != 0 {
+	if got := onRotatedKey(t, root); len(got) != 0 {
 		t.Errorf("the restarted watcher gave controllers %v the refused key during the hold", got)
 	}
 	if slices.Contains(cp.connections, sharedLvol) || slices.Contains(cp.connections, plainLvol) {
@@ -670,7 +671,7 @@ func TestTick_APluginThatDiesWhileARekeyedPathIsDownLeavesTheHold(t *testing.T) 
 			if err := killed.Tick(context.Background()); err != nil {
 				t.Errorf("the restarted watcher's Tick: %v", err)
 			}
-			whileWaiting = onGeneration(t, root, rotatingPool, 2)
+			whileWaiting = onRotatedKey(t, root)
 			// And one shut down now stops waiting.
 			cancel()
 		})
@@ -689,7 +690,7 @@ func TestTick_APluginThatDiesWhileARekeyedPathIsDownLeavesTheHold(t *testing.T) 
 	if err := restarted.Tick(context.Background()); err != nil {
 		t.Fatalf("the restarted watcher's Tick: %v", err)
 	}
-	if got := onGeneration(t, root, rotatingPool, 2); len(got) != 1 {
+	if got := onRotatedKey(t, root); len(got) != 1 {
 		t.Errorf("a watcher started after a shutdown mid-wait left controllers %v on the new key, "+
 			"want only the one that was waited for", got)
 	}
