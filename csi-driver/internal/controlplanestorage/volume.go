@@ -112,6 +112,12 @@ func (s *ControllerServer) CreateVolume(
 			return nil, status.Errorf(codes.AlreadyExists,
 				"volume %s exists with %d bytes, and %d were requested", name, m.Size, size)
 		}
+		// The provisioner asked for the volume again, so its PV may still be
+		// on the way: the sweep's grace period starts over (design §5.8).
+		now := d.deps.Now()
+		if err := os.Chtimes(d.metaPath(name), now, now); err != nil {
+			return nil, status.Error(codes.Internal, err.Error())
+		}
 		return d.volumeResponse(m), nil
 	}
 	// Data without metadata is what a create interrupted before its metadata

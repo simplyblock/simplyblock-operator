@@ -98,6 +98,9 @@ type Deps struct {
 	HostEtc string
 	// PersistentVolumes lists the cluster's PVs for the sweep (§5.8).
 	PersistentVolumes func(context.Context) ([]corev1.PersistentVolume, error)
+	// PersistentVolumeClaims lists the cluster's claims for the sweep, which
+	// keeps the volume of a claim that still exists.
+	PersistentVolumeClaims func(context.Context) ([]corev1.PersistentVolumeClaim, error)
 	// Event records an event on this node's Node object.
 	Event func(reason, message string)
 }

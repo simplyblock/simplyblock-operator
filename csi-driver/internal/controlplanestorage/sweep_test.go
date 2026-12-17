@@ -17,6 +17,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/mount-utils"
 )
 
@@ -30,6 +31,8 @@ type sweepHarness struct {
 	mounter *mount.FakeMounter
 	pvs     []corev1.PersistentVolume
 	listErr error
+	pvcs    []corev1.PersistentVolumeClaim
+	pvcErr  error
 	events  []string
 }
 
@@ -40,6 +43,9 @@ func newSweepHarness(t *testing.T) *sweepHarness {
 	h.d.deps.Mounter = h.mounter
 	h.d.deps.PersistentVolumes = func(context.Context) ([]corev1.PersistentVolume, error) {
 		return h.pvs, h.listErr
+	}
+	h.d.deps.PersistentVolumeClaims = func(context.Context) ([]corev1.PersistentVolumeClaim, error) {
+		return h.pvcs, h.pvcErr
 	}
 	h.d.deps.Event = func(reason, message string) { h.events = append(h.events, reason+": "+message) }
 	return h
@@ -289,5 +295,63 @@ func TestTheSweepReturnsTheCapacity(t *testing.T) {
 
 	if got, want := mustAvailable(t, h.d), before+10*gib; got != want {
 		t.Fatalf("available = %d after the sweep, want %d", got, want)
+	}
+}
+
+// claim returns a claim with the given UID, which names the volume
+// `pvc-<uid>` the provisioner asks for.
+func claim(uid string) corev1.PersistentVolumeClaim {
+	return corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{
+		Name: "data", Namespace: "simplyblock", UID: types.UID(uid),
+	}}
+}
+
+// U-146.
+func TestTheSweepKeepsAVolumeWhoseClaimExists(t *testing.T) {
+	h := newSweepHarness(t)
+	h.volume(t, "pvc-1111", BackingLoopFile, gib, time.Hour)
+	h.volume(t, "pvc-2222", BackingLoopFile, gib, time.Hour)
+	h.pvcs = []corev1.PersistentVolumeClaim{claim("1111")}
+
+	if deleted := h.sweep(t); !slices.Equal(deleted, []string{"pvc-2222"}) {
+		t.Fatalf("deleted = %v, want [pvc-2222]: pvc-1111's claim still exists, so its PV may still be on the way", deleted)
+	}
+	if h.gone("pvc-1111") {
+		t.Fatal("the volume of an existing claim lost its files")
+	}
+}
+
+// U-147.
+func TestARepeatedCreateRestartsTheGracePeriod(t *testing.T) {
+	h := newSweepHarness(t)
+	req := createReq("pvc-a", gib)
+	h.create(t, req)
+	old := sweepNow.Add(-time.Hour)
+	if err := os.Chtimes(h.d.metaPath("pvc-a"), old, old); err != nil {
+		t.Fatal(err)
+	}
+
+	// The provisioner retries and gets the existing volume back, so the
+	// volume is wanted again from now on.
+	h.create(t, req)
+
+	if deleted := h.sweep(t); len(deleted) != 0 {
+		t.Fatalf("deleted %v right after the provisioner asked for it again", deleted)
+	}
+}
+
+// U-148.
+func TestTheSweepDeletesNothingWithoutTheClaimList(t *testing.T) {
+	h := newSweepHarness(t)
+	h.volume(t, "pvc-a", BackingLoopFile, gib, time.Hour)
+	h.pvcErr = errors.New("the API server is unreachable")
+
+	deleted, err := h.d.Sweep(context.Background())
+
+	if err == nil {
+		t.Fatal("Sweep returned no error for a failed claim list")
+	}
+	if len(deleted) != 0 || h.gone("pvc-a") {
+		t.Fatalf("deleted %v without a claim list", deleted)
 	}
 }
