@@ -311,3 +311,48 @@ func TestDeletingTheDriverRemovesItsRemoteEntries(t *testing.T) {
 		t.Errorf("the local entry was removed with the driver")
 	}
 }
+
+// A guest cluster (the CSI driver only, on a cluster that runs its storage)
+// lists its own site's storage cluster as Local and the other site's as Peer.
+// The driver then promotes a peer cluster's group from this site's copies, as
+// on a cluster that hosts its storage. The entries stay the driver's: a second
+// reconcile is no conflict, and removing an item removes its entry.
+func TestARemoteClustersSiteMarksItsEntryLocalOrPeer(t *testing.T) {
+	eu := managementAPI(t, "eu-secret")
+	us := managementAPI(t, "us-secret")
+	d := withRemote(withRemote(testDriver("simplyblock"),
+		euClusterID, eu.URL, "eu-creds"), usClusterID, us.URL, "us-creds")
+	d.Spec.RemoteClusters[0].Site = simplyblockv1alpha2.RemoteStorageClusterSiteLocal
+	d.Spec.RemoteClusters[1].Site = simplyblockv1alpha2.RemoteStorageClusterSitePeer
+	objs := []client.Object{credentialsSecret("eu-creds", "eu-secret"), credentialsSecret("us-creds", "us-secret")}
+
+	c, _ := reconcileRemote(t, d, objs...)
+	entries := readCSIEntries(t, c)
+	if e := entries[euClusterID]; !e.Local || e.Peer || !e.Remote {
+		t.Errorf("the Local item's entry = %+v, want local and remote, not peer", e)
+	}
+	if e := entries[usClusterID]; e.Local || !e.Peer || !e.Remote {
+		t.Errorf("the Peer item's entry = %+v, want peer and remote, not local", e)
+	}
+
+	scheme := reconcilerScheme(t)
+	r := &SimplyblockDriverReconciler{Client: c, Scheme: scheme, Snapshots: fixedSnapshotAPI{served: true}, Recorder: events.NewFakeRecorder(50)}
+	if _, err := r.Reconcile(context.Background(), requestFor(d)); err != nil {
+		t.Fatalf("second reconcile: %v", err)
+	}
+	if got := remoteState(readDriver(t, c, d), euClusterID); got != simplyblockv1alpha2.RemoteStorageClusterConnected {
+		t.Errorf("after a second reconcile the Local item is %s, want Connected: its own entry is not a StorageCluster's", got)
+	}
+
+	current := readDriver(t, c, d)
+	current.Spec.RemoteClusters = current.Spec.RemoteClusters[1:]
+	if err := c.Update(context.Background(), current); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Reconcile(context.Background(), requestFor(d)); err != nil {
+		t.Fatalf("third reconcile: %v", err)
+	}
+	if _, ok := readCSIEntries(t, c)[euClusterID]; ok {
+		t.Error("the removed Local item's entry is still there: it was taken for a StorageCluster's")
+	}
+}
