@@ -733,7 +733,11 @@ controlplane:
     prerequisites:
       # -- Installs the FoundationDB CRDs when `apps.foundationdb.org/v1beta2` is not served.
       installFoundationDBCRDs: true
+      # With TLS on, it is also what lets the chart render on a cluster without
+      # cert-manager: the release then leaves every cert-manager object to the
+      # operator. With it off, such a cluster is refused at render time.
       # -- Installs cert-manager when `cert-manager.io/v1` is not served and TLS is issued by cert-manager.
+      # The chart renders without cert-manager only when this is on.
       installCertManager: true
       # -- Installs local-path-provisioner when no StorageClass uses `rancher.io/local-path` and
       # `controlplane.storageclass.name` is empty.
@@ -1627,10 +1631,22 @@ tls:
   # registration, and volume record, so plaintext is a deployment's decision to
   # state rather than the one it reaches by leaving a value alone.
   #
-  # It requires cert-manager, the only issuer: the chart refuses to render where
-  # cert-manager.io/v1 is not served. A cluster without it sets this to false.
-  # -- Encrypts control plane traffic with TLS. The render fails when cert-manager is
-  # unavailable, so a cluster without it sets this to `false`.
+  # It requires cert-manager, the only issuer. Where cert-manager.io/v1 is not
+  # served, the standalone profile's operator installs it
+  # (controlplane.local.prerequisites.installCertManager) and then issues the
+  # certificates itself: the release renders no cert-manager object, and the
+  # operator's admission webhooks start on a self-signed certificate until a
+  # later `helm upgrade` or GitOps sync finds cert-manager served. Every other
+  # case refuses to render: installCertManager set to false, a profile with no
+  # control plane of its own, or a Control Center reading the control plane over
+  # mutual TLS, whose client certificate only this chart issues.
+  #
+  # `helm template` reads no cluster and sees cert-manager only when it is passed
+  # `--api-versions cert-manager.io/v1`; Argo CD passes the destination
+  # cluster's API versions the same way.
+  # -- Encrypts control plane traffic with TLS. Where cert-manager is unavailable, the render
+  # succeeds only when the operator installs it (`controlplane.local.prerequisites.installCertManager`
+  # with the `standalone` profile); otherwise install cert-manager or set this to `false`.
   enabled: true
 
   # Names a ClusterIssuer used to mint the chart's own CA Certificate.
@@ -1644,8 +1660,8 @@ tls:
     cluster-issuer: selfsigned
 
   # Mutual TLS (clients present and verify certificates). On by default, with
-  # tls.enabled: the chart issues a client certificate for each of the
-  # operator, the two CSI plugins, Prometheus, and FoundationDB's peers, so
+  # tls.enabled: a client certificate is issued for each of the operator, the
+  # two CSI plugins, Prometheus, and FoundationDB's peers, so
   # there is nothing left for a deployment to provision before it can be
   # required.
   # -- Requires client certificates (mutual TLS) and issues them for the operator, the CSI plugins,

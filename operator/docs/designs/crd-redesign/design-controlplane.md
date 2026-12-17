@@ -1109,10 +1109,18 @@ The chart renders the block from `tls.enabled` and `tls.mutual_enabled` rather
 than leaving it out, so a release gets the answer its values state rather than
 this kind's default. Both of those values are on as well, which makes TLS what a
 plain `helm install` produces. It has a prerequisite: cert-manager issues the
-certificates, and the chart refuses to render where `cert-manager.io/v1` is not
-served rather than installing something quieter than what the values say. The
-refusal names both ways out, because a deployment reaching it did not ask for the
-thing it is being refused.
+certificates. Where `cert-manager.io/v1` is not served, the release is rendered
+only when this kind installs cert-manager itself (`prerequisites.installCertManager`,
+which the chart's `controlplane.local.prerequisites.installCertManager` sets). The
+release then carries no cert-manager object: the CA bundle and the client
+certificates are the operator's and the `SimplyblockDriver`'s to issue under
+every install, so a release whose cert-manager arrived through the operator ends
+up with the same objects as one where it was there first, and the admission
+webhooks start on their self-signed certificate until the next render finds
+cert-manager served. Everywhere else the chart refuses to render rather than
+installing something quieter than what the values say. The refusal names the
+ways out, because a deployment reaching it did not ask for the thing it is being
+refused.
 
 FoundationDB's own connections are the second listener, and they follow the
 client-certificate decision rather than the serving one: peer TLS between

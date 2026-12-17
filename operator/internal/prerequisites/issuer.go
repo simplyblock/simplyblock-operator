@@ -3,9 +3,12 @@
 
 // The cert-manager issuer chain the control plane's certificates are signed
 // from: a root ClusterIssuer, a CA Certificate, the CA ClusterIssuer, the CA
-// bundle the driver mounts, and the operator's own client certificate. The
-// operator owns the cluster-scoped part under every install, because only it
-// can find cert-manager's cluster resource namespace the CA must live in.
+// bundle the driver mounts, the operator's own client certificate, and the CSI
+// link's serving certificate. The operator owns all of it under every install.
+// It owns the cluster-scoped part because only it can find the cluster resource
+// namespace of cert-manager, where the CA must live. It owns the namespaced
+// certificates because a chart cannot render them before the operator has
+// installed cert-manager.
 
 package prerequisites
 
@@ -121,8 +124,10 @@ func EnsureCAChain(ctx context.Context, c client.Client, chain CAChain) error {
 	return apply(ctx, c, objs)
 }
 
-// EnsureCertManagerIssuerChain ensures the chain, then the CA bundle and the
-// operator's client certificate in namespace.
+// EnsureCertManagerIssuerChain ensures the chain, then the CA bundle, the
+// operator's client certificate, and the CSI link's serving certificate in
+// namespace. The ControlPlane controller calls it, so an install without the
+// chart's CA chain keeper (OLM) gets them too; the keeper calls it as well.
 //
 // chain is the one the CAChainKeeper keeps, so that the two agree on the root
 // whichever of them creates the chain first. A zero chain is the default one.
@@ -133,7 +138,13 @@ func EnsureCertManagerIssuerChain(ctx context.Context, c client.Client, namespac
 	if err := EnsureCAChain(ctx, c, chain); err != nil {
 		return err
 	}
-	return apply(ctx, c, []*unstructured.Unstructured{
+	return apply(ctx, c, namespacedCertificates(namespace))
+}
+
+// namespacedCertificates are the Certificates the operator issues in its own
+// namespace, from the CA ClusterIssuer.
+func namespacedCertificates(namespace string) []*unstructured.Unstructured {
+	return []*unstructured.Unstructured{
 		// Pods cannot mount a Secret from another namespace, so the CA is
 		// re-issued here as a bundle the driver mounts.
 		certManagerObject("Certificate", namespace, caBundleCertificateName, map[string]any{
@@ -163,7 +174,7 @@ func EnsureCertManagerIssuerChain(ctx context.Context, c client.Client, namespac
 			"issuerRef": map[string]any{"kind": "ClusterIssuer", "name": CAIssuerName},
 			"usages":    []any{"digital signature", "server auth"},
 		}),
-	})
+	}
 }
 
 func apply(ctx context.Context, c client.Client, objs []*unstructured.Unstructured) error {
@@ -178,10 +189,17 @@ func apply(ctx context.Context, c client.Client, objs []*unstructured.Unstructur
 // CAChainKeeper ensures the CA chain at start and every Interval after, so a
 // chain that cert-manager's webhook refused at first, or that a Helm upgrade
 // removed, comes back. It runs on every replica: the apply is idempotent.
+//
+// With a Namespace it also issues the namespaced certificates there (the CA
+// bundle, the operator's client certificate, and the CSI link's serving
+// certificate) in every deployment profile. The chart then renders none of them.
+// The pods that mount them start before they are issued, because those mounts
+// are optional.
 type CAChainKeeper struct {
-	Client   client.Client
-	Chain    CAChain
-	Interval time.Duration
+	Client    client.Client
+	Chain     CAChain
+	Namespace string
+	Interval  time.Duration
 }
 
 // Start runs until ctx ends; a failed ensure is logged and retried.
@@ -190,7 +208,7 @@ func (k *CAChainKeeper) Start(ctx context.Context) error {
 	t := time.NewTicker(k.Interval)
 	defer t.Stop()
 	for {
-		if err := EnsureCAChain(ctx, k.Client, k.Chain); err != nil {
+		if err := k.ensure(ctx); err != nil {
 			log.Info("the simplyblock CA chain is not in place yet", "error", err.Error())
 		}
 		select {
@@ -199,6 +217,13 @@ func (k *CAChainKeeper) Start(ctx context.Context) error {
 		case <-t.C:
 		}
 	}
+}
+
+func (k *CAChainKeeper) ensure(ctx context.Context) error {
+	if k.Namespace == "" {
+		return EnsureCAChain(ctx, k.Client, k.Chain)
+	}
+	return EnsureCertManagerIssuerChain(ctx, k.Client, k.Namespace, k.Chain)
 }
 
 // NeedLeaderElection is false: the chain must exist before any replica's

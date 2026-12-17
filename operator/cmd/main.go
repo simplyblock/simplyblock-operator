@@ -281,7 +281,9 @@ func main() {
 	var caCreateRoot bool
 	flag.BoolVar(&caChain, "cert-manager-ca-chain", false,
 		"Keep the simplyblock CA chain in place: the CA Certificate in cert-manager's cluster resource "+
-			"namespace and the CA ClusterIssuer that signs every simplyblock certificate.")
+			"namespace and the CA ClusterIssuer that signs every simplyblock certificate, and in the "+
+			"operator's namespace the CA bundle, the operator's client certificate, and the CSI link's "+
+			"serving certificate.")
 	flag.StringVar(&caRootIssuer, "cert-manager-root-issuer", prerequisites.SelfSignedIssuerName,
 		"The ClusterIssuer the CA Certificate is minted from.")
 	flag.BoolVar(&caCreateRoot, "cert-manager-create-root-issuer", true,
@@ -588,9 +590,10 @@ func main() {
 	if caChain {
 		configuredCAChain = prerequisites.CAChain{RootIssuer: caRootIssuer, CreateRoot: caCreateRoot}
 		if err := mgr.Add(&prerequisites.CAChainKeeper{
-			Client:   mgr.GetClient(),
-			Chain:    configuredCAChain,
-			Interval: time.Minute,
+			Client:    mgr.GetClient(),
+			Chain:     configuredCAChain,
+			Namespace: operatorNamespace,
+			Interval:  time.Minute,
 		}); err != nil {
 			setupLog.Error(err, "unable to add the CA chain keeper")
 			os.Exit(1)
