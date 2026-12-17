@@ -148,16 +148,15 @@ func TestMountOptionsAreSoftWithBoundedRetries(t *testing.T) {
 	}
 }
 
-// Regression: 2026-12-17-s3-gateway-stale-head (e2e run 49980156596). A HEAD
-// through one gateway returned an object's size from before another gateway
-// overwrote it, because each node's bucket mount cached attributes.
-func TestOnlyABucketMountDisablesAttributeCaching(t *testing.T) {
-	bucket := mountOptionsFor(s3BucketStagingRoot + "/bucket-a/volume")
-	if want := append(slices.Clone(nfsMountOptions), "actimeo=0"); !slices.Equal(bucket, want) {
-		t.Errorf("bucket options = %v, want %v", bucket, want)
+// The volume context adds options to a mount and never replaces the standard
+// ones.
+func TestMountOptionsFromTheVolumeContextAreAdded(t *testing.T) {
+	got := mountOptionsFor(map[string]string{csicommon.CtxNFSMountOptions: "actimeo=0,nconnect=2"})
+	if want := append(slices.Clone(nfsMountOptions), "actimeo=0", "nconnect=2"); !slices.Equal(got, want) {
+		t.Errorf("options = %v, want %v", got, want)
 	}
-	if got := mountOptionsFor("/var/lib/kubelet/plugins/x/volume"); !slices.Equal(got, nfsMountOptions) {
-		t.Errorf("volume options = %v, want %v", got, nfsMountOptions)
+	if got := mountOptionsFor(nil); !slices.Equal(got, nfsMountOptions) {
+		t.Errorf("options without the key = %v, want %v", got, nfsMountOptions)
 	}
 }
 
@@ -166,7 +165,7 @@ func TestOnlyABucketMountDisablesAttributeCaching(t *testing.T) {
 func TestStageRefusesAnUnusableNGUID(t *testing.T) {
 	m := &fakeNFSMounter{}
 	err := stagePNFS(context.Background(), m, t.TempDir(),
-		"10.43.0.1", "/var/lib/simplyblock/exports/export", "", "/dev/nvme0n1")
+		"10.43.0.1", "/var/lib/simplyblock/exports/export", "", "/dev/nvme0n1", nfsMountOptions)
 	if err == nil {
 		t.Fatal("staged a namespace with no NGUID")
 	}
@@ -302,7 +301,8 @@ func TestUnstageDetachesOnlyWhatDidNotUnmount(t *testing.T) {
 func TestStageReportsAMountFailure(t *testing.T) {
 	m := &fakeNFSMounter{mountErr: errors.New("mount.nfs: connection refused")}
 	err := stagePNFS(context.Background(), m, t.TempDir(),
-		"10.43.0.1", "/var/lib/simplyblock/exports/export", "71714b79784f4b54756f65624e495374", "/dev/nvme0n1")
+		"10.43.0.1", "/var/lib/simplyblock/exports/export", "71714b79784f4b54756f65624e495374", "/dev/nvme0n1",
+		nfsMountOptions)
 	if err == nil {
 		t.Fatal("a failed mount returned no error")
 	}

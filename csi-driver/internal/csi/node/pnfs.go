@@ -66,14 +66,14 @@ const aliasPrefix = "nvme-eui."
 // node the same way.
 var nfsMountOptions = []string{"vers=4.2", "soft", "timeo=100", "retrans=2"}
 
-// mountOptionsFor adds actimeo=0 for an S3 bucket. Several gateways serve one
-// bucket, each through its own node's mount, and with cached attributes one
-// reports an object's old size after another replaced it.
-func mountOptionsFor(stagingPath string) []string {
-	if strings.HasPrefix(stagingPath, s3BucketStagingRoot+"/") {
-		return append(slices.Clone(nfsMountOptions), "actimeo=0")
+// mountOptionsFor returns nfsMountOptions plus the ones the volume context asks
+// for.
+func mountOptionsFor(volumeContext map[string]string) []string {
+	options := slices.Clone(nfsMountOptions)
+	if extra := volumeContext[csicommon.CtxNFSMountOptions]; extra != "" {
+		options = append(options, strings.Split(extra, ",")...)
 	}
-	return nfsMountOptions
+	return options
 }
 
 // aliasPath is where the alias for a namespace goes.
@@ -216,6 +216,7 @@ func stagePNFS(
 	ctx context.Context,
 	mounter nfsMounter,
 	stagingPath, serviceAddress, exportPath, nguid, devicePath string,
+	mountOptions []string,
 ) error {
 	if _, err := ensureDeviceAlias(nguid, devicePath); err != nil {
 		// Without the alias the mount succeeds and every byte routes through
@@ -233,7 +234,7 @@ func stagePNFS(
 		return fmt.Errorf("pnfs: creating %s: %w", stagingPath, err)
 	}
 	source := nfsSource(serviceAddress, exportPath)
-	if err := mounter.Mount(source, stagingPath, "nfs", mountOptionsFor(stagingPath)); err != nil {
+	if err := mounter.Mount(source, stagingPath, "nfs", mountOptions); err != nil {
 		return fmt.Errorf("pnfs: mounting %s at %s: %w", source, stagingPath, err)
 	}
 
@@ -318,7 +319,7 @@ func (ns *Server) stagePNFSVolume(
 	}
 
 	if err := stagePNFS(ctx, ns.mounter, stagingTargetPath,
-		service, exportPath, nguid, devicePath); err != nil {
+		service, exportPath, nguid, devicePath, mountOptionsFor(volumeContext)); err != nil {
 		return err
 	}
 
