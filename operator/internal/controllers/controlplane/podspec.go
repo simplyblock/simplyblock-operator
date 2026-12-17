@@ -71,6 +71,29 @@ func serviceResources() corev1.ResourceRequirements {
 	}
 }
 
+// activationResources is the envelope of a container a cluster activation runs
+// in: the management API, where the activate request runs it today, and the
+// cluster-expand runner, which serves it as a task. An activation is the largest
+// thing the control plane does and grows with the cluster: on 16 storage nodes
+// it added between 1.1 and 1.3 GiB to the process it ran in, which reached
+// 1.8 GiB in a container limited to 2 GiB, and at a 500m limit it was throttled
+// for all of its two to three minutes. Killed there, it leaves the cluster
+// in_activation. The limits are that measurement with room for a cluster about
+// twice that size; the requests stay small, because the room is used for
+// minutes in a cluster's life.
+func activationResources(requestCPU, requestMemory string) corev1.ResourceRequirements {
+	return corev1.ResourceRequirements{
+		Requests: corev1.ResourceList{
+			corev1.ResourceCPU:    resource.MustParse(requestCPU),
+			corev1.ResourceMemory: resource.MustParse(requestMemory),
+		},
+		Limits: corev1.ResourceList{
+			corev1.ResourceCPU:    resource.MustParse("2"),
+			corev1.ResourceMemory: resource.MustParse("4Gi"),
+		},
+	}
+}
+
 // pingSecurityContext lets any group ping without sudo or CAP_NET_RAW. Despite
 // its name, the sysctl covers ICMPv6 as well. OpenShift's CRI-O and containerd
 // 2.0+ set it by default. containerd 1.x and upstream CRI-O do not.
@@ -189,6 +212,10 @@ type service struct {
 	// extraEnv is what this one service needs that the shared set does not
 	// carry. Most of them need nothing.
 	extraEnv []corev1.EnvVar
+
+	// resources, when set, replaces serviceResources: for the one service whose
+	// work does not fit the shared envelope.
+	resources *corev1.ResourceRequirements
 }
 
 // container builds one service container from the shared shape.
@@ -204,6 +231,11 @@ func (s service) container(
 	// tasks.
 	env = append(env, tlsEnv(local)...)
 
+	resources := serviceResources()
+	if s.resources != nil {
+		resources = *s.resources
+	}
+
 	return corev1.Container{
 		Name:            s.name,
 		Image:           image,
@@ -211,7 +243,7 @@ func (s service) container(
 		Command:         s.cmd(),
 		Env:             env,
 		VolumeMounts:    append([]corev1.VolumeMount{clusterFileMount()}, tlsMount(local)...),
-		Resources:       serviceResources(),
+		Resources:       resources,
 	}
 }
 

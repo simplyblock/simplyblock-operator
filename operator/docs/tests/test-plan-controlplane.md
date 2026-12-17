@@ -204,6 +204,9 @@ File: `operator/internal/controllers/controlplane/scaling_test.go`
 | U-649 | A change to 1 held under a `HostMaintenance` window on 3 workers at `double`: the log class keeps its preferred anti-affinity, so the held change rewrites no pod template                      | Negative | `TestAHeldChangeLeavesThePodTemplatesAsTheyAre`                   |
 | U-650 | A grow from 1 to 3 handed over: `FaultTolerant` stays `False` while the database reports `single` and one coordinator, then `NotFullyReplicated` at `double` before the data is copied, then `True` | Negative | `TestAGrowIsNotFaultTolerantUntilTheDatabaseRunsIt`               |
 | U-651 | The running coordinator count is the lower of the reported mode's count and the connection string's coordinators, and the count written only when neither is reported                         | Boundary | `TestTheRunningCoordinatorCountIsWhatTheDatabaseReports`          |
+| U-662 | The management API's default limits leave room for a cluster activation (at least 4Gi and 2 CPU), and its requests stay the chart's |
+| U-663 | Resources stated in the spec replace the management API's default whole, with no limit added |
+| U-664 | In the tasks Deployment only the runner that serves activations (`tasks-runner-cluster-expand`) leaves the shared envelope, and only in its limits |
 
 ### TLS (design §5.1, §12 Q2)
 

@@ -556,23 +556,13 @@ func webAPIDisruptionBudget(namespace string) *policyv1.PodDisruptionBudget {
 }
 
 // webAPIResources is what the management API asks for, or what the spec states.
-// The default is the chart's: enough headroom for the request volume a fleet
-// produces, and a limit that contains a leak rather than one anybody has
-// measured against.
+// The default requests are the chart's. The default limits are an activation's
+// (activationResources): the API runs one on a thread of its own process.
 func webAPIResources(managed *simplyblockv1alpha2.LocalControlPlane) corev1.ResourceRequirements {
 	if managed != nil && (len(managed.Resources.Requests) > 0 || len(managed.Resources.Limits) > 0) {
 		return managed.Resources
 	}
-	return corev1.ResourceRequirements{
-		Requests: corev1.ResourceList{
-			corev1.ResourceCPU:    resource.MustParse("200m"),
-			corev1.ResourceMemory: resource.MustParse("512Mi"),
-		},
-		Limits: corev1.ResourceList{
-			corev1.ResourceCPU:    resource.MustParse("500m"),
-			corev1.ResourceMemory: resource.MustParse("2Gi"),
-		},
-	}
+	return activationResources("200m", "512Mi")
 }
 
 // webAPIService is what status.endpoint resolves to, and the name the CSI
@@ -644,6 +634,7 @@ const (
 // there when it comes back.
 func taskServices() []service {
 	portStart := []corev1.EnvVar{{Name: "LVOL_NVMF_PORT_START", Value: lvolNVMfPortStart}}
+	clusterExpandResources := activationResources("50m", "100Mi")
 	return []service{
 		{name: "tasks-node-add-runner", module: "simplyblock_core/services/tasks_runner_node_add.py", extraEnv: portStart},
 		{name: "tasks-runner-restart", module: "simplyblock_core/services/tasks_runner_restart.py"},
@@ -655,7 +646,12 @@ func taskServices() []service {
 		{name: "tasks-runner-port-allow", module: "simplyblock_core/services/tasks_runner_port_allow.py"},
 		{name: "tasks-runner-jc-comp-resume", module: "simplyblock_core/services/tasks_runner_jc_comp.py"},
 		{name: "tasks-runner-sync-lvol-del", module: "simplyblock_core/services/tasks_runner_sync_lvol_del.py"},
-		{name: "tasks-runner-cluster-expand", module: "simplyblock_core/services/tasks_runner_cluster_expand.py"},
+		{
+			// The one runner outside the shared envelope: it serves the cluster
+			// activation as a task, next to the expansion.
+			name: "tasks-runner-cluster-expand", module: "simplyblock_core/services/tasks_runner_cluster_expand.py",
+			resources: &clusterExpandResources,
+		},
 		{name: "tasks-runner-node-removal", module: "simplyblock_core/services/tasks_runner_node_removal.py"},
 		{name: "tasks-runner-snapshot-replication", module: "simplyblock_core/services/snapshot_replication.py"},
 		{name: "tasks-runner-backup", module: "simplyblock_core/services/tasks_runner_backup.py"},
