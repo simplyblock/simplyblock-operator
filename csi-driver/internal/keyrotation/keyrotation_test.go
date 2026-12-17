@@ -282,11 +282,19 @@ func watcherOn(root string, cp *fakeControlPlane) *Watcher {
 }
 
 func watcherWithClock(root string, cp *fakeControlPlane) (*Watcher, *clock) {
-	w := newWatcher(nvme.NewSysfsSubsystemResolver(nvme.SysfsConfig{SysRoot: root}), cp.client)
+	w := newWatcher(nvme.NewSysfsSubsystemResolver(nvme.SysfsConfig{SysRoot: root}), cp.client, holdsFileOf(root))
 	w.rekeyer = nvmeof.Rekeyer{LiveTimeout: 200 * time.Millisecond, Settle: 5 * time.Millisecond, Poll: time.Millisecond}
 	c := &clock{now: time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)}
 	w.now = c.read
 	return w, c
+}
+
+// holdsFileOf is where the watchers over the node replayed at root keep their
+// holds. It sits beside the replayed tree, so that a second watcher over the
+// same node reads what the first one wrote, as a restarted plugin reads the
+// host directory its predecessor wrote to.
+func holdsFileOf(root string) string {
+	return filepath.Join(root, "dhchap-key-holds.json")
 }
 
 func tick(t *testing.T, w *Watcher) {
@@ -491,12 +499,15 @@ func TestTick_AConnectStringWithoutASecretIsRetried(t *testing.T) {
 }
 
 // onGeneration is the controllers of the rotating pool that hold pool's host
-// secret of generation.
+// secret of generation. A controller the kernel removed holds nothing.
 func onGeneration(t *testing.T, root, pool string, generation int64) []string {
 	t.Helper()
 	want, _ := secrets(pool, generation)
 	var out []string
 	for _, ctrl := range rotatingControllers {
+		if _, err := os.Stat(nvmetest.SysfsPath(root, "/sys/class/nvme/"+ctrl)); errors.Is(err, os.ErrNotExist) {
+			continue
+		}
 		if secret, _ := heldKeys(t, root, ctrl); secret == want {
 			out = append(out, ctrl)
 		}
@@ -554,4 +565,169 @@ func TestTick_AnErrorCarriesNoSecret(t *testing.T) {
 			t.Fatalf("the error carries a secret: %v", err)
 		}
 	}
+}
+
+// refuseNewKey makes w see a controller that holds the rotating pool's key of
+// generation 2 as not live, as one whose target refused that key, while
+// *refused holds. onRefused, if set, runs each time it does.
+func refuseNewKey(w *Watcher, refused *bool, onRefused func(nvme.Controller)) {
+	newSecret, _ := secrets(rotatingPool, 2)
+	w.rekeyer.State = func(ctrl nvme.Controller) (string, error) {
+		held, err := os.ReadFile(filepath.Join(ctrl.SysfsPath, "dhchap_secret"))
+		if err != nil {
+			return "", err
+		}
+		if *refused && strings.TrimSpace(string(held)) == newSecret {
+			if onRefused != nil {
+				onRefused(ctrl)
+			}
+			return "connecting", nil
+		}
+		return "live", nil
+	}
+}
+
+// removeController takes ctrl out of the replayed tree, as 6.12 removes a
+// controller whose key was refused.
+func removeController(t *testing.T, root, ctrl string) {
+	t.Helper()
+	matches, err := filepath.Glob(nvmetest.SysfsPath(root, "/sys/class/nvme-subsystem/*/"+ctrl))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range append(matches, nvmetest.SysfsPath(root, "/sys/class/nvme/"+ctrl)) {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Fatalf("remove %s: %v", dir, err)
+		}
+	}
+}
+
+// The hold outlives the plugin. A restart is an ordinary event, and the likely
+// one right after a path went away: the restarted watcher's first sight of the
+// settled pool is a pass, and once 6.12 has removed the refused controller the
+// subsystem's remaining path is live and would be given the same refused key,
+// which leaves the subsystem without a usable path.
+func TestTick_ARestartedWatcherKeepsTheHold(t *testing.T) {
+	root := node(t)
+	cp := newFakeControlPlane()
+	w, _ := watcherWithClock(root, cp)
+	tick(t, w)
+
+	refused := true
+	refuseNewKey(w, &refused, nil)
+	cp.rotate(false)
+	if err := w.Tick(context.Background()); !errors.Is(err, nvmeof.ErrRekeyedPathDown) {
+		t.Fatalf("Tick = %v, want ErrRekeyedPathDown", err)
+	}
+	failed := onGeneration(t, root, rotatingPool, 2)
+	if len(failed) != 1 {
+		t.Fatalf("controllers %v hold the new key, want only the one that failed", failed)
+	}
+	removeController(t, root, failed[0])
+
+	restarted, now := watcherWithClock(root, cp)
+	refuseNewKey(restarted, &refused, nil)
+	cp.reset()
+	if err := restarted.Tick(context.Background()); err != nil {
+		t.Fatalf("the restarted watcher's Tick: %v", err)
+	}
+	if got := onGeneration(t, root, rotatingPool, 2); len(got) != 0 {
+		t.Errorf("the restarted watcher gave controllers %v the refused key during the hold", got)
+	}
+	if slices.Contains(cp.connections, sharedLvol) || slices.Contains(cp.connections, plainLvol) {
+		t.Errorf("the restarted watcher fetched the held pool's connect strings: %v", cp.connections)
+	}
+
+	refused = false
+	now.now = now.now.Add(haltAfterFailedPath + time.Second)
+	tick(t, restarted)
+	remaining := slices.DeleteFunc(slices.Clone(rotatingControllers), func(c string) bool { return c == failed[0] })
+	assertGeneration(t, root, rotatingPool, 2, remaining)
+}
+
+// The hold is on disk before a key is written. A plugin that dies while it
+// waits for the rekeyed path to come back, whether it is killed or shut down,
+// therefore leaves the hold behind, although it never saw the path stay down.
+func TestTick_APluginThatDiesWhileARekeyedPathIsDownLeavesTheHold(t *testing.T) {
+	root := node(t)
+	cp := newFakeControlPlane()
+	w, _ := watcherWithClock(root, cp)
+	tick(t, w)
+
+	// Long enough that only the shutdown ends the wait.
+	w.rekeyer.LiveTimeout = time.Minute
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	refused := true
+	var whileWaiting []string
+	var once sync.Once
+	refuseNewKey(w, &refused, func(nvme.Controller) {
+		once.Do(func() {
+			// A plugin killed now has written the key and recorded nothing
+			// after it: what the next one finds is what is on disk already.
+			killed, _ := watcherWithClock(root, cp)
+			refuseNewKey(killed, &refused, nil)
+			if err := killed.Tick(context.Background()); err != nil {
+				t.Errorf("the restarted watcher's Tick: %v", err)
+			}
+			whileWaiting = onGeneration(t, root, rotatingPool, 2)
+			// And one shut down now stops waiting.
+			cancel()
+		})
+	})
+	cp.rotate(false)
+	if err := w.Tick(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Tick = %v, want context.Canceled", err)
+	}
+	if len(whileWaiting) != 1 {
+		t.Errorf("a watcher started while the rekeyed path was down left controllers %v on the new key, "+
+			"want only the one being waited for", whileWaiting)
+	}
+
+	restarted, _ := watcherWithClock(root, cp)
+	refuseNewKey(restarted, &refused, nil)
+	if err := restarted.Tick(context.Background()); err != nil {
+		t.Fatalf("the restarted watcher's Tick: %v", err)
+	}
+	if got := onGeneration(t, root, rotatingPool, 2); len(got) != 1 {
+		t.Errorf("a watcher started after a shutdown mid-wait left controllers %v on the new key, "+
+			"want only the one that was waited for", got)
+	}
+}
+
+// A path that came back leaves no hold behind, so a restart after a pass that
+// succeeded does not hold the pool's next rotation back.
+func TestTick_ASuccessfulPassLeavesNoHold(t *testing.T) {
+	root := node(t)
+	cp := newFakeControlPlane()
+	w := watcherOn(root, cp)
+	tick(t, w)
+	cp.rotate(false)
+	tick(t, w)
+
+	cp.rotate(false)
+	restarted := watcherOn(root, cp)
+	tick(t, restarted)
+	assertGeneration(t, root, rotatingPool, 3, rotatingControllers)
+}
+
+// Holds that cannot be read may hide one, so every pool is held for
+// haltAfterFailedPath from the start rather than none.
+func TestTick_UnreadableHoldsHoldEveryPool(t *testing.T) {
+	root := node(t)
+	cp := newFakeControlPlane()
+	cp.rotate(false)
+	if err := os.WriteFile(holdsFileOf(root), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w, now := watcherWithClock(root, cp)
+
+	if err := w.Tick(context.Background()); err != nil {
+		t.Fatalf("Tick: %v", err)
+	}
+	assertGeneration(t, root, rotatingPool, 1, rotatingControllers)
+
+	now.now = now.now.Add(haltAfterFailedPath + time.Second)
+	tick(t, w)
+	assertGeneration(t, root, rotatingPool, 2, rotatingControllers)
 }

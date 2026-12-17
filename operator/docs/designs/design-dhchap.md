@@ -173,6 +173,14 @@ The CSI node plugin follows a rotation without a restage
   key the targets refuse to one path per pool in that time; without the hold,
   on 6.12 the failed controller would be gone by the next tick and the
   subsystem's remaining path would be rekeyed in turn.
+- The hold outlives the plugin. It is kept in
+  `/var/lib/simplyblock/guardian/dhchap-key-holds.json` on the host (the
+  guardian's state directory, which the node DaemonSet already mounts), and
+  names the cluster, the pool, the generation, the deadline, and the path that
+  failed. It is written before a subsystem's keys are and dropped once every
+  path written to came back, so a plugin that restarts, or dies while it waits
+  for a rekeyed path, leaves its successor the hold rather than a pool to
+  rekey. A file that cannot be read holds every pool for ten minutes.
 - The first sight of a settled pool is such a pass too, so a plugin that
   restarted after a rotation catches up. A pass that fails is not recorded and
   runs again on the next tick.

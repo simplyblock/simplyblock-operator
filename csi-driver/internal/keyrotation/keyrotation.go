@@ -63,6 +63,12 @@
 // for haltAfterFailedPath. Without the hold, a kernel that removes a
 // controller on the first refused key (6.12) would leave the subsystem's other
 // paths all live on the next tick, and they would be rekeyed in turn.
+//
+// The hold is kept in a file on the host (holds.go), because a plugin restart
+// would otherwise end it and the restarted watcher's first pass would rekey
+// the next path. It is written before a subsystem's keys are, so a plugin that
+// dies while it waits for a rekeyed path leaves it behind too, and it is
+// dropped once every path written to came back.
 package keyrotation
 
 import (
@@ -116,12 +122,6 @@ type poolClient interface {
 // poolKey names a pool across clusters.
 type poolKey struct{ cluster, pool string }
 
-// halt holds a pool back after a rekeyed path of it did not come back.
-type halt struct {
-	generation int64
-	until      time.Time
-}
-
 // attached is one simplyblock subsystem on this node that authenticates with
 // DHCHAP.
 type attached struct {
@@ -148,7 +148,14 @@ type Watcher struct {
 	// waiting is the generation each pool was last seen waiting at for its
 	// storage nodes, so that the wait is logged once, not on every tick.
 	waiting map[poolKey]int64
-	halted  map[poolKey]halt
+	// halted is the pools held back, as holds keeps them on the host. They
+	// are read on the first tick, and written whenever they change.
+	halted map[poolKey]halt
+	holds  holdStore
+	loaded bool
+	// holdAllUntil holds every pool back when the holds could not be read,
+	// since they may hide one.
+	holdAllUntil time.Time
 	// clients keeps the cluster-wide client of each cluster between ticks, so
 	// that the steady state builds none. A client is dropped after a failed
 	// call, which makes the next tick resolve the driver's secret again.
@@ -163,12 +170,14 @@ func New() *Watcher {
 		func(ctx context.Context, clusterID, poolID string) (poolClient, error) {
 			return clusters.Client(ctx, clusterID, poolID)
 		},
+		holdsPath,
 	)
 }
 
 func newWatcher(
 	subsystems nvme.SubsystemResolver,
 	client func(ctx context.Context, clusterID, poolID string) (poolClient, error),
+	holdsFile string,
 ) *Watcher {
 	return &Watcher{
 		subsystems: subsystems,
@@ -177,6 +186,7 @@ func newWatcher(
 		applied:    map[poolKey]int64{},
 		waiting:    map[poolKey]int64{},
 		halted:     map[poolKey]halt{},
+		holds:      holdStore{path: holdsFile},
 		clients:    map[string]poolClient{},
 	}
 }
@@ -202,6 +212,9 @@ func (w *Watcher) Run(ctx context.Context) {
 // subsystem attached here, and rekeys the subsystems of each settled pool
 // whose generation differs from the one last applied.
 func (w *Watcher) Tick(ctx context.Context) error {
+	if !w.loaded {
+		w.loadHolds()
+	}
 	byCluster, err := w.attachedDHCHAP(ctx)
 	if err != nil {
 		return err
@@ -291,22 +304,23 @@ func (w *Watcher) tickCluster(ctx context.Context, clusterID string, subs []atta
 			}
 			continue
 		}
+		if w.now().Before(w.holdAllUntil) {
+			continue
+		}
 		if h, ok := w.halted[key]; ok {
 			if h.generation == keys.Generation && w.now().Before(h.until) {
 				continue
 			}
-			delete(w.halted, key)
+			w.release(key)
 		}
 		if seen {
 			klog.Infof("dhchap key rotation: pool %s (%s) settled at key generation %d (was %d); rekeying",
 				pool.Name, pool.UUID, keys.Generation, last)
 		}
-		if err := w.rekeyPool(ctx, clusterID, pool, keys.Generation, subs); err != nil {
-			if errors.Is(err, nvmeof.ErrRekeyedPathDown) {
-				until := w.now().Add(haltAfterFailedPath)
-				w.halted[key] = halt{generation: keys.Generation, until: until}
+		if err := w.rekeyPool(ctx, key, pool, keys.Generation, subs); err != nil {
+			if h, ok := w.halted[key]; ok && errors.Is(err, nvmeof.ErrRekeyedPathDown) {
 				err = fmt.Errorf("%w; the pool's other paths keep their key until %s",
-					err, until.Format(time.RFC3339))
+					err, h.until.Format(time.RFC3339))
 			}
 			failures = append(failures, fmt.Errorf("pool %s: %w", pool.UUID, err))
 			continue
@@ -322,9 +336,9 @@ func (w *Watcher) tickCluster(ctx context.Context, clusterID string, subs []atta
 // read fails the pass but not the subsystems after it; a rekeyed path that
 // did not come back, or keys that moved, end it.
 func (w *Watcher) rekeyPool(
-	ctx context.Context, clusterID string, pool controlplane.StoragePool, generation int64, subs []attached,
+	ctx context.Context, key poolKey, pool controlplane.StoragePool, generation int64, subs []attached,
 ) error {
-	client, err := w.client(ctx, clusterID, pool.UUID)
+	client, err := w.client(ctx, key.cluster, pool.UUID)
 	if err != nil {
 		return fmt.Errorf("no control-plane client: %w", err)
 	}
@@ -344,7 +358,7 @@ func (w *Watcher) rekeyPool(
 			continue
 		}
 		for _, host := range sub.hosts {
-			err := w.rekeySubsystem(ctx, client, pool.UUID, generation, sub.nqn, lvolID, host)
+			err := w.rekeySubsystem(ctx, client, key, generation, sub.nqn, lvolID, host)
 			if err == nil {
 				continue
 			}
@@ -359,8 +373,12 @@ func (w *Watcher) rekeyPool(
 
 // rekeySubsystem fetches the keys the control plane issues host for the
 // subsystem now, and writes them into the subsystem's controllers.
+//
+// The pool is held before the first write and released once every path
+// written to came back. A path that did not, or whose wait the plugin's
+// shutdown cut short, keeps the pool held from that moment on.
 func (w *Watcher) rekeySubsystem(
-	ctx context.Context, client poolClient, poolID string, generation int64, subsystemNQN, lvolID, host string,
+	ctx context.Context, client poolClient, key poolKey, generation int64, subsystemNQN, lvolID, host string,
 ) error {
 	responses, err := client.LvolConnections(ctx, lvolID, host)
 	if err != nil {
@@ -379,15 +397,69 @@ func (w *Watcher) rekeySubsystem(
 	if !ok {
 		return fmt.Errorf("the connect string of volume %s carries no DHCHAP secret for %s", lvolID, host)
 	}
-	if err := w.confirmSettled(ctx, client, poolID, generation); err != nil {
+	if err := w.confirmSettled(ctx, client, key.pool, generation); err != nil {
 		return err
+	}
+	if err := w.hold(key, generation, subsystemNQN, host); err != nil {
+		// Without the hold on disk, a plugin that dies during the rekey
+		// would leave nothing to stop its successor from rekeying the next
+		// path, so no key is written.
+		delete(w.halted, key)
+		return fmt.Errorf("hold the pool before rekeying: %w", err)
 	}
 	keys.HostNQN = host
 	rekeyed, err := w.rekeyer.Refresh(ctx, w.subsystems, subsystemNQN, keys)
 	if len(rekeyed) > 0 {
 		klog.Infof("dhchap key rotation: rekeyed controller(s) %v of %s for %s", rekeyed, subsystemNQN, host)
 	}
+	if errors.Is(err, nvmeof.ErrRekeyedPathDown) || (len(rekeyed) > 0 && ctx.Err() != nil) {
+		// The hold runs from now, not from before the write.
+		if holdErr := w.hold(key, generation, subsystemNQN, host); holdErr != nil {
+			err = errors.Join(err, fmt.Errorf("record the hold: %w", holdErr))
+		}
+		return err
+	}
+	w.release(key)
 	return err
+}
+
+// loadHolds reads the holds a previous plugin on this node left. Holds that
+// cannot be read hold every pool for haltAfterFailedPath instead, since they
+// may hide one.
+func (w *Watcher) loadHolds() {
+	w.loaded = true
+	holds, err := w.holds.load()
+	if err != nil {
+		w.holdAllUntil = w.now().Add(haltAfterFailedPath)
+		klog.Errorf("dhchap key rotation: %v; no pool is rekeyed until %s",
+			err, w.holdAllUntil.Format(time.RFC3339))
+		return
+	}
+	w.halted = holds
+	for key, h := range holds {
+		klog.Infof("dhchap key rotation: pool %s of cluster %s is held at key generation %d until %s, "+
+			"since the rekey of %s for %s did not come back or did not finish",
+			key.pool, key.cluster, h.generation, h.until.Format(time.RFC3339), h.subsystem, h.host)
+	}
+}
+
+// hold holds the pool back at generation for haltAfterFailedPath from now,
+// naming the path whose keys are written, and records it on the host.
+func (w *Watcher) hold(key poolKey, generation int64, subsystemNQN, host string) error {
+	w.halted[key] = halt{
+		generation: generation, until: w.now().Add(haltAfterFailedPath), subsystem: subsystemNQN, host: host,
+	}
+	return w.holds.save(w.halted)
+}
+
+// release drops the pool's hold.
+func (w *Watcher) release(key poolKey) {
+	delete(w.halted, key)
+	if err := w.holds.save(w.halted); err != nil {
+		// What stays on disk only delays the pool's next pass after a
+		// restart, by haltAfterFailedPath at most.
+		klog.Warningf("dhchap key rotation: drop the hold of pool %s: %v", key.pool, err)
+	}
 }
 
 // confirmSettled fails with errPoolMoved unless the pool is still settled at
