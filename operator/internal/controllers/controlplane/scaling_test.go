@@ -109,8 +109,8 @@ func reportFDB(t *testing.T, c client.Client, mutate func(obj *unstructured.Unst
 	}
 }
 
-// appliedFDBSize reads what the FoundationDBCluster was last told.
-func appliedFDBSize(t *testing.T, c client.Client) (int64, string) {
+// appliedFDBCluster reads the FoundationDBCluster as it was last applied.
+func appliedFDBCluster(t *testing.T, c client.Client) *unstructured.Unstructured {
 	t.Helper()
 	obj := &unstructured.Unstructured{}
 	obj.SetGroupVersionKind(fdbClusterGVK)
@@ -118,6 +118,13 @@ func appliedFDBSize(t *testing.T, c client.Client) (int64, string) {
 	if err := c.Get(context.Background(), key, obj); err != nil {
 		t.Fatalf("read the FoundationDBCluster: %v", err)
 	}
+	return obj
+}
+
+// appliedFDBSize reads what the FoundationDBCluster was last told.
+func appliedFDBSize(t *testing.T, c client.Client) (int64, string) {
+	t.Helper()
+	obj := appliedFDBCluster(t, c)
 	processes, _, _ := unstructured.NestedInt64(obj.Object, "spec", "processCounts", "storage")
 	mode, _, _ := unstructured.NestedString(obj.Object, "spec", "databaseConfiguration", "redundancy_mode")
 	return processes, mode
@@ -227,6 +234,36 @@ func TestAReplicaChangeIsHeldWhileAHostMaintenanceWindowIsOpen(t *testing.T) {
 	}
 	if !strings.Contains(cond.Message, window.Name) {
 		t.Errorf("message %q does not name the window %s", cond.Message, window.Name)
+	}
+}
+
+// A held change reaches the pod templates no more than the process counts.
+// Three workers carry a double-redundancy database with the log class
+// preferred, since a log class needs a spare worker beyond its three
+// processes. An edit to one coordinator under a maintenance window is held at
+// three, and sizing the spread by the spec's one would still turn the log
+// class required: a template change, so the FoundationDB operator replaces
+// every log pod during the window the change was held for, and the required
+// rule is sticky, so reverting the edit would not undo it.
+func TestAHeldChangeLeavesThePodTemplatesAsTheyAre(t *testing.T) {
+	window := aWindowFor("worker-a")
+	window.Status.Phase = simplyblockv1alpha2.ControlPlaneOpsPhaseRunning
+	cp, c, r, _ := aScalingWorld(t, 3, modeDouble, 1, 3, window)
+
+	if _, err := r.steadyState(context.Background(), cp, tasksHold{}); err != nil {
+		t.Fatalf("steadyState: %v", err)
+	}
+
+	cluster := appliedFDBCluster(t, c)
+	if processes, _, _ := unstructured.NestedInt64(cluster.Object, "spec", "processCounts", "storage"); processes != 3 {
+		t.Fatalf("the database was told %d processes under a maintenance window, want 3 kept", processes)
+	}
+	if isRequired(t, cluster, "log") {
+		t.Errorf("the log class was turned required for a held change: three workers leave no spare " +
+			"beyond three log processes, so it stays preferred until the change is handed over")
+	}
+	if !isRequired(t, cluster, "storage") {
+		t.Errorf("the storage class is preferred, want required: three workers carry three storage processes")
 	}
 }
 

@@ -356,7 +356,7 @@ func (r *ControlPlaneReconciler) performInstallStep(
 ) (done bool, held string, err error) {
 	switch current {
 	case stepApplyingFoundationDB:
-		spread, err := decideFDBSpread(ctx, r.Client, cp)
+		spread, err := decideFDBSpread(ctx, r.Client, cp, coordinatorCount(foundationDBSpecOf(cp)))
 		if err != nil {
 			return false, "", err
 		}
@@ -468,7 +468,9 @@ func (r *ControlPlaneReconciler) applySized(
 	if err != nil {
 		return err
 	}
-	spread, err := decideFDBSpread(ctx, r.Client, cp)
+	// The spread is sized by the same count as the cluster: a held change
+	// reaches neither the process counts nor the pod templates.
+	spread, err := decideFDBSpread(ctx, r.Client, cp, processes)
 	if err != nil {
 		return err
 	}
