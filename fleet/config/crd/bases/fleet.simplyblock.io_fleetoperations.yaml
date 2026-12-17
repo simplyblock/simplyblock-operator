@@ -119,8 +119,8 @@ spec:
                               Disks proposes whole disks and no partition. A disk carrying a partition
                               table is refused, with two exceptions. A disk whose every partition is
                               what a previous simplyblock deployment left is taken whole again. With
-                              EnablePartitionedDevices, a disk whose only refusal is its table is taken
-                              whole as well.
+                              EnablePartitionedDevices, a disk whose only refusals are what a previous
+                              use left on it is taken whole as well.
 
                               Partitions proposes partitions and no whole disk: of each disk the largest
                               usable partition. A run that also sets EnableJournalDevice to true keeps one
@@ -290,14 +290,17 @@ spec:
                             type: boolean
                           enablePartitionedDevices:
                             description: |-
-                              EnablePartitionedDevices reports a disk that carries a partition table
-                              alongside the available ones, and the disk is taken whole. It is for the
-                              administrator who knows the table is stale and intends to hand the disk
-                              over anyway.
+                              EnablePartitionedDevices reports a disk that a previous use left
+                              formatted alongside the available ones, and the disk is taken whole. Such
+                              a disk carries a partition table, a filesystem or another format, or an
+                              LVM physical volume: a Ceph OSD of ODF or Rook, raw or made by
+                              ceph-volume, or a disk VMware ESXi formatted for vSAN or VMFS. It is for
+                              the administrator who knows the disk is no longer used and intends to hand
+                              it over anyway. Its contents are lost.
 
-                              The partition table is the only one of the three availability conditions
-                              that can be waived: a mounted or otherwise busy device is never reported,
-                              because simplyblock taking it would corrupt whatever is using it.
+                              What a previous use left is the only one of the three availability
+                              conditions that can be waived: a mounted or otherwise busy device is never
+                              reported, because simplyblock taking it would corrupt whatever is using it.
 
                               It applies to an NVMe run and to a logical block device run that proposes
                               whole disks. It has no effect on a run whose BlockDeviceUnit is
@@ -907,7 +910,7 @@ spec:
                         - message: blockDeviceUnit chooses between whole disks and
                             partitions of logical block devices and requires enableLogicalBlockDevices;
                             remove it from an NVMe run, where enablePartitionedDevices
-                            is what takes a disk that carries a stale partition table
+                            is what takes a disk that a previous use left formatted
                           rule: '!has(self.blockDeviceUnit) || (has(self.enableLogicalBlockDevices)
                             && self.enableLogicalBlockDevices)'
                         - message: spec.discover names workers and also carries a

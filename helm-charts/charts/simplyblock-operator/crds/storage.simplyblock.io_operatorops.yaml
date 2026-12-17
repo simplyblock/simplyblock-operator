@@ -401,7 +401,7 @@ spec:
                       rule: '!(has(self.enableLogicalBlockDevices) && self.enableLogicalBlockDevices) || !has(self.deviceFilter) || !(has(self.deviceFilter.pcieAllowList) || has(self.deviceFilter.pcieDenyList) || has(self.deviceFilter.pcieModel))'
                     - message: blockAllowList and blockDenyList select logical block devices and require enableLogicalBlockDevices
                       rule: (has(self.enableLogicalBlockDevices) && self.enableLogicalBlockDevices) || !has(self.deviceFilter) || !(has(self.deviceFilter.blockAllowList) || has(self.deviceFilter.blockDenyList))
-                    - message: blockDeviceUnit chooses between whole disks and partitions of logical block devices and requires enableLogicalBlockDevices; remove it from an NVMe run, where enablePartitionedDevices is what takes a disk that carries a stale partition table
+                    - message: blockDeviceUnit chooses between whole disks and partitions of logical block devices and requires enableLogicalBlockDevices; remove it from an NVMe run, where enablePartitionedDevices is what takes a disk that a previous use left formatted
                       rule: '!has(self.blockDeviceUnit) || (has(self.enableLogicalBlockDevices) && self.enableLogicalBlockDevices)'
                     - message: spec.discover names workers and also carries a nodeSelector; state one or the other
                       rule: '!(has(self.workers) && size(self.workers) > 0 && has(self.nodeSelector) && size(self.nodeSelector) > 0)'

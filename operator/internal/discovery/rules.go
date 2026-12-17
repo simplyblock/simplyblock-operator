@@ -150,8 +150,9 @@ func (c DeviceClass) Address(device nodeprobe.Device) string {
 // AvailableRule admits a device the probe found free.
 //
 // There are three waivers, each narrow on purpose, and BasicDeviceRules says
-// which a run gets. EnablePartitionedDevices admits a device whose only refusal
-// is its partition table, and a device that is also mounted, held, or
+// which a run gets. EnablePartitionedDevices admits a device whose only
+// refusals are what a previous use left on it, a partition table, a format, or
+// an LVM physical volume, and a device that is also mounted, held, or
 // unreadable is not admitted. That is what blockdev.Candidate.OnlyRejectedFor
 // guarantees on the probe's side and what this rule spends here. A logical
 // block device run of partitions (BlockDeviceUnit) admits a partition whose
@@ -160,9 +161,12 @@ func (c DeviceClass) Address(device nodeprobe.Device) string {
 // device run of whole disks admits a disk whose partitions are all simplyblock's
 // own.
 type AvailableRule struct {
-	// AllowPartitioned waives a partition table, for the administrator who
-	// knows the table is stale. It is for a run that takes whole disks.
-	AllowPartitioned bool
+	// AllowUsed waives what a previous use left on a disk: a partition table,
+	// a format (NotBlank), or an LVM physical volume. A Ceph OSD, raw or made by
+	// ceph-volume, and a vSAN or ESXi disk are such disks. It is for the
+	// administrator who knows the disk is no longer used and intends to hand it
+	// over. It is for a run that takes whole disks.
+	AllowUsed bool
 
 	// AllowPartitions waives NotAWholeDisk for a partition, for a logical
 	// block device run that proposes partitions; the backend reaches that
@@ -178,13 +182,21 @@ type AvailableRule struct {
 	AllowOwnPartitioned bool
 }
 
+// previousUse are the refusals AllowUsed waives: each names what a previous
+// owner left on a disk, and none says that anything uses it now.
+var previousUse = []string{
+	string(blockdev.ReasonPartitioned),
+	string(blockdev.ReasonNotBlank),
+	string(blockdev.ReasonLVMPhysicalVolume),
+}
+
 func (AvailableRule) Name() string { return "available" }
 
 func (r AvailableRule) Admit(report nodeprobe.Report, device nodeprobe.Device) (bool, string) {
 	if device.Available {
 		return true, ""
 	}
-	if r.AllowPartitioned && device.OnlyRejectedFor(string(blockdev.ReasonPartitioned)) {
+	if r.AllowUsed && device.OnlyRejectedFor(previousUse...) {
 		return true, ""
 	}
 	if r.AllowPartitions && offeredPartition(device) {

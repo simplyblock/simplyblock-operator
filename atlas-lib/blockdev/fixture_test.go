@@ -73,6 +73,11 @@ func (im image) Device() Device {
 // read that falls between them: the regions are what was captured, and a prober
 // reaching outside them is a prober reading something the fixture cannot vouch
 // for.
+//
+// The head may be longer than one region. Such a capture also covers the window
+// the prober reads past the head, which is where a VMFS volume header sits, so
+// the fixture is read at the region a host probes with and the window is served
+// from captured bytes rather than refused.
 func (im image) Reader() Reader { return &imageReader{im: im} }
 
 type imageReader struct{ im image }
@@ -84,12 +89,12 @@ func (r *imageReader) ReadAt(ctx context.Context, p []byte, off int64) (int, err
 		return 0, err
 	}
 	size := r.im.DeviceSize
-	region := r.im.RegionSize
+	head, tail := int64(len(r.im.head)), int64(len(r.im.tail))
 	switch {
-	case off >= 0 && off+int64(len(p)) <= region:
+	case off >= 0 && off+int64(len(p)) <= head:
 		return copy(p, r.im.head[off:]), nil
-	case off >= size-region && off+int64(len(p)) <= size:
-		return copy(p, r.im.tail[off-(size-region):]), nil
+	case off >= size-tail && off+int64(len(p)) <= size:
+		return copy(p, r.im.tail[off-(size-tail):]), nil
 	default:
 		return 0, errors.New("fixture: read outside the captured regions")
 	}
@@ -172,8 +177,11 @@ func TestFixturesMatchTheirManifests(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			im := loadImage(t, name) // fails on a checksum mismatch
 
-			if int64(len(im.head)) != im.RegionSize || int64(len(im.tail)) != im.RegionSize {
-				t.Errorf("regions are %d and %d bytes, want %d each",
+			// A head may run past its region to cover the window the prober
+			// reads after it, in whole regions; the tail is always one region.
+			if h := int64(len(im.head)); h < im.RegionSize || h%im.RegionSize != 0 ||
+				int64(len(im.tail)) != im.RegionSize {
+				t.Errorf("regions are %d and %d bytes, want a head of whole %d-byte regions and a tail of one",
 					len(im.head), len(im.tail), im.RegionSize)
 			}
 			if im.DeviceSize < 2*im.RegionSize {

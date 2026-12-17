@@ -383,8 +383,21 @@ func scanOne(cfg ScanConfig, dir, name string) (Disk, error) {
 	disk.PCIAddress = sysfs.PCIAddressOf(resolved)
 	disk.NUMANode = numaNodeOf(resolved)
 	disk.SubsystemNQN = SubsystemNQNOf(resolved)
-	if transport, ok := nvmeSubsystemTransport(resolved); ok {
+
+	// A partition of a multipath head sits inside the head's directory, so the
+	// subsystem is asked about the head and not about the partition.
+	head := resolved
+	if disk.Kind == KindPartition {
+		head = filepath.Dir(filepath.Clean(resolved))
+	}
+	if transport, ok := nvmeSubsystemTransport(head); ok {
 		disk.Transport = transport
+		// The head's own path is under devices/virtual and reaches no PCI
+		// device. The controller is where the slot and the memory node are.
+		if controller, ok := soleLocalController(head); ok {
+			disk.PCIAddress = sysfs.PCIAddressOf(controller)
+			disk.NUMANode = numaNodeOf(controller)
+		}
 	} else {
 		disk.Transport = transportOf(resolved)
 	}
@@ -579,6 +592,41 @@ func nvmeSubsystemTransport(resolved string) (Transport, bool) {
 		}
 	}
 	return TransportNVMeFabric, true
+}
+
+// soleLocalController resolves the one PCIe controller through which a
+// multipath head is reached, and reports false when there is not exactly one.
+//
+// RHEL 9 and RHCOS enable native NVMe multipath, and the kernel then presents
+// any drive that advertises more than one controller as a head under
+// devices/virtual/nvme-subsystem, even with a single port in use. That is most
+// enterprise NVMe, and the head is the only block device the drive has, so its
+// slot and memory node have to come from the controller.
+//
+// Two PCIe controllers are a dual-ported drive with both ports in this
+// machine. Either one reaches the namespace and neither is the one to hand to
+// SPDK while the kernel keeps the other, so that head gets no address.
+func soleLocalController(head string) (string, bool) {
+	subsystem := filepath.Dir(filepath.Clean(head))
+	names, err := sysfs.List(subsystem)
+	if err != nil {
+		return "", false
+	}
+	found := ""
+	for _, name := range names {
+		if !controllerName.MatchString(name) || sysfs.String(subsystem, name, "transport") != "pcie" {
+			continue
+		}
+		controller, err := filepath.EvalSymlinks(filepath.Join(subsystem, name))
+		if err != nil || sysfs.PCIAddressOf(controller) == "" {
+			continue
+		}
+		if found != "" {
+			return "", false
+		}
+		found = controller
+	}
+	return found, found != ""
 }
 
 // SubsystemNQNOf reads the NQN of the NVMe subsystem a namespace belongs to,

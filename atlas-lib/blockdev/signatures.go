@@ -50,7 +50,27 @@ type regions struct {
 	// changing that.
 	grid   []byte
 	gridAt int64
+
+	// pinned are the blocks at pinnedBlocks that no region above reached, each
+	// read by itself.
+	pinned []pinnedBlock
 }
+
+// pinnedBlock is one block read at a fixed offset.
+type pinnedBlock struct {
+	at    int64
+	bytes []byte
+}
+
+// pinnedBlocks are the offsets of signatures that sit past the head at the
+// default region size, which the prober reads whatever the region size: a
+// region below MinRegionSize is refused because it would miss a signature, and
+// these are the signatures a region at or above it can still miss.
+var pinnedBlocks = []int64{vmfsVolumeAt}
+
+// pinnedBlockSize is how much is read at each pinned offset: one block of the
+// largest logical block size, so a direct read is aligned on every device.
+const pinnedBlockSize = 4096
 
 // at returns the n bytes at absolute offset off, and reports whether they were
 // among the bytes actually read. An offset between the two regions was not read
@@ -69,6 +89,12 @@ func (r regions) at(off, n int64) ([]byte, bool) {
 	if len(r.tail) > 0 && off >= r.tailAt && off+n <= r.tailAt+int64(len(r.tail)) {
 		s := off - r.tailAt
 		return r.tail[s : s+n], true
+	}
+	for _, b := range r.pinned {
+		if off >= b.at && off+n <= b.at+int64(len(b.bytes)) {
+			s := off - b.at
+			return b.bytes[s : s+n], true
+		}
 	}
 	return nil, false
 }
@@ -122,7 +148,7 @@ func detect(r regions) []find {
 var detectors = []func(regions) (find, bool){
 	detectExt, detectXFS, detectLVM2, detectLUKS, detectGPT, detectMBR,
 	detectExFAT, detectFAT, detectBtrfs, detectSwap, detectMDRaid, detectZFS,
-	detectAlceml, detectAlcemlPages, detectBcache,
+	detectAlceml, detectAlcemlPages, detectBcache, detectBlueStore, detectVMFSVolume,
 }
 
 // The storage superblock a storage node writes, at the very start of a device
@@ -322,6 +348,13 @@ func detectLVM2(r regions) (find, bool) {
 		// The label header is id[8], sector[8], crc[4], offset[4], then the
 		// type, so a type of "LVM2 001" sits 24 bytes in.
 		if t, ok := r.at(off+24, 8); ok && bytes.HasPrefix(t, []byte("LVM2 ")) {
+			// A physical volume ceph-volume made is Ceph's, not one the LVM
+			// layer may label. It is still a stack layer, so nothing formats
+			// over it.
+			if tags, ok := cephVolumeTags(r); ok {
+				return find{ContentStackLayer, typeCephVolume, off,
+					fmt.Sprintf("LVM2 physical-volume label at %d, and %s", off, tags)}, true
+			}
 			return find{ContentStackLayer, "LVM2_member", off,
 				fmt.Sprintf("LVM2 physical-volume label at %d", off)}, true
 		}
@@ -346,16 +379,25 @@ func detectLUKS(r regions) (find, bool) {
 // the GPT header structure rather than anything to do with an EFI system
 // partition: every GPT carries it. The primary header is at LBA 1 and the
 // backup at the last LBA, and either one alone is enough to refuse the device.
+//
+// A table whose entries carry another storage system's partition type is named
+// for that system rather than as a GPT (foreignstorage.go).
 func detectGPT(r regions) (find, bool) {
 	sig := []byte("EFI PART")
 	primary := r.lbs
 	if r.eq(primary, sig) {
-		return find{ContentForeign, "gpt", primary,
-			fmt.Sprintf("GPT header at %d (LBA 1)", primary)}, true
+		where := fmt.Sprintf("GPT header at %d (LBA 1)", primary)
+		if f, ok := ownedGPT(r, primary, where); ok {
+			return f, true
+		}
+		return find{ContentForeign, "gpt", primary, where}, true
 	}
 	if backup := r.size - r.lbs; backup > 0 && r.eq(backup, sig) {
-		return find{ContentForeign, "gpt", backup,
-			fmt.Sprintf("backup GPT header at %d (the last LBA)", backup)}, true
+		where := fmt.Sprintf("backup GPT header at %d (the last LBA)", backup)
+		if f, ok := ownedGPT(r, backup, where); ok {
+			return f, true
+		}
+		return find{ContentForeign, "gpt", backup, where}, true
 	}
 	return find{}, false
 }
@@ -547,14 +589,15 @@ func detectZFS(r regions) (find, bool) {
 // whatever was written on top of it: a device carrying both an LVM label and a
 // stale filesystem signature is the label's. GPT is the one exception, and it
 // beats the protective MBR that is part of a well-formed GPT rather than a
-// separate thing found on the same device.
+// separate thing found on the same device, and so does a GPT named for the
+// storage system that owns it.
 func choose(finds []find) find {
 	best := finds[0]
 	for _, f := range finds[1:] {
 		switch {
-		case f.typ == "gpt" && best.typ == "dos":
+		case partitionTable(f.typ) && best.typ == "dos":
 			best = f
-		case best.typ == "gpt" && f.typ == "dos":
+		case partitionTable(best.typ) && f.typ == "dos":
 			// keep the GPT
 		case f.offset < best.offset:
 			best = f

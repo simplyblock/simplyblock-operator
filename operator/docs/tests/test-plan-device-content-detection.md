@@ -48,7 +48,7 @@ Fixtures live under `atlas-lib/blockdev/testdata/images/<name>/` as a gzipped
 `head.bin` and `tail.bin` beside a `manifest.json` recording the tool, its
 version, the exact command line, the device size and logical block size, the
 capture date, and a checksum per blob. The regions are almost entirely zeros, so
-each fixture compresses to a few kilobytes. `hack/blockdev/capture-image.sh`
+each fixture compresses to a few kilobytes. `atlas-lib/hack/blockdev/capture-image.sh`
 regenerates them against loop devices and needs root, so it is run by hand and
 never in CI, which is the arrangement `hack/nvmet/capture-sysfs.sh` already uses
 for the sysfs snapshots.

@@ -1,0 +1,16 @@
+{
+  "name": "esxi",
+  "tool": "ESXi installer, default layout on the boot disk",
+  "tool_version": "VMware ESXi 8.0.3-0.70.24677879, from boot.cfg",
+  "command": "(not reproducible locally: written by the ESXi installer on a physical host)",
+  "device_size": 1024209543168,
+  "logical_block_size": 512,
+  "region_size": 1048576,
+  "captured": "2026-12-16T10:02:00Z",
+  "captured_on": "VMware ESXi 8.0.3 (busybox dd), physical 512e NVMe namespace",
+  "blkid": "(not run: ESXi has no blkid)",
+  "head_sha256": "ace1ea9a28e6749dba013623f8d3110e447103a9eb8a99e805352c0e76d177d4",
+  "tail_sha256": "9a68c3a907cd05e3bd83bea40c43b5e8576ece82606a8a426e0595e941d871a2",
+  "filled": false,
+  "note": "The boot disk of an ESXi 8.0.3 host: a protective MBR, a GPT with the EFI system partition (1), BOOTBANK1 and BOOTBANK2 (5, 6, Basic Data), ESX-OSData (7, VMFS-L, type 4EB2EA39-7855-4790-A79E-FAE495E21F8D) and the datastore (8, VMFS, type AA31E02A-400F-11DB-9590-000C2911D1B8). The head is 2 MiB, one region and the window past it. The MBR table, both GPT headers, and both entry arrays are as captured. Sanitized: every non-zero byte outside the structure the detectors read is replaced by 0xA5, and zero bytes stay zero, so the layout of the capture is kept and its content is not. That covers the MBR boot code, the blocks ESXi keeps between the entries and the ESP, the ESP boot code, and the ESP's data clusters, which hold VMware's bootloader."
+}
