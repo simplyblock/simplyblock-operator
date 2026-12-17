@@ -83,9 +83,14 @@ type scriptedControlPlane struct {
 	// here.
 	nodes map[string]NodeReading
 
-	// forced is the force flag the last PrepareRemoval and RemoveNode carried,
-	// by method.
+	// forced is the force flag the last ShutdownNode, PrepareRemoval, and
+	// RemoveNode carried, by method.
 	forced map[string]bool
+
+	// floor fails one of those calls by method name when it is sent without
+	// force, the way the control plane answers a call its resource floors
+	// refuse and its force flag gets past.
+	floor map[string]error
 
 	// pools and volumes are what a drain's classification walks. The volumes are
 	// keyed by pool, because that is the shape the control plane serves them in
@@ -191,6 +196,24 @@ func (c *scriptedControlPlane) asked(method string) int {
 	return count
 }
 
+// refusingUnforced makes one method answer with an error when it is sent
+// without force.
+func (c *scriptedControlPlane) refusingUnforced(method string, err error) *scriptedControlPlane {
+	if c.floor == nil {
+		c.floor = map[string]error{}
+	}
+	c.floor[method] = err
+	return c
+}
+
+// belowFloor is the error an unforced call of method is refused with, if any.
+func (c *scriptedControlPlane) belowFloor(method string, force bool) error {
+	if force {
+		return nil
+	}
+	return c.floor[method]
+}
+
 // recordForce keeps the force flag the last call of method carried, for the
 // removal calls that take one.
 func (c *scriptedControlPlane) recordForce(method string, force bool) {
@@ -264,8 +287,12 @@ func (c *scriptedControlPlane) Resume(ctx context.Context, _, nodeID string) err
 	return c.record(ctx, "Resume", nodeID)
 }
 
-func (c *scriptedControlPlane) ShutdownNode(ctx context.Context, _, nodeID string, _ bool) error {
-	return c.record(ctx, "ShutdownNode", nodeID)
+func (c *scriptedControlPlane) ShutdownNode(ctx context.Context, _, nodeID string, force bool) error {
+	c.recordForce("ShutdownNode", force)
+	if err := c.record(ctx, "ShutdownNode", nodeID); err != nil {
+		return err
+	}
+	return c.belowFloor("ShutdownNode", force)
 }
 
 func (c *scriptedControlPlane) RestartNode(
@@ -281,7 +308,10 @@ func (c *scriptedControlPlane) Promote(ctx context.Context, _, nodeID string) er
 
 func (c *scriptedControlPlane) PrepareRemoval(ctx context.Context, _, nodeID string, force bool) error {
 	c.recordForce("PrepareRemoval", force)
-	return c.record(ctx, "PrepareRemoval", nodeID)
+	if err := c.record(ctx, "PrepareRemoval", nodeID); err != nil {
+		return err
+	}
+	return c.belowFloor("PrepareRemoval", force)
 }
 
 func (c *scriptedControlPlane) RemovalProgress(

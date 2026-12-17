@@ -170,9 +170,12 @@ type StorageNodeOpsSpec struct {
 	// Force passes the control plane's force flag where the action supports it.
 	// Migrate defaults it to true, because the control plane rejects a non-forced
 	// restart of a node that is not already offline. On a Shutdown it shuts the
-	// node down past the control plane's resource floors; on a Remove it shuts
-	// the node down past them and removes it past them, so the cluster loses
-	// fault tolerance until it grows again.
+	// node down past the control plane's resource floors and shutdown checks; on
+	// a Remove it shuts the node down past them and removes it past the floors,
+	// so the cluster loses fault tolerance until it grows again. It does not
+	// remove a node of a single-node seed below three nodes that still hosts
+	// volumes: their only path is on that node, so the Remove fails before the
+	// shutdown.
 	// +optional
 	Force *bool `json:"force,omitempty"`
 
