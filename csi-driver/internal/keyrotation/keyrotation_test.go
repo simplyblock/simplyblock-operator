@@ -22,9 +22,11 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/simplyblock/atlas/nvme"
 	nvmetest "github.com/simplyblock/atlas/nvme/test"
+	"github.com/simplyblock/atlas/nvmeof"
 
 	"github.com/simplyblock/csi-driver/internal/controlplane"
 )
@@ -69,6 +71,10 @@ type fakeControlPlane struct {
 	mu              sync.Mutex
 	pools           []*fakePool
 	failConnections bool
+	// omitSecrets answers connect strings without the DHCHAP options.
+	omitSecrets bool
+	// beforeConnection runs at the start of every connect-string request.
+	beforeConnection func()
 
 	poolLists   int
 	volumeLists []string // pool IDs
@@ -79,14 +85,14 @@ func newFakeControlPlane() *fakeControlPlane {
 	return &fakeControlPlane{pools: []*fakePool{
 		{
 			pool: controlplane.StoragePool{
-				UUID: rotatingPool, Name: "rotating", DHCHAP: true,
+				UUID: rotatingPool, Name: "rotating",
 				DHCHAPKeys: &controlplane.PoolDHCHAPKeys{Generation: 1},
 			},
 			volumes: []string{sharedLvol, "0000000c-0000-4000-8000-00000000000c", plainLvol},
 		},
 		{
 			pool: controlplane.StoragePool{
-				UUID: steadyPool, Name: "steady", DHCHAP: true,
+				UUID: steadyPool, Name: "steady",
 				DHCHAPKeys: &controlplane.PoolDHCHAPKeys{Generation: 1},
 			},
 			volumes: []string{steadyLvol},
@@ -170,6 +176,9 @@ func (c *fakeClient) ListVolumes(_ context.Context) ([]*controlplane.LvolResp, e
 func (c *fakeClient) LvolConnections(
 	_ context.Context, lvolID, host string,
 ) ([]*controlplane.LvolConnectResp, error) {
+	if c.cp.beforeConnection != nil {
+		c.cp.beforeConnection()
+	}
 	c.cp.mu.Lock()
 	defer c.cp.mu.Unlock()
 	c.cp.connections = append(c.cp.connections, lvolID)
@@ -181,7 +190,7 @@ func (c *fakeClient) LvolConnections(
 			continue
 		}
 		auth := "--hostnqn=" + host
-		if p.pool.DHCHAP {
+		if p.pool.DHCHAPKeys != nil && !c.cp.omitSecrets {
 			secret, ctrlSecret := secrets(p.pool.UUID, p.pool.DHCHAPKeys.Generation)
 			auth += " --dhchap-secret=" + secret + " --dhchap-ctrl-secret=" + ctrlSecret
 		}
@@ -260,8 +269,24 @@ func assertOpen(t *testing.T, root string) {
 	}
 }
 
+// clock is the time a watcher under test reads.
+type clock struct{ now time.Time }
+
+func (c *clock) read() time.Time { return c.now }
+
+// watcherOn is a watcher over root and cp that waits milliseconds rather than
+// seconds for a rekeyed path, and reads the time from the returned clock.
 func watcherOn(root string, cp *fakeControlPlane) *Watcher {
-	return newWatcher(nvme.NewSysfsSubsystemResolver(nvme.SysfsConfig{SysRoot: root}), cp.client)
+	w, _ := watcherWithClock(root, cp)
+	return w
+}
+
+func watcherWithClock(root string, cp *fakeControlPlane) (*Watcher, *clock) {
+	w := newWatcher(nvme.NewSysfsSubsystemResolver(nvme.SysfsConfig{SysRoot: root}), cp.client)
+	w.rekeyer = nvmeof.Rekeyer{LiveTimeout: 200 * time.Millisecond, Settle: 5 * time.Millisecond, Poll: time.Millisecond}
+	c := &clock{now: time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)}
+	w.now = c.read
+	return w, c
 }
 
 func tick(t *testing.T, w *Watcher) {
@@ -340,31 +365,143 @@ func TestTick_TheFirstSightOfAPoolRekeysWhatIsBehind(t *testing.T) {
 	assertGeneration(t, root, steadyPool, 1, steadyControllers)
 }
 
-// A rotation that has not reached every storage node is passed over again once
-// it has: a volume staged during it may have been connected with keys read
-// before the rotation, after the pass that followed the new generation.
-func TestTick_ARotationIsSweptAgainWhenItSettles(t *testing.T) {
+// The control plane bumps the generation before it switches the storage
+// nodes, and a target refuses the new key until it has switched. Nothing is
+// written, and no key is even fetched, while the rotation is pending: not on
+// the tick that first sees the new generation, not on the ones after it, and
+// not on a plugin's first sight of the pool.
+func TestTick_NoKeyIsWrittenBeforeTheStorageNodesSwitched(t *testing.T) {
 	root := node(t)
 	cp := newFakeControlPlane()
 	w := watcherOn(root, cp)
 	tick(t, w)
+	cp.reset()
 
 	cp.rotate(true)
 	tick(t, w)
-	assertGeneration(t, root, rotatingPool, 2, rotatingControllers)
-
-	// Staged during the rotation, under generation 1's keys.
-	secret, ctrlSecret := secrets(rotatingPool, 1)
-	setKeys(t, root, "nvme3", secret, ctrlSecret)
-	cp.reset()
 	tick(t, w)
-	if len(cp.connections) != 0 {
-		t.Errorf("a rotation still pending was passed over on every tick: connect strings of %v", cp.connections)
+	restarted := watcherOn(root, cp)
+	tick(t, restarted)
+
+	assertGeneration(t, root, rotatingPool, 1, rotatingControllers)
+	// The restarted watcher's first sight of the steady pool is a pass of its
+	// own; the rotating pool's volumes and keys are not asked for.
+	if slices.Contains(cp.volumeLists, rotatingPool) ||
+		slices.Contains(cp.connections, sharedLvol) || slices.Contains(cp.connections, plainLvol) {
+		t.Errorf("a pending rotation listed the volumes of %v and fetched the connect strings of %v",
+			cp.volumeLists, cp.connections)
 	}
 
 	cp.settle()
 	tick(t, w)
 	assertGeneration(t, root, rotatingPool, 2, rotatingControllers)
+	tick(t, restarted)
+	assertGeneration(t, root, rotatingPool, 2, rotatingControllers)
+}
+
+// A rotation that starts after the pool list was read hands out keys the
+// targets do not serve yet. The pool is read again before any key is written,
+// and the pass ends without a write; it runs once the new rotation settled.
+func TestTick_ARotationThatStartsDuringThePassWritesNothing(t *testing.T) {
+	root := node(t)
+	cp := newFakeControlPlane()
+	w := watcherOn(root, cp)
+	tick(t, w)
+
+	cp.rotate(false)
+	var once sync.Once
+	cp.beforeConnection = func() { once.Do(func() { cp.rotate(true) }) }
+	if err := w.Tick(context.Background()); !errors.Is(err, errPoolMoved) {
+		t.Fatalf("Tick = %v, want errPoolMoved", err)
+	}
+	assertGeneration(t, root, rotatingPool, 1, rotatingControllers)
+
+	cp.settle()
+	tick(t, w)
+	assertGeneration(t, root, rotatingPool, 3, rotatingControllers)
+}
+
+// A rekeyed path that does not come back although the control plane reported
+// every storage node switched ends the pool's pass: the controllers after it,
+// in its own subsystem and in the pool's others, keep the key they hold. The
+// pool is then left alone at that generation for haltAfterFailedPath, so a
+// kernel that drops the failed controller does not let the next tick rekey
+// the next path, and is retried after that.
+func TestTick_APathThatDoesNotComeBackStopsThePool(t *testing.T) {
+	root := node(t)
+	cp := newFakeControlPlane()
+	w, now := watcherWithClock(root, cp)
+	tick(t, w)
+
+	newSecret, _ := secrets(rotatingPool, 2)
+	refused := true
+	w.rekeyer.State = func(ctrl nvme.Controller) (string, error) {
+		held, err := os.ReadFile(filepath.Join(ctrl.SysfsPath, "dhchap_secret"))
+		if err != nil {
+			return "", err
+		}
+		if refused && strings.TrimSpace(string(held)) == newSecret {
+			return "connecting", nil
+		}
+		return "live", nil
+	}
+
+	cp.rotate(false)
+	if err := w.Tick(context.Background()); !errors.Is(err, nvmeof.ErrRekeyedPathDown) {
+		t.Fatalf("Tick = %v, want ErrRekeyedPathDown", err)
+	}
+	if got := onGeneration(t, root, rotatingPool, 2); len(got) != 1 {
+		t.Fatalf("controllers %v hold the new key, want only the one that failed", got)
+	}
+
+	refused = false
+	cp.reset()
+	tick(t, w)
+	if got := onGeneration(t, root, rotatingPool, 2); len(got) != 1 {
+		t.Errorf("controllers %v hold the new key during the hold, want only the one that failed", got)
+	}
+	if len(cp.connections) != 0 {
+		t.Errorf("a held pool fetched the connect strings of %v", cp.connections)
+	}
+
+	now.now = now.now.Add(haltAfterFailedPath + time.Second)
+	tick(t, w)
+	assertGeneration(t, root, rotatingPool, 2, rotatingControllers)
+}
+
+// A connect string without the secret of a DHCHAP pool leaves its subsystem on
+// the old key. That fails the pass, so the pool is not recorded and the next
+// tick asks again.
+func TestTick_AConnectStringWithoutASecretIsRetried(t *testing.T) {
+	root := node(t)
+	cp := newFakeControlPlane()
+	w := watcherOn(root, cp)
+	tick(t, w)
+
+	cp.rotate(false)
+	cp.omitSecrets = true
+	if err := w.Tick(context.Background()); err == nil {
+		t.Fatal("a tick whose connect strings carried no secret reported success")
+	}
+	assertGeneration(t, root, rotatingPool, 1, rotatingControllers)
+
+	cp.omitSecrets = false
+	tick(t, w)
+	assertGeneration(t, root, rotatingPool, 2, rotatingControllers)
+}
+
+// onGeneration is the controllers of the rotating pool that hold pool's host
+// secret of generation.
+func onGeneration(t *testing.T, root, pool string, generation int64) []string {
+	t.Helper()
+	want, _ := secrets(pool, generation)
+	var out []string
+	for _, ctrl := range rotatingControllers {
+		if secret, _ := heldKeys(t, root, ctrl); secret == want {
+			out = append(out, ctrl)
+		}
+	}
+	return out
 }
 
 // A pass that could not rekey a pool's subsystems is not recorded, so the next

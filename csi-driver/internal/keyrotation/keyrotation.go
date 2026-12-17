@@ -5,31 +5,64 @@
 // the rotation of their pool's DH-HMAC-CHAP keys.
 //
 // A DHCHAP pool's subsystems share one key pair, and the control plane rotates
-// it on demand or at an interval. It switches the targets first, and SPDK holds
-// one key per host, so there is no window in which both keys are accepted: from
-// then on, every controller attached under the old key fails its next
-// authentication, the reconnect after a path flap included. NodeStage reads the
-// keys once, from the volume's connect string, and the kernel keeps them in the
-// controller's options. Nothing else on the node holds them: the stashed volume
-// context and the stack record carry no key material (see attachPlan in the node
-// package and layers.FabricParams in atlas), so the controllers are the only
-// thing to update.
+// it on demand or at an interval. It bumps the pool's key generation first, and
+// from then on hands out the new pair in every connect string. Then it switches
+// the subsystems on the storage nodes to the new pair, node by node, which on a
+// large pool takes minutes, and dhchap_keys.rotation_pending holds until every
+// subsystem on every storage node that is not removed has switched. SPDK holds
+// one key per host, so a target accepts the old key until it switches and only
+// the new key after: a controller attached under the old key fails its next
+// authentication once its target has switched, the reconnect after a path flap
+// included, and a controller given the new key too early fails it until then.
+//
+// NodeStage reads the keys once, from the volume's connect string, and the
+// kernel keeps them in the controller's options. Nothing else on the node holds
+// them: the stashed volume context and the stack record carry no key material
+// (see attachPlan in the node package and layers.FabricParams in atlas), so the
+// controllers are the only thing to update.
 //
 // The watcher polls the pool list of every cluster this node has a DHCHAP
-// subsystem attached from, and compares each pool's dhchap_keys.generation and
-// dhchap_keys.rotation_pending with what it last applied. A pool whose
-// dhchap_keys is null has no keys to follow. It polls rather than watching the pool event stream
-// because the node plugin's control-plane client is request and response only,
-// and one pool list per cluster is the cheapest question that answers whether
-// a key changed. Comparing connect strings instead would have the control plane
-// read every attached volume's keys out of its KMS on every tick, and move them
-// over the wire, to learn that nothing changed.
+// subsystem attached from. A pool whose dhchap_keys is null has no keys to
+// follow. It polls rather than watching the pool event stream because the node
+// plugin's control-plane client is request and response only, and one pool list
+// per cluster is the cheapest question that answers whether a key changed.
+// Comparing connect strings instead would have the control plane read every
+// attached volume's keys out of its KMS on every tick, and move them over the
+// wire, to learn that nothing changed.
 //
-// When a pool's generation moves, the watcher lists the pool's volumes to find
-// which attached subsystems are the pool's, fetches each one's connect string
-// for the host NQN its controllers present, and hands the keys to
-// nvmeof.RefreshDHCHAPKeys, which writes them into every controller of that
-// subsystem through sysfs. Other subsystems are not touched.
+// # When a pool is rekeyed
+//
+// Only once its rotation has settled: a pool whose rotation_pending holds is
+// left alone, and is rekeyed on the first tick that finds it false at a
+// generation other than the one last applied. The control plane publishes no
+// per-node or per-subsystem switch state (sbcli keeps only the pool-wide
+// dhchap_targets_generation, which rotation_pending compares with the key
+// generation), so the settled pool is the first moment at which the target of
+// every path, single-path volumes included, is known to serve the new key. A
+// path whose target switched early and that reconnects in the meantime is
+// refused either way: it still presents the old key, and handing it the new
+// one earlier would put the paths whose targets have not switched at risk.
+//
+// The first sight of a settled pool is such a pass too, so a plugin that
+// restarted after a rotation catches up.
+//
+// # How a pool is rekeyed
+//
+// The watcher lists the pool's volumes to find which attached subsystems are
+// the pool's, and goes through them one at a time. For each, it fetches the
+// connect string for the host NQN its controllers present, reads the pool list
+// again to confirm that the generation has not moved and no new rotation is
+// under way (the keys just fetched would be newer than the targets), and hands
+// the keys to nvmeof.Rekeyer, which rekeys the subsystem's controllers one
+// path at a time and waits for each to be live again before the next. Other
+// subsystems are not touched.
+//
+// A rekeyed path that does not come back means the target refused the key
+// although the control plane reported it switched. The pass ends there, the
+// pool is not recorded, and the pool is not rekeyed again at that generation
+// for haltAfterFailedPath. Without the hold, a kernel that removes a
+// controller on the first refused key (6.12) would leave the subsystem's other
+// paths all live on the next tick, and they would be rekeyed in turn.
 package keyrotation
 
 import (
@@ -51,12 +84,26 @@ import (
 	"github.com/simplyblock/csi-driver/internal/initiator"
 )
 
-// pollInterval is how often each cluster's pool list is read. A controller that
-// reconnects between a rotation and the next tick fails to authenticate and is
-// retried every reconnect delay until ctrl_loss_tmo, which is a minute here
-// (initiator.DefaultCtrlLossTmo), so the interval has to leave most of that
-// minute for the retries that follow the refresh.
+// pollInterval is how often each cluster's pool list is read. A controller
+// that reconnects after its target switched and before the pass that rekeys
+// it presents the old key and is refused. What happens next depends on the
+// kernel: Rocky 9.5 retries every reconnect delay until ctrl_loss_tmo, a
+// minute here (initiator.DefaultCtrlLossTmo), so a pass within that minute
+// still saves the path; 6.12 removes the controller on the first refused key,
+// and the reconnect loop has to connect the path again from a fresh connect
+// string. A short interval keeps the window small in both cases.
 const pollInterval = 15 * time.Second
+
+// haltAfterFailedPath is how long a pool whose rekeyed path did not come back
+// is left alone at that generation. It bounds the damage of a key the targets
+// refuse to one path per pool in that time, and still lets a path that failed
+// for another reason, such as a network blip during its rekey, be retried.
+const haltAfterFailedPath = 10 * time.Minute
+
+// errPoolMoved is returned when a pool's keys changed during its pass: its
+// generation moved, a new rotation started, or the pool went away. The keys
+// fetched for the pass may then be ahead of the targets, so none is written.
+var errPoolMoved = errors.New("the pool's keys changed during the pass")
 
 // poolClient is the part of a control-plane client the watcher reads through.
 // *controlplane.ClusterClient satisfies it, and tests substitute a fake.
@@ -69,13 +116,10 @@ type poolClient interface {
 // poolKey names a pool across clusters.
 type poolKey struct{ cluster, pool string }
 
-// rotationState is what a pool reported when a pass over it last succeeded.
-// The pending flag is part of it so that a rotation that settles is passed over
-// once more: a volume staged while the rotation was under way may have read its
-// keys before it and been connected after the pass that followed it.
-type rotationState struct {
+// halt holds a pool back after a rekeyed path of it did not come back.
+type halt struct {
 	generation int64
-	pending    bool
+	until      time.Time
 }
 
 // attached is one simplyblock subsystem on this node that authenticates with
@@ -96,7 +140,15 @@ type attached struct {
 type Watcher struct {
 	subsystems nvme.SubsystemResolver
 	client     func(ctx context.Context, clusterID, poolID string) (poolClient, error)
-	applied    map[poolKey]rotationState
+	rekeyer    nvmeof.Rekeyer
+	now        func() time.Time
+
+	// applied is the generation each pool's last successful pass rekeyed to.
+	applied map[poolKey]int64
+	// waiting is the generation each pool was last seen waiting at for its
+	// storage nodes, so that the wait is logged once, not on every tick.
+	waiting map[poolKey]int64
+	halted  map[poolKey]halt
 	// clients keeps the cluster-wide client of each cluster between ticks, so
 	// that the steady state builds none. A client is dropped after a failed
 	// call, which makes the next tick resolve the driver's secret again.
@@ -121,7 +173,10 @@ func newWatcher(
 	return &Watcher{
 		subsystems: subsystems,
 		client:     client,
-		applied:    map[poolKey]rotationState{},
+		now:        time.Now,
+		applied:    map[poolKey]int64{},
+		waiting:    map[poolKey]int64{},
+		halted:     map[poolKey]halt{},
 		clients:    map[string]poolClient{},
 	}
 }
@@ -144,8 +199,8 @@ func (w *Watcher) Run(ctx context.Context) {
 }
 
 // Tick runs one pass: it reads the pool list of every cluster with a DHCHAP
-// subsystem attached here, and rekeys the subsystems of each pool whose
-// rotation state differs from the one last applied.
+// subsystem attached here, and rekeys the subsystems of each settled pool
+// whose generation differs from the one last applied.
 func (w *Watcher) Tick(ctx context.Context) error {
 	byCluster, err := w.attachedDHCHAP(ctx)
 	if err != nil {
@@ -199,8 +254,8 @@ func (w *Watcher) attachedDHCHAP(ctx context.Context) (map[string][]attached, er
 	return out, nil
 }
 
-// tickCluster reads one cluster's pools and passes over those whose rotation
-// state moved. A pool is recorded only once its pass succeeded.
+// tickCluster reads one cluster's pools and passes over those that settled at
+// a new generation. A pool is recorded only once its pass succeeded.
 func (w *Watcher) tickCluster(ctx context.Context, clusterID string, subs []attached) error {
 	client, ok := w.clients[clusterID]
 	if !ok {
@@ -223,27 +278,51 @@ func (w *Watcher) tickCluster(ctx context.Context, clusterID string, subs []atta
 			continue
 		}
 		key := poolKey{cluster: clusterID, pool: pool.UUID}
-		state := rotationState{generation: keys.Generation, pending: keys.RotationPending}
 		last, seen := w.applied[key]
-		if seen && last == state {
+		if seen && last == keys.Generation {
 			continue
 		}
-		if seen && last.generation != state.generation {
-			klog.Infof("dhchap key rotation: pool %s (%s) moved from key generation %d to %d (pending: %t)",
-				pool.Name, pool.UUID, last.generation, state.generation, state.pending)
+		if keys.RotationPending {
+			if gen, ok := w.waiting[key]; !ok || gen != keys.Generation {
+				klog.Infof("dhchap key rotation: pool %s (%s) is at key generation %d; "+
+					"waiting for every storage node to switch to it before rekeying",
+					pool.Name, pool.UUID, keys.Generation)
+				w.waiting[key] = keys.Generation
+			}
+			continue
 		}
-		if err := w.rekeyPool(ctx, clusterID, pool, subs); err != nil {
+		if h, ok := w.halted[key]; ok {
+			if h.generation == keys.Generation && w.now().Before(h.until) {
+				continue
+			}
+			delete(w.halted, key)
+		}
+		if seen {
+			klog.Infof("dhchap key rotation: pool %s (%s) settled at key generation %d (was %d); rekeying",
+				pool.Name, pool.UUID, keys.Generation, last)
+		}
+		if err := w.rekeyPool(ctx, clusterID, pool, keys.Generation, subs); err != nil {
+			if errors.Is(err, nvmeof.ErrRekeyedPathDown) {
+				until := w.now().Add(haltAfterFailedPath)
+				w.halted[key] = halt{generation: keys.Generation, until: until}
+				err = fmt.Errorf("%w; the pool's other paths keep their key until %s",
+					err, until.Format(time.RFC3339))
+			}
 			failures = append(failures, fmt.Errorf("pool %s: %w", pool.UUID, err))
 			continue
 		}
-		w.applied[key] = state
+		w.applied[key] = keys.Generation
+		delete(w.waiting, key)
 	}
 	return errors.Join(failures...)
 }
 
-// rekeyPool refreshes the keys of every attached subsystem that belongs to pool.
+// rekeyPool refreshes the keys of every attached subsystem that belongs to
+// pool, one subsystem after the other. A subsystem whose keys could not be
+// read fails the pass but not the subsystems after it; a rekeyed path that
+// did not come back, or keys that moved, end it.
 func (w *Watcher) rekeyPool(
-	ctx context.Context, clusterID string, pool controlplane.StoragePool, subs []attached,
+	ctx context.Context, clusterID string, pool controlplane.StoragePool, generation int64, subs []attached,
 ) error {
 	client, err := w.client(ctx, clusterID, pool.UUID)
 	if err != nil {
@@ -265,8 +344,13 @@ func (w *Watcher) rekeyPool(
 			continue
 		}
 		for _, host := range sub.hosts {
-			if err := w.rekeySubsystem(ctx, client, sub.nqn, lvolID, host); err != nil {
-				failures = append(failures, fmt.Errorf("subsystem %s: %w", sub.nqn, err))
+			err := w.rekeySubsystem(ctx, client, pool.UUID, generation, sub.nqn, lvolID, host)
+			if err == nil {
+				continue
+			}
+			failures = append(failures, fmt.Errorf("subsystem %s: %w", sub.nqn, err))
+			if errors.Is(err, nvmeof.ErrRekeyedPathDown) || errors.Is(err, errPoolMoved) || ctx.Err() != nil {
+				return errors.Join(failures...)
 			}
 		}
 	}
@@ -275,32 +359,61 @@ func (w *Watcher) rekeyPool(
 
 // rekeySubsystem fetches the keys the control plane issues host for the
 // subsystem now, and writes them into the subsystem's controllers.
-func (w *Watcher) rekeySubsystem(ctx context.Context, client poolClient, subsystemNQN, lvolID, host string) error {
+func (w *Watcher) rekeySubsystem(
+	ctx context.Context, client poolClient, poolID string, generation int64, subsystemNQN, lvolID, host string,
+) error {
 	responses, err := client.LvolConnections(ctx, lvolID, host)
 	if err != nil {
 		return fmt.Errorf("read the connect string of volume %s: %w", lvolID, err)
 	}
 	connection, _ := initiator.ConnectionFrom(responses, "")
 	if connection.NQN != subsystemNQN {
-		// The volume is published from another subsystem now, and the
-		// attached one is served no longer: its controllers have no key to
-		// follow, and the reconnect loop deals with the move.
+		// The volume is published from another subsystem now. That is a
+		// moved volume, and the attached subsystem may still serve others:
+		// simplyblock/simplyblock-operator#1247.
 		klog.Warningf("dhchap key rotation: volume %s is published as %s, not as the attached %s; leaving it",
 			lvolID, connection.NQN, subsystemNQN)
 		return nil
 	}
 	keys, ok := keysFrom(connection.Endpoints)
 	if !ok {
-		klog.Warningf("dhchap key rotation: the connect string of volume %s carries no DHCHAP secret for %s",
-			lvolID, host)
-		return nil
+		return fmt.Errorf("the connect string of volume %s carries no DHCHAP secret for %s", lvolID, host)
+	}
+	if err := w.confirmSettled(ctx, client, poolID, generation); err != nil {
+		return err
 	}
 	keys.HostNQN = host
-	rekeyed, err := nvmeof.RefreshDHCHAPKeys(ctx, w.subsystems, subsystemNQN, keys)
+	rekeyed, err := w.rekeyer.Refresh(ctx, w.subsystems, subsystemNQN, keys)
 	if len(rekeyed) > 0 {
 		klog.Infof("dhchap key rotation: rekeyed controller(s) %v of %s for %s", rekeyed, subsystemNQN, host)
 	}
 	return err
+}
+
+// confirmSettled fails with errPoolMoved unless the pool is still settled at
+// generation. It runs after the keys were fetched, so keys fetched at a newer
+// generation, whose targets may not have switched yet, are never written.
+func (w *Watcher) confirmSettled(ctx context.Context, client poolClient, poolID string, generation int64) error {
+	pools, err := client.ListStoragePools(ctx)
+	if err != nil {
+		return fmt.Errorf("confirm the key generation: %w", err)
+	}
+	for _, p := range pools {
+		if p.UUID != poolID {
+			continue
+		}
+		keys := p.Keys()
+		switch {
+		case keys == nil:
+			return fmt.Errorf("%w: it has no keys any more", errPoolMoved)
+		case keys.Generation != generation:
+			return fmt.Errorf("%w: generation %d, not %d", errPoolMoved, keys.Generation, generation)
+		case keys.RotationPending:
+			return fmt.Errorf("%w: a rotation is under way", errPoolMoved)
+		}
+		return nil
+	}
+	return fmt.Errorf("%w: it is gone", errPoolMoved)
 }
 
 // keysFrom is the key pair the connect string carried. The pool shares one pair
