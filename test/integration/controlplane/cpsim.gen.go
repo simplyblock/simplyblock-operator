@@ -1806,6 +1806,7 @@ type ClusterParams struct {
 	ProvCapWarn                 *int    `json:"prov_cap_warn,omitempty"`
 	QpairCount                  *int    `json:"qpair_count,omitempty"`
 	RaidDevices                 *bool   `json:"raid_devices,omitempty"`
+	SingleNodeSeed              *bool   `json:"single_node_seed,omitempty"`
 	SnodeApiService             *string `json:"snode_api_service,omitempty"`
 	SpdkProxyService            *string `json:"spdk_proxy_service,omitempty"`
 	SpdkProxyTlsSecret          *string `json:"spdk_proxy_tls_secret,omitempty"`

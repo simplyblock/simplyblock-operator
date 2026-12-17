@@ -6272,6 +6272,9 @@
           "204": {
             "description": "Successful Response"
           },
+          "200": {
+            "description": "{\"warnings\": [...]} when a consistency-group generation does not match the current membership."
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -6961,10 +6964,13 @@
             }
           },
           "400": {
-            "description": "Bad offset or page size, or the base is not an earlier snapshot of the same chain"
+            "description": "Bad page size, or the base is not an earlier snapshot of the same chain"
           },
           "409": {
             "description": "A snapshot is being created or deleted, or its bdev is not on the lvstore's leader"
+          },
+          "416": {
+            "description": "The starting offset is past the end of the snapshot"
           },
           "502": {
             "description": "The lvstore's leader failed the query"
@@ -7078,10 +7084,13 @@
             }
           },
           "400": {
-            "description": "Bad offset or page size, or the base is not an earlier snapshot of the same chain"
+            "description": "Bad page size, or the base is not an earlier snapshot of the same chain"
           },
           "409": {
             "description": "A snapshot is being created or deleted, or its bdev is not on the lvstore's leader"
+          },
+          "416": {
+            "description": "The starting offset is past the end of the snapshot"
           },
           "502": {
             "description": "The lvstore's leader failed the query"
@@ -14131,6 +14140,11 @@
           "is_single_node": {
             "type": "boolean",
             "title": "Is Single Node",
+            "default": false
+          },
+          "single_node_seed": {
+            "type": "boolean",
+            "title": "Single Node Seed",
             "default": false
           },
           "fabric": {
