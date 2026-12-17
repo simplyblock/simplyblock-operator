@@ -139,6 +139,15 @@ spec:
                             - Never
                             - IfNotPresent
                           type: string
+                        localStorage:
+                          properties:
+                            reservePercent:
+                              default: 15
+                              format: int32
+                              maximum: 90
+                              minimum: 0
+                              type: integer
+                          type: object
                         nodeSelector:
                           additionalProperties:
                             type: string
@@ -332,6 +341,14 @@ spec:
                 lastChecked:
                   format: date-time
                   type: string
+                localStorage:
+                  properties:
+                    unboundedNodes:
+                      items:
+                        type: string
+                      type: array
+                      x-kubernetes-list-type: set
+                  type: object
                 message:
                   type: string
                 observedGeneration:
@@ -369,7 +386,7 @@ spec:
                   type: object
                   x-kubernetes-validations:
                     - message: unknown step
-                      rule: '!has(self.state) || self.state in [''ApplyingFoundationDB'',''AwaitingFoundationDB'',''BuildingIndices'',''ApplyingAPI'',''AwaitingAPI'',''Installed'']'
+                      rule: '!has(self.state) || self.state in [''ApplyingStorage'',''AwaitingStorage'',''ApplyingFoundationDB'',''AwaitingFoundationDB'',''BuildingIndices'',''ApplyingAPI'',''AwaitingAPI'',''Installed'']'
                 storageClassName:
                   type: string
                 version:

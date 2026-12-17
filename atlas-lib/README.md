@@ -61,7 +61,7 @@ atlas/
 │   │                       ScanConfig.MountinfoPath: in a pod, point it at the host's table
 │   ├── candidate.go        Inspector.Candidates: may this device be handed over, and why not
 │   ├── local_linux.go      OpenLocal (O_DIRECT), ResolveDevice, OpenExclusive, plus a non-Linux stub
-│   └── blkid.go            BlkidProber: the shadow the reading is migrating off
+│   └── blkid.go            BlkidProber: the shadow the reading is migrating off, with Runner and its default Exec
 ├── pci/                    What is on the PCI bus, and which driver owns each device
 │   ├── doc.go              Why a block-device scan is blind to a controller SPDK took
 │   ├── scan.go             Device, Scan, NVMeControllers, IsNVMe, BoundToUserspace
@@ -78,6 +78,7 @@ atlas/
 │   ├── nvmeformats.go      ReadNVMeFormats: the LBA formats of every kernel-driven NVMe controller
 │   ├── hostos.go           ReadHostOS: the worker's distro, family, version, and architecture
 │   ├── environment.go      DetectEnvironment: OpenShift / Talos / K3s / Rancher / Vanilla, with the evidence
+│   ├── provider.go         Provider (aws / gce / azure / oci) from the nodes' spec.providerID, on Environment
 │   └── netattach.go        CollectNetworkAttachments: whether Multus's kind is served, a namespace's
 │                           definitions, and the host interface each CNI configuration builds on
 ├── lvm/                    Linux LVM commands + content-based identity
@@ -181,6 +182,9 @@ atlas/
 │   └── placementrpc/       PlacementService: served by the operator, called by the CSI controller
 │       ├── placementrpc.go NewServer(Placer), Remote(conn).Place; controllers only
 │       └── placementv1/    the PlacementService protocol (buf-generated, committed)
+├── loopdev/                Attach a file as a loop device (autoclear, direct I/O), find, detach, probe
+│   ├── loopdev.go          Manager.Attach/Find/Detach/Probe, Device (held open until mounted), ErrNoLoopDevices
+│   └── kernel_linux.go     the loop ioctls; kernel_other.go reports no loop devices off Linux
 ├── freeze/                 Hold a device-mapper device suspended under a token, with a deadline
 │   ├── freeze.go           Holds: Freeze/Thaw/Recover, records on disk; a striped volume's snapshot freeze
 │   └── freezerpc/          FreezeService: served by the CSI node plugin, relayed by the operator

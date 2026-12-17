@@ -42,11 +42,13 @@ import (
 func TestTheInstallationGraphIsALine(t *testing.T) {
 	graph := installGraph()
 
-	if graph.Initial != stepApplyingFoundationDB {
-		t.Errorf("the install starts at %s, want %s", graph.Initial, stepApplyingFoundationDB)
+	if graph.Initial != stepApplyingStorage {
+		t.Errorf("the install starts at %s, want %s", graph.Initial, stepApplyingStorage)
 	}
 
 	want := map[installStep]installStep{
+		stepApplyingStorage:      stepAwaitingStorage,
+		stepAwaitingStorage:      stepApplyingFoundationDB,
 		stepApplyingFoundationDB: stepAwaitingFoundationDB,
 		stepAwaitingFoundationDB: stepBuildingIndices,
 		stepBuildingIndices:      stepApplyingAPI,
@@ -93,6 +95,8 @@ func TestTheStepEnumAndTheGraphAgree(t *testing.T) {
 	}
 
 	admitted := []installStep{
+		simplyblockv1alpha2.ControlPlaneStepApplyingStorage,
+		simplyblockv1alpha2.ControlPlaneStepAwaitingStorage,
 		simplyblockv1alpha2.ControlPlaneStepApplyingFoundationDB,
 		simplyblockv1alpha2.ControlPlaneStepAwaitingFoundationDB,
 		simplyblockv1alpha2.ControlPlaneStepBuildingIndices,

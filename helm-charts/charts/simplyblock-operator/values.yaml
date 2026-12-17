@@ -735,8 +735,9 @@ controlplane:
       installFoundationDBCRDs: true
       # -- Installs cert-manager when `cert-manager.io/v1` is not served and TLS is issued by cert-manager.
       installCertManager: true
-      # -- Installs local-path-provisioner when no StorageClass uses `rancher.io/local-path` and
-      # `controlplane.storageclass.name` is empty.
+      # -- Deprecated. local-path-provisioner is never installed again: the control plane's own
+      # local storage driver serves its volumes. While true, a local-path-provisioner the operator
+      # installed earlier is kept upgraded as long as a PersistentVolume of it exists.
       installLocalPathProvisioner: true
       # -- Installs the CSI snapshot CRDs and snapshot-controller when `snapshot.storage.k8s.io/v1` is
       # not served.
@@ -979,6 +980,14 @@ controlplane:
     # -- StorageClass for the FoundationDB volumes and the observability database. Should not be a
     # simplyblock StorageClass.
     name:
+
+  localStorage:
+    # -- Share of each node's root filesystem, in percent (0 to 90), that the
+    # control plane's own storage driver never hands out. It applies only where
+    # the control plane's volumes use simplyblock-controlplane-storage, which
+    # the operator chooses where the platform provides no block-storage driver.
+    # The default is the kubelet's default eviction threshold plus five points.
+    reservePercent: 15
 
   foundationdb:
     # Whether the chart applies the FoundationDB CRDs it carries. They are the
