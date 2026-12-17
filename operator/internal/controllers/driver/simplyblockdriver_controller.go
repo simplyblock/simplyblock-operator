@@ -22,6 +22,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	storagev1 "k8s.io/api/storage/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
@@ -88,6 +89,8 @@ const (
 // which admission holds to the operator's own (#204).
 // +kubebuilder:rbac:groups=apps,resources=daemonsets;statefulsets,verbs=get;list;watch
 // +kubebuilder:rbac:groups=apps,resources=daemonsets;statefulsets,verbs=create;update;patch;delete,namespace=system
+// +kubebuilder:rbac:groups=policy,resources=poddisruptionbudgets,verbs=get;list;watch
+// +kubebuilder:rbac:groups=policy,resources=poddisruptionbudgets,verbs=create;update;patch;delete,namespace=system
 // The metadata server's coordinator reads the exports of a storage cluster to
 // name its volumes and the pods of the StatefulSet to tell whether a standby is
 // ready. It writes only the StatefulSet's replicas, annotations, and finalizer,
@@ -511,6 +514,7 @@ func (r *SimplyblockDriverReconciler) desired(
 	for _, crb := range clusterRoleBindings(d) {
 		objects = append(objects, crb)
 	}
+	objects = append(objects, leaderElectionRole(d), leaderElectionRoleBinding(d))
 	if csiAddonsEnabled(d) {
 		objects = append(objects, csiAddonsRole(d), csiAddonsRoleBinding(d), csiAddonsAuthDelegatorBinding(d))
 	}
@@ -523,7 +527,7 @@ func (r *SimplyblockDriverReconciler) desired(
 		return nil, err
 	}
 	controller := withGroupSnapshotAPI(controllerStatefulSet(d, image), d, groupVersion)
-	objects = append(objects, nodeDaemonSet(d, image), controller, csiDriver(d))
+	objects = append(objects, nodeDaemonSet(d, image), controller, controllerPodDisruptionBudget(d), csiDriver(d))
 
 	// The class is this deployment's and is applied wherever the kinds exist,
 	// but only where they exist: a cluster serving no snapshot API has no kind
@@ -986,6 +990,7 @@ func (r *SimplyblockDriverReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		For(&simplyblockv1alpha2.SimplyblockDriver{}).
 		Owns(&appsv1.DaemonSet{}).
 		Owns(&appsv1.StatefulSet{}).
+		Owns(&policyv1.PodDisruptionBudget{}).
 		// A storage node's listener port is one the mds-proxy may dial, so a
 		// node that comes or changes its port rewrites the proxy's ports.
 		Watches(&simplyblockv1alpha2.StorageNode{}, handler.EnqueueRequestsFromMapFunc(r.driversWithMDS)).

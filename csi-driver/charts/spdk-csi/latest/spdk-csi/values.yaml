@@ -50,6 +50,13 @@ rbac:
   create: true
 
 controller:
+  # Controller plugin pods. One acts and the others stand by, each on its own
+  # node; a standby takes over within about 15-40 seconds of the leader's loss.
+  # 2 or 3 keeps provisioning, attaching, snapshots, and resizes going through
+  # a node failure or a drain. It needs as many nodes matching
+  # controller.nodeSelector as replicas. When upgrading from a release without
+  # leader election, upgrade first and raise this afterward
+  # (csi-driver/docs/controller-ha.md).
   replicas: 1
   serviceAccountAuth:
     # When enabled, the CSI driver authenticates with the simplyblock API using

@@ -186,9 +186,14 @@ func Run(conf *config.Config) {
 		// §4.5): a PVC watcher joins a volume when the label is added and
 		// detaches it when the label is removed. Degrades to a logged no-op
 		// without a Kubernetes client, like the other kube-backed features.
+		// With more than one controller replica it runs on the one holding
+		// the watcher's Lease, or every replica would join and detach the
+		// same volume at once.
 		watcherCtx, watcherCancel := context.WithCancel(context.Background())
 		defer watcherCancel()
-		controller.StartConsistencyGroupLabelWatcher(watcherCtx, kubeClient, dynClient, conf.DriverName)
+		go sbkube.RunWhileLeading(watcherCtx, labelWatcherLease(conf, kubeClient), func(ctx context.Context) {
+			controller.StartConsistencyGroupLabelWatcher(ctx, kubeClient, dynClient, conf.DriverName)
+		})
 	}
 
 	// The link to the operator, when enabled. It is independent of the CSI
