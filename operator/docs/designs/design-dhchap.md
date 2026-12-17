@@ -163,24 +163,42 @@ The CSI node plugin follows a rotation without a restage
   `/sys/class/nvme/nvmeX/dhchap_secret` and `dhchap_ctrl_secret`
   (`nvmeof.Rekeyer` in atlas-lib). Other subsystems are not touched, and
   neither is a key a controller already holds.
-- Each rekey starts a re-authentication that can take its path down for a
-  moment (about two seconds measured on Rocky 9.5), so the paths go one at a
-  time: nothing is written while a path of the subsystem is not `live`, and a
-  rekeyed controller has to stay `live` for three seconds, within thirty,
-  before the next path is touched.
-- A rekeyed path that does not come back ends the pool's pass, and the pool is
-  left alone at that generation for ten minutes. That bounds the damage of a
-  key the targets refuse to one path per pool in that time; without the hold,
-  on 6.12 the failed controller would be gone by the next tick and the
-  subsystem's remaining path would be rekeyed in turn.
+- The paths that are down (`connecting`, `resetting`) are written first, and
+  none of them is waited for. A down path carries no I/O, so its write takes
+  nothing away, and it needs the new pair most: its next reconnect presents
+  whatever pair it holds, and its switched target refuses the old one (Rocky
+  9.5 then removes it at `ctrl_loss_tmo`, 6.12 at once). The kernel's
+  re-authentication skips a controller that is not `live`, and the reconnect
+  authenticates with the pair just written (`nvme_ctrl_auth_work` returns early
+  unless the controller is live; the sysfs store replaces the controller's
+  host and controller keys either way). A controller that is `deleting` or
+  `dead` never authenticates again and is left alone. A write to a down path
+  that fails fails the pass, which is retried on the next tick, but neither
+  stops the subsystem's other paths nor holds the pool.
+- Then the live paths, one at a time. Each rekey starts a re-authentication
+  that can take its path down for a moment (about two seconds measured on
+  Rocky 9.5), so a rekeyed controller has to stay `live` for three seconds,
+  within thirty, before the next live path is touched. Down paths do not hold
+  this back: a path stuck reconnecting, for up to its `ctrl_loss_tmo` (which
+  a connect string can set to 3600 seconds), would otherwise keep the
+  subsystem's live paths on a pair their targets no longer accept until it
+  came back. Which paths are waited for is decided by each one's state right before its write,
+  so a live path that went down while an earlier one was waited for is written
+  as a down one.
+- A live path that does not come back after its rekey ends the pool's pass,
+  and the pool is left alone at that generation for ten minutes. That bounds
+  the damage of a pair the targets refuse to one live path per pool in that
+  time; without the hold, the next tick would rekey the subsystem's next live
+  path with the same pair, whether the kernel removed the refused controller
+  (6.12) or keeps retrying it (Rocky 9.5).
 - The hold outlives the plugin. It is kept in
   `/var/lib/simplyblock/guardian/dhchap-key-holds.json` on the host (the
   guardian's state directory, which the node DaemonSet already mounts), and
   names the cluster, the pool, the generation, the deadline, and the path that
   failed. It is written before a subsystem's keys are and dropped once every
-  path written to came back, so a plugin that restarts, or dies while it waits
-  for a rekeyed path, leaves its successor the hold rather than a pool to
-  rekey. A file that cannot be read holds every pool for ten minutes.
+  live path written to came back, so a plugin that restarts, or dies while it
+  waits for a rekeyed path, leaves its successor the hold rather than a pool
+  to rekey. A file that cannot be read holds every pool for ten minutes.
 - The first sight of a settled pool is such a pass too, so a plugin that
   restarted after a rotation catches up. A pass that fails is not recorded and
   runs again on the next tick.
