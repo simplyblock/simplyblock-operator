@@ -189,6 +189,10 @@ type service struct {
 	// extraEnv is what this one service needs that the shared set does not
 	// carry. Most of them need nothing.
 	extraEnv []corev1.EnvVar
+
+	// resources, when set, replaces serviceResources: for a service whose work
+	// does not fit the shared envelope (the cluster activation).
+	resources *corev1.ResourceRequirements
 }
 
 // container builds one service container from the shared shape.
@@ -211,8 +215,17 @@ func (s service) container(
 		Command:         s.cmd(),
 		Env:             env,
 		VolumeMounts:    append([]corev1.VolumeMount{clusterFileMount()}, tlsMount(local)...),
-		Resources:       serviceResources(),
+		Resources:       s.containerResources(),
 	}
+}
+
+// containerResources is the service's own envelope when it has one, else the
+// shared one.
+func (s service) containerResources() corev1.ResourceRequirements {
+	if s.resources != nil {
+		return *s.resources
+	}
+	return serviceResources()
 }
 
 // cmd is the container's command: the binary when one is named, else the module.
