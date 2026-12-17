@@ -49,6 +49,12 @@ func (r *ControlPlaneReconciler) managementAPIStamped(
 	if err != nil {
 		return nil, err
 	}
+	if err := r.namePeerAddress(ctx, cp, objects); err != nil {
+		return nil, err
+	}
+	if objects, err = r.trustPeers(ctx, cp, objects); err != nil {
+		return nil, err
+	}
 
 	var file corev1.ConfigMap
 	key := client.ObjectKey{Namespace: cp.Namespace, Name: clusterFileConfigMapName}

@@ -212,6 +212,26 @@ Files: `operator/api/v1alpha2/controlplane_tls_test.go`,
 | U-170 | No peer certificate is issued without peer TLS                                   | Negative   | `TestNoPeerCertificateWithoutPeerTLS`                      |
 | U-171 | Every workload holding the cluster file can open a TLS database                  | Regression | `TestEveryHolderOfTheClusterFileCanReachATLSDatabase`      |
 
+### The Peer API (design §5.3)
+
+File: `operator/internal/controllers/controlplane/peerapi_test.go`
+
+| #     | Scenario                                                                                          | Type       | Test                                                  |
+|-------|---------------------------------------------------------------------------------------------------|------------|-------------------------------------------------------|
+| U-638 | Without `peerAPI`, no Service is published and no status is reported                              | Negative   | `TestNoPeerAPIPublishesNothing`                       |
+| U-639 | The peer Service selects the management API, on 15000 by default, as LoadBalancer or NodePort     | Positive   | `TestThePeerServicePublishesTheManagementAPI`         |
+| U-640 | The endpoint is the load balancer's IP or hostname, with the install's scheme                     | Positive   | `TestThePeerEndpointIsTheLoadBalancersAddress`        |
+| U-641 | Without an address, the endpoint is empty and the message names `advertisedAddress`               | Boundary   | `TestThePeerEndpointWaitsForAnAddressAndSaysWhatToDo` |
+| U-642 | An advertised host, host:port, and a NodePort's assigned port each decide the endpoint            | Positive   | `TestAnAdvertisedAddressWins`                         |
+| U-643 | The certificate names the advertised host and the load balancer's address                         | Positive   | `TestTheCertificateNamesThePeerAddress`               |
+| U-644 | Removing `peerAPI` removes the Service                                                            | Negative   | `TestRemovingPeerAPIRemovesTheService`                |
+| U-645 | Under mutual TLS, the API trusts its own CA and each distinct peer CA once, and rolls on a change | Positive   | `TestTheAPITrustsEveryPeerCAAndItsOwn`                |
+| U-646 | Without a peer, or without mutual TLS, no bundle exists and the API keeps its own CA              | Negative   | `TestNoPeerTrustWithoutPeersOrWithoutMutualTLS`       |
+| U-647 | The status reports the endpoint and the number of trusted peer CAs                                | Positive   | `TestTheStatusReportsTheEndpointAndTheTrustedPeers`   |
+| U-648 | `port: 5000` is refused at admission                                                              | Negative   | —                                                     |
+| U-649 | `expose: NodePort` without `advertisedAddress` is refused at admission                            | Negative   | —                                                     |
+| U-650 | A Service or Secret of the peer names that the operator did not create is left alone              | Regression | `TestAPeerServiceTheOperatorDidNotCreateIsLeftAlone`  |
+
 ### The Cluster DNS Domain
 
 File: `operator/internal/controllers/controlplane/dnsdomain_test.go`
@@ -446,11 +466,11 @@ forever, and that its message names the coordinator rather than the operator.
 
 | Class       | Scenarios | Covered | Not covered |
 |-------------|-----------|---------|-------------|
-| Unit        | 172       | 45      | 127         |
+| Unit        | 185       | 56      | 129         |
 | Integration | 38        | 0       | 38          |
 | E2E         | 17        | 0       | 17          |
 | Manual      | 3         | 0       | 3           |
-| **Total**   | **230**   | **45**  | **185**     |
+| **Total**   | **243**   | **56**  | **187**     |
 
 Every covered row is a unit test in `operator/internal/controllers/controlplane/`.
 Nothing at the integration or end-to-end level asserts anything about either kind,
@@ -463,23 +483,24 @@ fake client.
 
 ## 6. What Is Not Yet Covered
 
-| #                                                      | Gap                                                               | Reason                                                                                                                                                                                                  |
-|--------------------------------------------------------|-------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| #                                                      | Gap                                                                   | Reason                                                                                                                                                                                                  |
+|--------------------------------------------------------|-----------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | U-03, U-05 … U-09, U-11 … U-17                         | The absent ControlPlane, the failing probe, and the transition events | `U-04` and `U-10` are asserted in `controlplane_controller_test.go`, which the passing probe reaches. Everything the guard and a failing probe decide is shipped behavior and none of it is asserted    |
-| U-72 … U-92, U-132 … U-134                             | The component table, the phase it decides, and its events         | The controller has one signal today. `U-81` holds design §4.3's rule that `Degraded` stops nothing, and `U-87` and `U-88` hold the rule that only an essential component halts the fleet                |
-| U-18 … U-27                                            | The `Source` block                                                | Planned, not built. `spec.source` does not exist, and the endpoint is an environment variable                                                                                                           |
-| U-28 … U-39, U-137 … U-146                             | The installation machine and its four detections                  | Planned, not built. The chart installs the control plane today (§12, Q2), and `U-139` keeps a shared CRD from being owned by one deployment                                                             |
-| U-40 … U-44                                            | Deletion and the cluster hold                                     | Planned, not built. The kind carries no finalizer today, so deleting it removes an object and nothing else                                                                                              |
-| U-45 … U-61, U-93 … U-110, U-126 … U-131, U-135, U-136 | Every `ControlPlaneOps` scenario                                  | The kind does not exist. `U-107` keeps an audit record from owning a backup, and `U-127` pins the drain behind the preflight that can refuse the upgrade outright                                       |
-| U-62 … U-71, I-10, I-11, E-10                          | Retired                                                           | The `SimplyblockDriver` rows moved to [`test-plan-simplyblockdriver.md`](test-plan-simplyblockdriver.md) with the kind. The IDs are not reused                                                          |
-| I-01 … I-14, I-30 … I-42                               | Every admission rule, including the operations webhook            | Needs `envtest`, because CEL, `Required`, defaulting, and a webhook are enforced by the API server and a fake client applies none of them                                                               |
-| I-15 … I-22                                            | Lock, cascade, and namespace isolation                            | Needs `envtest` for real `resourceVersion` conflicts and real garbage collection. I-18 additionally needs the FoundationDB CRDs                                                                         |
-| I-21                                                   | The install applying over the chart's objects                     | The behavior is undecided, not merely untested. §12, Q2 owns it                                                                                                                                         |
-| E-01 … E-18                                            | All end-to-end scenarios                                          | Needs a live deployment with a real FoundationDB. The e2e harness under `test/` is not committed yet. `E-17` is retired with the restore step                                                           |
-| M-01 … M-03                                            | Dual ownership, a shared external plane, and lost quorum          | Need two Kubernetes clusters, a shared backend, and provisioner-level failure injection                                                                                                                 |
-| Metrics                                                | The nine metrics of design §9.2                                   | Designed, not built. Nothing exports a metric for any of these kinds                                                                                                                                    |
-| U-178                                                  | A failed index `Job` removed by hand                              | The recreate path is the not-found branch `U-172` covers, but no test deletes a failed `Job` and asserts the second creation, and that deletion is the one recovery an administrator has                |
-| U-184                                                  | A backfill that stalls before it runs being reported              | The `Job` carries the deadline and the step fails on the condition, both under unit test, but only a live cluster runs the `Job` controller that turns a pod which is never created into that condition |
+| U-72 … U-92, U-132 … U-134                             | The component table, the phase it decides, and its events             | The controller has one signal today. `U-81` holds design §4.3's rule that `Degraded` stops nothing, and `U-87` and `U-88` hold the rule that only an essential component halts the fleet                |
+| U-648, U-649                                           | Admission of `peerAPI`                                                | The two CEL rules need an API server: they belong with the admission tests of §2, which run under envtest                                                                                               |
+| U-18 … U-27                                            | The `Source` block                                                    | Planned, not built. `spec.source` does not exist, and the endpoint is an environment variable                                                                                                           |
+| U-28 … U-39, U-137 … U-146                             | The installation machine and its four detections                      | Planned, not built. The chart installs the control plane today (§12, Q2), and `U-139` keeps a shared CRD from being owned by one deployment                                                             |
+| U-40 … U-44                                            | Deletion and the cluster hold                                         | Planned, not built. The kind carries no finalizer today, so deleting it removes an object and nothing else                                                                                              |
+| U-45 … U-61, U-93 … U-110, U-126 … U-131, U-135, U-136 | Every `ControlPlaneOps` scenario                                      | The kind does not exist. `U-107` keeps an audit record from owning a backup, and `U-127` pins the drain behind the preflight that can refuse the upgrade outright                                       |
+| U-62 … U-71, I-10, I-11, E-10                          | Retired                                                               | The `SimplyblockDriver` rows moved to [`test-plan-simplyblockdriver.md`](test-plan-simplyblockdriver.md) with the kind. The IDs are not reused                                                          |
+| I-01 … I-14, I-30 … I-42                               | Every admission rule, including the operations webhook                | Needs `envtest`, because CEL, `Required`, defaulting, and a webhook are enforced by the API server and a fake client applies none of them                                                               |
+| I-15 … I-22                                            | Lock, cascade, and namespace isolation                                | Needs `envtest` for real `resourceVersion` conflicts and real garbage collection. I-18 additionally needs the FoundationDB CRDs                                                                         |
+| I-21                                                   | The install applying over the chart's objects                         | The behavior is undecided, not merely untested. §12, Q2 owns it                                                                                                                                         |
+| E-01 … E-18                                            | All end-to-end scenarios                                              | Needs a live deployment with a real FoundationDB. The e2e harness under `test/` is not committed yet. `E-17` is retired with the restore step                                                           |
+| M-01 … M-03                                            | Dual ownership, a shared external plane, and lost quorum              | Need two Kubernetes clusters, a shared backend, and provisioner-level failure injection                                                                                                                 |
+| Metrics                                                | The nine metrics of design §9.2                                       | Designed, not built. Nothing exports a metric for any of these kinds                                                                                                                                    |
+| U-178                                                  | A failed index `Job` removed by hand                                  | The recreate path is the not-found branch `U-172` covers, but no test deletes a failed `Job` and asserts the second creation, and that deletion is the one recovery an administrator has                |
+| U-184                                                  | A backfill that stalls before it runs being reported                  | The `Job` carries the deadline and the step fails on the condition, both under unit test, but only a live cluster runs the `Job` controller that turns a pod which is never created into that condition |
 
 ### Axis coverage
 
