@@ -13,6 +13,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -75,6 +76,22 @@ func TestDegradedObjectStoreStaysDegradedWhileNothingChanged(t *testing.T) {
 
 	if got.Status.Phase != osPhaseDegraded {
 		t.Errorf("phase = %q, want Degraded", got.Status.Phase)
+	}
+}
+
+// U-38: a Degraded ObjectStore still gets its PodDisruptionBudget, so the
+// pods it already runs are not drained all at once while it waits on its
+// cause, including a store that degraded before the budget existed.
+func TestDegradedObjectStoreKeepsItsPodDisruptionBudget(t *testing.T) {
+	degradedAt := time.Now().Add(-time.Minute)
+	store := degradedStore(degradedAt, conditionDeploymentAvailable, "DeploymentNotAvailable")
+	cli := newTestClient(t, store, availableDeployment(store, false, 0), envSecret(degradedAt.Add(-time.Hour)))
+
+	reconcileStore(t, cli, store)
+
+	var pdb policyv1.PodDisruptionBudget
+	if err := cli.Get(context.Background(), client.ObjectKeyFromObject(store), &pdb); err != nil {
+		t.Fatalf("no PodDisruptionBudget for the Degraded store: %v", err)
 	}
 }
 

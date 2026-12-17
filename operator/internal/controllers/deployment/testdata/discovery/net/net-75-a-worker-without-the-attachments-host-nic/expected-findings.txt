@@ -1,0 +1,2 @@
+as written: NetworkAttachmentNotDeployable: group(s) group-1-nvme-4x3T attach their storage nodes through NetworkAttachmentDefinitions, and this operator does not build storage nodes on network attachments yet
+enableJournalDevice flipped: NetworkAttachmentNotDeployable: group(s) group-1-nvme-4x3T attach their storage nodes through NetworkAttachmentDefinitions, and this operator does not build storage nodes on network attachments yet

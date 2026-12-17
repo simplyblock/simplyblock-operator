@@ -4,19 +4,20 @@
 // What a document's erasure coding is answered against, and the counting the
 // answer needs.
 //
-// The scheme decides how many storage nodes the deployment must have: ndcs+npcs
-// of them to place a stripe across, plus one spare per tolerated failure for the
-// rebuild to land on. Nothing below this operator checks it. The control plane
-// validates the scheme itself on the cluster create and counts devices at
-// activation, never nodes, so a four-worker fleet configured 4+2 activates, and
-// what it has bought is a cluster that loses data on the second failure it was
-// configured to survive.
+// The scheme decides how many storage nodes the deployment must have: the
+// control plane's activation floor, ndcs+1 and at least three
+// (erasurecoding.Scheme.MinimumNodes). The control plane holds the floor at
+// activation, after every node has been created, so it is checked here first,
+// where the document can still be edited. With two parity chunks the floor
+// tolerates one failure only, and the cluster reports degraded until it has
+// ndcs+npcs nodes.
 //
 // The same scheme decides what those nodes hand over: at least one data device
 // each, ndcs+2*npcs data devices across the cluster (ndcs+npcs when the
 // cluster declares raidDevices, since a RAID-protected device absorbs a disk
-// failure without costing the stripe a chunk), and, where the groups declare
-// failure domains, ndcs+npcs distinct domains to spread a stripe's chunks over.
+// failure without costing the stripe a chunk), and, where the groups of a
+// cluster outside failure-domain mode declare failure domains, ndcs+npcs
+// distinct domains to spread a stripe's chunks over.
 // A journal device is one per storage node and carries no data, so it is
 // counted out first.
 //
@@ -46,6 +47,7 @@ import (
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/erasurecoding"
+	"github.com/simplyblock/simplyblock-operator/internal/nodeprobe"
 )
 
 // StripeCheck is one thing wrong with what a document says about erasure
@@ -273,11 +275,15 @@ func singleNodeChecks(
 	journal := subject.journalDevices()
 	for _, set := range config.Spec.NodeSets {
 		for _, group := range set.Groups {
-			named := namedDevices(group)
-			if named == 0 {
+			if namedDevices(group) == 0 {
 				continue
 			}
-			if data := named - journal; data < minimum {
+			for _, worker := range group.Workers {
+				count := subject.workerDevices(group, worker).less(journal)
+				if count.n >= minimum || !count.exact {
+					continue
+				}
+				data := count.n
 				return []StripeCheck{{
 					Reason: StripeBelowMinimumDevices,
 					Message: fmt.Sprintf(
@@ -297,18 +303,20 @@ func singleNodeChecks(
 // node hands over at least one data device, and the cluster has the scheme's
 // MinimumDataDevices of them across its nodes.
 //
-// Devices are counted per worker, because that is how they are stated: a group
-// names what every worker of it hands over, and a node the cluster already has
-// names what its worker gave it. A dedicated journal device (enableJournalDevice)
-// is one per storage node and carries no data, so it is taken off before either
-// floor is applied.
+// Devices are counted per worker, because that is how they are handed over: a
+// group names what its workers give, and a node the cluster already has holds
+// what its worker gave it. An NVMe controller gives each of its namespaces
+// (devicecount.go). A dedicated journal device (enableJournalDevice) is one per
+// storage node and carries no data, so it is taken off before either floor is
+// applied.
 //
 // A group that names no devices hands over every device its workers have, which
 // only the node's own report can count, and an existing node that names none
 // and has not reported is the same unknown. Such a worker is held to neither
-// floor, and the cluster total is not asserted while any worker is unknown: a
-// floor reported short on a count known to be incomplete is a finding about the
-// counting, not about the deployment.
+// floor, and the cluster total is not asserted while any worker is unknown. A
+// count that is only a lower bound is held to a floor it already clears and to
+// no other: a floor reported short on a count known to be incomplete is a
+// finding about the counting, not about the deployment.
 func deviceChecks(
 	config *simplyblockv1alpha2.ClusterDeploymentConfig, subject stripeSubject,
 ) *StripeCheck {
@@ -316,41 +324,48 @@ func deviceChecks(
 	journal := subject.journalDevices()
 	slots := int(subject.slots)
 	data := map[string]int{}
-	unknown := false
+	unknown, bounded := false, false
 
 	for _, set := range config.Spec.NodeSets {
 		for _, group := range set.Groups {
-			planned := 0
+			if namedDevices(group) == 0 {
+				if plansWorkers(group, subject) {
+					unknown = true
+				}
+				continue
+			}
+			var short []string
+			fewest := 0
 			for _, worker := range group.Workers {
 				// A worker the cluster already has a node on gets nothing from
 				// this document (the expansion creates only the empty slots),
 				// so its devices are the node's to count.
-				if _, held := subject.existing.workers[worker]; !held {
-					planned++
+				if _, held := subject.existing.workers[worker]; held {
+					continue
 				}
+				count := subject.workerDevices(group, worker).less(journal * slots)
+				if count.n < slots {
+					if !count.exact {
+						unknown = true
+						continue
+					}
+					if len(short) == 0 || count.n < fewest {
+						fewest = count.n
+					}
+					short = append(short, worker)
+					continue
+				}
+				bounded = bounded || !count.exact
+				data[worker] = count.n
 			}
-			if planned == 0 {
-				continue
-			}
-			named := namedDevices(group)
-			if named == 0 {
-				unknown = true
-				continue
-			}
-			perWorker := max(0, named-journal*slots)
-			if perWorker < slots {
+			if len(short) > 0 {
 				return &StripeCheck{
 					Reason: StripeBelowMinimumDevices,
 					Message: fmt.Sprintf(
 						"%s is %s, and every storage node needs at least one data device to "+
 							"place a chunk on, but group %s of node set %s hands over %d%s%s (%s)",
-						subject.name, scheme, group.Name, set.Name, perWorker,
-						journalPhrase(journal), slotsPhrase(slots), nameWorkers(group.Workers)),
-				}
-			}
-			for _, worker := range group.Workers {
-				if _, held := subject.existing.workers[worker]; !held {
-					data[worker] = perWorker
+						subject.name, scheme, group.Name, set.Name, fewest,
+						journalPhrase(journal), slotsPhrase(slots), nameWorkers(short)),
 				}
 			}
 		}
@@ -358,12 +373,12 @@ func deviceChecks(
 
 	for i := range subject.nodes {
 		node := &subject.nodes[i]
-		count, known := nodeDataDevices(node, journal)
-		if !known {
+		count, known := nodeDevices(node, journal)
+		if !known || (count.n < 1 && !count.exact) {
 			unknown = true
 			continue
 		}
-		if count < 1 {
+		if count.n < 1 {
 			return &StripeCheck{
 				Reason: StripeBelowMinimumDevices,
 				Message: fmt.Sprintf(
@@ -372,7 +387,8 @@ func deviceChecks(
 					subject.name, scheme, node.Name, node.Spec.WorkerNode, journalPhrase(journal)),
 			}
 		}
-		data[node.Spec.WorkerNode] += count
+		bounded = bounded || !count.exact
+		data[node.Spec.WorkerNode] += count.n
 	}
 
 	if unknown {
@@ -383,7 +399,7 @@ func deviceChecks(
 		sum += count
 	}
 	minimum := scheme.MinimumDataDevicesFor(subject.topology, subject.raidDevices)
-	if sum >= minimum {
+	if sum >= minimum || bounded {
 		return nil
 	}
 	return &StripeCheck{
@@ -403,15 +419,23 @@ func deviceChecks(
 // a cluster whose nodes declare none, is not spread over domains and is not held
 // to it.
 //
+// Only a cluster in failure-domain mode places by its domains. The node
+// controller sends a node's domain to the control plane for such a cluster
+// alone, so with the mode off a declared domain is a label that decides nothing,
+// which discovery writes whenever it reads zones too few for the mode. A
+// document for a cluster without the mode is not held to this floor.
+//
 // A cluster created in failure-domain mode (enableFailureDomains) answers to the
 // control plane's activation rule instead, Scheme.MinimumFailureDomains: the
-// higher of parity plus two and one per chunk, in domains equal in size, which
-// FailureDomainLayout reports. That floor is never below this one, so where the
-// document's groups all declare a domain the count is left to that finding
-// rather than reported twice under two names for one shortage.
+// data chunks plus one, in domains equal in size, which FailureDomainLayout
+// reports. Where the document's groups all declare a domain the count is left
+// to that finding rather than reported twice under two names.
 func failureDomainCheck(
 	config *simplyblockv1alpha2.ClusterDeploymentConfig, subject stripeSubject,
 ) *StripeCheck {
+	if !subject.failureDomains {
+		return nil
+	}
 	domains := map[string]struct{}{}
 	declared := true
 	for _, set := range config.Spec.NodeSets {
@@ -423,8 +447,9 @@ func failureDomainCheck(
 			domains[group.FailureDomain] = struct{}{}
 		}
 	}
-	if template := config.Spec.Cluster; config.Spec.ClusterRef == "" && template != nil &&
-		ptr.BoolFromOrFalse(template.EnableFailureDomains) && declared {
+	if config.Spec.ClusterRef == "" && config.Spec.Cluster != nil && declared {
+		// A new cluster in the mode with every group in a domain answers to
+		// FailureDomainLayout instead.
 		return nil
 	}
 	minimum := subject.scheme.DataChunks + subject.scheme.ParityChunks
@@ -454,19 +479,15 @@ func namedDevices(group simplyblockv1alpha2.NodeGroup) int {
 	return len(group.Devices.NVMe) + len(group.Devices.Block)
 }
 
-// nodeDataDevices is how many data devices a storage node the cluster already
-// has hands over, from the device names its configuration states less the one
-// a journal takes, or failing those from the count the control plane reported
-// for it, which lists storage devices only. known is false for a node that
-// names none and has not been reported on.
-func nodeDataDevices(node *simplyblockv1alpha2.StorageNode, journal int) (count int, known bool) {
-	if names := node.Spec.Config.DeviceNames; len(names) > 0 {
-		return max(0, len(names)-journal), true
+// plansWorkers reports whether the document adds a storage node on any worker
+// of the group, which a worker the cluster already has a node on does not.
+func plansWorkers(group simplyblockv1alpha2.NodeGroup, subject stripeSubject) bool {
+	for _, worker := range group.Workers {
+		if _, held := subject.existing.workers[worker]; !held {
+			return true
+		}
 	}
-	if resources := node.Status.Resources; resources != nil && resources.Devices != nil {
-		return int(resources.Devices.Total), true
-	}
-	return 0, false
+	return false
 }
 
 func journalPhrase(journal int) string {
@@ -496,15 +517,13 @@ func nameWorkers(workers []string) string {
 }
 
 // placementPhrase accounts for the minimum, because a number a reviewer cannot
-// account for is a number they cannot act on: it is the stripe's own width plus
-// a spare for each failure the stripe survives.
+// account for is a number they cannot act on: the activation floor and the
+// node counts of the full fault tolerance.
 func placementPhrase(scheme erasurecoding.Scheme) string {
 	if scheme.ParityChunks == 0 {
 		return ""
 	}
-	return fmt.Sprintf(" (%d to place a stripe across and %d %s to rebuild onto)",
-		scheme.DataChunks+scheme.ParityChunks, scheme.ParityChunks,
-		plural(scheme.ParityChunks, "spare", "spares"))
+	return " (" + erasurecoding.NodeTiersPhrase(scheme) + ")"
 }
 
 // devicePlacementPhrase is placementPhrase for the device floor, which
@@ -546,6 +565,9 @@ type stripeSubject struct {
 	// protected below simplyblock, which lowers the device floor to the
 	// stripe's width.
 	raidDevices bool
+	// failureDomains is enableFailureDomains: the cluster places a stripe's
+	// chunks by its nodes' failure domains, which it is told of only then.
+	failureDomains bool
 	// journalDevice is enableJournalDevice: every storage node dedicates one of
 	// its devices to the journal, and that device carries no data.
 	journalDevice bool
@@ -562,6 +584,9 @@ type stripeSubject struct {
 	// those same storage nodes, for their devices and failure domains.
 	existing footprint
 	nodes    []simplyblockv1alpha2.StorageNode
+	// reports is what the document's discovery run read of each worker, by
+	// worker, which is where an NVMe controller's namespaces are counted.
+	reports map[string]nodeprobe.Report
 }
 
 // journalDevices is how many devices each storage node gives to its journal.
@@ -581,16 +606,22 @@ func stripeSubjectOf(
 	namespace string,
 	config *simplyblockv1alpha2.ClusterDeploymentConfig,
 ) (subject stripeSubject, known bool, err error) {
+	reports, err := probeReports(ctx, reader, namespace, config)
+	if err != nil {
+		return subject, false, err
+	}
 	if config.Spec.ClusterRef == "" {
 		template := config.Spec.Cluster
 		if template == nil {
 			return subject, false, nil
 		}
 		return stripeSubject{
+			reports:              reports,
 			scheme:               erasurecoding.SchemeOf(template.Stripe),
 			name:                 "spec.cluster.stripe",
 			topology:             erasurecoding.TopologyOf(template.ClusterMode),
 			raidDevices:          ptr.BoolFromOrFalse(template.RaidDevices),
+			failureDomains:       ptr.BoolFromOrFalse(template.EnableFailureDomains),
 			journalDevice:        ptr.BoolFromOrFalse(template.EnableJournalDevice),
 			multiAttachFTT:       multiAttachFTT(template.MultiAttach),
 			multiAttachArrayOnly: template.MultiAttach.JournalOnLUN(),
@@ -617,6 +648,7 @@ func stripeSubjectOf(
 		name:                 fmt.Sprintf("the stripe of cluster %s", cluster.Name),
 		topology:             erasurecoding.TopologyOf(cluster.Spec.ClusterMode),
 		raidDevices:          ptr.BoolFromOrFalse(cluster.Spec.RaidDevices),
+		failureDomains:       ptr.BoolFromOrFalse(cluster.Spec.EnableFailureDomains),
 		multiAttachFTT:       multiAttachFTT(cluster.Spec.MultiAttach),
 		multiAttachArrayOnly: cluster.Spec.MultiAttach.JournalOnLUN(),
 		journalDevice: cluster.Spec.StorageNodes != nil &&
@@ -624,6 +656,7 @@ func stripeSubjectOf(
 		slots:    slotsPerWorker(&cluster),
 		existing: held,
 		nodes:    nodes,
+		reports:  reports,
 	}, true, nil
 }
 
@@ -645,9 +678,8 @@ func plannedFootprint(
 	return planned
 }
 
-// existingFootprint is every storage node a cluster already has on this site,
-// and the nodes themselves. A remote node is the peer site's node of a stretched
-// cluster and is skipped.
+// existingFootprint is every storage node a cluster already has, and the nodes
+// themselves.
 func existingFootprint(
 	ctx context.Context, reader client.Reader, namespace, cluster string,
 ) (footprint, []simplyblockv1alpha2.StorageNode, error) {
@@ -659,7 +691,7 @@ func existingFootprint(
 	var own []simplyblockv1alpha2.StorageNode
 	for i := range nodes.Items {
 		node := &nodes.Items[i]
-		if node.Spec.ClusterRef != cluster || node.IsRemote() {
+		if node.Spec.ClusterRef != cluster {
 			continue
 		}
 		slot := int32(0)

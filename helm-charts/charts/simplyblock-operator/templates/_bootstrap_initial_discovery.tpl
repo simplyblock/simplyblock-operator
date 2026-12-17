@@ -24,9 +24,14 @@ calls the conversion webhook.
 {{- $d := .Values.discovery }}
 {{- if and (eq .Values.deployment.profile "standalone") $d.enabled }}
 {{- $name := $d.name | default "initial-discovery" }}
-{{- /* The draft is "discovered-<name>" and its cluster "<draft>-cluster", which the control plane accepts at 37 characters. */}}
-{{- if gt (len (printf "discovered-%s-cluster" $name)) 37 }}
-{{- fail (printf "discovery.name %q would make the draft's StorageCluster %d characters, and the control plane accepts at most 37. Use a name of at most 18 characters." $name (len (printf "discovered-%s-cluster" $name))) }}
+{{- /* The operator names the draft "discovered-<name>" and its StorageCluster
+"discovered-<name>-<first 8 characters of the kube-system Namespace UID>-cluster",
+cutting the draft's name short to keep it within the 63 characters a
+StorageCluster name may have (operatorops_controller.go, draftFor). The run name
+is held to the length that is never cut: 63 less the 28 characters around it. */}}
+{{- $longest := sub 63 (len "discovered--12345678-cluster") }}
+{{- if gt (len $name) (int $longest) }}
+{{- fail (printf "discovery.name %q is %d characters, and at most %d are allowed: the operator names the draft's StorageCluster discovered-<name>-<8 characters of the kube-system UID>-cluster, and a StorageCluster name is at most 63 characters." $name (len $name) $longest) }}
 {{- end }}
 {{- /* A missing key reads as nil, so the class is made a boolean here and nil is never negated. */}}
 {{- $block := $d.enableLogicalBlockDevices | default false }}

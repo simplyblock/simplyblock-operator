@@ -34,6 +34,7 @@ import (
 	"k8s.io/client-go/util/retry"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
@@ -145,22 +146,6 @@ func (r *StorageDeviceOpsReconciler) Reconcile(ctx context.Context, req ctrl.Req
 			return ctrl.Result{}, r.fail(ctx, &ops, refusal.Error())
 		}
 		return ctrl.Result{}, err
-	}
-
-	// A remote node's device is the peer site's, managed by that site's
-	// operator. Admission refuses an operation on one; this is the refusal for
-	// an operation admitted while the webhook was down or on a failed read.
-	var node simplyblockv1alpha2.StorageNode
-	nodeKey := client.ObjectKey{Namespace: device.Namespace, Name: device.Spec.NodeRef}
-	switch err := r.Get(ctx, nodeKey, &node); {
-	case apierrors.IsNotFound(err):
-	case err != nil:
-		return ctrl.Result{}, err
-	case node.IsRemote():
-		return ctrl.Result{}, r.fail(ctx, &ops, fmt.Sprintf(
-			"RemoteNode: device %s belongs to node %s of site %q of the stretched cluster "+
-				"and is managed by that site's operator; run the operation there",
-			device.Name, node.Name, node.Spec.Config.Site))
 	}
 
 	held, err := r.acquireLock(ctx, &ops, device)
@@ -935,5 +920,10 @@ func (r *StorageDeviceOpsReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&simplyblockv1alpha2.StorageDeviceOps{}).
 		Named("storagedeviceops").
+		// One worker, whatever --max-concurrent-reconciles says. A CheckHealth
+		// action calls StorageDeviceHealthMonitor.CheckHealth, which writes its
+		// smartFail map without a lock, and two concurrent writes stop the
+		// process.
+		WithOptions(controller.Options{MaxConcurrentReconciles: 1}).
 		Complete(r)
 }

@@ -28,7 +28,7 @@ import (
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
 // endpointCacheTTL is how long a resolved endpoint is reused.
@@ -66,9 +66,8 @@ func NewEndpointResolver(reader client.Reader, namespace string) EndpointResolve
 			return cached
 		}
 
-		var cp simplyblockv1alpha2.ControlPlane
-		key := client.ObjectKey{Namespace: namespace, Name: SingletonName}
-		if err := reader.Get(ctx, key, &cp); err != nil {
+		cp, err := utils.FindControlPlane(ctx, reader, namespace)
+		if err != nil {
 			// Not cached: an unreadable singleton is a transient state, and
 			// caching the empty answer would hold every caller on its default
 			// for the rest of the interval.

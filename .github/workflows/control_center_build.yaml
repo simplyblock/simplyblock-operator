@@ -70,23 +70,29 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
+      # Sanitizes the branch name into a tag, and refuses a branch whose name
+      # would overwrite a release tag.
       - name: Compute image tag
         id: image_tag
-        run: |
-          version="${{ inputs.version || github.ref_name }}"
-          echo "tag=${version//\//-}" >> "$GITHUB_OUTPUT"
+        uses: ./.github/actions/image-tag
+        with:
+          version: ${{ inputs.version }}
+          ref: ${{ github.ref_name }}
 
       # Docker Hub and ECR are only listed on a release run, matching the
       # login step above.
       - name: Determine target tags
         id: tags
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+          TAG: ${{ steps.image_tag.outputs.tag }}
         run: |
           {
             echo "tags<<EOF"
-            echo "registry.simplyblock.ai/simplyblock/control-center-mock:${{ steps.image_tag.outputs.tag }}"
-            if [ -n "${{ inputs.version }}" ]; then
-              echo "simplyblock/control-center-mock:${{ steps.image_tag.outputs.tag }}"
-              echo "${{ steps.login.outputs.ecr-registry }}/simply-block/control-center-mock:${{ steps.image_tag.outputs.tag }}"
+            echo "registry.simplyblock.ai/simplyblock/control-center-mock:${TAG}"
+            if [ -n "$RELEASE_VERSION" ]; then
+              echo "simplyblock/control-center-mock:${TAG}"
+              echo "${{ steps.login.outputs.ecr-registry }}/simply-block/control-center-mock:${TAG}"
             fi
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
@@ -146,27 +152,32 @@ jobs:
         if: steps.sources.outputs.present == 'true'
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
+      # Docker tags cannot contain "/," but branch names (e.g., feature/foo) can,
+      # so the branch name is sanitized into a tag, and a branch whose name
+      # would overwrite a release tag is refused.
       - name: Compute image tag
         if: steps.sources.outputs.present == 'true'
         id: image_tag
-        # Docker tags cannot contain "/," but branch names (e.g., feature/foo) can,
-        # so sanitize before using the ref name as a tag.
-        run: |
-          version="${{ inputs.version || github.ref_name }}"
-          echo "tag=${version//\//-}" >> "$GITHUB_OUTPUT"
+        uses: ./.github/actions/image-tag
+        with:
+          version: ${{ inputs.version }}
+          ref: ${{ github.ref_name }}
 
       # Docker Hub and ECR are only listed on a release run, matching the
       # login step above.
       - name: Determine target tags
         if: steps.sources.outputs.present == 'true'
         id: tags
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+          TAG: ${{ steps.image_tag.outputs.tag }}
         run: |
           {
             echo "tags<<EOF"
-            echo "registry.simplyblock.ai/simplyblock/control-center:${{ steps.image_tag.outputs.tag }}"
-            if [ -n "${{ inputs.version }}" ]; then
-              echo "simplyblock/control-center:${{ steps.image_tag.outputs.tag }}"
-              echo "${{ steps.login.outputs.ecr-registry }}/simply-block/control-center:${{ steps.image_tag.outputs.tag }}"
+            echo "registry.simplyblock.ai/simplyblock/control-center:${TAG}"
+            if [ -n "$RELEASE_VERSION" ]; then
+              echo "simplyblock/control-center:${TAG}"
+              echo "${{ steps.login.outputs.ecr-registry }}/simply-block/control-center:${TAG}"
             fi
             echo "EOF"
           } >> "$GITHUB_OUTPUT"

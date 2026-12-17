@@ -14,14 +14,13 @@
 // plane checks tokens against. Deriving them would rename all of it on the first
 // install.
 //
-// The ControlPlane is a singleton named `simplyblock` (design-controlplane.md
+// A Kubernetes cluster holds one ControlPlane, under any name (design-controlplane.md
 // §3.1), so there is never a second set of these to collide with.
 
 package controlplane
 
-// SingletonName is the fixed name of the ControlPlane object. The controller
-// ignores any other name, which is enforcement by convention rather than by the
-// API server (design-controlplane.md §3.1).
+// SingletonName is the name the chart gives the ControlPlane. Nothing reads the
+// ControlPlane by it: utils.FindControlPlane lists the namespace instead.
 const SingletonName = "simplyblock"
 
 // The management API and the services that share its image and its account.
@@ -91,6 +90,12 @@ const (
 	// plane's own tooling finds its peers.
 	serviceReaderRoleName    = "simplyblock-service-reader"
 	serviceReaderBindingName = "simplyblock-service-reader-binding"
+
+	// metricsReaderRoleName and metricsReaderBindingName let the install's
+	// Prometheus get the /metrics path, which the operator's metrics endpoint
+	// authorizes each scrape against.
+	metricsReaderRoleName    = "simplyblock-prometheus-metrics-reader"
+	metricsReaderBindingName = "simplyblock-prometheus-metrics-reader-binding"
 
 	// configMapName holds the log level every workload reads through a
 	// configMapKeyRef, so changing it reaches all of them at once.

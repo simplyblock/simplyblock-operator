@@ -23,20 +23,18 @@ import (
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 )
 
+// csiWriter is the writer name the CSI driver is known by.
+const csiWriter = "csi"
+
 const (
 	testOperator = "system:serviceaccount:simplyblock:simplyblock-operator"
-	testHub      = "system:serviceaccount:open-cluster-management-agent:klusterlet-work-sa"
 	testUser     = "alice"
 	// A service account that shares the operator's namespace is not the
 	// operator: the Control Center runs there too.
 	testNeighbor = "system:serviceaccount:simplyblock:simplyblock-control-center"
 )
 
-var (
-	clusterGVK = simplyblockv1alpha2.GroupVersion.WithKind("StorageCluster")
-	cdcGVK     = simplyblockv1alpha2.GroupVersion.WithKind("ClusterDeploymentConfig")
-	nodeGVK    = simplyblockv1alpha2.GroupVersion.WithKind("StorageNode")
-)
+var nodeGVK = simplyblockv1alpha2.GroupVersion.WithKind("StorageNode")
 
 func operatorManagedValidator(t *testing.T) *OperatorManagedValidator {
 	t.Helper()
@@ -47,7 +45,6 @@ func operatorManagedValidator(t *testing.T) *OperatorManagedValidator {
 	return &OperatorManagedValidator{
 		Scheme:           scheme,
 		OperatorUsername: testOperator,
-		Writers:          map[string][]string{"hub": {testHub}},
 	}
 }
 
@@ -70,73 +67,53 @@ func updateRequest(t *testing.T, gvk schema.GroupVersionKind, user string, oldOb
 	}}
 }
 
-func managedStretchedCluster(role simplyblockv1alpha2.StretchedRole) *simplyblockv1alpha2.StorageCluster {
-	return &simplyblockv1alpha2.StorageCluster{
-		ObjectMeta: metav1.ObjectMeta{Name: "c", Namespace: "simplyblock"},
-		Spec: simplyblockv1alpha2.StorageClusterSpec{
-			Stretched: &simplyblockv1alpha2.StretchedSpec{Site: "a", PeerSite: "b", Role: role},
-		},
+func relocatedNode() (*simplyblockv1alpha2.StorageNode, *simplyblockv1alpha2.StorageNode) {
+	oldNode := &simplyblockv1alpha2.StorageNode{
+		ObjectMeta: metav1.ObjectMeta{Name: "n", Namespace: "simplyblock"},
+		Spec:       simplyblockv1alpha2.StorageNodeSpec{WorkerNode: "w1"},
 	}
+	newNode := oldNode.DeepCopy()
+	newNode.Spec.WorkerNode = "w2"
+	return oldNode, newNode
 }
 
 func TestAUserCannotChangeAnOperatorManagedField(t *testing.T) {
 	v := operatorManagedValidator(t)
+	oldNode, newNode := relocatedNode()
 	for _, user := range []string{testUser, testNeighbor} {
-		resp := v.Handle(context.Background(), updateRequest(t, clusterGVK, user,
-			managedStretchedCluster(simplyblockv1alpha2.StretchedRoleLeader),
-			managedStretchedCluster(simplyblockv1alpha2.StretchedRoleFollower)))
+		resp := v.Handle(context.Background(), updateRequest(t, nodeGVK, user, oldNode, newNode))
 		if resp.Allowed {
-			t.Errorf("%s changed spec.stretched.role on a StorageCluster, want it refused", user)
+			t.Errorf("%s changed spec.workerNode on a StorageNode, want it refused", user)
 			continue
 		}
-		if !strings.Contains(resp.Result.Message, "spec.stretched.role") {
-			t.Errorf("refusal for %s = %q, want it to name spec.stretched.role", user, resp.Result.Message)
+		if !strings.Contains(resp.Result.Message, "spec.workerNode") {
+			t.Errorf("refusal for %s = %q, want it to name spec.workerNode", user, resp.Result.Message)
 		}
 	}
 }
 
 func TestTheOperatorMayChangeAnOperatorManagedField(t *testing.T) {
 	v := operatorManagedValidator(t)
-	resp := v.Handle(context.Background(), updateRequest(t, clusterGVK, testOperator,
-		managedStretchedCluster(simplyblockv1alpha2.StretchedRoleLeader),
-		managedStretchedCluster(simplyblockv1alpha2.StretchedRoleFollower)))
-	if !resp.Allowed {
-		t.Fatalf("the operator's role change was refused: %s", resp.Result.Message)
+	oldNode, newNode := relocatedNode()
+	if resp := v.Handle(context.Background(), updateRequest(t, nodeGVK, testOperator, oldNode, newNode)); !resp.Allowed {
+		t.Fatalf("the operator's relocation was refused: %s", resp.Result.Message)
 	}
 }
 
-// The hub delivers a stretched site's ClusterDeploymentConfig, role swaps
-// included, through its work agent; the role carries writers=hub for that.
-func TestTheHubMayChangeTheStretchedRoleOfADeploymentConfig(t *testing.T) {
-	v := operatorManagedValidator(t)
-	cdc := func(role simplyblockv1alpha2.StretchedRole) *simplyblockv1alpha2.ClusterDeploymentConfig {
-		return &simplyblockv1alpha2.ClusterDeploymentConfig{
-			ObjectMeta: metav1.ObjectMeta{Name: "site-a", Namespace: "simplyblock"},
-			Spec: simplyblockv1alpha2.ClusterDeploymentConfigSpec{
-				Cluster: &simplyblockv1alpha2.ClusterTemplate{
-					Stretched: &simplyblockv1alpha2.StretchedSpec{Site: "a", PeerSite: "b", Role: role},
-				},
-			},
-		}
-	}
-	oldCDC, newCDC := cdc(simplyblockv1alpha2.StretchedRoleLeader), cdc(simplyblockv1alpha2.StretchedRoleFollower)
-	if resp := v.Handle(context.Background(), updateRequest(t, cdcGVK, testHub, oldCDC, newCDC)); !resp.Allowed {
-		t.Fatalf("the hub's role swap was refused: %s", resp.Result.Message)
-	}
-	if resp := v.Handle(context.Background(), updateRequest(t, cdcGVK, testUser, oldCDC, newCDC)); resp.Allowed {
-		t.Fatal("a user's role swap on a ClusterDeploymentConfig was admitted, want it refused")
-	}
-}
-
-// A writer is admitted only for the fields that name it: the hub may not
-// relocate a StorageNode.
+// A writer is admitted only for the fields that name it: the CSI controller may
+// not relocate a StorageNode.
 func TestAWriterIsAdmittedOnlyWhereItIsNamed(t *testing.T) {
+	const csiController = "system:serviceaccount:simplyblock:simplyblock-csi-controller-sa"
 	v := operatorManagedValidator(t)
-	oldNode := &simplyblockv1alpha2.StorageNode{Spec: simplyblockv1alpha2.StorageNodeSpec{WorkerNode: "w1"}}
-	newNode := oldNode.DeepCopy()
-	newNode.Spec.WorkerNode = "w2"
-	if resp := v.Handle(context.Background(), updateRequest(t, nodeGVK, testHub, oldNode, newNode)); resp.Allowed {
-		t.Fatal("the hub changed spec.workerNode, which names no writer, want it refused")
+	v.ResolveWriter = func(_ context.Context, writer string) ([]string, error) {
+		if writer == csiWriter {
+			return []string{csiController}, nil
+		}
+		return nil, nil
+	}
+	oldNode, newNode := relocatedNode()
+	if resp := v.Handle(context.Background(), updateRequest(t, nodeGVK, csiController, oldNode, newNode)); resp.Allowed {
+		t.Fatal("the CSI controller changed spec.workerNode, which names no writer, want it refused")
 	}
 }
 
@@ -292,10 +269,10 @@ func TestAWriterResolvedAtRequestTimeIsAdmitted(t *testing.T) {
 	const csiController = "system:serviceaccount:simplyblock:simplyblock-csi-controller-sa"
 	v := operatorManagedValidator(t)
 	v.Fields = map[schema.GroupVersionKind][]OperatorManagedField{gvk: {
-		{Path: "spec.sizeBytes", Segments: []string{"spec", "sizeBytes"}, Writers: []string{"csi"}},
+		{Path: "spec.sizeBytes", Segments: []string{"spec", "sizeBytes"}, Writers: []string{csiWriter}},
 	}}
 	v.ResolveWriter = func(_ context.Context, writer string) ([]string, error) {
-		if writer == "csi" {
+		if writer == csiWriter {
 			return []string{csiController}, nil
 		}
 		return nil, nil
@@ -316,7 +293,7 @@ func TestOnlyTheCSIControllerResizesAnExport(t *testing.T) {
 	gvk := simplyblockv1alpha2.GroupVersion.WithKind("NFSExport")
 	v := operatorManagedValidator(t)
 	v.ResolveWriter = func(_ context.Context, writer string) ([]string, error) {
-		if writer == "csi" {
+		if writer == csiWriter {
 			return []string{csiController}, nil
 		}
 		return nil, nil

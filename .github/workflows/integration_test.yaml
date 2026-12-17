@@ -56,9 +56,9 @@ jobs:
       # this job falls back to the newest published driver image.
       STACK_IMAGE: ${{ inputs.csi_image || 'registry.simplyblock.ai/simplyblock/spdkcsi:main' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: stable
 
@@ -145,9 +145,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: stable
 
@@ -176,7 +176,7 @@ jobs:
       # The Image Factory disk image is the bulk of a cold run. Keyed on the
       # talosctl version because the image is fetched per Talos release.
       - name: Cache Talos images
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.talos/cache
           key: talos-images-${{ env.TALOSCTL_VERSION }}-amd64

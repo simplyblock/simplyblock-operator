@@ -29,6 +29,8 @@
 package v1alpha2
 
 import (
+	corev1 "k8s.io/api/core/v1"
+	storagev1 "k8s.io/api/storage/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -74,7 +76,7 @@ type ThroughputLimits struct {
 // pool's budget rather than a volume's: a volume's own defaults are in
 // StoragePoolSpec.VolumeDefaults, and the two use the same units so that a
 // reader can compare them.
-// +kubebuilder:validation:XValidation:rule="!has(self.iops) && !has(self.throughput)",message="limits.iops and limits.throughput are not yet supported in beta1"
+// +kubebuilder:validation:XValidation:rule="!has(self.iops) && !has(self.throughput)",message="limits.iops and limits.throughput cannot be set yet"
 type PoolLimits struct {
 	// Capacity is the total capacity the pool may allocate, written the way an
 	// administrator writes one: `10T`, `500G`. Empty is unlimited.
@@ -114,9 +116,15 @@ type PoolLimits struct {
 // pool that could never provision a volume is refused when it is written rather
 // than on every claim. Whether the width fits the cluster is the admission
 // webhook's, since it needs the cluster's storage nodes.
+//
+// The pNFS rules do the same for a pool whose filesystem is pnfs: the CSI
+// driver refuses a striped pNFS claim, and one with client-side compression or
+// deduplication, so the pool's claims would stay Pending.
 // +kubebuilder:validation:XValidation:rule="!has(self.stripeSize) || (has(self.stripeWidth) && self.stripeWidth >= 2)",message="stripeSize requires a stripeWidth of 2 or more"
 // +kubebuilder:validation:XValidation:rule="!has(self.stripeWidth) || self.stripeWidth < 2 || !((has(self.enableClientCompression) && self.enableClientCompression) || (has(self.enableClientDeduplication) && self.enableClientDeduplication))",message="a striped volume (stripeWidth of 2 or more) cannot use client-side compression or deduplication"
 // +kubebuilder:validation:XValidation:rule="!has(self.stripeWidth) || self.stripeWidth < 2 || !(has(self.enableReplication) && self.enableReplication)",message="a striped volume (stripeWidth of 2 or more) cannot be replicated"
+// +kubebuilder:validation:XValidation:rule="!has(self.filesystem) || self.filesystem != 'pnfs' || !has(self.stripeWidth) || self.stripeWidth < 2",message="a pNFS pool (filesystem: pnfs) cannot be striped"
+// +kubebuilder:validation:XValidation:rule="!has(self.filesystem) || self.filesystem != 'pnfs' || !((has(self.enableClientCompression) && self.enableClientCompression) || (has(self.enableClientDeduplication) && self.enableClientDeduplication))",message="a pNFS pool (filesystem: pnfs) cannot use client-side compression or deduplication"
 type VolumeDefaults struct {
 	// IOPS is each volume's ceiling on operations per second, both directions
 	// together. Zero is unlimited. It is written into the class as max_iops.
@@ -131,7 +139,16 @@ type VolumeDefaults struct {
 	// Filesystem is what a volume is formatted with. The values are the kernel's
 	// names for filesystems, which is why they are not recased: this group did
 	// not invent the words.
-	// +kubebuilder:validation:Enum=ext4;xfs
+	//
+	// pnfs is the exception: it makes every volume of the pool a pNFS export,
+	// which ReadWriteMany claims and the buckets of an ObjectStore need. The
+	// export's own filesystem is the metadata server's, so pnfs names a kind of
+	// volume rather than a format. A pNFS pool cannot be striped, cannot use
+	// client-side compression or deduplication, and cannot restrict
+	// allowedNodes. A pool for buckets also states
+	// storageClass.volumeBindingMode: Immediate, since no pod mounts a bucket's
+	// claim.
+	// +kubebuilder:validation:Enum=ext4;xfs;pnfs
 	// +kubebuilder:default=xfs
 	// +optional
 	Filesystem string `json:"filesystem,omitempty"`
@@ -213,8 +230,49 @@ type VolumeDefaults struct {
 	StripeSize string `json:"stripeSize,omitempty"`
 }
 
+// PoolStorageClass is the StorageClass the operator writes for the pool. Its
+// parameters are the pool's volumeDefaults, and these fields are the rest of
+// the class. A field left out takes the default named on it.
+type PoolStorageClass struct {
+	// ReclaimPolicy is what happens to a volume's data when its claim is
+	// deleted: Delete removes the volume, and Retain keeps it until an
+	// administrator deletes the PersistentVolume.
+	// +kubebuilder:validation:Enum=Delete;Retain
+	// +kubebuilder:default=Delete
+	// +optional
+	ReclaimPolicy corev1.PersistentVolumeReclaimPolicy `json:"reclaimPolicy,omitempty"`
+
+	// VolumeBindingMode is when a claim is bound. WaitForFirstConsumer creates
+	// the volume once a pod using it is scheduled, so it is placed where the
+	// pod runs. Immediate creates it as soon as the claim is written.
+	// +kubebuilder:validation:Enum=WaitForFirstConsumer;Immediate
+	// +kubebuilder:default=WaitForFirstConsumer
+	// +optional
+	VolumeBindingMode storagev1.VolumeBindingMode `json:"volumeBindingMode,omitempty"`
+
+	// DisableVolumeExpansion stops claims of the class from being resized.
+	// Omitted or false, the class allows volume expansion.
+	// +optional
+	DisableVolumeExpansion bool `json:"disableVolumeExpansion,omitempty"`
+
+	// MountOptions are passed to the mount of every volume of the class, for
+	// example `noatime`. Omitted, the class carries none.
+	// +optional
+	// +listType=atomic
+	MountOptions []string `json:"mountOptions,omitempty"`
+
+	// EnableClusterDefault marks the class as the Kubernetes cluster's default
+	// StorageClass, so that a claim naming no class is provisioned from this
+	// pool. When several classes are marked default, Kubernetes uses the most
+	// recently created one, so set it on one pool at most, and only when no
+	// other provisioner's class is the default.
+	// +optional
+	EnableClusterDefault bool `json:"enableClusterDefault,omitempty"`
+}
+
 // StoragePoolSpec is the desired state of one tenancy unit within a cluster.
 // +kubebuilder:validation:XValidation:rule="!has(self.allowedNodes) || size(self.allowedNodes) == 0 || (has(self.volumeDefaults) && has(self.volumeDefaults.enableDHCHAP) && self.volumeDefaults.enableDHCHAP)",message="allowedNodes requires volumeDefaults.enableDHCHAP to be true"
+// +kubebuilder:validation:XValidation:rule="!has(self.allowedNodes) || size(self.allowedNodes) == 0 || !has(self.volumeDefaults) || !has(self.volumeDefaults.filesystem) || self.volumeDefaults.filesystem != 'pnfs'",message="a pNFS pool (volumeDefaults.filesystem: pnfs) cannot restrict allowedNodes, because the metadata server could not authenticate to its volumes"
 type StoragePoolSpec struct {
 	// ClusterRef names the StorageCluster this pool is carved out of, in this
 	// pool's own namespace. The cluster owns this object by controller
@@ -240,7 +298,10 @@ type StoragePoolSpec struct {
 	// AllowedNodes restricts which hosts may carry this pool's volumes, by
 	// Kubernetes Node name. Empty means every node in the cluster. Narrowing it
 	// stops new volumes landing on the removed nodes and leaves the existing
-	// ones where they are. Requires volumeDefaults.enableDHCHAP to be true.
+	// ones where they are. Requires volumeDefaults.enableDHCHAP to be true, and
+	// is refused on a pNFS pool (volumeDefaults.filesystem: pnfs): the pNFS
+	// metadata server connects to every volume of the pool, and DHCHAP
+	// restricted to the allowed nodes would refuse it.
 	//
 	// The list is left exactly as authored: a name that no longer resolves is
 	// dropped from Status.AllowedNodes rather than pruned from here, so a node
@@ -263,6 +324,23 @@ type StoragePoolSpec struct {
 	// +optional
 	// +k8s:immutable
 	VolumeDefaults *VolumeDefaults `json:"volumeDefaults,omitempty"`
+
+	// StorageClass asks the operator to write a StorageClass for this pool, and
+	// says how. Present, even as `{}`, the class is written once the pool exists
+	// in the control plane, named simplyblock-<namespace>-<cluster>-<pool> and
+	// carrying volumeDefaults as its parameters, the DHCHAP node selector
+	// included. Absent, no class is written, and classes are assigned to the
+	// pool by label instead. A cluster's default pool gets a class either way,
+	// named simplyblock-<namespace>-<cluster>.
+	//
+	// The class is written once and deleted with the pool. A class deleted by
+	// hand is not written again, which is how a pool gives its class up.
+	// Immutable once set, because a StorageClass's parameters, reclaim policy,
+	// and binding mode cannot be changed after it is written. Adding the block
+	// to a pool that has none is allowed.
+	// +optional
+	// +k8s:immutable
+	StorageClass *PoolStorageClass `json:"storageClass,omitempty"`
 }
 
 // PoolLimitsStatus is what the control plane reports the pool's ceilings
@@ -344,10 +422,10 @@ type StoragePoolStatus struct {
 	// +listType=set
 	StorageClassNames []string `json:"storageClassNames,omitempty"`
 
-	// DefaultStorageClassName is the class the operator wrote for the default
-	// pool, set on that pool only. It records that the class was created, so a
-	// class missing while this is set was deleted deliberately and is not
-	// written again.
+	// DefaultStorageClassName is the class the operator wrote for this pool:
+	// the default pool's, or the one spec.storageClass asked for. It records
+	// that the class was created, so a class missing while this is set was
+	// deleted deliberately and is not written again.
 	// +optional
 	DefaultStorageClassName string `json:"defaultStorageClassName,omitempty"`
 

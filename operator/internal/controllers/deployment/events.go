@@ -35,18 +35,10 @@ const (
 	// the ones its cluster has already mapped, exceed what the mapping holds.
 	TooManyFailureDomains = "TooManyFailureDomains"
 
-	// MissingSites is a sync-replication document whose groups do not all declare
-	// a site. Every node of a sync cluster needs one, so provisioning holds until
-	// they are filled in.
-	MissingSites = "MissingSites"
-	// SiteMismatch is a node group of a stretched cluster's site whose site is
-	// not that cluster's site: its nodes would join the other site's half of the
-	// cluster while running on this one.
-	SiteMismatch = "SiteMismatch"
 	// FailureDomainLayout is a document creating a cluster in failure-domain
 	// mode whose domains the control plane refuses to activate: fewer than the
-	// higher of the stripe's parity plus two and its data plus parity, or
-	// holding unequal numbers of workers.
+	// stripe's data chunks plus one (at least two), or holding unequal numbers
+	// of workers.
 	FailureDomainLayout = "FailureDomainLayout"
 
 	// What the document says about erasure coding, which is the one part of a
@@ -62,8 +54,9 @@ const (
 	// not name exactly one local device per storage node: that device is the
 	// node's journal, and its data device is the LUN created on the array.
 	MultiAttachJournalDevice = "MultiAttachJournalDevice"
-	// StripeBelowMinimumFailureDomains is a document whose groups declare
-	// failure domains, fewer distinct ones than the stripe has chunks.
+	// StripeBelowMinimumFailureDomains is a document for a cluster in
+	// failure-domain mode whose groups declare failure domains, fewer distinct
+	// ones than the stripe has chunks.
 	StripeBelowMinimumFailureDomains = "StripeBelowMinimumFailureDomains"
 
 	// AwaitingNodes is the expansion waiting for a node it created to come
@@ -72,13 +65,6 @@ const (
 	// ActivatedLate is a document that failed waiting for its nodes and whose
 	// nodes then came online: the activation it still owed was asked for.
 	ActivatedLate = "ActivatedLate"
-	// WaitingForPeerSite is a stretched cluster's leader whose own nodes are
-	// online but whose other site has not yet brought up the nodes the backend
-	// needs before the cluster can activate.
-	WaitingForPeerSite = "WaitingForPeerSite"
-	// ActivationLeftToLeader is a stretched cluster's follower whose nodes are
-	// online; the activation is its leader's, so it asks for none.
-	ActivationLeftToLeader = "ActivationLeftToLeader"
 
 	// ActivationRequested is the expansion having asked, which is the last thing
 	// a document does.

@@ -40,7 +40,7 @@ jobs:
         arch: [amd64, arm64]
     steps:
     - name: Check out code
-      uses: actions/checkout@v4
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
     # Docker Hub, ECR Public, and Quay.io are public registries, so only a
     # release run (one that names a version) logs in and pushes there. A
@@ -61,7 +61,7 @@ jobs:
         internal-password: ${{ secrets.INTERNAL_PASSWORD }}
 
     - name: Set up Docker Buildx
-      uses: docker/setup-buildx-action@v3
+      uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
     # Rebuilds the OS package layer once a day, in step with the daily image scan.
     - name: Set the package layer cache key
@@ -71,7 +71,7 @@ jobs:
     # the login step above.
     - name: Build and push by digest
       id: build
-      uses: docker/build-push-action@v6
+      uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
       with:
         context: .
         file: csi-driver/deploy/image/Dockerfile
@@ -85,7 +85,7 @@ jobs:
       run: mkdir -p digests && echo "${{ steps.build.outputs.digest }}" > "digests/${{ matrix.arch }}"
 
     - name: Upload the digest
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
       with:
         name: spdkcsi-digest-${{ matrix.arch }}
         path: digests/${{ matrix.arch }}
@@ -99,7 +99,7 @@ jobs:
       image: ${{ steps.image.outputs.ref }}
     steps:
     - name: Check out code
-      uses: actions/checkout@v4
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
     # Docker Hub, ECR Public, and Quay.io are public registries, so only a
     # release run (one that names a version) logs in and pushes there. A
@@ -120,17 +120,28 @@ jobs:
         internal-password: ${{ secrets.INTERNAL_PASSWORD }}
 
     - name: Set up Docker Buildx
-      uses: docker/setup-buildx-action@v3
+      uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+    # Sanitizes the branch name into a tag, and fails a branch build whose name
+    # would overwrite a release tag before anything is pushed under it.
+    - name: Compute image tag
+      id: image_tag
+      uses: ./.github/actions/image-tag
+      with:
+        version: ${{ inputs.version }}
+        ref: ${{ github.ref_name }}
 
     # Docker Hub, ECR, and Quay.io are only listed on a release run, matching
     # the login step above.
     - name: Determine target registries
       id: registries
+      env:
+        RELEASE_VERSION: ${{ inputs.version }}
       run: |
         {
           echo "images<<EOF"
           echo "${INTERNAL_IMAGE_NAME}"
-          if [ -n "${{ inputs.version }}" ]; then
+          if [ -n "$RELEASE_VERSION" ]; then
             echo "${IMAGE_NAME}"
             echo "${ECR_IMAGE_NAME}"
             echo "${QUAY_IMAGE_NAME}"
@@ -140,7 +151,7 @@ jobs:
 
     - name: Extract metadata
       id: meta
-      uses: docker/metadata-action@v5
+      uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
       with:
         images: ${{ steps.registries.outputs.images }}
         tags: |
@@ -148,11 +159,11 @@ jobs:
           type=raw,value=latest,enable=${{ github.ref_name == 'main' || github.event_name == 'release' || inputs.version != '' }}
           type=ref,event=branch
           type=ref,event=tag
-          type=sha,prefix=${{ github.ref_name }}-,format=short,enable=${{ github.event_name == 'push' }}
+          type=sha,prefix=${{ steps.image_tag.outputs.tag }}-,format=short,enable=${{ github.event_name == 'push' }}
 
     - name: Download the digests
       timeout-minutes: 2
-      uses: actions/download-artifact@v8
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         pattern: spdkcsi-digest-*
         merge-multiple: true
@@ -163,10 +174,11 @@ jobs:
         TAGS: ${{ steps.meta.outputs.tags }}
       run: .github/scripts/merge-arch-manifests.sh digests
 
-    # Which of the tags just pushed the integration suite should run in. The
-    # branch tag is the one that exists for every push, so the name is derived
-    # the same way metadata-action derived the tag it pushed: every character a
-    # Docker tag cannot hold becomes a dash, not only the slash.
+    # Which of the tags just pushed the integration suite should run in: the
+    # version on a release run, else the branch tag, the one that exists for
+    # every push. The image-tag step derived it the same way metadata-action
+    # derived the tag it pushed: every character a Docker tag cannot hold
+    # becomes a dash, not only the slash.
     #
     # Matching it exactly is the whole point. Replacing slashes alone agreed with
     # metadata-action for every branch anybody had used, and disagreed the first
@@ -175,13 +187,10 @@ jobs:
     # fifteen minutes later on a kubelet that could not parse the name.
     - name: Name the image the integration suite runs
       id: image
+      env:
+        RELEASE_VERSION: ${{ inputs.version }}
+        TAG: ${{ steps.image_tag.outputs.tag }}
       run: |
-        tag="$(printf %s '${{ github.ref_name }}' | tr -c 'a-zA-Z0-9_.-' '-' | cut -c1-128)"
-        tag="$(printf %s "$tag" | sed 's/^[^a-zA-Z0-9_]*//')"
-        if [ -z "$tag" ]; then
-          echo "::error::branch name ${{ github.ref_name }} sanitizes to an empty image tag"
-          exit 1
-        fi
         # Non-release runs push only to the internal registry, so the suite
         # pulls from there. It used to pull from ECR Public, which throttles
         # an anonymous pull per source address: the runner's own pulls are
@@ -189,12 +198,12 @@ jobs:
         # that address, so the shell pod of every volume-stack case failed to
         # start on 429 while the image itself was fine. The internal registry
         # allows an anonymous pull, so the same failure does not apply to it.
-        if [ -n "${{ inputs.version }}" ]; then
+        if [ -n "$RELEASE_VERSION" ]; then
           image_name="${QUAY_IMAGE_NAME}"
         else
           image_name="${INTERNAL_IMAGE_NAME}"
         fi
-        echo "ref=${image_name}:${tag}" >> "$GITHUB_OUTPUT"
+        echo "ref=${image_name}:${TAG}" >> "$GITHUB_OUTPUT"
 
   # The pNFS metadata server image (design-pnfs-mds-vm.md §5.6): QEMU, the
   # pnfs-os guest with mds-agent written into it, mds-runner, and mds-proxy. Tagged like
@@ -206,7 +215,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - name: Check out code
-      uses: actions/checkout@v4
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
     # Docker Hub, ECR Public, and Quay.io are public registries, so only a
     # release run (one that names a version) logs in and pushes there. A
@@ -227,20 +236,31 @@ jobs:
         internal-password: ${{ secrets.INTERNAL_PASSWORD }}
 
     - name: Set up QEMU
-      uses: docker/setup-qemu-action@v3
+      uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
 
     - name: Set up Docker Buildx
-      uses: docker/setup-buildx-action@v3
+      uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+    # Sanitizes the branch name into a tag, and fails a branch build whose name
+    # would overwrite a release tag before anything is pushed under it.
+    - name: Compute image tag
+      id: image_tag
+      uses: ./.github/actions/image-tag
+      with:
+        version: ${{ inputs.version }}
+        ref: ${{ github.ref_name }}
 
     # Docker Hub, ECR, and Quay.io are only listed on a release run, matching
     # the login step above.
     - name: Determine target registries
       id: registries
+      env:
+        RELEASE_VERSION: ${{ inputs.version }}
       run: |
         {
           echo "images<<EOF"
           echo "${INTERNAL_IMAGE_NAME}"
-          if [ -n "${{ inputs.version }}" ]; then
+          if [ -n "$RELEASE_VERSION" ]; then
             echo "${IMAGE_NAME}"
             echo "${ECR_IMAGE_NAME}"
             echo "${QUAY_IMAGE_NAME}"
@@ -250,7 +270,7 @@ jobs:
 
     - name: Extract metadata
       id: meta
-      uses: docker/metadata-action@v5
+      uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
       with:
         images: ${{ steps.registries.outputs.images }}
         flavor: |
@@ -261,10 +281,10 @@ jobs:
           type=raw,value=latest,enable=${{ github.ref_name == 'main' || github.event_name == 'release' || inputs.version != '' }}
           type=ref,event=branch
           type=ref,event=tag
-          type=sha,prefix=pnfs-mds-${{ github.ref_name }}-,format=short,enable=${{ github.event_name == 'push' }}
+          type=sha,prefix=pnfs-mds-${{ steps.image_tag.outputs.tag }}-,format=short,enable=${{ github.event_name == 'push' }}
 
     - name: Build and push
-      uses: docker/build-push-action@v6
+      uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
       with:
         context: .
         file: csi-driver/deploy/image/Dockerfile.mds

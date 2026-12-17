@@ -112,6 +112,8 @@ func NewServer(
 
 	secure := genericoptions.NewSecureServingOptions().WithLoopback()
 	secure.BindPort = opts.BindPort
+	// TLS 1.3 only: post-quantum key exchange does not exist in earlier versions.
+	secure.MinTLSVersion = "VersionTLS13"
 	secure.ServerCert.CertDirectory = opts.CertDir
 	secure.ServerCert.PairName = certPairName
 	secure.ServerCert.CertKey = genericoptions.CertKey{

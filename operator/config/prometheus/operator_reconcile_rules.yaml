@@ -1,0 +1,109 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
+# The alerts on the operator's reconcile lag, for the Prometheus that scrapes
+# the ServiceMonitor beside this file. The rules are the ones the install's own
+# Prometheus evaluates, scoped to the ServiceMonitor's scrape job. A Prometheus
+# whose ruleSelector requires a label (kube-prometheus-stack: release) needs
+# that label added in an overlay. Written from
+# internal/controllers/controlplane/prometheus_reconcile_rules.go by
+# `go test ./internal/controllers/controlplane/ -run TestKustomizeReconcileLagRulesMatch -update-kustomize-rules`.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: simplyblock-operator
+    control-plane: controller-manager
+  name: reconcile-lag-rules
+  namespace: system
+spec:
+  groups:
+  - name: simplyblock-operator-reconcile
+    rules:
+    - alert: SimplyblockOperatorWorkqueueBacklog
+      annotations:
+        description: 'The workqueue of the {{ $labels.controller }} controller in
+          namespace {{ $labels.namespace }} has held more than 50 objects for 15 minutes
+          ({{ $value }} now). The queue holds each object once, so the workers cannot
+          keep up with the objects of this kind, and a change to any of them is acted
+          on late. Check SimplyblockOperatorReconcileSlow and SimplyblockOperatorReconcileErrors
+          for the same controller: slow reconciles usually mean slow control-plane
+          requests (the management API''s latency and logs); failing ones are retried
+          with backoff and keep the queue full. The Reconcile lag dashboard shows
+          the busy workers of the controller.'
+        summary: The {{ $labels.controller }} queue of the simplyblock operator is
+          not draining
+      expr: sum by (namespace, controller) (workqueue_depth{job="simplyblock-operator-controller-manager-metrics-service"})
+        > 50
+      for: 15m
+      labels:
+        severity: warning
+    - alert: SimplyblockOperatorWorkqueueLatencyHigh
+      annotations:
+        description: 'The 99th percentile of the time an object waits in the {{ $labels.controller
+          }} workqueue in namespace {{ $labels.namespace }} before a worker takes
+          it has been over 1 minute for 15 minutes. A delayed requeue does not count
+          toward it, so every change to an object of this kind, including a failure
+          the operator should react to, reaches the reconciler at least this late
+          and the CR status is that stale. The workers are all busy: look at the reconcile
+          duration of the same controller and at the management API''s response times.
+          A controller with one worker is held up by any one slow object.'
+        summary: Objects wait {{ $value | humanizeDuration }} for the {{ $labels.controller
+          }} controller
+      expr: histogram_quantile(0.99, sum by (namespace, controller, le) (rate(workqueue_queue_duration_seconds_bucket{job="simplyblock-operator-controller-manager-metrics-service"}[5m])))
+        > 60
+      for: 15m
+      labels:
+        severity: warning
+    - alert: SimplyblockOperatorReconcileSlow
+      annotations:
+        description: 'The 99th percentile of one reconcile of the {{ $labels.controller
+          }} controller in namespace {{ $labels.namespace }} has been over 30 seconds,
+          one control-plane request timeout, for 15 minutes. A reconcile is meant
+          to return quickly, so it is waiting on requests: the management API is slow
+          or unreachable. Check the management API pods and their logs, the FoundationDB
+          cluster behind them, and the operator''s log for request timeouts. While
+          it lasts, the controller''s queue backs up (SimplyblockOperatorWorkqueueLatencyHigh).'
+        summary: Reconciles of the {{ $labels.controller }} controller take {{ $value
+          | humanizeDuration }}
+      expr: histogram_quantile(0.99, sum by (namespace, controller, le) (rate(controller_runtime_reconcile_time_seconds_bucket{job="simplyblock-operator-controller-manager-metrics-service"}[5m])))
+        > 30
+      for: 15m
+      labels:
+        severity: warning
+    - alert: SimplyblockOperatorReconcileErrors
+      annotations:
+        description: Over 10% of the reconciles of the {{ $labels.controller }} controller
+          in namespace {{ $labels.namespace }} have returned an error for 15 minutes.
+          A failed object is retried with a growing backoff, up to about 16 minutes,
+          so its status falls behind. The operator's log names the objects and the
+          errors; the events on the objects say the same where the controller records
+          them. Errors from the management API point at the control plane, conflicts
+          and validation errors at the objects themselves.
+        summary: '{{ $value | humanizePercentage }} of the {{ $labels.controller }}
+          reconciles fail'
+      expr: sum by (namespace, controller) (rate(controller_runtime_reconcile_errors_total{job="simplyblock-operator-controller-manager-metrics-service"}[5m]))
+        / sum by (namespace, controller) (rate(controller_runtime_reconcile_total{job="simplyblock-operator-controller-manager-metrics-service"}[5m]))
+        > 0.1
+      for: 15m
+      labels:
+        severity: warning
+    - alert: SimplyblockOperatorReconcileStuck
+      annotations:
+        description: 'The oldest running reconcile of the {{ $labels.controller }}
+          controller in namespace {{ $labels.namespace }} has been running for over
+          10 minutes. A reconcile never blocks by design, so it is hung, and it holds
+          one of the controller''s workers until it returns: with a single worker,
+          no object of this kind is reconciled at all. The latency alerts stay silent,
+          since they see a reconcile only when it ends. The operator''s log shows
+          the last object the controller started on and the last request it made.
+          Keep that log for the bug report, then restart the operator pod to release
+          the worker.'
+        summary: A reconcile of the {{ $labels.controller }} controller has run for
+          {{ $value | humanizeDuration }}
+      expr: max by (namespace, controller) (workqueue_longest_running_processor_seconds{job="simplyblock-operator-controller-manager-metrics-service"})
+        > 600
+      for: 5m
+      labels:
+        severity: critical

@@ -29,7 +29,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"sync"
 
 	atlascp "github.com/simplyblock/atlas/controlplane"
@@ -83,20 +82,12 @@ type ControlPlane interface {
 	ShutdownNode(ctx context.Context, clusterID, nodeID string) error
 	RestartNode(ctx context.Context, clusterID, nodeID string, images NodeImages) error
 
-	// SetLeaderSite records site as the cluster's leader on the cluster record
-	// of a stretched cluster. Setting the value it already has is a success.
-	SetLeaderSite(ctx context.Context, clusterID, site string) error
-
-	// SetClusterBackupConfig sets the cluster's backup location. The control
-	// plane accepts this only once per cluster, refused (*atlascp.StatusError,
-	// status 400) once it already has one -- a repeat call is expected to
-	// refuse this way and is not an error a caller needs to guard against.
-	SetClusterBackupConfig(ctx context.Context, clusterID string, backup atlascp.ClusterBackup) error
-
-	// Reachability has the control plane probe the given management addresses
-	// once, with the storage-node monitor's own check. ErrReachabilityUnsupported
-	// when the control plane has no such probe.
-	Reachability(ctx context.Context, clusterID string, addresses []string) ([]WorkerReachability, error)
+	// SetClusterBackupConfig gives the cluster a backup store or moves it to
+	// another one, and reports whether this call started that. Sending the
+	// cluster's own store again changes nothing and reports false; a conflict
+	// (*atlascp.StatusError, matching errs.ErrAlreadyExists) is a move already
+	// in progress, or a control plane that predates moves and holds a store.
+	SetClusterBackupConfig(ctx context.Context, clusterID string, backup atlascp.ClusterBackup) (bool, error)
 
 	// Tasks are the control plane's own asynchronous jobs, which
 	// StorageCluster.status.tasks is a window on. It is the fallback the task
@@ -232,10 +223,10 @@ func (c *httpControlPlane) GrowLUNs(
 
 func (c *httpControlPlane) SetClusterBackupConfig(
 	ctx context.Context, clusterID string, backup atlascp.ClusterBackup,
-) error {
+) (bool, error) {
 	api, err := c.atlasFor(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	return api.SetClusterBackupConfig(ctx, clusterID, backup)
 }
@@ -366,9 +357,15 @@ func (c *httpControlPlane) StorageNodes(
 	return nodes, nil
 }
 
+// ShutdownNode takes the node down for the walk, which starts it again in the
+// next step. restart=true says so: the control plane then judges the shutdown
+// without the resource floors, which keep a cluster from being shrunk, and
+// keeps every other guard. A three-node 1+1 cluster sits exactly at its node
+// floor, so a plain shutdown of any of its nodes is refused. A control plane
+// that predates the parameter ignores it.
 func (c *httpControlPlane) ShutdownNode(ctx context.Context, clusterID, nodeID string) error {
 	return c.post(ctx,
-		fmt.Sprintf("/api/v2/clusters/%s/storage-nodes/%s/shutdown", clusterID, nodeID), nil)
+		fmt.Sprintf("/api/v2/clusters/%s/storage-nodes/%s/shutdown?restart=true", clusterID, nodeID), nil)
 }
 
 // NodeImages are the images a restart starts a node on. An empty one keeps the
@@ -390,63 +387,6 @@ func (c *httpControlPlane) RestartNode(ctx context.Context, clusterID, nodeID st
 			NodeImages
 		}{Force: true, NodeImages: images})
 }
-
-func (c *httpControlPlane) SetLeaderSite(ctx context.Context, clusterID, site string) error {
-	_, err := c.call(ctx, http.MethodPut, fmt.Sprintf("/api/v2/clusters/%s/", clusterID),
-		map[string]string{"leader_site": site})
-	return err
-}
-
-// Reachability reads GET .../reachability?address=..., which answers one row
-// per address. A control plane that predates the address parameter answers
-// rows for its nodes instead, or nothing, and both read as no probe.
-func (c *httpControlPlane) Reachability(
-	ctx context.Context, clusterID string, addresses []string,
-) ([]WorkerReachability, error) {
-	query := url.Values{}
-	for _, a := range addresses {
-		query.Add("address", a)
-	}
-	body, err := c.call(ctx, http.MethodGet,
-		fmt.Sprintf("/api/v2/clusters/%s/reachability?%s", clusterID, query.Encode()), nil)
-	var refused *ControlPlaneError
-	if errors.As(err, &refused) && refused.Status == http.StatusNotFound {
-		return nil, ErrReachabilityUnsupported
-	}
-	if err != nil {
-		return nil, err
-	}
-	var rows []struct {
-		MgmtIP    string `json:"mgmt_ip"`
-		Reachable bool   `json:"reachable"`
-	}
-	if err := json.Unmarshal(body, &rows); err != nil {
-		return nil, fmt.Errorf("decode the reachability read: %w", err)
-	}
-	reached := map[string]bool{}
-	answered := map[string]bool{}
-	for _, row := range rows {
-		answered[row.MgmtIP], reached[row.MgmtIP] = true, row.Reachable
-	}
-	out := make([]WorkerReachability, 0, len(addresses))
-	for _, a := range addresses {
-		if !answered[a] {
-			return nil, ErrReachabilityUnsupported
-		}
-		out = append(out, WorkerReachability{Address: a, Reachable: reached[a]})
-	}
-	return out, nil
-}
-
-// WorkerReachability is one management address and whether the control plane
-// reached it.
-type WorkerReachability struct {
-	Address   string
-	Reachable bool
-}
-
-// ErrReachabilityUnsupported is a control plane without the address probe.
-var ErrReachabilityUnsupported = errors.New("the control plane has no reachability probe")
 
 func (c *httpControlPlane) Tasks(
 	ctx context.Context, clusterID string,

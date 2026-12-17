@@ -22,6 +22,11 @@ const (
 	annotationLvolID      = "simplyblock.io/lvol-id"
 	annotationPodAffinity = "simplyblock.io/pod-affinity"
 
+	// annotationSelectedNode is where the scheduler records, on a
+	// WaitForFirstConsumer claim, the Kubernetes node it chose for the pod.
+	// Pod-affinity co-location reads that node's storage-node slot labels.
+	annotationSelectedNode = "volume.kubernetes.io/selected-node"
+
 	// Deprecated annotation keys, still supported for backward compatibility.
 	deprecatedAnnotationNvmfModelID = "simplybk/nvmf-model-id"
 	deprecatedAnnotationLvolID      = "simplybk/lvol-id"

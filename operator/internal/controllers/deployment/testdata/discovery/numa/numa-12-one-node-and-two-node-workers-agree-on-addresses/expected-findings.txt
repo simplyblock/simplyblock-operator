@@ -1,0 +1,1 @@
+enableJournalDevice flipped: StripeBelowMinimumDevices: spec.cluster.stripe is 1+1, and every storage node needs at least one data device to place a chunk on, but group group-2-nvme-1x3T of node set discovered hands over 0 after the one enableJournalDevice dedicates to the journal (worker-02)

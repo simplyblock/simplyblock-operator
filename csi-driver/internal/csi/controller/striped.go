@@ -469,14 +469,6 @@ func (cs *Server) createStripedVolume(
 	sbclient *controlplane.ClusterClient,
 	spec stripeSpec,
 ) (*csi.Volume, error) {
-	// A stretched cluster leads every volume from one site, and the gate that
-	// keeps it there knows one volume where this has several.
-	if birthSite(sbclient.ClusterID()) != "" {
-		return nil, status.Errorf(codes.InvalidArgument,
-			"cluster %s is a stretched, sync-replicated cluster, and striped volumes are not supported on one",
-			sbclient.ClusterID())
-	}
-
 	size := req.GetCapacityRange().GetRequiredBytes()
 	if size == 0 {
 		size = gib
@@ -536,7 +528,7 @@ func (cs *Server) createStripedMembers(
 	memberBytes int64,
 	vc map[string]string,
 ) ([]string, error) {
-	base, podAffinitive, err := cs.prepareCreateVolumeReq(ctx, req, memberBytes)
+	base, coLocateOn, err := cs.prepareCreateVolumeReq(ctx, req, memberBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -546,8 +538,11 @@ func (cs *Server) createStripedMembers(
 				"a consistency group is confined to one storage node's volume store", base.ConsistencyGroup)
 	}
 	pinned := base.HostID
-	if podAffinitive && pinned == "" {
-		pinned = coLocatedHostID(req.GetAccessibilityRequirements(), sbclient.ClusterID())
+	if coLocateOn != "" && pinned == "" {
+		pinned, err = cs.coLocatedHostID(ctx, coLocateOn, sbclient.ClusterID())
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	// What the class asked for, for the whole volume, before the members are
@@ -620,10 +615,6 @@ func (cs *Server) createStripedMembers(
 		id, err := sbclient.CreateVolume(ctx, &data)
 		if err != nil {
 			left := cs.removeStripeMembers(sbclient, name, members)
-			if errors.Is(err, controlplane.ErrSiteConflict) {
-				return nil, withLeftovers(
-					status.Errorf(codes.FailedPrecondition, "create member %d of %s: %v", i, name, err), left)
-			}
 			return nil, withLeftovers(
 				fmt.Errorf("create member %d of striped volume %s on storage node %s: %w", i, name, hosts[i], err), left)
 		}
