@@ -2096,6 +2096,23 @@ so they survive a rebuild, and the source worker's storage-plane labels are remo
 if no other node remains on it. Doing this before the promote would leave the
 Kubernetes view describing a relocation the control plane had not performed.
 
+**Known limitation: the target has to name its NICs as the source does.** On
+the host network the restart looks each of the node's data interfaces up on the
+target by the name it had on the source (`_restart_storage_node_impl` in sbcli's
+`simplyblock_core/storage_node_ops.py`, `node_info['network_interface'][if_name]`).
+A target that names its NICs differently, which a cluster whose groups name
+different interfaces allows
+([`design-superclusters.md`](../design-superclusters.md) §5.1), makes that
+lookup raise after the node has been marked restarting. The restart's cleanup
+then kills SPDK and resets the node to offline, so a node that was online when
+`Relocating` began is offline after it. `Preparing` does not compare the node's
+interfaces with the target's, so nothing refuses such a move before it starts.
+Until it is fixed, move a node only to a worker whose NICs have the same names
+as its current worker's. The fix is
+[#1246](https://github.com/simplyblock/simplyblock-operator/issues/1246): either
+`Preparing` refuses the move, or the control plane takes the target's interface
+names.
+
 ---
 
 ## 10. Host Maintenance: Surviving a Kubernetes Node Drain

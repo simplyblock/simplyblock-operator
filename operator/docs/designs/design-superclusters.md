@@ -525,11 +525,18 @@ deals workers into node sets by failure domain for exactly this reason (§5.5).
 **The `spec.cluster` template applies to every member, and a node set may
 override it.** Sizing is uniform within a cluster because one DaemonSet serves
 every node of it, and it stays uniform within each member. Across members it may
-differ, because node sets may hold different hardware (§5.8). The interface and device-class checks that today
-span the whole document now span one node set: two node sets may differ in
-`mgmtInterface`, `dataInterfaces`, and device class, because they become two
-clusters with two DaemonSets. Two groups within one node set that disagree remain
-a finding, as `TestGroupsThatDisagreeAboutInterfacesAreReported` asserts today.
+differ, because node sets may hold different hardware (§5.8). The device-class
+check that today spans the whole document now spans one node set: two node sets
+may differ in device class, because they become two clusters with two
+DaemonSets. Interface names are not compared, within a node set or across node
+sets. Each storage node is added with its own group's `mgmtInterface` and
+`dataInterfaces`, so groups whose machines name their NICs differently share a
+member, as `TestGroupsOnDifferentlyNamedInterfacesAreValid` and
+`TestTheNodesOfTwoGroupsKeepTheirOwnInterfaces` assert. A node moved later keeps
+the names it was added with: a `Migrate` onto a worker that names its NICs
+differently takes the node offline, a known limitation
+([`design-storagenode.md`](crd-redesign/design-storagenode.md) §9,
+[#1246](https://github.com/simplyblock/simplyblock-operator/issues/1246)).
 The device-class rule is CEL on `ClusterDeploymentConfigSpec` today and spans
 every node set, so it narrows to `self.nodeSets.all(s, …)` over each set's
 groups, and `DeviceClassOf` in `expansion.go` stamps each member with its own
@@ -538,10 +545,10 @@ node set's class.
 **A worker may serve more than one member.** A `StorageNode` is identified by its
 cluster, its worker, and its slot, so the storage nodes of two members on one
 worker are distinct. The rule that a worker appears in one group
-(`duplicateWorkers` in `validation.go`) narrows to one node set, as the interface
-rule does: a worker listed twice within a node set remains a finding. A worker
-listed in several node sets is admitted when those node sets do not overlap on it.
-Their `socketsToUse` name different sockets, so each keeps the cores and the huge
+(`duplicateWorkers` in `validation.go`) narrows to one node set, as the
+device-class rule does: a worker listed twice within a node set remains a
+finding. A worker listed in several node sets is admitted when those node sets
+do not overlap on it. Their `socketsToUse` name different sockets, so each keeps the cores and the huge
 pages of its own sockets, and the devices their groups resolve to on the worker
 are disjoint. An overlap is a `WorkerOverlap` finding naming the worker and both node sets. A
 shared worker is in a failure domain of every member it serves, and its loss takes
@@ -617,7 +624,7 @@ The steps keep their names. What each does with more than one member:
   approved, control plane ready
     │
     ▼
-  Validating        ← per node set: interfaces, device class, failure domains,
+  Validating        ← per node set: attachments, device class, failure domains,
                       storage nodes ≤ 32, member name fits, one region
                       (§5.2, §5.3, §5.7)
     │  clean
