@@ -36,6 +36,12 @@ const nodeComponent = "node"
 // that works. See rbac.go's csiAddonsRoleRules.
 const csiAddonsComponent = "csi-addons"
 
+// leaderElectionComponent is the namespaced Role every controller sidecar and
+// the controller plugin hold their Leases through. It is one Role for all of
+// them because each Lease is in the same namespace, under the same account,
+// and with the same verbs.
+const leaderElectionComponent = "leader-election"
+
 // controllerComponent is the controller plugin's own role, separate from the
 // sidecars that share its account, so a rule added for one is not granted to
 // the other.
@@ -79,6 +85,14 @@ type objectNames struct {
 	// suffix matches clusterRole's, because the two are different kinds and
 	// share no namespace.
 	csiAddonsRole string
+
+	// leaderElectionRole names the controller's Lease Role.
+	leaderElectionRole string
+
+	// The Service the snapshot-metadata sidecar is reached through, which
+	// also names its serving Certificate, and the Secret that holds it.
+	snapshotMetadataService string
+	snapshotMetadataSecret  string
 }
 
 // ControllerServiceAccountName is the service account the CSI controller of d
@@ -107,6 +121,9 @@ func names(d *simplyblockv1alpha2.SimplyblockDriver) objectNames {
 		nodeClientSecret:         p + "node-client-tls",
 		csiDriver:                driverName(d),
 		csiAddonsRole:            p + csiAddonsComponent + "-role",
+		leaderElectionRole:       p + leaderElectionComponent + "-role",
+		snapshotMetadataService:  p + snapshotMetadataComponent,
+		snapshotMetadataSecret:   p + snapshotMetadataComponent + "-tls",
 	}
 }
 

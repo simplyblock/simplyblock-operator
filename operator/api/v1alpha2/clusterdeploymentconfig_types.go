@@ -162,45 +162,26 @@ type HostOSSpec struct {
 
 // ClusterPortsSpec is where a cluster's storage nodes listen.
 //
-// The three are one block here and three fields on the StorageCluster, which is
-// the one place the document deliberately does not mirror the cluster's shape.
-// They are the same decision taken once — which ports this deployment's nodes
-// bind — and a reviewer reads them together or not at all, where the cluster
-// carries them flat because that is what shipped.
+// The block is a field of its own on the StorageCluster, which is the one place
+// the document deliberately does not mirror the cluster's shape: which ports
+// this deployment's nodes bind is a decision a reviewer reads on its own.
 //
-// Every member is immutable on the cluster: a node binds its ports when it
-// starts and the control plane hands them out from the bases it was given at
-// cluster create, so the document is the only place any of them can be stated.
+// It is immutable on the cluster: a node binds its ports when it starts and the
+// control plane hands them out from the base it was given at cluster create, so
+// the document is the only place it can be stated.
 //
-// Each carries the control plane's own default, so a document that names the
-// block shows a reviewer the three numbers a cluster will actually run with
-// rather than three blanks they would have to know the backend to fill in.
+// It carries the control plane's own default, so a document that names the
+// block shows a reviewer the number a cluster will actually run with rather
+// than a blank they would have to know the backend to fill in.
 type ClusterPortsSpec struct {
-	// NVMf is the base of the NVMe-oF port range every node binds. It expands
-	// into StorageCluster.spec.nvmfBasePort.
+	// NVMf is the base of the port range every node binds: its NVMe-oF
+	// listeners and its SPDK JSON-RPC port are all allocated from it. It
+	// expands into StorageCluster.spec.nvmfBasePort.
 	// +kubebuilder:validation:Minimum=1024
 	// +kubebuilder:validation:Maximum=65535
 	// +kubebuilder:default=4420
 	// +optional
 	NVMf *int32 `json:"nvmf,omitempty"`
-
-	// Rpc is the base of the RPC port range every node binds. It expands into
-	// StorageCluster.spec.rpcBasePort.
-	// +kubebuilder:validation:Minimum=1024
-	// +kubebuilder:validation:Maximum=65535
-	// +kubebuilder:default=8080
-	// +optional
-	Rpc *int32 `json:"rpc,omitempty"`
-
-	// NodeAgent is the port each node's agent API listens on. It expands into
-	// StorageCluster.spec.snodeApiPort, and it is named for the component
-	// rather than for that field: the agent is what spec.images.nodeAgent pins
-	// and what the storage-node DaemonSet runs.
-	// +kubebuilder:validation:Minimum=1024
-	// +kubebuilder:validation:Maximum=65535
-	// +kubebuilder:default=50001
-	// +optional
-	NodeAgent *int32 `json:"nodeAgent,omitempty"`
 }
 
 // DeviceSelection is the explicit list of storage devices a group's workers hand
@@ -315,16 +296,6 @@ type NodeGroup struct {
 	// +kubebuilder:validation:Pattern=`^[a-zA-Z0-9]([-_.a-zA-Z0-9]*[a-zA-Z0-9])?$`
 	// +optional
 	FailureDomain string `json:"failureDomain,omitempty"`
-
-	// Site is the replication site every worker in this group belongs to, one of
-	// the cluster's two sites. Discovery seeds it from topology.kubernetes.io/zone,
-	// as it does FailureDomain, since a sync cluster's two sites are its two zones.
-	// Required when the cluster has enableSyncReplication=true, rejected otherwise.
-	// It expands into StorageNode.spec.config.site, whose shape it shares.
-	// +kubebuilder:validation:MaxLength=63
-	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`
-	// +optional
-	Site string `json:"site,omitempty"`
 
 	// SpdkSystemMemory is the memory the control plane starts SPDK with on these
 	// nodes.
@@ -754,36 +725,12 @@ type ClusterTemplate struct {
 	// +optional
 	EnableFailureDomains *bool `json:"enableFailureDomains,omitempty"`
 
-	// EnableSyncReplication opts the cluster into synchronous two-site
-	// replication. The cluster then spans exactly two sites and every node group
-	// declares a site (see NodeGroup.Site). It is on the document because it is
-	// immutable on the cluster it lands on: the backend accepts it only at
-	// cluster-create, so a cluster created without it is one nobody can turn it
-	// on for.
-	// +optional
-	EnableSyncReplication *bool `json:"enableSyncReplication,omitempty"`
-
-	// Stretched makes the cluster one site of a stretched cluster, whose two
-	// sites are two Kubernetes clusters: the site this document's nodes join,
-	// the other site, and whether this site creates the cluster or adopts it.
-	// Written by the hub that manages both sites, and expanded verbatim into the
-	// StorageCluster. Requires enableSyncReplication; every node group's site
-	// must equal stretched.site.
-	// +optional
-	// +simplyblock:invisible
-	Stretched *StretchedSpec `json:"stretched,omitempty"`
-
-	// EnableNodeAffinity has the data plane serve an erasure-coded volume's I/O
-	// from the local node's own devices where it can, before crossing the
-	// network.
-	//
-	// It is not Kubernetes affinity, and the name is the one place this API
-	// invites that reading: nothing about it schedules a pod, labels a worker,
-	// or places a volume's primary node. The control plane carries it into the
-	// cluster map it pushes to each node, where it sets the local node's index,
-	// and what changes is which copy of a chunk is read.
-	// Co-locating a workload with the primary node of its volume is a separate
-	// mechanism and is not configured here.
+	// EnableNodeAffinity keeps the data of a volume on the storage node that
+	// owns the volume, its primary node, on a best-effort basis: the volume's
+	// primary chunks are placed on that node's own devices, and background
+	// rebalancing and realignment keep them there. This lowers latency and
+	// network load in hyper-converged and hybrid deployments. It is not
+	// Kubernetes pod affinity and schedules no pods.
 	//
 	// It is on the document because it is immutable on the cluster: the control
 	// plane takes it at cluster create and never re-applies it, so this is the

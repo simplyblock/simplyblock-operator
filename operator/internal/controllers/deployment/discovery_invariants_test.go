@@ -114,8 +114,9 @@ func TestEveryDraftedClusterNameIsOneAClusterCanHave(t *testing.T) {
 	}
 }
 
-// knownUnbuildable are the two findings a generated document is currently
-// allowed to carry, each recorded as a gap in discovery-generator-rules.md.
+// knownUnbuildable are the findings a generated document is currently
+// allowed to carry: two generator gaps recorded in discovery-generator-rules.md,
+// and one the case fixtures produce.
 //
 // They are listed rather than skipped so that the list is the specification: a
 // document failing its own validation for any other reason is a generator that
@@ -126,10 +127,11 @@ var knownUnbuildable = map[string]string{
 	// the generator writing a group it already knows cannot deploy.
 	NoManagementInterface: "the ladder found no interface and the group was drafted regardless",
 
-	// The grouper splits workers on their management interface while the
-	// expansion binds one interface per cluster, so a fleet whose machines name
-	// their NICs differently produces exactly the document this refuses.
-	WorkerNotFound: "the groups name different management interfaces",
+	// Most cases carry Node objects for only some of the workers whose reports
+	// they hold, and validation reports the others as not nodes of the cluster
+	// under this reason. Groups that name different NICs are no longer among
+	// its findings: each node is added with its own group's interfaces.
+	WorkerNotFound: "the case holds reports for workers it carries no Node object for",
 
 	// A run naming network attachments drafts them, and the expansion does not
 	// build storage nodes on them until the CNI support lands.

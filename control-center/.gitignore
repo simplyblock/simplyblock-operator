@@ -1,0 +1,6 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
+# npm installs the Babel toolchain, React, and the typefaces here (package.json);
+# they are build inputs, never committed.
+node_modules/

@@ -24,6 +24,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"time"
@@ -172,6 +173,21 @@ func (r *StorageBackupPolicyReconciler) Reconcile(ctx context.Context, req ctrl.
 		})
 	}
 
+	// The IDs are recorded before anything else in the pass can fail. When they
+	// were written only at the end, a claim that would not attach left them
+	// unrecorded, and deleting the object then had no ID to delete the
+	// control-plane policy by. The fields written here are the ones the end of
+	// the pass writes, so a pass that succeeds writes nothing twice.
+	if err := r.writeStatus(ctx, &policy, func(status *simplyblockv1alpha2.StorageBackupPolicyStatus) {
+		if aggregate {
+			status.Members = members
+		} else {
+			status.ClusterID, status.PolicyID, status.Members = members[0].ClusterID, members[0].PolicyID, nil
+		}
+	}); err != nil {
+		return ctrl.Result{}, err
+	}
+
 	// A consistency-group policy covers a whole group as one unit rather than a
 	// set of independent claims, so it attaches to the group rather than
 	// reconciling per-claim membership (§7.1).
@@ -202,6 +218,7 @@ func (r *StorageBackupPolicyReconciler) Reconcile(ctx context.Context, req ctrl.
 				status.ClusterID, status.PolicyID, status.Members = members[0].ClusterID, members[0].PolicyID, nil
 			}
 			status.AttachedClaims = attached
+			status.Retention = derivedRetention(&policy)
 			status.Message = fmt.Sprintf("The policy is active and covers %d claim(s)", len(attached))
 			status.LastBackupAt = r.lastBackupAt(ctx, &policy)
 		})
@@ -244,6 +261,7 @@ func (r *StorageBackupPolicyReconciler) reconcileGroupPolicy(
 					status.Members = members
 				}
 				status.AttachedClaims = nil
+				status.Retention = derivedRetention(policy)
 				status.Message = fmt.Sprintf(
 					"The policy is active and backs up consistency group %s as one unit", name)
 				status.LastBackupAt = r.lastBackupAt(ctx, policy)
@@ -278,7 +296,8 @@ func (r *StorageBackupPolicyReconciler) targets(
 			}
 		}
 		if len(targets) == 0 {
-			return nil, true, fmt.Errorf("supercluster %s has no member with a backend cluster yet", cluster.Name)
+			return nil, true, fmt.Errorf("%w: supercluster %s has no member with a backend cluster yet",
+				utils.ErrClusterUUIDNotReady, cluster.Name)
 		}
 		return targets, true, nil
 	}
@@ -341,12 +360,30 @@ func (r *StorageBackupPolicyReconciler) ensurePolicy(
 		return "", err
 	}
 
+	// The control plane takes a version cap and an age cap beside the
+	// schedule, and both are read off the schedule's tiers rather than
+	// declared twice: a policy states its retention once.
+	retention, err := controlplane.ScheduleRetention(policy.Spec.Schedule)
+	if err != nil {
+		return "", fmt.Errorf("spec.schedule: %w", err)
+	}
 	return r.API.CreateBackupPolicy(ctx, clusterID, controlplane.CreateBackupPolicyParams{
 		Name:        policy.Name,
 		Schedule:    policy.Spec.Schedule,
-		MaxAge:      policy.Spec.MaxAge,
-		MaxVersions: ptr.FromOrZero(policy.Spec.MaxVersions),
+		MaxAge:      retention.MaxAge,
+		MaxVersions: retention.MaxVersions,
 	})
+}
+
+// derivedRetention is status.retention for a policy: what its schedule keeps,
+// or nothing when it has no schedule. A schedule the CRD's pattern let through
+// but the parser refuses reports nothing here and fails the create instead.
+func derivedRetention(policy *simplyblockv1alpha2.StorageBackupPolicy) *simplyblockv1alpha2.BackupRetention {
+	retention, err := controlplane.ScheduleRetention(policy.Spec.Schedule)
+	if err != nil || (retention.MaxVersions == 0 && retention.MaxAge == "") {
+		return nil
+	}
+	return &simplyblockv1alpha2.BackupRetention{MaxVersions: retention.MaxVersions, MaxAge: retention.MaxAge}
 }
 
 // reconcileMembership attaches the volumes behind newly matching claims and
@@ -581,6 +618,11 @@ func (r *StorageBackupPolicyReconciler) lastBackupAt(
 // behind would leave the control plane taking copies for a policy nothing in
 // Kubernetes accounts for, and the attachments are the only record of which
 // volumes those were.
+//
+// A policy whose id the status does not record is looked up by name first. If
+// that lookup fails, the finalizer is kept, with a PolicyCleanupBlocked event
+// and a status message, because once the finalizer is released nothing is
+// left to find the policy by.
 func (r *StorageBackupPolicyReconciler) teardown(
 	ctx context.Context, policy *simplyblockv1alpha2.StorageBackupPolicy,
 ) (ctrl.Result, error) {
@@ -588,35 +630,34 @@ func (r *StorageBackupPolicyReconciler) teardown(
 		return ctrl.Result{}, nil
 	}
 
+	backends, err := r.teardownBackends(ctx, policy)
+	if err != nil {
+		return r.holdTeardown(ctx, policy, fmt.Sprintf(
+			"Deletion held: the control-plane policy may still exist and could not be resolved: %v", err))
+	}
+
 	for _, claim := range policy.Status.AttachedClaims {
 		cluster := attachmentCluster(policy, claim)
-		policyID := recordedPolicyID(policy, cluster)
-		if cluster == "" || policyID == "" {
+		// A claim in a cluster that holds no policy has no attachment left to
+		// remove.
+		policyID, ok := backends[cluster]
+		if !ok {
 			continue
 		}
 		if err := r.API.DetachBackupPolicy(ctx, cluster, policyID, claim.LvolID); err != nil {
 			logf.FromContext(ctx).Error(err, "could not detach a claim while deleting the policy",
 				"policy", policy.Name, "claim", claim.Name)
-			return ctrl.Result{RequeueAfter: policyRetry}, nil
+			return r.holdTeardown(ctx, policy, fmt.Sprintf(
+				"Deletion held: claim %s could not be detached from the policy: %v", claim.Name, err))
 		}
 	}
-	// The policy's own backend policy, or one in each member of a
-	// supercluster.
-	backends := make([]simplyblockv1alpha2.BackupPolicyMemberStatus, 0, len(policy.Status.Members)+1)
-	if policy.Status.ClusterID != "" && policy.Status.PolicyID != "" {
-		backends = append(backends, simplyblockv1alpha2.BackupPolicyMemberStatus{
-			ClusterID: policy.Status.ClusterID, PolicyID: policy.Status.PolicyID,
-		})
-	}
-	backends = append(backends, policy.Status.Members...)
-	for _, backend := range backends {
-		if backend.ClusterID == "" || backend.PolicyID == "" {
-			continue
-		}
-		if err := r.API.DeleteBackupPolicy(ctx, backend.ClusterID, backend.PolicyID); err != nil {
+
+	for _, cluster := range slices.Sorted(maps.Keys(backends)) {
+		if err := r.API.DeleteBackupPolicy(ctx, cluster, backends[cluster]); err != nil {
 			logf.FromContext(ctx).Error(err, "could not delete the backup policy",
-				"policy", policy.Name, "cluster", backend.ClusterID)
-			return ctrl.Result{RequeueAfter: policyRetry}, nil
+				"policy", policy.Name, "cluster", cluster)
+			return r.holdTeardown(ctx, policy, fmt.Sprintf(
+				"Deletion held: the policy could not be deleted from cluster %s: %v", cluster, err))
 		}
 	}
 
@@ -624,6 +665,78 @@ func (r *StorageBackupPolicyReconciler) teardown(
 
 	controllerutil.RemoveFinalizer(policy, policyFinalizer)
 	return ctrl.Result{}, r.Update(ctx, policy)
+}
+
+// teardownBackends returns the control-plane policies a deletion has to remove,
+// keyed by backend cluster: every cluster the status records and every cluster
+// the policy's spec names now.
+//
+// The status alone is not enough: a status write can be lost after the
+// control plane created the policy, and the spec's clusters are where that
+// policy would be. For a cluster without a recorded id, the policy is looked
+// up by the object's name, as ensurePolicy does. If no policy has that name,
+// there is nothing to remove in that cluster. If the lookup fails, an error is
+// returned and the deletion waits.
+func (r *StorageBackupPolicyReconciler) teardownBackends(
+	ctx context.Context, policy *simplyblockv1alpha2.StorageBackupPolicy,
+) (map[string]string, error) {
+	// recorded maps each cluster to look in to its recorded policy id, or to
+	// the empty string when no id is recorded. An empty id never replaces a
+	// recorded one.
+	recorded := map[string]string{}
+	add := func(cluster, policyID string) {
+		if cluster == "" {
+			return
+		}
+		if _, seen := recorded[cluster]; !seen || policyID != "" {
+			recorded[cluster] = policyID
+		}
+	}
+	add(policy.Status.ClusterID, policy.Status.PolicyID)
+	for _, member := range policy.Status.Members {
+		add(member.ClusterID, member.PolicyID)
+	}
+	for _, claim := range policy.Status.AttachedClaims {
+		add(attachmentCluster(policy, claim), "")
+	}
+
+	// A cluster that is not there, or has no backend cluster yet, adds no
+	// cluster to look in: no policy can have been created in it.
+	targets, _, err := r.targets(ctx, policy)
+	switch {
+	case errors.Is(err, utils.ErrClusterNotFound), errors.Is(err, utils.ErrClusterUUIDNotReady):
+	case err != nil:
+		return nil, fmt.Errorf("resolve cluster %s: %w", policy.Spec.ClusterRef, err)
+	}
+	for _, target := range targets {
+		add(target.ClusterID, "")
+	}
+
+	backends := make(map[string]string, len(recorded))
+	for cluster, policyID := range recorded {
+		if policyID == "" {
+			existing, err := r.API.BackupPolicyByName(ctx, cluster, policy.Name)
+			switch {
+			case errors.Is(err, errs.ErrNotFound):
+				continue
+			case err != nil:
+				return nil, fmt.Errorf("the policy ID in cluster %s is not recorded, and the cluster "+
+					"could not be asked for a policy named %s: %w", cluster, policy.Name, err)
+			}
+			policyID = existing.ID
+		}
+		backends[cluster] = policyID
+	}
+	return backends, nil
+}
+
+// holdTeardown keeps the finalizer of a policy being deleted, says why in a
+// Warning event and in the status message, and asks to be looked at again.
+func (r *StorageBackupPolicyReconciler) holdTeardown(
+	ctx context.Context, policy *simplyblockv1alpha2.StorageBackupPolicy, message string,
+) (ctrl.Result, error) {
+	r.Recorder.Eventf(policy, nil, corev1.EventTypeWarning, ReasonPolicyCleanupBlocked, ReasonPolicyCleanupBlocked, message)
+	return r.hold(ctx, policy, message)
 }
 
 // hold reports a policy that cannot proceed yet and is not wrong, and asks to be

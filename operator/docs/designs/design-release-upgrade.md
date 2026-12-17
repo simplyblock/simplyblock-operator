@@ -526,6 +526,13 @@ Every upgrade runs these, and the modules add to them:
 
 Steps 1 to 3 are the pre-upgrade hook, and steps 4 to 7 the rollout Job.
 
+Step 1 also refuses an upgrade while a `ControlPlane`, a `SimplyblockDriver`, or
+a `StorageCluster` is outside the operator's namespace
+(`release-workload-owners-in-namespace`). The operator writes the DaemonSets,
+StatefulSets, and control-plane Deployments those objects deploy only in its own
+namespace (#204), so after the upgrade it could not reconcile the workloads of
+one elsewhere.
+
 ### 6.6 Example: Upgrading from 26.4.0-beta6
 
 The analysis of an upgrade from `26.4.0-beta6.2` to the current `main` found five

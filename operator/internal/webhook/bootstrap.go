@@ -336,7 +336,7 @@ func issueSelfSignedMaterial(dnsName string) (*servingMaterial, error) {
 		DNSNames:     []string{dnsName, dnsName + "." + utils.ClusterDNSDomain()},
 		NotBefore:    now.Add(-time.Hour),
 		NotAfter:     now.Add(bootstrapCertDuration),
-		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+		KeyUsage:     x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	}
 	servingDER, err := x509.CreateCertificate(rand.Reader, servingTemplate, caCert, &servingKey.PublicKey, caKey)

@@ -14,12 +14,12 @@ fail=0
 
 # The capabilities a cluster-less render has to be told about.
 #
-# TLS is on by default and the chart refuses a cluster that does not serve
-# cert-manager's API, which is the right refusal at install time and an
-# impossible one here: `helm template` asks no cluster anything, so the guard
-# fires on every render. Stating the capability is what a renderer with a
-# cluster behind it does, and without it every profile below reads as a render
-# failure rather than as the objects it is meant to check.
+# TLS is on by default, and the chart refuses a cluster that does not serve
+# cert-manager's API unless the operator installs it, which only the standalone
+# profile's does. `helm template` asks no cluster anything, so without the
+# capability every other profile below reads as a render failure rather than as
+# the objects it is meant to check. Stating it is what a renderer with a cluster
+# behind it does.
 CAPABILITIES=(--api-versions cert-manager.io/v1)
 
 # Objects every profile renders, as `Kind/name`: the operator and what a CSI
@@ -589,6 +589,24 @@ checkDiscovery() {
     (.spec.discover.enablePartitionedDevices | tostring)' <<<"$doc")"
   if [ "$got" != "mine other false" ]; then
     echo "  discovery: name, namespace, and the partition waiver rendered [${got}], want [mine other false]"
+    ok=0
+  fi
+
+  # The operator names the draft's StorageCluster
+  # discovered-<name>-<8 characters of the kube-system UID>-cluster, at most 63
+  # characters. The longest run name that fits whole, 35 characters, renders, and
+  # one character more fails the render.
+  local longest
+  longest="$(printf 'a%.0s' {1..35})"
+  doc="$(operatorOps standalone --set discovery.name="$longest")"
+  got="$("$yq" '.metadata.name' <<<"$doc")"
+  if [ "$got" != "$longest" ]; then
+    echo "  discovery: a run name of ${#longest} characters rendered [${got}], want it rendered"
+    ok=0
+  fi
+  doc="$(operatorOps standalone --set discovery.name="${longest}a")"
+  if [ -n "$doc" ]; then
+    echo "  discovery: a run name of $((${#longest} + 1)) characters rendered a run"
     ok=0
   fi
 

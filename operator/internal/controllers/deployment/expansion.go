@@ -26,7 +26,6 @@ import (
 	"fmt"
 	"slices"
 	"sort"
-	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -72,8 +71,11 @@ const (
 	// already bounded and grows with the fleet: a node add per worker,
 	// serialized by the cap. The longest of those bounds is the wait for a slot,
 	// four hours for each node, so a document can stay Expanding that long for
-	// a node before this deadline starts to run. A document that runs it out
-	// still activates if its nodes arrive within lateActivationWindow
+	// a node before this deadline starts to run. It also covers the wait for
+	// the control plane to finish the last node add once every node is Online
+	// (nodeAddInFlight): that wait does not move the deadline, which keeps
+	// running through it. A document that runs it out still activates if its
+	// nodes arrive and the add finishes within lateActivationWindow
 	// (activateLate).
 	activatingDeadline = 60 * time.Minute
 )
@@ -252,12 +254,73 @@ func (r *ClusterDeploymentConfigReconciler) activateCluster(
 	return done, nil
 }
 
+// nodeAddInFlight reports a cluster the control plane is still adding a node
+// to, and says so on the document.
+//
+// A node is Online before its add has finished: the control plane's add ends by
+// connecting every other node of the cluster to the new one, some seconds per
+// node, and it writes their records as it goes. An activation asked for in that
+// tail assigned the secondary and tertiary roles while the add was still
+// writing, lost them on half the nodes, and brought a storage node down
+// (sixteen nodes, 2026-12-16). So the last thing waited on is the task rather
+// than the phase.
+//
+// It reads the tasks the StorageCluster publishes in status.tasks, which holds
+// only tasks that have not finished: a node add leaves the list when it is done
+// or canceled. A cluster object that is gone holds nothing to wait on, and the
+// operation raised for it says so itself.
+//
+// The list has three blind spots, and in each of them the activation is not
+// held here. It is capped at twenty entries in the control plane's own order, so
+// a node add past the twentieth is not in it. It is the previous list when the
+// last read of the control plane failed. It is empty until the first read has
+// filled it. The control plane makes the same check before it activates
+// (simplyblock/sbcli#1868), which is what covers these, and an activation
+// somebody asks for by hand.
+func (r *ClusterDeploymentConfigReconciler) nodeAddInFlight(
+	ctx context.Context, config *simplyblockv1alpha2.ClusterDeploymentConfig, cluster string,
+) (bool, error) {
+	var object simplyblockv1alpha2.StorageCluster
+	key := client.ObjectKey{Namespace: config.Namespace, Name: cluster}
+	if err := r.Get(ctx, key, &object); err != nil {
+		if apierrors.IsNotFound(err) {
+			return false, nil
+		}
+		return false, fmt.Errorf("reading StorageCluster %s: %w", cluster, err)
+	}
+	task, inFlight := utils.UnfinishedTask(&object, utils.TaskTypeNodeAdd)
+	if !inFlight {
+		return false, nil
+	}
+	r.emit(config, corev1.EventTypeNormal, AwaitingNodeAdds, fmt.Sprintf(
+		"every node of cluster %s is Online and its %s task %s is still %s",
+		cluster, task.Type, task.ID, task.Status))
+	return true, nil
+}
+
 // activateTarget asks for one cluster to be activated once every node the
-// document created for it is online. A supercluster's members are independent
+// document created for it is online and no node add is in flight, and reports
+// the step done once it has asked. A supercluster's members are independent
 // clusters, so each is activated without waiting for the others.
 func (r *ClusterDeploymentConfigReconciler) activateTarget(
 	ctx context.Context, config *simplyblockv1alpha2.ClusterDeploymentConfig, cluster string,
 ) (bool, error) {
+	opName := cluster + "-activate"
+
+	// An activation already asked for is this step done, whatever the nodes
+	// and the tasks say since. A node that leaves Online after the request, or
+	// a node add somebody starts after it, is not something this deployment
+	// waits on any more: what holds the activation back is what came before
+	// the request.
+	var raised simplyblockv1alpha2.StorageClusterOps
+	err := r.Get(ctx, client.ObjectKey{Namespace: config.Namespace, Name: opName}, &raised)
+	if err == nil {
+		return true, nil
+	}
+	if !apierrors.IsNotFound(err) {
+		return false, fmt.Errorf("reading StorageClusterOps %s: %w", opName, err)
+	}
+
 	for _, name := range config.Status.NodeRefs {
 		var node simplyblockv1alpha2.StorageNode
 		key := client.ObjectKey{Namespace: config.Namespace, Name: name}
@@ -280,16 +343,12 @@ func (r *ClusterDeploymentConfigReconciler) activateTarget(
 		}
 	}
 
-	// A stretched cluster's activation is its leader's. The follower asks for
-	// none, and the leader waits for the other site's nodes, because the backend
-	// activates a two-site cluster only once each site can hold a stripe.
-	if held, done, err := r.stretchedActivation(ctx, config, cluster); err != nil || held {
-		return done, err
+	if held, err := r.nodeAddInFlight(ctx, config, cluster); err != nil || held {
+		return false, err
 	}
 
-	name := cluster + "-activate"
 	ops := &simplyblockv1alpha2.StorageClusterOps{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: config.Namespace},
+		ObjectMeta: metav1.ObjectMeta{Name: opName, Namespace: config.Namespace},
 		Spec: simplyblockv1alpha2.StorageClusterOpsSpec{
 			ClusterRef: cluster,
 			Action:     simplyblockv1alpha2.StorageClusterOpsActionActivate,
@@ -324,10 +383,8 @@ func (r *ClusterDeploymentConfigReconciler) buildCluster(
 
 	class := DeviceClassOf(config)
 
-	// The document states the ports as one block and the cluster carries them
-	// as three fields. An absent block stands in as an empty one so that each
-	// member travels on its own: a block stating one port leaves the other two
-	// unset, for the cluster's own defaults to decide.
+	// An absent ports block stands in as an empty one, leaving the base port
+	// unset for the cluster's own default to decide.
 	ports := template.Ports
 	if ports == nil {
 		ports = &simplyblockv1alpha2.ClusterPortsSpec{}
@@ -354,12 +411,8 @@ func (r *ClusterDeploymentConfigReconciler) buildCluster(
 			Arbitration:              template.Arbitration,
 			FabricType:               template.FabricType,
 			EnableFailureDomains:     template.EnableFailureDomains,
-			EnableSyncReplication:    template.EnableSyncReplication,
-			Stretched:                template.Stretched.DeepCopy(),
 			EnableNodeAffinity:       template.EnableNodeAffinity,
 			NvmfBasePort:             ports.NVMf,
-			RpcBasePort:              ports.Rpc,
-			SnodeApiPort:             ports.NodeAgent,
 			KMS:                      template.KMS,
 			// Where the backups go, stated on the document for the reason the
 			// key store is: the cluster is created here and read back on the
@@ -391,13 +444,12 @@ func openShiftOf(template *simplyblockv1alpha2.ClusterTemplate) *simplyblockv1al
 	return template.OpenShift.DeepCopy()
 }
 
-// buildWorkload resolves spec.environment into the distribution flags and
-// carries the first group's interfaces onto the cluster.
+// buildWorkload resolves the cluster template and spec.environment into the
+// workload every storage node of the cluster runs as.
 //
-// A DaemonSet is one object for every node it schedules, so its pod template
-// cannot differ per group: the interfaces are the cluster's whichever group states
-// them. Taking the first stated is what makes a document that repeats them in
-// every group, which is how discovery writes one, mean what it looks like.
+// The groups' NICs are not part of it. They differ between machines, and each
+// node carries its own group's in spec.config, which the node-add sends (see
+// buildNode).
 func (r *ClusterDeploymentConfigReconciler) buildWorkload(
 	config *simplyblockv1alpha2.ClusterDeploymentConfig,
 ) *simplyblockv1alpha2.StorageNodesSpec {
@@ -711,8 +763,7 @@ type slotKey struct {
 	slot   int32
 }
 
-// nodesOfCluster indexes the cluster's existing nodes on this site by the slot
-// each fills. A remote node is the peer site's and fills no slot here.
+// nodesOfCluster indexes the cluster's existing nodes by the slot each fills.
 func (r *ClusterDeploymentConfigReconciler) nodesOfCluster(
 	ctx context.Context, namespace, cluster string,
 ) (map[slotKey]string, error) {
@@ -723,7 +774,7 @@ func (r *ClusterDeploymentConfigReconciler) nodesOfCluster(
 	filled := map[slotKey]string{}
 	for i := range nodes.Items {
 		node := &nodes.Items[i]
-		if node.Spec.ClusterRef != cluster || node.IsRemote() {
+		if node.Spec.ClusterRef != cluster {
 			continue
 		}
 		slot := int32(0)
@@ -814,7 +865,6 @@ func (r *ClusterDeploymentConfigReconciler) buildNode(
 				MgmtInterface:  group.MgmtInterface,
 				DataInterfaces: group.DataInterfaces,
 				FailureDomain:  group.FailureDomain,
-				Site:           groupSite(group, cluster),
 				// Deprecated, and still carried for the release it is kept.
 				SpdkSystemMemory: group.SpdkSystemMemory, //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
 				// The core ids this group's machines hold back. It reaches the
@@ -1034,30 +1084,6 @@ func (r *ClusterDeploymentConfigReconciler) recordNodes(
 		})
 }
 
-// firstNodeRefNotOnline names a node the document created that is not Online, with
-// its phase, or "" when every one is.
-func (r *ClusterDeploymentConfigReconciler) firstNodeRefNotOnline(
-	ctx context.Context, config *simplyblockv1alpha2.ClusterDeploymentConfig,
-) (string, simplyblockv1alpha2.StorageNodePhase, error) {
-	for _, name := range config.Status.NodeRefs {
-		var node simplyblockv1alpha2.StorageNode
-		key := client.ObjectKey{Namespace: config.Namespace, Name: name}
-		if err := r.Get(ctx, key, &node); err != nil {
-			if apierrors.IsNotFound(err) {
-				// A node the document created and somebody has since removed is
-				// not one to wait for. The deployment it described is what it
-				// built, and this is no longer part of it.
-				continue
-			}
-			return "", "", fmt.Errorf("reading StorageNode %s: %w", name, err)
-		}
-		if node.Status.Phase != simplyblockv1alpha2.StorageNodePhaseOnline {
-			return name, node.Status.Phase, nil
-		}
-	}
-	return "", "", nil
-}
-
 // nodeBeingProvisioned describes a node the document created whose add is on
 // its way under a deadline of its own, or "" when there is none. The
 // description is what the document reports it is waiting on: the node, its
@@ -1167,123 +1193,4 @@ func (r *ClusterDeploymentConfigReconciler) rearmActivating(
 	}
 	rearmed := metav1.NewTime(time.Now().Add(activatingDeadline))
 	return r.recordStep(ctx, config, stepActivating, &rearmed)
-}
-
-// awaitingPeerSite reports a stretched leader whose own nodes are all online
-// and which holds its activation only for the other site's nodes. That wait is
-// on another site rather than on work of this step's, so it does not count
-// against the step's deadline, as a follower's wait for its leader does not.
-func (r *ClusterDeploymentConfigReconciler) awaitingPeerSite(
-	ctx context.Context, config *simplyblockv1alpha2.ClusterDeploymentConfig,
-) (bool, error) {
-	if config.Status.ClusterRef == "" {
-		return false, nil
-	}
-	if name, _, err := r.firstNodeRefNotOnline(ctx, config); err != nil || name != "" {
-		return false, err
-	}
-	held, done, err := r.stretchedActivation(ctx, config, config.Status.ClusterRef)
-	return held && !done, err
-}
-
-// stretchedActivation decides the activation of one site of a stretched
-// cluster. It reports held when the ordinary activation must not be raised on
-// this pass, with done saying whether the step is nevertheless finished: true
-// for a follower, whose activation is its leader's; false for a leader whose
-// other site does not yet have the online nodes the backend requires, which is
-// ndcs+npcs on each site. A cluster that is not stretched is not held.
-func (r *ClusterDeploymentConfigReconciler) stretchedActivation(
-	ctx context.Context, config *simplyblockv1alpha2.ClusterDeploymentConfig, name string,
-) (held, done bool, err error) {
-	var cluster simplyblockv1alpha2.StorageCluster
-	key := client.ObjectKey{Namespace: config.Namespace, Name: name}
-	if err := r.Get(ctx, key, &cluster); err != nil {
-		if apierrors.IsNotFound(err) {
-			return false, false, nil
-		}
-		return false, false, fmt.Errorf("reading StorageCluster %s: %w", key.Name, err)
-	}
-	if cluster.Spec.Stretched == nil {
-		return false, false, nil
-	}
-	if cluster.IsStretchedFollower() {
-		r.emit(config, corev1.EventTypeNormal, ActivationLeftToLeader, fmt.Sprintf(
-			"Every node of site %s is online; cluster %s is activated by its leader site %s",
-			cluster.Spec.Stretched.Site, cluster.Name, cluster.Spec.Stretched.PeerSite))
-		return true, true, nil
-	}
-
-	need := stripeWidth(&cluster)
-	var nodes simplyblockv1alpha2.StorageNodeList
-	if err := r.List(ctx, &nodes, client.InNamespace(config.Namespace)); err != nil {
-		return false, false, fmt.Errorf("listing the peer site's nodes: %w", err)
-	}
-	online := 0
-	hosts := map[string]struct{}{}
-	for i := range nodes.Items {
-		node := &nodes.Items[i]
-		if node.Spec.ClusterRef == cluster.Name && node.IsRemote() &&
-			node.Status.Status == utils.NodeStatusOnline {
-			online++
-			if host := nodeHost(node.Status.Hostname); host != "" {
-				hosts[host] = struct{}{}
-			}
-		}
-	}
-	if online < need || len(hosts) < syncMinHostsPerSite {
-		r.emit(config, corev1.EventTypeNormal, WaitingForPeerSite, fmt.Sprintf(
-			"Site %s has %d online node(s) on %d host(s); the backend needs %d node(s) on %d host(s) "+
-				"on each site before cluster %s can activate",
-			cluster.Spec.Stretched.PeerSite, online, len(hosts), need, syncMinHostsPerSite, cluster.Name))
-		return true, false, nil
-	}
-	return false, false, nil
-}
-
-// syncMinHostsPerSite is the fewest hosts the backend activates a two-site
-// cluster's site on: a host-disjoint triplet per site. The backend asks for more
-// when a node's journal keeps more copies per site than that, and refuses the
-// activation then; the leader's next pass asks again.
-const syncMinHostsPerSite = 3
-
-// nodeHost is the host a backend node runs on, read from the name the control
-// plane gives it, which is the host's name and the node's RPC port joined by an
-// underscore. Two nodes of one machine are one host. An empty name, which a
-// node not yet read back has, names no host.
-func nodeHost(hostname string) string {
-	if i := strings.LastIndex(hostname, "_"); i > 0 {
-		return hostname[:i]
-	}
-	return hostname
-}
-
-// stripeWidth is ndcs+npcs, the number of online nodes the backend needs on each
-// site of a two-site cluster: the scheme the backend reports once the cluster
-// exists, else the one the cluster asked for, with an unstated half read as 1 as
-// the CRD does.
-func stripeWidth(cluster *simplyblockv1alpha2.StorageCluster) int {
-	var ndcs, npcs int
-	if _, err := fmt.Sscanf(cluster.Status.ErasureCodingScheme, "%dx%d", &ndcs, &npcs); err == nil {
-		return ndcs + npcs
-	}
-	ndcs, npcs = 1, 1
-	if stripe := cluster.Spec.Stripe; stripe != nil {
-		if stripe.DataChunks != nil {
-			ndcs = int(*stripe.DataChunks)
-		}
-		if stripe.ParityChunks != nil {
-			npcs = int(*stripe.ParityChunks)
-		}
-	}
-	return ndcs + npcs
-}
-
-// groupSite is the site a group's nodes join: the group's own, or, on a
-// stretched cluster, whose site is the whole Kubernetes cluster, the cluster's
-// site when the group names none.
-func groupSite(group simplyblockv1alpha2.NodeGroup, cluster *simplyblockv1alpha2.StorageCluster) string {
-	if group.Site != "" {
-		return group.Site
-	}
-	return cluster.StretchedSite()
 }

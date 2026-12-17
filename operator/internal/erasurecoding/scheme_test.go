@@ -65,9 +65,9 @@ func TestAnUnlistedSchemeIsNotSupported(t *testing.T) {
 }
 
 // The minimum-node table of the product documentation, verbatim. The formula
-// behind it is ndcs+npcs nodes to place a stripe on plus one spare per tolerated
-// failure, and the table is what the formula is checked against rather than the
-// other way around.
+// behind it is ndcs+1 nodes, the control plane's activation floor, and at least
+// three outside the declared one-node and two-node topologies. With two parity
+// chunks the minimum tolerates one failure only, until the cluster is expanded.
 func TestTheMinimumNodeCountIsTheDocumentedOne(t *testing.T) {
 	for _, testCase := range []struct {
 		scheme Scheme
@@ -75,14 +75,41 @@ func TestTheMinimumNodeCountIsTheDocumentedOne(t *testing.T) {
 	}{
 		{Scheme{DataChunks: 1, ParityChunks: 0}, 1},
 		{Scheme{DataChunks: 1, ParityChunks: 1}, 3},
-		{Scheme{DataChunks: 2, ParityChunks: 1}, 4},
-		{Scheme{DataChunks: 4, ParityChunks: 1}, 6},
-		{Scheme{DataChunks: 1, ParityChunks: 2}, 5},
-		{Scheme{DataChunks: 2, ParityChunks: 2}, 6},
-		{Scheme{DataChunks: 4, ParityChunks: 2}, 8},
+		{Scheme{DataChunks: 2, ParityChunks: 1}, 3},
+		{Scheme{DataChunks: 4, ParityChunks: 1}, 5},
+		{Scheme{DataChunks: 1, ParityChunks: 2}, 3},
+		{Scheme{DataChunks: 2, ParityChunks: 2}, 3},
+		{Scheme{DataChunks: 4, ParityChunks: 2}, 5},
 	} {
 		if got := testCase.scheme.MinimumNodes(); got != testCase.nodes {
 			t.Errorf("%s needs %d nodes, want %d", testCase.scheme, got, testCase.nodes)
+		}
+	}
+}
+
+// The fault-tolerance tiers of the control plane (sbcli floors.protection):
+// from ndcs+npcs nodes a cluster has its full fault tolerance once the
+// rebalancing after an outage completes, and from ndcs+2*npcs also while it
+// runs. Both are at least three, the floor outside the declared one-node and
+// two-node topologies.
+func TestTheFaultToleranceTiersAreTheControlPlanes(t *testing.T) {
+	for _, tc := range []struct {
+		s                 Scheme
+		full, rebalancing int
+	}{
+		{Scheme{1, 0}, 1, 1},
+		{Scheme{1, 1}, 3, 3},
+		{Scheme{2, 1}, 3, 4},
+		{Scheme{4, 1}, 5, 6},
+		{Scheme{1, 2}, 3, 5},
+		{Scheme{2, 2}, 4, 6},
+		{Scheme{4, 2}, 6, 8},
+	} {
+		if got := tc.s.FullFaultToleranceNodes(); got != tc.full {
+			t.Errorf("%s: full fault tolerance from %d nodes, want %d", tc.s, got, tc.full)
+		}
+		if got := tc.s.RebalanceTolerantNodes(); got != tc.rebalancing {
+			t.Errorf("%s: full while rebalancing from %d nodes, want %d", tc.s, got, tc.rebalancing)
 		}
 	}
 }
@@ -144,8 +171,8 @@ func TestMinimumNodesFor(t *testing.T) {
 		{Scheme{1, 1}, two, 2},
 		{Scheme{1, 1}, Topology{}, 3},
 		{Scheme{1, 0}, two, 1},
-		{Scheme{2, 1}, two, 4},
-		{Scheme{2, 2}, two, 6},
+		{Scheme{2, 1}, two, 3},
+		{Scheme{2, 2}, two, 3},
 		{Scheme{1, 0}, one, 1},
 		{Scheme{1, 1}, one, 1},
 		{Scheme{2, 1}, one, 1},
@@ -238,21 +265,21 @@ func TestMinimumDataDevicesFor(t *testing.T) {
 	}
 }
 
-// The failure-domain floor is the control plane's activation rule: the higher
-// of parity plus two, which keeps a domain spare, and the stripe's width, a
-// chunk per domain. The first binds up to 2+2, the second from 4+1.
+// The failure-domain floor is the control plane's activation rule
+// (planner.fd_activation_min_domains): the data chunks plus one, and at least
+// two. With two parity chunks that many domains tolerate the loss of one.
 func TestMinimumFailureDomains(t *testing.T) {
 	for _, tc := range []struct {
 		s    Scheme
 		want int
 	}{
 		{Scheme{1, 0}, 2},
-		{Scheme{1, 1}, 3},
+		{Scheme{1, 1}, 2},
 		{Scheme{2, 1}, 3},
-		{Scheme{1, 2}, 4},
-		{Scheme{2, 2}, 4},
+		{Scheme{1, 2}, 2},
+		{Scheme{2, 2}, 3},
 		{Scheme{4, 1}, 5},
-		{Scheme{4, 2}, 6},
+		{Scheme{4, 2}, 5},
 	} {
 		if got := tc.s.MinimumFailureDomains(); got != tc.want {
 			t.Errorf("%s: %d failure domains, want %d", tc.s, got, tc.want)

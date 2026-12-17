@@ -63,21 +63,13 @@ spec:
           args:
             - --leader-elect
             - --health-probe-bind-address=:8081
+            - --max-concurrent-reconciles={{ .Values.operatorControllers.maxConcurrentReconciles }}
             - --csi-link
             - --csi-link-bind-address=:{{ .Values.csiLink.port }}
             - --csi-link-audience={{ .Values.csiLink.audience }}
             {{- if include "simplyblock.csiLinkCertSecret" . }}
             - --csi-link-cert-path=/etc/simplyblock/csi-link-certs
             {{- end }}
-            {{- if .Values.siteLink.enabled }}
-            # The site end of a stretched cluster's site link: the elected
-            # replica links to this site's fleet agent and, through it and the
-            # relay on the hub, reaches the other site's operator.
-            - --site-link
-            - --site-link-address={{ .Values.siteLink.address }}
-            - --site-link-namespace={{ .Values.siteLink.agentNamespace }}
-            {{- end }}
-            - --hub-work-agent-username={{ .Values.hubWorkAgent.username }}
             {{- if and .Values.tls.enabled .Values.tls.mutual_enabled }}
             # The CA in the operator's own TLS volume is the one that issued
             # the CSI plugins' client certificates.
@@ -114,16 +106,6 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: spec.nodeName
-            {{- if .Values.siteLink.enabled }}
-            - name: POD_NAME
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.name
-            - name: POD_UID
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.uid
-            {{- end }}
             {{- with .Values.image.rebalancer }}
             {{- if or .repository .tag }}
             # A pinned rebalancer. Without one the operator derives the image from
@@ -183,11 +165,6 @@ spec:
               name: csi-link-certs
               readOnly: true
             {{- end }}
-            {{- if .Values.siteLink.enabled }}
-            - mountPath: /var/run/secrets/simplyblock/site-link
-              name: site-link-token
-              readOnly: true
-            {{- end }}
             {{- if .Values.metricsAPI.enabled }}
             # Same arrangement as the webhook cert above, for the same reason:
             # cert-controller writes the aggregated API's serving cert only into
@@ -238,18 +215,8 @@ spec:
         # the rotator times out with "could not mount certs" and the manager exits.
         # optional:true lets the pod start before the operator creates/populates it.
         # In cert-manager mode the operator writes the issued cert to disk itself,
-        # so a writable emptyDir is required there instead.
-        {{- if .Values.siteLink.enabled }}
-        # Bound to this pod and to the site link's audience, so the fleet agent
-        # can tell this operator from any other holder of its ServiceAccount.
-        - name: site-link-token
-          projected:
-            sources:
-              - serviceAccountToken:
-                  path: token
-                  audience: simplyblock-site-link
-                  expirationSeconds: 3600
-        {{- end }}
+        # so a writable emptyDir is required there instead. The mode follows
+        # simplyblock.webhookCertManager, as SB_TLS_PROVIDER does.
         {{- if include "simplyblock.csiLinkCertSecret" . }}
         # The link's serving certificate. optional:true lets the pod start
         # before the operator has issued it, and TLS handshakes fail until it
@@ -260,7 +227,7 @@ spec:
             optional: true
         {{- end }}
         - name: webhook-certs
-          {{- if .Values.tls.enabled }}
+          {{- if include "simplyblock.webhookCertManager" . }}
           emptyDir: {}
           {{- else }}
           secret:
@@ -342,6 +309,10 @@ subjects:
   namespace: {{ .Release.Namespace }}
 
 ---
+# The operator's hand-written grants, beside the generated manager role. It carries no
+# pods, pods/exec, or apps workload rules (#204): the operator neither creates
+# pods nor execs into them, the generated role holds the pod verbs it does use,
+# and its workload writes are the generated Role in the release namespace.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -353,25 +324,10 @@ rules:
   - configmaps
   - events
   - persistentvolumeclaims
-  - pods
-  - pods/exec
   - namespaces
   - secrets
   - services
   - serviceaccounts
-  verbs:
-  - create
-  - delete
-  - get
-  - list
-  - patch
-  - update
-  - watch
-- apiGroups:
-  - apps
-  resources:
-  - deployments
-  - daemonsets
   verbs:
   - create
   - delete
@@ -606,6 +562,22 @@ metadata:
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
+  name: simplyblock-operator-manager-role
+subjects:
+- kind: ServiceAccount
+  name: simplyblock-operator
+  namespace: {{ .Release.Namespace }}
+---
+# The generated manager Role (templates/roles/manager_role.yaml): the writes on
+# the DaemonSets, StatefulSets, and control-plane Deployments the operator
+# deploys in the release namespace (#204).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: simplyblock-operator-manager-rolebinding
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
   name: simplyblock-operator-manager-role
 subjects:
 - kind: ServiceAccount

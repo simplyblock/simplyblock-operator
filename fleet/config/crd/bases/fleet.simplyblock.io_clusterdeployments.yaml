@@ -434,30 +434,16 @@ spec:
                         type: boolean
                       enableNodeAffinity:
                         description: |-
-                          EnableNodeAffinity has the data plane serve an erasure-coded volume's I/O
-                          from the local node's own devices where it can, before crossing the
-                          network.
-
-                          It is not Kubernetes affinity, and the name is the one place this API
-                          invites that reading: nothing about it schedules a pod, labels a worker,
-                          or places a volume's primary node. The control plane carries it into the
-                          cluster map it pushes to each node, where it sets the local node's index,
-                          and what changes is which copy of a chunk is read.
-                          Co-locating a workload with the primary node of its volume is a separate
-                          mechanism and is not configured here.
+                          EnableNodeAffinity keeps the data of a volume on the storage node that
+                          owns the volume, its primary node, on a best-effort basis: the volume's
+                          primary chunks are placed on that node's own devices, and background
+                          rebalancing and realignment keep them there. This lowers latency and
+                          network load in hyper-converged and hybrid deployments. It is not
+                          Kubernetes pod affinity and schedules no pods.
 
                           It is on the document because it is immutable on the cluster: the control
                           plane takes it at cluster create and never re-applies it, so this is the
                           only moment it can be set at all.
-                        type: boolean
-                      enableSyncReplication:
-                        description: |-
-                          EnableSyncReplication opts the cluster into synchronous two-site
-                          replication. The cluster then spans exactly two sites and every node group
-                          declares a site (see NodeGroup.Site). It is on the document because it is
-                          immutable on the cluster it lands on: the backend accepts it only at
-                          cluster-create, so a cluster created without it is one nobody can turn it
-                          on for.
                         type: boolean
                       fabricType:
                         description: FabricType is the storage fabric.
@@ -988,31 +974,12 @@ spec:
                           Ports are where this cluster's storage nodes listen. Unstated, and for
                           each member left unstated, the cluster's own defaults decide.
                         properties:
-                          nodeAgent:
-                            default: 50001
-                            description: |-
-                              NodeAgent is the port each node's agent API listens on. It expands into
-                              StorageCluster.spec.snodeApiPort, and it is named for the component
-                              rather than for that field: the agent is what spec.images.nodeAgent pins
-                              and what the storage-node DaemonSet runs.
-                            format: int32
-                            maximum: 65535
-                            minimum: 1024
-                            type: integer
                           nvmf:
                             default: 4420
                             description: |-
-                              NVMf is the base of the NVMe-oF port range every node binds. It expands
-                              into StorageCluster.spec.nvmfBasePort.
-                            format: int32
-                            maximum: 65535
-                            minimum: 1024
-                            type: integer
-                          rpc:
-                            default: 8080
-                            description: |-
-                              Rpc is the base of the RPC port range every node binds. It expands into
-                              StorageCluster.spec.rpcBasePort.
+                              NVMf is the base of the port range every node binds: its NVMe-oF
+                              listeners and its SPDK JSON-RPC port are all allocated from it. It
+                              expands into StorageCluster.spec.nvmfBasePort.
                             format: int32
                             maximum: 65535
                             minimum: 1024
@@ -1044,60 +1011,6 @@ spec:
                         maxItems: 16
                         type: array
                         x-kubernetes-list-type: set
-                      stretched:
-                        description: |-
-                          Stretched makes the cluster one site of a stretched cluster, whose two
-                          sites are two Kubernetes clusters: the site this document's nodes join,
-                          the other site, and whether this site creates the cluster or adopts it.
-                          Written by the hub that manages both sites, and expanded verbatim into the
-                          StorageCluster. Requires enableSyncReplication; every node group's site
-                          must equal stretched.site.
-                        properties:
-                          peerCluster:
-                            description: |-
-                              PeerCluster is the other site's managed cluster: the name the hub knows
-                              it by, and the one the site link reaches that site's operator by. Empty
-                              means the same as peerSite.
-
-                              The operator writes it on a StorageCluster, and the hub's work agent on a
-                              site's ClusterDeploymentConfig, which embeds this type.
-                            maxLength: 63
-                            type: string
-                          peerSite:
-                            description: |-
-                              PeerSite is the other site's backend name. Nodes the control plane reports
-                              on it are listed here as remote StorageNodes. Immutable on a
-                              StorageCluster.
-                            maxLength: 63
-                            pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$
-                            type: string
-                          role:
-                            description: |-
-                              Role is Leader or Follower. A leader creates and activates the backend
-                              cluster and runs every cluster-wide operation; a follower adopts the
-                              cluster and manages only its own site's nodes. A change is a role swap,
-                              delivered from the hub: the hub's work agent re-delivers a site's
-                              ClusterDeploymentConfig with the new role, and the operator carries it onto
-                              the StorageCluster.
-                            enum:
-                            - Leader
-                            - Follower
-                            type: string
-                          site:
-                            description: |-
-                              Site is the backend site every node this StorageCluster adds belongs to.
-                              Immutable on a StorageCluster: a site is a property of the installation.
-                            maxLength: 63
-                            pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$
-                            type: string
-                        required:
-                        - peerSite
-                        - role
-                        - site
-                        type: object
-                        x-kubernetes-validations:
-                        - message: site and peerSite must differ
-                          rule: self.site != self.peerSite
                       stripe:
                         description: Stripe is the erasure-coding layout.
                         properties:
@@ -1620,16 +1533,6 @@ spec:
                                   are writing over one another's pool configuration.
                                 maxLength: 63
                                 pattern: ^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$
-                                type: string
-                              site:
-                                description: |-
-                                  Site is the replication site every worker in this group belongs to, one of
-                                  the cluster's two sites. Discovery seeds it from topology.kubernetes.io/zone,
-                                  as it does FailureDomain, since a sync cluster's two sites are its two zones.
-                                  Required when the cluster has enableSyncReplication=true, rejected otherwise.
-                                  It expands into StorageNode.spec.config.site, whose shape it shares.
-                                maxLength: 63
-                                pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$
                                 type: string
                               spdkSystemMemory:
                                 description: |-

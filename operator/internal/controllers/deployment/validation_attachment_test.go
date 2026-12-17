@@ -46,9 +46,8 @@ func TestAnAttachedGroupIsHeldAsNotYetDeployable(t *testing.T) {
 	}
 }
 
-// One DaemonSet serves every node of a cluster, so its groups cannot attach
-// through different definitions any more than they can bind different
-// interfaces.
+// The groups of a cluster attach through the same definitions, so groups naming
+// different ones are reported.
 func TestGroupsNamingDifferentAttachmentsConflict(t *testing.T) {
 	for _, testCase := range []struct {
 		name   string
@@ -63,7 +62,7 @@ func TestGroupsNamingDifferentAttachmentsConflict(t *testing.T) {
 			attachedGroup("g", "storage-mgmt", "storage-data"), attachedGroup("h", "storage-mgmt", "")}, true},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
-			found := conflictingInterfaces(attachedDocument(testCase.groups...))
+			found := conflictingAttachments(attachedDocument(testCase.groups...))
 			if got := found != ""; got != testCase.want {
 				t.Errorf("conflict reported %v (%q), want %v", got, found, testCase.want)
 			}

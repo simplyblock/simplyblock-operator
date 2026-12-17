@@ -17,6 +17,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -105,9 +106,9 @@ func markCertificateReady(t *testing.T, cli client.Client, key client.ObjectKey,
 	}
 }
 
-// I-01: an ObjectStore created gets a Deployment, a Service, a Certificate,
-// and the gateway's ServiceAccount, Role, and RoleBinding, each owned via
-// ownerReferences.
+// I-01: an ObjectStore created gets a Deployment, its PodDisruptionBudget, a
+// Service, a Certificate, and the gateway's ServiceAccount, Role, and
+// RoleBinding, each owned via ownerReferences.
 func TestObjectStoreCreatesItsOwnedObjects(t *testing.T) {
 	cli := apiServer(t)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -129,6 +130,7 @@ func TestObjectStoreCreatesItsOwnedObjects(t *testing.T) {
 		obj  client.Object
 	}{
 		{"Deployment", &appsv1.Deployment{}},
+		{"PodDisruptionBudget", &policyv1.PodDisruptionBudget{}},
 		{"Service", &corev1.Service{}},
 		{"ServiceAccount", &corev1.ServiceAccount{}},
 		{"Role", &rbacv1.Role{}},

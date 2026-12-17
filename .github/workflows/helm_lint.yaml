@@ -25,11 +25,11 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
 
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
         with:
           version: latest
 
@@ -37,9 +37,10 @@ jobs:
         run: helm lint helm-charts/charts/simplyblock-operator
 
       # --api-versions states a capability the render has no cluster to read.
-      # TLS is on by default and the chart refuses a cluster that does not serve
-      # cert-manager's API; a cluster-less render serves nothing, so the default
-      # values cannot be rendered at all without saying so here.
+      # TLS is on by default, and without cert-manager's API the chart renders
+      # the install that leaves cert-manager to the operator; stating it here
+      # renders the install most clusters get. test-tls-cert-manager.sh covers
+      # both.
       - name: Template
         run: >
           helm template simplyblock-operator helm-charts/charts/simplyblock-operator
@@ -66,10 +67,15 @@ jobs:
           make -C operator yq
           helm-charts/scripts/test-image-values.sh
 
-      - name: Hub work agent values
+      - name: Operator metrics values
         run: |
           make -C operator yq
-          helm-charts/scripts/test-hub-work-agent-values.sh
+          helm-charts/scripts/test-operator-metrics-values.sh
+
+      - name: TLS and cert-manager
+        run: |
+          make -C operator yq
+          helm-charts/scripts/test-tls-cert-manager.sh
 
       - name: KMS setup script
         run: helm-charts/scripts/test-setup-kms.sh

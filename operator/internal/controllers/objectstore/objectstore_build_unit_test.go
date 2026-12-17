@@ -8,10 +8,12 @@
 package objectstore
 
 import (
+	"maps"
 	"slices"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
 
 	"github.com/simplyblock/atlas/bucketdelivery"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
@@ -200,13 +202,36 @@ func TestBuildDeploymentCopiesEnvFromUnmodified(t *testing.T) {
 	}
 }
 
-// U-11: spec.replicas unset requests the default of 1.
-func TestBuildDeploymentDefaultsReplicasToOne(t *testing.T) {
+// U-11: spec.replicas unset requests the default of 2.
+func TestBuildDeploymentDefaultsReplicasToTwo(t *testing.T) {
 	store := testObjectStoreSpec()
 	deployment := buildDeployment(store)
 
-	if deployment.Spec.Replicas == nil || *deployment.Spec.Replicas != 1 {
-		t.Errorf("replicas = %v, want a pointer to 1", deployment.Spec.Replicas)
+	if deployment.Spec.Replicas == nil || *deployment.Spec.Replicas != 2 {
+		t.Errorf("replicas = %v, want a pointer to 2", deployment.Spec.Replicas)
+	}
+}
+
+// U-37: the PodDisruptionBudget allows one eviction at a time, lets unhealthy
+// pods go regardless, and selects exactly the pods the Deployment's template
+// labels.
+func TestBuildPodDisruptionBudgetAllowsOneEvictionOfTheGatewayPods(t *testing.T) {
+	store := testObjectStoreSpec()
+	pdb := buildPodDisruptionBudget(store)
+	deployment := buildDeployment(store)
+
+	if pdb.Spec.MaxUnavailable == nil || pdb.Spec.MaxUnavailable.IntValue() != 1 {
+		t.Errorf("maxUnavailable = %v, want 1", pdb.Spec.MaxUnavailable)
+	}
+	if pdb.Spec.UnhealthyPodEvictionPolicy == nil || *pdb.Spec.UnhealthyPodEvictionPolicy != policyv1.AlwaysAllow {
+		t.Errorf("unhealthyPodEvictionPolicy = %v, want AlwaysAllow", pdb.Spec.UnhealthyPodEvictionPolicy)
+	}
+	if pdb.Spec.MinAvailable != nil {
+		t.Errorf("minAvailable = %v, want unset", pdb.Spec.MinAvailable)
+	}
+	if !maps.Equal(pdb.Spec.Selector.MatchLabels, deployment.Spec.Template.Labels) {
+		t.Errorf("selector = %v, want the pod template's labels %v",
+			pdb.Spec.Selector.MatchLabels, deployment.Spec.Template.Labels)
 	}
 }
 

@@ -223,7 +223,7 @@ func TestCSIAddonsRoleIsNamespacedAndBoundToTheControllerAccount(t *testing.T) {
 // --enable-auth defaults to true), which is cluster-scoped and so cannot be
 // granted by the namespaced Role above -- confirmed against a live cluster,
 // where omitting this left every connection failing with "failed to review
-// token ... is forbidden ... at the cluster scope".
+// token ... is forbidden ... at the cluster scope."
 func TestCSIAddonsSidecarCanAuthenticateIncomingCalls(t *testing.T) {
 	d := testDriver("simplyblock")
 	n := names(d)

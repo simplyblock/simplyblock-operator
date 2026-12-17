@@ -38,8 +38,8 @@ const (
 	tlsVolumeName = "tls"
 	tlsMountPath  = "/etc/simplyblock/tls"
 
-	// certManagerCABundleSecret is the CA-only bundle the chart's ClusterIssuer
-	// issues into the release namespace for the non-mutual case. Fixed, for the
+	// certManagerCABundleSecret is the CA-only bundle the operator issues into
+	// its namespace for the non-mutual case, in every profile. Fixed, for the
 	// same reason tlsVolumeName and tlsMountPath are.
 	certManagerCABundleSecret = "simplyblock-ca-bundle-tls"
 )
@@ -109,9 +109,9 @@ func tlsVolume(d *simplyblockv1alpha2.SimplyblockDriver, clientSecret string) *c
 		return caOnlyVolume()
 	}
 
-	// The Certificate this chart's controlplane_certificates.yaml issues under
-	// clientSecret already carries tls.crt, tls.key, and ca.crt together, so a
-	// plain Secret volume is enough.
+	// The Certificate clientCertificates issues under clientSecret already
+	// carries tls.crt, tls.key, and ca.crt together, so a plain Secret volume is
+	// enough.
 	v := secretVolume(tlsVolumeName, clientSecret)
 	return &v
 }
@@ -157,7 +157,7 @@ func clientCertificates(d *simplyblockv1alpha2.SimplyblockDriver) []client.Objec
 				"commonName": commonName,
 				"secretName": secretName,
 				"issuerRef":  map[string]any{"kind": "ClusterIssuer", "name": utils.CertManagerClusterIssuerName},
-				"usages":     []any{"digital signature", "key encipherment", "client auth"},
+				"usages":     []any{"digital signature", "client auth"},
 			},
 		}}
 		u.SetName(strings.TrimSuffix(secretName, "-tls"))

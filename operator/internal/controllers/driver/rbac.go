@@ -3,8 +3,8 @@
 
 // The RBAC the two plugins need: a ServiceAccount each, the five ClusterRole and
 // ClusterRoleBinding pairs behind the sidecars that watch cluster-scoped kinds,
-// and one namespaced Role and RoleBinding pair for the csi-addons sidecar, whose
-// CSIAddonsNode is namespaced.
+// a namespaced Role and RoleBinding pair for the controller replicas' Leases,
+// and another for the csi-addons sidecar, whose CSIAddonsNode is namespaced.
 //
 // The rules are the ones the chart applies, because adoption reconciles toward
 // the state that is running and a rule this file widens or narrows is a
@@ -18,6 +18,8 @@
 package driver
 
 import (
+	"slices"
+
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -193,6 +195,43 @@ func csiAddonsRoleBinding(d *simplyblockv1alpha2.SimplyblockDriver) *rbacv1.Role
 	}
 }
 
+// leaderElectionRoleRules is the controller's Lease Role. Each CSI sidecar
+// and the controller plugin hold their own Lease, all in this namespace and
+// under the controller account, so one rule covers them.
+var leaderElectionRoleRules = []rbacv1.PolicyRule{
+	// rbac-justified: leader election among the controller replicas
+	// (issue #1136), scoped to this namespace. The verbs are the upstream
+	// sidecars' own RBAC for their Leases; client-go's LeaseLock, which the
+	// sidecars and the plugin both use, needs get, create, and update of
+	// them.
+	rule(coordination, []string{"leases"}, "get", "watch", "list", "delete", "update", "create"),
+}
+
+func leaderElectionRole(d *simplyblockv1alpha2.SimplyblockDriver) *rbacv1.Role {
+	n := names(d)
+	return &rbacv1.Role{
+		ObjectMeta: metav1.ObjectMeta{Name: n.leaderElectionRole, Namespace: d.Namespace},
+		Rules:      slices.Clone(leaderElectionRoleRules),
+	}
+}
+
+func leaderElectionRoleBinding(d *simplyblockv1alpha2.SimplyblockDriver) *rbacv1.RoleBinding {
+	n := names(d)
+	return &rbacv1.RoleBinding{
+		ObjectMeta: metav1.ObjectMeta{Name: n.roleBinding(leaderElectionComponent), Namespace: d.Namespace},
+		Subjects: []rbacv1.Subject{{
+			Kind:      rbacv1.ServiceAccountKind,
+			Name:      n.controllerServiceAccount,
+			Namespace: d.Namespace,
+		}},
+		RoleRef: rbacv1.RoleRef{
+			APIGroup: rbacv1.GroupName,
+			Kind:     "Role",
+			Name:     n.leaderElectionRole,
+		},
+	}
+}
+
 // authDelegatorClusterRole is the well-known, built-in ClusterRole every
 // component that validates bearer tokens via TokenReview binds to, rather
 // than each defining its own copy of the same two-verb rule.
@@ -205,7 +244,7 @@ const authDelegatorClusterRole = "system:auth-delegator"
 // by reviewing its bearer token (internal/kubernetes/token/grpc.go,
 // --enable-auth defaults to true) — confirmed against a live cluster, where
 // omitting this left every connection attempt failing with "failed to
-// review token ... is forbidden ... at the cluster scope". Binding to the
+// review token ... is forbidden ... at the cluster scope." Binding to the
 // built-in role rather than a hand-rolled ClusterRole needs no new marker on
 // the operator's own ClusterRole: the operator already holds `bind` on
 // every ClusterRole unconditionally (rbac.go's clusterroles;clusterrolebindings

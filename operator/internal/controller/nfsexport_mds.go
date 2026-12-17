@@ -40,7 +40,9 @@ const nfsExportMDSBootRequeue = 10 * time.Second
 
 // The metadata server's workload, applied on a storage cluster's first export,
 // and the driver that configures it.
-// +kubebuilder:rbac:groups=apps,resources=statefulsets,verbs=get;list;watch;create;update;patch
+// The metadata server is written in the driver's namespace, the operator's own.
+// +kubebuilder:rbac:groups=apps,resources=statefulsets,verbs=get;list;watch
+// +kubebuilder:rbac:groups=apps,resources=statefulsets,verbs=create;update;patch,namespace=system
 // +kubebuilder:rbac:groups="",resources=serviceaccounts,verbs=get;create
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=simplyblockdrivers,verbs=get;list;watch
 // The attachment to the storage data network, when the driver names one: the

@@ -44,8 +44,6 @@ type NodeDTO struct {
 	LvolPort      int32  `json:"lvol_subsys_port"`
 	NVMeOFPort    int32  `json:"nvmf_port"`
 	FailureDomain int    `json:"failure_domain"`
-	// Site is the node's sync-replication site, empty off a sync cluster.
-	Site string `json:"site"`
 	// Socket is the NUMA socket the node runs on, nil from a control plane that
 	// does not report it. It is what tells a multi-socket worker's nodes apart.
 	Socket *int32 `json:"socket,omitempty"`
@@ -58,6 +56,46 @@ type NodeDTO struct {
 	// node with, empty from a control plane that does not report them.
 	SpdkImage      string `json:"spdk_image"`
 	SpdkProxyImage string `json:"spdk_proxy_image"`
+	// LastSpdkTermination is the latest end of the node's SPDK process, nil when
+	// none was recorded or the control plane does not report it.
+	LastSpdkTermination *SpdkTermination `json:"last_spdk_termination,omitempty"`
+}
+
+// SpdkTermination is one end of a node's SPDK process as the control plane
+// recorded and classified it (design-spdk-termination-capture.md §8.2).
+type SpdkTermination struct {
+	ID         string `json:"id"`
+	EndedAt    string `json:"ended_at"`
+	Category   string `json:"category"`
+	Cause      string `json:"cause"`
+	Detail     string `json:"detail"`
+	Planned    bool   `json:"planned"`
+	KillReason string `json:"kill_reason"`
+	// ExitCode is -1 when the container's exit code was not read.
+	ExitCode int32 `json:"exit_code"`
+	// ImageID is the image the process ran, as the runtime reported it:
+	// "<repository>@sha256:<digest>" from containerd, possibly with a
+	// "docker-pullable://" prefix, or a bare "sha256:<id>".
+	ImageID string `json:"image_id"`
+	// Core is the core file the node agent found, as the agent sees it.
+	Core string `json:"core"`
+	// CoreAnalysis is what gdb read from the core, as the SPDK launcher ran it
+	// when the process ended; nil when the end left none.
+	CoreAnalysis *CoreAnalysis `json:"core_analysis,omitempty"`
+}
+
+// CoreAnalysis is what the SPDK launcher's gdb read from a crash's core.
+type CoreAnalysis struct {
+	// State is "analyzed" or "failed".
+	State string `json:"state"`
+	// Signal is the signal the process died of, such as SIGSEGV.
+	Signal string `json:"signal"`
+	// Frames are the faulting thread's top frames, innermost first.
+	Frames []string `json:"frames"`
+	// File is the full gdb output on the worker.
+	File string `json:"file"`
+	// Message says why nothing was read, for a failed analysis.
+	Message string `json:"message"`
 }
 
 // NodeSubscription streams a cluster's storage nodes, decodes them into an

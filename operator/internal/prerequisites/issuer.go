@@ -3,14 +3,18 @@
 
 // The cert-manager issuer chain the control plane's certificates are signed
 // from: a root ClusterIssuer, a CA Certificate, the CA ClusterIssuer, the CA
-// bundle the driver mounts, and the operator's own client certificate. The
-// operator owns the cluster-scoped part under every install, because only it
-// can find cert-manager's cluster resource namespace the CA must live in.
+// bundle the driver mounts, the operator's own client certificate, and the CSI
+// link's serving certificate. The operator owns all of it under every install.
+// It owns the cluster-scoped part because only it can find the cluster resource
+// namespace of cert-manager, where the CA must live. It owns the namespaced
+// certificates because a chart cannot render them before the operator has
+// installed cert-manager.
 
 package prerequisites
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -58,16 +62,43 @@ type CAChain struct {
 // DefaultCAChain is the chain of an install that configured none.
 var DefaultCAChain = CAChain{RootIssuer: SelfSignedIssuerName, CreateRoot: true}
 
+// ErrSelfSignedCAIssuer is a ClusterIssuer of the CA issuer's name that is
+// self-signed. It signs each certificate with that certificate's own key, so no
+// two components share a CA and none accepts another's certificate: the
+// operator and the CSI plugins refuse the management API, and the ControlPlane
+// never becomes available. It is what a deployer makes by hand when a
+// Certificate reports this issuer as not found.
+//
+// It is reported, not repaired: replacing it means reissuing every certificate
+// it signed and restarting what holds them, the database included.
+var ErrSelfSignedCAIssuer = errors.New("the ClusterIssuer " + CAIssuerName + " is self-signed, " +
+	"so every certificate it signs is its own CA and no component trusts another's; " +
+	"delete it and the operator creates the CA issuer in its place, " +
+	"then delete the Secrets it already signed in the operator's namespace, " +
+	caBundleSecretName + " and " + utils.WebhookServerCertSecret + ", so that they are issued again")
+
 // EnsureCAChain creates the cluster-scoped chain unless a CA ClusterIssuer of
 // that name already exists, which means someone else owns it.
+//
+// It returns ErrSelfSignedCAIssuer for an existing one that cannot work as a CA.
 func EnsureCAChain(ctx context.Context, c client.Client, chain CAChain) error {
 	existing := certManagerObject("ClusterIssuer", "", CAIssuerName, nil)
 	err := c.Get(ctx, client.ObjectKeyFromObject(existing), existing)
 	if err == nil {
+		if _, selfSigned, _ := unstructured.NestedMap(existing.Object, "spec", "selfSigned"); selfSigned {
+			return ErrSelfSignedCAIssuer
+		}
 		return nil
 	}
 	if !apierrors.IsNotFound(err) {
 		return fmt.Errorf("reading ClusterIssuer %s: %w", CAIssuerName, err)
+	}
+	// A root that is the CA issuer itself would sign the CA Certificate with
+	// the issuer that reads it, which never issues.
+	if chain.RootIssuer == CAIssuerName {
+		logf.FromContext(ctx).Info("the configured root issuer is the CA issuer itself, which cannot sign its own CA; "+
+			"the default self-signed root is used", "rootIssuer", chain.RootIssuer)
+		chain = DefaultCAChain
 	}
 	cmNamespace, err := certManagerNamespace(ctx, c)
 	if err != nil {
@@ -93,20 +124,34 @@ func EnsureCAChain(ctx context.Context, c client.Client, chain CAChain) error {
 	return apply(ctx, c, objs)
 }
 
-// EnsureCertManagerIssuerChain ensures the default chain, then the CA bundle
-// and the operator's client certificate in namespace.
-func EnsureCertManagerIssuerChain(ctx context.Context, c client.Client, namespace string) error {
-	if err := EnsureCAChain(ctx, c, DefaultCAChain); err != nil {
+// EnsureCertManagerIssuerChain ensures the chain, then the CA bundle, the
+// operator's client certificate, and the CSI link's serving certificate in
+// namespace. The ControlPlane controller calls it, so an install without the
+// chart's CA chain keeper (OLM) gets them too; the keeper calls it as well.
+//
+// chain is the one the CAChainKeeper keeps, so that the two agree on the root
+// whichever of them creates the chain first. A zero chain is the default one.
+func EnsureCertManagerIssuerChain(ctx context.Context, c client.Client, namespace string, chain CAChain) error {
+	if chain.RootIssuer == "" {
+		chain = DefaultCAChain
+	}
+	if err := EnsureCAChain(ctx, c, chain); err != nil {
 		return err
 	}
-	return apply(ctx, c, []*unstructured.Unstructured{
+	return apply(ctx, c, namespacedCertificates(namespace))
+}
+
+// namespacedCertificates are the Certificates the operator issues in its own
+// namespace, from the CA ClusterIssuer.
+func namespacedCertificates(namespace string) []*unstructured.Unstructured {
+	return []*unstructured.Unstructured{
 		// Pods cannot mount a Secret from another namespace, so the CA is
 		// re-issued here as a bundle the driver mounts.
 		certManagerObject("Certificate", namespace, caBundleCertificateName, map[string]any{
 			"secretName": caBundleSecretName,
 			"commonName": caBundleCertificateName,
 			"issuerRef":  map[string]any{"kind": "ClusterIssuer", "name": CAIssuerName},
-			"usages":     []any{"digital signature", "key encipherment"},
+			"usages":     []any{"digital signature"},
 		}),
 		// The operator's own client certificate for mutual TLS. cert-manager
 		// puts the CA beside it, so this one Secret is all the operator mounts.
@@ -114,7 +159,7 @@ func EnsureCertManagerIssuerChain(ctx context.Context, c client.Client, namespac
 			"secretName": OperatorClientSecretName,
 			"commonName": "simplyblock-operator",
 			"issuerRef":  map[string]any{"kind": "ClusterIssuer", "name": CAIssuerName},
-			"usages":     []any{"digital signature", "key encipherment", "client auth"},
+			"usages":     []any{"digital signature", "client auth"},
 		}),
 		// The CSI link's serving certificate, on every install: OLM has no
 		// chart to issue it. The plugins verify it with the chain's CA.
@@ -127,9 +172,9 @@ func EnsureCertManagerIssuerChain(ctx context.Context, c client.Client, namespac
 				csiLinkServiceName + "." + namespace + ".svc",
 			},
 			"issuerRef": map[string]any{"kind": "ClusterIssuer", "name": CAIssuerName},
-			"usages":    []any{"digital signature", "key encipherment", "server auth"},
+			"usages":    []any{"digital signature", "server auth"},
 		}),
-	})
+	}
 }
 
 func apply(ctx context.Context, c client.Client, objs []*unstructured.Unstructured) error {
@@ -144,10 +189,17 @@ func apply(ctx context.Context, c client.Client, objs []*unstructured.Unstructur
 // CAChainKeeper ensures the CA chain at start and every Interval after, so a
 // chain that cert-manager's webhook refused at first, or that a Helm upgrade
 // removed, comes back. It runs on every replica: the apply is idempotent.
+//
+// With a Namespace it also issues the namespaced certificates there (the CA
+// bundle, the operator's client certificate, and the CSI link's serving
+// certificate) in every deployment profile. The chart then renders none of them.
+// The pods that mount them start before they are issued, because those mounts
+// are optional.
 type CAChainKeeper struct {
-	Client   client.Client
-	Chain    CAChain
-	Interval time.Duration
+	Client    client.Client
+	Chain     CAChain
+	Namespace string
+	Interval  time.Duration
 }
 
 // Start runs until ctx ends; a failed ensure is logged and retried.
@@ -156,7 +208,7 @@ func (k *CAChainKeeper) Start(ctx context.Context) error {
 	t := time.NewTicker(k.Interval)
 	defer t.Stop()
 	for {
-		if err := EnsureCAChain(ctx, k.Client, k.Chain); err != nil {
+		if err := k.ensure(ctx); err != nil {
 			log.Info("the simplyblock CA chain is not in place yet", "error", err.Error())
 		}
 		select {
@@ -165,6 +217,13 @@ func (k *CAChainKeeper) Start(ctx context.Context) error {
 		case <-t.C:
 		}
 	}
+}
+
+func (k *CAChainKeeper) ensure(ctx context.Context) error {
+	if k.Namespace == "" {
+		return EnsureCAChain(ctx, k.Client, k.Chain)
+	}
+	return EnsureCertManagerIssuerChain(ctx, k.Client, k.Namespace, k.Chain)
 }
 
 // NeedLeaderElection is false: the chain must exist before any replica's

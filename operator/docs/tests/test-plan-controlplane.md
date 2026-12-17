@@ -38,15 +38,15 @@ and `status.endpoint` after design §3.3.
 Pure functions and single reconcile calls against a fake client, with the control
 plane replaced by a mock HTTP server. No Kubernetes API server is involved.
 
-### The Singleton Guard (design §3.1)
+### One ControlPlane per Kubernetes Cluster (design §3.1)
 
-File: `operator/internal/controllers/controlplane/controlplane_controller_unit_test.go`
+File: `operator/internal/controllers/controlplane/anyname_test.go`
 
-| #    | Scenario                                                              | Type     | Test |
-|------|-----------------------------------------------------------------------|----------|------|
-| U-01 | A CR named `simplyblock` is reconciled                                | Positive | —    |
-| U-02 | A CR named anything else returns without requeue and writes no status | Negative | —    |
-| U-03 | The singleton is absent: reconcile returns without error              | Boundary | —    |
+| #    | Scenario                                                          | Type     | Test                                                      |
+|------|-------------------------------------------------------------------|----------|-----------------------------------------------------------|
+| U-01 | A CR under any name is reconciled                                 | Positive | `TestAControlPlaneUnderAnyNameIsReconciled`               |
+| U-02 | A second CR in the same namespace is refused and names the holder | Negative | `TestASecondControlPlaneInTheSameNamespaceDoesNotInstall` |
+| U-03 | The ControlPlane is absent: reconcile returns without error       | Boundary | —                                                         |
 
 ### The Readiness Probe (design §4.3)
 
@@ -158,6 +158,10 @@ would be the old `Degraded` under a new name.
 | U-142     | `cert-manager.io/v1` served: certificates are issued through it, with no `tls.provider`                                                                                                                                                                               | Positive   | —                                                                     |
 | U-143     | An OpenShift cluster with no cert-manager: the platform's service CA is used                                                                                                                                                                                          | Positive   | —                                                                     |
 | U-144     | Neither available with TLS wanted: `Installing` holds and `status.message` says which                                                                                                                                                                                 | Negative   | —                                                                     |
+| U-638     | No `cert-manager.io/v1`, `installCertManager` on: the chart renders no cert-manager object and starts the webhooks self-signed, the operator installs cert-manager and issues every certificate. Regression: #1161                                                    | Regression | `test-tls-cert-manager.sh`                                            |
+| U-639     | No `cert-manager.io/v1`, `installCertManager` off or no local control plane: the chart refuses to render and names the values that let it                                                                                                                             | Negative   | `test-tls-cert-manager.sh`                                            |
+| U-660     | The CA chain keeper with a namespace: the CA bundle, the operator client, and the CSI link Certificates are issued there from the configured root, in every profile; without a namespace only the chain                                                               | Positive   | `TestCAChainKeeperIssuesTheNamespacedCertificates`                    |
+| U-661     | Any profile with TLS: the chart renders none of the operator's Certificates, and the operator pod's `tls` volume is optional, so it starts before they are issued                                                                                                     | Regression | `test-tls-cert-manager.sh`                                            |
 | U-145     | A default `StorageClass` exists: it is used, and no provisioner is applied                                                                                                                                                                                            | Positive   | —                                                                     |
 | U-146     | No default `StorageClass`: `Installing` holds rather than applying hostpath                                                                                                                                                                                           | Boundary   | —                                                                     |
 | U-172     | `BuildingIndices` with no `Job` in the namespace: the `Job` is created, and the step holds naming it                                                                                                                                                                  | Positive   | `TestBuildingIndicesHoldsUntilTheJobSucceeds`                         |
@@ -353,8 +357,8 @@ installation rows additionally need the FoundationDB CRDs installed into
 | I-16 | The lock is released: the queued operation wakes from the watch                   | Positive | —    |
 | I-17 | `kubectl delete` on a `Running` operation: `activeOpsRef` is cleared              | Positive | —    |
 | I-18 | Deleting a managed `ControlPlane` cascades to every object it installed           | Positive | —    |
-| I-19 | Two namespaces each with a `simplyblock` singleton: neither reads the other       | Negative | —    |
-| I-20 | A second `ControlPlane` in one namespace: accepted, inert, reports nothing        | Negative | —    |
+| I-19 | Two namespaces each with a `ControlPlane`: neither reads the other                | Negative | —    |
+| I-20 | A second `ControlPlane` in one namespace: accepted, refused, names the holder     | Negative | —    |
 | I-21 | The install applies over objects the chart already created                        | Negative | —    |
 | I-22 | The controller's role covers every object the install applies                     | Positive | —    |
 | I-23 | `status.phase` of `Unavailable` is accepted by the enum                           | Positive | —    |
@@ -464,7 +468,7 @@ fake client.
 
 | #                                                      | Gap                                                               | Reason                                                                                                                                                                                                  |
 |--------------------------------------------------------|-------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| U-01 … U-03, U-05 … U-09, U-11 … U-17                  | The singleton guard, the failing probe, and the transition events | `U-04` and `U-10` are asserted in `controlplane_controller_test.go`, which the passing probe reaches. Everything the guard and a failing probe decide is shipped behavior and none of it is asserted    |
+| U-03, U-05 … U-09, U-11 … U-17                         | The absent ControlPlane, the failing probe, and the transition events | `U-04` and `U-10` are asserted in `controlplane_controller_test.go`, which the passing probe reaches. Everything the guard and a failing probe decide is shipped behavior and none of it is asserted    |
 | U-72 … U-92, U-132 … U-134                             | The component table, the phase it decides, and its events         | The controller has one signal today. `U-81` holds design §4.3's rule that `Degraded` stops nothing, and `U-87` and `U-88` hold the rule that only an essential component halts the fleet                |
 | U-18 … U-27                                            | The `Source` block                                                | Planned, not built. `spec.source` does not exist, and the endpoint is an environment variable                                                                                                           |
 | U-28 … U-39, U-137 … U-146                             | The installation machine and its four detections                  | Planned, not built. The chart installs the control plane today (§12, Q2), and `U-139` keeps a shared CRD from being owned by one deployment                                                             |
