@@ -33,6 +33,15 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
+      # The hosted runner image arrives logged in to Docker Hub with GitHub's
+      # own account. When Docker Hub rejects that login, every pull fails with
+      # "incorrect username or password" (2026-12-16). Buildx below pulls
+      # moby/buildkit before the registry-login action runs, and that image is
+      # public, so it is pulled anonymously. The step can go once the runner
+      # login works.
+      - name: Drop the runner's Docker Hub login
+        run: docker logout || true
+
       # Until the console sources are committed (index.html and the .jsx files
       # at control-center/), there is no image to release — succeed with a
       # notice so the repo release pipeline is not blocked on the console.

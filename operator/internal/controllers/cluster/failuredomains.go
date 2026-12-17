@@ -38,8 +38,7 @@ import (
 // StorageNode.STATUS_REMOVED for the same reason: a removed node's stale domain
 // assignment must not inflate that domain's apparent host count for either the
 // activation gate below or the removal gate beside it. The worker is the host,
-// so a multi-socket worker's nodes count once. A remote node is the peer
-// site's node of a stretched cluster, has no worker here, and is skipped.
+// so a multi-socket worker's nodes count once.
 func FailureDomainHosts(
 	ctx context.Context, c client.Client, namespace, clusterName string,
 ) (map[string]int32, error) {
@@ -49,7 +48,7 @@ func FailureDomainHosts(
 	}
 	hostDomains := map[string]int32{}
 	for _, node := range nodes.Items {
-		if node.Spec.ClusterRef != clusterName || node.IsRemote() ||
+		if node.Spec.ClusterRef != clusterName ||
 			node.Status.Status == utils.NodeStatusRemoved {
 			continue
 		}
@@ -144,9 +143,10 @@ func RemovalBalanceViolation(counts map[int32]int) string {
 // simplyblock_core's fd_activation_domain_count_violation and the equal-hosts
 // rule of cluster_activate so the two stay in lockstep.
 //
-// The domain floor is erasurecoding.Scheme.MinimumFailureDomains: the higher of
-// npcs+2, so a later add or remove has a spare domain to relocate a role onto,
-// and ndcs+npcs, so each chunk of a stripe has a domain of its own.
+// The domain floor is erasurecoding.Scheme.MinimumFailureDomains: ndcs+1, and
+// at least two. With two parity chunks the floor tolerates the loss of one
+// domain, and the control plane reports the cluster degraded until it has
+// ndcs+npcs, a domain for each chunk of a stripe.
 //
 // It returns a human-readable reason when the cluster is not ready and the
 // empty string when it is.

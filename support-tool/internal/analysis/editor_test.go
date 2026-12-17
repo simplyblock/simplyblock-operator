@@ -35,12 +35,15 @@ func TestTheStripeOptionsFollowTheFleet(t *testing.T) {
 	for _, o := range options {
 		byName[o.Name] = o
 	}
-	// Three workers carry 1+1: two to place a stripe on and a spare to
-	// rebuild onto. 2+1 needs four, which the operator says.
-	if o, ok := byName["1+1"]; !ok || !o.Valid {
-		t.Errorf("1+1 on three workers is %+v", o)
+	// Three workers carry every stripe of up to two data chunks: the data
+	// chunks plus one, and at least three. A stripe of four data chunks needs
+	// five, which the operator says.
+	for _, name := range []string{"1+1", "2+1", "2+2"} {
+		if o, ok := byName[name]; !ok || !o.Valid {
+			t.Errorf("%s on three workers is %+v", name, o)
+		}
 	}
-	for _, name := range []string{"2+1", "4+2"} {
+	for _, name := range []string{"4+1", "4+2"} {
 		o, ok := byName[name]
 		if !ok || o.Valid || len(o.Reasons) == 0 {
 			t.Errorf("%s on three workers is %+v, want refused with the operator's reason", name, o)

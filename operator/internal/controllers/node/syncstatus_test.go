@@ -27,6 +27,7 @@ import (
 	"testing"
 	"time"
 
+	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -67,7 +68,8 @@ func aSteadyNode(
 	t *testing.T, api ControlPlane, objects ...client.Object,
 ) (*StorageNodeReconciler, client.Client) {
 	t.Helper()
-	scheme := testsupport.NewScheme(t, corev1.AddToScheme, addDefinitionKind)
+	// batch for the core analysis Job a crashed node's reconcile creates.
+	scheme := testsupport.NewScheme(t, corev1.AddToScheme, batchv1.AddToScheme, addDefinitionKind)
 
 	node := anOpsNode()
 	node.Finalizers = []string{NodeFinalizer}

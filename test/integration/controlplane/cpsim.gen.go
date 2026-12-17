@@ -847,90 +847,6 @@ func (e SecondaryTarget) Valid() bool {
 	}
 }
 
-// Defines values for SiteNodeDTOStatus.
-const (
-	SiteNodeDTOStatusDown             SiteNodeDTOStatus = "down"
-	SiteNodeDTOStatusInCreation       SiteNodeDTOStatus = "in_creation"
-	SiteNodeDTOStatusInRemoval        SiteNodeDTOStatus = "in_removal"
-	SiteNodeDTOStatusInRestart        SiteNodeDTOStatus = "in_restart"
-	SiteNodeDTOStatusInShutdown       SiteNodeDTOStatus = "in_shutdown"
-	SiteNodeDTOStatusMigratingDevices SiteNodeDTOStatus = "migrating_devices"
-	SiteNodeDTOStatusMigratingLvols   SiteNodeDTOStatus = "migrating_lvols"
-	SiteNodeDTOStatusOffline          SiteNodeDTOStatus = "offline"
-	SiteNodeDTOStatusOnline           SiteNodeDTOStatus = "online"
-	SiteNodeDTOStatusPendingRemoval   SiteNodeDTOStatus = "pending_removal"
-	SiteNodeDTOStatusRemoved          SiteNodeDTOStatus = "removed"
-	SiteNodeDTOStatusRemovedFailed    SiteNodeDTOStatus = "removed_failed"
-	SiteNodeDTOStatusSchedulable      SiteNodeDTOStatus = "schedulable"
-	SiteNodeDTOStatusSuspended        SiteNodeDTOStatus = "suspended"
-	SiteNodeDTOStatusUnreachable      SiteNodeDTOStatus = "unreachable"
-)
-
-// Valid indicates whether the value is a known member of the SiteNodeDTOStatus enum.
-func (e SiteNodeDTOStatus) Valid() bool {
-	switch e {
-	case SiteNodeDTOStatusDown:
-		return true
-	case SiteNodeDTOStatusInCreation:
-		return true
-	case SiteNodeDTOStatusInRemoval:
-		return true
-	case SiteNodeDTOStatusInRestart:
-		return true
-	case SiteNodeDTOStatusInShutdown:
-		return true
-	case SiteNodeDTOStatusMigratingDevices:
-		return true
-	case SiteNodeDTOStatusMigratingLvols:
-		return true
-	case SiteNodeDTOStatusOffline:
-		return true
-	case SiteNodeDTOStatusOnline:
-		return true
-	case SiteNodeDTOStatusPendingRemoval:
-		return true
-	case SiteNodeDTOStatusRemoved:
-		return true
-	case SiteNodeDTOStatusRemovedFailed:
-		return true
-	case SiteNodeDTOStatusSchedulable:
-		return true
-	case SiteNodeDTOStatusSuspended:
-		return true
-	case SiteNodeDTOStatusUnreachable:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for SiteRecordDTOState.
-const (
-	SiteRecordDTOStateDone     SiteRecordDTOState = "done"
-	SiteRecordDTOStateDown     SiteRecordDTOState = "down"
-	SiteRecordDTOStateDraining SiteRecordDTOState = "draining"
-	SiteRecordDTOStateEmpty    SiteRecordDTOState = ""
-	SiteRecordDTOStateFencing  SiteRecordDTOState = "fencing"
-)
-
-// Valid indicates whether the value is a known member of the SiteRecordDTOState enum.
-func (e SiteRecordDTOState) Valid() bool {
-	switch e {
-	case SiteRecordDTOStateDone:
-		return true
-	case SiteRecordDTOStateDown:
-		return true
-	case SiteRecordDTOStateDraining:
-		return true
-	case SiteRecordDTOStateEmpty:
-		return true
-	case SiteRecordDTOStateFencing:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for StorageNodeDTOStatus.
 const (
 	StorageNodeDTOStatusDown             StorageNodeDTOStatus = "down"
@@ -1000,45 +916,6 @@ func (e StoragePoolDTOStatus) Valid() bool {
 	case StoragePoolDTOStatusActive:
 		return true
 	case StoragePoolDTOStatusInactive:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for SyncReplicationStatusDTORole.
-const (
-	SyncReplicationStatusDTORolePrimary   SyncReplicationStatusDTORole = "primary"
-	SyncReplicationStatusDTORoleSecondary SyncReplicationStatusDTORole = "secondary"
-)
-
-// Valid indicates whether the value is a known member of the SyncReplicationStatusDTORole enum.
-func (e SyncReplicationStatusDTORole) Valid() bool {
-	switch e {
-	case SyncReplicationStatusDTORolePrimary:
-		return true
-	case SyncReplicationStatusDTORoleSecondary:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for SyncReplicationStatusDTOState.
-const (
-	SyncReplicationStatusDTOStateDegraded  SyncReplicationStatusDTOState = "degraded"
-	SyncReplicationStatusDTOStateHealthy   SyncReplicationStatusDTOState = "healthy"
-	SyncReplicationStatusDTOStateResyncing SyncReplicationStatusDTOState = "resyncing"
-)
-
-// Valid indicates whether the value is a known member of the SyncReplicationStatusDTOState enum.
-func (e SyncReplicationStatusDTOState) Valid() bool {
-	switch e {
-	case SyncReplicationStatusDTOStateDegraded:
-		return true
-	case SyncReplicationStatusDTOStateHealthy:
-		return true
-	case SyncReplicationStatusDTOStateResyncing:
 		return true
 	default:
 		return false
@@ -1450,27 +1327,6 @@ func (e ClustersSubsystemsMigrationsCreateApiV2ClustersClusterIdSubsystemsNqnMig
 	}
 }
 
-// Defines values for ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormat.
-const (
-	ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormatEmpty      ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormat = "empty"
-	ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormatFull       ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormat = "full"
-	ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormatIdentifier ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormat = "identifier"
-)
-
-// Valid indicates whether the value is a known member of the ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormat enum.
-func (e ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormat) Valid() bool {
-	switch e {
-	case ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormatEmpty:
-		return true
-	case ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormatFull:
-		return true
-	case ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormatIdentifier:
-		return true
-	default:
-		return false
-	}
-}
-
 // AlertDTO One condition that currently needs an operator.
 //
 // Deliberately NOT an EventObj. An event is a journal entry -- it happened,
@@ -1854,13 +1710,11 @@ type ClusterDTO struct {
 	IsDegradedByRemoval         *bool              `json:"is_degraded_by_removal,omitempty"`
 	IsReBalancing               bool               `json:"is_re_balancing"`
 	IsShrinking                 *bool              `json:"is_shrinking,omitempty"`
-	LeaderSite                  *string            `json:"leader_site,omitempty"`
-	LostSite                    *string            `json:"lost_site,omitempty"`
-	LostSiteState               *string            `json:"lost_site_state,omitempty"`
 	LvolGeometryEnabled         bool               `json:"lvol_geometry_enabled"`
 	MaxFaultTolerance           int                `json:"max_fault_tolerance"`
 	MdJournal                   *bool              `json:"md_journal,omitempty"`
 	MultiAttach                 *bool              `json:"multi_attach,omitempty"`
+	MultiAttachPreexportStandby *bool              `json:"multi_attach_preexport_standby,omitempty"`
 	MultiAttachWarmStandby      *bool              `json:"multi_attach_warm_standby,omitempty"`
 	Name                        *string            `json:"name"`
 	NodeAffinity                bool               `json:"node_affinity"`
@@ -1875,8 +1729,6 @@ type ClusterDTO struct {
 	SpdkProxyService            string             `json:"spdk_proxy_service"`
 	SpdkProxyTlsSecret          string             `json:"spdk_proxy_tls_secret"`
 	Status                      ClusterDTOStatus   `json:"status"`
-	StretchedControlPlane       *bool              `json:"stretched_control_plane,omitempty"`
-	SyncReplication             *bool              `json:"sync_replication,omitempty"`
 	TlsEnabled                  bool               `json:"tls_enabled"`
 	UtilizationCritical         int                `json:"utilization_critical"`
 	UtilizationWarning          int                `json:"utilization_warning"`
@@ -1938,31 +1790,28 @@ type ClusterParams struct {
 	KmsSettings          *struct {
 		union json.RawMessage
 	} `json:"kms_settings,omitempty"`
-	LeaderSite             *string `json:"leader_site,omitempty"`
-	LvolGeometryEnabled    *bool   `json:"lvol_geometry_enabled,omitempty"`
-	MaxQueueSize           *int    `json:"max_queue_size,omitempty"`
-	MaxSubsys              int     `json:"max_subsys"`
-	MdJournal              *bool   `json:"md_journal,omitempty"`
-	MultiAttach            *bool   `json:"multi_attach,omitempty"`
-	MultiAttachWarmStandby *bool   `json:"multi_attach_warm_standby,omitempty"`
-	Name                   *string `json:"name,omitempty"`
-	NodeLabelSuffix        *string `json:"node_label_suffix,omitempty"`
-	NvmfBasePort           *int    `json:"nvmf_base_port,omitempty"`
-	PageCopy               *bool   `json:"page_copy,omitempty"`
-	PageSizeInBlocks       *int    `json:"page_size_in_blocks,omitempty"`
-	ProvCapCrit            *int    `json:"prov_cap_crit,omitempty"`
-	ProvCapWarn            *int    `json:"prov_cap_warn,omitempty"`
-	QpairCount             *int    `json:"qpair_count,omitempty"`
-	RaidDevices            *bool   `json:"raid_devices,omitempty"`
-	Site                   *string `json:"site,omitempty"`
-	SiteApiEndpoint        *string `json:"site_api_endpoint,omitempty"`
-	SnodeApiService        *string `json:"snode_api_service,omitempty"`
-	SpdkProxyService       *string `json:"spdk_proxy_service,omitempty"`
-	SpdkProxyTlsSecret     *string `json:"spdk_proxy_tls_secret,omitempty"`
-	SpdkVcpuCount          int     `json:"spdk_vcpu_count"`
-	StretchedControlPlane  *bool   `json:"stretched_control_plane,omitempty"`
-	StrictNodeAntiAffinity *bool   `json:"strict_node_anti_affinity,omitempty"`
-	SyncReplication        *bool   `json:"sync_replication,omitempty"`
+	LvolGeometryEnabled         *bool   `json:"lvol_geometry_enabled,omitempty"`
+	MaxQueueSize                *int    `json:"max_queue_size,omitempty"`
+	MaxSubsys                   int     `json:"max_subsys"`
+	MdJournal                   *bool   `json:"md_journal,omitempty"`
+	MultiAttach                 *bool   `json:"multi_attach,omitempty"`
+	MultiAttachPreexportStandby *bool   `json:"multi_attach_preexport_standby,omitempty"`
+	MultiAttachWarmStandby      *bool   `json:"multi_attach_warm_standby,omitempty"`
+	Name                        *string `json:"name,omitempty"`
+	NodeLabelSuffix             *string `json:"node_label_suffix,omitempty"`
+	NvmfBasePort                *int    `json:"nvmf_base_port,omitempty"`
+	PageCopy                    *bool   `json:"page_copy,omitempty"`
+	PageSizeInBlocks            *int    `json:"page_size_in_blocks,omitempty"`
+	ProvCapCrit                 *int    `json:"prov_cap_crit,omitempty"`
+	ProvCapWarn                 *int    `json:"prov_cap_warn,omitempty"`
+	QpairCount                  *int    `json:"qpair_count,omitempty"`
+	RaidDevices                 *bool   `json:"raid_devices,omitempty"`
+	SingleNodeSeed              *bool   `json:"single_node_seed,omitempty"`
+	SnodeApiService             *string `json:"snode_api_service,omitempty"`
+	SpdkProxyService            *string `json:"spdk_proxy_service,omitempty"`
+	SpdkProxyTlsSecret          *string `json:"spdk_proxy_tls_secret,omitempty"`
+	SpdkVcpuCount               int     `json:"spdk_vcpu_count"`
+	StrictNodeAntiAffinity      *bool   `json:"strict_node_anti_affinity,omitempty"`
 }
 
 // ClusterParamsBlkSize defines model for ClusterParams.BlkSize.
@@ -2195,31 +2044,6 @@ type ConsistencyGroupSubsystemMoveVolumeDTO struct {
 	SourceNqn  *string `json:"source_nqn,omitempty"`
 	SourceNsid *int    `json:"source_nsid,omitempty"`
 	TargetNsid *int    `json:"target_nsid,omitempty"`
-}
-
-// ControlPlaneLeaseDTO defines model for ControlPlaneLeaseDTO.
-type ControlPlaneLeaseDTO struct {
-	Epoch      int    `json:"epoch"`
-	ExpiresAt  string `json:"expires_at"`
-	HolderHost string `json:"holder_host"`
-	HolderSite string `json:"holder_site"`
-	ReleasedBy string `json:"released_by"`
-	State      string `json:"state"`
-	StateSince string `json:"state_since"`
-}
-
-// ControlPlaneStatusDTO defines model for ControlPlaneStatusDTO.
-type ControlPlaneStatusDTO struct {
-	ClusterId             openapi_types.UUID    `json:"cluster_id"`
-	FdbDataState          string                `json:"fdb_data_state"`
-	FdbRegionLagSeconds   *float32              `json:"fdb_region_lag_seconds"`
-	LeaderSite            string                `json:"leader_site"`
-	Lease                 *ControlPlaneLeaseDTO `json:"lease"`
-	LocalSite             string                `json:"local_site"`
-	Mode                  string                `json:"mode"`
-	ModeReason            string                `json:"mode_reason"`
-	Sites                 []SiteReadinessDTO    `json:"sites"`
-	StretchedControlPlane bool                  `json:"stretched_control_plane"`
 }
 
 // DHCHAPRotationDTO The outcome of a manual DH-HMAC-CHAP key rotation.
@@ -2715,12 +2539,6 @@ type LandingResponse struct {
 // LandingResponseState defines model for LandingResponse.State.
 type LandingResponseState string
 
-// LeaderSiteParams defines model for LeaderSiteParams.
-type LeaderSiteParams struct {
-	Force *bool  `json:"force,omitempty"`
-	Site  string `json:"site"`
-}
-
 // LocatedManifestsInput Manifests that were read from one location, and that location.
 type LocatedManifestsInput struct {
 	// Location Where a backup's objects are, and how to interpret them. Never secret.
@@ -2748,18 +2566,7 @@ type ManagementNodeDTO struct {
 	Hostname string             `json:"hostname"`
 	Id       openapi_types.UUID `json:"id"`
 	Ip       string             `json:"ip"`
-	Site     *string            `json:"site,omitempty"`
 	Status   string             `json:"status"`
-}
-
-// ManagementNodeParams A control plane registering itself (docs/stretched-control-plane.md):
-// on Kubernetes the operator calls this from the joining site, where no
-// host exists to run “control-plane add“ on.
-type ManagementNodeParams struct {
-	ApiEndpoint *string `json:"api_endpoint,omitempty"`
-	MgmtIp      *string `json:"mgmt_ip,omitempty"`
-	Mode        *string `json:"mode,omitempty"`
-	Site        *string `json:"site,omitempty"`
 }
 
 // ManifestDataPlane How the objects are encoded, so a later format change is detectable.
@@ -2894,15 +2701,6 @@ type NetworkAttachment struct {
 	Name      string    `json:"name"`
 	Namespace *string   `json:"namespace,omitempty"`
 	Resource  *string   `json:"resource,omitempty"`
-}
-
-// NodeReachabilityDTO One node's answer to the storage-node monitor's management-address
-// probe, run once on demand (“GET /clusters/{id}/reachability“).
-type NodeReachabilityDTO struct {
-	Id        string `json:"id"`
-	MgmtIp    string `json:"mgmt_ip"`
-	Reachable bool   `json:"reachable"`
-	Site      string `json:"site"`
 }
 
 // NvmeConnectEntry defines model for NvmeConnectEntry.
@@ -3163,55 +2961,6 @@ type S3Credentials struct {
 // SecondaryTarget The kind of secondary store, numbered as the data plane's RPC expects.
 type SecondaryTarget int
 
-// SiteFenceTaskDTO A site fence in progress (the 202 answer of “fence“): the fence task,
-// also readable at “/clusters/{id}/tasks/{task_id}/“.
-type SiteFenceTaskDTO struct {
-	TaskId openapi_types.UUID `json:"task_id"`
-}
-
-// SiteNodeDTO A node of a site, as the site record lists it. “id“ is the storage
-// node's id (“StorageNodeDTO.id“).
-type SiteNodeDTO struct {
-	Id     string            `json:"id"`
-	MgmtIp string            `json:"mgmt_ip"`
-	Status SiteNodeDTOStatus `json:"status"`
-}
-
-// SiteNodeDTOStatus defines model for SiteNodeDTO.Status.
-type SiteNodeDTOStatus string
-
-// SiteReadinessDTO defines model for SiteReadinessDTO.
-type SiteReadinessDTO struct {
-	FailbackReady      bool     `json:"failback_ready"`
-	FdbDataState       string   `json:"fdb_data_state"`
-	FdbLagSeconds      *float32 `json:"fdb_lag_seconds"`
-	HoldsLease         bool     `json:"holds_lease"`
-	MgmtNodesOnline    int      `json:"mgmt_nodes_online"`
-	MgmtNodesTotal     int      `json:"mgmt_nodes_total"`
-	Problems           []string `json:"problems"`
-	Role               string   `json:"role"`
-	Site               string   `json:"site"`
-	StorageNodesOnline int      `json:"storage_nodes_online"`
-	StorageNodesTotal  int      `json:"storage_nodes_total"`
-}
-
-// SiteRecordDTO What the control plane records about one site of a sync-replication
-// cluster (“GET /clusters/{id}/sites/{site}/status“, and the 200 answers
-// of “fence“ / “unfence“): “lost“ when the cluster records it as its
-// lost site, “state“ that record's “lost_site_state“ (“draining“ /
-// “down“ written by the storage-node monitor, “fencing“ / “done“
-// by a fence), the latest site-level fence task, the site's nodes.
-type SiteRecordDTO struct {
-	FenceTaskId *openapi_types.UUID `json:"fence_task_id,omitempty"`
-	Lost        bool                `json:"lost"`
-	Nodes       []SiteNodeDTO       `json:"nodes"`
-	Site        string              `json:"site"`
-	State       SiteRecordDTOState  `json:"state"`
-}
-
-// SiteRecordDTOState defines model for SiteRecordDTO.State.
-type SiteRecordDTOState string
-
 // SnapshotBlocksDTO One page of a snapshot's allocated or changed byte ranges
 // (snapshot_metadata_controller).
 type SnapshotBlocksDTO struct {
@@ -3306,39 +3055,94 @@ type SourceVolume struct {
 	Record       map[string]interface{} `json:"record"`
 }
 
+// SpdkCoreAnalysisDTO What the SPDK launcher's gdb made of a crashed process's core.
+type SpdkCoreAnalysisDTO struct {
+	File    *string   `json:"file,omitempty"`
+	Frames  *[]string `json:"frames,omitempty"`
+	Message *string   `json:"message,omitempty"`
+	Signal  *string   `json:"signal,omitempty"`
+	State   string    `json:"state"`
+}
+
+// SpdkTerminationDTO One end of a node's SPDK process, with the evidence it was judged on.
+type SpdkTerminationDTO struct {
+	Backtrace       map[string]interface{}   `json:"backtrace"`
+	CapturedAt      string                   `json:"captured_at"`
+	Category        string                   `json:"category"`
+	Cause           string                   `json:"cause"`
+	ContainerReason string                   `json:"container_reason"`
+	CoreAnalysis    *SpdkCoreAnalysisDTO     `json:"core_analysis,omitempty"`
+	Cores           []map[string]interface{} `json:"cores"`
+	Detail          string                   `json:"detail"`
+	EndedAt         string                   `json:"ended_at"`
+	Events          []map[string]interface{} `json:"events"`
+	ExitCode        int                      `json:"exit_code"`
+	HostPath        string                   `json:"host_path"`
+	Id              string                   `json:"id"`
+	Image           string                   `json:"image"`
+	ImageId         string                   `json:"image_id"`
+	KillDetail      string                   `json:"kill_detail"`
+	KillReason      string                   `json:"kill_reason"`
+	Lines           []string                 `json:"lines"`
+	Missing         []string                 `json:"missing"`
+	Mode            string                   `json:"mode"`
+	NodeId          string                   `json:"node_id"`
+	Planned         bool                     `json:"planned"`
+	PodMessage      string                   `json:"pod_message"`
+	PodReason       string                   `json:"pod_reason"`
+	Signal          int                      `json:"signal"`
+	Signs           map[string]int           `json:"signs"`
+}
+
+// SpdkTerminationSummaryDTO The latest end of a node's SPDK process, as its agent recorded and
+// classified it (operator design-spdk-termination-capture.md §8.2).
+type SpdkTerminationSummaryDTO struct {
+	Category     string               `json:"category"`
+	Cause        string               `json:"cause"`
+	Core         *string              `json:"core,omitempty"`
+	CoreAnalysis *SpdkCoreAnalysisDTO `json:"core_analysis,omitempty"`
+	Detail       *string              `json:"detail,omitempty"`
+	EndedAt      *string              `json:"ended_at,omitempty"`
+	ExitCode     *int                 `json:"exit_code,omitempty"`
+	Id           string               `json:"id"`
+	ImageId      *string              `json:"image_id,omitempty"`
+	KillReason   *string              `json:"kill_reason,omitempty"`
+	Planned      *bool                `json:"planned,omitempty"`
+}
+
 // StorageNodeDTO defines model for StorageNodeDTO.
 type StorageNodeDTO struct {
-	Capacity          CapacityStatDTO         `json:"capacity"`
-	ClusterId         openapi_types.UUID      `json:"cluster_id"`
-	CpuPollerCount    int                     `json:"cpu_poller_count"`
-	CpuSpdkCount      int                     `json:"cpu_spdk_count"`
-	CpuTotalCount     int                     `json:"cpu_total_count"`
-	DeviceCount       int                     `json:"device_count"`
-	FailureDomain     int                     `json:"failure_domain"`
-	HealthCheck       *bool                   `json:"health_check"`
-	HostNqn           string                  `json:"host_nqn"`
-	Hostname          string                  `json:"hostname"`
-	HublvolPort       int                     `json:"hublvol_port"`
-	HugepageMemory    int                     `json:"hugepage_memory"`
-	Id                openapi_types.UUID      `json:"id"`
-	LvolSubsysPort    int                     `json:"lvol_subsys_port"`
-	Lvols             int                     `json:"lvols"`
-	LvolsMax          int                     `json:"lvols_max"`
-	Memory            int                     `json:"memory"`
-	MgmtIp            string                  `json:"mgmt_ip"`
-	NvmfPort          int                     `json:"nvmf_port"`
-	OnlineDeviceCount int                     `json:"online_device_count"`
-	RpcPort           int                     `json:"rpc_port"`
-	SecondaryNodeId   *openapi_types.UUID     `json:"secondary_node_id"`
-	Site              *string                 `json:"site,omitempty"`
-	SnapshotsMax      int                     `json:"snapshots_max"`
-	Socket            *int                    `json:"socket,omitempty"`
-	SpdkImage         *string                 `json:"spdk_image,omitempty"`
-	SpdkMem           int                     `json:"spdk_mem"`
-	SpdkProxyImage    *string                 `json:"spdk_proxy_image,omitempty"`
-	Status            StorageNodeDTOStatus    `json:"status"`
-	TertiaryNodeId    *openapi_types.UUID     `json:"tertiary_node_id,omitempty"`
-	Uptime            *openapi_types.Duration `json:"uptime"`
+	Capacity            CapacityStatDTO            `json:"capacity"`
+	ClusterId           openapi_types.UUID         `json:"cluster_id"`
+	CpuPollerCount      int                        `json:"cpu_poller_count"`
+	CpuSpdkCount        int                        `json:"cpu_spdk_count"`
+	CpuTotalCount       int                        `json:"cpu_total_count"`
+	DeviceCount         int                        `json:"device_count"`
+	FailureDomain       int                        `json:"failure_domain"`
+	HealthCheck         *bool                      `json:"health_check"`
+	HostNqn             string                     `json:"host_nqn"`
+	Hostname            string                     `json:"hostname"`
+	HublvolPort         int                        `json:"hublvol_port"`
+	HugepageMemory      int                        `json:"hugepage_memory"`
+	Id                  openapi_types.UUID         `json:"id"`
+	LastSpdkTermination *SpdkTerminationSummaryDTO `json:"last_spdk_termination,omitempty"`
+	LvolSubsysPort      int                        `json:"lvol_subsys_port"`
+	Lvols               int                        `json:"lvols"`
+	LvolsMax            int                        `json:"lvols_max"`
+	Memory              int                        `json:"memory"`
+	MgmtIp              string                     `json:"mgmt_ip"`
+	NvmfPort            int                        `json:"nvmf_port"`
+	OnlineDeviceCount   int                        `json:"online_device_count"`
+	RpcPort             int                        `json:"rpc_port"`
+	SecondaryNodeId     *openapi_types.UUID        `json:"secondary_node_id"`
+	SnapshotsMax        int                        `json:"snapshots_max"`
+	Socket              *int                       `json:"socket,omitempty"`
+	SpdkImage           *string                    `json:"spdk_image,omitempty"`
+	SpdkMem             int                        `json:"spdk_mem"`
+	SpdkProxyImage      *string                    `json:"spdk_proxy_image,omitempty"`
+	Status              StorageNodeDTOStatus       `json:"status"`
+	TertiaryNodeId      *openapi_types.UUID        `json:"tertiary_node_id,omitempty"`
+	Uptime              *openapi_types.Duration    `json:"uptime"`
 }
 
 // StorageNodeDTOStatus defines model for StorageNodeDTO.Status.
@@ -3365,10 +3169,8 @@ type StorageNodeParams struct {
 	Namespace           *string              `json:"namespace,omitempty"`
 	Networks            *[]NetworkAttachment `json:"networks,omitempty"`
 	NodeAddress         string               `json:"node_address"`
-	NodeIp              *string              `json:"node_ip,omitempty"`
 	Partitions          *int                 `json:"partitions,omitempty"`
 	PodNetwork          *bool                `json:"pod_network,omitempty"`
-	Site                *string              `json:"site,omitempty"`
 	SpdkDebug           *bool                `json:"spdk_debug,omitempty"`
 	SpdkImage           *string              `json:"spdk_image,omitempty"`
 	SpdkProxyImage      *string              `json:"spdk_proxy_image,omitempty"`
@@ -3421,41 +3223,6 @@ type StoragePoolParams struct {
 	Name                   string                  `json:"name"`
 	PoolMax                *int                    `json:"pool_max,omitempty"`
 	VolumeMaxSize          *int                    `json:"volume_max_size,omitempty"`
-}
-
-// SyncReplicationStatusDTO The sync-replication status of a volume or consistency group seen from
-// one site (“GET .../replication/sync-status?site=“).
-//
-// Everything but “role“ is cluster-wide (the worst over every LVS), so
-// every volume and group answers the same: csi-addons' GetReplicationStatus
-// (“state“, “last_replicated_at“, “lag_seconds“, “bytes_behind“,
-// “diverged“) and GetSecondaryReadiness (“peer_ready = completed and not
-// degraded and not resyncing“).
-type SyncReplicationStatusDTO struct {
-	BytesBehind      *int                          `json:"bytes_behind,omitempty"`
-	Completed        bool                          `json:"completed"`
-	Degraded         bool                          `json:"degraded"`
-	Diverged         bool                          `json:"diverged"`
-	LagSeconds       *int                          `json:"lag_seconds,omitempty"`
-	LastReplicatedAt *time.Time                    `json:"last_replicated_at,omitempty"`
-	PeerReady        bool                          `json:"peer_ready"`
-	Resyncing        bool                          `json:"resyncing"`
-	Role             SyncReplicationStatusDTORole  `json:"role"`
-	Site             string                        `json:"site"`
-	State            SyncReplicationStatusDTOState `json:"state"`
-}
-
-// SyncReplicationStatusDTORole defines model for SyncReplicationStatusDTO.Role.
-type SyncReplicationStatusDTORole string
-
-// SyncReplicationStatusDTOState defines model for SyncReplicationStatusDTO.State.
-type SyncReplicationStatusDTOState string
-
-// TakeoverParams defines model for TakeoverParams.
-type TakeoverParams struct {
-	ConfirmSiteDown string  `json:"confirm_site_down"`
-	Operator        *string `json:"operator,omitempty"`
-	Site            string  `json:"site"`
 }
 
 // TargetParams defines model for TargetParams.
@@ -3520,7 +3287,6 @@ type UnresolvedBackupConfig struct {
 // UpdatableClusterParameters defines model for UpdatableClusterParameters.
 type UpdatableClusterParameters struct {
 	BackupConfig            *UnresolvedBackupConfig                            `json:"backup_config,omitempty"`
-	LeaderSite              *string                                            `json:"leader_site,omitempty"`
 	Name                    *string                                            `json:"name,omitempty"`
 	TwoNodeArbitration      *bool                                              `json:"two_node_arbitration,omitempty"`
 	TwoNodeFencingAuthority *UpdatableClusterParametersTwoNodeFencingAuthority `json:"two_node_fencing_authority,omitempty"`
@@ -3695,7 +3461,6 @@ type UnderscoreCreateParams struct {
 	PvcName               *string                     `json:"pvc_name,omitempty"`
 	ReplicationClusterId  *string                     `json:"replication_cluster_id,omitempty"`
 	ReplicationPolicy     *string                     `json:"replication_policy,omitempty"`
-	Site                  *string                     `json:"site,omitempty"`
 	Size                  int                         `json:"size"`
 }
 
@@ -3976,31 +3741,8 @@ type ClustersConsistencyGroupsListApiV2ClustersClusterIdConsistencyGroupsGetPara
 
 // ClustersConsistencyGroupsReplicationDemoteApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationDemotePostParams defines parameters for ClustersConsistencyGroupsReplicationDemoteApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationDemotePost.
 type ClustersConsistencyGroupsReplicationDemoteApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationDemotePostParams struct {
-	// Site Sync replication: the site the caller acts from
-	Site *string `form:"site,omitempty" json:"site,omitempty"`
-
 	// Superseded The caller says the volume or group was failed over elsewhere: fence it and stop its replication, with no demote cut
 	Superseded *bool `form:"superseded,omitempty" json:"superseded,omitempty"`
-}
-
-// ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPostParams defines parameters for ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPost.
-type ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPostParams struct {
-	Planned *bool `form:"planned,omitempty" json:"planned,omitempty"`
-
-	// Site Sync replication: the site the caller acts from
-	Site *string `form:"site,omitempty" json:"site,omitempty"`
-}
-
-// ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGetParams defines parameters for ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGet.
-type ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGetParams struct {
-	// Site Sync replication: the site the caller acts from
-	Site *string `form:"site,omitempty" json:"site,omitempty"`
-}
-
-// ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGetParams defines parameters for ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGet.
-type ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGetParams struct {
-	// Site Sync replication: the site the caller acts from
-	Site *string `form:"site,omitempty" json:"site,omitempty"`
 }
 
 // ClustersConsistencyGroupsSnapshotsTakeApiV2ClustersClusterIdConsistencyGroupsGroupIdSnapshotsPostJSONBody defines parameters for ClustersConsistencyGroupsSnapshotsTakeApiV2ClustersClusterIdConsistencyGroupsGroupIdSnapshotsPost.
@@ -4026,15 +3768,6 @@ type ClustersLogsApiV2ClustersClusterIdLogsGetParams struct {
 
 	// Watch Stream state changes as Server-Sent Events instead of returning a plain response: a `snapshot` event with the current state first, then `created`/`updated`/`deleted` events carrying the full resource representation. A `deleted` event carries the resource's final state when it is still retrievable (e.g. a volume whose status became `deleted`), or an empty object once it is gone entirely. Streams do not support resume; reconnecting clients receive a fresh snapshot. Changes written by pre-upgrade components may take up to 30 seconds to appear.
 	Watch *bool `form:"watch,omitempty" json:"watch,omitempty"`
-}
-
-// ClustersReachabilityApiV2ClustersClusterIdReachabilityGetParams defines parameters for ClustersReachabilityApiV2ClustersClusterIdReachabilityGet.
-type ClustersReachabilityApiV2ClustersClusterIdReachabilityGetParams struct {
-	// Site Sync replication: only the nodes of this site
-	Site *string `form:"site,omitempty" json:"site,omitempty"`
-
-	// Address Probe these management addresses (IP literals, repeatable, at most 64) instead of the nodes; not with site
-	Address *[]string `form:"address,omitempty" json:"address,omitempty"`
 }
 
 // ClustersReplicationPoliciesCreateApiV2ClustersClusterIdReplicationPoliciesPostParams defines parameters for ClustersReplicationPoliciesCreateApiV2ClustersClusterIdReplicationPoliciesPost.
@@ -4139,6 +3872,11 @@ type ClustersStorageNodesPrepareRemovalApiV2ClustersClusterIdStorageNodesStorage
 type ClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageNodeIdShutdownPostParams struct {
 	Force   *bool `form:"force,omitempty" json:"force,omitempty"`
 	Restart *bool `form:"restart,omitempty" json:"restart,omitempty"`
+}
+
+// ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetParams defines parameters for ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGet.
+type ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetParams struct {
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // ClustersStorageNodesSuspendApiV2ClustersClusterIdStorageNodesStorageNodeIdSuspendPostParams defines parameters for ClustersStorageNodesSuspendApiV2ClustersClusterIdStorageNodesStorageNodeIdSuspendPost.
@@ -4252,9 +3990,6 @@ type ClustersStoragePoolsVolumesReplicationCommitApiV2ClustersClusterIdStoragePo
 
 // ClustersStoragePoolsVolumesReplicationDemoteApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationDemotePostParams defines parameters for ClustersStoragePoolsVolumesReplicationDemoteApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationDemotePost.
 type ClustersStoragePoolsVolumesReplicationDemoteApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationDemotePostParams struct {
-	// Site Sync replication: the site the caller acts from
-	Site *string `form:"site,omitempty" json:"site,omitempty"`
-
 	// Superseded The caller says the volume or group was failed over elsewhere: fence it and stop its replication, with no demote cut
 	Superseded *bool `form:"superseded,omitempty" json:"superseded,omitempty"`
 }
@@ -4263,25 +3998,10 @@ type ClustersStoragePoolsVolumesReplicationDemoteApiV2ClustersClusterIdStoragePo
 type ClustersStoragePoolsVolumesReplicationFailoverApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationFailoverPostParams struct {
 	Generation *int  `form:"generation,omitempty" json:"generation,omitempty"`
 	Planned    *bool `form:"planned,omitempty" json:"planned,omitempty"`
-
-	// Site Sync replication: the site the caller acts from
-	Site *string `form:"site,omitempty" json:"site,omitempty"`
 }
 
 // ClustersStoragePoolsVolumesReplicationStartApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStartPostJSONBody defines parameters for ClustersStoragePoolsVolumesReplicationStartApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStartPost.
 type ClustersStoragePoolsVolumesReplicationStartApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStartPostJSONBody = ReplicationStartParams
-
-// ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGetParams defines parameters for ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGet.
-type ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGetParams struct {
-	// Site Sync replication: the site the caller acts from
-	Site *string `form:"site,omitempty" json:"site,omitempty"`
-}
-
-// ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGetParams defines parameters for ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGet.
-type ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGetParams struct {
-	// Site Sync replication: the site the caller acts from
-	Site *string `form:"site,omitempty" json:"site,omitempty"`
-}
 
 // ClustersSubsystemsMigrationsListApiV2ClustersClusterIdSubsystemsNqnMigrationsGet200JSONResponseBody_Item defines parameters for ClustersSubsystemsMigrationsListApiV2ClustersClusterIdSubsystemsNqnMigrationsGet.
 type ClustersSubsystemsMigrationsListApiV2ClustersClusterIdSubsystemsNqnMigrationsGet200JSONResponseBody_Item struct {
@@ -4317,15 +4037,6 @@ type ClustersTasksDetailApiV2ClustersClusterIdTasksTaskIdGetParams struct {
 type ManagementNodesListApiV2ManagementNodesGetParams struct {
 	ClusterId openapi_types.UUID `form:"cluster_id" json:"cluster_id"`
 }
-
-// ManagementNodesCreateApiV2ManagementNodesPostParams defines parameters for ManagementNodesCreateApiV2ManagementNodesPost.
-type ManagementNodesCreateApiV2ManagementNodesPostParams struct {
-	ResponseFormat *ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormat `form:"response-format,omitempty" json:"response-format,omitempty"`
-	ClusterId      openapi_types.UUID                                                 `form:"cluster_id" json:"cluster_id"`
-}
-
-// ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormat defines parameters for ManagementNodesCreateApiV2ManagementNodesPost.
-type ManagementNodesCreateApiV2ManagementNodesPostParamsResponseFormat string
 
 // ManagementNodeDetailApiV2ManagementNodesManagementNodeIdGetParams defines parameters for ManagementNodeDetailApiV2ManagementNodesManagementNodeIdGet.
 type ManagementNodeDetailApiV2ManagementNodesManagementNodeIdGetParams struct {
@@ -4439,12 +4150,6 @@ type ClustersConsistencyGroupsSubsystemMovesMoveApiV2ClustersClusterIdConsistenc
 // ClustersConsistencyGroupsSubsystemMovesPrepareApiV2ClustersClusterIdConsistencyGroupsGroupIdSubsystemMovesMoveIdPreparePostJSONRequestBody defines body for ClustersConsistencyGroupsSubsystemMovesPrepareApiV2ClustersClusterIdConsistencyGroupsGroupIdSubsystemMovesMoveIdPreparePost for application/json ContentType.
 type ClustersConsistencyGroupsSubsystemMovesPrepareApiV2ClustersClusterIdConsistencyGroupsGroupIdSubsystemMovesMoveIdPreparePostJSONRequestBody = ClustersConsistencyGroupsSubsystemMovesPrepareApiV2ClustersClusterIdConsistencyGroupsGroupIdSubsystemMovesMoveIdPreparePostJSONBody
 
-// ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostJSONRequestBody defines body for ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePost for application/json ContentType.
-type ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePostJSONRequestBody = LeaderSiteParams
-
-// ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostJSONRequestBody defines body for ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPost for application/json ContentType.
-type ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPostJSONRequestBody = TakeoverParams
-
 // ClustersMigrationPlansCreateApiV2ClustersClusterIdMigrationPlansPostJSONRequestBody defines body for ClustersMigrationPlansCreateApiV2ClustersClusterIdMigrationPlansPost for application/json ContentType.
 type ClustersMigrationPlansCreateApiV2ClustersClusterIdMigrationPlansPostJSONRequestBody = PlanParams
 
@@ -4513,9 +4218,6 @@ type ClustersSubsystemsMigrationsContinueApiV2ClustersClusterIdSubsystemsNqnMigr
 
 // ClustersUpgradeApiV2ClustersClusterIdUpdatePostJSONRequestBody defines body for ClustersUpgradeApiV2ClustersClusterIdUpdatePost for application/json ContentType.
 type ClustersUpgradeApiV2ClustersClusterIdUpdatePostJSONRequestBody = UnderscoreUpdateParams
-
-// ManagementNodesCreateApiV2ManagementNodesPostJSONRequestBody defines body for ManagementNodesCreateApiV2ManagementNodesPost for application/json ContentType.
-type ManagementNodesCreateApiV2ManagementNodesPostJSONRequestBody = ManagementNodeParams
 
 // AsUnderscoreCreateParams returns the union data inside the RootModelUnionCreateParamsCloneParams as a UnderscoreCreateParams
 func (t RootModelUnionCreateParamsCloneParams) AsUnderscoreCreateParams() (UnderscoreCreateParams, error) {
@@ -4953,9 +4655,6 @@ func (t *ClustersSubsystemsMigrationsDetailApiV2ClustersClusterIdSubsystemsNqnMi
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
-	// FdbDatacentersApiV2MetaFdbDatacentersGet Fdb Datacenters
-	// (GET /api/v2/_meta/fdb-datacenters)
-	FdbDatacentersApiV2MetaFdbDatacentersGet(w http.ResponseWriter, r *http.Request)
 	// HealthApiV2MetaHealthGet Health
 	// (GET /api/v2/_meta/health)
 	HealthApiV2MetaHealthGet(w http.ResponseWriter, r *http.Request)
@@ -5169,16 +4868,13 @@ type ServerInterface interface {
 	ClustersConsistencyGroupsReplicationFailbackApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailbackPost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, groupId openapi_types.UUID)
 	// ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPost Clusters:Consistency-Groups:Replication:Failover
 	// (POST /api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/replication/failover)
-	ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, groupId openapi_types.UUID, params ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPostParams)
+	ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, groupId openapi_types.UUID)
 	// ClustersConsistencyGroupsReplicationResolutionApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationResolutionGet Clusters:Consistency-Groups:Replication:Resolution
 	// (GET /api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/replication/resolution)
 	ClustersConsistencyGroupsReplicationResolutionApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationResolutionGet(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, groupId openapi_types.UUID)
 	// ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGet Clusters:Consistency-Groups:Replication:Status
 	// (GET /api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/replication/status)
-	ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGet(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, groupId openapi_types.UUID, params ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGetParams)
-	// ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGet Clusters:Consistency-Groups:Replication:Sync-Status
-	// (GET /api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/replication/sync-status)
-	ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGet(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, groupId openapi_types.UUID, params ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGetParams)
+	ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGet(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, groupId openapi_types.UUID)
 	// ClustersConsistencyGroupsSnapshotsListApiV2ClustersClusterIdConsistencyGroupsGroupIdSnapshotsGet Clusters:Consistency-Groups:Snapshots:List
 	// (GET /api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/snapshots)
 	ClustersConsistencyGroupsSnapshotsListApiV2ClustersClusterIdConsistencyGroupsGroupIdSnapshotsGet(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, groupId openapi_types.UUID)
@@ -5209,15 +4905,6 @@ type ServerInterface interface {
 	// ClustersConsistencyGroupsSubsystemMovesRollbackApiV2ClustersClusterIdConsistencyGroupsGroupIdSubsystemMovesMoveIdRollbackPost Clusters:Consistency-Groups:Subsystem-Moves:Rollback
 	// (POST /api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/subsystem-moves/{move_id}/rollback)
 	ClustersConsistencyGroupsSubsystemMovesRollbackApiV2ClustersClusterIdConsistencyGroupsGroupIdSubsystemMovesMoveIdRollbackPost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, groupId openapi_types.UUID, moveId string)
-	// ClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGet Clusters:Control-Plane:Status
-	// (GET /api/v2/clusters/{cluster_id}/control-plane/)
-	ClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGet(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID)
-	// ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePost Clusters:Control-Plane:Leader-Site
-	// (POST /api/v2/clusters/{cluster_id}/control-plane/leader-site)
-	ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID)
-	// ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPost Clusters:Control-Plane:Takeover
-	// (POST /api/v2/clusters/{cluster_id}/control-plane/takeover)
-	ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID)
 	// ClustersExpandApiV2ClustersClusterIdExpandPost Clusters:Expand
 	// (POST /api/v2/clusters/{cluster_id}/expand)
 	ClustersExpandApiV2ClustersClusterIdExpandPost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID)
@@ -5248,9 +4935,6 @@ type ServerInterface interface {
 	// ClustersQosSetApiV2ClustersClusterIdQosPut Clusters:Qos:Set
 	// (PUT /api/v2/clusters/{cluster_id}/qos/)
 	ClustersQosSetApiV2ClustersClusterIdQosPut(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID)
-	// ClustersReachabilityApiV2ClustersClusterIdReachabilityGet Clusters:Reachability
-	// (GET /api/v2/clusters/{cluster_id}/reachability)
-	ClustersReachabilityApiV2ClustersClusterIdReachabilityGet(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, params ClustersReachabilityApiV2ClustersClusterIdReachabilityGetParams)
 	// ClustersRebalanceApiV2ClustersClusterIdRebalancePost Clusters:Rebalance
 	// (POST /api/v2/clusters/{cluster_id}/rebalance)
 	ClustersRebalanceApiV2ClustersClusterIdRebalancePost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID)
@@ -5302,15 +4986,6 @@ type ServerInterface interface {
 	// ClustersShutdownApiV2ClustersClusterIdShutdownPost Clusters:Shutdown
 	// (POST /api/v2/clusters/{cluster_id}/shutdown)
 	ClustersShutdownApiV2ClustersClusterIdShutdownPost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID)
-	// ClustersSitesFenceApiV2ClustersClusterIdSitesSiteFencePost Clusters:Sites:Fence
-	// (POST /api/v2/clusters/{cluster_id}/sites/{site}/fence)
-	ClustersSitesFenceApiV2ClustersClusterIdSitesSiteFencePost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, site string)
-	// ClustersSitesStatusApiV2ClustersClusterIdSitesSiteStatusGet Clusters:Sites:Status
-	// (GET /api/v2/clusters/{cluster_id}/sites/{site}/status)
-	ClustersSitesStatusApiV2ClustersClusterIdSitesSiteStatusGet(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, site string)
-	// ClustersSitesUnfenceApiV2ClustersClusterIdSitesSiteUnfencePost Clusters:Sites:Unfence
-	// (POST /api/v2/clusters/{cluster_id}/sites/{site}/unfence)
-	ClustersSitesUnfenceApiV2ClustersClusterIdSitesSiteUnfencePost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, site string)
 	// ClustersStartApiV2ClustersClusterIdStartPost Clusters:Start
 	// (POST /api/v2/clusters/{cluster_id}/start)
 	ClustersStartApiV2ClustersClusterIdStartPost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID)
@@ -5401,6 +5076,9 @@ type ServerInterface interface {
 	// ClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageNodeIdShutdownPost Clusters:Storage-Nodes:Shutdown
 	// (POST /api/v2/clusters/{cluster_id}/storage-nodes/{storage_node_id}/shutdown)
 	ClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageNodeIdShutdownPost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, storageNodeId openapi_types.UUID, params ClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageNodeIdShutdownPostParams)
+	// ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGet Clusters:Storage-Nodes:Spdk-Terminations
+	// (GET /api/v2/clusters/{cluster_id}/storage-nodes/{storage_node_id}/spdk-terminations)
+	ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGet(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, storageNodeId openapi_types.UUID, params ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetParams)
 	// ClustersStorageNodesStartApiV2ClustersClusterIdStorageNodesStorageNodeIdStartPost Clusters:Storage-Nodes:Start
 	// (POST /api/v2/clusters/{cluster_id}/storage-nodes/{storage_node_id}/start)
 	ClustersStorageNodesStartApiV2ClustersClusterIdStorageNodesStorageNodeIdStartPost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, storageNodeId openapi_types.UUID)
@@ -5526,13 +5204,10 @@ type ServerInterface interface {
 	ClustersStoragePoolsVolumesReplicationStartApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStartPost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, poolId openapi_types.UUID, volumeId openapi_types.UUID)
 	// ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGet Clusters:Storage-Pools:Volumes:Replication:Status
 	// (GET /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/volumes/{volume_id}/replication/status)
-	ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGet(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, poolId openapi_types.UUID, volumeId openapi_types.UUID, params ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGetParams)
+	ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGet(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, poolId openapi_types.UUID, volumeId openapi_types.UUID)
 	// ClustersStoragePoolsVolumesReplicationStopApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStopPost Clusters:Storage-Pools:Volumes:Replication:Stop
 	// (POST /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/volumes/{volume_id}/replication/stop)
 	ClustersStoragePoolsVolumesReplicationStopApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStopPost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, poolId openapi_types.UUID, volumeId openapi_types.UUID)
-	// ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGet Clusters:Storage-Pools:Volumes:Replication:Sync-Status
-	// (GET /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/volumes/{volume_id}/replication/sync-status)
-	ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGet(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, poolId openapi_types.UUID, volumeId openapi_types.UUID, params ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGetParams)
 	// ClustersStoragePoolsVolumesReplicationTasksApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationTasksGet Clusters:Storage-Pools:Volumes:Replication:Tasks
 	// (GET /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/volumes/{volume_id}/replication/tasks)
 	ClustersStoragePoolsVolumesReplicationTasksApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationTasksGet(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, poolId openapi_types.UUID, volumeId openapi_types.UUID)
@@ -5584,9 +5259,6 @@ type ServerInterface interface {
 	// ManagementNodesListApiV2ManagementNodesGet Management Nodes:List
 	// (GET /api/v2/management-nodes/)
 	ManagementNodesListApiV2ManagementNodesGet(w http.ResponseWriter, r *http.Request, params ManagementNodesListApiV2ManagementNodesGetParams)
-	// ManagementNodesCreateApiV2ManagementNodesPost Management Nodes:Create
-	// (POST /api/v2/management-nodes/)
-	ManagementNodesCreateApiV2ManagementNodesPost(w http.ResponseWriter, r *http.Request, params ManagementNodesCreateApiV2ManagementNodesPostParams)
 	// ManagementNodeDetailApiV2ManagementNodesManagementNodeIdGet Management Node:Detail
 	// (GET /api/v2/management-nodes/{management_node_id}/)
 	ManagementNodeDetailApiV2ManagementNodesManagementNodeIdGet(w http.ResponseWriter, r *http.Request, managementNodeId openapi_types.UUID, params ManagementNodeDetailApiV2ManagementNodesManagementNodeIdGetParams)
@@ -5600,20 +5272,6 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
-
-// FdbDatacentersApiV2MetaFdbDatacentersGet operation middleware
-func (siw *ServerInterfaceWrapper) FdbDatacentersApiV2MetaFdbDatacentersGet(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.FdbDatacentersApiV2MetaFdbDatacentersGet(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
 
 // HealthApiV2MetaHealthGet operation middleware
 func (siw *ServerInterfaceWrapper) HealthApiV2MetaHealthGet(w http.ResponseWriter, r *http.Request) {
@@ -7889,19 +7547,6 @@ func (siw *ServerInterfaceWrapper) ClustersConsistencyGroupsReplicationDemoteApi
 	// Parameter object where we will unmarshal all parameters from the context
 	var params ClustersConsistencyGroupsReplicationDemoteApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationDemotePostParams
 
-	// ------------- Optional query parameter "site" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "site", r.URL.Query(), &params.Site, runtime.BindQueryParameterOptions{Type: "", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "site"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "site", Err: err})
-		}
-		return
-	}
-
 	// ------------- Optional query parameter "superseded" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "superseded", r.URL.Query(), &params.Superseded, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
@@ -7985,37 +7630,8 @@ func (siw *ServerInterfaceWrapper) ClustersConsistencyGroupsReplicationFailoverA
 		return
 	}
 
-	// Parameter object where we will unmarshal all parameters from the context
-	var params ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPostParams
-
-	// ------------- Optional query parameter "planned" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "planned", r.URL.Query(), &params.Planned, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "planned"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "planned", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "site" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "site", r.URL.Query(), &params.Site, runtime.BindQueryParameterOptions{Type: "", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "site"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "site", Err: err})
-		}
-		return
-	}
-
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPost(w, r, clusterId, groupId, params)
+		siw.Handler.ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPost(w, r, clusterId, groupId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -8084,75 +7700,8 @@ func (siw *ServerInterfaceWrapper) ClustersConsistencyGroupsReplicationStatusApi
 		return
 	}
 
-	// Parameter object where we will unmarshal all parameters from the context
-	var params ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGetParams
-
-	// ------------- Optional query parameter "site" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "site", r.URL.Query(), &params.Site, runtime.BindQueryParameterOptions{Type: "", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "site"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "site", Err: err})
-		}
-		return
-	}
-
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGet(w, r, clusterId, groupId, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGet operation middleware
-func (siw *ServerInterfaceWrapper) ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGet(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "cluster_id" -------------
-	var clusterId openapi_types.UUID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "cluster_id", r.PathValue("cluster_id"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cluster_id", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "group_id" -------------
-	var groupId openapi_types.UUID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "group_id", r.PathValue("group_id"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group_id", Err: err})
-		return
-	}
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGetParams
-
-	// ------------- Optional query parameter "site" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "site", r.URL.Query(), &params.Site, runtime.BindQueryParameterOptions{Type: "", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "site"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "site", Err: err})
-		}
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGet(w, r, clusterId, groupId, params)
+		siw.Handler.ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGet(w, r, clusterId, groupId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -8575,84 +8124,6 @@ func (siw *ServerInterfaceWrapper) ClustersConsistencyGroupsSubsystemMovesRollba
 	handler.ServeHTTP(w, r)
 }
 
-// ClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGet operation middleware
-func (siw *ServerInterfaceWrapper) ClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGet(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "cluster_id" -------------
-	var clusterId openapi_types.UUID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "cluster_id", r.PathValue("cluster_id"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cluster_id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGet(w, r, clusterId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePost operation middleware
-func (siw *ServerInterfaceWrapper) ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePost(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "cluster_id" -------------
-	var clusterId openapi_types.UUID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "cluster_id", r.PathValue("cluster_id"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cluster_id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePost(w, r, clusterId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPost operation middleware
-func (siw *ServerInterfaceWrapper) ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPost(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "cluster_id" -------------
-	var clusterId openapi_types.UUID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "cluster_id", r.PathValue("cluster_id"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cluster_id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPost(w, r, clusterId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // ClustersExpandApiV2ClustersClusterIdExpandPost operation middleware
 func (siw *ServerInterfaceWrapper) ClustersExpandApiV2ClustersClusterIdExpandPost(w http.ResponseWriter, r *http.Request) {
 
@@ -8996,61 +8467,6 @@ func (siw *ServerInterfaceWrapper) ClustersQosSetApiV2ClustersClusterIdQosPut(w 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ClustersQosSetApiV2ClustersClusterIdQosPut(w, r, clusterId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ClustersReachabilityApiV2ClustersClusterIdReachabilityGet operation middleware
-func (siw *ServerInterfaceWrapper) ClustersReachabilityApiV2ClustersClusterIdReachabilityGet(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "cluster_id" -------------
-	var clusterId openapi_types.UUID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "cluster_id", r.PathValue("cluster_id"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cluster_id", Err: err})
-		return
-	}
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params ClustersReachabilityApiV2ClustersClusterIdReachabilityGetParams
-
-	// ------------- Optional query parameter "site" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "site", r.URL.Query(), &params.Site, runtime.BindQueryParameterOptions{Type: "", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "site"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "site", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "address" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "address", r.URL.Query(), &params.Address, runtime.BindQueryParameterOptions{Type: "", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "address"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "address", Err: err})
-		}
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ClustersReachabilityApiV2ClustersClusterIdReachabilityGet(w, r, clusterId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9642,111 +9058,6 @@ func (siw *ServerInterfaceWrapper) ClustersShutdownApiV2ClustersClusterIdShutdow
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ClustersShutdownApiV2ClustersClusterIdShutdownPost(w, r, clusterId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ClustersSitesFenceApiV2ClustersClusterIdSitesSiteFencePost operation middleware
-func (siw *ServerInterfaceWrapper) ClustersSitesFenceApiV2ClustersClusterIdSitesSiteFencePost(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "cluster_id" -------------
-	var clusterId openapi_types.UUID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "cluster_id", r.PathValue("cluster_id"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cluster_id", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "site" -------------
-	var site string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "site", r.PathValue("site"), &site, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "site", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ClustersSitesFenceApiV2ClustersClusterIdSitesSiteFencePost(w, r, clusterId, site)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ClustersSitesStatusApiV2ClustersClusterIdSitesSiteStatusGet operation middleware
-func (siw *ServerInterfaceWrapper) ClustersSitesStatusApiV2ClustersClusterIdSitesSiteStatusGet(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "cluster_id" -------------
-	var clusterId openapi_types.UUID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "cluster_id", r.PathValue("cluster_id"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cluster_id", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "site" -------------
-	var site string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "site", r.PathValue("site"), &site, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "site", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ClustersSitesStatusApiV2ClustersClusterIdSitesSiteStatusGet(w, r, clusterId, site)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ClustersSitesUnfenceApiV2ClustersClusterIdSitesSiteUnfencePost operation middleware
-func (siw *ServerInterfaceWrapper) ClustersSitesUnfenceApiV2ClustersClusterIdSitesSiteUnfencePost(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "cluster_id" -------------
-	var clusterId openapi_types.UUID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "cluster_id", r.PathValue("cluster_id"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cluster_id", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "site" -------------
-	var site string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "site", r.PathValue("site"), &site, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "site", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ClustersSitesUnfenceApiV2ClustersClusterIdSitesSiteUnfencePost(w, r, clusterId, site)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -11157,6 +10468,57 @@ func (siw *ServerInterfaceWrapper) ClustersStorageNodesShutdownApiV2ClustersClus
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageNodeIdShutdownPost(w, r, clusterId, storageNodeId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGet operation middleware
+func (siw *ServerInterfaceWrapper) ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGet(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "cluster_id" -------------
+	var clusterId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "cluster_id", r.PathValue("cluster_id"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cluster_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "storage_node_id" -------------
+	var storageNodeId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "storage_node_id", r.PathValue("storage_node_id"), &storageNodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "storage_node_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGetParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGet(w, r, clusterId, storageNodeId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -13020,19 +12382,6 @@ func (siw *ServerInterfaceWrapper) ClustersStoragePoolsVolumesReplicationDemoteA
 	// Parameter object where we will unmarshal all parameters from the context
 	var params ClustersStoragePoolsVolumesReplicationDemoteApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationDemotePostParams
 
-	// ------------- Optional query parameter "site" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "site", r.URL.Query(), &params.Site, runtime.BindQueryParameterOptions{Type: "", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "site"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "site", Err: err})
-		}
-		return
-	}
-
 	// ------------- Optional query parameter "superseded" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "superseded", r.URL.Query(), &params.Superseded, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
@@ -13163,19 +12512,6 @@ func (siw *ServerInterfaceWrapper) ClustersStoragePoolsVolumesReplicationFailove
 		return
 	}
 
-	// ------------- Optional query parameter "site" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "site", r.URL.Query(), &params.Site, runtime.BindQueryParameterOptions{Type: "", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "site"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "site", Err: err})
-		}
-		return
-	}
-
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ClustersStoragePoolsVolumesReplicationFailoverApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationFailoverPost(w, r, clusterId, poolId, volumeId, params)
 	}))
@@ -13264,24 +12600,8 @@ func (siw *ServerInterfaceWrapper) ClustersStoragePoolsVolumesReplicationStatusA
 		return
 	}
 
-	// Parameter object where we will unmarshal all parameters from the context
-	var params ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGetParams
-
-	// ------------- Optional query parameter "site" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "site", r.URL.Query(), &params.Site, runtime.BindQueryParameterOptions{Type: "", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "site"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "site", Err: err})
-		}
-		return
-	}
-
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGet(w, r, clusterId, poolId, volumeId, params)
+		siw.Handler.ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGet(w, r, clusterId, poolId, volumeId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -13326,66 +12646,6 @@ func (siw *ServerInterfaceWrapper) ClustersStoragePoolsVolumesReplicationStopApi
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ClustersStoragePoolsVolumesReplicationStopApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStopPost(w, r, clusterId, poolId, volumeId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGet operation middleware
-func (siw *ServerInterfaceWrapper) ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGet(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "cluster_id" -------------
-	var clusterId openapi_types.UUID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "cluster_id", r.PathValue("cluster_id"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cluster_id", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "pool_id" -------------
-	var poolId openapi_types.UUID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "pool_id", r.PathValue("pool_id"), &poolId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "pool_id", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "volume_id" -------------
-	var volumeId openapi_types.UUID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "volume_id", r.PathValue("volume_id"), &volumeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "volume_id", Err: err})
-		return
-	}
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGetParams
-
-	// ------------- Optional query parameter "site" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "site", r.URL.Query(), &params.Site, runtime.BindQueryParameterOptions{Type: "", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "site"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "site", Err: err})
-		}
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGet(w, r, clusterId, poolId, volumeId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -14099,52 +13359,6 @@ func (siw *ServerInterfaceWrapper) ManagementNodesListApiV2ManagementNodesGet(w 
 	handler.ServeHTTP(w, r)
 }
 
-// ManagementNodesCreateApiV2ManagementNodesPost operation middleware
-func (siw *ServerInterfaceWrapper) ManagementNodesCreateApiV2ManagementNodesPost(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params ManagementNodesCreateApiV2ManagementNodesPostParams
-
-	// ------------- Optional query parameter "response-format" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "response-format", r.URL.Query(), &params.ResponseFormat, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "response-format"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "response-format", Err: err})
-		}
-		return
-	}
-
-	// ------------- Required query parameter "cluster_id" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, true, "cluster_id", r.URL.Query(), &params.ClusterId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cluster_id"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cluster_id", Err: err})
-		}
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ManagementNodesCreateApiV2ManagementNodesPost(w, r, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // ManagementNodeDetailApiV2ManagementNodesManagementNodeIdGet operation middleware
 func (siw *ServerInterfaceWrapper) ManagementNodeDetailApiV2ManagementNodesManagementNodeIdGet(w http.ResponseWriter, r *http.Request) {
 
@@ -14307,7 +13521,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 		ErrorHandlerFunc:   options.ErrorHandlerFunc,
 	}
 
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/_meta/fdb-datacenters", wrapper.FdbDatacentersApiV2MetaFdbDatacentersGet)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/_meta/health", wrapper.HealthApiV2MetaHealthGet)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/_meta/ready", wrapper.ReadyApiV2MetaReadyGet)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/_peer/clusters/{cluster_id}/chain", wrapper.PeerChainApiV2PeerClustersClusterIdChainPost)
@@ -14380,7 +13593,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/replication/failover", wrapper.ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPost)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/replication/resolution", wrapper.ClustersConsistencyGroupsReplicationResolutionApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationResolutionGet)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/replication/status", wrapper.ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGet)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/replication/sync-status", wrapper.ClustersConsistencyGroupsReplicationSyncStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationSyncStatusGet)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/snapshots", wrapper.ClustersConsistencyGroupsSnapshotsListApiV2ClustersClusterIdConsistencyGroupsGroupIdSnapshotsGet)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/snapshots", wrapper.ClustersConsistencyGroupsSnapshotsTakeApiV2ClustersClusterIdConsistencyGroupsGroupIdSnapshotsPost)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/snapshots/{seq}", wrapper.ClustersConsistencyGroupsSnapshotsDeleteApiV2ClustersClusterIdConsistencyGroupsGroupIdSnapshotsSeqDelete)
@@ -14391,9 +13603,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/subsystem-moves/{move_id}/move", wrapper.ClustersConsistencyGroupsSubsystemMovesMoveApiV2ClustersClusterIdConsistencyGroupsGroupIdSubsystemMovesMoveIdMovePost)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/subsystem-moves/{move_id}/prepare", wrapper.ClustersConsistencyGroupsSubsystemMovesPrepareApiV2ClustersClusterIdConsistencyGroupsGroupIdSubsystemMovesMoveIdPreparePost)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/subsystem-moves/{move_id}/rollback", wrapper.ClustersConsistencyGroupsSubsystemMovesRollbackApiV2ClustersClusterIdConsistencyGroupsGroupIdSubsystemMovesMoveIdRollbackPost)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/control-plane/{$}", wrapper.ClustersControlPlaneStatusApiV2ClustersClusterIdControlPlaneGet)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/control-plane/leader-site", wrapper.ClustersControlPlaneLeaderSiteApiV2ClustersClusterIdControlPlaneLeaderSitePost)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/control-plane/takeover", wrapper.ClustersControlPlaneTakeoverApiV2ClustersClusterIdControlPlaneTakeoverPost)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/expand", wrapper.ClustersExpandApiV2ClustersClusterIdExpandPost)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/grow-devices", wrapper.ClustersGrowDevicesApiV2ClustersClusterIdGrowDevicesPost)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/iostats", wrapper.ClustersIostatsApiV2ClustersClusterIdIostatsGet)
@@ -14404,7 +13613,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/migration-plans/{plan_id}", wrapper.ClustersMigrationPlansDetailApiV2ClustersClusterIdMigrationPlansPlanIdGet)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/qos/{$}", wrapper.ClustersQosGetApiV2ClustersClusterIdQosGet)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/qos/{$}", wrapper.ClustersQosSetApiV2ClustersClusterIdQosPut)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/reachability", wrapper.ClustersReachabilityApiV2ClustersClusterIdReachabilityGet)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/rebalance", wrapper.ClustersRebalanceApiV2ClustersClusterIdRebalancePost)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/replication/policies/{$}", wrapper.ClustersReplicationPoliciesListApiV2ClustersClusterIdReplicationPoliciesGet)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/replication/policies/{$}", wrapper.ClustersReplicationPoliciesCreateApiV2ClustersClusterIdReplicationPoliciesPost)
@@ -14422,9 +13630,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/replication/targets/{target_id}/{$}", wrapper.ClustersReplicationTargetsDetailApiV2ClustersClusterIdReplicationTargetsTargetIdGet)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/replication/targets/{target_id}/failover", wrapper.ClustersReplicationTargetsFailoverApiV2ClustersClusterIdReplicationTargetsTargetIdFailoverPost)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/shutdown", wrapper.ClustersShutdownApiV2ClustersClusterIdShutdownPost)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/sites/{site}/fence", wrapper.ClustersSitesFenceApiV2ClustersClusterIdSitesSiteFencePost)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/sites/{site}/status", wrapper.ClustersSitesStatusApiV2ClustersClusterIdSitesSiteStatusGet)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/sites/{site}/unfence", wrapper.ClustersSitesUnfenceApiV2ClustersClusterIdSitesSiteUnfencePost)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/start", wrapper.ClustersStartApiV2ClustersClusterIdStartPost)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/storage-nodes/{$}", wrapper.ClustersStorageNodesListApiV2ClustersClusterIdStorageNodesGet)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/storage-nodes/{$}", wrapper.ClustersStorageNodesCreateApiV2ClustersClusterIdStorageNodesPost)
@@ -14455,6 +13660,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/storage-nodes/{storage_node_id}/restart", wrapper.ClustersStorageNodesRestartApiV2ClustersClusterIdStorageNodesStorageNodeIdRestartPost)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/storage-nodes/{storage_node_id}/resume", wrapper.ClustersStorageNodesResumeApiV2ClustersClusterIdStorageNodesStorageNodeIdResumePost)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/storage-nodes/{storage_node_id}/shutdown", wrapper.ClustersStorageNodesShutdownApiV2ClustersClusterIdStorageNodesStorageNodeIdShutdownPost)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/storage-nodes/{storage_node_id}/spdk-terminations", wrapper.ClustersStorageNodesSpdkTerminationsApiV2ClustersClusterIdStorageNodesStorageNodeIdSpdkTerminationsGet)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/storage-nodes/{storage_node_id}/start", wrapper.ClustersStorageNodesStartApiV2ClustersClusterIdStorageNodesStorageNodeIdStartPost)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/storage-nodes/{storage_node_id}/suspend", wrapper.ClustersStorageNodesSuspendApiV2ClustersClusterIdStorageNodesStorageNodeIdSuspendPost)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/storage-nodes/{storage_node_id}/verify-drained", wrapper.ClustersStorageNodesVerifyDrainedApiV2ClustersClusterIdStorageNodesStorageNodeIdVerifyDrainedPost)
@@ -14497,7 +13703,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/volumes/{volume_id}/replication/start", wrapper.ClustersStoragePoolsVolumesReplicationStartApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStartPost)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/volumes/{volume_id}/replication/status", wrapper.ClustersStoragePoolsVolumesReplicationStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStatusGet)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/volumes/{volume_id}/replication/stop", wrapper.ClustersStoragePoolsVolumesReplicationStopApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationStopPost)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/volumes/{volume_id}/replication/sync-status", wrapper.ClustersStoragePoolsVolumesReplicationSyncStatusApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationSyncStatusGet)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/volumes/{volume_id}/replication/tasks", wrapper.ClustersStoragePoolsVolumesReplicationTasksApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationTasksGet)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/volumes/{volume_id}/replication/trigger", wrapper.ClustersStoragePoolsVolumesReplicationTriggerApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationTriggerPost)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/volumes/{volume_id}/resume", wrapper.ClustersStoragePoolsVolumesResumeApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdResumePost)
@@ -14516,7 +13721,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/tasks/{task_id}/{$}", wrapper.ClustersTasksDetailApiV2ClustersClusterIdTasksTaskIdGet)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/update", wrapper.ClustersUpgradeApiV2ClustersClusterIdUpdatePost)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/management-nodes/{$}", wrapper.ManagementNodesListApiV2ManagementNodesGet)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/management-nodes/{$}", wrapper.ManagementNodesCreateApiV2ManagementNodesPost)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/management-nodes/{management_node_id}/{$}", wrapper.ManagementNodeDetailApiV2ManagementNodesManagementNodeIdGet)
 
 	return m

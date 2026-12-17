@@ -60,7 +60,9 @@ const (
 
 // operatorMetricsJobKustomize is the scrape job of the Kustomize install's
 // ServiceMonitor: the job label is the name of the Service it selects
-// (config/default/metrics_service.yaml, with the overlay's name prefix).
+// (config/default/metrics_service.yaml, with the overlay's name prefix). The
+// Helm chart's metrics Service has the same name, so a monitor for it scrapes
+// the same job.
 const operatorMetricsJobKustomize = "simplyblock-operator-controller-manager-metrics-service"
 
 // metricsSelector restricts every series a rule reads, so the rules see only

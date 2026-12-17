@@ -11,6 +11,7 @@ package prerequisites
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -58,16 +59,43 @@ type CAChain struct {
 // DefaultCAChain is the chain of an install that configured none.
 var DefaultCAChain = CAChain{RootIssuer: SelfSignedIssuerName, CreateRoot: true}
 
+// ErrSelfSignedCAIssuer is a ClusterIssuer of the CA issuer's name that is
+// self-signed. It signs each certificate with that certificate's own key, so no
+// two components share a CA and none accepts another's certificate: the
+// operator and the CSI plugins refuse the management API, and the ControlPlane
+// never becomes available. It is what a deployer makes by hand when a
+// Certificate reports this issuer as not found.
+//
+// It is reported, not repaired: replacing it means reissuing every certificate
+// it signed and restarting what holds them, the database included.
+var ErrSelfSignedCAIssuer = errors.New("the ClusterIssuer " + CAIssuerName + " is self-signed, " +
+	"so every certificate it signs is its own CA and no component trusts another's; " +
+	"delete it and the operator creates the CA issuer in its place, " +
+	"then delete the Secrets it already signed in the operator's namespace, " +
+	caBundleSecretName + " and " + utils.WebhookServerCertSecret + ", so that they are issued again")
+
 // EnsureCAChain creates the cluster-scoped chain unless a CA ClusterIssuer of
 // that name already exists, which means someone else owns it.
+//
+// It returns ErrSelfSignedCAIssuer for an existing one that cannot work as a CA.
 func EnsureCAChain(ctx context.Context, c client.Client, chain CAChain) error {
 	existing := certManagerObject("ClusterIssuer", "", CAIssuerName, nil)
 	err := c.Get(ctx, client.ObjectKeyFromObject(existing), existing)
 	if err == nil {
+		if _, selfSigned, _ := unstructured.NestedMap(existing.Object, "spec", "selfSigned"); selfSigned {
+			return ErrSelfSignedCAIssuer
+		}
 		return nil
 	}
 	if !apierrors.IsNotFound(err) {
 		return fmt.Errorf("reading ClusterIssuer %s: %w", CAIssuerName, err)
+	}
+	// A root that is the CA issuer itself would sign the CA Certificate with
+	// the issuer that reads it, which never issues.
+	if chain.RootIssuer == CAIssuerName {
+		logf.FromContext(ctx).Info("the configured root issuer is the CA issuer itself, which cannot sign its own CA; "+
+			"the default self-signed root is used", "rootIssuer", chain.RootIssuer)
+		chain = DefaultCAChain
 	}
 	cmNamespace, err := certManagerNamespace(ctx, c)
 	if err != nil {
@@ -93,10 +121,16 @@ func EnsureCAChain(ctx context.Context, c client.Client, chain CAChain) error {
 	return apply(ctx, c, objs)
 }
 
-// EnsureCertManagerIssuerChain ensures the default chain, then the CA bundle
-// and the operator's client certificate in namespace.
-func EnsureCertManagerIssuerChain(ctx context.Context, c client.Client, namespace string) error {
-	if err := EnsureCAChain(ctx, c, DefaultCAChain); err != nil {
+// EnsureCertManagerIssuerChain ensures the chain, then the CA bundle and the
+// operator's client certificate in namespace.
+//
+// chain is the one the CAChainKeeper keeps, so that the two agree on the root
+// whichever of them creates the chain first. A zero chain is the default one.
+func EnsureCertManagerIssuerChain(ctx context.Context, c client.Client, namespace string, chain CAChain) error {
+	if chain.RootIssuer == "" {
+		chain = DefaultCAChain
+	}
+	if err := EnsureCAChain(ctx, c, chain); err != nil {
 		return err
 	}
 	return apply(ctx, c, []*unstructured.Unstructured{

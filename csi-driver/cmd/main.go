@@ -63,19 +63,15 @@ func init() {
 	flag.StringVar(&conf.LinkTokenFile, "link-token-file",
 		"/var/run/secrets/simplyblock.io/link/token",
 		"Projected ServiceAccount token presented to the operator; must carry the audience it expects")
-	flag.BoolVar(&conf.SiteLinkEnabled, "site-link", false,
-		"Link a controller plugin to its site's fleet agent, the site end of a stretched cluster's site link")
-	flag.StringVar(&conf.SiteLinkAddress, "site-link-address",
-		"simplyblock-site-link.open-cluster-management-agent-addon.svc:9443", "The site's fleet agent, host:port")
-	flag.StringVar(&conf.SiteLinkNamespace, "site-link-namespace", "open-cluster-management-agent-addon",
-		"The fleet agent's namespace, where it publishes the CA it serves with")
-	flag.StringVar(&conf.SiteLinkTokenFile, "site-link-token-file",
-		"/var/run/secrets/simplyblock.io/site-link/token",
-		"Projected ServiceAccount token presented to the site's fleet agent, with the site link's audience")
 	flag.StringVar(&conf.PodUID, "pod-uid", os.Getenv("POD_UID"),
 		"This pod's UID (downward API), so a restart supersedes the previous link session")
 	flag.StringVar(&conf.PodName, "pod-name", os.Getenv("POD_NAME"),
 		"This pod's name (downward API), which identifies a controller plugin on the link")
+	flag.BoolVar(&conf.LeaderElection, "leader-election", false,
+		"Run the controller plugin's own background work on the replica holding a Lease, "+
+			"for a controller with more than one replica")
+	flag.StringVar(&conf.LeaderElectionNamespace, "leader-election-namespace", os.Getenv("POD_NAMESPACE"),
+		"Namespace of the controller plugin's Lease, normally its own (downward API)")
 
 	klog.InitFlags(nil)
 	if err := flag.Set("logtostderr", "true"); err != nil {

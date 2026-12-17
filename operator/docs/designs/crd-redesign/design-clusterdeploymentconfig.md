@@ -521,13 +521,13 @@ is still editable. Approving without reading it is how a device mistake becomes
 an immutable document, and no mechanism below the reviewer prevents that.
 
 **The erasure coding is the other thing only this operator checks.** A scheme
-decides how many storage nodes the deployment must have: `ndcs+npcs` of them to
-place a stripe across, plus one spare per tolerated failure to rebuild onto,
-which is 3 for 1+1, 4 for 2+1, 6 for 4+1, 5 for 1+2, 6 for 2+2, and 8 for 4+2.
-The control plane validates the scheme itself on the cluster create and counts
-devices at activation — `ndcs+npcs+1` of them — and never nodes, so a fleet of
-four configured 4+2 is admitted everywhere below this document and produces a
-cluster that loses data on the second failure it was configured to survive.
+decides how many storage nodes the deployment must have: the control plane's
+activation floor `ndcs+1`, and at least three, which is 3 for 1+1, 2+1, 1+2,
+and 2+2, and 5 for 4+1 and 4+2. With two parity chunks that floor tolerates one
+failure only, and the control plane reports the cluster degraded until it has
+`ndcs+npcs` nodes; below `ndcs+2*npcs` it also reports degraded while it
+rebalances after an outage. The control plane holds the floor at activation,
+after every node has been created, so validation checks it first.
 Validation counts the nodes the document produces, one per slot per worker, adds
 the ones the cluster already has for a growth document, and reports
 `StripeBelowMinimumNodes` when the total is short. A document that says nothing

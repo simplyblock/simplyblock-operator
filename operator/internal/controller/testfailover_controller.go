@@ -246,6 +246,7 @@ func (r *TestFailoverReconciler) resolveSource(ctx context.Context, tf *simplybl
 	bubbleVC := bubbleVolumeContext(srcAttrs)
 	fsType, _, _ := unstructured.NestedString(pv, "spec", "csi", "fsType")
 	volumeMode, _, _ := unstructured.NestedString(pv, "spec", "volumeMode")
+	mountOptions, _, _ := unstructured.NestedStringSlice(pv, "spec", "mountOptions")
 
 	if err := r.transitionTo(ctx, tf, simplyblockv1alpha2.TestFailoverStepResolvingPoint, func(s *simplyblockv1alpha2.TestFailoverStatus) {
 		s.Clones = []simplyblockv1alpha2.TestFailoverClone{{
@@ -254,6 +255,7 @@ func (r *TestFailoverReconciler) resolveSource(ctx context.Context, tf *simplybl
 			SourceVolumeContext: bubbleVC,
 			SourceFSType:        fsType,
 			SourceVolumeMode:    volumeMode,
+			SourceMountOptions:  mountOptions,
 		}}
 		s.Message = "resolved the source volume; resolving the recovery point"
 	}); err != nil {
@@ -267,10 +269,10 @@ func (r *TestFailoverReconciler) resolveSource(ctx context.Context, tf *simplybl
 // resolveSourceGroup resolves a consistency group's members into one clone slot
 // each, then advances to ResolvingPoint. The members and their K8s identity come
 // from the source cluster's backend (a group member carries only an lvol id);
-// the shared class metadata (fsType and volumeAttributes, identical across
-// members of one StorageClass) is read once from a representative member's PV
-// through a ManagedClusterView. It is non-blocking: the representative views are
-// created once and awaited across reconciles.
+// the shared class metadata (fsType, mountOptions, and volumeAttributes,
+// identical across members of one StorageClass) is read once from a
+// representative member's PV through a ManagedClusterView. It is non-blocking:
+// the representative views are created once and awaited across reconciles.
 func (r *TestFailoverReconciler) resolveSourceGroup(ctx context.Context, tf *simplyblockv1alpha2.TestFailover) (ctrl.Result, error) {
 	srcUUID, err := r.resolveGroupSourceUUID(ctx, tf)
 	if err != nil {
@@ -329,6 +331,7 @@ func (r *TestFailoverReconciler) resolveSourceGroup(ctx context.Context, tf *sim
 	bubbleVC := bubbleVolumeContext(srcAttrs)
 	fsType, _, _ := unstructured.NestedString(pv, "spec", "csi", "fsType")
 	volumeMode, _, _ := unstructured.NestedString(pv, "spec", "volumeMode")
+	mountOptions, _, _ := unstructured.NestedStringSlice(pv, "spec", "mountOptions")
 
 	clones := make([]simplyblockv1alpha2.TestFailoverClone, 0, len(memberIDs))
 	for _, id := range memberIDs {
@@ -338,6 +341,7 @@ func (r *TestFailoverReconciler) resolveSourceGroup(ctx context.Context, tf *sim
 			SourceHandle:        srcUUID + ":" + v.PoolID + ":" + v.LvolID,
 			SourceFSType:        fsType,
 			SourceVolumeMode:    volumeMode,
+			SourceMountOptions:  mountOptions,
 			SourceVolumeContext: bubbleVC,
 			SizeBytes:           v.Size,
 		})
@@ -1208,6 +1212,7 @@ func (r *TestFailoverReconciler) bubbleManifestWork(tf *simplyblockv1alpha2.Test
 				PersistentVolumeReclaimPolicy: corev1.PersistentVolumeReclaimRetain,
 				StorageClassName:              scName,
 				VolumeMode:                    volumeModeOf(clone),
+				MountOptions:                  clone.SourceMountOptions,
 				ClaimRef: &corev1.ObjectReference{
 					Kind: "PersistentVolumeClaim", APIVersion: "v1", Namespace: ns, Name: pvcName,
 				},

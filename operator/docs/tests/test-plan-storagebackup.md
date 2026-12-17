@@ -69,6 +69,17 @@ File: `operator/internal/controllers/backup/storagebackuppolicy_selector_test.go
 | U-19 | Deleting a policy deletes its `StorageBackup` objects, not the backups                                                                 | Negative | —                                                                      |
 | U-20 | `status.lastBackupAt` is updated from what the control plane reports                                                                   | Positive | —                                                                      |
 
+### Policy Deletion (design §4.2)
+
+| #    | Scenario                                                                                                    | Type       | Test                                                            |
+|------|-------------------------------------------------------------------------------------------------------------|------------|-----------------------------------------------------------------|
+| U-93 | No policy ID recorded: the policy is found by name, deleted, and the finalizer released (#134)              | Regression | `TestDeletingAPolicyWhoseIDWasNeverRecordedFindsItByName`       |
+| U-94 | An attached claim with no policy ID recorded: detached from the policy found by name (#134)                 | Regression | `TestDeletingAPolicyDetachesAClaimWhoseIDWasNeverRecorded`      |
+| U-95 | The control plane cannot be asked: the finalizer is kept, `PolicyCleanupBlocked` emitted, requeued (#134)   | Regression | `TestDeletingAPolicyHoldsWhileTheControlPlaneCannotBeAsked`     |
+| U-96 | Recorded policy and claims: detached, deleted, and the finalizer released                                   | Positive   | `TestDeletingAPolicyReleasesItOnceTheCleanupSucceeded`          |
+| U-97 | The control plane has no policy of this name: the finalizer is released without a delete                    | Boundary   | `TestDeletingAPolicyThatWasNeverCreatedReleasesIt`              |
+| U-98 | A claim fails to attach: the policy ID is still recorded, and deleting the object deletes the policy (#134) | Regression | `TestAPolicyWhoseAttachFailedIsStillDeletedFromTheControlPlane` |
+
 ### Backup Lifecycle (design §5)
 
 File: `operator/internal/controllers/backup/storagebackup_controller_unit_test.go`
@@ -119,6 +130,8 @@ File: `operator/internal/controllers/backup/storagebackupops_restore_test.go`
 | U-48 | The restored claim's filesystem matches `status.source.fsType`                                                        | Positive   | —                                                       |
 | U-89 | A Block backup is restored as a Block volume and claim, not formatted on first mount (2026-10-28-restore-volume-mode) | Regression | `TestRestoreOfABlockBackupProducesABlockClaim`          |
 | U-90 | `spec.restore.volumeMode` sets the mode of a backup that recorded none (2026-10-28-restore-volume-mode)               | Regression | `TestRestoreVolumeModeFromTheRequestOverridesTheBackup` |
+| U-91 | A restored volume carries its StorageClass's mount options (#314)                                                     | Regression | `TestRestoredVolumeCarriesTheClassMountOptions`         |
+| U-92 | Every volume of a group restore carries its StorageClass's mount options (#314)                                       | Regression | `TestGroupRestoredVolumesCarryTheClassMountOptions`     |
 | U-49 | The backup is not `Available`: the restore is refused                                                                 | Negative   | —                                                       |
 | U-50 | `AwaitingVolume` holds until the control plane reports the volume restored                                            | Negative   | —                                                       |
 | U-51 | An abort during `Validating`: `Aborted`, and nothing was created                                                      | Positive   | —                                                       |
@@ -323,23 +336,23 @@ producing backups, and the only symptom is the age of the newest one climbing.
 
 | Class       | Scenarios | Covered | Not covered | Withdrawn |
 |-------------|-----------|---------|-------------|-----------|
-| Unit        | 64        | 0       | 64          | 9         |
+| Unit        | 70        | 6       | 64          | 9         |
 | Integration | 15        | 0       | 15          | 1         |
 | E2E         | 13        | 0       | 13          | 1         |
 | Manual      | 3         | 0       | 3           | 0         |
-| **Total**   | **95**    | **0**   | **95**      | **11**    |
+| **Total**   | **101**   | **6**   | **95**      | **11**    |
 
 A withdrawn row is one whose behavior the design removed. Its identifier stays in
 the matrix, struck through, because identifiers are never reused. It counts as
 neither a scenario nor a gap. All eleven are the retired `Import` action.
 
-Nothing is covered. Two of the four registered kinds have unit test files
+The covered count is the policy-deletion rows, U-93 to U-98. Two of the four registered kinds have unit test files
 (`backuppolicy_controller_unit_test.go` and `backuprestore_controller_test.go`),
 and neither can be cited here: they test kinds that are being renamed or absorbed,
 against a status shape design §5.2 regroups.
 
 The distribution is unusual for this repository in one respect. Thirteen
-end-to-end scenarios against sixty-four unit tests is a higher end-to-end share than
+end-to-end scenarios against seventy unit tests is a higher end-to-end share than
 any other plan here, and it is not padding: a backup layer's correctness is
 whether data comes back, and that is not a property a fake client has an opinion
 about.

@@ -46,25 +46,37 @@ The rules and the dashboard read the operator's own metrics endpoint
 (`--metrics-bind-address`, HTTPS behind Kubernetes authentication and
 authorization). Neither does anything until a Prometheus scrapes it.
 
-| Install path              | Endpoint served                                 | Scraped by                                                                    | Rules                                                                          | Lights up                           |
-|---------------------------|-------------------------------------------------|-------------------------------------------------------------------------------|--------------------------------------------------------------------------------|-------------------------------------|
-| Helm chart                | Only with `operatorMetrics.enabled`, no Service | Nothing                                                                       | `simplyblock-operator-reconcile` PrometheusRule, applied with the ControlPlane | After #463                          |
-| Kustomize (`make deploy`) | Yes, with the metrics Service                   | The cluster's Prometheus, once `../prometheus` is enabled in `config/default` | `config/prometheus/operator_reconcile_rules.yaml`, beside the ServiceMonitor   | Yes, with the steps below           |
-| OLM bundle                | Yes, with the metrics Service                   | Nothing: the bundle carries no ServiceMonitor                                 | The ControlPlane's PrometheusRule                                              | After #463, or with a monitor added |
+| Install path              | Endpoint served                                                    | Scraped by                                                                                      | Rules                                                                                                      |
+|---------------------------|--------------------------------------------------------------------|-------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------|
+| Helm chart                | Yes, with the metrics Service (`operatorMetrics.enabled`, default) | The install's Prometheus, and another with `operatorMetrics.serviceMonitor` and `.readers`      | `simplyblock-operator-reconcile` PrometheusRule, applied with the ControlPlane                             |
+| Kustomize (`make deploy`) | Yes, with the metrics Service                                      | The install's Prometheus, and the cluster's once `../prometheus` is enabled in `config/default` | The ControlPlane's PrometheusRule, and `config/prometheus/operator_reconcile_rules.yaml` for the cluster's |
+| OLM bundle                | Yes, with the metrics Service                                      | The install's Prometheus. Another needs a ServiceMonitor of its own (#468)                      | The ControlPlane's PrometheusRule                                                                          |
+
+The metrics Service is `simplyblock-operator-controller-manager-metrics-service`
+on every path, with the labels `control-plane: controller-manager` and
+`app.kubernetes.io/name: simplyblock-operator` and the port `https`, so the
+scrape job carries that name everywhere.
 
 - **The install's own Prometheus.** The ControlPlane controller applies the
   `simplyblock-operator-reconcile` PrometheusRule next to
   `simplyblock-problems`, labeled so the install's Prometheus selects it,
-  whatever the install path. That Prometheus scrapes only the monitors in its
-  namespace that carry `storage.simplyblock.io/scraped-by: simplyblock`, and no
-  such monitor selects the operator yet, so the rules match no series. Issue
-  #463 adds the missing pieces: the endpoint on by default in the chart, a
-  Service or a PodMonitor carrying that label, and a binding of the
-  `simplyblock-prometheus` ServiceAccount to the
-  `simplyblock-operator-metrics-reader` ClusterRole.
+  whatever the install path. It also applies the `simplyblock-operator`
+  ServiceMonitor, labeled `storage.simplyblock.io/scraped-by: simplyblock`, which
+  selects the metrics Service by its labels, and the
+  `simplyblock-prometheus-metrics-reader` ClusterRole and binding, which let the
+  `simplyblock-prometheus` ServiceAccount get `/metrics`. The monitor presents
+  that account's token from `simplyblock-prometheus-token`. It finds the
+  Service only in the ControlPlane's namespace, which is the operator's.
   The rules read every series of a metric, because nothing else this Prometheus
-  scrapes exports controller-runtime metrics, so they need no change when #463
-  picks a job name.
+  scrapes exports controller-runtime metrics.
+- **Another Prometheus, on the Helm path.** Set
+  `operatorMetrics.serviceMonitor.enabled=true` and the labels its
+  `serviceMonitorSelector` requires in `operatorMetrics.serviceMonitor.labels`
+  (kube-prometheus-stack selects by `release`), and name its ServiceAccount in
+  `operatorMetrics.readers`. The ServiceMonitor is rendered only where the
+  cluster serves `monitoring.coreos.com/v1`. The scrape job is the same as on
+  the Kustomize path, so `config/prometheus/operator_reconcile_rules.yaml`
+  applies to that Prometheus with its namespace and labels adjusted.
 - **The Kustomize install.** `config/prometheus` holds the ServiceMonitor and
   the same rules scoped to its scrape job,
   `simplyblock-operator-controller-manager-metrics-service`, because the
@@ -77,8 +89,7 @@ authorization). Neither does anything until a Prometheus scrapes it.
   into that Prometheus's Grafana.
 - **The dashboard in the chart.** With `controlplane.observability.enabled`, the
   chart's Grafana loads it from the `simplyblock-grafana-dashboard-operator`
-  ConfigMap. Its data source is this release's Prometheus, so it shows no data
-  until #463.
+  ConfigMap. Its data source is this release's Prometheus.
 
 The Kustomize file is written from the Go rules, never edited:
 

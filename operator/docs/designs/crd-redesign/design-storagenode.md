@@ -1137,16 +1137,18 @@ them is load-bearing far outside this document.
 | Label                                                   | Value                         | Read by                                                                      |
 |---------------------------------------------------------|-------------------------------|------------------------------------------------------------------------------|
 | `io.simplyblock.storagenodeset`                         | The node set name             | The DaemonSet's node selector, and the numa-plugin and fluent-bit affinities |
-| `simplyblock.io/storage-node-uuid.<clusterUUID>.<slot>` | The backend storage node UUID | The CSI node plugin and controller plugin                                    |
+| `simplyblock.io/storage-node-uuid.<clusterUUID>.<slot>` | The backend storage node UUID | The CSI controller plugin                                                    |
 
-**The second label's key must never change for a worker's lifetime, and its value
-may change freely.** Kubernetes' external-provisioner caches the *set* of topology
-keys in the `CSINode` object when the node plugin registers, refreshes it only
-when that pod restarts, and then hard-errors `CreateVolume` when a live `Node`'s
-topology keys do not match the cached set. The key is therefore scoped by cluster
-UUID and slot ordinal, both of which are fixed for the slot, while the UUID that
-identifies which backend node currently occupies it is the value, which is always
-read fresh. A node replaced or relocated changes the value alone.
+**The second label is read off the `Node`, never through CSI topology.** The CSI
+controller reads it from the worker the scheduler selected, when it places a
+pod-affinity claim. The node plugin does not publish it as a topology key:
+kubelet records those keys in the `CSINode` once, when the plugin registers,
+while this label is added and removed as storage nodes come and go, and
+external-provisioner fails `CreateVolume` when the selected `Node` lacks a key its
+`CSINode` lists (#1090). The key is scoped by cluster UUID and slot ordinal, both
+of which are fixed for the slot, while the UUID that identifies which backend node
+currently occupies it is the value. A node replaced or relocated changes the value
+alone.
 
 Cluster-scoping the key, rather than only the value, is what lets one worker host
 nodes of two simplyblock clusters without one cluster's slot colliding with the
@@ -2140,6 +2142,23 @@ node's `spec.config` gains any `newSsdPcie` addresses merged into its allow list
 so they survive a rebuild, and the source worker's storage-plane labels are removed
 if no other node remains on it. Doing this before the promote would leave the
 Kubernetes view describing a relocation the control plane had not performed.
+
+**Known limitation: the target has to name its NICs as the source does.** On
+the host network the restart looks each of the node's data interfaces up on the
+target by the name it had on the source (`_restart_storage_node_impl` in sbcli's
+`simplyblock_core/storage_node_ops.py`, `node_info['network_interface'][if_name]`).
+A target that names its NICs differently, which a cluster whose groups name
+different interfaces allows
+([`design-superclusters.md`](../design-superclusters.md) §5.1), makes that
+lookup raise after the node has been marked restarting. The restart's cleanup
+then kills SPDK and resets the node to offline, so a node that was online when
+`Relocating` began is offline after it. `Preparing` does not compare the node's
+interfaces with the target's, so nothing refuses such a move before it starts.
+Until it is fixed, move a node only to a worker whose NICs have the same names
+as its current worker's. The fix is
+[#1246](https://github.com/simplyblock/simplyblock-operator/issues/1246): either
+`Preparing` refuses the move, or the control plane takes the target's interface
+names.
 
 ---
 

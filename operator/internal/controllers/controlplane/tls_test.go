@@ -117,13 +117,33 @@ func TestDisablingMutualLeavesTheListenerServing(t *testing.T) {
 	}
 }
 
+// The management API requires TLS 1.3 unless the deployment lowers it, and only
+// the management API takes the lowered minimum: every other server keeps the
+// image's TLS 1.3 default.
+func TestTheManagementAPIMinimumTLSVersion(t *testing.T) {
+	byDefault := webAPIDeployment(aLocalControlPlane(simplyblockv1alpha2.ControlPlaneTLS{}))
+	if got, _ := envOf(byDefault.Spec.Template.Spec.Containers[0], "SB_TLS_MIN_VERSION"); got != "1.3" {
+		t.Errorf("by default the management API accepts TLS from %q, want 1.3", got)
+	}
+
+	lowered := aLocalControlPlane(simplyblockv1alpha2.ControlPlaneTLS{MinVersion: simplyblockv1alpha2.ControlPlaneTLS12})
+	if got, _ := envOf(webAPIDeployment(lowered).Spec.Template.Spec.Containers[0], "SB_TLS_MIN_VERSION"); got != "1.2" {
+		t.Errorf("a lowered minimum reached the management API as %q, want 1.2", got)
+	}
+	if _, ok := envOf(adminControlDeployment(lowered).Spec.Template.Spec.Containers[0], "SB_TLS_MIN_VERSION"); ok {
+		t.Error("the lowered minimum reached a workload other than the management API")
+	}
+}
+
 // The plaintext install is still reachable, and it carries nothing at all.
 func TestDisablingServingInstallsThePlaintextControlPlane(t *testing.T) {
 	deployment := webAPIDeployment(aLocalControlPlane(
 		simplyblockv1alpha2.ControlPlaneTLS{EnableTLS: ptr.To(false)}))
 	container := deployment.Spec.Template.Spec.Containers[0]
 
-	for _, name := range []string{"SB_TLS_SERVE", "SB_TLS_PROVIDER", "SB_TLS_CONNECT", "SB_TLS_CLIENT_AUTH"} {
+	for _, name := range []string{
+		"SB_TLS_SERVE", "SB_TLS_PROVIDER", "SB_TLS_CONNECT", "SB_TLS_CLIENT_AUTH", "SB_TLS_MIN_VERSION",
+	} {
 		if _, ok := envOf(container, name); ok {
 			t.Errorf("a plaintext install still set %s", name)
 		}

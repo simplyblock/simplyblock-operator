@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Tests for recordBackupConfig: what it sends, how it tells the control
-// plane's three possible answers apart -- a success, the benign "already
-// configured" (409, errs.ErrAlreadyExists) that every pass after the first
-// hits, and a genuine refusal (400) worth a Warning event -- and what it
-// reports when spec.backup cannot even be resolved (an unreadable Secret).
+// plane's answers apart -- a store set or a move started (202), the same store
+// again that every later pass sends (204), the benign conflict (409,
+// errs.ErrAlreadyExists) of a move in progress or of a control plane that
+// predates moves, and a genuine refusal (400) worth a Warning event -- and what
+// it reports when spec.backup cannot even be resolved (an unreadable Secret).
 
 package cluster
 
@@ -17,6 +18,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 
 	atlascp "github.com/simplyblock/atlas/controlplane"
+	"github.com/simplyblock/atlas/ptr"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 )
@@ -40,9 +42,9 @@ func TestRecordBackupConfigSendsAndReportsOnSuccess(t *testing.T) {
 	var sent []atlascp.ClusterBackup
 	api := &fakeControlPlane{
 		cluster: func(string) (atlascp.Cluster, error) { return activeCluster(), nil },
-		setClusterBackupConfig: func(_ string, backup atlascp.ClusterBackup) error {
+		setClusterBackupConfig: func(_ string, backup atlascp.ClusterBackup) (bool, error) {
 			sent = append(sent, backup)
-			return nil
+			return true, nil
 		},
 	}
 	rec := &recorder{}
@@ -64,15 +66,80 @@ func TestRecordBackupConfigSendsAndReportsOnSuccess(t *testing.T) {
 	}
 }
 
-// The ordinary outcome of every pass after the first that sent it
-// successfully, and of the first pass on a cluster whose backup_config was
-// set at creation: no event, because nothing was refused that this cluster's
-// own history does not already explain.
+// Every pass sends spec.backup, and every pass after the one that set it is
+// answered "nothing changed". That is no news, so it is no event.
+func TestRecordBackupConfigTheSameStoreAgainIsSilent(t *testing.T) {
+	api := &fakeControlPlane{
+		cluster: func(string) (atlascp.Cluster, error) {
+			c := activeCluster()
+			c.BackupConfigured, c.BackupStoreChanging = true, ptr.To(false)
+			return c, nil
+		},
+		setClusterBackupConfig: func(string, atlascp.ClusterBackup) (bool, error) { return false, nil },
+	}
+	rec := &recorder{}
+	r := newClusterReconciler(t, api, rec, newTestCluster(withBackup))
+
+	reconcileCluster(t, r, 1)
+
+	if len(rec.events) != 0 {
+		t.Errorf("the same store again emitted events %+v, want none", rec.events)
+	}
+}
+
+// An edited spec.backup on a cluster that has a store moves it. The pass that
+// starts the move says so once, naming the new bucket and that the objects are
+// being copied; status.tasks then shows the move until it ends.
+func TestRecordBackupConfigReportsAStartedMoveOnce(t *testing.T) {
+	api := &fakeControlPlane{
+		cluster: func(string) (atlascp.Cluster, error) {
+			c := activeCluster()
+			c.BackupConfigured, c.BackupStoreChanging = true, ptr.To(false)
+			return c, nil
+		},
+		setClusterBackupConfig: func(string, atlascp.ClusterBackup) (bool, error) { return true, nil },
+	}
+	rec := &recorder{}
+	r := newClusterReconciler(t, api, rec, newTestCluster(withBackup))
+
+	reconcileCluster(t, r, 1)
+
+	if rec.typeFor(BackupStoreChangeStarted) != "Normal" {
+		t.Fatalf("BackupStoreChangeStarted type = %q, want Normal", rec.typeFor(BackupStoreChangeStarted))
+	}
+	if note := rec.noteFor(BackupStoreChangeStarted); !strings.Contains(note, "backups") {
+		t.Errorf("BackupStoreChangeStarted note = %q, want it to name the new bucket", note)
+	}
+	if rec.has(BackupConfigured) {
+		t.Error("a store move was reported as a first store")
+	}
+}
+
+// A control plane that predates moves answers a first store with 204, not
+// 202. That send still configured the cluster, which had no store before it.
+func TestRecordBackupConfigFirstStoreOnAnOlderControlPlaneIsReported(t *testing.T) {
+	api := &fakeControlPlane{
+		cluster:                func(string) (atlascp.Cluster, error) { return activeCluster(), nil },
+		setClusterBackupConfig: func(string, atlascp.ClusterBackup) (bool, error) { return false, nil },
+	}
+	rec := &recorder{}
+	r := newClusterReconciler(t, api, rec, newTestCluster(withBackup))
+
+	reconcileCluster(t, r, 1)
+
+	if !rec.has(BackupConfigured) {
+		t.Error("a first store sent to an older control plane emitted no BackupConfigured")
+	}
+}
+
+// A 409 is a move already in progress (one the webhook normally refuses an
+// edit during), or a control plane that predates moves and already holds a
+// store -- every pass's answer there. Neither is news, so neither is an event.
 func TestRecordBackupConfigAlreadyConfiguredIsSilent(t *testing.T) {
 	api := &fakeControlPlane{
 		cluster: func(string) (atlascp.Cluster, error) { return activeCluster(), nil },
-		setClusterBackupConfig: func(string, atlascp.ClusterBackup) error {
-			return &atlascp.StatusError{
+		setClusterBackupConfig: func(string, atlascp.ClusterBackup) (bool, error) {
+			return false, &atlascp.StatusError{
 				Op: "set backup config", StatusCode: http.StatusConflict,
 				Body: "Cluster already has a backup configuration",
 			}
@@ -94,8 +161,8 @@ func TestRecordBackupConfigAlreadyConfiguredIsSilent(t *testing.T) {
 func TestRecordBackupConfigInvalidIsReportedAsWarning(t *testing.T) {
 	api := &fakeControlPlane{
 		cluster: func(string) (atlascp.Cluster, error) { return activeCluster(), nil },
-		setClusterBackupConfig: func(string, atlascp.ClusterBackup) error {
-			return &atlascp.StatusError{
+		setClusterBackupConfig: func(string, atlascp.ClusterBackup) (bool, error) {
+			return false, &atlascp.StatusError{
 				Op: "set backup config", StatusCode: http.StatusBadRequest,
 				Body: "bucket_name is required",
 			}

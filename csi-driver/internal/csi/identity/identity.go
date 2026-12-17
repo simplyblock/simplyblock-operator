@@ -72,5 +72,15 @@ func (ids *Server) GetPluginCapabilities(
 		})
 	}
 
+	if ids.Driver.SnapshotMetadataEnabled() {
+		caps = append(caps, &csi.PluginCapability{
+			Type: &csi.PluginCapability_Service_{
+				Service: &csi.PluginCapability_Service{
+					Type: csi.PluginCapability_Service_SNAPSHOT_METADATA_SERVICE,
+				},
+			},
+		})
+	}
+
 	return &csi.GetPluginCapabilitiesResponse{Capabilities: caps}, nil
 }

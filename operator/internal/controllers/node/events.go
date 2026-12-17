@@ -29,13 +29,8 @@ const (
 	// controller, and the event is the only thing that distinguishes them.
 	ClusterNotReady      = "ClusterNotReady"
 	FailureDomainMissing = "FailureDomainMissing"
-	SiteMissing          = "SiteMissing"
-	// RemoteNodeAdded and RemoteNodeRemoved are a stretched cluster's other-site
-	// node appearing in, or leaving, this site's listing.
-	RemoteNodeAdded   = "RemoteNodeAdded"
-	RemoteNodeRemoved = "RemoteNodeRemoved"
-	HostUnreachable   = "HostUnreachable"
-	AwaitingSlot      = "AwaitingSlot"
+	HostUnreachable      = "HostUnreachable"
+	AwaitingSlot         = "AwaitingSlot"
 
 	// AwaitingArray is a node of a multi-attach cluster held before its add,
 	// because adding it creates its LUN on the cluster's storage array and the
@@ -68,6 +63,16 @@ const (
 	// ImageOutOfDate says the node runs images other than its desired ones,
 	// so its next restart moves it.
 	ImageOutOfDate = "ImageOutOfDate"
+
+	// SpdkCoreAnalyzed says what the core of a crashed SPDK shows: the signal
+	// and the faulting thread's top frames, read with gdb by the SPDK launcher
+	// as the process ended.
+	SpdkCoreAnalyzed = "SpdkCoreAnalyzed"
+
+	// SpdkCoreAnalysisFailed says the core of a crashed SPDK could not be read,
+	// and why: too little disk to decompress it, gdb stopped by the pod's
+	// delete, or no stack in the core.
+	SpdkCoreAnalysisFailed = "SpdkCoreAnalysisFailed"
 
 	// PodSchedulingFailed says the node's storage pod cannot be placed, which is
 	// the one Kubernetes-side failure a node's own status cannot show.
