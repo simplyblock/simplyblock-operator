@@ -148,57 +148,16 @@ func TestMountOptionsAreSoftWithBoundedRetries(t *testing.T) {
 	}
 }
 
-// stagedMountOptions stages a volume at stagingPath and returns the options its
-// NFS mount was made with.
-func stagedMountOptions(t *testing.T, stagingPath string) []string {
-	t.Helper()
-	realAliasDir := aliasDir
-	aliasDir = t.TempDir()
-	t.Cleanup(func() { aliasDir = realAliasDir })
-
-	m := &fakeNFSMounter{}
-	if err := stagePNFS(context.Background(), m, stagingPath,
-		"10.43.0.1", "/var/lib/simplyblock/exports/export",
-		"71714b79784f4b54756f65624e495374", "/dev/nvme0n1"); err != nil {
-		t.Fatalf("stagePNFS: %v", err)
+// Regression: 2026-12-17-s3-gateway-stale-head (e2e run 49980156596). A HEAD
+// through one gateway returned an object's size from before another gateway
+// overwrote it, because each node's bucket mount cached attributes.
+func TestOnlyABucketMountDisablesAttributeCaching(t *testing.T) {
+	bucket := mountOptionsFor(s3BucketStagingRoot + "/bucket-a/volume")
+	if want := append(slices.Clone(nfsMountOptions), "actimeo=0"); !slices.Equal(bucket, want) {
+		t.Errorf("bucket options = %v, want %v", bucket, want)
 	}
-	if len(m.mounts) != 1 {
-		t.Fatalf("mounts = %v, want exactly one", m.mounts)
-	}
-	fields := strings.Fields(m.mounts[0])
-	return strings.Split(fields[len(fields)-1], ",")
-}
-
-// Regression: 2026-12-17-s3-gateway-stale-head (e2e run 49980156596). Each
-// gateway pod reads a bucket through its own node's NFS mount, and the mount
-// cached file attributes. An object overwritten through one gateway pod kept
-// its old size in a HEAD answered by another.
-func TestABucketMountDoesNotCacheAttributes(t *testing.T) {
-	realRoot := s3BucketStagingRoot
-	s3BucketStagingRoot = t.TempDir()
-	t.Cleanup(func() { s3BucketStagingRoot = realRoot })
-
-	parent, err := bucketStagingPath("bucket-a")
-	if err != nil {
-		t.Fatalf("bucketStagingPath: %v", err)
-	}
-	options := stagedMountOptions(t, filepath.Join(parent, "volume"))
-	if !slices.Contains(options, "actimeo=0") {
-		t.Errorf("options = %v, want actimeo=0: another gateway's overwrite stays invisible without it", options)
-	}
-	for _, o := range nfsMountOptions {
-		if !slices.Contains(options, o) {
-			t.Errorf("options = %v, want %s as on every pNFS mount", options, o)
-		}
-	}
-}
-
-// An ordinary pNFS volume keeps the kernel's attribute caching. Only a bucket
-// mount pays for a GETATTR on every stat.
-func TestAnOrdinaryPNFSMountKeepsAttributeCaching(t *testing.T) {
-	options := stagedMountOptions(t, filepath.Join(t.TempDir(), "volume"))
-	if !slices.Equal(options, nfsMountOptions) {
-		t.Errorf("options = %v, want %v", options, nfsMountOptions)
+	if got := mountOptionsFor("/var/lib/kubelet/plugins/x/volume"); !slices.Equal(got, nfsMountOptions) {
+		t.Errorf("volume options = %v, want %v", got, nfsMountOptions)
 	}
 }
 

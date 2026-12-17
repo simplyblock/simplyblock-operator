@@ -35,9 +35,8 @@ import (
 // s3BucketStagingRoot is this plugin's own internal staging area for a
 // delivered bucket's pNFS mount, bind-mounted from into bucketdelivery.GatewayMountRoot by
 // NodePublishVolume. It does not itself need to be under a Bidirectional
-// root: nothing but this container ever reads it directly. A variable so a
-// test can stage without root.
-var s3BucketStagingRoot = "/var/lib/kubelet/plugins/csi.simplyblock.io/s3-gateway-staging"
+// root: nothing but this container ever reads it directly.
+const s3BucketStagingRoot = "/var/lib/kubelet/plugins/csi.simplyblock.io/s3-gateway-staging"
 
 // bidirectionalRoots are the only three host paths this DaemonSet's pod
 // template mounts Bidirectional, confirmed empirically rather than assumed
