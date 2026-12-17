@@ -196,7 +196,10 @@ File: `operator/internal/controllers/controlplane/scaling_test.go`
 | U-645 | The database at the spec's count, reconciled and whole: `FoundationDBScaled` is `True`/`Reconciled` naming the count and the mode, and no scaling event is emitted                             | Positive | `TestASettledDatabaseReportsScaled`                               |
 | U-646 | A change recorded in flight settles: `ScalingComplete` once, not on every later pass                                                                                                           | Boundary | `TestFinishingAChangeIsAnnouncedOnce`                             |
 | U-647 | One coordinator and one management API replica: a valid `Available` state, `FaultTolerant` is `False`/`NoRedundancy` naming both, `FoundationDBScaled` is `True`                               | Boundary | `TestAOneCoordinatorControlPlaneIsHonestAboutWhatItCannotSurvive` |
-| U-648 | `FaultTolerant` across one and three coordinators and one and two API replicas: `NoRedundancy`, `SingleCoordinator`, `SingleAPIReplica`, `Redundant`                                           | Positive | `TestFaultToleranceIsDecidedByWhatRuns`                           |
+| U-648 | `FaultTolerant` across one and three coordinators, one and two API replicas, and full replication or not: `NoRedundancy`, `SingleCoordinator`, `SingleAPIReplica`, `NotFullyReplicated`, `Redundant` | Positive | `TestFaultToleranceIsDecidedByWhatRuns`                           |
+| U-649 | A change to 1 held under a `HostMaintenance` window on 3 workers at `double`: the log class keeps its preferred anti-affinity, so the held change rewrites no pod template                      | Negative | `TestAHeldChangeLeavesThePodTemplatesAsTheyAre`                   |
+| U-650 | A grow from 1 to 3 handed over: `FaultTolerant` stays `False` while the database reports `single` and one coordinator, then `NotFullyReplicated` at `double` before the data is copied, then `True` | Negative | `TestAGrowIsNotFaultTolerantUntilTheDatabaseRunsIt`               |
+| U-651 | The running coordinator count is the lower of the reported mode's count and the connection string's coordinators, and the count written only when neither is reported                         | Boundary | `TestTheRunningCoordinatorCountIsWhatTheDatabaseReports`          |
 
 ### TLS (design §5.1, §12 Q2)
 

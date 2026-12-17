@@ -88,7 +88,10 @@ const (
 	ControlPlaneConditionFoundationDBScaled = "FoundationDBScaled"
 	// ControlPlaneConditionFaultTolerant is True while the control plane
 	// survives the loss of one worker: at least three coordinators, so the
-	// database keeps two copies, and at least two management API replicas.
+	// database keeps two copies, the data fully replicated to them, and at
+	// least two management API replicas. It is judged by what the FoundationDB
+	// operator reports the database runs, not by the count last handed to it,
+	// so it turns True only once a grow has been carried out.
 	ControlPlaneConditionFaultTolerant = "FaultTolerant"
 
 	// ControlPlaneReasonReconciled is FoundationDBScaled True: the FoundationDB
@@ -131,6 +134,12 @@ const (
 	// ControlPlaneReasonNoRedundancy is both at once, which is what a one-node
 	// cluster runs.
 	ControlPlaneReasonNoRedundancy = "NoRedundancy"
+	// ControlPlaneReasonNotFullyReplicated is a database that runs enough
+	// coordinators and has not copied its data to every copy its redundancy
+	// mode keeps: after a worker was lost, or while a grow copies the data to
+	// the new processes. Until it has, some data has one copy, and the loss of
+	// the worker holding it stops the control plane.
+	ControlPlaneReasonNotFullyReplicated = "NotFullyReplicated"
 )
 
 // FoundationDBSpec is the sizing of the FoundationDB the operator installs.

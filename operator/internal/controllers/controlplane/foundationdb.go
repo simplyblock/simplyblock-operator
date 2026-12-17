@@ -702,6 +702,15 @@ type fdbHealth struct {
 	processes int64
 	mode      string
 
+	// runningMode and coordinators are what the FoundationDB operator reports
+	// the database runs: the redundancy mode it reads back from the database
+	// (status.databaseConfiguration), and the coordinators its connection
+	// string names (status.connectionString). They trail processes and mode
+	// while a change is under way, and are empty and zero until the operator
+	// has reported them.
+	runningMode  string
+	coordinators int64
+
 	// generation is the spec the FoundationDB operator was given, and
 	// reconciledGeneration the one it reports finished with. The two differing
 	// is a change under way. generationsKnown is whether the operator has
@@ -747,12 +756,34 @@ func readFoundationDB(ctx context.Context, c client.Reader, namespace string) (f
 	}
 	health.processes, _, _ = unstructured.NestedInt64(obj.Object, "spec", "processCounts", "storage")
 	health.mode, _, _ = unstructured.NestedString(obj.Object, "spec", "databaseConfiguration", "redundancy_mode")
+	health.runningMode, _, _ = unstructured.NestedString(obj.Object, "status", "databaseConfiguration",
+		"redundancy_mode")
+	if cs, ok, _ := unstructured.NestedString(obj.Object, "status", "connectionString"); ok {
+		health.coordinators = coordinatorsIn(cs)
+	}
 	health.generation = obj.GetGeneration()
 	if v, ok, _ := unstructured.NestedInt64(obj.Object, "status", "generations", "reconciled"); ok {
 		health.reconciledGeneration = v
 		health.generationsKnown = true
 	}
 	return health, nil
+}
+
+// coordinatorsIn counts the coordinators a connection string names. The string
+// is description:ID@address,address,..., so they are the comma-separated
+// addresses after the @; zero for a string without one.
+func coordinatorsIn(connectionString string) int64 {
+	_, addresses, found := strings.Cut(connectionString, "@")
+	if !found {
+		return 0
+	}
+	var count int64
+	for address := range strings.SplitSeq(addresses, ",") {
+		if strings.TrimSpace(address) != "" {
+			count++
+		}
+	}
+	return count
 }
 
 // waitingOn is what a held AwaitingFoundationDB step reports, read from the

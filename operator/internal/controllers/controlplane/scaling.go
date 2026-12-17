@@ -202,7 +202,10 @@ func plural(n int, one, many string) string {
 // scaleConditions is what the pass writes: FoundationDBScaled from the
 // decision, and FaultTolerant from what runs. A held or moving database is
 // judged by the count it runs, not the one asked for: a control plane held at
-// one coordinator is still one worker from an outage.
+// one coordinator is still one worker from an outage. What runs is what the
+// FoundationDB operator reports, not the count this operator last wrote: on
+// the pass after a grow is handed over the cluster's spec already carries the
+// new count while the database still runs one copy and one coordinator.
 func scaleConditions(cp *simplyblockv1alpha2.ControlPlane, scale fdbScale) []metav1.Condition {
 	scaled := metav1.Condition{
 		Type:   simplyblockv1alpha2.ControlPlaneConditionFoundationDBScaled,
@@ -216,16 +219,55 @@ func scaleConditions(cp *simplyblockv1alpha2.ControlPlane, scale fdbScale) []met
 	} else {
 		scaled.Message = scale.message
 	}
-	running := scale.apply
+	written := scale.apply
 	if scale.live > 0 {
-		running = scale.live
+		written = min(scale.live, scale.apply)
 	}
-	return []metav1.Condition{scaled, faultToleranceCondition(running, apiReplicas(cp.Spec.Source.Local))}
+	health := scale.health
+	replicated := !health.found || (health.available && health.fullReplication)
+	return []metav1.Condition{scaled, faultToleranceCondition(
+		runningCoordinators(health, written), replicated, apiReplicas(cp.Spec.Source.Local))}
+}
+
+// runningCoordinators is the coordinator count the database runs, as the
+// FoundationDB operator reports it: the lower of the count its redundancy mode
+// stands for and the coordinators its connection string names. The two move at
+// different steps of a change (a grow configures the mode before it elects the
+// coordinators, a shrink the other way round), and the database is only as
+// redundant as the lower. written, the lower of the counts this operator wrote
+// before and this pass, stands in while the operator has reported neither.
+func runningCoordinators(health fdbHealth, written int64) int64 {
+	var running int64
+	for _, n := range []int64{coordinatorsOfMode(health.runningMode), health.coordinators} {
+		if n > 0 && (running == 0 || n < running) {
+			running = n
+		}
+	}
+	if running == 0 {
+		return written
+	}
+	return running
+}
+
+// coordinatorsOfMode is the coordinator count a redundancy mode goes with,
+// the inverse of redundancyMode; zero for a mode this operator does not write.
+func coordinatorsOfMode(mode string) int64 {
+	switch mode {
+	case "single":
+		return 1
+	case "double":
+		return 3
+	case "triple":
+		return 5
+	default:
+		return 0
+	}
 }
 
 // faultToleranceCondition is what the control plane survives, from the
-// coordinator count the database runs and the management API replicas.
-func faultToleranceCondition(coordinators int64, apiReplicas int32) metav1.Condition {
+// coordinator count the database runs, whether its data has every copy its
+// redundancy mode keeps, and the management API replicas.
+func faultToleranceCondition(coordinators int64, replicated bool, apiReplicas int32) metav1.Condition {
 	const (
 		coordinator = "one coordinator with single redundancy: the data has one copy, and the loss " +
 			"of its worker stops the control plane until the worker is back"
@@ -243,6 +285,14 @@ func faultToleranceCondition(coordinators int64, apiReplicas int32) metav1.Condi
 	case coordinators < 3:
 		cond.Reason = simplyblockv1alpha2.ControlPlaneReasonSingleCoordinator
 		cond.Message = coordinator
+	case !replicated:
+		cond.Reason = simplyblockv1alpha2.ControlPlaneReasonNotFullyReplicated
+		cond.Message = fmt.Sprintf("the database is not fully replicated: until it has copied its data "+
+			"to the copies %s redundancy keeps, some of it has one copy, and the loss of the worker "+
+			"holding it stops the control plane", redundancyMode(coordinators))
+		if apiReplicas < 2 {
+			cond.Message += "; " + api
+		}
 	case apiReplicas < 2:
 		cond.Reason = simplyblockv1alpha2.ControlPlaneReasonSingleAPIReplica
 		cond.Message = api

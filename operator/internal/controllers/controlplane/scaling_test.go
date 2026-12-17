@@ -9,6 +9,7 @@ package controlplane
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -42,12 +43,26 @@ func aSettledFDBCluster(processes int64, mode string) *unstructured.Unstructured
 	_ = unstructured.SetNestedField(obj.Object, processes, "spec", "processCounts", "log")
 	_ = unstructured.SetNestedField(obj.Object, processes, "spec", "processCounts", "stateless")
 	_ = unstructured.SetNestedField(obj.Object, mode, "spec", "databaseConfiguration", "redundancy_mode")
+	reportRunning(obj, processes, mode)
 	_ = unstructured.SetNestedField(obj.Object, true, "status", "health", "available")
 	_ = unstructured.SetNestedField(obj.Object, true, "status", "health", "fullReplication")
 	_ = unstructured.SetNestedField(obj.Object, int64(2), "status", "generations", "reconciled")
 	_ = unstructured.SetNestedField(obj.Object, processes*3+1, "status", "desiredProcessGroups")
 	_ = unstructured.SetNestedField(obj.Object, processes*3+1, "status", "reconciledProcessGroups")
 	return obj
+}
+
+// reportRunning writes what the FoundationDB operator reports the database
+// runs: the redundancy mode it reads back from the database, and the
+// coordinators in the connection string.
+func reportRunning(obj *unstructured.Unstructured, coordinators int64, mode string) {
+	addresses := make([]string, 0, coordinators)
+	for i := range coordinators {
+		addresses = append(addresses, fmt.Sprintf("10.0.0.%d:4500:tls", i+1))
+	}
+	_ = unstructured.SetNestedField(obj.Object, "fdb_cluster:abcdef@"+strings.Join(addresses, ","),
+		"status", "connectionString")
+	_ = unstructured.SetNestedField(obj.Object, mode, "status", "databaseConfiguration", "redundancy_mode")
 }
 
 // aScalingWorld is a settled control plane with the database at processes
@@ -399,6 +414,59 @@ func TestFinishingAChangeIsAnnouncedOnce(t *testing.T) {
 	}
 }
 
+// FaultTolerant follows the database through a grow, not the count this
+// operator handed over. On the pass after a grow from one coordinator to three
+// is handed over, the cluster's spec already says three while the database
+// still runs one copy and one coordinator; it is fault tolerant only once the
+// FoundationDB operator reports double redundancy, three coordinators, and the
+// data re-replicated to two copies.
+func TestAGrowIsNotFaultTolerantUntilTheDatabaseRunsIt(t *testing.T) {
+	cp, c, r, _ := aScalingWorld(t, 1, modeSingle, 3, 3)
+	ctx := context.Background()
+	pass := func() {
+		t.Helper()
+		if _, err := r.steadyState(ctx, cp, tasksHold{}); err != nil {
+			t.Fatalf("steadyState: %v", err)
+		}
+	}
+	tolerant := func(stage string, status metav1.ConditionStatus, reason string) {
+		t.Helper()
+		cond := condition(t, c, cp, simplyblockv1alpha2.ControlPlaneConditionFaultTolerant)
+		if cond.Status != status || cond.Reason != reason {
+			t.Errorf("%s: FaultTolerant = %s/%s %q, want %s/%s", stage, cond.Status, cond.Reason,
+				cond.Message, status, reason)
+		}
+	}
+
+	pass()
+	if processes, _ := appliedFDBSize(t, c); processes != 3 {
+		t.Fatalf("the grow was not handed over: the database was told %d processes, want 3", processes)
+	}
+	tolerant("handed over", metav1.ConditionFalse, simplyblockv1alpha2.ControlPlaneReasonSingleCoordinator)
+
+	// The FoundationDB operator is recruiting: the database still runs one
+	// copy and one coordinator.
+	reportFDB(t, c, func(obj *unstructured.Unstructured) {
+		_ = unstructured.SetNestedField(obj.Object, false, "status", "health", "fullReplication")
+	})
+	pass()
+	tolerant("recruiting", metav1.ConditionFalse, simplyblockv1alpha2.ControlPlaneReasonSingleCoordinator)
+
+	// Double redundancy is configured and the coordinators elected, and the
+	// data is still being copied: much of it has one copy yet.
+	reportFDB(t, c, func(obj *unstructured.Unstructured) {
+		reportRunning(obj, 3, modeDouble)
+	})
+	pass()
+	tolerant("re-replicating", metav1.ConditionFalse, simplyblockv1alpha2.ControlPlaneReasonNotFullyReplicated)
+
+	reportFDB(t, c, func(obj *unstructured.Unstructured) {
+		_ = unstructured.SetNestedField(obj.Object, true, "status", "health", "fullReplication")
+	})
+	pass()
+	tolerant("settled", metav1.ConditionTrue, simplyblockv1alpha2.ControlPlaneReasonRedundant)
+}
+
 // A control plane of one coordinator and one API replica is a valid installed
 // state, and the status says what it cannot survive rather than hiding it
 // behind Available.
@@ -440,24 +508,65 @@ func TestAOneCoordinatorControlPlaneIsHonestAboutWhatItCannotSurvive(t *testing.
 }
 
 // FaultTolerant is read from what runs, not from what the spec asks for: a
-// control plane held at one coordinator is still one worker from an outage.
+// control plane held at one coordinator is still one worker from an outage,
+// and so is one whose data has not reached the copies its mode keeps.
 func TestFaultToleranceIsDecidedByWhatRuns(t *testing.T) {
 	for _, tc := range []struct {
 		coordinators int64
+		replicated   bool
 		apiReplicas  int32
 		status       metav1.ConditionStatus
 		reason       string
 	}{
-		{1, 1, metav1.ConditionFalse, simplyblockv1alpha2.ControlPlaneReasonNoRedundancy},
-		{1, 2, metav1.ConditionFalse, simplyblockv1alpha2.ControlPlaneReasonSingleCoordinator},
-		{3, 1, metav1.ConditionFalse, simplyblockv1alpha2.ControlPlaneReasonSingleAPIReplica},
-		{3, 2, metav1.ConditionTrue, simplyblockv1alpha2.ControlPlaneReasonRedundant},
-		{5, 2, metav1.ConditionTrue, simplyblockv1alpha2.ControlPlaneReasonRedundant},
+		{1, true, 1, metav1.ConditionFalse, simplyblockv1alpha2.ControlPlaneReasonNoRedundancy},
+		{1, true, 2, metav1.ConditionFalse, simplyblockv1alpha2.ControlPlaneReasonSingleCoordinator},
+		{3, true, 1, metav1.ConditionFalse, simplyblockv1alpha2.ControlPlaneReasonSingleAPIReplica},
+		{3, true, 2, metav1.ConditionTrue, simplyblockv1alpha2.ControlPlaneReasonRedundant},
+		{5, true, 2, metav1.ConditionTrue, simplyblockv1alpha2.ControlPlaneReasonRedundant},
+		{3, false, 2, metav1.ConditionFalse, simplyblockv1alpha2.ControlPlaneReasonNotFullyReplicated},
+		{3, false, 1, metav1.ConditionFalse, simplyblockv1alpha2.ControlPlaneReasonNotFullyReplicated},
+		{1, false, 2, metav1.ConditionFalse, simplyblockv1alpha2.ControlPlaneReasonSingleCoordinator},
 	} {
-		cond := faultToleranceCondition(tc.coordinators, tc.apiReplicas)
+		cond := faultToleranceCondition(tc.coordinators, tc.replicated, tc.apiReplicas)
 		if cond.Status != tc.status || cond.Reason != tc.reason {
-			t.Errorf("%d coordinators, %d API replicas: FaultTolerant = %s/%s, want %s/%s",
-				tc.coordinators, tc.apiReplicas, cond.Status, cond.Reason, tc.status, tc.reason)
+			t.Errorf("%d coordinators, replicated %v, %d API replicas: FaultTolerant = %s/%s, want %s/%s",
+				tc.coordinators, tc.replicated, tc.apiReplicas, cond.Status, cond.Reason, tc.status, tc.reason)
+		}
+	}
+}
+
+// What the database runs is read from what the FoundationDB operator reports:
+// the lower of the count its redundancy mode stands for and the coordinators
+// in its connection string, with the count last written standing in only
+// while it has reported neither.
+func TestTheRunningCoordinatorCountIsWhatTheDatabaseReports(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		mode         string
+		coordinators int64
+		written      int64
+		want         int64
+	}{
+		{"single, one coordinator", modeSingle, 1, 3, 1},
+		{"double configured, coordinators not yet elected", modeDouble, 1, 3, 1},
+		{"double, three coordinators", modeDouble, 3, 3, 3},
+		{"shrink configured, coordinators not yet moved", modeSingle, 3, 1, 1},
+		{"nothing reported", "", 0, 3, 3},
+		{"only the mode reported", "triple", 0, 3, 5},
+	} {
+		got := runningCoordinators(fdbHealth{runningMode: tc.mode, coordinators: tc.coordinators}, tc.written)
+		if got != tc.want {
+			t.Errorf("%s: running coordinators = %d, want %d", tc.name, got, tc.want)
+		}
+	}
+	for cs, want := range map[string]int64{
+		"fdb_cluster:abc@10.0.0.1:4500:tls,10.0.0.2:4500:tls,10.0.0.3:4500:tls": 3,
+		"fdb_cluster:abc@10.0.0.1:4500":                                         1,
+		"":                                                                      0,
+		"no-separator":                                                          0,
+	} {
+		if got := coordinatorsIn(cs); got != want {
+			t.Errorf("coordinatorsIn(%q) = %d, want %d", cs, got, want)
 		}
 	}
 }

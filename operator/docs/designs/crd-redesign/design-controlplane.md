@@ -248,7 +248,14 @@ operator is carrying a change out or the operator is holding one (§4.5).
 `FaultTolerant` is whether the control plane survives the loss of one worker,
 and a control plane of one coordinator or one management API replica, which is
 what a one-node cluster runs, is `Available` with `FaultTolerant: False` saying
-what it cannot survive rather than a phase pretending otherwise.
+what it cannot survive rather than a phase pretending otherwise. It is judged by
+what the FoundationDB operator reports the database runs (the redundancy mode
+in `status.databaseConfiguration` and the coordinators in
+`status.connectionString`, the lower of the two) and not by the count last
+handed to it, and a database not yet fully replicated is not fault tolerant
+either (`NotFullyReplicated`): a grow from one coordinator to three is `False`
+until the database runs double redundancy on three coordinators and has copied
+its data to both copies.
 
 ### 3.4 Examples
 
