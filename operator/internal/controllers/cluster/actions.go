@@ -95,16 +95,19 @@ func (r *StorageClusterOpsReconciler) request(
 		if err != nil {
 			return false, err
 		}
-		// A cluster in_activation is past where the call would put it: an
-		// attempt is running, and the control plane would run a second one
-		// beside it rather than refuse it. Awaiting is where that attempt is
-		// waited on, and where a failed one is requested again.
-		if reading.Status == utils.ClusterStatusActive ||
-			reading.Status == utils.ClusterStatusInActivation {
+		// A cluster an activation already brought up is where the call would
+		// put it (clusterActivated), and the control plane refuses only an
+		// active one: on a degraded cluster, which a seed is until its third
+		// node joins, it would run the whole re-activation on a cluster that is
+		// serving. A cluster in_activation is past where the call would put it
+		// too: an attempt is running, and the control plane would run a second
+		// one beside it rather than refuse it. Awaiting is where that attempt
+		// is waited on, and where a failed one is requested again.
+		if clusterActivated(reading.Status) || reading.Status == utils.ClusterStatusInActivation {
 			return true, nil
 		}
-		// After the active check rather than before it, so that a re-activation
-		// of a cluster that is already serving is never held: the gate exists to
+		// After the check above rather than before it, so that an Activate of a
+		// cluster that is already serving is never held: the gate exists to
 		// stop a layout being brought up wrong, and a live cluster's layout is
 		// already a fact.
 		if ready, err := r.stripeNodesReady(ctx, ops); err != nil || !ready {
