@@ -47,3 +47,23 @@ func TestServingCertificateRequestsNoKeyEncipherment(t *testing.T) {
 		t.Errorf("usages = %v, want no key encipherment", usages)
 	}
 }
+
+// A serving Certificate requests an ML-DSA-65 key, so its chain is signed with
+// a post-quantum algorithm.
+func TestServingCertificateRequestsAnMLDSAKey(t *testing.T) {
+	cert := BuildServiceServingCertificate("simplyblock", "svc", "svc-tls")
+	algorithm, _, _ := unstructured.NestedString(cert.Object, "spec", "privateKey", "algorithm")
+	size, _, _ := unstructured.NestedInt64(cert.Object, "spec", "privateKey", "size")
+	if algorithm != "MLDSA" || size != 65 {
+		t.Errorf("privateKey = %s/%d, want MLDSA/65", algorithm, size)
+	}
+}
+
+// Every caller gets a map of its own: the unstructured objects that embed it
+// are mutated after they are built.
+func TestCertificatePrivateKeyIsNotShared(t *testing.T) {
+	CertificatePrivateKey()["algorithm"] = "RSA"
+	if got := CertificatePrivateKey()["algorithm"]; got != "MLDSA" {
+		t.Errorf("algorithm = %v after a caller edited its copy, want MLDSA", got)
+	}
+}

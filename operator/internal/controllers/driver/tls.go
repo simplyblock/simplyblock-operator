@@ -158,6 +158,7 @@ func clientCertificates(d *simplyblockv1alpha2.SimplyblockDriver) []client.Objec
 				"secretName": secretName,
 				"issuerRef":  map[string]any{"kind": "ClusterIssuer", "name": utils.CertManagerClusterIssuerName},
 				"usages":     []any{"digital signature", "client auth"},
+				"privateKey": utils.CertificatePrivateKey(),
 			},
 		}}
 		u.SetName(strings.TrimSuffix(secretName, "-tls"))
