@@ -22,7 +22,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
 // CredentialResolver answers what a call to the control plane authenticates
@@ -49,9 +49,8 @@ func NewCredentialResolver(reader client.Reader, namespace string) CredentialRes
 			return cached, cachedOK
 		}
 
-		var cp simplyblockv1alpha2.ControlPlane
-		key := client.ObjectKey{Namespace: namespace, Name: SingletonName}
-		if err := reader.Get(ctx, key, &cp); err != nil {
+		cp, err := utils.FindControlPlane(ctx, reader, namespace)
+		if err != nil {
 			// Not cached, for the same reason NewEndpointResolver does not cache
 			// this case: an unreadable singleton is transient, and caching the
 			// negative answer would hold every caller on no credential for the

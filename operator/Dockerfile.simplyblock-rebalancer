@@ -18,7 +18,7 @@
 # Base image: Red Hat UBI 10 (required for Red Hat container certification).
 # fio is sourced from EPEL / Oracle Linux 10 repos; nvme-cli is in RHEL 10 BaseOS.
 
-FROM --platform=$BUILDPLATFORM golang:1.27 AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb AS builder
 ARG TARGETOS
 ARG TARGETARCH
 
@@ -44,7 +44,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} \
     go build -o simplyblock-rebalancer ./cmd/simplyblock-rebalancer
 
-FROM registry.access.redhat.com/ubi10/ubi:10.2
+FROM registry.access.redhat.com/ubi10/ubi:10.2@sha256:65201965dbdf33aecf3796ba454684be29083708fadb6335507b86a56d2df06c
 
 ARG VERSION=0.1.0
 ARG RELEASE=1

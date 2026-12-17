@@ -7,9 +7,11 @@
 package tlsutil
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -85,6 +87,8 @@ func BuildEndpointClient(caPath, certPath, keyPath string) (*http.Client, error)
 		pool.AppendCertsFromPEM(caPEM)
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
+	// TLS 1.2 floor: the endpoint is user-supplied and may sit behind a TLS 1.2-only
+	// proxy. TLS 1.3 and post-quantum key exchange are still negotiated when offered.
 	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool}
 	c := &http.Client{Transport: transport, Timeout: 30 * time.Second}
 	if err := applyClientCertificate(c, certPath, keyPath); err != nil {
@@ -106,6 +110,14 @@ func applyClientCertificate(c *http.Client, certPath, keyPath string) error {
 		return fmt.Errorf("unexpected transport type %T", c.Transport)
 	}
 	tr.TLSClientConfig.Certificates = []tls.Certificate{clientCert}
+	// A renewed or reissued pair is presented from the next connection on, and
+	// the pair read here while the files are being replaced.
+	tr.TLSClientConfig.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
+		if current, err := tls.LoadX509KeyPair(certPath, keyPath); err == nil {
+			return &current, nil
+		}
+		return &clientCert, nil
+	}
 	return nil
 }
 
@@ -118,15 +130,27 @@ func buildServiceAPIClient(serviceName, namespace, caPath string) (*http.Client,
 	if !pool.AppendCertsFromPEM(caPEM) {
 		return nil, fmt.Errorf("CA bundle at %q contains no usable certificates", caPath)
 	}
-	return &http.Client{
-		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{
-				MinVersion: tls.VersionTLS12,
-				RootCAs:    pool,
-				ServerName: fmt.Sprintf("%s.%s.svc", serviceName, namespace),
-			},
+	transport := &http.Transport{
+		TLSClientConfig: &tls.Config{
+			MinVersion: tls.VersionTLS13,
+			RootCAs:    pool,
+			ServerName: fmt.Sprintf("%s.%s.svc", serviceName, namespace),
 		},
-	}, nil
+	}
+	// The CA is read again for each connection, because the callers keep their
+	// clients for the life of the process and the CA can be replaced under
+	// them. Connections are reused, so the read is rare. The CA read above
+	// stands in while the file is missing or incomplete.
+	transport.DialTLSContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		cfg := transport.TLSClientConfig.Clone()
+		if current, err := os.ReadFile(caPath); err == nil {
+			if fresh := x509.NewCertPool(); fresh.AppendCertsFromPEM(current) {
+				cfg.RootCAs = fresh
+			}
+		}
+		return (&tls.Dialer{Config: cfg}).DialContext(ctx, network, addr)
+	}
+	return &http.Client{Transport: transport}, nil
 }
 
 // DetectOperatorNamespace reads the namespace this pod is running in from the

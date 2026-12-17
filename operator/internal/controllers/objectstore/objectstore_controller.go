@@ -19,6 +19,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -110,8 +111,14 @@ type ObjectStoreReconciler struct {
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=objectstores,verbs=get;list;watch;update;patch
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=objectstores/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=objectstores/finalizers,verbs=update
+// rbac-justified: an ObjectStore deploys its S3 gateway in its own namespace,
+// which is any namespace a user creates it in, so the gateway Deployment's
+// writes are the one workload grant the manager keeps cluster-wide (#204).
+// Every DaemonSet and StatefulSet the operator writes, and the control plane's
+// Deployments, are granted in the operator's namespace only.
 // +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=services,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=policy,resources=poddisruptionbudgets,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=cert-manager.io,resources=certificates,verbs=get;list;watch;create;update
 // +kubebuilder:rbac:groups="",resources=serviceaccounts,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=secrets;configmaps,verbs=get;list;watch
@@ -328,8 +335,10 @@ func (r *ObjectStoreReconciler) rolloutStuck(
 
 // applyOwnedObjects creates or updates the gateway's ServiceAccount, Role,
 // and RoleBinding, the Deployment that runs as that ServiceAccount, the
-// Service, and the cert-manager Certificate that issues the Service's
-// serving certificate.
+// Service, the cert-manager Certificate that issues the Service's serving
+// certificate, and the Deployment's PodDisruptionBudget. The budget goes
+// last: it guards evictions and nothing the gateway serves with, so failing
+// to write it must not hold back the objects that do.
 func (r *ObjectStoreReconciler) applyOwnedObjects(
 	ctx context.Context, store *simplyblockv1alpha2.ObjectStore,
 ) error {
@@ -353,6 +362,21 @@ func (r *ObjectStoreReconciler) applyOwnedObjects(
 	}
 	if err := r.applyCertificate(ctx, store); err != nil {
 		return fmt.Errorf("the certificate: %w", err)
+	}
+	return r.applyPodDisruptionBudget(ctx, store)
+}
+
+// applyPodDisruptionBudget writes the gateway's PodDisruptionBudget. A
+// failure is also an event on the ObjectStore: the error alone only reaches
+// the operator's log, and a store that times out in Provisioning would
+// otherwise report its Deployment or certificate as the cause.
+func (r *ObjectStoreReconciler) applyPodDisruptionBudget(
+	ctx context.Context, store *simplyblockv1alpha2.ObjectStore,
+) error {
+	if err := r.apply(ctx, buildPodDisruptionBudget(store), store); err != nil {
+		r.event(store, corev1.EventTypeWarning, "PodDisruptionBudgetNotApplied",
+			fmt.Sprintf("writing the gateway's PodDisruptionBudget %s: %v", store.Name, err))
+		return fmt.Errorf("the PodDisruptionBudget: %w", err)
 	}
 	return nil
 }
@@ -641,9 +665,10 @@ func unstructuredConditionTrue(obj *unstructured.Unstructured, condType string) 
 	return false
 }
 
-// SetupWithManager wires the controller. Owns the Deployment, the Service,
-// and the gateway's ServiceAccount, Role, and RoleBinding it creates, so a manual edit or delete of either is noticed and
-// repaired on the ObjectStore's own reconcile. Watches Secrets and ConfigMaps
+// SetupWithManager wires the controller. Owns the Deployment, its
+// PodDisruptionBudget, the Service, and the gateway's ServiceAccount, Role,
+// and RoleBinding it creates, so a manual edit or delete of any of them is
+// noticed and repaired on the ObjectStore's own reconcile. Watches Secrets and ConfigMaps
 // and enqueues the ObjectStores whose envFrom names them, which is what lets
 // a Degraded ObjectStore notice a missing reference being created. Watches
 // S3Buckets and enqueues the ObjectStore each names, so a held delete
@@ -657,6 +682,7 @@ func (r *ObjectStoreReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&simplyblockv1alpha2.ObjectStore{}).
 		Owns(&appsv1.Deployment{}).
+		Owns(&policyv1.PodDisruptionBudget{}).
 		Owns(&corev1.Service{}).
 		Owns(&corev1.ServiceAccount{}).
 		Owns(&rbacv1.Role{}).
@@ -687,6 +713,12 @@ const objectStoreDegradedCertificatePoll = time.Minute
 func (r *ObjectStoreReconciler) reconcileDegraded(
 	ctx context.Context, store *simplyblockv1alpha2.ObjectStore,
 ) (ctrl.Result, error) {
+	// The budget alone is kept current here: the pods a Degraded store
+	// already runs may still serve, and a drain should not take them all at
+	// once while the store waits on its cause.
+	if err := r.applyPodDisruptionBudget(ctx, store); err != nil {
+		return ctrl.Result{}, err
+	}
 	since, cause := degradedSince(store)
 	onCertificate := cause == conditionCertificateReady
 	recovered := store.Generation > store.Status.ObservedGeneration

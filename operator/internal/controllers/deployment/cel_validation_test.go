@@ -115,8 +115,7 @@ func TestAStoredDocumentCarriesItsApprovalFlag(t *testing.T) {
 }
 
 // Approval is one-way. The freeze on the rest of an approved document is the
-// admission webhook's (TestEditingAnApprovedDocumentIsRefused), because it
-// makes one exception, the stretched role, which a schema rule cannot state.
+// admission webhook's (TestEditingAnApprovedDocumentIsRefused).
 func TestAnApprovedDocumentIsFrozen(t *testing.T) {
 	apiClient := apiServer(t)
 	config := aStoredDocument(t, apiClient, "frozen")
@@ -133,27 +132,6 @@ func TestAnApprovedDocumentIsFrozen(t *testing.T) {
 		t.Error("approval was withdrawn")
 	} else if !strings.Contains(err.Error(), "withdraw") && !strings.Contains(err.Error(), "immutable") {
 		t.Errorf("the refusal is %v, want one about withdrawal or immutability", err)
-	}
-}
-
-// Regression: 2026-10-26-role-swap-never-delivered: the schema froze an approved
-// document whole, so the hub's re-delivery of a site's document with its new
-// stretched role was refused and no role swap reached a site. The apiserver
-// admits the role change; the webhook admits it and nothing else.
-func TestTheStretchedRoleOfAnApprovedDocumentCanChange(t *testing.T) {
-	apiClient := apiServer(t)
-	config := aStoredDocument(t, apiClient, "swappable")
-	config.Spec.Cluster.Stretched = &simplyblockv1alpha2.StretchedSpec{
-		Site: "a", PeerSite: "b", Role: simplyblockv1alpha2.StretchedRoleLeader,
-	}
-	config.Spec.Approved = true
-	if err := apiClient.Update(context.Background(), config); err != nil {
-		t.Fatalf("approving: %v", err)
-	}
-	swapped := config.DeepCopy()
-	swapped.Spec.Cluster.Stretched.Role = simplyblockv1alpha2.StretchedRoleFollower
-	if err := apiClient.Update(context.Background(), swapped); err != nil {
-		t.Fatalf("the apiserver refused a role swap on an approved document: %v", err)
 	}
 }
 
@@ -281,16 +259,15 @@ func TestAJournalCountBelowThreeIsRefusedBySchema(t *testing.T) {
 	}
 }
 
-// A document that names the ports block gets the control plane's own numbers
-// filled in for whatever it leaves out, which is what makes the block worth
-// naming: a reviewer sees the three a cluster will run with rather than the one
-// somebody happened to state.
+// A document that names the ports block gets the control plane's own number
+// filled in when it leaves the base out, which is what makes the block worth
+// naming: a reviewer sees the base a cluster will run with rather than a blank.
 func TestThePortsBlockIsDefaultedByTheApiserver(t *testing.T) {
 	apiClient := apiServer(t)
 	config := aStoredDocument(t, apiClient, "ports-defaulted")
-	config.Spec.Cluster.Ports = &simplyblockv1alpha2.ClusterPortsSpec{NVMf: ptr.To(int32(4430))}
+	config.Spec.Cluster.Ports = &simplyblockv1alpha2.ClusterPortsSpec{}
 	if err := apiClient.Update(context.Background(), config); err != nil {
-		t.Fatalf("stating one port: %v", err)
+		t.Fatalf("naming the ports block: %v", err)
 	}
 
 	stored := &simplyblockv1alpha2.ClusterDeploymentConfig{}
@@ -302,14 +279,8 @@ func TestThePortsBlockIsDefaultedByTheApiserver(t *testing.T) {
 	if ports == nil {
 		t.Fatal("the stored document carries no ports block")
 	}
-	if got := ptr.IntFromOrZero(ports.NVMf); got != 4430 {
-		t.Errorf("the NVMe-oF base is %d, want the stated 4430", got)
-	}
-	if got := ptr.IntFromOrZero(ports.Rpc); got != 8080 {
-		t.Errorf("the RPC base is %d, want the control plane's 8080", got)
-	}
-	if got := ptr.IntFromOrZero(ports.NodeAgent); got != 50001 {
-		t.Errorf("the node agent's port is %d, want the control plane's 50001", got)
+	if got := ptr.IntFromOrZero(ports.NVMf); got != 4420 {
+		t.Errorf("the NVMe-oF base is %d, want the control plane's 4420", got)
 	}
 }
 
@@ -622,7 +593,7 @@ func TestADocumentMixingHostNetworkingAndAttachmentsIsRefused(t *testing.T) {
 }
 
 // Regression: the cluster template embeds the StorageCluster's block types, and
-// their update rules froze backup, network, OpenShift, and stretched settings
+// their update rules froze backup, network, and OpenShift settings
 // on a draft nobody had approved yet, so a reviewer's correction meant deleting
 // the draft and discovering again. A document is frozen by its approval, which
 // is the webhook's (TestEditingAnApprovedDocumentIsRefused), and by nothing
@@ -673,19 +644,6 @@ func TestAnUnapprovedDocumentTakesAnyEdit(t *testing.T) {
 			},
 			change: func(c *simplyblockv1alpha2.ClusterDeploymentConfig) {
 				c.Spec.Cluster.OpenShift.MachineConfigPool = "storage"
-			},
-		},
-		{
-			name: "stretched",
-			set: func(c *simplyblockv1alpha2.ClusterDeploymentConfig) {
-				c.Spec.Cluster.EnableSyncReplication = ptr.To(true)
-				c.Spec.Cluster.Stretched = &simplyblockv1alpha2.StretchedSpec{
-					Site: "a", PeerSite: "b", Role: simplyblockv1alpha2.StretchedRoleLeader,
-				}
-			},
-			change: func(c *simplyblockv1alpha2.ClusterDeploymentConfig) {
-				c.Spec.Cluster.Stretched.Site = "c"
-				c.Spec.Cluster.Stretched.PeerSite = "d"
 			},
 		},
 	} {

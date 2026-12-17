@@ -116,6 +116,11 @@ const (
 	// value the failureDomain field does not accept.
 	FailureDomainInvalid = "FailureDomainInvalid"
 
+	// SingleFailureDomain names the one value every labeled worker shares,
+	// which separates nothing and so is no failure domain: commonly the CSI
+	// node plugin's placeholder zone, default.
+	SingleFailureDomain = "SingleFailureDomain"
+
 	// PlacementGroupLabelIncomplete names the workers without a placement-group
 	// label in a partition where others carry one.
 	PlacementGroupLabelIncomplete = "PlacementGroupLabelIncomplete"
@@ -701,7 +706,7 @@ func (p Planner) plan(reports []nodeprobe.Report, run *simplyblockv1alpha2.Disco
 	// workers carry no domain and the grouping that follows merges them by
 	// hardware rather than splitting them per domain.
 	if run == nil || run.EnableFailureDomains == nil || *run.EnableFailureDomains {
-		plan.assignFailureDomains(failureDomainLabelOf(run))
+		plan.assignFailureDomains(failureDomainLabelOf(run), singleDomainIsNone(run))
 	}
 	plan.findSlotNames()
 	plan.noteMultipath()

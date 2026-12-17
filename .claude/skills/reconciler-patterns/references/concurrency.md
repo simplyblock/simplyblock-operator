@@ -128,3 +128,26 @@ missing key, which is why the autobalancing tests assert it explicitly
 Anything a second CPU or goroutine touches needs `-race` in the test that covers
 it. The operator suite does not run with `-race` by default. See the
 `regression-test` skill.
+
+## Several workers per controller
+
+The manager runs four workers per controller (`--max-concurrent-reconciles`,
+`operator/cmd/concurrency.go`), so reconciles of different objects of one kind
+run at the same time. controller-runtime never runs two reconciles of the same
+key at once, so the question for a controller is only what its different keys
+share:
+
+- **State on the reconciler or in what is injected into it.** A map, a cached
+  client, or a timestamp that Reconcile writes needs a mutex, including a lazy
+  `if r.x == nil { r.x = ... }`. A concurrent map write stops the process.
+- **A decision across objects.** "Count what is in flight and admit one" or
+  "delete the shared object once no other user is left" is safe only behind an
+  API-level guard: an optimistically locked patch of a shared object, a lock
+  field, or a step claim. The cache is stale either way, but one worker hides
+  most of the window and several workers open it.
+
+A controller that cannot meet both pins `MaxConcurrentReconciles: 1` in its own
+`WithOptions`, which wins over the manager default, with a comment saying which
+of the two it depends on. `TestControllersThatMustRunSeriallyKeepOneWorker` and
+`TestNodeControllersUnderARaisedDefault` hold the pins in place, through
+`testsupport.Workers`.

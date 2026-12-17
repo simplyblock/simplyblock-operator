@@ -59,6 +59,17 @@ outputs:
 runs:
   using: "composite"
   steps:
+    # The hosted runner image arrives logged in to Docker Hub with GitHub's own
+    # account. When Docker Hub rejects that login, every pull fails with
+    # "incorrect username or password" (2026-12-16), public images included.
+    # The images a build pulls from Docker Hub (buildkit, binfmt, base images)
+    # are public, so they are pulled anonymously; a release logs in again with
+    # its own account in the next step. Runs first, so it precedes every pull in
+    # the workflows that use this action; it can go once the runner login works.
+    - name: Drop the runner's Docker Hub login
+      shell: bash
+      run: docker logout || true
+
     - name: Log in to Docker Hub
       if: inputs.dockerhub == 'true'
       uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3

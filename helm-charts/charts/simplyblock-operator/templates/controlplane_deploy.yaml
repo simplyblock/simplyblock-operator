@@ -245,6 +245,9 @@ spec:
               mountPath: /var/lib/grafana/dashboards/foundationdb.json
               subPath: foundationdb.json
             {{- end }}
+            - name: dashboard-operator
+              mountPath: /var/lib/grafana/dashboards/operator-reconcile.json
+              subPath: operator-reconcile.json
             - name: grafana-data
               mountPath: /var/lib/grafana
       volumes:
@@ -277,6 +280,9 @@ spec:
           configMap:
             name: simplyblock-grafana-dashboard-fdb
         {{- end }}
+        - name: dashboard-operator
+          configMap:
+            name: simplyblock-grafana-dashboard-operator
         - name: grafana-data
           emptyDir: {}
 

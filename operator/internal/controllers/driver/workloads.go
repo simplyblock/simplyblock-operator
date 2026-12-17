@@ -4,6 +4,14 @@
 // The two plugins: a node DaemonSet on every schedulable worker, and a
 // controller StatefulSet that provisions.
 //
+// The controller runs one or more replicas, of which one acts (issue #1136):
+// every sidecar and the plugin's own background work elect a leader through a
+// Lease, the replicas are spread across nodes, and a disruption budget lets a
+// drain take one at a time. A pod on a node that died is not replaced until
+// somebody deletes it or taints the node out of service, but a standby on
+// another node takes the Leases over once they expire, so provisioning goes
+// on without it.
+//
 // Both pod specs reproduce what the chart renders, because adoption reconciles
 // toward the state that is running and a field invented here is a rolling
 // restart of every node plugin in the cluster on the reconcile that adopts.
@@ -21,7 +29,9 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/intstr"
 
 	"github.com/simplyblock/atlas/nqn"
 	"github.com/simplyblock/atlas/ptr"
@@ -232,10 +242,31 @@ func nodeVolumes(n objectNames, driver string) []corev1.Volume {
 	}
 }
 
+// controllerLabels select the controller's pods: the StatefulSet's selector,
+// the anti-affinity, and the disruption budget. They are the chart's, and a
+// StatefulSet's selector cannot change after it is created.
+func controllerLabels() map[string]string {
+	return map[string]string{"app": "csi-controller"}
+}
+
+// leaderElectionArgs make a sidecar, or the plugin, act only while it holds
+// its Lease. The lease timings are the sidecars' defaults, which bound a
+// takeover at about 15 to 40 seconds.
+func leaderElectionArgs() []string {
+	return []string{"--leader-election=true", "--leader-election-namespace=$(POD_NAMESPACE)"}
+}
+
+// leaderElectionEnv is what $(POD_NAMESPACE) expands from. The kubelet
+// expands a variable in args only from the container's own environment, so
+// every electing container carries it.
+func leaderElectionEnv() []corev1.EnvVar {
+	return []corev1.EnvVar{fieldRefEnv("POD_NAMESPACE", "metadata.namespace")}
+}
+
 func controllerStatefulSet(d *simplyblockv1alpha2.SimplyblockDriver, image string) *appsv1.StatefulSet {
 	n := names(d)
 	s := sidecars(d)
-	labels := map[string]string{"app": "csi-controller"}
+	labels := controllerLabels()
 
 	sidecarMount := []corev1.VolumeMount{{Name: "socket-dir", MountPath: socketDir}}
 	containers := []corev1.Container{
@@ -247,7 +278,6 @@ func controllerStatefulSet(d *simplyblockv1alpha2.SimplyblockDriver, image strin
 			"--kube-api-burst=100",
 			"--worker-threads=1",
 			"--retry-interval-start=2s",
-			"--leader-election=false",
 			"--extra-create-metadata=true",
 			"--feature-gates=Topology=true",
 		}),
@@ -255,7 +285,6 @@ func controllerStatefulSet(d *simplyblockv1alpha2.SimplyblockDriver, image strin
 			"--csi-address=" + controllerSocketPath,
 			verbosity,
 			"--timeout=150s",
-			"--leader-election=false",
 			// Names the VolumeSnapshotContent in CreateSnapshot, which a striped
 			// snapshot is sealed on so a retry answers it (striped_seal.go).
 			"--extra-create-metadata=true",
@@ -267,17 +296,14 @@ func controllerStatefulSet(d *simplyblockv1alpha2.SimplyblockDriver, image strin
 		controllerSidecar(d, "csi-attacher", s.attacher, sidecarMount, []string{
 			verbosity,
 			"--csi-address=" + controllerSocketPath,
-			"--leader-election=false",
 		}),
 		controllerSidecar(d, "csi-resizer", s.resizer, sidecarMount, []string{
 			verbosity,
 			"--csi-address=" + controllerSocketPath,
-			"--leader-election=false",
 		}),
 		controllerSidecar(d, "csi-health-monitor", s.healthMonitor, sidecarMount, []string{
 			verbosity,
 			"--csi-address=" + controllerSocketPath,
-			"--leader-election=false",
 		}),
 		controllerPluginContainer(d, image),
 	}
@@ -287,6 +313,9 @@ func controllerStatefulSet(d *simplyblockv1alpha2.SimplyblockDriver, image strin
 	// serves no csiaddons.openshift.io CRDs.
 	if csiAddonsEnabled(d) {
 		containers = append(containers, csiAddonsSidecarContainer(d, s.csiAddons, sidecarMount))
+	}
+	if snapshotMetadataEnabled(d) {
+		containers = append(containers, snapshotMetadataSidecar(d, s.snapshotMetadata))
 	}
 	// The snapshotter runs privileged in the chart, and the health monitor
 	// exposes a port. Both are properties of the container rather than of the
@@ -310,7 +339,14 @@ func controllerStatefulSet(d *simplyblockv1alpha2.SimplyblockDriver, image strin
 		volumes = append(volumes, *v)
 	}
 	volumes = append(volumes, linkVolumes()...)
+	if snapshotMetadataEnabled(d) {
+		volumes = append(volumes, snapshotMetadataVolume(d))
+	}
 
+	// serviceName and the default podManagementPolicy are what earlier
+	// releases applied, and a StatefulSet refuses a change to either. The
+	// default rolling update replaces one pod at a time and starts no extra
+	// one, which the required anti-affinity needs.
 	return &appsv1.StatefulSet{
 		ObjectMeta: metav1.ObjectMeta{Name: n.controllerStatefulSet, Namespace: d.Namespace},
 		Spec: appsv1.StatefulSetSpec{
@@ -326,6 +362,7 @@ func controllerStatefulSet(d *simplyblockv1alpha2.SimplyblockDriver, image strin
 					ServiceAccountName: n.controllerServiceAccount,
 					NodeSelector:       d.Spec.ControllerNodeSelector,
 					Tolerations:        d.Spec.ControllerTolerations,
+					Affinity:           controllerAntiAffinity(),
 					Containers:         containers,
 					Volumes:            volumes,
 				},
@@ -334,6 +371,34 @@ func controllerStatefulSet(d *simplyblockv1alpha2.SimplyblockDriver, image strin
 	}
 }
 
+// controllerAntiAffinity puts each replica on its own node. It is required
+// rather than preferred: two replicas on one node are one node failure from
+// none, which is the outage the replicas are there to prevent.
+func controllerAntiAffinity() *corev1.Affinity {
+	return &corev1.Affinity{PodAntiAffinity: &corev1.PodAntiAffinity{
+		RequiredDuringSchedulingIgnoredDuringExecution: []corev1.PodAffinityTerm{{
+			LabelSelector: &metav1.LabelSelector{MatchLabels: controllerLabels()},
+			TopologyKey:   corev1.LabelHostname,
+		}},
+	}}
+}
+
+// controllerPodDisruptionBudget lets a drain evict one controller replica at a
+// time, so a standby is serving while the evicted one is rescheduled. With one
+// replica it allows that replica's eviction, as for a pod with no budget.
+func controllerPodDisruptionBudget(d *simplyblockv1alpha2.SimplyblockDriver) *policyv1.PodDisruptionBudget {
+	maxUnavailable := intstr.FromInt32(1)
+	return &policyv1.PodDisruptionBudget{
+		ObjectMeta: metav1.ObjectMeta{Name: names(d).controllerStatefulSet, Namespace: d.Namespace},
+		Spec: policyv1.PodDisruptionBudgetSpec{
+			MaxUnavailable: &maxUnavailable,
+			Selector:       &metav1.LabelSelector{MatchLabels: controllerLabels()},
+		},
+	}
+}
+
+// controllerSidecar is one of the CSI sidecars. Each elects its own leader, so
+// of several replicas one acts on each kind of object.
 func controllerSidecar(
 	d *simplyblockv1alpha2.SimplyblockDriver, name, image string,
 	mounts []corev1.VolumeMount, args []string,
@@ -342,7 +407,8 @@ func controllerSidecar(
 		Name:            name,
 		Image:           image,
 		ImagePullPolicy: pullPolicy(d),
-		Args:            args,
+		Args:            slices.Concat(args, leaderElectionArgs()),
+		Env:             leaderElectionEnv(),
 		VolumeMounts:    mounts,
 		Resources:       d.Spec.ControllerResources,
 	}
@@ -412,13 +478,9 @@ func csiAddonsSidecarContainer(
 	}
 }
 
-// controllerPluginName is the controller plugin's container, the one of the
-// controller pod's containers that links to the operator and to the site.
-const controllerPluginName = "csi-controller"
-
 func controllerPluginContainer(d *simplyblockv1alpha2.SimplyblockDriver, image string) corev1.Container {
 	return corev1.Container{
-		Name:            controllerPluginName,
+		Name:            "csi-controller",
 		Image:           image,
 		ImagePullPolicy: pullPolicy(d),
 		Args: append([]string{
@@ -426,10 +488,10 @@ func controllerPluginContainer(d *simplyblockv1alpha2.SimplyblockDriver, image s
 			"--endpoint=" + controllerSocketPath,
 			"--nodeid=$(NODE_ID)",
 			"--controller",
-		}, linkArgs(d)...),
+		}, slices.Concat(leaderElectionArgs(), linkArgs(d))...),
 		Env: slices.Concat([]corev1.EnvVar{
 			fieldRefEnv("NODE_ID", "spec.nodeName"),
-		}, linkEnv(), serviceAccountAuthEnv(d), tlsEnv(d)),
+		}, leaderElectionEnv(), linkEnv(), serviceAccountAuthEnv(d), tlsEnv(d)),
 		Resources: d.Spec.ControllerResources,
 		VolumeMounts: append([]corev1.VolumeMount{
 			{Name: "socket-dir", MountPath: socketDir},

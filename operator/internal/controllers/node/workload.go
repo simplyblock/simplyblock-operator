@@ -21,12 +21,14 @@
 // One key deliberately does not move. Every other annotation and label key in this
 // product is migrating to the storage.simplyblock.io prefix (design-crd-model.md
 // §7.3), and the per-slot storage-node-uuid label on a worker Node is the
-// exception: Kubernetes' external-provisioner caches the set of topology keys in
-// the CSINode object when the node plugin registers and hard-errors CreateVolume
-// when a live Node's keys do not match the cached set, so the key must not change
-// for a worker's lifetime (§5.2). The upgrade tool's key rewrite is what moves it,
-// in step with the CSI driver that reads it, and until then this writes the
-// spelling the driver knows.
+// exception: the CSI controller reads it under that spelling, and the upgrade
+// tool's key rewrite is what moves it, in step with the driver. Until then this
+// writes the spelling the driver knows.
+//
+// The key is scoped by cluster UUID and slot ordinal, both fixed for the slot,
+// and the storage node filling the slot is the value. That is what lets one
+// worker host nodes of two simplyblock clusters without one cluster's slot
+// colliding with the other's.
 //
 // design-storagenode.md §5 is the specification.
 
@@ -54,16 +56,6 @@ import (
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/controlplane"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
-
-// storageNodeUUIDLabelPrefix is the per-slot topology label a worker Node carries,
-// one key per slot, whose value is the backend node currently filling that slot.
-//
-// The key is scoped by cluster UUID and slot ordinal, both of which are fixed for
-// the slot, while the UUID that says which backend node occupies it is the value
-// and is always read fresh. That is what lets one worker host nodes of two
-// simplyblock clusters without one cluster's slot colliding with the other's, and
-// what makes a node replaced or relocated a change of value alone (§5.2).
-const storageNodeUUIDLabelPrefix = "simplyblock.io/storage-node-uuid."
 
 // Workload is the storage-node workload of one cluster, reachable from a
 // reconciler that has a client.
@@ -137,9 +129,8 @@ func (w *Workload) workloadNames(ctx context.Context, namespace, cluster string)
 // cannot tell falls back to the address that has always worked for a control
 // plane this cluster hosts.
 func (w *Workload) managedNodeAddress(ctx context.Context, worker, namespace string) (string, bool) {
-	var cp simplyblockv1alpha2.ControlPlane
-	key := client.ObjectKey{Namespace: namespace, Name: SingletonControlPlaneName}
-	if err := w.Get(ctx, key, &cp); err != nil || cp.Spec.Source.Managed == nil {
+	cp, err := utils.FindControlPlane(ctx, w.Client, namespace)
+	if err != nil || cp.Spec.Source.Managed == nil {
 		return "", false
 	}
 
@@ -296,10 +287,10 @@ func (w *Workload) applyWorkerLabels(
 
 	if uuid := clusterObject.Status.UUID; uuid != "" {
 		for key, value := range node.Labels {
-			if !strings.HasPrefix(key, storageNodeUUIDLabelPrefix) {
+			if !strings.HasPrefix(key, atlaskube.LabelStorageNodeUUIDPrefix) {
 				continue
 			}
-			slot := strings.TrimPrefix(key, storageNodeUUIDLabelPrefix)
+			slot := strings.TrimPrefix(key, atlaskube.LabelStorageNodeUUIDPrefix)
 			separator := strings.LastIndex(slot, ".")
 			if separator < 0 || slot[:separator] != uuid {
 				continue
@@ -310,7 +301,7 @@ func (w *Workload) applyWorkerLabels(
 			}
 		}
 		for slot, uuid := range desired {
-			key := storageNodeUUIDLabelPrefix + slot
+			key := atlaskube.LabelStorageNodeUUIDPrefix + slot
 			if node.Labels[key] != uuid {
 				node.Labels[key] = uuid
 				changed = true
@@ -337,7 +328,7 @@ func (w *Workload) stripStoragePlane(
 ) error {
 	delete(worker.Labels, atlaskube.LabelStorageNodeSet)
 	for key := range worker.Labels {
-		if strings.HasPrefix(key, storageNodeUUIDLabelPrefix) {
+		if strings.HasPrefix(key, atlaskube.LabelStorageNodeUUIDPrefix) {
 			delete(worker.Labels, key)
 		}
 	}

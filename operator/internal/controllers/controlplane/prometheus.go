@@ -60,6 +60,10 @@ const (
 	// them under, so an install that came from the chart already has the Secret.
 	prometheusClientCertificate = "simplyblock-prometheus-client"
 	prometheusClientSecret      = "simplyblock-prometheus-client-tls"
+
+	// operatorMetricsMonitorName is the ServiceMonitor that scrapes the
+	// operator's own /metrics endpoint.
+	operatorMetricsMonitorName = "simplyblock-operator"
 )
 
 // The Prometheus a 26.3 install ran as a StatefulSet of its own, replaced on
@@ -71,8 +75,11 @@ const (
 	legacyPrometheusHeadless = "simplyblock-prometheus-headless"
 )
 
-// prometheusObjects is the account, its token and discovery grant, the
-// monitors, the Prometheus resource, its Service, and its alert rules.
+// prometheusObjects is the account, its token, its discovery grant, the
+// monitors, the Prometheus resource, its Service, its alert rules, and the
+// account's grant to scrape the operator's own metrics. That grant and the
+// operator's monitor come last: an object the API server refuses stops the
+// step at that object, and the server itself must not wait on them.
 func prometheusObjects(cp *simplyblockv1alpha2.ControlPlane) []client.Object {
 	ns := cp.Namespace
 	objects := []client.Object{
@@ -88,6 +95,10 @@ func prometheusObjects(cp *simplyblockv1alpha2.ControlPlane) []client.Object {
 		prometheusService(ns),
 		prometheusDisruptionBudget(ns),
 		problemRules(ns),
+		reconcileLagRules(ns),
+		metricsReaderClusterRole(),
+		metricsReaderClusterRoleBinding(ns),
+		operatorMetricsMonitor(ns),
 	}
 	if cp.Spec.Source.Local.MonitoringEnabled() {
 		objects = append(objects, fdbExporterMonitor(ns))
@@ -118,7 +129,7 @@ func prometheusClientCertificateObject(namespace string) *unstructured.Unstructu
 				"kind": "ClusterIssuer",
 				"name": utils.CertManagerClusterIssuerName,
 			},
-			"usages": []any{"digital signature", "key encipherment", "client auth"},
+			"usages": []any{"digital signature", "client auth"},
 		},
 	}}
 }
@@ -178,6 +189,71 @@ func fdbExporterMonitor(namespace string) *unstructured.Unstructured {
 			"port": "metrics", "path": "/metrics", "honorLabels": true,
 		}},
 	})
+}
+
+// operatorMetricsService is the labels of the operator's metrics Service on
+// every install path: the Kustomize Service (config/default/metrics_service.yaml),
+// the OLM bundle built from it, and the Helm chart's copy of it. The Service's
+// port named operatorMetricsPort serves controller-runtime's /metrics.
+func operatorMetricsService() map[string]any {
+	return map[string]any{
+		"control-plane":          "controller-manager",
+		"app.kubernetes.io/name": "simplyblock-operator",
+	}
+}
+
+const operatorMetricsPort = "https"
+
+// operatorMetricsMonitor scrapes the operator's own /metrics endpoint, which
+// the reconcile lag rules read. It finds the Service only where the operator
+// runs in the control plane's namespace, and finds nothing where an install
+// does not serve the endpoint.
+//
+// The endpoint authenticates the scrape with a TokenReview and authorizes it
+// with a SubjectAccessReview, so the monitor presents the Prometheus account's
+// token, which metricsReaderClusterRoleBinding lets get /metrics.
+// controller-runtime serves it with a certificate it signs itself at start,
+// which no CA the install holds can verify.
+func operatorMetricsMonitor(namespace string) *unstructured.Unstructured {
+	return monitoringObject(serviceMonitorGVK, namespace, operatorMetricsMonitorName, map[string]any{
+		"selector": map[string]any{"matchLabels": operatorMetricsService()},
+		"endpoints": []any{map[string]any{
+			"port":   operatorMetricsPort,
+			"path":   "/metrics",
+			"scheme": "https",
+			"authorization": map[string]any{
+				"type": "Bearer",
+				"credentials": map[string]any{
+					"name": prometheusTokenSecret, "key": corev1.ServiceAccountTokenKey,
+				},
+			},
+			"tlsConfig": map[string]any{"insecureSkipVerify": true},
+		}},
+	})
+}
+
+// metricsReaderClusterRole grants get on the /metrics path and nothing else.
+// A path is not a namespaced resource, so only a ClusterRole can grant it.
+func metricsReaderClusterRole() *rbacv1.ClusterRole {
+	return &rbacv1.ClusterRole{
+		ObjectMeta: metav1.ObjectMeta{Name: metricsReaderRoleName},
+		Rules: []rbacv1.PolicyRule{{
+			NonResourceURLs: []string{"/metrics"},
+			Verbs:           []string{"get"},
+		}},
+	}
+}
+
+func metricsReaderClusterRoleBinding(namespace string) *rbacv1.ClusterRoleBinding {
+	return &rbacv1.ClusterRoleBinding{
+		ObjectMeta: metav1.ObjectMeta{Name: metricsReaderBindingName},
+		RoleRef: rbacv1.RoleRef{
+			APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: metricsReaderRoleName,
+		},
+		Subjects: []rbacv1.Subject{{
+			Kind: "ServiceAccount", Name: prometheusServiceAccount, Namespace: namespace,
+		}},
+	}
 }
 
 // rebalancerProbeMonitor scrapes the rebalancer probes, found by the

@@ -88,7 +88,7 @@ object survives into the cluster, where the console reads it.
 | Marker                         | CRD annotation                           | In the Control Center                                            |
 |--------------------------------|------------------------------------------|------------------------------------------------------------------|
 | `+simplyblock:operatorManaged` | `simplyblock.io/operator-managed-fields` | Locked as an immutable field is; refused at admission (below)    |
-| `+simplyblock:advanced`        | `simplyblock.io/advanced-fields`         | Left out of Essentials, shown in Everything                      |
+| `+simplyblock:advanced`        | `simplyblock.io/advanced-fields`         | Left out of Essentials, shown and edited in Everything           |
 | `+simplyblock:invisible`       | `simplyblock.io/invisible-fields`        | Left out of Essentials and the Everything tree, kept in the YAML |
 
 ```go
@@ -104,16 +104,21 @@ embed. The annotation value is JSON keyed by version,
 `{"v1alpha2":["spec.owner"]}`. A misspelled `+simplyblock:` marker fails
 `make manifests` instead of being skipped.
 
-**What Essentials lists.** The kind's curated headlines in
-`control-center/cr-headlines.jsx` come first, for their order, labels, and
-formats, then every other spec field the CRD has: a scalar, a list of scalars,
-or a string map, whether it is set or not. A field inside a list of objects is not listed,
-because its path names a field of every element. A headline the CRD no longer
-has is dropped. So a new field reaches Essentials without an edit to the
-console, and keeping it out is a marker on the field: `advanced` for a setting
-few need, `invisible` for one nobody should see. The Everything tree shows only
-what the object holds, so an advanced field that is not set appears nowhere
-until it is set some other way.
+**What Essentials lists.** Every spec field the CRD has, whether it is set or
+not: a scalar, a list of scalars, or a string map. Top-level fields come first,
+then nested ones, each in natural order, so `port2` precedes `port10` and every
+block stays together. A field inside a list of objects is not listed, because its path
+names a field of every element. The curated headlines in
+`control-center/cr-headlines.jsx` only decorate the fields they name, with a
+label, a format, or a link, and one the CRD no longer has is dropped. So a new
+field reaches Essentials without an edit to the console, and keeping it out is
+a marker on the field: `advanced` for a setting few need, `invisible` for one
+nobody should see.
+
+**What Everything lists.** The spec tree shows every field the CRD has, set or
+not, advanced ones included, and edits each in place as Essentials does. A
+list of objects or a map of them is shown as the object holds it. Unset blocks
+are collapsed. The status tree shows what the operator wrote, read-only.
 
 **`operatorManaged` is enforced at admission.** `make manifests` also writes
 `internal/webhook/zz_generated.operatormanaged.go`: the marked spec paths of
@@ -127,16 +132,15 @@ guarded: status is written through its own subresource.
 A field another identity also writes names it, `writers=<name>;<name>`. The
 list holds the writers *besides* the operator, which is always admitted and is
 not a name the list accepts; `;` separates names, as in every kubebuilder marker
-list, so `writers=hub,operator` is one unknown name and fails `make manifests`:
+list, so `writers=csi,operator` is one unknown name and fails `make manifests`:
 
 ```go
-// +simplyblock:operatorManaged:writers=hub
-Role StretchedRole `json:"role"`
+// +simplyblock:operatorManaged:writers=csi
+SizeBytes int64 `json:"sizeBytes,omitempty"`
 ```
 
 The known writers are `knownWriters` in `hack/fieldmarkers/main.go`; the
-operator maps each to usernames at run time. `hub` is the
-`--hub-work-agent-username` flag. `csi` is the CSI controller's service account
+operator maps each to usernames at run time. `csi` is the CSI controller's service account
 of every SimplyblockDriver, resolved per request (`csiControllerWriter` in
 `cmd/main.go`), because the account is named after the driver. A new writer is a
 `knownWriters` entry plus its mapping there. An unknown writer fails `make manifests`. The

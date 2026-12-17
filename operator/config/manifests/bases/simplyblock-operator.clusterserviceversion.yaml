@@ -9,7 +9,7 @@ metadata:
     capabilities: Basic Install
     operatorframework.io/initialization-resource: '{"apiVersion":"storage.simplyblock.io/v1alpha2","kind":"ControlPlane","metadata":{"name":"simplyblock","namespace":"simplyblock"},"spec":{"source":{"local":{"image":"quay.io/simplyblock-io/simplyblock:26.4.0-beta7"}}}}'
     operatorframework.io/suggested-namespace: simplyblock
-    operators.operatorframework.io/internal-objects: '["backupimports.storage.simplyblock.io", "backuppolicies.storage.simplyblock.io", "backuprestores.storage.simplyblock.io", "controlplaneops.storage.simplyblock.io", "nfsexports.storage.simplyblock.io", "persistentvolumeops.storage.simplyblock.io", "replicationops.storage.simplyblock.io", "replicationpairs.storage.simplyblock.io", "replicationpolicies.storage.simplyblock.io", "replicationslots.storage.simplyblock.io", "storagebackupops.storage.simplyblock.io", "storagebackuppolicies.storage.simplyblock.io", "storagebackups.storage.simplyblock.io", "storageclusterops.storage.simplyblock.io", "storageclusters.storage.simplyblock.io", "storagedeviceops.storage.simplyblock.io", "storagedevices.storage.simplyblock.io", "storagefenceremediations.storage.simplyblock.io", "storagefenceremediationtemplates.storage.simplyblock.io", "storagegroupbackups.storage.simplyblock.io", "storagenodeops.storage.simplyblock.io", "storagenodes.storage.simplyblock.io", "storagenodesets.storage.simplyblock.io", "storagepoolops.storage.simplyblock.io", "storagepools.storage.simplyblock.io", "storagesitedeployments.storage.simplyblock.io", "stretchedclusters.storage.simplyblock.io", "tasks.storage.simplyblock.io", "testfailovers.storage.simplyblock.io", "volumegroupsnapshotops.storage.simplyblock.io", "volumemigrations.storage.simplyblock.io"]'
+    operators.operatorframework.io/internal-objects: '["backupimports.storage.simplyblock.io", "backuppolicies.storage.simplyblock.io", "backuprestores.storage.simplyblock.io", "controlplaneops.storage.simplyblock.io", "nfsexports.storage.simplyblock.io", "persistentvolumeops.storage.simplyblock.io", "replicationops.storage.simplyblock.io", "replicationpairs.storage.simplyblock.io", "replicationpolicies.storage.simplyblock.io", "replicationslots.storage.simplyblock.io", "storagebackupops.storage.simplyblock.io", "storagebackuppolicies.storage.simplyblock.io", "storagebackups.storage.simplyblock.io", "storageclusterops.storage.simplyblock.io", "storageclusters.storage.simplyblock.io", "storagedeviceops.storage.simplyblock.io", "storagedevices.storage.simplyblock.io", "storagefenceremediations.storage.simplyblock.io", "storagefenceremediationtemplates.storage.simplyblock.io", "storagegroupbackups.storage.simplyblock.io", "storagenodeops.storage.simplyblock.io", "storagenodes.storage.simplyblock.io", "storagenodesets.storage.simplyblock.io", "storagepoolops.storage.simplyblock.io", "storagepools.storage.simplyblock.io", "storagesitedeployments.storage.simplyblock.io", "tasks.storage.simplyblock.io", "testfailovers.storage.simplyblock.io", "volumegroupsnapshotops.storage.simplyblock.io", "volumemigrations.storage.simplyblock.io"]'
     categories: Storage
     com.redhat.openshift.versions: v4.19
     containerImage: quay.io/simplyblock-io/simplyblock-operator@sha256:b7db1d324fa1d6d272f40d696a46c11147de541ca54eb95e67760bc821dec4d8
@@ -117,8 +117,8 @@ spec:
       version: v1alpha1
     - description: ControlPlane is the simplyblock control plane for one Kubernetes
         cluster, FoundationDB together with the management API, either installed
-        by the operator or already existing. It is a singleton named "simplyblock",
-        and it is the root of the ownership spine, so nothing else in this API group
+        by the operator or already existing. A Kubernetes cluster holds one, under
+        any name, and it is the root of the ownership spine, so nothing else in this API group
         reconciles meaningfully before it reports Available.
       displayName: Control Plane
       kind: ControlPlane
@@ -449,8 +449,9 @@ spec:
       - description: CriticalThresholdSpec defines critical-level capacity thresholds.
         displayName: Critical Threshold
         path: criticalThreshold
-      - description: EnableNodeAffinity enables node-affinity placement for storage
-          components.
+      - description: EnableNodeAffinity keeps a volume's data on the storage node
+          that owns the volume, on a best-effort basis. It is not Kubernetes pod
+          affinity.
         displayName: Enable Node Affinity
         path: enableNodeAffinity
       - description: FabricType defines the storage fabric type.
@@ -465,12 +466,6 @@ spec:
       - description: NvmfBasePort defines the base NVMf service port.
         displayName: NVMf Base Port
         path: nvmfBasePort
-      - description: RpcBasePort defines the base RPC service port.
-        displayName: RPC Base Port
-        path: rpcBasePort
-      - description: SnodeApiPort defines the storage-node API port.
-        displayName: Storage Node API Port
-        path: snodeApiPort
       - description: StripeSpec configures erasure-coding data/parity chunk counts.
         displayName: Stripe
         path: stripe
@@ -662,14 +657,6 @@ spec:
       displayName: Storage Site Deployment
       kind: StorageSiteDeployment
       name: storagesitedeployments.storage.simplyblock.io
-      version: v1alpha2
-    - description: Deploys one stretched cluster across two managed sites from the
-        hub, through OCM. Discovers both sites, applies the shared sizing and images
-        to both drafts and, once approved, has the leader site create the backend
-        cluster and the follower site adopt it; status projects both sites.
-      displayName: Stretched Cluster
-      kind: StretchedCluster
-      name: stretchedclusters.storage.simplyblock.io
       version: v1alpha2
     - description: ObjectStore is one S3 gateway, comprising the Deployment that
         serves the buckets delivered to it, its Service, and that Service's serving

@@ -126,15 +126,26 @@ func validationProblem(item any) string {
 }
 
 // boundedMessage is a message already parsed out of a response, cut the way
-// ErrorDetail cuts one: on one line and to maxErrorDetail characters. A refusal
-// type keeps its parsed message whole in its field and calls this from Error.
+// ErrorDetail cuts one: on one line, without format characters, and to
+// maxErrorDetail characters. A refusal type keeps its parsed message whole in
+// its field and calls this from Error.
 func boundedMessage(message string) string {
 	return bounded(oneLine(message))
 }
 
 // oneLine folds every run of whitespace and control characters into one space,
-// so a message stays one line in an event and in a status column.
+// so a message stays one line in an event and in a status column. Format
+// characters (Unicode category Cf) are removed first: a bidi override or
+// isolate would make the message read differently from what it says. They are
+// dropped rather than spaced because they have no width: a soft hyphen or a
+// zero-width joiner inside a word leaves the word whole, as it was displayed.
 func oneLine(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Cf, r) {
+			return -1
+		}
+		return r
+	}, s)
 	return strings.Join(strings.FieldsFunc(s, func(r rune) bool {
 		return unicode.IsSpace(r) || unicode.IsControl(r)
 	}), " ")

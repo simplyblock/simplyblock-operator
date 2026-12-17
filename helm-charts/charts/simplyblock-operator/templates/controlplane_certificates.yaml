@@ -22,7 +22,6 @@ spec:
     name: simplyblock-certificate-authority-issuer
   usages:
     - digital signature
-    - key encipherment
 {{- if .Values.tls.mutual_enabled }}
 # The FoundationDB peer certificate is not here. The database is the operator's
 # install, and its certificate went with it: the operator issues
@@ -43,7 +42,6 @@ spec:
     name: simplyblock-certificate-authority-issuer
   usages:
     - digital signature
-    - key encipherment
     - client auth
 ---
 apiVersion: cert-manager.io/v1
@@ -59,7 +57,6 @@ spec:
     name: simplyblock-certificate-authority-issuer
   usages:
     - digital signature
-    - key encipherment
     - client auth
 ---
 apiVersion: cert-manager.io/v1
@@ -75,7 +72,6 @@ spec:
     name: simplyblock-certificate-authority-issuer
   usages:
     - digital signature
-    - key encipherment
     - client auth
 {{- if and .Values.controlCenter.enabled (include "sbcc.controlPlaneUrl" .) }}
 ---
@@ -94,7 +90,6 @@ spec:
     name: simplyblock-certificate-authority-issuer
   usages:
     - digital signature
-    - key encipherment
     - client auth
 {{- end }}
 {{- end }}

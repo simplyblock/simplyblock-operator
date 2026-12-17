@@ -218,6 +218,19 @@ func (cs *Server) DeleteVolume(
 		return cs.deleteStripedVolume(ctx, volumeID, handle, width)
 	}
 
+	// A handle on another site's control plane (split control planes) is a PV
+	// Ramen restored here. Only the clone a fail-over made for it on this site
+	// is deleted, and none of the steps below runs: each would act on the
+	// other site's control plane.
+	handle, _ := csicommon.ParseVolumeHandle(volumeID)
+	if local, err := clusters.FailoverClusters(handle.ClusterID); err == nil && len(local) > 0 {
+		if err := deleteFailedOverClone(ctx, volumeID, handle, local); err != nil {
+			klog.Errorf("failed to delete this site's clone of volume %s: %v", volumeID, err)
+			return nil, classifyDeleteVolumeError(err)
+		}
+		return &csi.DeleteVolumeResponse{}, nil
+	}
+
 	// A volume a Relocate moved is served by the volume its PV's mark names,
 	// which this handle no longer reaches; it goes with the PV.
 	if mark := cs.relocatedMark(ctx, volumeID); mark != "" {
@@ -324,21 +337,25 @@ func (cs *Server) deleteRetiredReplicaChain(ctx context.Context, volumeID string
 	return nil
 }
 
+// prepareCreateVolumeReq builds the control plane's create request from the
+// CreateVolume request and the claim. It also answers the worker to co-locate
+// the volume with: the Kubernetes node the scheduler selected, for a claim
+// that opted into pod-affinity placement, and "" otherwise.
 func (cs *Server) prepareCreateVolumeReq(
 	ctx context.Context,
 	req *csi.CreateVolumeRequest,
 	capacityBytes int64,
-) (*controlplane.CreateLVolData, bool, error) {
+) (*controlplane.CreateLVolData, string, error) {
 	params := req.GetParameters()
 
 	maxNamespace, err := kube.IntParam(params, "max_namespace_per_subsys", 1)
 	if err != nil {
-		return nil, false, err
+		return nil, "", err
 	}
 
 	encryption, err := kube.BoolParam(params, csicommon.ParamEncryption, false)
 	if err != nil {
-		return nil, false, err
+		return nil, "", err
 	}
 
 	pvcName, pvcNameSelected := params[csicommon.CSIStorageNameKey]
@@ -353,7 +370,7 @@ func (cs *Server) prepareCreateVolumeReq(
 	if pvcNameSelected && pvcNamespaceSelected {
 		pvcAnns, pvcLabels, err = cs.fetchPVCMeta(ctx, pvcName, pvcNamespace)
 		if err != nil {
-			return nil, false, err
+			return nil, "", err
 		}
 	}
 
@@ -364,7 +381,10 @@ func (cs *Server) prepareCreateVolumeReq(
 	hostID := pvcAnnotation(pvcAnns, kube.Spellings(
 		kube.KeySelectedStorageNode, kube.KeyPlacementHint, kube.KeyHostID)...)
 	lvolID := pvcAnnotation(pvcAnns, annotationLvolID, deprecatedAnnotationLvolID)
-	podAffinitive, _ := strconv.ParseBool(pvcAnns[annotationPodAffinity])
+	coLocateOn := ""
+	if podAffinitive, _ := strconv.ParseBool(pvcAnns[annotationPodAffinity]); podAffinitive {
+		coLocateOn = pvcAnns[annotationSelectedNode]
+	}
 
 	// QoS from the StorageClass, overridable per claim by an annotation.
 	//
@@ -418,7 +438,7 @@ func (cs *Server) prepareCreateVolumeReq(
 		// the control plane pins placement and opens the member's epoch.
 		ConsistencyGroup: pvcLabels[consistencyGroupLabel],
 	}
-	return &createVolReq, podAffinitive, nil
+	return &createVolReq, coLocateOn, nil
 }
 
 // reconcileExistingVolume handles a 409 (name already exists) on a volume create
@@ -436,7 +456,6 @@ func reconcileExistingVolume(
 	sbclient controlplane.ClusterAPI,
 	name string,
 	requiredBytes, lvolBytes int64,
-	sync bool,
 ) (string, error) {
 	volumes, err := sbclient.ListVolumes(ctx)
 	if err != nil {
@@ -461,16 +480,6 @@ func reconcileExistingVolume(
 			}
 			klog.Infof("reconcile: reusing online existing volume %q id=%s", name, v.UUID)
 			return v.UUID, nil
-		}
-		// On a sync cluster a volume that is not online is also what a volume
-		// whose site is down looks like, and a claim recreated on the surviving
-		// site inherits it (design-stretched-sync-replication-ramen.md §9.6).
-		// The create holds until it is online again or an administrator
-		// removes it; it never deletes it.
-		if sync {
-			return "", status.Errorf(codes.Aborted,
-				"volume %q exists with status %s on a sync cluster; waiting for it rather than replacing it",
-				name, v.Status)
 		}
 		// Non-online leftover from a failed attempt: it will never come online.
 		klog.Warningf("reconcile: deleting non-online leftover volume %q id=%s status=%s", name, v.UUID, v.Status)
@@ -520,24 +529,24 @@ func (cs *Server) createVolume(
 		lvolBytes = vdoBackedBytes(capacityBytes)
 		vol.VolumeContext[csicommon.CtxVDOLogicalBytes] = strconv.FormatInt(capacityBytes, 10)
 	}
-	createVolReq, podAffinitive, err := cs.prepareCreateVolumeReq(ctx, req, lvolBytes)
+	createVolReq, coLocateOn, err := cs.prepareCreateVolumeReq(ctx, req, lvolBytes)
 	if err != nil {
 		return nil, err
 	}
-	// A volume of a stretched cluster is born led from this driver's site
-	// (design-stretched-sync-replication-ramen.md §9.5).
-	createVolReq.Site = birthSite(sbclient.ClusterID())
-
-	// Co-locate the volume's primary with the consuming Pod's scheduled worker
+	// Co-locate the volume's primary with the consuming pod's scheduled worker
 	// (node-affinity placement) when no explicit host_id was already set from a
 	// PVC annotation, since an explicit annotation is a deliberate override and wins,
 	// and only when the PVC opted in via `simplyblock.io/pod-affinity: true`.
-	// Without that annotation, Tier 1 is skipped for this PVC even if the Pod's
-	// resolved node hosts a co-located storage node.
-	if podAffinitive && createVolReq.HostID == "" {
-		if coLocated := coLocatedHostID(req.GetAccessibilityRequirements(), sbclient.ClusterID()); coLocated != "" {
-			klog.Infof("createVolume: co-locating volume %s with storage node %s from pod scheduling topology",
-				req.GetName(), coLocated)
+	// Without that annotation, Tier 1 is skipped for this PVC even if the pod's
+	// selected worker hosts a co-located storage node.
+	if coLocateOn != "" && createVolReq.HostID == "" {
+		coLocated, err := cs.coLocatedHostID(ctx, coLocateOn, sbclient.ClusterID())
+		if err != nil {
+			return nil, err
+		}
+		if coLocated != "" {
+			klog.Infof("createVolume: co-locating volume %s with storage node %s on worker %s",
+				req.GetName(), coLocated, coLocateOn)
 			createVolReq.HostID = coLocated
 		}
 	}
@@ -551,9 +560,6 @@ func (cs *Server) createVolume(
 
 	volumeID, err := sbclient.CreateVolume(ctx, createVolReq)
 	if err != nil {
-		if errors.Is(err, controlplane.ErrSiteConflict) {
-			return nil, status.Errorf(codes.FailedPrecondition, "createVolume %s: %v", req.GetName(), err)
-		}
 		if errors.Is(err, controlplane.ErrVolumeExists) {
 			klog.Infof("createVolume: volume %q already exists, reconciling", req.GetName())
 			existingUUID, rerr := reconcileExistingVolume(
@@ -562,7 +568,6 @@ func (cs *Server) createVolume(
 				req.GetName(),
 				req.GetCapacityRange().GetRequiredBytes(),
 				lvolBytes,
-				syncCluster(sbclient.ClusterID()),
 			)
 			if rerr != nil {
 				return nil, rerr
@@ -636,23 +641,4 @@ func (cs *Server) unpublishVolume(ctx context.Context, volumeID string) error {
 		return err
 	}
 	return sbclient.UnpublishVolume(ctx, spdkVol.VolumeID)
-}
-
-// syncCluster reports whether the driver's secret marks clusterID as one site of
-// a stretched, sync-replicated cluster. A secret that cannot be read is not one:
-// the create then behaves as it always has.
-func syncCluster(clusterID string) bool {
-	_, sync, err := clusters.SyncSite(clusterID)
-	return err == nil && sync
-}
-
-// birthSite is the site a new volume of clusterID is born led from: this
-// driver's, when the secret marks the cluster sync-replicated, and none
-// otherwise.
-func birthSite(clusterID string) string {
-	site, sync, err := clusters.SyncSite(clusterID)
-	if err != nil || !sync {
-		return ""
-	}
-	return site
 }

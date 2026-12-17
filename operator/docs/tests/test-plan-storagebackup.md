@@ -57,17 +57,28 @@ File: `operator/internal/controllers/backup/storagebackuppolicy_selector_test.go
 
 ### Policy Reconcile (design §4.2, §9)
 
-| #    | Scenario                                                                 | Type     | Test |
-|------|--------------------------------------------------------------------------|----------|------|
-| U-12 | A new policy: created in the control plane, `status.policyID` recorded   | Positive | —    |
-| U-13 | A changed `spec.schedule`: applied to the control plane                  | Positive | —    |
-| U-14 | A changed `spec.maxVersions`: applied                                    | Positive | —    |
-| U-15 | The operator never runs the schedule itself                              | Negative | —    |
-| U-16 | The operator never prunes a backup itself                                | Negative | —    |
-| U-17 | `spec.maxVersions` of 0 means no limit by count, not immediate deletion  | Boundary | —    |
-| U-18 | A malformed `spec.schedule`: rejected before the control plane is called | Negative | —    |
-| U-19 | Deleting a policy deletes its `StorageBackup` objects, not the backups   | Negative | —    |
-| U-20 | `status.lastBackupAt` is updated from what the control plane reports     | Positive | —    |
+| #    | Scenario                                                                                                                               | Type     | Test                                                                   |
+|------|----------------------------------------------------------------------------------------------------------------------------------------|----------|------------------------------------------------------------------------|
+| U-12 | A new policy: created in the control plane, `status.policyID` recorded                                                                 | Positive | —                                                                      |
+| U-13 | A changed `spec.schedule`: applied to the control plane                                                                                | Positive | —                                                                      |
+| U-14 | The caps sent to the control plane are the schedule's keep counts added up and its furthest reach, and `status.retention` reports them | Positive | `TestPolicyRetentionIsDerivedFromItsSchedule`, `TestScheduleRetention` |
+| U-15 | The operator never runs the schedule itself                                                                                            | Negative | —                                                                      |
+| U-16 | The operator never prunes a backup itself                                                                                              | Negative | —                                                                      |
+| U-17 | An empty `spec.schedule` sends no caps: no limit by count or age, not immediate deletion                                               | Boundary | `TestScheduleRetention`                                                |
+| U-18 | A malformed `spec.schedule`: rejected before the control plane is called                                                               | Negative | —                                                                      |
+| U-19 | Deleting a policy deletes its `StorageBackup` objects, not the backups                                                                 | Negative | —                                                                      |
+| U-20 | `status.lastBackupAt` is updated from what the control plane reports                                                                   | Positive | —                                                                      |
+
+### Policy Deletion (design §4.2)
+
+| #    | Scenario                                                                                                    | Type       | Test                                                            |
+|------|-------------------------------------------------------------------------------------------------------------|------------|-----------------------------------------------------------------|
+| U-93 | No policy ID recorded: the policy is found by name, deleted, and the finalizer released (#134)              | Regression | `TestDeletingAPolicyWhoseIDWasNeverRecordedFindsItByName`       |
+| U-94 | An attached claim with no policy ID recorded: detached from the policy found by name (#134)                 | Regression | `TestDeletingAPolicyDetachesAClaimWhoseIDWasNeverRecorded`      |
+| U-95 | The control plane cannot be asked: the finalizer is kept, `PolicyCleanupBlocked` emitted, requeued (#134)   | Regression | `TestDeletingAPolicyHoldsWhileTheControlPlaneCannotBeAsked`     |
+| U-96 | Recorded policy and claims: detached, deleted, and the finalizer released                                   | Positive   | `TestDeletingAPolicyReleasesItOnceTheCleanupSucceeded`          |
+| U-97 | The control plane has no policy of this name: the finalizer is released without a delete                    | Boundary   | `TestDeletingAPolicyThatWasNeverCreatedReleasesIt`              |
+| U-98 | A claim fails to attach: the policy ID is still recorded, and deleting the object deletes the policy (#134) | Regression | `TestAPolicyWhoseAttachFailedIsStillDeletedFromTheControlPlane` |
 
 ### Backup Lifecycle (design §5)
 
@@ -119,6 +130,8 @@ File: `operator/internal/controllers/backup/storagebackupops_restore_test.go`
 | U-48 | The restored claim's filesystem matches `status.source.fsType`                                                        | Positive   | —                                                       |
 | U-89 | A Block backup is restored as a Block volume and claim, not formatted on first mount (2026-10-28-restore-volume-mode) | Regression | `TestRestoreOfABlockBackupProducesABlockClaim`          |
 | U-90 | `spec.restore.volumeMode` sets the mode of a backup that recorded none (2026-10-28-restore-volume-mode)               | Regression | `TestRestoreVolumeModeFromTheRequestOverridesTheBackup` |
+| U-91 | A restored volume carries its StorageClass's mount options (#314)                                                     | Regression | `TestRestoredVolumeCarriesTheClassMountOptions`         |
+| U-92 | Every volume of a group restore carries its StorageClass's mount options (#314)                                       | Regression | `TestGroupRestoredVolumesCarryTheClassMountOptions`     |
 | U-49 | The backup is not `Available`: the restore is refused                                                                 | Negative   | —                                                       |
 | U-50 | `AwaitingVolume` holds until the control plane reports the volume restored                                            | Negative   | —                                                       |
 | U-51 | An abort during `Validating`: `Aborted`, and nothing was created                                                      | Positive   | —                                                       |
@@ -194,6 +207,12 @@ foreign backup is asserted here about a discovered one.
 | U-86 | A reference that leaves the operation's namespace needs the requester's access, and one that stays asks nothing | Negative | `TestARestoreReachingAcrossNamespacesNeedsTheRequestersAccess` |
 | U-87 | Operations of one name in different namespaces take turns on one backup                                         | Negative | `TestRestoresOfOneBackupFromTwoNamespacesTakeTurns`            |
 
+### User Roles
+
+| #    | Scenario                                                                                                                       | Type       | Test                                                     |
+|------|--------------------------------------------------------------------------------------------------------------------------------|------------|----------------------------------------------------------|
+| U-91 | No shipped Role or ClusterRole, in Kustomize or in the chart, grants every verb or every resource on a simplyblock kind (#192) | Regression | `TestNoShippedRoleGrantsWildcardsOnSimplyblockResources` |
+
 ---
 
 ---
@@ -203,24 +222,24 @@ foreign backup is asserted here about a discovered one.
 Full reconcile loop against a real Kubernetes API server via `envtest`. The CEL
 rules and the ownership cascades cannot be exercised any other way.
 
-| #        | Scenario                                                                         | Type     | Test |
-|----------|----------------------------------------------------------------------------------|----------|------|
-| I-01     | `action: Restore` without `spec.backupRef`: rejected by the CEL rule             | Negative | —    |
-| ~~I-02~~ | `action: Import` with `spec.backupRef`. Withdrawn with the action                | —        | —    |
-| I-03     | `spec.action` outside the enum: rejected                                         | Negative | —    |
-| I-04     | `spec.action` changed after creation: rejected as immutable                      | Negative | —    |
-| I-05     | `spec.backupRef` changed after creation: rejected as immutable                   | Negative | —    |
-| I-06     | `spec.restore.claimName` changed after creation: rejected as immutable           | Negative | —    |
-| I-07     | `StorageBackup.spec.claimRef` changed after creation: rejected as immutable      | Negative | —    |
-| I-08     | `StorageBackupPolicy.spec.clusterRef` changed after creation: rejected           | Negative | —    |
-| I-09     | `spec.maxVersions` negative: rejected by the minimum                             | Boundary | —    |
-| I-10     | Short names `sbp`, `sb`, and `sbops` resolve to the same lists as the full kinds | Positive | —    |
-| I-11     | Deleting a policy garbage-collects the `StorageBackup` objects it owns           | Positive | —    |
-| I-12     | Deleting a policy leaves a hand-created `StorageBackup` alone                    | Negative | —    |
-| I-13     | Deleting a `StorageBackupOps` garbage-collects the claim it restored             | Positive | —    |
-| I-14     | Two policies in two namespaces with the same name: neither reads the other       | Negative | —    |
-| I-15     | A policy selecting a claim in its own namespace only                             | Negative | —    |
-| I-16     | The controller's role covers creating claims and reading volumes                 | Positive | —    |
+| #        | Scenario                                                                                                | Type     | Test |
+|----------|---------------------------------------------------------------------------------------------------------|----------|------|
+| I-01     | `action: Restore` without `spec.backupRef`: rejected by the CEL rule                                    | Negative | —    |
+| ~~I-02~~ | `action: Import` with `spec.backupRef`. Withdrawn with the action                                       | —        | —    |
+| I-03     | `spec.action` outside the enum: rejected                                                                | Negative | —    |
+| I-04     | `spec.action` changed after creation: rejected as immutable                                             | Negative | —    |
+| I-05     | `spec.backupRef` changed after creation: rejected as immutable                                          | Negative | —    |
+| I-06     | `spec.restore.claimName` changed after creation: rejected as immutable                                  | Negative | —    |
+| I-07     | `StorageBackup.spec.claimRef` changed after creation: rejected as immutable                             | Negative | —    |
+| I-08     | `StorageBackupPolicy.spec.clusterRef` changed after creation: rejected                                  | Negative | —    |
+| I-09     | `spec.maxVersions` or `spec.maxAge` in a manifest: pruned as unknown fields, the schedule alone decides | Boundary | —    |
+| I-10     | Short names `sbp`, `sb`, and `sbops` resolve to the same lists as the full kinds                        | Positive | —    |
+| I-11     | Deleting a policy garbage-collects the `StorageBackup` objects it owns                                  | Positive | —    |
+| I-12     | Deleting a policy leaves a hand-created `StorageBackup` alone                                           | Negative | —    |
+| I-13     | Deleting a `StorageBackupOps` garbage-collects the claim it restored                                    | Positive | —    |
+| I-14     | Two policies in two namespaces with the same name: neither reads the other                              | Negative | —    |
+| I-15     | A policy selecting a claim in its own namespace only                                                    | Negative | —    |
+| I-16     | The controller's role covers creating claims and reading volumes                                        | Positive | —    |
 
 ---
 
@@ -235,8 +254,8 @@ that can prove the layer does what it is for.
 | E-02     | Restoring that backup: the restored claim's checksums match the original exactly     | Positive | —    |
 | E-03     | A backup taken under load: the restore's checksums match the snapshot point          | Positive | —    |
 | E-04     | A policy on a schedule: backups appear at the interval, and retention prunes them    | Positive | —    |
-| E-05     | `spec.maxVersions` of 3: the fourth backup prunes the first                          | Boundary | —    |
-| E-06     | `spec.maxAge`: a backup older than it is pruned                                      | Boundary | —    |
+| E-05     | A schedule of `24h,3`: the fourth backup prunes the first                            | Boundary | —    |
+| E-06     | A schedule whose furthest tier reaches a week: a backup older than that is pruned    | Boundary | —    |
 | E-07     | An incremental chain: `previousBackupID` links them and each restores correctly      | Positive | —    |
 | E-08     | Deleting a base backup an incremental one depends on: what happens is recorded       | Negative | —    |
 | ~~E-09~~ | An import from a second cluster. Withdrawn with the action, replaced by `E-14`       | —        | —    |
@@ -317,23 +336,23 @@ producing backups, and the only symptom is the age of the newest one climbing.
 
 | Class       | Scenarios | Covered | Not covered | Withdrawn |
 |-------------|-----------|---------|-------------|-----------|
-| Unit        | 64        | 0       | 64          | 9         |
+| Unit        | 70        | 6       | 64          | 9         |
 | Integration | 15        | 0       | 15          | 1         |
 | E2E         | 13        | 0       | 13          | 1         |
 | Manual      | 3         | 0       | 3           | 0         |
-| **Total**   | **95**    | **0**   | **95**      | **11**    |
+| **Total**   | **101**   | **6**   | **95**      | **11**    |
 
 A withdrawn row is one whose behavior the design removed. Its identifier stays in
 the matrix, struck through, because identifiers are never reused. It counts as
 neither a scenario nor a gap. All eleven are the retired `Import` action.
 
-Nothing is covered. Two of the four registered kinds have unit test files
+The covered count is the policy-deletion rows, U-93 to U-98. Two of the four registered kinds have unit test files
 (`backuppolicy_controller_unit_test.go` and `backuprestore_controller_test.go`),
 and neither can be cited here: they test kinds that are being renamed or absorbed,
 against a status shape design §5.2 regroups.
 
 The distribution is unusual for this repository in one respect. Thirteen
-end-to-end scenarios against sixty-four unit tests is a higher end-to-end share than
+end-to-end scenarios against seventy unit tests is a higher end-to-end share than
 any other plan here, and it is not padding: a backup layer's correctness is
 whether data comes back, and that is not a property a fake client has an opinion
 about.
