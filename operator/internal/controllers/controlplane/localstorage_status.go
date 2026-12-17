@@ -125,7 +125,8 @@ func (r *ControlPlaneReconciler) removeIfOrphaned(
 	}
 	localStorageOrphansRemoved.WithLabelValues(cp.Namespace).Inc()
 	r.emit(cp, corev1.EventTypeNormal, ControlPlaneVolumeOrphanRemoved, fmt.Sprintf(
-		"removed volume %s: its node %s no longer exists, and its data went with it", pv.Name, node))
+		"removed volume %s: its node %s no longer exists. If the node joins again with its disk, "+
+			"the storage plugin there deletes the volume's files", pv.Name, node))
 	log.FromContext(ctx).Info("removed a control-plane volume of a gone node", "pv", pv.Name, "node", node)
 	return true, nil
 }
