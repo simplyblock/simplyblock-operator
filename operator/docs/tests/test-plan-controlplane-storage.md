@@ -245,21 +245,24 @@ File: `csi-driver/internal/controlplanestorage/capacity_test.go`
 
 File: `csi-driver/internal/controlplanestorage/sweep_test.go`
 
-| #     | Scenario                                                                                                                                              | Type     | Test                                           |
-|-------|-------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------------------------------------------------|
-| U-133 | A `LoopFile` volume older than ten minutes with no PV: its image and metadata are deleted, and one `ControlPlaneVolumeLeftoverDeleted` event names it | Positive | `TestTheSweepDeletesAVolumeNoPVDescribes`      |
-| U-134 | A `Directory` volume older than ten minutes with no PV: its directory and metadata are deleted                                                        | Positive | `TestTheSweepDeletesAVolumeNoPVDescribes`      |
-| U-135 | A volume whose PV names this node is kept, its files unchanged and no event emitted                                                                   | Negative | `TestTheSweepKeepsAVolumeItsPVPlacesHere`      |
-| U-136 | A volume whose PV names another node is deleted                                                                                                       | Positive | `TestTheSweepDeletesAVolumeWhosePVIsElsewhere` |
-| U-137 | A PV of another driver whose volume handle matches does not keep the volume                                                                           | Negative | `TestTheSweepReadsOnlyThisDriversPVs`          |
-| U-138 | A volume whose metadata is five minutes old and has no PV is kept                                                                                     | Negative | `TestTheSweepWaitsOutTheGracePeriod`           |
-| U-139 | A volume whose metadata is exactly ten minutes old is kept, and one a second older is deleted                                                         | Boundary | `TestTheSweepWaitsOutTheGracePeriod`           |
-| U-140 | A `LoopFile` volume with no PV whose image is attached to a loop device is kept                                                                       | Negative | `TestTheSweepKeepsAVolumeInUse`                |
-| U-141 | A `Directory` volume with no PV whose directory is the source of a bind mount is kept                                                                 | Negative | `TestTheSweepKeepsAVolumeInUse`                |
-| U-142 | The PV list fails: no volume is deleted and the sweep returns the error                                                                               | Negative | `TestTheSweepDeletesNothingWithoutThePVList`   |
-| U-143 | An image under the root without a metadata file is left alone                                                                                         | Negative | `TestTheSweepLeavesAnImageWithoutMetadata`     |
-| U-144 | An empty root, and a root whose every volume has a PV here: the sweep deletes nothing and emits nothing                                               | Boundary | `TestTheSweepKeepsAVolumeItsPVPlacesHere`      |
-| U-145 | After a `Directory` volume is swept, the node's available capacity grows by its size                                                                  | Positive | `TestTheSweepReturnsTheCapacity`               |
+| #     | Scenario                                                                                                                                              | Type       | Test                                            |
+|-------|-------------------------------------------------------------------------------------------------------------------------------------------------------|------------|-------------------------------------------------|
+| U-133 | A `LoopFile` volume older than ten minutes with no PV: its image and metadata are deleted, and one `ControlPlaneVolumeLeftoverDeleted` event names it | Positive   | `TestTheSweepDeletesAVolumeNoPVDescribes`       |
+| U-134 | A `Directory` volume older than ten minutes with no PV: its directory and metadata are deleted                                                        | Positive   | `TestTheSweepDeletesAVolumeNoPVDescribes`       |
+| U-135 | A volume whose PV names this node is kept, its files unchanged and no event emitted                                                                   | Negative   | `TestTheSweepKeepsAVolumeItsPVPlacesHere`       |
+| U-136 | A volume whose PV names another node is deleted                                                                                                       | Positive   | `TestTheSweepDeletesAVolumeWhosePVIsElsewhere`  |
+| U-137 | A PV of another driver whose volume handle matches does not keep the volume                                                                           | Negative   | `TestTheSweepReadsOnlyThisDriversPVs`           |
+| U-138 | A volume whose metadata is five minutes old and has no PV is kept                                                                                     | Negative   | `TestTheSweepWaitsOutTheGracePeriod`            |
+| U-139 | A volume whose metadata is exactly ten minutes old is kept, and one a second older is deleted                                                         | Boundary   | `TestTheSweepWaitsOutTheGracePeriod`            |
+| U-140 | A `LoopFile` volume with no PV whose image is attached to a loop device is kept                                                                       | Negative   | `TestTheSweepKeepsAVolumeInUse`                 |
+| U-141 | A `Directory` volume with no PV whose directory is the source of a bind mount is kept                                                                 | Negative   | `TestTheSweepKeepsAVolumeInUse`                 |
+| U-142 | The PV list fails: no volume is deleted and the sweep returns the error                                                                               | Negative   | `TestTheSweepDeletesNothingWithoutThePVList`    |
+| U-143 | An image under the root without a metadata file is left alone                                                                                         | Negative   | `TestTheSweepLeavesAnImageWithoutMetadata`      |
+| U-144 | An empty root, and a root whose every volume has a PV here: the sweep deletes nothing and emits nothing                                               | Boundary   | `TestTheSweepKeepsAVolumeItsPVPlacesHere`       |
+| U-145 | After a `Directory` volume is swept, the node's available capacity grows by its size                                                                  | Positive   | `TestTheSweepReturnsTheCapacity`                |
+| U-146 | A volume with no PV whose claim (the UID its name carries) still exists is kept, and one whose claim is gone is deleted                               | Negative   | `TestTheSweepKeepsAVolumeWhoseClaimExists`      |
+| U-147 | A repeated `CreateVolume` for an existing volume restarts its grace period, so a sweep right after it deletes nothing                                 | Regression | `TestARepeatedCreateRestartsTheGracePeriod`     |
+| U-148 | The claim list fails: no volume is deleted and the sweep returns the error                                                                            | Negative   | `TestTheSweepDeletesNothingWithoutTheClaimList` |
 ---
 
 ## 2. `atlas-lib` Unit Tests
@@ -444,7 +447,7 @@ Run against a live cluster with the operator installed from this branch. Data-pa
 
 | Class       | Scenarios | Covered | Not covered              |
 |-------------|-----------|---------|--------------------------|
-| Unit (`U-`) | 140       | 140     | none                     |
+| Unit (`U-`) | 143       | 143     | none                     |
 | Unit (`L-`) | 9         | 9       | none                     |
 | Integration | 15        | 15      | none                     |
 | E2E         | 14        | 0       | E-01 … E-09, E-11 … E-15 |

@@ -31,6 +31,14 @@ const (
 	// PV, so a volume just created has no PV yet.
 	sweepGrace = 10 * time.Minute
 
+	// sweepTimeout bounds one sweep's calls to the API server, so a hung list
+	// does not hold up every later sweep.
+	sweepTimeout = time.Minute
+
+	// claimPrefix starts every volume name: the provisioner names a volume
+	// `pvc-<UID of its claim>`.
+	claimPrefix = "pvc-"
+
 	// leftoverDeletedReason is the reason of the event on the node's Node
 	// object for each volume the sweep deletes.
 	leftoverDeletedReason = "ControlPlaneVolumeLeftoverDeleted"
@@ -44,9 +52,11 @@ func leftoverMessage(name string) string {
 // failed sweep is logged and the next one tries again.
 func (d *Driver) RunSweeps(ctx context.Context, interval time.Duration) {
 	for {
-		if _, err := d.Sweep(ctx); err != nil {
+		sweepCtx, cancel := context.WithTimeout(ctx, sweepTimeout)
+		if _, err := d.Sweep(sweepCtx); err != nil {
 			klog.Errorf("sweep of %s: %v", d.cfg.Root, err)
 		}
+		cancel()
 		select {
 		case <-ctx.Done():
 			return
@@ -56,18 +66,27 @@ func (d *Driver) RunSweeps(ctx context.Context, interval time.Duration) {
 }
 
 // Sweep deletes every volume under the root that no PV of this driver places
-// on this node, once its metadata is older than sweepGrace and nothing uses
-// it. It returns the names it deleted. When the PV list cannot be read it
-// deletes nothing.
+// on this node and no existing claim asks for, once its metadata is older than
+// sweepGrace and nothing uses it. It returns the names it deleted. When either
+// list cannot be read it deletes nothing.
 func (d *Driver) Sweep(ctx context.Context) ([]string, error) {
-	if d.deps.PersistentVolumes == nil {
-		return nil, errors.New("no PersistentVolume source configured")
+	if d.deps.PersistentVolumes == nil || d.deps.PersistentVolumeClaims == nil {
+		return nil, errors.New("no PersistentVolume or claim source configured")
 	}
 	pvs, err := d.deps.PersistentVolumes(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list PersistentVolumes: %w", err)
 	}
-	here := d.volumesPlacedHere(pvs)
+	pvcs, err := d.deps.PersistentVolumeClaims(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list PersistentVolumeClaims: %w", err)
+	}
+	keep := d.volumesPlacedHere(pvs)
+	// A claim that still exists may still be waiting for its PV, which the
+	// provisioner writes after CreateVolume returns, and retries.
+	for i := range pvcs {
+		keep[claimPrefix+string(pvcs[i].UID)] = true
+	}
 
 	metas, err := d.listMeta()
 	if err != nil {
@@ -76,7 +95,7 @@ func (d *Driver) Sweep(ctx context.Context) ([]string, error) {
 	var deleted []string
 	var errs []error
 	for _, m := range metas {
-		if here[m.Name] {
+		if keep[m.Name] {
 			continue
 		}
 		ok, err := d.sweepOne(m)

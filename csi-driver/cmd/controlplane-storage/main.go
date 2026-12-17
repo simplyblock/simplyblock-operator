@@ -83,6 +83,13 @@ func main() {
 			}
 			return list.Items, nil
 		}
+		deps.PersistentVolumeClaims = func(ctx context.Context) ([]corev1.PersistentVolumeClaim, error) {
+			list, err := kube.CoreV1().PersistentVolumeClaims("").List(ctx, metav1.ListOptions{})
+			if err != nil {
+				return nil, err
+			}
+			return list.Items, nil
+		}
 		deps.Event = nodeEvents(kube, cfg.NodeID)
 	}
 	d := controlplanestorage.New(cfg, deps)
