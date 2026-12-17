@@ -262,24 +262,15 @@ spec:
                   type: string
                 configured:
                   type: boolean
-                created:
-                  format: date-time
-                  type: string
                 erasureCodingScheme:
                   type: string
                 lastDataRealignmentAt:
-                  format: date-time
-                  type: string
-                lastUpdated:
                   format: date-time
                   type: string
                 maxConcurrentWorkerRestarts:
                   format: int32
                   type: integer
                 maxFaultTolerance:
-                  format: int32
-                  type: integer
-                mgmtNodes:
                   format: int32
                   type: integer
                 nqn:
@@ -337,9 +328,6 @@ spec:
                   type: object
                 status:
                   type: string
-                storageNodes:
-                  format: int32
-                  type: integer
                 subPhase:
                   type: string
                 uuid:

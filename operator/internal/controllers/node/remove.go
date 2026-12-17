@@ -1170,7 +1170,7 @@ func (r *StorageNodeOpsReconciler) mover() vmigration.Mover {
 	if r.Mover != nil {
 		return r.Mover
 	}
-	return vmigration.NewMover(r.Client, r.Scheme, false)
+	return vmigration.NewMover(r.Client, r.Scheme)
 }
 
 // reapAnotherDrainsFailures deletes every failed migration another drain raised

@@ -108,7 +108,9 @@ func TestRulesMatchTheChart(t *testing.T) {
 		{nodeComponent, "", "events", []string{"create", "patch"}},
 		{"provisioner", "snapshot.storage.k8s.io", "volumesnapshotcontents/status", []string{"get", "update", "patch"}},
 		{"provisioner", "", "persistentvolumes", []string{"get", "list", "watch", "create", "delete", "patch"}},
-		{"provisioner", "storage.simplyblock.io", "volumemigrations", []string{"get", "create"}},
+		// The pre-join migration names its target StorageNode, which the
+		// watcher finds by the backend UUID the node reports (GitHub #269).
+		{"provisioner", "storage.simplyblock.io", "storagenodes", []string{"get", "list"}},
 		// U-104 (design-cg-live-subsystem-flip.md §8.4): the membership watcher
 		// creates the JoinConsistencyGroup operation and reports its phase.
 		{"provisioner", "storage.simplyblock.io", "persistentvolumeops", []string{"get", "list", "watch", "create"}},
@@ -429,4 +431,18 @@ func TestControllerCanRecordANewSizeOnAnExport(t *testing.T) {
 		}
 	}
 	t.Error("the controller cannot update nfsexports, so expanding a pNFS volume always fails")
+}
+
+// TestTheProvisionerHoldsNoRetiredKind. The operator no longer serves
+// VolumeMigration, so a grant on it is a grant on nothing.
+//
+// Regression: GitHub #269.
+func TestTheProvisionerHoldsNoRetiredKind(t *testing.T) {
+	for _, rule := range clusterRoleRules["provisioner"] {
+		for _, resource := range rule.Resources {
+			if resource == "volumemigrations" {
+				t.Errorf("the provisioner role still grants %v on volumemigrations", rule.Verbs)
+			}
+		}
+	}
 }

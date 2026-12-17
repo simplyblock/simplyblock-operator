@@ -9,7 +9,7 @@ metadata:
     capabilities: Basic Install
     operatorframework.io/initialization-resource: '{"apiVersion":"storage.simplyblock.io/v1alpha2","kind":"ControlPlane","metadata":{"name":"simplyblock","namespace":"simplyblock"},"spec":{"source":{"local":{"image":"quay.io/simplyblock-io/simplyblock:26.4.0-beta7"}}}}'
     operatorframework.io/suggested-namespace: simplyblock
-    operators.operatorframework.io/internal-objects: '["backupimports.storage.simplyblock.io", "backuppolicies.storage.simplyblock.io", "backuprestores.storage.simplyblock.io", "controlplaneops.storage.simplyblock.io", "nfsexports.storage.simplyblock.io", "persistentvolumeops.storage.simplyblock.io", "replicationops.storage.simplyblock.io", "replicationpairs.storage.simplyblock.io", "replicationpolicies.storage.simplyblock.io", "replicationslots.storage.simplyblock.io", "storagebackupops.storage.simplyblock.io", "storagebackuppolicies.storage.simplyblock.io", "storagebackups.storage.simplyblock.io", "storageclusterops.storage.simplyblock.io", "storageclusters.storage.simplyblock.io", "storagedeviceops.storage.simplyblock.io", "storagedevices.storage.simplyblock.io", "storagefenceremediations.storage.simplyblock.io", "storagefenceremediationtemplates.storage.simplyblock.io", "storagegroupbackups.storage.simplyblock.io", "storagenodeops.storage.simplyblock.io", "storagenodes.storage.simplyblock.io", "storagenodesets.storage.simplyblock.io", "storagepoolops.storage.simplyblock.io", "storagepools.storage.simplyblock.io", "storagesitedeployments.storage.simplyblock.io", "tasks.storage.simplyblock.io", "testfailovers.storage.simplyblock.io", "volumegroupsnapshotops.storage.simplyblock.io", "volumemigrations.storage.simplyblock.io"]'
+    operators.operatorframework.io/internal-objects: '["controlplaneops.storage.simplyblock.io", "nfsexports.storage.simplyblock.io", "persistentvolumeops.storage.simplyblock.io", "replicationops.storage.simplyblock.io", "replicationpairs.storage.simplyblock.io", "replicationpolicies.storage.simplyblock.io", "replicationslots.storage.simplyblock.io", "storagebackupops.storage.simplyblock.io", "storagebackuppolicies.storage.simplyblock.io", "storagebackups.storage.simplyblock.io", "storageclusterops.storage.simplyblock.io", "storageclusters.storage.simplyblock.io", "storagedeviceops.storage.simplyblock.io", "storagedevices.storage.simplyblock.io", "storagefenceremediations.storage.simplyblock.io", "storagefenceremediationtemplates.storage.simplyblock.io", "storagegroupbackups.storage.simplyblock.io", "storagenodeops.storage.simplyblock.io", "storagenodes.storage.simplyblock.io", "storagepoolops.storage.simplyblock.io", "storagepools.storage.simplyblock.io", "storagesitedeployments.storage.simplyblock.io", "tasks.storage.simplyblock.io", "testfailovers.storage.simplyblock.io", "volumegroupsnapshotops.storage.simplyblock.io"]'
     categories: Storage
     com.redhat.openshift.versions: v4.19
     containerImage: quay.io/simplyblock-io/simplyblock-operator@sha256:b7db1d324fa1d6d272f40d696a46c11147de541ca54eb95e67760bc821dec4d8
@@ -33,58 +33,6 @@ spec:
   apiservicedefinitions: {}
   customresourcedefinitions:
     owned:
-    - description: BackupRestore is the Schema for the backuprestores API.
-      displayName: Backup Restore
-      kind: BackupRestore
-      name: backuprestores.storage.simplyblock.io
-      resources:
-      - kind: PersistentVolumeClaim
-        name: restored-claim
-        version: v1
-      - kind: PersistentVolume
-        name: restored-volume
-        version: v1
-      specDescriptors:
-      - description: BackupRef references the StorageBackup resource to restore from.
-        displayName: Backup Ref
-        path: backupRef
-      - description: Name is the StorageBackup resource name.
-        displayName: Backup Name
-        path: backupRef.name
-      - description: ClusterName is the target storage cluster name.
-        displayName: Cluster Name
-        path: clusterName
-      - description: PVCTemplate describes the PVC to create once the restore completes.
-        displayName: PVC Template
-        path: pvcTemplate
-      - description: |-
-          TargetNode is the UUID of the storage node to restore onto.
-          Defaults to the node that originally held the backup.
-        displayName: Target Node
-        path: targetNode
-      - description: |-
-          TargetPool overrides the pool to restore into.
-          Defaults to the source backup's pool.
-        displayName: Target Pool
-        path: targetPool
-      statusDescriptors:
-      - description: Message contains the latest reconciliation detail or error.
-        displayName: Message
-        path: message
-      - description: Phase is the high-level lifecycle shown in kubectl output.
-        displayName: Phase
-        path: phase
-      - description: PVName is the name of the PersistentVolume created by the controller.
-        displayName: Persistent Volume
-        path: pvName
-      - description: PVCName is the name of the PersistentVolumeClaim created from
-          pvcTemplate.
-        displayName: PersistentVolumeClaim
-        path: pvcName
-      - description: RestoredLvolID is the UUID of the newly-created logical volume.
-        displayName: Restored LVOL ID
-        path: restoredLvolID
-      version: v1alpha1
     - description: StoragePool is the Schema for the storagepools API
       displayName: Storage Pool
       kind: StoragePool
@@ -105,16 +53,6 @@ spec:
         displayName: Storage Pool UUID
         path: uuid
       version: v1alpha2
-    - description: BackupImport is the Schema for the backupimports API.
-      displayName: Backup Import
-      kind: BackupImport
-      name: backupimports.storage.simplyblock.io
-      version: v1alpha1
-    - description: BackupPolicy is the Schema for the backuppolicies API.
-      displayName: Backup Policy
-      kind: BackupPolicy
-      name: backuppolicies.storage.simplyblock.io
-      version: v1alpha1
     - description: ControlPlane is the simplyblock control plane for one Kubernetes
         cluster, FoundationDB together with the management API, either installed
         by the operator or already existing. A Kubernetes cluster holds one, under
@@ -199,11 +137,6 @@ spec:
       kind: VolumeGroupReplicationOps
       name: volumegroupreplicationops.storage.simplyblock.io
       version: v1alpha2
-    - description: VolumeMigration is the Schema for the volumemigrations API.
-      displayName: Volume Migration
-      kind: VolumeMigration
-      name: volumemigrations.storage.simplyblock.io
-      version: v1alpha1
     - description: ClusterDeploymentConfig is the Schema for the clusterdeploymentconfigs
         API.
       displayName: Cluster Deployment Config
@@ -493,134 +426,6 @@ spec:
         displayName: Cluster UUID
         path: uuid
       version: v1alpha2
-    - description: StorageNodeSet is the Schema for the storagenodesets API
-      displayName: Storage Node
-      kind: StorageNodeSet
-      name: storagenodesets.storage.simplyblock.io
-      resources:
-      - kind: ClusterRole
-        name: simplyblock-storage-node
-        version: v1
-      - kind: ClusterRoleBinding
-        name: simplyblock-storage-node
-        version: v1
-      - kind: DaemonSet
-        name: simplyblock-storage-node
-        version: v1
-      - kind: Service
-        name: simplyblock-storage-node
-        version: v1
-      - kind: ServiceAccount
-        name: simplyblock-storage-node
-        version: v1
-      specDescriptors:
-      - description: Action triggers an imperative node operation.
-        displayName: Action
-        path: action
-      - description: ClusterImage is the container image used for storage-node workloads.
-        displayName: Cluster Image
-        path: clusterImage
-      - description: ClusterName is the target storage cluster name.
-        displayName: Cluster Name
-        path: clusterName
-      - description: DataIfname lists data-plane network interfaces.
-        displayName: Data Interfaces
-        path: dataIfname
-      - description: DeviceNames explicitly defines a comma separated list of nvme
-          namespace names like nvme0n1,nvme1n1...
-        displayName: Device Names
-        path: deviceNames
-      - description: DriveSizeRange filters devices by size range.
-        displayName: Drive Size Range
-        path: driveSizeRange
-      - description: EnableCpuTopology enables topology-aware CPU handling.
-        displayName: Enable CPU Topology
-        path: enableCpuTopology
-      - description: EnableJournalDevice dedicates a whole NVMe device to the journal
-          manager instead of carving a journal partition out of every storage device.
-          When true the smallest device on the node becomes the journal device, and
-          the remaining devices are used whole; when false (the default) each device
-          is GPT-partitioned into a journal slice plus a storage slice.
-        displayName: Enable Journal Device
-        path: enableJournalDevice
-      - description: Force enables forced action execution where supported.
-        displayName: Force
-        path: force
-      - description: ForceFormat4K forces 4K blocksize formatting of the NVMe device
-          where supported.
-        displayName: Force Format 4K
-        path: forceFormat4K
-      - description: JournalManagerSpec configures journal manager behavior.
-        displayName: Journal Manager
-        path: journalManager
-      - description: MgmtIfname is the management interface name used by storage nodes.
-        displayName: Management Interface
-        path: mgmtIfname
-      - description: NodeUUID is required when action is specified
-        displayName: Node UUID
-        path: nodeUUID
-      - description: NodesPerSocket defines how many storage nodes are created per
-          NUMA socket.
-        displayName: Nodes Per Socket
-        path: nodesPerSocket
-      - description: OpenShiftCluster indicates OpenShift-specific behavior should
-          be enabled.
-        displayName: OpenShift Cluster
-        path: openShiftCluster
-      - description: PcieAllowList is the list of PCI addresses allowed for use.
-        displayName: PCIe Allow List
-        path: pcieAllowList
-      - description: PcieDenyList is the list of PCI addresses excluded from use.
-        displayName: PCIe Deny List
-        path: pcieDenyList
-      - description: PcieModel filters devices by PCI model.
-        displayName: PCIe Model
-        path: pcieModel
-      - description: ReattachVolume reattaches volumes during restart where supported
-          by the backend.
-        displayName: Reattach Volume
-        path: reattachVolume
-      - description: ReservedSystemCPU defines CPUs reserved for system workloads.
-        displayName: Reserved System CPU
-        path: reservedSystemCPU
-      - description: SkipKubeletConfiguration skips kubelet configuration changes.
-        displayName: Skip Kubelet Configuration
-        path: skipKubeletConfiguration
-      - description: SocketsToUse restricts deployment to selected NUMA sockets.
-        displayName: Sockets To Use
-        path: socketsToUse
-      - description: SpdkImage is the SPDK image reference used by node services.
-        displayName: SPDK Image
-        path: spdkImage
-      - description: SpdkProxyImage is the SPDK proxy image reference used by node
-          services.
-        displayName: SPDK Proxy Image
-        path: spdkProxyImage
-      - description: Tolerations configures pod tolerations for storage-node pods.
-        displayName: Tolerations
-        path: tolerations
-      - description: UbuntuHost indicates the node host OS is Ubuntu.
-        displayName: Ubuntu Host
-        path: ubuntuHost
-      - description: WorkerNode is a single worker node used by action flows.
-        displayName: Worker Node
-        path: workerNode
-      - description: WorkerNodes is the set of Kubernetes worker nodes to manage.
-        displayName: Worker Nodes
-        path: workerNodes
-      statusDescriptors:
-      - description: Message is a human-readable action result or error.
-        displayName: Action Message
-        path: actionStatus.message
-      - displayName: Action State
-        path: actionStatus.state
-      - description: DrainCoordination tracks the upgrade-drain state per worker node.
-        displayName: Drain Coordination
-        path: drainCoordination
-      - description: Nodes is the observed state of each managed storage node.
-        displayName: Nodes
-        path: nodes
-      version: v1alpha1
     - description: Task is the Schema for the tasks API
       displayName: Task
       kind: Task

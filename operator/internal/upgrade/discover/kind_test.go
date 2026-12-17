@@ -30,6 +30,7 @@ import (
 
 	simplyblockv1alpha1 "github.com/simplyblock/simplyblock-operator/api/v1alpha1"
 	"github.com/simplyblock/simplyblock-operator/internal/upgrade"
+	"github.com/simplyblock/simplyblock-operator/internal/upgrade/retired"
 )
 
 // scopeOver builds a scope reading a cluster holding these objects.
@@ -51,6 +52,9 @@ func testScheme(t *testing.T) *runtime.Scheme {
 		t.Fatalf("building the scheme: %v", err)
 	}
 	if err := simplyblockv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatalf("registering v1alpha1: %v", err)
+	}
+	if err := retired.AddToScheme(scheme); err != nil {
 		t.Fatalf("registering v1alpha1: %v", err)
 	}
 	return scheme
@@ -240,7 +244,7 @@ func TestKind_AKindTheAPIServerDoesNotServeIsNotAFailure(t *testing.T) {
 	discoverer := Kind{
 		RuleID:  IDBackupImports,
 		Summary: "reads the imports",
-		List:    &simplyblockv1alpha1.BackupImportList{},
+		List:    &retired.BackupImportList{},
 	}
 	if err := discoverer.Discover(t.Context(), scopeWithClient(t, c)); err != nil {
 		t.Fatalf("Discover reported %v, want nil: an absent kind is not a failed run", err)

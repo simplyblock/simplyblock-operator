@@ -1,25 +1,15 @@
 // SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
-package v1alpha1
+package retired
 
 import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/simplyblock/atlas/crdtypes"
+	"github.com/simplyblock/simplyblock-operator/api/v1alpha1"
 )
-
-// EDIT THIS FILE!  THIS IS SCAFFOLDING FOR YOU TO OWN!
-// NOTE: json tags are required.  Any new fields you add must have json tags for the fields to be serialized.
-
-// JournalManagerSpec defines journal manager tuning parameters.
-type JournalManagerSpec struct {
-	// Count is the number of journal managers to configure.
-	Count *int32 `json:"count,omitempty"`
-	// PercentPerDevice is the journal manager capacity percentage per device.
-	PercentPerDevice *int32 `json:"percentPerDevice,omitempty"`
-}
 
 // StorageNodeSetSpec defines the desired state of StorageNodeSet
 // +kubebuilder:validation:XValidation:rule="!(((has(self.enableLblk) && self.enableLblk) || (has(self.blkNames) && size(self.blkNames) > 0) || (has(self.blkNamesExclude) && size(self.blkNamesExclude) > 0) || (has(self.blkSerials) && size(self.blkSerials) > 0)) && ((has(self.pcieAllowList) && size(self.pcieAllowList) > 0) || (has(self.pcieDenyList) && size(self.pcieDenyList) > 0) || (has(self.pcieModel) && size(self.pcieModel) > 0) || (has(self.driveSizeRange) && size(self.driveSizeRange) > 0) || (has(self.deviceNames) && size(self.deviceNames) > 0)))",message="lblk selectors (enableLblk/blkNames/blkNamesExclude/blkSerials) are mutually exclusive with NVMe PCIe selectors (pcieAllowList/pcieDenyList/pcieModel/driveSizeRange/deviceNames)"
@@ -60,7 +50,7 @@ type StorageNodeSetSpec struct {
 	EnableJournalDevice *bool `json:"enableJournalDevice,omitempty"`
 	// +operator-sdk:csv:customresourcedefinitions:type=spec,displayName="Journal Manager"
 	// JournalManagerSpec configures journal manager behavior.
-	JournalManagerSpec *JournalManagerSpec `json:"journalManager,omitempty"`
+	JournalManagerSpec *v1alpha1.JournalManagerSpec `json:"journalManager,omitempty"`
 	// +operator-sdk:csv:customresourcedefinitions:type=spec,displayName="PCIe Allow List"
 	// PcieAllowList is the list of PCI addresses allowed for use.
 	// +kubebuilder:validation:items:Pattern=`^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$`
@@ -215,7 +205,7 @@ type StorageNodeSetSpec struct {
 	// The StorageNodeSet is the single source of truth for all per-node config,
 	// including failure domain assignment via nodeConfigs[worker].failureDomain.
 	// +optional
-	NodeConfigs map[string]StorageNodeOverrides `json:"nodeConfigs,omitempty"`
+	NodeConfigs map[string]v1alpha1.StorageNodeOverrides `json:"nodeConfigs,omitempty"`
 }
 
 // Drain coordination phases for a worker node undergoing a rolling upgrade drain.
@@ -234,13 +224,6 @@ const (
 	DrainPhaseComplete = "complete"
 	// DrainPhaseFailed means an unrecoverable error occurred during drain coordination.
 	DrainPhaseFailed = "failed"
-	// TriggerRealignmentAnnotation, when set to any non-empty value on a StorageCluster,
-	// forces an immediate control-plane data realignment on the next reconcile,
-	// bypassing the DataRealignment.Interval spacing. The operator removes the
-	// annotation once the realignment has been triggered. It is the mechanism for
-	// explicit, out-of-band triggers — a human running `kubectl annotate`, or another
-	// controller after a storage node drain and removal (see TriggerDataRealignment).
-	TriggerRealignmentAnnotation = "simplyblock.io/trigger-realignment"
 )
 
 // NodeDrainState tracks the upgrade-drain coordination state for a single worker node.
@@ -258,20 +241,6 @@ type NodeDrainState struct {
 	// down or restarted. Used to sequence through multiple NUMA-socket nodes on
 	// the same worker one at a time during drain coordination.
 	ActiveNodeUUID string `json:"activeNodeUUID,omitempty"`
-}
-
-// NodeLatencyMetrics holds fio-measured 4K NVMe-oF latency for a single backend storage node.
-// The benchmark volume NQN and connection details are derived at runtime from the node UUID
-// and the cluster NQN — they are not stored here.
-type NodeLatencyMetrics struct {
-	// NodeUUID is the backend storage node UUID.
-	NodeUUID string `json:"nodeUUID"`
-	// BaselineP50NS is the p50 write latency (nanoseconds) from the initial empty-cluster benchmark.
-	BaselineP50NS int64 `json:"baselineP50NS,omitempty"`
-	// BaselineP99NS is the p99 write latency (nanoseconds) from the initial empty-cluster benchmark.
-	BaselineP99NS int64 `json:"baselineP99NS,omitempty"`
-	// BaselineMeasuredAt is when the baseline was established.
-	BaselineMeasuredAt *metav1.Time `json:"baselineMeasuredAt,omitempty"`
 }
 
 // StorageNodeSetStatus defines the observed state of StorageNodeSet.
@@ -313,7 +282,7 @@ type StorageNodeSetStatus struct {
 	SchedulingFailedWorkers map[string]bool `json:"schedulingFailedWorkers,omitempty"`
 	// +operator-sdk:csv:customresourcedefinitions:type=status,displayName="Latency Metrics"
 	// LatencyMetrics holds per-backend-node fio-measured latency data for rebalancing decisions.
-	LatencyMetrics []NodeLatencyMetrics `json:"latencyMetrics,omitempty"`
+	LatencyMetrics []v1alpha1.NodeLatencyMetrics `json:"latencyMetrics,omitempty"`
 }
 
 type NodeStatus struct {

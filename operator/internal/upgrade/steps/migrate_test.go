@@ -23,8 +23,8 @@ import (
 	"github.com/simplyblock/atlas/errs"
 	atlaskube "github.com/simplyblock/atlas/kube"
 
-	simplyblockv1alpha1 "github.com/simplyblock/simplyblock-operator/api/v1alpha1"
 	"github.com/simplyblock/simplyblock-operator/internal/upgrade"
+	"github.com/simplyblock/simplyblock-operator/internal/upgrade/retired"
 )
 
 // testPoolUUID is the UUID my-pool resolves to, which is the pool segment of
@@ -86,35 +86,72 @@ const (
 // because it appears as an annotation value on both spellings of the key.
 const testPolicyName = "nightly"
 
-func TestMigrate_AnUnimplementedStepStillNamesEveryObject(t *testing.T) {
-	// The whole point of splitting Describe from Apply. Saying that a
-	// VolumeMigration becomes a PersistentVolumeOps needs the VolumeMigration,
-	// which discovery has, and not the target type, which §29.1 has not written.
-	plan := migratePlan(t,
-		&simplyblockv1alpha1.VolumeMigration{ObjectMeta: metav1.ObjectMeta{Name: "migrate-pv-1", Namespace: "simplyblock"}},
-		&simplyblockv1alpha1.VolumeMigration{ObjectMeta: metav1.ObjectMeta{Name: "migrate-pv-2", Namespace: "simplyblock"}},
-	)
-
-	task := taskFor(t, plan, IDAbsorbMigrations)
-	if task.Blocked == "" {
-		t.Error("the task is not marked, and it cannot be performed")
-	}
-	if len(task.Subtasks) != 2 {
-		t.Fatalf("described %d subtasks, want one per migration:\n%v", len(task.Subtasks), task.Subtasks)
-	}
-	if !strings.Contains(task.Subtasks[0].String(), "PersistentVolumeOps/") {
-		t.Errorf("the subtask does not name what it would create:\n%s", task.Subtasks[0])
+// volumeMigration is a VolumeMigration of the retired kind in a phase.
+func volumeMigration(name string, phase retired.VolumeMigrationPhase) *retired.VolumeMigration {
+	return &retired.VolumeMigration{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "simplyblock"},
+		Status:     retired.VolumeMigrationStatus{Phase: phase},
 	}
 }
 
-func TestMigrate_AnAbsorbedKindNamesTheActionItBecomes(t *testing.T) {
+// walkVolumeMigrations runs the migrate walk, phase by phase as the migrate
+// command does, over absorb-volume-migrations alone.
+func walkVolumeMigrations(t *testing.T, objects ...client.Object) error {
+	t.Helper()
+	scope := migration(t, objects...)
+	catalog := upgrade.NewCatalog()
+	for _, step := range Migrate() {
+		if step.ID() == IDAbsorbMigrations {
+			catalog.Steps.MustRegister(step)
+		}
+	}
+	return upgrade.NewMigration(upgrade.NewRunner(catalog, scope),
+		upgrade.NewRecordStore(scope.Client, "simplyblock")).Run(t.Context())
+}
+
+// TestMigrate_AFinishedVolumeMigrationDoesNotStopTheWalk. A finished
+// VolumeMigration left behind stopped the walk in its transforming phase, so
+// the storage-version drain after it never ran and the release check kept
+// refusing the upgrade however often migrate was run again.
+//
+// Regression: GitHub #269.
+func TestMigrate_AFinishedVolumeMigrationDoesNotStopTheWalk(t *testing.T) {
+	err := walkVolumeMigrations(t,
+		volumeMigration("cg-join-lvol-1", retired.VolumeMigrationPhaseCompleted),
+		volumeMigration("rebalance-2", retired.VolumeMigrationPhaseFailed),
+		volumeMigration("manual-3", retired.VolumeMigrationPhaseAborted))
+	if err != nil {
+		t.Fatalf("the walk stopped at a finished VolumeMigration: %v", err)
+	}
+}
+
+// TestMigrate_AnUnfinishedVolumeMigrationIsRefusedWithWhatToDo. A move still
+// running is refused, and the refusal says how to get past it.
+//
+// Regression: GitHub #269.
+func TestMigrate_AnUnfinishedVolumeMigrationIsRefusedWithWhatToDo(t *testing.T) {
+	err := walkVolumeMigrations(t, volumeMigration("rebalance-2", retired.VolumeMigrationPhaseRunning))
+	if err == nil {
+		t.Fatal("the walk accepted a VolumeMigration that is still moving a volume")
+	}
+	if !strings.Contains(err.Error(), "finish") || strings.Contains(err.Error(), "not implemented") {
+		t.Errorf("error = %v, want it to say to let the migration finish", err)
+	}
+}
+
+// The plan names each unfinished VolumeMigration and none of the finished ones.
+func TestMigrate_ThePlanNamesEachUnfinishedVolumeMigration(t *testing.T) {
 	plan := migratePlan(t,
-		&simplyblockv1alpha1.VolumeMigration{ObjectMeta: metav1.ObjectMeta{Name: "migrate-pv-1", Namespace: "simplyblock"}},
-	)
+		volumeMigration("migrate-pv-1", ""),
+		volumeMigration("migrate-pv-2", retired.VolumeMigrationPhaseRunning),
+		volumeMigration("migrate-pv-3", retired.VolumeMigrationPhaseCompleted))
 
 	task := taskFor(t, plan, IDAbsorbMigrations)
-	if got := task.Subtasks[0].String(); !strings.Contains(got, "PersistentVolumeOps") || !strings.Contains(got, "action Migrate") {
-		t.Errorf("the subtask does not say what it becomes:\n%s", got)
+	if task.Blocked != "" {
+		t.Errorf("the task is marked blocked (%s), and it needs nothing that does not exist", task.Blocked)
+	}
+	if len(task.Subtasks) != 2 {
+		t.Fatalf("described %d subtasks, want one per unfinished migration:\n%v", len(task.Subtasks), task.Subtasks)
 	}
 }
 
@@ -165,7 +202,7 @@ func TestMigrate_TheRewriteIsIdempotent(t *testing.T) {
 
 func TestMigrate_DeletesARetiredKind(t *testing.T) {
 	scope := migration(t,
-		&simplyblockv1alpha1.BackupImport{ObjectMeta: metav1.ObjectMeta{Name: "old", Namespace: "simplyblock"}},
+		&retired.BackupImport{ObjectMeta: metav1.ObjectMeta{Name: "old", Namespace: "simplyblock"}},
 	)
 
 	catalog := upgrade.NewCatalog()
@@ -174,7 +211,7 @@ func TestMigrate_DeletesARetiredKind(t *testing.T) {
 		t.Fatalf("running the deletion: %v", err)
 	}
 
-	var gone simplyblockv1alpha1.BackupImport
+	var gone retired.BackupImport
 	key := types.NamespacedName{Namespace: "simplyblock", Name: "old"}
 	if err := scope.Client.Get(t.Context(), key, &gone); !apierrors.IsNotFound(err) {
 		t.Fatalf("the BackupImport survived: %v", err)

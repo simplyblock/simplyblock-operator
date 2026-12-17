@@ -26,25 +26,14 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/event"
 
 	"github.com/simplyblock/atlas/ptr"
-	simplyblockv1alpha1 "github.com/simplyblock/simplyblock-operator/api/v1alpha1"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/testsupport"
 	"github.com/simplyblock/simplyblock-operator/internal/cpinformer/subscriptions"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
-// sdNodeSet is the StorageNodeSet the test node belongs to. The cluster label's
-// value is only reachable through it: a StorageNode names its set, and the set
-// names the cluster.
-func sdNodeSet() *simplyblockv1alpha1.StorageNodeSet {
-	return &simplyblockv1alpha1.StorageNodeSet{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "sb", Name: "production-set"},
-		Spec:       simplyblockv1alpha1.StorageNodeSetSpec{ClusterName: "production"},
-	}
-}
-
 // sdNodeWithStatus is the owning node in a given control-plane state, wired to
-// its set and carrying the worker label the device copies.
+// its cluster and carrying the worker label the device copies.
 func sdNodeWithStatus(status string) *simplyblockv1alpha2.StorageNode {
 	node := sdNodeObject()
 	node.Labels = map[string]string{simplyblockv1alpha2.DeviceLabelWorker: "worker-3"}
@@ -93,7 +82,7 @@ func announced(rec *events.FakeRecorder, reason string) bool {
 // machine they pulled it from and nothing else, so the worker label is the one
 // that has to be there.
 func TestTheMirrorLabelsADeviceWithItsClusterNodeAndWorker(t *testing.T) {
-	r := sdReconciler(t, sdOnlineCache(), sdNodeWithStatus(utils.NodeStatusOnline), sdNodeSet())
+	r := sdReconciler(t, sdOnlineCache(), sdNodeWithStatus(utils.NodeStatusOnline))
 
 	if _, err := r.Reconcile(context.Background(), sdReq()); err != nil {
 		t.Fatalf("reconcile: %v", err)
@@ -121,7 +110,7 @@ func TestTheMirrorRestoresALabelSomebodyRemoved(t *testing.T) {
 	stripped := existingDevice(simplyblockv1alpha2.StorageDevicePhaseOnline, "online")
 	stripped.Labels = map[string]string{"unrelated": "kept"}
 
-	r := sdReconciler(t, sdOnlineCache(), sdNodeWithStatus(utils.NodeStatusOnline), sdNodeSet(), stripped)
+	r := sdReconciler(t, sdOnlineCache(), sdNodeWithStatus(utils.NodeStatusOnline), stripped)
 	if _, err := r.Reconcile(context.Background(), sdReq()); err != nil {
 		t.Fatalf("reconcile: %v", err)
 	}
@@ -146,7 +135,7 @@ func TestTheMirrorSaysWhyTheDeviceIsDegraded(t *testing.T) {
 	dto.IOError = true
 	cache.devices[sdName()] = dto
 
-	r := sdReconciler(t, cache, sdNodeWithStatus(utils.NodeStatusOnline), sdNodeSet())
+	r := sdReconciler(t, cache, sdNodeWithStatus(utils.NodeStatusOnline))
 	if _, err := r.Reconcile(context.Background(), sdReq()); err != nil {
 		t.Fatalf("reconcile: %v", err)
 	}
@@ -174,7 +163,7 @@ func TestTheMirrorSaysWhyTheDeviceIsUnrecognized(t *testing.T) {
 	dto.Status = "something-new"
 	cache.devices[sdName()] = dto
 
-	r := sdReconciler(t, cache, sdNodeWithStatus(utils.NodeStatusOnline), sdNodeSet())
+	r := sdReconciler(t, cache, sdNodeWithStatus(utils.NodeStatusOnline))
 	if _, err := r.Reconcile(context.Background(), sdReq()); err != nil {
 		t.Fatalf("reconcile: %v", err)
 	}
@@ -192,7 +181,7 @@ func TestTheMirrorSaysWhyTheDeviceIsUnrecognized(t *testing.T) {
 // moment the device's own object is being created and an event on it is an event
 // nobody reads (design §8.1).
 func TestDiscoveryIsAnnouncedOnTheNode(t *testing.T) {
-	r := sdReconciler(t, sdOnlineCache(), sdNodeWithStatus(utils.NodeStatusOnline), sdNodeSet())
+	r := sdReconciler(t, sdOnlineCache(), sdNodeWithStatus(utils.NodeStatusOnline))
 	if _, err := r.Reconcile(context.Background(), sdReq()); err != nil {
 		t.Fatalf("reconcile: %v", err)
 	}
@@ -210,7 +199,7 @@ func TestAPhaseChangeIsAnnouncedOnceOnTheDevice(t *testing.T) {
 	cache.devices[sdName()] = dto
 
 	r := sdReconciler(t, cache,
-		sdNodeWithStatus(utils.NodeStatusOnline), sdNodeSet(),
+		sdNodeWithStatus(utils.NodeStatusOnline),
 		existingDevice(simplyblockv1alpha2.StorageDevicePhaseOnline, "online"))
 
 	if _, err := r.Reconcile(context.Background(), sdReq()); err != nil {
@@ -232,7 +221,7 @@ func TestAPhaseChangeIsAnnouncedOnceOnTheDevice(t *testing.T) {
 
 func TestRecoveryIsAnnouncedButDiscoveryIsNot(t *testing.T) {
 	r := sdReconciler(t, sdOnlineCache(),
-		sdNodeWithStatus(utils.NodeStatusOnline), sdNodeSet(),
+		sdNodeWithStatus(utils.NodeStatusOnline),
 		existingDevice(simplyblockv1alpha2.StorageDevicePhaseDegraded, "read_only"))
 
 	if _, err := r.Reconcile(context.Background(), sdReq()); err != nil {
@@ -243,7 +232,7 @@ func TestRecoveryIsAnnouncedButDiscoveryIsNot(t *testing.T) {
 	}
 
 	// A device that was Online the first time anybody looked did not recover.
-	fresh := sdReconciler(t, sdOnlineCache(), sdNodeWithStatus(utils.NodeStatusOnline), sdNodeSet())
+	fresh := sdReconciler(t, sdOnlineCache(), sdNodeWithStatus(utils.NodeStatusOnline))
 	if _, err := fresh.Reconcile(context.Background(), sdReq()); err != nil {
 		t.Fatalf("reconcile: %v", err)
 	}
@@ -257,7 +246,7 @@ func TestRecoveryIsAnnouncedButDiscoveryIsNot(t *testing.T) {
 // of information and the second is information.
 func TestAnUnreachableNodesDevicesBecomeUnknownAndAreKept(t *testing.T) {
 	r := sdReconciler(t, &fakeDeviceCache{synced: true, devices: map[string]subscriptions.DeviceDTO{}},
-		sdNodeWithStatus(utils.NodeStatusUnreachable), sdNodeSet(),
+		sdNodeWithStatus(utils.NodeStatusUnreachable),
 		existingDevice(simplyblockv1alpha2.StorageDevicePhaseOnline, "online"))
 
 	if _, err := r.Reconcile(context.Background(), sdReq()); err != nil {
@@ -285,7 +274,7 @@ func TestAnUnreachableNodesDevicesBecomeUnknownAndAreKept(t *testing.T) {
 // would churn one object per device on every node restart.
 func TestARestartingNodesDevicesAreKept(t *testing.T) {
 	r := sdReconciler(t, &fakeDeviceCache{synced: true, devices: map[string]subscriptions.DeviceDTO{}},
-		sdNodeWithStatus(utils.NodeStatusInRestart), sdNodeSet(),
+		sdNodeWithStatus(utils.NodeStatusInRestart),
 		existingDevice(simplyblockv1alpha2.StorageDevicePhaseOnline, "online"))
 
 	if _, err := r.Reconcile(context.Background(), sdReq()); err != nil {
@@ -303,7 +292,7 @@ func TestUnknownDoesNotOverwriteATerminalPhase(t *testing.T) {
 	failed.Status.Message = "the control plane reports the device failed"
 
 	r := sdReconciler(t, &fakeDeviceCache{synced: true, devices: map[string]subscriptions.DeviceDTO{}},
-		sdNodeWithStatus(utils.NodeStatusUnreachable), sdNodeSet(), failed)
+		sdNodeWithStatus(utils.NodeStatusUnreachable), failed)
 
 	if _, err := r.Reconcile(context.Background(), sdReq()); err != nil {
 		t.Fatalf("reconcile: %v", err)
@@ -331,7 +320,7 @@ func TestARebuiltDeviceIsAnnouncedAsMigrated(t *testing.T) {
 	cache.devices[sdName()] = dto
 
 	r := sdReconciler(t, cache,
-		sdNodeWithStatus(utils.NodeStatusOnline), sdNodeSet(),
+		sdNodeWithStatus(utils.NodeStatusOnline),
 		existingDevice(simplyblockv1alpha2.StorageDevicePhaseFailed, cpDeviceFailed))
 
 	if _, err := r.Reconcile(context.Background(), sdReq()); err != nil {
@@ -370,7 +359,7 @@ func TestAnUnavailableDeviceOnADownNodeIsUnknownRatherThanDegraded(t *testing.T)
 			cache.devices[sdName()] = dto
 
 			r := sdReconciler(t, cache,
-				sdNodeWithStatus(nodeStatus), sdNodeSet(),
+				sdNodeWithStatus(nodeStatus),
 				existingDevice(simplyblockv1alpha2.StorageDevicePhaseOnline, cpDeviceOnline))
 
 			if _, err := r.Reconcile(context.Background(), sdReq()); err != nil {
@@ -402,7 +391,7 @@ func TestAnUnavailableDeviceOnAnOnlineNodeIsDegraded(t *testing.T) {
 	cache.devices[sdName()] = dto
 
 	r := sdReconciler(t, cache,
-		sdNodeWithStatus(utils.NodeStatusOnline), sdNodeSet(),
+		sdNodeWithStatus(utils.NodeStatusOnline),
 		existingDevice(simplyblockv1alpha2.StorageDevicePhaseOnline, cpDeviceOnline))
 
 	if _, err := r.Reconcile(context.Background(), sdReq()); err != nil {
@@ -422,7 +411,7 @@ func TestUnknownDoesNotOverwriteMigrated(t *testing.T) {
 	migrated := existingDevice(simplyblockv1alpha2.StorageDevicePhaseMigrated, cpDeviceFailedAndMigrated)
 
 	r := sdReconciler(t, &fakeDeviceCache{synced: true, devices: map[string]subscriptions.DeviceDTO{}},
-		sdNodeWithStatus(utils.NodeStatusUnreachable), sdNodeSet(), migrated)
+		sdNodeWithStatus(utils.NodeStatusUnreachable), migrated)
 
 	if _, err := r.Reconcile(context.Background(), sdReq()); err != nil {
 		t.Fatalf("reconcile: %v", err)
@@ -441,7 +430,7 @@ func TestUnknownDoesNotOverwriteMigrated(t *testing.T) {
 // it.
 func TestAPulledDriveIsDeletedAndWarnedAbout(t *testing.T) {
 	r := sdReconciler(t, &fakeDeviceCache{synced: true, devices: map[string]subscriptions.DeviceDTO{}},
-		sdNodeWithStatus(utils.NodeStatusOnline), sdNodeSet(),
+		sdNodeWithStatus(utils.NodeStatusOnline),
 		existingDevice(simplyblockv1alpha2.StorageDevicePhaseOnline, "online"))
 
 	if _, err := r.Reconcile(context.Background(), sdReq()); err != nil {
@@ -461,7 +450,7 @@ func TestAPulledDriveIsDeletedAndWarnedAbout(t *testing.T) {
 // disappearance is not a warning.
 func TestARemovedDeviceIsDeletedWithoutAWarning(t *testing.T) {
 	r := sdReconciler(t, &fakeDeviceCache{synced: true, devices: map[string]subscriptions.DeviceDTO{}},
-		sdNodeWithStatus(utils.NodeStatusOnline), sdNodeSet(),
+		sdNodeWithStatus(utils.NodeStatusOnline),
 		existingDevice(simplyblockv1alpha2.StorageDevicePhaseRemoved, "removed"))
 
 	if _, err := r.Reconcile(context.Background(), sdReq()); err != nil {
@@ -492,7 +481,7 @@ func TestTheMirrorDoesNotClearTheOperationLock(t *testing.T) {
 	held := existingDevice(simplyblockv1alpha2.StorageDevicePhaseOnline, "online")
 	held.Status.ActiveOpsRef = "restart-7f3a9c"
 
-	r := sdReconciler(t, sdOnlineCache(), sdNodeWithStatus(utils.NodeStatusOnline), sdNodeSet(), held)
+	r := sdReconciler(t, sdOnlineCache(), sdNodeWithStatus(utils.NodeStatusOnline), held)
 	if _, err := r.Reconcile(context.Background(), sdReq()); err != nil {
 		t.Fatalf("reconcile: %v", err)
 	}
@@ -517,7 +506,7 @@ func TestTheMirrorDoesNotClearTheHealthVerdict(t *testing.T) {
 		SMART:       &simplyblockv1alpha2.DeviceSMART{Verdict: simplyblockv1alpha2.DeviceSMARTFailing},
 	}
 
-	r := sdReconciler(t, sdOnlineCache(), sdNodeWithStatus(utils.NodeStatusOnline), sdNodeSet(), held)
+	r := sdReconciler(t, sdOnlineCache(), sdNodeWithStatus(utils.NodeStatusOnline), held)
 	if _, err := r.Reconcile(context.Background(), sdReq()); err != nil {
 		t.Fatalf("reconcile: %v", err)
 	}
@@ -543,7 +532,7 @@ func TestADeviceWithNoReportedSizeCarriesNoCapacity(t *testing.T) {
 	dto.Size = 0
 	cache.devices[sdName()] = dto
 
-	r := sdReconciler(t, cache, sdNodeWithStatus(utils.NodeStatusOnline), sdNodeSet())
+	r := sdReconciler(t, cache, sdNodeWithStatus(utils.NodeStatusOnline))
 	if _, err := r.Reconcile(context.Background(), sdReq()); err != nil {
 		t.Fatalf("reconcile: %v", err)
 	}
@@ -565,7 +554,7 @@ func TestADeviceWithNoHardwareFieldsCarriesNoHardware(t *testing.T) {
 		sdName(): {ID: sdDevice, ClusterID: sdCluster, StorageNodeID: sdNodeID, Status: "online", Size: 4096},
 	}}
 
-	r := sdReconciler(t, cache, sdNodeWithStatus(utils.NodeStatusOnline), sdNodeSet())
+	r := sdReconciler(t, cache, sdNodeWithStatus(utils.NodeStatusOnline))
 	if _, err := r.Reconcile(context.Background(), sdReq()); err != nil {
 		t.Fatalf("reconcile: %v", err)
 	}
@@ -605,7 +594,7 @@ func TestTheUnknownTransitionRetriesOnConflict(t *testing.T) {
 				return c.Status().Update(ctx, obj, opts...)
 			},
 		},
-		sdNodeWithStatus(utils.NodeStatusUnreachable), sdNodeSet(),
+		sdNodeWithStatus(utils.NodeStatusUnreachable),
 		existingDevice(simplyblockv1alpha2.StorageDevicePhaseOnline, "online"))
 
 	if _, err := r.Reconcile(context.Background(), sdReq()); err != nil {
@@ -638,7 +627,7 @@ func TestALabelThatStopsBeingResolvableIsRemoved(t *testing.T) {
 		"unrelated":                            "kept",
 	}
 
-	r := sdReconciler(t, sdOnlineCache(), node, sdNodeSet(), stale)
+	r := sdReconciler(t, sdOnlineCache(), node, stale)
 	if _, err := r.Reconcile(context.Background(), sdReq()); err != nil {
 		t.Fatalf("reconcile: %v", err)
 	}
@@ -670,7 +659,7 @@ func TestANodeEventWakesItsDevices(t *testing.T) {
 			Labels: map[string]string{simplyblockv1alpha2.DeviceLabelNode: node},
 		}}
 	}
-	r := sdReconciler(t, sdOnlineCache(), sdNodeWithStatus(utils.NodeStatusOffline), sdNodeSet(),
+	r := sdReconciler(t, sdOnlineCache(), sdNodeWithStatus(utils.NodeStatusOffline),
 		ofNode("dev-a", sdNodeCR), ofNode("dev-b", sdNodeCR), ofNode("dev-other", "another-node"))
 
 	requests := r.devicesOf(context.Background(), sdNodeWithStatus(utils.NodeStatusOffline))
@@ -713,7 +702,7 @@ func TestTheMirrorPublishesTheDevicesClusterOrder(t *testing.T) {
 		dto.ClusterDeviceOrder = ptr.To(int32(7))
 		cache.devices[id] = dto
 	}
-	r := sdReconciler(t, cache, sdNodeWithStatus(utils.NodeStatusOnline), sdNodeSet())
+	r := sdReconciler(t, cache, sdNodeWithStatus(utils.NodeStatusOnline))
 
 	if _, err := r.Reconcile(context.Background(), sdReq()); err != nil {
 		t.Fatalf("reconcile: %v", err)

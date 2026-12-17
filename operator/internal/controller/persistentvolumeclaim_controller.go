@@ -32,7 +32,7 @@ import (
 // +kubebuilder:rbac:groups="",resources=persistentvolumeclaims,verbs=get;list;watch;update;patch
 // +kubebuilder:rbac:groups="",resources=persistentvolumes,verbs=get;list;watch
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=storageclusters,verbs=get;list;watch
-// +kubebuilder:rbac:groups=storage.simplyblock.io,resources=volumemigrations,verbs=get;list;watch;create
+// +kubebuilder:rbac:groups=storage.simplyblock.io,resources=persistentvolumeops,verbs=get;list;watch;create
 
 const (
 	// pvcPinRequeueUnbound is how long to wait before rechecking a PVC whose
@@ -46,7 +46,8 @@ const (
 // PersistentVolumeClaimReconciler watches PVCs for changes to the pin annotation
 // (kube.PinnedNode: the canonical simplyblock.io/selected-storage-node, or a
 // legacy host-id fallback) and, when the pinned storage node changes, requests a
-// VolumeMigration to move the volume's backing logical volume onto that node.
+// move (a PersistentVolumeOps with action Migrate) of the volume's backing logical
+// volume onto that node.
 //
 // Change detection is a strict diff: the controller only acts when the
 // pinned-volume value differs from the AnnotationPinnedVolumeApplied marker it
@@ -60,8 +61,8 @@ type PersistentVolumeClaimReconciler struct {
 	Recorder  events.EventRecorder
 	apiClient *webapi.Client
 
-	// Mover raises a pinned volume's move as whichever kind this deployment
-	// runs. Unset means the kind this API group documents.
+	// Mover raises a pinned volume's move. Unset means one built from the
+	// reconciler's own client.
 	Mover volumemigration.Mover
 }
 
@@ -138,9 +139,7 @@ func (r *PersistentVolumeClaimReconciler) Reconcile(
 		return r.setApplied(ctx, pvc, desired)
 	}
 
-	// The VolumeMigration must be created in the StorageCluster CR's namespace:
-	// the VolumeMigration reconciler resolves the cluster's migration settings
-	// (rebalancer image, enabled flag) within the migration's own namespace, and
+	// The move names the StorageCluster resource that manages the volume, and
 	// PVCs may live in a different namespace than the cluster.
 	cluster, err := r.resolveClusterCR(ctx, clusterUUID)
 	if err != nil {
@@ -199,12 +198,12 @@ func (r *PersistentVolumeClaimReconciler) createMigration(
 }
 
 // mover is this controller's channel for raising a move, defaulted so a
-// reconciler built without one raises the kind this API group documents.
+// reconciler built without one still has one.
 func (r *PersistentVolumeClaimReconciler) mover() volumemigration.Mover {
 	if r.Mover != nil {
 		return r.Mover
 	}
-	return volumemigration.NewMover(r.Client, r.Scheme, false)
+	return volumemigration.NewMover(r.Client, r.Scheme)
 }
 
 // hasActiveMigration reports whether a non-terminal pin-driven move exists for
@@ -227,9 +226,8 @@ func (r *PersistentVolumeClaimReconciler) hasActiveMigration(
 }
 
 // resolveClusterCR returns the StorageCluster whose reported UUID matches
-// clusterUUID, searching all namespaces. The VolumeMigration must be created in
-// this CR's namespace, since the VolumeMigration reconciler resolves the
-// cluster's migration settings there. Returns (nil, nil) when no CR matches.
+// clusterUUID, searching all namespaces. The move names this resource.
+// Returns (nil, nil) when no resource matches.
 func (r *PersistentVolumeClaimReconciler) resolveClusterCR(
 	ctx context.Context,
 	clusterUUID string,
@@ -338,7 +336,7 @@ func pinMigrationName(pvName, target string) string {
 
 // pinPVLabelValue derives a label-safe value from a PV name for PinnedVolumeLabel.
 // PV names can exceed the 63-character label-value limit, so the name is hashed to
-// a fixed-length hex string; the full PV name remains in VolumeMigration.spec.pvName.
+// a fixed-length hex string; the full PV name remains in the move's spec.persistentVolumeName.
 // createMigration and hasActiveMigration must use this same derivation.
 func pinPVLabelValue(pvName string) string {
 	sum := sha256.Sum256([]byte(pvName))

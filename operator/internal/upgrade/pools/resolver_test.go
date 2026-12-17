@@ -26,6 +26,7 @@ import (
 	"github.com/simplyblock/atlas/errs"
 
 	simplyblockv1alpha1 "github.com/simplyblock/simplyblock-operator/api/v1alpha1"
+	"github.com/simplyblock/simplyblock-operator/internal/upgrade/retired"
 )
 
 const (
@@ -68,6 +69,9 @@ func world(t *testing.T, objects ...client.Object) client.Client {
 		t.Fatalf("registering core: %v", err)
 	}
 	if err := simplyblockv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatalf("registering v1alpha1: %v", err)
+	}
+	if err := retired.AddToScheme(scheme); err != nil {
 		t.Fatalf("registering v1alpha1: %v", err)
 	}
 	return fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).Build()

@@ -18,6 +18,7 @@ import (
 
 	simplyblockv1alpha1 "github.com/simplyblock/simplyblock-operator/api/v1alpha1"
 	"github.com/simplyblock/simplyblock-operator/internal/upgrade"
+	"github.com/simplyblock/simplyblock-operator/internal/upgrade/retired"
 )
 
 // Spine is the ownership spine as the cluster currently holds it.
@@ -138,7 +139,7 @@ func indexClusters(s *upgrade.Scope, spine *Spine) map[string]*Cluster {
 // returns them keyed by identity for the node walk.
 func indexSets(s *upgrade.Scope, spine *Spine, clusters map[string]*Cluster) map[upgrade.ObjectIdentity]*NodeSet {
 	byID := make(map[upgrade.ObjectIdentity]*NodeSet)
-	for _, obj := range upgrade.Typed[*simplyblockv1alpha1.StorageNodeSet](s.Graph, nodeSetGVK) {
+	for _, obj := range upgrade.Typed[*retired.StorageNodeSet](s.Graph, nodeSetGVK) {
 		set := &NodeSet{Ref: s.Ref(obj), ClusterName: obj.Spec.ClusterName}
 		if cluster, resolved := clusters[obj.Spec.ClusterName]; resolved {
 			set.Cluster = cluster
