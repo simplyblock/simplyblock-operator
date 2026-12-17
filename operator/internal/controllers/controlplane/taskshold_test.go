@@ -36,6 +36,9 @@ const holdSinceAnnotation = "storage.simplyblock.io/node-add-hold-since"
 // theNode is the one storage node these tests add.
 const theNode = "node-a"
 
+// theNodeUUID is the UUID the control plane gave a node once its add was posted.
+const theNodeUUID = "41223fb2-47a1-4b72-9dba-6b85c3c6695a"
+
 func storageNodeIn(step simplyblockv1alpha2.StorageNodeStep) *simplyblockv1alpha2.StorageNode {
 	return &simplyblockv1alpha2.StorageNode{
 		ObjectMeta: metav1.ObjectMeta{Name: theNode, Namespace: testNamespace},
@@ -307,7 +310,7 @@ func TestAFailedNodeIsNotAnAddInFlight(t *testing.T) {
 // until the control plane stops reporting in_creation.
 func TestANodeIsBeingAddedUntilTheControlPlaneHasFinishedCreatingIt(t *testing.T) {
 	recorded := storageNodeIn("")
-	recorded.Status.UUID = "41223fb2-47a1-4b72-9dba-6b85c3c6695a"
+	recorded.Status.UUID = theNodeUUID
 
 	for _, tc := range []struct {
 		status string
@@ -561,7 +564,7 @@ func storageNodeOn(name, node string, step simplyblockv1alpha2.StorageNodeStep) 
 // was deleted by hand, and every other add queued behind it.
 func TestTheHoldDoesNotRefuseTheDrainOfAWorkerStillBeingAdded(t *testing.T) {
 	recorded := storageNodeOn("node-own", runnersWorker, "")
-	recorded.Status.UUID = "41223fb2-47a1-4b72-9dba-6b85c3c6695a"
+	recorded.Status.UUID = theNodeUUID
 	recorded.Status.Status = simplyblockv1alpha2.StorageNodeStatusInCreation
 	// A node that outlived its deadline while its worker joined the pool: the
 	// join, and with it the drain, goes on without it.
@@ -614,7 +617,7 @@ func TestTheHoldDoesNotRefuseTheDrainOfAWorkerStillBeingAdded(t *testing.T) {
 // it for any cordon would undo it: a drain of that worker is what it refuses.
 func TestTheHoldStillProtectsARunnerOffTheWorkersBeingAdded(t *testing.T) {
 	online := storageNodeOn("node-own", runnersWorker, "")
-	online.Status.UUID = "41223fb2-47a1-4b72-9dba-6b85c3c6695a"
+	online.Status.UUID = theNodeUUID
 	online.Status.Status = "online"
 	gone := storageNodeOn("node-own", runnersWorker, simplyblockv1alpha2.StorageNodeStepAwaitingWorker)
 	gone.DeletionTimestamp = ptr.To(metav1.Now())
