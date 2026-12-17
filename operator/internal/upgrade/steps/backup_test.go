@@ -369,19 +369,19 @@ func TestRetireBackupPoliciesNeverDeletesWhileTheLegacyControllerHoldsTheFinaliz
 	scope := migration(t, policy,
 		claim("simplyblock", "data", map[string]string{"storage.simplyblock.io/backup-policy": testPolicyName}))
 
-	readded, deletedWhileHeld := false, false
+	finalizerBack, deletedWhileHeld := false, false
 	key := client.ObjectKey{Name: testPolicyName, Namespace: "simplyblock"}
 	scope.Client = interceptor.NewClient(scope.Client.(client.WithWatch), interceptor.Funcs{
 		Update: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
 			if err := c.Update(ctx, obj, opts...); err != nil {
 				return err
 			}
-			if _, ok := obj.(*retired.BackupPolicy); !ok || readded {
+			if _, ok := obj.(*retired.BackupPolicy); !ok || finalizerBack {
 				return nil
 			}
 			// The legacy controller reconciles the update and adds its
 			// finalizer back.
-			readded = true
+			finalizerBack = true
 			var held retired.BackupPolicy
 			if err := c.Get(ctx, key, &held); err != nil {
 				return err
@@ -409,7 +409,7 @@ func TestRetireBackupPoliciesNeverDeletesWhileTheLegacyControllerHoldsTheFinaliz
 	if err := runRetire(t, scope); err != nil {
 		t.Fatalf("ApplyAll: %v", err)
 	}
-	if !readded {
+	if !finalizerBack {
 		t.Fatal("the legacy controller was never simulated, so the test proves nothing")
 	}
 	if deletedWhileHeld {
