@@ -558,9 +558,15 @@ func webAPIDisruptionBudget(namespace string) *policyv1.PodDisruptionBudget {
 }
 
 // webAPIResources is what the management API asks for, or what the spec states.
-// The default is the chart's: enough headroom for the request volume a fleet
-// produces, and a limit that contains a leak rather than one anybody has
-// measured against.
+//
+// The default requests are the chart's. The default limits are the activation
+// runner's (clusterActivateResources): a control-plane image from before
+// sbcli#1881 runs the activation on a thread of the API's own process, and on 16
+// storage nodes it took that process to 1.8 GiB, against a limit of 2 GiB, and
+// was throttled at 500m for all of its two to three minutes. Killed there, it
+// leaves the cluster in_activation. Only limits are raised, so nothing more is
+// reserved on a node; an image that runs activations as tasks does not use the
+// room.
 func webAPIResources(managed *simplyblockv1alpha2.LocalControlPlane) corev1.ResourceRequirements {
 	if managed != nil && (len(managed.Resources.Requests) > 0 || len(managed.Resources.Limits) > 0) {
 		return managed.Resources
@@ -570,10 +576,7 @@ func webAPIResources(managed *simplyblockv1alpha2.LocalControlPlane) corev1.Reso
 			corev1.ResourceCPU:    resource.MustParse("200m"),
 			corev1.ResourceMemory: resource.MustParse("512Mi"),
 		},
-		Limits: corev1.ResourceList{
-			corev1.ResourceCPU:    resource.MustParse("500m"),
-			corev1.ResourceMemory: resource.MustParse("2Gi"),
-		},
+		Limits: clusterActivateResources().Limits,
 	}
 }
 
