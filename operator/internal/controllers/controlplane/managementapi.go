@@ -640,6 +640,36 @@ const (
 	twoNodeEventCollectorBinary = "/usr/local/bin/sb-event-collector"
 )
 
+// clusterActivateModule is the cluster activation's task runner, shipped by the
+// images that run activations as tasks.
+const clusterActivateModule = "simplyblock_core/services/tasks_runner_cluster_activate.py"
+
+// clusterActivateResources is the activation runner's envelope. A 16-node first
+// activation added 1.07 to 1.3 GB to its process (kernel memory.peak 1,732 and
+// 1,828 MiB, 2026-12-17), so the shared 1 Gi cannot hold it, and at 0.5 CPU
+// the same activation ran 135 s under heavy throttling. The request stays
+// small: the runner idles between activations.
+func clusterActivateResources() corev1.ResourceRequirements {
+	return corev1.ResourceRequirements{
+		Requests: corev1.ResourceList{
+			corev1.ResourceCPU:    resource.MustParse("50m"),
+			corev1.ResourceMemory: resource.MustParse("256Mi"),
+		},
+		Limits: corev1.ResourceList{
+			corev1.ResourceCPU:    resource.MustParse("2"),
+			corev1.ResourceMemory: resource.MustParse("4Gi"),
+		},
+	}
+}
+
+// idleWithoutModule runs the module when the image ships it, and otherwise
+// waits for the pod to stop. The trap is what makes it stop promptly: a shell
+// does not act on a signal while a foreground sleep runs.
+func idleWithoutModule(module string) []string {
+	return []string{"/bin/sh", "-c", "if [ -e " + module + " ]; then exec python3 " + module +
+		"; else trap : TERM INT; sleep infinity & wait; fi"}
+}
+
 // taskServices are the runners that execute queued work. Their work is queued,
 // which is what makes this component non-essential in the phase table: a runner
 // at zero defers what is waiting rather than dropping it, and the queue is still
@@ -657,7 +687,27 @@ func taskServices() []service {
 		{name: "tasks-runner-port-allow", module: "simplyblock_core/services/tasks_runner_port_allow.py"},
 		{name: "tasks-runner-jc-comp-resume", module: "simplyblock_core/services/tasks_runner_jc_comp.py"},
 		{name: "tasks-runner-sync-lvol-del", module: "simplyblock_core/services/tasks_runner_sync_lvol_del.py"},
-		{name: "tasks-runner-cluster-expand", module: "simplyblock_core/services/tasks_runner_cluster_expand.py"},
+		// The cluster-expand runner leaves activations to the runner below.
+		// The variable means nothing to an image from before the activation
+		// task, and an image from after it falls back to serving activations
+		// here when the variable is absent (an operator from before this one).
+		{
+			name:     "tasks-runner-cluster-expand",
+			module:   "simplyblock_core/services/tasks_runner_cluster_expand.py",
+			extraEnv: []corev1.EnvVar{{Name: "SB_ACTIVATION_RUNNER_DEDICATED", Value: "true"}},
+		},
+		// The cluster activation (sbcli#1880), the largest operation the
+		// control plane runs, in a container of its own: sized for it, and
+		// taking no other runner down when it outgrows that. Images from
+		// before it do not ship the module; there it idles rather than
+		// crash-looping, which would hold the ControlPlane Degraded through
+		// the control-plane upgrade that brings the module.
+		{
+			name:      "tasks-runner-cluster-activate",
+			module:    clusterActivateModule,
+			command:   idleWithoutModule(clusterActivateModule),
+			resources: ptr.To(clusterActivateResources()),
+		},
 		{name: "tasks-runner-node-removal", module: "simplyblock_core/services/tasks_runner_node_removal.py"},
 		{name: "tasks-runner-snapshot-replication", module: "simplyblock_core/services/snapshot_replication.py"},
 		{name: "tasks-runner-backup", module: "simplyblock_core/services/tasks_runner_backup.py"},
