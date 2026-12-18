@@ -94,28 +94,39 @@ ARG RELEASE=1
 # Apply all available security patches from the UBI10 repositories. iputils is
 # what the storage network probe runs: arping for the duplicate-address check,
 # and ping for the peers. The probe pods run this image.
-# Changes daily in CI, so the package update below is not served from cache forever.
+# Changes daily in CI, so the package updates below are not served from cache forever.
 ARG CACHE_KEY
 RUN echo "cache key: ${CACHE_KEY}" && microdnf update -y && microdnf install -y iputils && microdnf clean all
 
 # fio and nvme-cli are what the rebalancer runs: nvme-cli connects and lists
-# the NVMe-oF paths, and fio measures them. UBI carries neither, so they come
-# from Oracle Linux 10, a rebuild of the same RHEL 10 sources, with signatures
-# checked against Oracle's key. Only its BaseOS and AppStream repositories are
-# enabled for this one transaction, so nothing UBI ships is replaced, and the
-# repository definitions are removed afterward: the image's own update above
-# and any later one draw from UBI alone.
-ARG TARGETARCH
-RUN arch=$([ "${TARGETARCH}" = "arm64" ] && echo aarch64 || echo x86_64) \
-    && rpm -i --nodeps "https://yum.oracle.com/repo/OracleLinux/OL10/baseos/latest/${arch}/getPackage/oraclelinux-release-el10-1.0-17.el10.${arch}.rpm" \
-    && curl -fsSL -o /etc/pki/rpm-gpg/RPM-GPG-KEY-oracle https://yum.oracle.com/RPM-GPG-KEY-oracle-ol10 \
-    && rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-oracle \
-    && microdnf install -y --nodocs --setopt=install_weak_deps=0 \
-         --disablerepo='*' --enablerepo='ubi-10-*' \
-         --enablerepo=ol10_baseos_latest --enablerepo=ol10_appstream \
-         fio nvme-cli \
-    && rpm -e oraclelinux-release-el10 \
-    && rm -f /etc/yum.repos.d/*ol10*.repo \
+# the NVMe-oF paths, and fio measures them through its libaio engine, which
+# EL10 packages separately and only as a weak dependency of fio. UBI carries
+# neither tool, so they come from Oracle Linux 10, a rebuild of the same RHEL 10
+# sources. Each Oracle repository offers only those packages (includepkgs), so
+# every dependency still resolves from UBI, and the definitions are removed
+# afterward. The packages are checked against Oracle's release key, and the key
+# against the checksum pinned here, so a substituted key fails the build.
+ARG OL10_KEY_SHA256=9badfdf6c90098658e3154fed1b8d4d0eefd19c193982b27c68f6a73a1b21695
+RUN curl -fsSL -o /etc/pki/rpm-gpg/RPM-GPG-KEY-oracle-ol10 https://yum.oracle.com/RPM-GPG-KEY-oracle-ol10 \
+    && echo "${OL10_KEY_SHA256}  /etc/pki/rpm-gpg/RPM-GPG-KEY-oracle-ol10" | sha256sum -c - \
+    && rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-oracle-ol10 \
+    && printf '%s\n' \
+         '[ol10_baseos]' \
+         'name=Oracle Linux 10 BaseOS' \
+         'baseurl=https://yum.oracle.com/repo/OracleLinux/OL10/baseos/latest/$basearch/' \
+         'gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-oracle-ol10' \
+         'gpgcheck=1' \
+         'includepkgs=nvme-cli' \
+         '' \
+         '[ol10_appstream]' \
+         'name=Oracle Linux 10 AppStream' \
+         'baseurl=https://yum.oracle.com/repo/OracleLinux/OL10/appstream/$basearch/' \
+         'gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-oracle-ol10' \
+         'gpgcheck=1' \
+         'includepkgs=fio fio-engine-libaio' \
+         > /etc/yum.repos.d/ol10.repo \
+    && microdnf install -y --nodocs --setopt=install_weak_deps=0 fio fio-engine-libaio nvme-cli \
+    && rm -f /etc/yum.repos.d/ol10.repo \
     && microdnf clean all
 
 # Required labels for Red Hat certification (preflight check operator).
