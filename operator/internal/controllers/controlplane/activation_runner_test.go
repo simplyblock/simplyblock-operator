@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
+	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/api/resource"
 )
 
@@ -51,10 +52,11 @@ func TestOnlyTheActivationRunnerLeavesTheSharedEnvelope(t *testing.T) {
 		if s.name == "tasks-runner-cluster-activate" {
 			continue
 		}
+		// Requests and limits, CPU and memory: a runner that drifts from the
+		// shared envelope in any of them is caught, not only in its memory limit.
 		got := tasksContainer(t, s.name).Resources
-		if got.Limits.Memory().Cmp(*shared.Limits.Memory()) != 0 {
-			t.Errorf("%s has memory limit %s, want the shared %s",
-				s.name, got.Limits.Memory(), shared.Limits.Memory())
+		if !apiequality.Semantic.DeepEqual(got, shared) {
+			t.Errorf("%s has resources %v, want the shared %v", s.name, got, shared)
 		}
 	}
 }
