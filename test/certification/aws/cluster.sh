@@ -213,6 +213,7 @@ render_config() {
       CLUSTER_NAME="$CLUSTER_NAME" BASE_DOMAIN="$BASE_DOMAIN" REGION="$REGION" ZONE="$ZONE" \
       CONTROL_PLANE_TYPE="$CONTROL_PLANE_TYPE" CONTROL_PLANE_REPLICAS="$CONTROL_PLANE_REPLICAS" \
       WORKER_TYPE="$WORKER_TYPE" WORKER_REPLICAS="$WORKER_REPLICAS" OWNER="$OWNER" EXPIRES="$expires" \
+      OS_IMAGE_STREAM="$(os_image_stream)" \
       python3 -I - <<'EOF'
 import json, os, sys
 env = os.environ
@@ -225,8 +226,17 @@ missing = [r for r in ("registry.redhat.io", "quay.io") if r not in auths]
 if missing:
     sys.exit("the pull secret has no credentials for " + ", ".join(missing))
 t = open(env["TEMPLATE"]).read()
+if not env["OS_IMAGE_STREAM"]:
+    # OpenShift 4.x: the field is behind a feature gate; the line and its
+    # comment go.
+    lines = t.splitlines(keepends=True)
+    i = next(n for n, l in enumerate(lines) if l.startswith("osImageStream:"))
+    j = i
+    while j > 0 and lines[j - 1].startswith("#"):
+        j -= 1
+    t = "".join(lines[:j] + lines[i + 1:])
 for key in ("CLUSTER_NAME", "BASE_DOMAIN", "REGION", "ZONE", "CONTROL_PLANE_TYPE", "CONTROL_PLANE_REPLICAS",
-            "WORKER_TYPE", "WORKER_REPLICAS", "OWNER", "EXPIRES"):
+            "WORKER_TYPE", "WORKER_REPLICAS", "OWNER", "EXPIRES", "OS_IMAGE_STREAM"):
     t = t.replace(f"__{key}__", env[key])
 t = t.replace("__SSH_KEY__", open(env["SSH_KEY_FILE"]).read().strip())
 open(env["RECORD"], "w").write(t.replace("__PULL_SECRET__", "(not recorded)"))
@@ -278,6 +288,24 @@ EOF
 # The RHCOS 10 node image of the release being installed. The release payload
 # carries it beside the default RHCOS 9 image as rhel-coreos-10 (OpenShift 4.22
 # and 5.0); a release without it cannot run rhel10 workers.
+# os_image_stream prints the install config's osImageStream for WORKER_OS on
+# OpenShift 5 and later, and nothing on 4.x, where the field is behind the
+# OSStreams feature gate. On 5.x it is how the stream is chosen: it picks the
+# boot image too. A worker booted from the RHCOS 10 boot image and rebased onto
+# RHCOS 9 on its first boot does not come up (D-Bus fails under the /etc
+# Ignition wrote for RHEL 10, so NetworkManager never starts; OpenShift 5.0.6,
+# 2026-12-18).
+os_image_stream() {
+  local version="$OCP_VERSION" major
+  [[ -r "$STATE_DIR/ocp-version" ]] && version="$(cat "$STATE_DIR/ocp-version")"
+  # A release (5.0.6) or a channel (stable-5.0).
+  major="${version##*-}"
+  major="${major%%.*}"
+  [[ "$major" =~ ^[0-9]+$ ]] || die "cannot tell the OpenShift major version of $version"
+  ((major >= 5)) && echo "rhel-${WORKER_OS#rhel}"
+  return 0
+}
+
 worker_os_image() {
   local release_image tag image class want
   release_image="$(installer version | awk '/^release image/ {print $3}')"
@@ -379,8 +407,10 @@ cmd_create() {
   check_delegation
   [[ -x "$(tools_dir)/openshift-install" ]] || download_tools
   render_config
-  local os_image
-  os_image="$(worker_os_image)"
+  local os_image=""
+  # On 4.x the stream is the worker MachineConfig's osImageURL; on 5.x it is
+  # osImageStream, set in the install config.
+  [[ -z "$(os_image_stream)" ]] && os_image="$(worker_os_image)"
   echo "creating $CLUSTER_NAME.$BASE_DOMAIN: OpenShift $(cat "$STATE_DIR/ocp-version")," \
     "$CONTROL_PLANE_REPLICAS x $CONTROL_PLANE_TYPE control plane, $WORKER_REPLICAS x $WORKER_TYPE workers ($WORKER_OS," \
     "THP $([[ "$DISABLE_THP" == true ]] && echo off || echo default)," \
