@@ -112,7 +112,9 @@ func (r *StorageNodeOpsReconciler) migratePrepare(
 
 	// The devices the migration brings onto the target are asked about again,
 	// here, where the migration can still stop: past Promoting it has no abort
-	// edge.
+	// edge. Preparing is re-entered until the target's pod is ready, so from the
+	// second pass on this runs after CloneWorkerConfig and LabelWorker below. A
+	// refusal then does not undo them; the message says so.
 	cluster, err := deviceclaim.ClusterOf(ctx, r.claimReader(), node)
 	if err != nil {
 		return false, err
@@ -120,7 +122,9 @@ func (r *StorageNodeOpsReconciler) migratePrepare(
 	claim := deviceclaim.Of(&node.Spec.Config, cluster).With(addedDevices(ops)...)
 	if err := r.refuseClaimedDevices(ctx, node, target, claim,
 		"migrating node "+node.Name+" brings devices",
-		"The migration stops before the node moves"); err != nil {
+		"The migration stops before the node moves. If an earlier pass of this migration "+
+			"already set worker "+target+" up, the worker keeps the storage-plane label and the "+
+			"configuration entry that pass gave it"); err != nil {
 		return false, err
 	}
 
