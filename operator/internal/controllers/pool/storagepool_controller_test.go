@@ -16,8 +16,10 @@ package pool
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 
+	"github.com/go-logr/logr/funcr"
 	corev1 "k8s.io/api/core/v1"
 	storagev1 "k8s.io/api/storage/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -25,6 +27,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	"github.com/simplyblock/atlas/kube"
 	"github.com/simplyblock/atlas/ptr"
@@ -577,5 +580,48 @@ func TestTheEnforcedCapacityIsReported(t *testing.T) {
 
 	if p.Status.Limits == nil || p.Status.Limits.Capacity != "10G" {
 		t.Errorf("status.limits = %+v, want capacity 10G", p.Status.Limits)
+	}
+}
+
+// logged runs fn with a logger that records every line, debug included,
+// because debug is the operator's default level.
+func logged(fn func(ctx context.Context)) string {
+	var out strings.Builder
+	fn(logf.IntoContext(context.Background(), funcr.New(func(prefix, args string) {
+		out.WriteString(prefix + " " + args + "\n")
+	}, funcr.Options{Verbosity: 10})))
+	return out.String()
+}
+
+// Regression: #184 — pool creation logged the control plane's response whole, on
+// a refusal and on an answer it could not read. The unreadable answer's shape is
+// logged instead, to show what the control plane sent.
+func TestPoolCreationKeepsTheResponseBodyOutOfTheLog(t *testing.T) {
+	tests := map[string]struct {
+		status int
+		body   string
+		want   string
+	}{
+		"refusal":    {http.StatusBadRequest, `{"error":"pool name taken","secret":"s3cr3t"}`, "pool name taken"},
+		"unreadable": {http.StatusOK, `{"pool":{"dhchap_key":"s3cr3t"}}`, "keys [pool]"},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			cp, rec := newControlPlane(t), &recorder{}
+			cp.createStatus, cp.createBody = tc.status, tc.body
+			r := newReconciler(t, cp, rec, newCluster(testClusterUUID), newPool("tenant-a"))
+			key := types.NamespacedName{Namespace: testNamespace, Name: "tenant-a"}
+			out := logged(func(ctx context.Context) {
+				for range settledPasses {
+					if _, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: key}); err != nil {
+						t.Fatalf("Reconcile: %v", err)
+					}
+				}
+			})
+
+			if strings.Contains(out, "s3cr3t") || !strings.Contains(out, tc.want) {
+				t.Errorf("want %q and no response body in the log:\n%s", tc.want, out)
+			}
+		})
 	}
 }

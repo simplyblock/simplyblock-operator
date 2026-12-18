@@ -9,8 +9,8 @@
 // container orchestrator. So the message carries what the control plane meant
 // to say, the error and its detail, and not the response as it arrived. A stack
 // trace, an HTML page from a proxy in front of the API, or a JSON document with
-// no message is left out, and what remains is one line of bounded length. The
-// caller logs the whole body when it needs it.
+// no message is left out, and what remains is one line of bounded length. A
+// response that cannot be parsed is reported by ResponseShape, never whole.
 //
 // It lives here, beside StatusError, because both consumers read control-plane
 // responses: the atlas client through StatusError, and the operator's own
@@ -20,6 +20,8 @@ package controlplane
 
 import (
 	"encoding/json"
+	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -159,4 +161,29 @@ func bounded(s string) string {
 	}
 	runes := []rune(s)
 	return string(runes[:maxErrorDetail]) + "…"
+}
+
+// ResponseShape describes a response without any of its values: its form, its
+// size, and for a JSON object its top-level keys. It is what to log when a
+// response cannot be parsed, since such a response may carry anything.
+func ResponseShape(body []byte) string {
+	text := strings.TrimSpace(string(body))
+	var doc any
+	switch {
+	case text == "":
+		return "empty"
+	case strings.HasPrefix(text, "<"):
+		return fmt.Sprintf("HTML, %d bytes", len(body))
+	case json.Unmarshal([]byte(text), &doc) != nil:
+		return fmt.Sprintf("not JSON, %d bytes", len(body))
+	}
+	switch doc := doc.(type) {
+	case map[string]any:
+		keys := slices.Sorted(maps.Keys(doc))
+		return bounded(oneLine(fmt.Sprintf("JSON object, %d bytes, keys %v", len(body), keys)))
+	case []any:
+		return fmt.Sprintf("JSON array of %d, %d bytes", len(doc), len(body))
+	default:
+		return fmt.Sprintf("JSON %T, %d bytes", doc, len(body))
+	}
 }

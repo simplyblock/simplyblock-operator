@@ -416,7 +416,7 @@ func (r *StoragePoolReconciler) reconcileCreate(
 			err = fmt.Errorf("unexpected status %d", status)
 		}
 		log.Error(err, "the control plane refused to create the pool",
-			"status", status, "response", string(body))
+			"status", status, "detail", webapi.ErrorDetail(body))
 		r.event(p, corev1.EventTypeWarning, PoolCreationFailed,
 			"the control plane refused to create pool %q (status %d): %s",
 			p.Name, status, webapi.ErrorDetail(body))
@@ -425,7 +425,7 @@ func (r *StoragePoolReconciler) reconcileCreate(
 
 	dto, err := parsePoolResponse(body)
 	if err != nil {
-		log.Error(err, "parsing the pool creation response", "raw", string(body))
+		log.Error(err, "parsing the pool creation response", "shape", webapi.ResponseShape(body))
 		return ctrl.Result{RequeueAfter: requeueNotReady}, nil
 	}
 	r.event(p, corev1.EventTypeNormal, PoolCreated,

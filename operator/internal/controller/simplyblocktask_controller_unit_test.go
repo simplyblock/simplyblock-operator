@@ -6,13 +6,17 @@ package controller
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"github.com/go-logr/logr/funcr"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	simplyblockv1alpha1 "github.com/simplyblock/simplyblock-operator/api/v1alpha1"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
@@ -346,4 +350,70 @@ func newTaskStateTestReconciler(t *testing.T, objects ...client.Object) *TaskRec
 		Client: cl,
 		Scheme: scheme,
 	}
+}
+
+// logged runs fn with a logger that records every line, debug included,
+// because debug is the operator's default level.
+func logged(fn func(ctx context.Context)) string {
+	var out strings.Builder
+	fn(logf.IntoContext(context.Background(), funcr.New(func(prefix, args string) {
+		out.WriteString(prefix + " " + args + "\n")
+	}, funcr.Options{Verbosity: 10})))
+	return out.String()
+}
+
+// Regression: #184 — the task and failback reconcilers logged control plane
+// responses whole, so any field in them reached the log stream.
+func TestReconcilersKeepTheResponseBodyOutOfTheLog(t *testing.T) {
+	refusal := `{"error":"upstream unavailable","secret":"s3cr3t"}`
+	tests := map[string]struct {
+		status int
+		body   string
+		want   string
+		run    func(t *testing.T, ctx context.Context) error
+	}{
+		"task success":    {http.StatusOK, `[{"id":"t1","status":"running","function_params":"s3cr3t"}]`, "ClusterTask API call", reconcileTask},
+		"task refusal":    {http.StatusBadGateway, refusal, "upstream unavailable", reconcileTask},
+		"task unparsable": {http.StatusOK, `{"tasks":[{"function_params":"s3cr3t"}]}`, "keys [tasks]", reconcileTask},
+		"failback":        {http.StatusBadGateway, refusal, "upstream unavailable", reconcileFailback},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			t.Cleanup(srv.Close)
+			t.Setenv("SIMPLYBLOCK_WEBAPI_BASE_URL", srv.URL)
+			out := logged(func(ctx context.Context) {
+				if err := tc.run(t, ctx); err != nil {
+					t.Fatalf("Reconcile: %v", err)
+				}
+			})
+
+			if strings.Contains(out, "s3cr3t") || !strings.Contains(out, tc.want) {
+				t.Errorf("want %q and no response body in the log:\n%s", tc.want, out)
+			}
+		})
+	}
+}
+
+func reconcileTask(t *testing.T, ctx context.Context) error {
+	task := &simplyblockv1alpha1.Task{
+		ObjectMeta: metav1.ObjectMeta{Name: "task-log", Namespace: "default", Finalizers: []string{utils.FinalizerTask}},
+		Spec:       simplyblockv1alpha1.TaskSpec{ClusterName: "cluster-a"},
+	}
+	r := newTaskStateTestReconciler(t, task, testCluster("default", "cluster-a", "cluster-uuid-log"))
+	_, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(task)})
+	return err
+}
+
+func reconcileFailback(t *testing.T, ctx context.Context) error {
+	ops := &simplyblockv1alpha1.ReplicationOps{
+		ObjectMeta: metav1.ObjectMeta{Name: testReplOpsName, Namespace: "default", Finalizers: []string{finalizerReplicationOps}},
+		Spec:       simplyblockv1alpha1.ReplicationOpsSpec{Action: "failback", Scope: utils.ReplicationOpsScopePolicy, Ref: "pol"},
+	}
+	r, _ := newOpsReplReconciler(t, readyPolicyForOps("pol"), slotForPolicy(), ops)
+	_, err := r.Reconcile(ctx, opsRequest(testReplOpsName))
+	return err
 }

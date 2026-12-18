@@ -14,6 +14,9 @@
 // message field passed the stack trace through, a validation failure lost the
 // field it named, and an error its detail repeated was printed twice.
 //
+// Regression: simplyblock-operator#184. A response the operator could not parse
+// was logged whole. ResponseShape reports its form and keys instead.
+//
 // Regression: simplyblock-operator#1019. Unicode format characters (category
 // Cf) passed through, so a bidi override or isolate in a control-plane message
 // could make an event or status message read differently from what it says.
@@ -127,5 +130,19 @@ func TestErrorDetailIsBounded(t *testing.T) {
 				t.Errorf("a cut detail does not say so: %q", got[len(got)-8:])
 			}
 		})
+	}
+}
+
+func TestResponseShape(t *testing.T) {
+	for body, want := range map[string]string{
+		"":                                    "empty",
+		"<html><body>502</body></html>":       "HTML, 29 bytes",
+		"Internal Server Error":               "not JSON, 21 bytes",
+		`[{"id":"a"},{"id":"b"}]`:             "JSON array of 2, 23 bytes",
+		`{"pool":{"key":"s3cr3t"},"ok":true}`: "JSON object, 35 bytes, keys [ok pool]",
+	} {
+		if got := ResponseShape([]byte(body)); got != want {
+			t.Errorf("ResponseShape(%q) = %q, want %q", body, got, want)
+		}
 	}
 }

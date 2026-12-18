@@ -7,6 +7,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -98,5 +99,24 @@ func TestResolveMemberVolumesMapsLvolIDsToPVCNames(t *testing.T) {
 	}
 	if _, ok := got["lvol-x"]; ok {
 		t.Errorf("resolved an unrequested member lvol-x")
+	}
+}
+
+// Regression: #184 — a refused volume listing put the whole response in the
+// returned error, which the failover reconciler logs.
+func TestResolveMemberVolumesKeepsTheResponseBodyOutOfTheError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/storage-pools/") {
+			_, _ = w.Write([]byte(`[{"id":"pool-1"}]`))
+			return
+		}
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = w.Write([]byte(`{"error":"upstream unavailable","secret":"s3cr3t"}`))
+	}))
+	defer srv.Close()
+
+	_, err := NewClient(srv.URL).ResolveMemberVolumes(context.Background(), "C", []string{"lvol-a"})
+	if err == nil || strings.Contains(err.Error(), "s3cr3t") || !strings.Contains(err.Error(), "upstream unavailable") {
+		t.Errorf("want the control plane's message and no response body in the error, got %v", err)
 	}
 }

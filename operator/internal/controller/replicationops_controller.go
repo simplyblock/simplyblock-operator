@@ -514,7 +514,7 @@ func (r *ReplicationOpsReconciler) reconcileFailback(
 		relBody, relStatus, relErr := apiClient.Do(ctx, http.MethodGet, relEndpoint, nil)
 		if relErr != nil || relStatus >= 300 {
 			if relErr == nil {
-				relErr = fmt.Errorf("status %d: %s", relStatus, string(relBody))
+				relErr = fmt.Errorf("status %d: %s", relStatus, webapi.ErrorDetail(relBody))
 			}
 			log.Error(relErr, "fetch replication relationship failed", "slot", slot.Name)
 			anyFailed = true
@@ -522,7 +522,8 @@ func (r *ReplicationOpsReconciler) reconcileFailback(
 		}
 		var rel replicationRelationship
 		if err := json.Unmarshal(relBody, &rel); err != nil {
-			log.Error(err, "parse replication relationship failed", "slot", slot.Name)
+			log.Error(err, "parse replication relationship failed", "slot", slot.Name,
+				"shape", webapi.ResponseShape(relBody))
 			anyFailed = true
 			continue
 		}
