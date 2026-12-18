@@ -2206,11 +2206,6 @@ func (in *VolumeMigrationSettings) DeepCopyInto(out *VolumeMigrationSettings) {
 		*out = new(bool)
 		**out = **in
 	}
-	if in.RebalancerImage != nil {
-		in, out := &in.RebalancerImage, &out.RebalancerImage
-		*out = new(string)
-		**out = **in
-	}
 	if in.DataRealignment != nil {
 		in, out := &in.DataRealignment, &out.DataRealignment
 		*out = new(DataRealignmentSettings)

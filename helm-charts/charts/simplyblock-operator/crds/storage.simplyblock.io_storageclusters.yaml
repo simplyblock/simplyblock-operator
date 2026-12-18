@@ -7,7 +7,7 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.21.0
-    simplyblock.io/advanced-fields: '{"v1alpha2":["spec.clientDataIfname","spec.disableDataRealignment","spec.disablePlacement","spec.enableChecksumValidation","spec.enableVolumeAutoPlacement","spec.nvmfBasePort","spec.serviceClasses.classes","spec.serviceClasses.defaultWeight","spec.serviceClasses.replicationShare","spec.storageNodes.enableFormat4K","spec.storageNodes.enableKubeletConfiguration","spec.storageNodes.image","spec.storageNodes.imagePullPolicy","spec.storageNodes.network.podNetwork","spec.storageNodes.network.spdkOnHostNetwork","spec.storageNodes.nodesPerSocket","spec.storageNodes.openshift.machineConfigPool","spec.storageNodes.reservedSystemCPU","spec.storageNodes.socketsToUse","spec.storageNodes.talos","spec.storageNodes.talosMachineConfig","spec.storageNodes.talosctlImage","spec.storageNodes.ubuntuHost","spec.supercluster.placement.strategy","spec.superclusterRef","spec.volumeAutoPlacement.baselineColdStart","spec.volumeAutoPlacement.baselineMinSamples","spec.volumeAutoPlacement.baselineOutlierK","spec.volumeAutoPlacement.baselineStrategy","spec.volumeAutoPlacement.baselineWindow","spec.volumeAutoPlacement.defaultCoolDownSeconds","spec.volumeAutoPlacement.disableMigration","spec.volumeAutoPlacement.enableLatencyBenchmark","spec.volumeAutoPlacement.evaluationInterval","spec.volumeAutoPlacement.imbalanceThreshold","spec.volumeAutoPlacement.iopsWeight","spec.volumeAutoPlacement.latencyBenchmarkInterval","spec.volumeAutoPlacement.maxVolumeMigrationsPerCycle","spec.volumeAutoPlacement.minHotColdDifferencePct","spec.volumeAutoPlacement.prometheusURL","spec.volumeAutoPlacement.storageNodeCandidateCount","spec.volumeAutoPlacement.throughputWeight","spec.volumeMigrationSettings.dataRealignment.interval","spec.volumeMigrationSettings.dataRealignment.minMoves","spec.volumeMigrationSettings.rebalancerImage"]}'
+    simplyblock.io/advanced-fields: '{"v1alpha2":["spec.clientDataIfname","spec.disableDataRealignment","spec.disablePlacement","spec.enableChecksumValidation","spec.enableVolumeAutoPlacement","spec.nvmfBasePort","spec.serviceClasses.classes","spec.serviceClasses.defaultWeight","spec.serviceClasses.replicationShare","spec.storageNodes.enableFormat4K","spec.storageNodes.enableKubeletConfiguration","spec.storageNodes.image","spec.storageNodes.imagePullPolicy","spec.storageNodes.network.podNetwork","spec.storageNodes.network.spdkOnHostNetwork","spec.storageNodes.nodesPerSocket","spec.storageNodes.openshift.machineConfigPool","spec.storageNodes.reservedSystemCPU","spec.storageNodes.socketsToUse","spec.storageNodes.talos","spec.storageNodes.talosMachineConfig","spec.storageNodes.talosctlImage","spec.storageNodes.ubuntuHost","spec.supercluster.placement.strategy","spec.superclusterRef","spec.volumeAutoPlacement.baselineColdStart","spec.volumeAutoPlacement.baselineMinSamples","spec.volumeAutoPlacement.baselineOutlierK","spec.volumeAutoPlacement.baselineStrategy","spec.volumeAutoPlacement.baselineWindow","spec.volumeAutoPlacement.defaultCoolDownSeconds","spec.volumeAutoPlacement.disableMigration","spec.volumeAutoPlacement.enableLatencyBenchmark","spec.volumeAutoPlacement.evaluationInterval","spec.volumeAutoPlacement.imbalanceThreshold","spec.volumeAutoPlacement.iopsWeight","spec.volumeAutoPlacement.latencyBenchmarkInterval","spec.volumeAutoPlacement.maxVolumeMigrationsPerCycle","spec.volumeAutoPlacement.minHotColdDifferencePct","spec.volumeAutoPlacement.prometheusURL","spec.volumeAutoPlacement.storageNodeCandidateCount","spec.volumeAutoPlacement.throughputWeight","spec.volumeMigrationSettings.dataRealignment.interval","spec.volumeMigrationSettings.dataRealignment.minMoves"]}'
     simplyblock.io/invisible-fields: '{"v1alpha2":["spec.enableArbitration","spec.enableAtomicity4K","spec.enableMetadataJournal","spec.storageNodes.enableCpuTopology","spec.storageNodes.enableJournalDevice"]}'
   name: storageclusters.storage.simplyblock.io
 spec:
@@ -825,15 +825,7 @@ spec:
                           minimum: 1
                           type: integer
                       type: object
-                    rebalancerImage:
-                      type: string
-                      x-kubernetes-validations:
-                        - message: field is immutable
-                          rule: self == oldSelf
                   type: object
-                  x-kubernetes-validations:
-                    - message: field rebalancerImage is immutable once set
-                      rule: '!has(oldSelf.rebalancerImage) || has(self.rebalancerImage)'
                 warningThreshold:
                   properties:
                     capacity:
