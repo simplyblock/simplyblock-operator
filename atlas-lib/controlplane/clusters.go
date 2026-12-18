@@ -83,6 +83,9 @@ type ClusterBackup struct {
 	Region          string
 	AccessKeyID     string
 	SecretAccessKey string
+	// CABundle is the PEM CA bundle the endpoint's certificate is verified
+	// against, for a store behind a private CA. Empty means the public trust store.
+	CABundle        string
 	SnapshotBackups *bool
 	WithCompression *bool
 	SecondaryTarget *int
@@ -407,6 +410,7 @@ func backupConfigOf(b *ClusterBackup) *cpapi.UnresolvedBackupConfig {
 		Endpoint:        nonEmpty(b.Endpoint),
 		BucketName:      nonEmpty(b.BucketName),
 		Region:          nonEmpty(b.Region),
+		CaBundle:        nonEmpty(b.CABundle),
 		SnapshotBackups: b.SnapshotBackups,
 		WithCompression: b.WithCompression,
 	}

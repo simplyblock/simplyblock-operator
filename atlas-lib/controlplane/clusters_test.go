@@ -186,6 +186,50 @@ func TestClientSetClusterBackupConfigSendsTheLocation(t *testing.T) {
 // cluster's own store, or the change already in progress). A caller that sends
 // its desired store on every pass reads the difference as "this pass started
 // it", and reports the change once rather than on every pass.
+// A store behind a private CA: the bundle travels as the PEM text, and a store
+// without one sends no ca_bundle key, so an older control plane is not handed
+// a field it would refuse.
+func TestClientSetClusterBackupConfigSendsTheCABundle(t *testing.T) {
+	const pem = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"
+	for _, tc := range []struct {
+		name   string
+		bundle string
+	}{
+		{name: "with a bundle", bundle: pem},
+		{name: "without one"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var body map[string]any
+			c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+				raw, _ := io.ReadAll(r.Body)
+				if err := json.Unmarshal(raw, &body); err != nil {
+					t.Errorf("decode the body: %v", err)
+				}
+				w.WriteHeader(http.StatusNoContent)
+			})
+
+			_, err := c.SetClusterBackupConfig(context.Background(), testCluster, ClusterBackup{
+				Endpoint: "https://s3.internal.example", BucketName: "backups", CABundle: tc.bundle,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			backup, _ := body["backup_config"].(map[string]any)
+			got, sent := backup["ca_bundle"]
+			if tc.bundle == "" {
+				if sent {
+					t.Errorf("ca_bundle sent = %v, want left out", got)
+				}
+				return
+			}
+			if got != tc.bundle {
+				t.Errorf("ca_bundle = %v, want the PEM", got)
+			}
+		})
+	}
+}
+
 func TestClientSetClusterBackupConfigReportsWhetherItStartedAChange(t *testing.T) {
 	for _, tc := range []struct {
 		status  int

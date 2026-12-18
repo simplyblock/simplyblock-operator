@@ -102,6 +102,7 @@ var retiredClusterKeys = []string{
 const (
 	annoClusterBackupBucket = "storage.simplyblock.io/conversion-spec.backup.bucket"
 	annoClusterBackupRegion = "storage.simplyblock.io/conversion-spec.backup.region"
+	annoClusterBackupCA     = "storage.simplyblock.io/conversion-spec.backup.caBundleSecretRef"
 	annoClusterDeviceClass  = "storage.simplyblock.io/conversion-spec.deviceClass"
 	annoClusterFlexGeometry = "storage.simplyblock.io/conversion-spec.flexGeometry"
 
@@ -406,6 +407,7 @@ func stashClusterHubOnly(meta *metav1.ObjectMeta, src *v1alpha2.StorageCluster) 
 		}{
 			{annoClusterBackupBucket, b.Bucket},
 			{annoClusterBackupRegion, b.Region},
+			{annoClusterBackupCA, b.CABundleSecretRef},
 		} {
 			if err := stash(meta, field.key, field.value); err != nil {
 				return err
@@ -414,7 +416,7 @@ func stashClusterHubOnly(meta *metav1.ObjectMeta, src *v1alpha2.StorageCluster) 
 	} else {
 		// The block itself is gone, so any value stashed from an earlier write
 		// is stale: leaving it would restore a bucket the hub no longer names.
-		clear(meta, annoClusterBackupBucket, annoClusterBackupRegion)
+		clear(meta, annoClusterBackupBucket, annoClusterBackupRegion, annoClusterBackupCA)
 	}
 
 	if kms := src.Spec.KMS; kms != nil && kms.KMIP != nil {
@@ -489,12 +491,14 @@ func stashClusterHubOnly(meta *metav1.ObjectMeta, src *v1alpha2.StorageCluster) 
 // notes about them.
 func restoreClusterHubOnly(meta *metav1.ObjectMeta, dst *v1alpha2.StorageCluster) error {
 	var bucket, region string
+	var ca *corev1.LocalObjectReference
 	for _, field := range []struct {
 		key    string
 		target any
 	}{
 		{annoClusterBackupBucket, &bucket},
 		{annoClusterBackupRegion, &region},
+		{annoClusterBackupCA, &ca},
 	} {
 		if err := unstash(meta, field.key, field.target); err != nil {
 			return err
@@ -503,6 +507,7 @@ func restoreClusterHubOnly(meta *metav1.ObjectMeta, dst *v1alpha2.StorageCluster
 	if dst.Spec.Backup != nil {
 		dst.Spec.Backup.Bucket = bucket
 		dst.Spec.Backup.Region = region
+		dst.Spec.Backup.CABundleSecretRef = ca
 	}
 
 	var kmipEndpoint string

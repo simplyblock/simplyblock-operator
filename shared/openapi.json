@@ -12832,6 +12832,18 @@
               }
             ],
             "title": "S3 Thread Pool Size"
+          },
+          "ca_bundle": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ca Bundle"
           }
         },
         "additionalProperties": false,
@@ -12909,6 +12921,18 @@
               }
             ],
             "title": "S3 Thread Pool Size"
+          },
+          "ca_bundle": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ca Bundle"
           }
         },
         "additionalProperties": false,
@@ -20237,6 +20261,18 @@
               }
             ],
             "title": "S3 Thread Pool Size"
+          },
+          "ca_bundle": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ca Bundle"
           }
         },
         "additionalProperties": false,

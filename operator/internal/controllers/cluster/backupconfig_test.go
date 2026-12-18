@@ -11,11 +11,20 @@
 package cluster
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"math/big"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	atlascp "github.com/simplyblock/atlas/controlplane"
 	"github.com/simplyblock/atlas/ptr"
@@ -210,4 +219,128 @@ func TestRecordBackupConfigUnresolvableSecretIsReportedAsWarning(t *testing.T) {
 	if rec.has(BackupConfigured) || rec.has(BackupConfigRefused) {
 		t.Error("an unresolved secret also emitted a control-plane-response event")
 	}
+}
+
+func withBackupCA(secret string) func(*simplyblockv1alpha2.StorageCluster) {
+	return func(c *simplyblockv1alpha2.StorageCluster) {
+		withBackup(c)
+		c.Spec.Backup.CABundleSecretRef = &corev1.LocalObjectReference{Name: secret}
+	}
+}
+
+func caSecret(name string, data map[string][]byte) *corev1.Secret {
+	return &corev1.Secret{ObjectMeta: objectMeta(name), Data: data}
+}
+
+// A store behind a private CA: the PEM in the referenced Secret's ca.crt is
+// what the control plane is sent, verbatim.
+func TestRecordBackupConfigSendsTheCABundle(t *testing.T) {
+	bundle := mustTestCA(t)
+	var sent []atlascp.ClusterBackup
+	api := &fakeControlPlane{
+		cluster: func(string) (atlascp.Cluster, error) { return activeCluster(), nil },
+		setClusterBackupConfig: func(_ string, backup atlascp.ClusterBackup) (bool, error) {
+			sent = append(sent, backup)
+			return true, nil
+		},
+	}
+	rec := &recorder{}
+	r := newClusterReconciler(t, api, rec,
+		newTestCluster(withBackupCA("s3-ca")),
+		caSecret("s3-ca", map[string][]byte{"ca.crt": bundle}))
+
+	reconcileCluster(t, r, 1)
+
+	if len(sent) != 1 {
+		t.Fatalf("the control plane was sent %d backup configs, want 1", len(sent))
+	}
+	if sent[0].CABundle != string(bundle) {
+		t.Errorf("CABundle = %q, want the Secret's ca.crt", sent[0].CABundle)
+	}
+}
+
+// A store without the reference sends no bundle: the public trust store.
+func TestRecordBackupConfigWithoutACASendsNone(t *testing.T) {
+	var sent []atlascp.ClusterBackup
+	api := &fakeControlPlane{
+		cluster: func(string) (atlascp.Cluster, error) { return activeCluster(), nil },
+		setClusterBackupConfig: func(_ string, backup atlascp.ClusterBackup) (bool, error) {
+			sent = append(sent, backup)
+			return true, nil
+		},
+	}
+	r := newClusterReconciler(t, api, &recorder{}, newTestCluster(withBackup))
+
+	reconcileCluster(t, r, 1)
+
+	if len(sent) != 1 || sent[0].CABundle != "" {
+		t.Fatalf("sent %+v, want one config with no CA bundle", sent)
+	}
+}
+
+// A CA Secret that is missing, lacks ca.crt, or holds no certificate is a
+// configuration error: reported as BackupCredentialsError, and nothing is
+// sent, since a store sent without its CA would fail every TLS handshake.
+func TestRecordBackupConfigUnusableCASecretIsReportedAsWarning(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		secret *corev1.Secret
+		want   string
+	}{
+		{name: "missing", want: `"s3-ca"`},
+		{name: "no ca.crt", secret: caSecret("s3-ca", map[string][]byte{"tls.crt": []byte("x")}), want: "ca.crt"},
+		{name: "not PEM", secret: caSecret("s3-ca", map[string][]byte{"ca.crt": []byte("not a certificate")}), want: "ca.crt"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sends := 0
+			api := &fakeControlPlane{
+				cluster: func(string) (atlascp.Cluster, error) { return activeCluster(), nil },
+				setClusterBackupConfig: func(string, atlascp.ClusterBackup) (bool, error) {
+					sends++
+					return true, nil
+				},
+			}
+			rec := &recorder{}
+			objects := []client.Object{newTestCluster(withBackupCA("s3-ca"))}
+			if tc.secret != nil {
+				objects = append(objects, tc.secret)
+			}
+			r := newClusterReconciler(t, api, rec, objects...)
+
+			reconcileCluster(t, r, 1)
+
+			if rec.typeFor(BackupCredentialsError) != corev1.EventTypeWarning {
+				t.Fatalf("BackupCredentialsError type = %q, want Warning", rec.typeFor(BackupCredentialsError))
+			}
+			if note := rec.noteFor(BackupCredentialsError); !strings.Contains(note, tc.want) {
+				t.Errorf("BackupCredentialsError note = %q, want it to name %s", note, tc.want)
+			}
+			if sends != 0 {
+				t.Errorf("the control plane was sent %d configs, want none", sends)
+			}
+		})
+	}
+}
+
+// mustTestCA is a freshly generated self-signed CA certificate as PEM.
+func mustTestCA(t *testing.T) []byte {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "test CA"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		IsCA:                  true,
+		BasicConstraintsValid: true,
+		KeyUsage:              x509.KeyUsageCertSign,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 }

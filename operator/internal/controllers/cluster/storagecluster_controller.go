@@ -83,6 +83,10 @@ const (
 	// exists (§4.4); until then it is how every steady-state reading arrives.
 	clusterResync = 30 * time.Second
 
+	// backupCABundleKey is the key of spec.backup.caBundleSecretRef's Secret
+	// that holds the PEM bundle, as on a cert-manager CA Secret.
+	backupCABundleKey = "ca.crt"
+
 	// maxTasks is what status.tasks holds. Twenty is a window onto a cluster's
 	// work rather than a record of it: the list's length tracks concurrency,
 	// so a cluster that has run ten thousand tasks has as short a list as one
@@ -1324,14 +1328,42 @@ func (r *StorageClusterReconciler) backupConfig(
 	if err := atlasnet.ValidateExternalURL(store.Endpoint); err != nil {
 		return nil, fmt.Errorf("spec.backup.endpoint: %w", err)
 	}
+	caBundle, err := r.backupCABundle(ctx, cluster.Namespace, store.CABundleSecretRef)
+	if err != nil {
+		return nil, err
+	}
 
 	return &atlascp.ClusterBackup{
 		AccessKeyID:     string(accessKeyID),
 		SecretAccessKey: string(secretAccessKey),
+		CABundle:        caBundle,
 		Endpoint:        store.Endpoint,
 		BucketName:      store.Bucket,
 		Region:          store.Region,
 	}, nil
+}
+
+// backupCABundle reads the store's private CA from the referenced Secret's
+// ca.crt. A bundle that cannot be used is an error rather than an omission:
+// sent without it, the store would fail every TLS handshake.
+func (r *StorageClusterReconciler) backupCABundle(
+	ctx context.Context, namespace string, ref *corev1.LocalObjectReference,
+) (string, error) {
+	if ref == nil {
+		return "", nil
+	}
+	var secret corev1.Secret
+	if err := r.Get(ctx, types.NamespacedName{Name: ref.Name, Namespace: namespace}, &secret); err != nil {
+		return "", fmt.Errorf("read the backup CA secret %q: %w", ref.Name, err)
+	}
+	bundle, ok := secret.Data[backupCABundleKey]
+	if !ok {
+		return "", fmt.Errorf("secret %q has no %s", ref.Name, backupCABundleKey)
+	}
+	if _, err := atlascp.ParseCABundle(bundle); err != nil {
+		return "", fmt.Errorf("secret %q %s: %w", ref.Name, backupCABundleKey, err)
+	}
+	return string(bundle), nil
 }
 
 // recordBackupConfig sends spec.backup to the control plane on every pass.

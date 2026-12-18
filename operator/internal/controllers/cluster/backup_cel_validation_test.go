@@ -118,6 +118,37 @@ func TestBackupStoreCredentialsSourceRules(t *testing.T) {
 	}
 }
 
+// A CA bundle verifies a TLS endpoint's certificate, so it is refused on a
+// plaintext endpoint, where it would never be used.
+func TestBackupStoreCABundleNeedsHTTPS(t *testing.T) {
+	apiClient := apiServer(t)
+
+	for _, tc := range []struct {
+		endpoint string
+		reason   string
+	}{
+		{endpoint: "https://s3.internal.example:9000"},
+		{endpoint: "http://s3.internal.example:9000", reason: "caBundleSecretRef requires an https endpoint"},
+	} {
+		t.Run(tc.endpoint, func(t *testing.T) {
+			store := &simplyblockv1alpha2.BackupStoreSpec{
+				Endpoint:          tc.endpoint,
+				Bucket:            "backups",
+				CABundleSecretRef: &corev1.LocalObjectReference{Name: "s3-ca"},
+				Credentials: &simplyblockv1alpha2.BackupCredentials{
+					Source: simplyblockv1alpha2.BackupCredentialsSourceProviderChain,
+				},
+			}
+			err := create(t, apiClient, clusterWithBackup(store))
+			if tc.reason == "" {
+				wantAccepted(t, err)
+				return
+			}
+			wantRejected(t, err, tc.reason)
+		})
+	}
+}
+
 // TestStorageClusterBackupCannotBeClearedOnceSet pins spec.backup's one CEL
 // rule: a cluster created without a store gains one by acquiring the field,
 // which is the once-set transition this is for, and the field can then never
