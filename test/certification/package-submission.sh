@@ -205,8 +205,17 @@ def counts(run):
     if suite.tag == "testsuites":
         suite = suite[0]
     tests, skipped, failures = (int(suite.get(k, 0)) for k in ("tests", "skipped", "failures"))
-    storage = re.findall(r"^(\d+) pass, (\d+) flaky, (\d+) skip", open(f"{run}/openshift-tests.log").read(), re.M)
-    return tests, skipped, failures, storage[-1] if storage else None
+    log = open(f"{run}/openshift-tests.log").read()
+    storage = re.findall(r"^(\d+) pass, (\d+) flaky, (\d+) skip", log, re.M)
+    if storage:
+        return tests, skipped, failures, "%s pass, %s flaky, %s skip" % storage[-1]
+    # OpenShift 5 no longer prints that line; every test still gets one of its
+    # own, which are counted instead.
+    lines = re.findall(r"^(passed|failed|skipped): ", log, re.M)
+    if lines:
+        return tests, skipped, failures, "%d pass, %d fail, %d skip (counted per test)" % (
+            lines.count("passed"), lines.count("failed"), lines.count("skipped"))
+    return tests, skipped, failures, None
 
 def checkup(run):
     # The ConfigMap's data, read without a YAML library: one key per line,
@@ -244,8 +253,7 @@ print("|---|---|---|---|---|---|---|")
 for profile, run in profiles:
     tests, skipped, failures, storage = counts(run)
     stamp = run.rstrip("/").rsplit("-", 1)[-1]
-    summary = (f"{storage[0]} pass, {storage[1]} flaky, {storage[2]} skip" if storage
-               else "none: the log ends before openshift-tests printed it")
+    summary = storage or "none: the log ends before openshift-tests printed it"
     print(f"| {profile} | {stamp} | {tests} | {tests - skipped - failures} | {skipped} | {failures} | {summary} |")
 print(f"\nThe main profile includes the SCSI LUN overflow test with {m.get('LUN stress', '')}.")
 left_out = b.get("left out")
