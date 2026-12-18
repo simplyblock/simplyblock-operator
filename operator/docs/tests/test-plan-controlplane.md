@@ -204,8 +204,6 @@ File: `operator/internal/controllers/controlplane/scaling_test.go`
 | U-649 | A change to 1 held under a `HostMaintenance` window on 3 workers at `double`: the log class keeps its preferred anti-affinity, so the held change rewrites no pod template                      | Negative | `TestAHeldChangeLeavesThePodTemplatesAsTheyAre`                   |
 | U-650 | A grow from 1 to 3 handed over: `FaultTolerant` stays `False` while the database reports `single` and one coordinator, then `NotFullyReplicated` at `double` before the data is copied, then `True` | Negative | `TestAGrowIsNotFaultTolerantUntilTheDatabaseRunsIt`               |
 | U-651 | The running coordinator count is the lower of the reported mode's count and the connection string's coordinators, and the count written only when neither is reported                         | Boundary | `TestTheRunningCoordinatorCountIsWhatTheDatabaseReports`          |
-| U-671 | The management API's default limits leave room for a cluster activation (at least 4Gi and 2 CPU), and its requests stay the chart's |
-| U-672 | Resources stated in the spec replace the management API's default whole, with no limit added |
 
 ### TLS (design §5.1, §12 Q2)
 
@@ -335,6 +333,8 @@ File: `operator/internal/controllers/controlplane/controlplaneops_controller_uni
 | U-668 | The cluster-expand runner is told by `SB_ACTIVATION_RUNNER_DEDICATED` to leave activations to their own runner                                                                | Positive   | `TestTheClusterExpandRunnerLeavesActivationsToTheirRunner`       |
 | U-669 | On an image that ships the activation runner's module, the container runs it                                                                                                  | Positive   | `TestTheActivationRunnerRunsTheModuleOfAnImageThatShipsIt`       |
 | U-670 | On an image from before the activation runner, the container idles instead of crash-looping, so the ControlPlane is not held `Degraded` through the upgrade                   | Boundary   | `TestTheActivationRunnerIdlesOnAnImageWithoutTheModule`          |
+| U-671 | The management API's default limits leave room for a cluster activation (at least 4Gi and 2 CPU), and its requests stay the chart's                                           | Positive   | `TestTheManagementAPIHasRoomForAnActivation`                     |
+| U-672 | Resources stated in the spec replace the management API's default whole, with no limit added                                                                                  | Boundary   | `TestResourcesInTheSpecStillReplaceTheManagementAPIDefault`      |
 | U-57  | `Upgrade`: the image is applied and `Verifying` waits for the rollout                                                                                                         | Positive   | —                                                                |
 | U-58  | `Upgrade` whose rollout stalls: `ProgressDeadlineExceeded` fails it                                                                                                           | Negative   | —                                                                |
 | U-59  | `Upgrade` succeeding: `spec.source.managed.image` is updated to match                                                                                                         | Positive   | —                                                                |
