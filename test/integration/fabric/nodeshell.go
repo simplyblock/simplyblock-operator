@@ -50,6 +50,15 @@ type Shell struct {
 // the kernel provide.
 const defaultShellImage = "alpine:3.20"
 
+// How long a Shell's pod gets to be ready. Most of it is the image pull: the
+// default image is a few megabytes, while an override is a full driver image
+// that the node fetches from a registry on the first shell that uses it, and
+// three minutes were not always enough for that.
+const (
+	defaultImageReadyTimeout  = 3 * time.Minute
+	overrideImageReadyTimeout = 10 * time.Minute
+)
+
 // ShellOption adjusts how a Shell's pod is built.
 type ShellOption func(*Shell)
 
@@ -126,6 +135,7 @@ spec:
 // NewShell starts a privileged pod on node and waits for it to be ready.
 func NewShell(ctx context.Context, c Cluster, node string, opts ...ShellOption) (*Shell, error) {
 	s := &Shell{cluster: c, node: node, pod: "sb-shell-" + sanitize(node), image: defaultShellImage}
+	readyTimeout := defaultImageReadyTimeout
 	for _, opt := range opts {
 		opt(s)
 	}
@@ -134,11 +144,12 @@ func NewShell(ctx context.Context, c Cluster, node string, opts ...ShellOption) 
 		// different images: the second Apply would try to mutate the immutable
 		// image field of the first one's pod.
 		s.pod = "sb-shell-" + sanitize(s.image) + "-" + sanitize(node)
+		readyTimeout = overrideImageReadyTimeout
 	}
 	if err := c.Apply(ctx, s.manifest()); err != nil {
 		return nil, fmt.Errorf("start shell on %s: %w", node, err)
 	}
-	if err := c.WaitPodReady(ctx, Namespace, s.pod, 3*time.Minute); err != nil {
+	if err := c.WaitPodReady(ctx, Namespace, s.pod, readyTimeout); err != nil {
 		return nil, fmt.Errorf("shell on %s never became ready: %w", node, err)
 	}
 	return s, nil

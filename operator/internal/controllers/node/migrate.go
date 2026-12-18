@@ -13,6 +13,9 @@
 // The mechanism is a control-plane restart pointed at a different node_address,
 // which is the same primitive a host maintenance uses aimed somewhere else.
 //
+// The node does not have to be online. The node of a host that died is offline,
+// and the relocation restarts it on the target as it does a node still serving.
+//
 // Relocating and AwaitingNode are two steps because one would race. The restart is
 // asynchronous, so a node still reporting online immediately after the call may be
 // reporting the state from before it. This is the one place in the design where a
@@ -31,17 +34,20 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	atlaskube "github.com/simplyblock/atlas/kube"
 	"github.com/simplyblock/atlas/pci"
 	"github.com/simplyblock/atlas/ptr"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/deviceclaim"
+	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
 // performMigrateStep runs one step of the relocation.
@@ -76,7 +82,7 @@ func (r *StorageNodeOpsReconciler) performMigrateStep(
 	case stepRelocating:
 		return r.migrateRelocate(ctx, ops, node, target, clusterID, nodeID)
 	case stepAwaitingNode:
-		return r.migrateAwaitNode(ctx, clusterID, nodeID)
+		return r.migrateAwaitNode(ctx, ops, node, target, clusterID, nodeID)
 	case stepPromoting:
 		return r.migratePromote(ctx, ops, node, target, clusterID, nodeID)
 	default:
@@ -106,8 +112,40 @@ func (r *StorageNodeOpsReconciler) migratePrepare(
 		}
 		return false, fmt.Errorf("read target worker %s: %w", target, err)
 	}
+
+	workers, err := r.clusterWorkers(ctx, node)
+	if err != nil {
+		return false, err
+	}
+	// Where the node landed is read from the host name the control plane
+	// reports, when its management address is not one Kubernetes lists
+	// (onWorker), and that name is the first label of the worker's. A target
+	// sharing it with a worker of the cluster, the one the node leaves among
+	// them, is one this operation cannot tell from that worker: a node that
+	// came back on the other one would be promoted and re-pointed onto the
+	// target. The name is also the one the worker's storage node API is
+	// published under, so the control plane could not reach the right agent
+	// either.
+	if other := workerSharingAHostname(target, workers); other != "" {
+		return false, fatalf("target worker %s and worker %s of this cluster share the first "+
+			"label of their names, which is the name the control plane knows a host by: give the "+
+			"Kubernetes nodes names that differ before the first dot", target, other)
+	}
+
 	if !workerReady(&worker) {
-		return false, fatalf("target worker %s is not Ready", target)
+		// A target this operation has put into the storage plane is one that
+		// is being made ready, and on OpenShift that takes it through a reboot.
+		// Not being Ready there is the preparation, and it is waited on. A
+		// worker that already hosts a node of the cluster carries the label as
+		// well, and it is not being prepared: it is down.
+		if hosted := workers[target]; len(hosted) > 0 {
+			return false, fatalf("target worker %s is not Ready, and it already hosts node(s) %s "+
+				"of this cluster", target, strings.Join(hosted, ", "))
+		}
+		if worker.Labels[atlaskube.LabelStorageNodeSet] != node.Spec.ClusterRef {
+			return false, fatalf("target worker %s is not Ready", target)
+		}
+		return false, blockedf(TargetNotPrepared, "target worker %s is not Ready yet", target)
 	}
 
 	// The devices the migration brings onto the target are asked about again,
@@ -142,12 +180,36 @@ func (r *StorageNodeOpsReconciler) migratePrepare(
 		return false, fmt.Errorf("label worker %s into the storage plane: %w", target, err)
 	}
 
+	// The restart is aimed at a host that can run the node, and a target that
+	// has only just been labeled is not one yet: on OpenShift the label moves
+	// the worker into the storage nodes' machine-config pool, which rolls its
+	// configuration onto it and reboots it. The agent pod is Ready and in DNS
+	// well before that reboot, and a restart sent then finds no isolated cores,
+	// fails, and leaves the control plane to bring the node back on the host it
+	// was on (GCP, 2026-12-15, three relocations at once).
+	if worker.Spec.Unschedulable {
+		return false, blockedf(TargetNotPrepared, "target worker %s is cordoned", target)
+	}
+	configured, err := r.targetConfigured(ctx, node, &worker)
+	if err != nil {
+		return false, err
+	}
+	if !configured {
+		return false, blockedf(TargetNotPrepared,
+			"target worker %s has not taken the machine configuration of the cluster's storage workers yet", target)
+	}
+
 	ready, err := r.Workload.PodReady(ctx, node.Namespace, node.Spec.ClusterRef, target)
 	if err != nil {
 		return false, err
 	}
 	if !ready {
-		return false, nil
+		why, err := r.Workload.PodNotReadyBecause(ctx, node.Namespace, node.Spec.ClusterRef, target)
+		if err != nil {
+			return false, err
+		}
+		return false, blockedf(TargetNotPrepared,
+			"the storage node API pod on target worker %s is not Ready: %s", target, why)
 	}
 
 	// The EndpointSlice is read through an uncached reader. A stale informer cache
@@ -157,11 +219,22 @@ func (r *StorageNodeOpsReconciler) migratePrepare(
 	return r.Workload.PublishedInDNS(ctx, node.Namespace, node.Spec.ClusterRef, target)
 }
 
-// migrateRelocate issues the restart pointed at the target and completes when the
-// node has left online, which is the observation that the restart has actually
-// started.
+// migrateRelocate issues the restart pointed at the target and completes when
+// that restart has been issued and the node is not online, which is the
+// observation that the restart has actually started.
 //
-// The restart is forced by default. A migration relocates a node that is still
+// Both halves are needed. A node that is not online has not necessarily been
+// restarted by this operation: the node of a host that died is offline before the
+// relocation begins, and it is the node a relocation is most needed for. Read as
+// a restart already under way, it was never restarted onto the target, and the
+// operation waited until its deadline for a node nothing was bringing back. The
+// claim the call takes is the record that it was made (relocationIssued).
+//
+// A node somebody else is taking through a shutdown or a restart is waited on
+// and not restarted: the control plane refuses a second driver without saying
+// so, and that restart ends on the host the node was on.
+//
+// The restart is forced by default. A migration may relocate a node that is still
 // online, and the control plane rejects a non-forced restart of a node that is not
 // already offline. spec.force is honored when it is set explicitly, which is the
 // one place a default of true is the right one (§9).
@@ -175,10 +248,49 @@ func (r *StorageNodeOpsReconciler) migrateRelocate(
 	if err != nil {
 		return false, err
 	}
-	if reading.Status != nodeStatusOnline {
+	if reading.Status != nodeStatusOnline && relocationIssued(ops) {
 		return true, nil
 	}
+	if reading.Status == nodeStatusInRestart || reading.Status == nodeStatusInShutdown {
+		return false, nil
+	}
+	// A node already online on the target is one whose restart came and went
+	// between two readings, and restarting it again would take it down for
+	// nothing.
+	//
+	// So is one that was there before this operation asked for anything: the
+	// control plane relocated it and the object was never re-pointed (a Migrate
+	// that timed out after its restart landed). Restarting it took a healthy
+	// node down, and the reading taken before that restart began, online and on
+	// the target, carried the operation through AwaitingNode into a promote of a
+	// node on its way down (GCP, 2026-12-15). What is left to do for it is the
+	// promote and the re-point, which is where this sends it.
+	if reading.Status == nodeStatusOnline {
+		if arrived, err := r.relocated(ctx, reading, target); err != nil || arrived {
+			return arrived, err
+		}
+	}
 
+	return false, r.issueRelocation(ctx, ops, node, target, clusterID, nodeID)
+}
+
+// issueRelocation makes the restart aimed at the target, once per lease of the
+// step's claim.
+//
+// While the node stays offline, AwaitingNode comes back here once a lease (a
+// minute), and the restart is sent again, new_ssd_pcie included. That is safe
+// only because the control plane takes it as the same relocation: a retried
+// restart finds the journal it chose on the target and loads it rather than
+// choosing again, a drive is given its place in the cluster map once, under the
+// cluster's add lock, and a second promote is refused while one runs
+// (simplyblock/sbcli#1875). A control plane without those fixes must not be
+// sent a restart again.
+func (r *StorageNodeOpsReconciler) issueRelocation(
+	ctx context.Context,
+	ops *simplyblockv1alpha2.StorageNodeOps,
+	node *simplyblockv1alpha2.StorageNode,
+	target, clusterID, nodeID string,
+) error {
 	force := true
 	if ops.Spec.Force != nil {
 		force = *ops.Spec.Force
@@ -193,27 +305,214 @@ func (r *StorageNodeOpsReconciler) migrateRelocate(
 		SpdkImage:      node.Status.DesiredSpdkImage,
 		SpdkProxyImage: node.Status.DesiredSpdkProxyImage,
 	}
-	_, err = r.once(ctx, ops, func() error {
+	_, err := r.once(ctx, ops, func() error {
 		if err := r.API.RestartNode(ctx, clusterID, nodeID, params); err != nil {
 			return fmt.Errorf("relocate node %s onto worker %s: %w",
 				ops.Spec.NodeRef, target, err)
 		}
 		return nil
 	})
-	return false, err
+	return err
+}
+
+// The annotations the OpenShift machine-config daemon keeps on a Node: the
+// rendered configuration the node runs, the one it is meant to run, and
+// whether it has finished getting there.
+const (
+	machineConfigCurrent = "machineconfiguration.openshift.io/currentConfig"
+	machineConfigDesired = "machineconfiguration.openshift.io/desiredConfig"
+	machineConfigState   = "machineconfiguration.openshift.io/state"
+	machineConfigDone    = "Done"
+)
+
+// targetConfigured reports whether the target worker runs the machine
+// configuration the cluster's other storage workers run, and has finished
+// taking it.
+//
+// It is read from the Node objects and from nothing else, so that it needs no
+// name for the pool and no access to it. A worker with no such annotations is
+// not on OpenShift, and there is nothing to wait for. Settled is not enough by
+// itself: in the seconds after the label, the target is still settled on the
+// configuration it had, which is why it is compared with the workers that
+// already host a node of the cluster. With none of those to compare with, a
+// settled target is taken at its word.
+func (r *StorageNodeOpsReconciler) targetConfigured(
+	ctx context.Context, node *simplyblockv1alpha2.StorageNode, target *corev1.Node,
+) (bool, error) {
+	current := target.Annotations[machineConfigCurrent]
+	desired := target.Annotations[machineConfigDesired]
+	if current == "" && desired == "" {
+		return true, nil
+	}
+	if current != desired || target.Annotations[machineConfigState] != machineConfigDone {
+		return false, nil
+	}
+
+	var nodes simplyblockv1alpha2.StorageNodeList
+	if err := r.List(ctx, &nodes, client.InNamespace(node.Namespace)); err != nil {
+		return false, fmt.Errorf("list the cluster's nodes: %w", err)
+	}
+	compared := false
+	seen := map[string]struct{}{target.Name: {}}
+	for i := range nodes.Items {
+		peer := &nodes.Items[i]
+		if peer.Spec.ClusterRef != node.Spec.ClusterRef {
+			continue
+		}
+		if _, done := seen[peer.Spec.WorkerNode]; done {
+			continue
+		}
+		seen[peer.Spec.WorkerNode] = struct{}{}
+
+		var worker corev1.Node
+		if err := r.Get(ctx, types.NamespacedName{Name: peer.Spec.WorkerNode}, &worker); err != nil {
+			if apierrors.IsNotFound(err) {
+				continue
+			}
+			return false, fmt.Errorf("read worker %s: %w", peer.Spec.WorkerNode, err)
+		}
+		config := worker.Annotations[machineConfigCurrent]
+		if config == "" {
+			continue
+		}
+		if config == current {
+			return true, nil
+		}
+		compared = true
+	}
+	return !compared, nil
+}
+
+// onWorker reports whether the control plane's reading of a node places it on
+// the given worker.
+//
+// The control plane records the worker's address as the node's management
+// address and the worker's name, with the node's port after it, as its
+// hostname. Either one naming the worker is taken, because a storage plane on
+// a network of its own reports an address Kubernetes does not list, and a
+// worker whose Kubernetes name is fully qualified reports the short one.
+func onWorker(reading NodeReading, worker *corev1.Node) bool {
+	if reading.ManagementIP != "" {
+		for _, address := range worker.Status.Addresses {
+			if address.Address == reading.ManagementIP {
+				return true
+			}
+		}
+	}
+	host := reading.Hostname
+	if cut := strings.LastIndex(host, "_"); cut > 0 {
+		host = host[:cut]
+	}
+	if host == "" {
+		return false
+	}
+	short := func(name string) string { return strings.SplitN(name, ".", 2)[0] }
+	for _, name := range []string{worker.Name, worker.Labels[corev1.LabelHostname]} {
+		if name != "" && strings.EqualFold(short(name), short(host)) {
+			return true
+		}
+	}
+	return false
+}
+
+// clusterWorkers maps each worker a node of the cluster is on, the node being
+// moved included, to the names of the nodes on it.
+func (r *StorageNodeOpsReconciler) clusterWorkers(
+	ctx context.Context, node *simplyblockv1alpha2.StorageNode,
+) (map[string][]string, error) {
+	var nodes simplyblockv1alpha2.StorageNodeList
+	if err := r.List(ctx, &nodes, client.InNamespace(node.Namespace)); err != nil {
+		return nil, fmt.Errorf("list the cluster's nodes: %w", err)
+	}
+	workers := map[string][]string{}
+	for i := range nodes.Items {
+		peer := &nodes.Items[i]
+		if peer.Spec.ClusterRef != node.Spec.ClusterRef || peer.Spec.WorkerNode == "" {
+			continue
+		}
+		workers[peer.Spec.WorkerNode] = append(workers[peer.Spec.WorkerNode], peer.Name)
+	}
+	return workers, nil
+}
+
+// workerSharingAHostname names a worker of workers, other than target, whose
+// name has target's first DNS label, or is empty when there is none.
+func workerSharingAHostname(target string, workers map[string][]string) string {
+	label := utils.NodeHostnameLabel(target)
+	others := make([]string, 0, len(workers))
+	for worker := range workers {
+		if worker != target && strings.EqualFold(utils.NodeHostnameLabel(worker), label) {
+			others = append(others, worker)
+		}
+	}
+	slices.Sort(others)
+	if len(others) == 0 {
+		return ""
+	}
+	return others[0]
+}
+
+// relocated reports whether the node is online on the target.
+func (r *StorageNodeOpsReconciler) relocated(
+	ctx context.Context, reading NodeReading, target string,
+) (bool, error) {
+	if reading.Status != nodeStatusOnline {
+		return false, nil
+	}
+	var worker corev1.Node
+	if err := r.Get(ctx, types.NamespacedName{Name: target}, &worker); err != nil {
+		return false, fmt.Errorf("read target worker %s: %w", target, err)
+	}
+	return onWorker(reading, &worker), nil
+}
+
+// relocationIssued reports whether this operation has made its relocation
+// restart, which the claim on the step records: the claim is written before the
+// call and kept for as long as the operation stays in the step (snapshotOf).
+func relocationIssued(ops *simplyblockv1alpha2.StorageNodeOps) bool {
+	claim := ops.Status.Step.Claim
+	return claim != nil && claim.State == ops.Status.Step.State
 }
 
 // migrateAwaitNode waits for the node to be online again, on the host it was
-// relocated onto. It performs nothing: the restart is running and this step is the
+// relocated onto. The restart is running and this step is the
 // half of the pair that observes it finish.
+//
+// Online is not the whole of it. A relocation restart that fails leaves the
+// node offline, and the control plane's own restart of an offline node brings
+// it back where its record says it is, which is the host it was on. Read as
+// the relocation finishing, that node was promoted and re-pointed to a worker
+// it was never on, and the worker it was running on lost its storage-plane
+// labels and its agent with them (GCP, 2026-12-15). The step completes when
+// the control plane places the node on the target (onWorker).
+//
+// A node that is offline, or online anywhere else, is one the relocation has
+// not moved, and the restart is made again, once per lease of the step's
+// claim. A node in any other status is on its way somewhere and is waited on.
 func (r *StorageNodeOpsReconciler) migrateAwaitNode(
-	ctx context.Context, clusterID, nodeID string,
+	ctx context.Context,
+	ops *simplyblockv1alpha2.StorageNodeOps,
+	node *simplyblockv1alpha2.StorageNode,
+	target, clusterID, nodeID string,
 ) (bool, error) {
 	reading, err := r.nodeReading(ctx, clusterID, nodeID)
 	if err != nil {
 		return false, err
 	}
-	return reading.Status == nodeStatusOnline, nil
+	arrived, err := r.relocated(ctx, reading, target)
+	if err != nil || arrived {
+		return arrived, err
+	}
+	if reading.Status != nodeStatusOnline && reading.Status != nodeStatusOffline {
+		return false, nil
+	}
+	if err := r.issueRelocation(ctx, ops, node, target, clusterID, nodeID); err != nil {
+		return false, err
+	}
+	return false, blockedf(RelocationNotLanded,
+		"node %s is %s and not on worker %s (the control plane places it at %s, %s); "+
+			"the relocation restart is made again",
+		ops.Spec.NodeRef, reading.Status, target, reading.ManagementIP, reading.Hostname)
 }
 
 // migratePromote activates the relocated node and then re-points the Kubernetes
@@ -243,6 +542,20 @@ func (r *StorageNodeOpsReconciler) migratePromote(
 	}
 	if reading.Status != nodeStatusOnline {
 		return false, nil
+	}
+	// Nor is a node promoted on a host it was not relocated to: the promote
+	// retires the devices the restart did not find, and the re-point after it
+	// hands the worker the node is really on to the release.
+	if node.Spec.WorkerNode != target {
+		arrived, err := r.relocated(ctx, reading, target)
+		if err != nil {
+			return false, err
+		}
+		if !arrived {
+			return false, blockedf(RelocationNotLanded,
+				"node %s is online and not on worker %s (the control plane places it at %s, %s); it is not promoted",
+				ops.Spec.NodeRef, target, reading.ManagementIP, reading.Hostname)
+		}
 	}
 
 	// A node whose object already names the target has been promoted by an

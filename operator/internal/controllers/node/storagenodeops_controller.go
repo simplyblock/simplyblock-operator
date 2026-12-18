@@ -928,7 +928,8 @@ func (r *StorageNodeOpsReconciler) clusterReady(
 	return true, "", nil
 }
 
-// degradedByOwnDomain reports a maintenance window whose cluster is degraded
+// degradedByOwnDomain reports a maintenance window, or the relocation of a node
+// that is down, whose cluster is degraded
 // only by nodes of the window's own failure domain, on a cluster where a
 // failure domain is the unit, or only by the window's own unit, on any cluster
 // (maintenancedomains.go).
@@ -948,8 +949,13 @@ func (r *StorageNodeOpsReconciler) clusterReady(
 // at a time, because the first worker's shutdown is what degrades the cluster
 // the second worker's window is then held on.
 //
-// Only a maintenance window is admitted this way. The other operation the gate
-// holds moves data into the cluster, which a degraded cluster cannot take.
+// A relocation is admitted the same way when its own node is one of the nodes
+// that are down. That is the node of a host that died, and the relocation is
+// what brings it back: held until the cluster was active, it waited on the
+// very thing it was there to repair. A relocation of a node that is still
+// serving takes a node out of a cluster that is already degraded, and is held.
+//
+// No other operation is admitted this way.
 func (r *StorageNodeOpsReconciler) degradedByOwnDomain(
 	ctx context.Context,
 	ops *simplyblockv1alpha2.StorageNodeOps,
@@ -957,8 +963,16 @@ func (r *StorageNodeOpsReconciler) degradedByOwnDomain(
 	cluster *simplyblockv1alpha2.StorageCluster,
 	status string,
 ) (bool, error) {
-	if ops.Spec.Action != simplyblockv1alpha2.StorageNodeOpsActionHostMaintenance ||
-		status != utils.ClusterStatusDegraded {
+	if status != utils.ClusterStatusDegraded {
+		return false, nil
+	}
+	switch ops.Spec.Action {
+	case simplyblockv1alpha2.StorageNodeOpsActionHostMaintenance:
+	case simplyblockv1alpha2.StorageNodeOpsActionMigrate:
+		if node.Status.Status == "" || !accountsForDegraded(node.Status.Status) {
+			return false, nil
+		}
+	default:
 		return false, nil
 	}
 	layout, err := r.maintenanceLayout(ctx, cluster)
