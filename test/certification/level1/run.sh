@@ -276,6 +276,13 @@ cleanup() {
     oc get namespaces -l e2e-framework -o name
     oc get namespaces -o name | grep -E '^namespace/e2e-(disruption-monitor|pod-network-disruption-test|service-lb-test)-'
   } 2>/dev/null | xargs -r oc delete --wait=false >/dev/null 2>&1 || true
+  # The suite's classes are cluster-scoped, so deleting its namespaces leaves
+  # them: the copies of the classes under test it names e2e-<namespace>-….
+  {
+    oc get storageclass -o jsonpath='{range .items[?(@.provisioner=="csi.simplyblock.io")]}storageclass/{.metadata.name}{"\n"}{end}'
+    oc get volumesnapshotclass -o jsonpath='{range .items[?(@.driver=="csi.simplyblock.io")]}volumesnapshotclass/{.metadata.name}{"\n"}{end}'
+    oc get volumegroupsnapshotclass -o jsonpath='{range .items[?(@.driver=="csi.simplyblock.io")]}volumegroupsnapshotclass/{.metadata.name}{"\n"}{end}'
+  } 2>/dev/null | grep '/e2e-' | xargs -r oc delete >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
