@@ -142,7 +142,7 @@ func (r *StorageNodeOpsReconciler) request(
 				}
 				if err := r.refuseClaimedDevices(ctx, node, node.Spec.WorkerNode,
 					deviceclaim.Listing(added), "the restart would add "+strings.Join(added, ", "),
-					"The restart was not issued. Take the devices off the other node, or add others"); err != nil {
+					"The restart was not issued. Delete the other cluster's node that claims them, or add other devices"); err != nil {
 					return err
 				}
 			}
@@ -237,7 +237,7 @@ func (r *StorageNodeOpsReconciler) await(
 			if err := r.refuseClaimedDevices(ctx, node, node.Spec.WorkerNode, deviceclaim.Listing(added),
 				"node "+node.Name+" is back online with "+strings.Join(added, ", "),
 				"They are not listed in its spec.config.deviceNames, so its next start does not "+
-					"configure them. Take them off the other node, then restart with them again"); err != nil {
+					"configure them. Delete the other cluster's node that claims them, then restart with them again"); err != nil {
 				return false, err
 			}
 		}

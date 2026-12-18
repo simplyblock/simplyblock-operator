@@ -161,7 +161,7 @@ func (v *StorageNodeOpsValidator) admitMigration(
 		return admission.Denied(fmt.Sprintf(
 			"migrating StorageNode %s onto worker %s brings %s there; a device is claimed by one "+
 				"cluster on a worker, or both clusters' nodes claim it as theirs. Bind the node's "+
-				"devices on a worker no other cluster's node claims, or take them off the other node first",
+				"devices on a worker no other cluster's node claims, or delete the other cluster's node first",
 			client.ObjectKeyFromObject(node), params.TargetWorkerNode, deviceclaim.Describe(conflicts)))
 	}
 	return admission.Allowed("")
@@ -195,8 +195,8 @@ func (v *StorageNodeOpsValidator) admitRestart(
 	if len(conflicts) > 0 {
 		return admission.Denied(fmt.Sprintf(
 			"restarting StorageNode %s would add %s on worker %s; a device is claimed by one "+
-				"cluster on a worker, or both clusters' nodes claim it as theirs. Take it off the other "+
-				"node first, or add a device no other cluster's node of the worker claims",
+				"cluster on a worker, or both clusters' nodes claim it as theirs. Delete the other "+
+				"cluster's node first, or add a device no other cluster's node of the worker claims",
 			client.ObjectKeyFromObject(node), deviceclaim.Describe(conflicts), node.Spec.WorkerNode))
 	}
 	return admission.Allowed("")
