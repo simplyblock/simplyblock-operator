@@ -200,6 +200,10 @@ type ControlPlane interface {
 	// ShutdownNode's force lets the shutdown past the control plane's resource
 	// floors and shutdown preconditions, which it otherwise refuses with 409.
 	ShutdownNode(ctx context.Context, clusterID, nodeID string, force bool) error
+	// ShutdownNodeForRemoval is the shutdown of a removal. acceptFloorLoss lets
+	// it past the resource floors only: every other precondition still refuses
+	// it with 409, unlike ShutdownNode's force.
+	ShutdownNodeForRemoval(ctx context.Context, clusterID, nodeID string, acceptFloorLoss bool) error
 	RestartNode(ctx context.Context, clusterID, nodeID string, params RestartParams) error
 
 	// Promote is the migration's last control-plane call and the one that cannot
@@ -353,6 +357,20 @@ func (c *httpControlPlane) ShutdownNode(ctx context.Context, clusterID, nodeID s
 	path := c.nodePath(clusterID, nodeID, "shutdown")
 	if force {
 		path += "?force=true"
+	}
+	return c.post(ctx, path, nil)
+}
+
+// ShutdownNodeForRemoval sends acceptFloorLoss as accept_floor_loss in the
+// query, which is where the control plane's shutdown endpoint reads it. A
+// control plane older than that parameter ignores it and judges the shutdown
+// as an unforced one, floors included.
+func (c *httpControlPlane) ShutdownNodeForRemoval(
+	ctx context.Context, clusterID, nodeID string, acceptFloorLoss bool,
+) error {
+	path := c.nodePath(clusterID, nodeID, "shutdown")
+	if acceptFloorLoss {
+		path += "?accept_floor_loss=true"
 	}
 	return c.post(ctx, path, nil)
 }

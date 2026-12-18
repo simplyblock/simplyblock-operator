@@ -166,9 +166,11 @@ func aForcedDrain(force *bool) func() *simplyblockv1alpha2.StorageNodeOps {
 }
 
 // A forced removal of a running node goes through the shutdown: the shutdown
-// is sent forced, so the floor that refuses an unforced one does not hold the
-// step, and the forced prepare-removal is reached once the node is down. An
-// unforced removal is held at the shutdown by the same floor, as before.
+// accepts the floor loss, so the floor that refuses an unforced one does not
+// hold the step, and the forced prepare-removal is reached once the node is
+// down. An unforced removal is held at the shutdown by the same floor, as
+// before. Neither is sent forced: force skips the control plane's other
+// checks too (TestAForcedRemovalWaitsForTheRebalancing).
 //
 // Regression: review of #1224. The drain's shutdown was always sent unforced,
 // so a forced Remove below a floor was held at ShuttingDown until its deadline
@@ -199,8 +201,11 @@ func TestAForcedRemovalShutsARunningNodeDownPastTheFloor(t *testing.T) {
 			if asked := api.asked("ShutdownNode"); asked != 1 {
 				t.Fatalf("ShutdownNode was issued %d time(s), want once", asked)
 			}
-			if got := api.forced["ShutdownNode"]; got != c.passes {
-				t.Errorf("the shutdown was forced = %v, want %v", got, c.passes)
+			if api.forced["ShutdownNode"] {
+				t.Error("the shutdown was sent forced, which skips every check, not only the floors")
+			}
+			if got := api.floorLossAccepted["ShutdownNode"]; got != c.passes {
+				t.Errorf("the shutdown accepted the floor loss = %v, want %v", got, c.passes)
 			}
 			if !c.passes {
 				var blocked *blockedStepError
@@ -227,6 +232,68 @@ func TestAForcedRemovalShutsARunningNodeDownPastTheFloor(t *testing.T) {
 				t.Error("prepare-removal was sent unforced after a forced shutdown")
 			}
 		})
+	}
+}
+
+// A forced removal accepts the floor loss and nothing else: a shutdown the
+// control plane refuses for another reason, here a rebalancing still running,
+// holds the step as for an unforced removal, until the refusal clears.
+//
+// Regression: the 1+1 seed ladder on K3s, 2026-12-18. The shutdown was sent
+// with force, which skips every check, and it took the second of two nodes
+// down while the rebalancing after the previous shrink still had stripes with
+// both chunks on it. Those were lost.
+func TestAForcedRemovalWaitsForTheRebalancing(t *testing.T) {
+	drain := aForcedDrain(ptr.To(true))
+	api := aControlPlane().reporting(nodeStatusOnline).withPeer(opsPeerID, nodeStatusOnline).
+		refusing("ShutdownNode", &ControlPlaneError{Status: http.StatusConflict,
+			Body: `{"detail":"shutting down node n1 is refused: the cluster is rebalancing after an outage"}`})
+	r, _ := anOpsWorld(t, api, drain())
+	r.Mover = &scriptedMover{}
+
+	if done, err := performing(t, r, drain(), stepValidating); err != nil || !done {
+		t.Fatalf("validating: done = %v, err = %v", done, err)
+	}
+	done, err := performing(t, r, drain(), stepShuttingDown)
+	var blocked *blockedStepError
+	if done || !errors.As(err, &blocked) || blocked.reason != RemovalDeferred {
+		t.Fatalf("done, err = %v, %v; want the shutdown held as %s while rebalancing",
+			done, err, RemovalDeferred)
+	}
+	if api.forced["ShutdownNode"] {
+		t.Error("the shutdown was sent forced past the rebalancing")
+	}
+	if !api.floorLossAccepted["ShutdownNode"] {
+		t.Error("the shutdown of a forced removal did not accept the floor loss")
+	}
+}
+
+// The removal shutdown reaches the control plane as accept_floor_loss in the
+// query, never as force, and with nothing when the floor loss is not accepted.
+func TestTheRemovalShutdownSendsAcceptFloorLoss(t *testing.T) {
+	for _, accept := range []bool{true, false} {
+		var query string
+		nodePath := "/api/v2/clusters/" + opsClusterID + "/storage-nodes/" + opsNodeID
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if req.Method == http.MethodPost && req.URL.Path == nodePath+"/shutdown" {
+				query = req.URL.RawQuery
+				w.WriteHeader(http.StatusAccepted)
+				return
+			}
+			http.NotFound(w, req)
+		}))
+		api := &httpControlPlane{client: webapi.NewClient(server.URL)}
+		if err := api.ShutdownNodeForRemoval(context.Background(), opsClusterID, opsNodeID, accept); err != nil {
+			t.Fatalf("accept=%v: %v", accept, err)
+		}
+		server.Close()
+		want := ""
+		if accept {
+			want = "accept_floor_loss=true"
+		}
+		if query != want || strings.Contains(query, "force") {
+			t.Errorf("accept=%v: query %q, want %q", accept, query, want)
+		}
 	}
 }
 
