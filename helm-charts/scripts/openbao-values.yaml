@@ -53,8 +53,8 @@ extraObjects:
       duration: 8760h
       renewBefore: 720h
       privateKey:
-        algorithm: ECDSA
-        size: 256
+        algorithm: MLDSA
+        size: 65
       dnsNames:
         - openbao
         - openbao.{{ .Release.Namespace }}

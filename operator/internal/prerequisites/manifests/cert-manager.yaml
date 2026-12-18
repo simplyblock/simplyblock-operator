@@ -1,5 +1,7 @@
 # cert-manager v1.22.0, the upstream release manifest unchanged below this comment
-# except that every image is fully qualified and pinned by digest, for air-gapped mirroring.
+# except that every image is fully qualified and pinned by digest, for air-gapped mirroring,
+# and the controller and webhook run with --feature-gates=MLDSAPrivateKeys=true, because
+# every Certificate the operator issues requests an ML-DSA key.
 # The operator applies it where cert-manager.io/v1 is not served.
 # Copyright 2022 The cert-manager Authors.
 #
@@ -13913,6 +13915,7 @@ spec:
           - --leader-election-namespace=kube-system
           - --acme-http01-solver-image=quay.io/simplyblock-io/cert-manager-acmesolver:v1.22.0@sha256:e2ee200a9dbff9adc03965c64177513412deae42f7a5b838f75567b58c5b9cbb
           - --max-concurrent-challenges=60
+          - --feature-gates=MLDSAPrivateKeys=true
           ports:
           - containerPort: 9402
             name: http-metrics
@@ -13998,6 +14001,7 @@ spec:
           - --dynamic-serving-dns-names=cert-manager-webhook
           - --dynamic-serving-dns-names=cert-manager-webhook.$(POD_NAMESPACE)
           - --dynamic-serving-dns-names=cert-manager-webhook.$(POD_NAMESPACE).svc
+          - --feature-gates=MLDSAPrivateKeys=true
           ports:
           - name: https
             protocol: TCP

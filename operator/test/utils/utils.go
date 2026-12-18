@@ -75,16 +75,27 @@ func InstallCertManager() error {
 	if _, err := Run(cmd); err != nil {
 		return err
 	}
-	// Wait for cert-manager-webhook to be ready, which can take time if cert-manager
-	// was re-installed after uninstalling on a cluster.
-	cmd = exec.Command("kubectl", "wait", "deployment.apps/cert-manager-webhook",
-		"--for", "condition=Available",
-		"--namespace", "cert-manager",
-		"--timeout", "5m",
-	)
-
-	_, err := Run(cmd)
-	return err
+	// The operator's Certificates request ML-DSA keys, which the controller
+	// issues and the webhook admits only with the MLDSAPrivateKeys gate on.
+	// The upstream manifest leaves it off.
+	gate := `[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--feature-gates=MLDSAPrivateKeys=true"}]`
+	for _, deployment := range []string{"cert-manager", "cert-manager-webhook"} {
+		cmd = exec.Command("kubectl", "patch", "deployment", deployment,
+			"--namespace", "cert-manager", "--type", "json", "--patch", gate)
+		if _, err := Run(cmd); err != nil {
+			return err
+		}
+		// Wait for the gated rollout, which can take time if cert-manager was
+		// re-installed after uninstalling on a cluster.
+		cmd = exec.Command("kubectl", "rollout", "status", "deployment/"+deployment,
+			"--namespace", "cert-manager",
+			"--timeout", "5m",
+		)
+		if _, err := Run(cmd); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // IsCertManagerCRDsInstalled checks if any Cert Manager CRDs are installed
