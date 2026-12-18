@@ -129,8 +129,8 @@ Options:
 Options also accept --option=value. Every default above is an environment
 variable as well: BUNDLE_REPOSITORY, CATALOG_REPOSITORY, CATALOG_SOURCE_NAME,
 CATALOG_NAMESPACE, CHANNEL, BASE_IMAGE, PLATFORM, CONTAINER_TOOL, OC,
-READY_TIMEOUT, and CLUSTER_IMAGE, SPDK_IMAGE and REBALANCER_IMAGE for the three
-images the CSV names besides the operator.
+READY_TIMEOUT, and CLUSTER_IMAGE and SPDK_IMAGE for the two images the CSV
+names besides the operator.
 USAGE
 }
 
@@ -225,14 +225,10 @@ resolve_images() {
   [ -n "$BUNDLE_IMAGE" ] || BUNDLE_IMAGE="$BUNDLE_REPOSITORY:$CATALOG_VERSION"
   [ -n "$CATALOG_IMAGE" ] || CATALOG_IMAGE="$CATALOG_REPOSITORY:$CATALOG_VERSION"
 
-  # The three images the CSV names besides the operator. They are not what a run
+  # The two images the CSV names besides the operator. They are not what a run
   # is testing, so they default to what the Makefile ships.
   CLUSTER_IMAGE="${CLUSTER_IMAGE:-$(makefile_default CLUSTER_IMAGE_BASE):$(makefile_default CLUSTER_IMAGE_TAG)}"
   SPDK_IMAGE="${SPDK_IMAGE:-$(makefile_default SPDK_IMAGE_BASE):$(makefile_default SPDK_IMAGE_TAG)}"
-  local operator_tag
-  operator_tag="$(image_tag "$OPERATOR_IMAGE")"
-  [ -n "$operator_tag" ] || operator_tag="$(makefile_default IMG_TAG)"
-  REBALANCER_IMAGE="${REBALANCER_IMAGE:-$(makefile_default REBALANCER_IMG_BASE):$operator_tag}"
   OPENSHIFT_VERSION="${OPENSHIFT_VERSION:-$(makefile_default OPENSHIFT_VERSION)}"
 }
 
@@ -248,7 +244,7 @@ reject_product_repository() {
 
   for name in BUNDLE_IMAGE CATALOG_IMAGE; do
     eval "repo=\"\$(image_repository \"\$$name\")\""
-    for var in IMG_BASE ECR_IMG_BASE REBALANCER_IMG_BASE ECR_REBALANCER_IMG_BASE \
+    for var in IMG_BASE ECR_IMG_BASE \
       CLUSTER_IMAGE_BASE SPDK_IMAGE_BASE BUNDLE_IMG; do
       product="$(image_repository "$(makefile_default "$var")")"
       [ -n "$product" ] || continue
@@ -326,12 +322,10 @@ generate_bundle() {
     OPERATOR_IMG="$OPERATOR_IMAGE" \
       CLUSTER_IMG="$CLUSTER_IMAGE" \
       SPDK_IMG="$SPDK_IMAGE" \
-      REBALANCER_IMG="$REBALANCER_IMAGE" \
       "$YQ" e '.metadata.annotations.containerImage = strenv(OPERATOR_IMG)
         | .spec.relatedImages = [{"name": "simplyblock-operator", "image": strenv(OPERATOR_IMG)},
           {"name": "simplyblock", "image": strenv(CLUSTER_IMG)},
-          {"name": "ultra-spdk", "image": strenv(SPDK_IMG)},
-          {"name": "simplyblock-rebalancer", "image": strenv(REBALANCER_IMG)}]
+          {"name": "ultra-spdk", "image": strenv(SPDK_IMG)}]
         | .spec.install.spec.deployments[0].spec.template.spec.containers[0].image = strenv(OPERATOR_IMG)' \
         -i bundle/manifests/simplyblock-operator.clusterserviceversion.yaml
 

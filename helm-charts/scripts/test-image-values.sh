@@ -6,11 +6,10 @@
 # each case renders the chart with `helm template` and checks the operator
 # Deployment's environment.
 #
-# The operator derives the rebalancer image from its own (SB_OPERATOR_IMAGE):
-# the same registry and tag, under the rebalancer's repository. An install that
-# moves the operator to another registry moves the rebalancer with it, unless
-# the chart pins one through SIMPLYBLOCK_REBALANCER_IMAGE. These cases assert
-# that the chart pins it only when a rebalancer value is set.
+# The rebalancer ships in the operator's image, and the operator runs it from
+# its own reference (SB_OPERATOR_IMAGE). The chart has no rebalancer image to
+# pin: these cases assert that it never hands the operator one, even when a
+# values file from an older chart still sets image.rebalancer.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -55,24 +54,16 @@ manifest="$(render "${ecr[@]}")"
 expect "the operator's own image is the one it is deployed from" \
   "$(operator_env "$manifest" SB_OPERATOR_IMAGE)" \
   "public.ecr.aws/simply-block/simplyblock-operator:superclusters"
-expect "no rebalancer value leaves the rebalancer to the operator's registry" \
+expect "the operator is handed no separate rebalancer image" \
   "$(operator_env "$manifest" SIMPLYBLOCK_REBALANCER_IMAGE)" "unset"
-
-manifest="$(render "${ecr[@]}" --set image.rebalancer.repository=registry.example.com/rebalancer)"
-expect "a rebalancer repository is pinned at the operator's tag" \
-  "$(operator_env "$manifest" SIMPLYBLOCK_REBALANCER_IMAGE)" \
-  "registry.example.com/rebalancer:superclusters"
-
-manifest="$(render "${ecr[@]}" --set image.rebalancer.tag=v1.2.3)"
-expect "a rebalancer tag is pinned in the operator's registry" \
-  "$(operator_env "$manifest" SIMPLYBLOCK_REBALANCER_IMAGE)" \
-  "public.ecr.aws/simply-block/simplyblock-rebalancer:v1.2.3"
 
 manifest="$(render "${ecr[@]}" --set image.rebalancer.repository=registry.example.com/rebalancer \
   --set image.rebalancer.tag=v1.2.3)"
-expect "a rebalancer repository and tag are pinned as given" \
-  "$(operator_env "$manifest" SIMPLYBLOCK_REBALANCER_IMAGE)" \
-  "registry.example.com/rebalancer:v1.2.3"
+expect "an older values file's rebalancer image is not handed to the operator" \
+  "$(operator_env "$manifest" SIMPLYBLOCK_REBALANCER_IMAGE)" "unset"
+expect "an older values file's rebalancer image leaves the operator's own image alone" \
+  "$(operator_env "$manifest" SB_OPERATOR_IMAGE)" \
+  "public.ecr.aws/simply-block/simplyblock-operator:superclusters"
 
 if ((failures > 0)); then
   echo "$failures image value case(s) failed"

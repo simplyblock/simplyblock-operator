@@ -103,7 +103,7 @@ request that touches `operator/**`.
 ## Release flows, for orientation
 
 - **Operator image and bundle** (`Operator: Release`, manual or on a tag):
-  `make docker-buildx` and `make docker-buildx-simplyblock-rebalancer` with
+  `make docker-buildx` (the one image, which carries the rebalancer too) with
   `VERSION` and `IMG_TAG` from the tag, then `operator-sdk` v1.42.2 is installed,
   then `make bundle`, and `bundle/manifests` plus `bundle/metadata` are zipped
   onto the GitHub release. The bundle step needs the images pushed first, which
