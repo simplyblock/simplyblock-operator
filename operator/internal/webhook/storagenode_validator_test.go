@@ -148,7 +148,7 @@ func TestTheOperatorOnlyFieldsAreRefusedToEveryoneElse(t *testing.T) {
 		// every member of it is a claim about a layout that is already on disk
 		// or on the wire.
 		{"spec.config.deviceNames", func(n *simplyblockv1alpha2.StorageNode) {
-			n.Spec.Config.DeviceNames = []string{"nvme3n1"}
+			n.Spec.Config.SetDevices([]string{"nvme3n1"})
 		}},
 		{"spec.config.reservedSystemCPU", func(n *simplyblockv1alpha2.StorageNode) {
 			n.Spec.Config.ReservedSystemCPU = "0-3"
@@ -272,7 +272,7 @@ func TestDeviceNamesMustBeOfTheClusterSClass(t *testing.T) {
 			validator := validatorFor(t, nodeTestCluster(
 				func(c *simplyblockv1alpha2.StorageCluster) { c.Spec.DeviceClass = tc.class }))
 			node := testNode(func(n *simplyblockv1alpha2.StorageNode) {
-				n.Spec.Config.DeviceNames = tc.devices
+				n.Spec.Config.DeviceNames = listedDevices(tc.devices)
 			})
 
 			response := validator.Handle(context.Background(), createReq(t, node, someoneElse))
@@ -295,7 +295,7 @@ func TestDeviceNamesOfTheClusterSClassAreAdmitted(t *testing.T) {
 		validator := validatorFor(t, nodeTestCluster(
 			func(c *simplyblockv1alpha2.StorageCluster) { c.Spec.DeviceClass = class }))
 		node := testNode(func(n *simplyblockv1alpha2.StorageNode) {
-			n.Spec.Config.DeviceNames = devices
+			n.Spec.Config.DeviceNames = listedDevices(devices)
 		})
 
 		response := validator.Handle(context.Background(), createReq(t, node, someoneElse))
@@ -386,7 +386,7 @@ func TestAClusterWithNoStatedClassIsNVMe(t *testing.T) {
 	validator := validatorFor(t, nodeTestCluster(
 		func(c *simplyblockv1alpha2.StorageCluster) { c.Spec.DeviceClass = "" }))
 	node := testNode(func(n *simplyblockv1alpha2.StorageNode) {
-		n.Spec.Config.DeviceNames = []string{"/dev/sdb"}
+		n.Spec.Config.SetDevices([]string{"/dev/sdb"})
 	})
 
 	response := validator.Handle(context.Background(), createReq(t, node, someoneElse))

@@ -45,8 +45,7 @@ func (cs *Server) ValidateVolumeCapabilities(
 	// serving it is the one to check.
 	err = cs.onActiveVolume(ctx, volumeID, spdkVol, sbclient,
 		func(h *lvol.Handle, c *controlplane.ClusterClient) error {
-			_, err := c.VolumeInfo(ctx, h.VolumeID, "")
-			return err
+			return c.CheckVolume(ctx, h.VolumeID)
 		})
 	if err != nil {
 		return nil, classifyValidateVolumeCapabilitiesError(err)
@@ -105,12 +104,9 @@ func (cs *Server) ControllerGetVolume(
 	// A moved volume's handle names a source the move deleted, so its health
 	// is the health of the volume serving it; reporting the deleted source
 	// marked every failed-over or relocated volume abnormal ("not found").
-	var volumeInfo map[string]string
 	err = cs.onActiveVolume(ctx, volumeID, spdkVol, sbclient,
 		func(h *lvol.Handle, c *controlplane.ClusterClient) error {
-			info, err := c.VolumeInfo(ctx, h.VolumeID, "")
-			volumeInfo = info
-			return err
+			return c.CheckVolume(ctx, h.VolumeID)
 		})
 	if err != nil {
 		klog.Errorf("failed to get spdkVol for %s: %v", volumeID, err)
@@ -132,8 +128,7 @@ func (cs *Server) ControllerGetVolume(
 	// what the CSI spec requires and what the abnormal path above returns. The
 	// lvol UUID inside it addresses the control plane, not the CSI volume.
 	volume := &csi.Volume{
-		VolumeId:      volumeID,
-		VolumeContext: volumeInfo,
+		VolumeId: volumeID,
 	}
 
 	condition := &csi.VolumeCondition{}

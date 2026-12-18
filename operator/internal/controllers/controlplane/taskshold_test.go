@@ -14,9 +14,12 @@ import (
 	"testing"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	policyv1 "k8s.io/api/policy/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -26,12 +29,15 @@ import (
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 )
 
-// The literal is deliberate, as for the stamp: it is what an administrator
+// The literal is deliberate: it is what an administrator
 // reading the budget sees.
 const holdSinceAnnotation = "storage.simplyblock.io/node-add-hold-since"
 
 // theNode is the one storage node these tests add.
 const theNode = "node-a"
+
+// theNodeUUID is the UUID the control plane gave a node once its add was posted.
+const theNodeUUID = "41223fb2-47a1-4b72-9dba-6b85c3c6695a"
 
 func storageNodeIn(step simplyblockv1alpha2.StorageNodeStep) *simplyblockv1alpha2.StorageNode {
 	return &simplyblockv1alpha2.StorageNode{
@@ -87,30 +93,26 @@ func TestACoordinatorMoveDuringANodeAddDoesNotRollTheTaskRunner(t *testing.T) {
 	if err := onePass(ctx, r, cp); err != nil {
 		t.Fatalf("first apply: %v", err)
 	}
-	before := stampOf(t, c, ComponentTasks)
+	before := podTemplates(t, c)[ComponentTasks]
 
 	setStep(t, c, simplyblockv1alpha2.StorageNodeStepResolving)
 	moveCoordinators(t, c, "sb:def@10.0.0.2:4500")
 	if err := onePass(ctx, r, cp); err != nil {
 		t.Fatalf("apply during the add: %v", err)
 	}
-
-	if got := stampOf(t, c, ComponentTasks); got != before {
-		t.Errorf("the task runner was restamped %s -> %s while it was adding a node, which replaces "+
-			"its pod and starts the add again", before, got)
-	}
-	if got := stampOf(t, c, ComponentWebAPI); got == before {
-		t.Error("the management API kept its stamp across a coordinator move; only the task runner is held")
+	if after := podTemplates(t, c)[ComponentTasks]; !equality.Semantic.DeepEqual(before, after) {
+		t.Errorf("the task runner's pod template changed while it was adding a node, which replaces "+
+			"its pod and starts the add again: annotations %v -> %v", before.Annotations, after.Annotations)
 	}
 
-	// The add settles, and the runner catches up with the file.
+	// The add settles, and there is nothing for the runner to catch up with.
 	setStep(t, c, "")
 	if err := onePass(ctx, r, cp); err != nil {
 		t.Fatalf("apply after the add: %v", err)
 	}
-	if got, want := stampOf(t, c, ComponentTasks), stampOf(t, c, ComponentWebAPI); got != want {
-		t.Errorf("the task runner carries %s after the add settled and the management API %s; "+
-			"a held stamp that is never applied leaves the runner on a file that is gone", got, want)
+	if after := podTemplates(t, c)[ComponentTasks]; !equality.Semantic.DeepEqual(before, after) {
+		t.Errorf("the task runner's pod template changed once the add settled: annotations %v -> %v",
+			before.Annotations, after.Annotations)
 	}
 }
 
@@ -200,8 +202,6 @@ func TestTheHoldOpensAfterItsLimit(t *testing.T) {
 	if began != "2026-11-25T19:50:00Z" {
 		t.Fatalf("the hold began at %q, want the time of the first held pass", began)
 	}
-	held := stampOf(t, c, ComponentTasks)
-
 	// Within the limit the hold keeps the time it began, whatever else changes:
 	// the turns are counted from it.
 	now = now.Add(tasksHoldLimit - time.Minute)
@@ -214,10 +214,6 @@ func TestTheHoldOpensAfterItsLimit(t *testing.T) {
 		t.Errorf("within the limit the budget allows %d and began %q; want 0 and %q",
 			budget.Spec.MaxUnavailable.IntValue(), budget.Annotations[holdSinceAnnotation], began)
 	}
-	if got := stampOf(t, c, ComponentTasks); got != held {
-		t.Errorf("the runner was restamped within the limit: %s -> %s", held, got)
-	}
-
 	now = now.Add(2 * time.Minute)
 	if err := onePass(ctx, r, cp); err != nil {
 		t.Fatalf("apply past the limit: %v", err)
@@ -229,9 +225,6 @@ func TestTheHoldOpensAfterItsLimit(t *testing.T) {
 	if budget.Annotations[holdSinceAnnotation] != began {
 		t.Error("the budget forgot when the hold began while an add is still in flight, " +
 			"so the next pass would hold again from now and the open window would never come")
-	}
-	if got, want := stampOf(t, c, ComponentTasks), stampOf(t, c, ComponentWebAPI); got != want {
-		t.Errorf("past the limit the runner still carries %s and the management API %s", got, want)
 	}
 }
 
@@ -317,7 +310,7 @@ func TestAFailedNodeIsNotAnAddInFlight(t *testing.T) {
 // until the control plane stops reporting in_creation.
 func TestANodeIsBeingAddedUntilTheControlPlaneHasFinishedCreatingIt(t *testing.T) {
 	recorded := storageNodeIn("")
-	recorded.Status.UUID = "41223fb2-47a1-4b72-9dba-6b85c3c6695a"
+	recorded.Status.UUID = theNodeUUID
 
 	for _, tc := range []struct {
 		status string
@@ -375,7 +368,7 @@ func TestTheBudgetIsWrittenByItself(t *testing.T) {
 	c := newClient(t, cp, storageNodeIn(simplyblockv1alpha2.StorageNodeStepResolving))
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t), Now: func() time.Time { return now }}
 
-	if _, err := r.applyTasksBudget(ctx, cp); err != nil {
+	if err := r.applyTasksBudget(ctx, cp); err != nil {
 		t.Fatalf("apply the budget: %v", err)
 	}
 	budget := tasksBudget(t, c)
@@ -388,7 +381,7 @@ func TestTheBudgetIsWrittenByItself(t *testing.T) {
 	}
 
 	now = now.Add(tasksHoldLimit + time.Minute)
-	if _, err := r.applyTasksBudget(ctx, cp); err != nil {
+	if err := r.applyTasksBudget(ctx, cp); err != nil {
 		t.Fatalf("apply the budget in the open window: %v", err)
 	}
 	if got := tasksBudget(t, c).Spec.MaxUnavailable.IntValue(); got != 1 {
@@ -396,7 +389,7 @@ func TestTheBudgetIsWrittenByItself(t *testing.T) {
 	}
 
 	now = now.Add(tasksHoldRelease)
-	if _, err := r.applyTasksBudget(ctx, cp); err != nil {
+	if err := r.applyTasksBudget(ctx, cp); err != nil {
 		t.Fatalf("apply the budget in the next turn: %v", err)
 	}
 	if got := tasksBudget(t, c).Spec.MaxUnavailable.IntValue(); got != 0 {
@@ -445,14 +438,13 @@ func TestAPassThatFailsElsewhereStillOpensTheHold(t *testing.T) {
 	}
 }
 
-// onePass does what a reconcile pass does with the hold: work it out once,
-// write the runner's budget from it, and apply everything else on that reading.
+// onePass does what a reconcile pass of a local control plane applies: the
+// runner's budget by itself, then everything else.
 func onePass(ctx context.Context, r *ControlPlaneReconciler, cp *simplyblockv1alpha2.ControlPlane) error {
-	hold, err := r.applyTasksBudget(ctx, cp)
-	if err != nil {
+	if err := r.applyTasksBudget(ctx, cp); err != nil {
 		return err
 	}
-	return r.applyEverything(ctx, cp, hold)
+	return r.applyEverything(ctx, cp)
 }
 
 // A run that began in the future is a clock that went back, or a leader change
@@ -469,7 +461,7 @@ func TestARunThatBeganInTheFutureStartsAgainFromNow(t *testing.T) {
 		storageNodeIn(simplyblockv1alpha2.StorageNodeStepResolving))
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t), Now: func() time.Time { return now }}
 
-	if _, err := r.applyTasksBudget(ctx, cp); err != nil {
+	if err := r.applyTasksBudget(ctx, cp); err != nil {
 		t.Fatalf("apply the budget: %v", err)
 	}
 	budget := tasksBudget(t, c)
@@ -484,45 +476,11 @@ func TestARunThatBeganInTheFutureStartsAgainFromNow(t *testing.T) {
 	// One turn later the window opens, counted from the moved start. Counted
 	// from the annotation it would still be an hour off.
 	now = now.Add(tasksHoldLimit + time.Minute)
-	if _, err := r.applyTasksBudget(ctx, cp); err != nil {
+	if err := r.applyTasksBudget(ctx, cp); err != nil {
 		t.Fatalf("apply the budget a turn later: %v", err)
 	}
 	if got := tasksBudget(t, c).Spec.MaxUnavailable.IntValue(); got != 1 {
 		t.Errorf("a turn after the run was moved the budget allows %d disruptions; the window has to open", got)
-	}
-}
-
-// The budget and the stamp of one pass come from one reading of the hold. Read
-// twice, a pass that straddled the end of a turn could write the budget open
-// and keep the runner's stamp held, or the other way round.
-func TestTheStampFollowsTheHoldThePassWasHandedIn(t *testing.T) {
-	ctx := context.Background()
-	cp := localControlPlane()
-	c := newClient(t, cp, clusterFileConfigMap("sb:abc@10.0.0.1:4500"),
-		storageNodeIn(simplyblockv1alpha2.StorageNodeStepResolving))
-	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
-
-	if err := r.applyEverything(ctx, cp, tasksHold{}); err != nil {
-		t.Fatalf("first apply: %v", err)
-	}
-	before := stampOf(t, c, ComponentTasks)
-	moveCoordinators(t, c, "sb:def@10.0.0.2:4500")
-
-	// A node is being added, and the pass is handed a hold that is on.
-	if err := r.applyEverything(ctx, cp, tasksHold{held: true}); err != nil {
-		t.Fatalf("apply with the hold on: %v", err)
-	}
-	if got := stampOf(t, c, ComponentTasks); got != before {
-		t.Errorf("the runner was restamped %s -> %s on a pass handed a hold that is on", before, got)
-	}
-
-	// The same node is still being added, and the pass is handed one that is off.
-	if err := r.applyEverything(ctx, cp, tasksHold{}); err != nil {
-		t.Fatalf("apply with the hold off: %v", err)
-	}
-	if got, want := stampOf(t, c, ComponentTasks), stampOf(t, c, ComponentWebAPI); got != want {
-		t.Errorf("the runner carries %s and the management API %s on a pass handed a hold that is off; "+
-			"the pass worked the hold out again for itself", got, want)
 	}
 }
 
@@ -550,7 +508,7 @@ func TestARunOfAddsThatGoesOnIsReported(t *testing.T) {
 				Client: c, Scheme: testScheme(t), Recorder: recorder,
 				Now: func() time.Time { return began.Add(tc.into) },
 			}
-			if _, err := r.applyTasksBudget(ctx, cp); err != nil {
+			if err := r.applyTasksBudget(ctx, cp); err != nil {
 				t.Fatalf("apply the budget: %v", err)
 			}
 			message := recorder.last(NodeAddsRunningLong)
@@ -561,5 +519,195 @@ func TestARunOfAddsThatGoesOnIsReported(t *testing.T) {
 				t.Errorf("the report is %q, want it to name the node still being added", message)
 			}
 		})
+	}
+}
+
+// The workers of these tests: the one the runner sits on, and another one.
+const (
+	runnersWorker = "worker-1"
+	secondWorker  = "worker-2"
+)
+
+// kubeWorker is a Kubernetes Node, cordoned or not.
+func kubeWorker(name string, cordoned bool) *corev1.Node {
+	return &corev1.Node{
+		ObjectMeta: metav1.ObjectMeta{Name: name},
+		Spec:       corev1.NodeSpec{Unschedulable: cordoned},
+	}
+}
+
+// taskRunnerOn is the task runner's pod, scheduled on a worker, or not
+// scheduled at all when the worker is empty.
+func taskRunnerOn(node string) *corev1.Pod {
+	return &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: ComponentTasks + "-5d8f7c9b4-x2k7q", Namespace: testNamespace,
+			Labels: map[string]string{appLabel: ComponentTasks},
+		},
+		Spec: corev1.PodSpec{NodeName: node},
+	}
+}
+
+// storageNodeOn is a storage node on a worker, in a step.
+func storageNodeOn(name, node string, step simplyblockv1alpha2.StorageNodeStep) *simplyblockv1alpha2.StorageNode {
+	sn := storageNodeIn(step)
+	sn.Name = name
+	sn.Spec.WorkerNode = node
+	return sn
+}
+
+// Regression: 2026-12-17-tasks-hold-own-drain — the runner sat on a worker that
+// was itself being added. The add joins the worker to the storage
+// MachineConfigPool, the pool drains it, and the hold refused to evict the
+// runner because adds were in flight. The adds waited on the pool, the pool on
+// the drain, and the drain on the hold: the worker stayed cordoned until the pod
+// was deleted by hand, and every other add queued behind it.
+func TestTheHoldDoesNotRefuseTheDrainOfAWorkerStillBeingAdded(t *testing.T) {
+	recorded := storageNodeOn("node-own", runnersWorker, "")
+	recorded.Status.UUID = theNodeUUID
+	recorded.Status.Status = simplyblockv1alpha2.StorageNodeStatusInCreation
+	// A node that outlived its deadline while its worker joined the pool: the
+	// join, and with it the drain, goes on without it.
+	failed := storageNodeOn("node-own", runnersWorker, simplyblockv1alpha2.StorageNodeStepResolving)
+	failed.Status.Phase = simplyblockv1alpha2.StorageNodePhaseFailed
+
+	for _, own := range []*simplyblockv1alpha2.StorageNode{
+		// Diverted out of its add by the cordon, which is what the node
+		// controller does: the hold is then kept on by the other add.
+		storageNodeOn("node-own", runnersWorker, simplyblockv1alpha2.StorageNodeStepAwaitingWorker),
+		// The cordon seen before the node controller diverted it.
+		storageNodeOn("node-own", runnersWorker, simplyblockv1alpha2.StorageNodeStepPosting),
+		storageNodeOn("node-own", runnersWorker, simplyblockv1alpha2.StorageNodeStepResolving),
+		recorded,
+		// Queued behind the pool, with its worker already in it.
+		storageNodeOn("node-own", runnersWorker, simplyblockv1alpha2.StorageNodeStepAwaitingSlot),
+		storageNodeOn("node-own", runnersWorker, simplyblockv1alpha2.StorageNodeStepCheckingHost),
+		failed,
+	} {
+		t.Run(own.Status.Step.State+own.Status.Status+string(own.Status.Phase), func(t *testing.T) {
+			ctx := context.Background()
+			cp := localControlPlane()
+			c := newClient(t, cp,
+				kubeWorker(runnersWorker, true), kubeWorker(secondWorker, false),
+				taskRunnerOn(runnersWorker), own,
+				storageNodeOn("node-other", secondWorker, simplyblockv1alpha2.StorageNodeStepResolving))
+			recorder := &recordingRecorder{}
+			r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t), Recorder: recorder}
+
+			if err := r.applyTasksBudget(ctx, cp); err != nil {
+				t.Fatalf("apply the budget: %v", err)
+			}
+			budget := tasksBudget(t, c)
+			if got := budget.Spec.MaxUnavailable.IntValue(); got != 1 {
+				t.Errorf("the budget allows %d disruptions while the runner's own worker, which a node "+
+					"is still being added to, is drained; the add waits on that drain", got)
+			}
+			if _, kept := budget.Annotations[holdSinceAnnotation]; !kept {
+				t.Error("the budget forgot when the run of adds began; a runner that lands elsewhere " +
+					"would start a new run and get a fresh turn")
+			}
+			if message := recorder.last("NodeAddHoldLifted"); !strings.Contains(message, runnersWorker) {
+				t.Errorf("the lifted hold is reported as %q, want an event naming worker %s", message, runnersWorker)
+			}
+		})
+	}
+}
+
+// The hold is there for a runner on a worker the adds do not touch, and lifting
+// it for any cordon would undo it: a drain of that worker is what it refuses.
+func TestTheHoldStillProtectsARunnerOffTheWorkersBeingAdded(t *testing.T) {
+	online := storageNodeOn("node-own", runnersWorker, "")
+	online.Status.UUID = theNodeUUID
+	online.Status.Status = "online"
+	gone := storageNodeOn("node-own", runnersWorker, simplyblockv1alpha2.StorageNodeStepAwaitingWorker)
+	gone.DeletionTimestamp = ptr.To(metav1.Now())
+	gone.Finalizers = []string{"storage.simplyblock.io/test"}
+
+	for _, tc := range []struct {
+		name    string
+		objects []client.Object
+	}{
+		{"a cordoned worker with no storage node on it", []client.Object{
+			kubeWorker(runnersWorker, true), taskRunnerOn(runnersWorker)}},
+		{"a cordoned worker whose storage node is online", []client.Object{
+			kubeWorker(runnersWorker, true), taskRunnerOn(runnersWorker), online}},
+		{"a cordoned worker whose storage node is being deleted", []client.Object{
+			kubeWorker(runnersWorker, true), taskRunnerOn(runnersWorker), gone}},
+		{"a worker being added that is not cordoned", []client.Object{
+			kubeWorker(runnersWorker, false), taskRunnerOn(runnersWorker),
+			storageNodeOn("node-own", runnersWorker, simplyblockv1alpha2.StorageNodeStepAwaitingSlot)}},
+		{"a runner that is not scheduled yet", []client.Object{
+			kubeWorker(runnersWorker, true), taskRunnerOn(""),
+			storageNodeOn("node-own", runnersWorker, simplyblockv1alpha2.StorageNodeStepAwaitingWorker)}},
+		{"no runner pod at all", []client.Object{
+			kubeWorker(runnersWorker, true),
+			storageNodeOn("node-own", runnersWorker, simplyblockv1alpha2.StorageNodeStepAwaitingWorker)}},
+		{"a runner on a worker the API server does not have", []client.Object{
+			taskRunnerOn(runnersWorker),
+			storageNodeOn("node-own", runnersWorker, simplyblockv1alpha2.StorageNodeStepAwaitingWorker)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			cp := localControlPlane()
+			objects := append([]client.Object{cp, kubeWorker(secondWorker, false),
+				storageNodeOn("node-other", secondWorker, simplyblockv1alpha2.StorageNodeStepResolving)},
+				tc.objects...)
+			c := newClient(t, objects...)
+			r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+
+			if err := r.applyTasksBudget(ctx, cp); err != nil {
+				t.Fatalf("apply the budget: %v", err)
+			}
+			if got := tasksBudget(t, c).Spec.MaxUnavailable.IntValue(); got != 0 {
+				t.Errorf("the budget allows %d disruptions with an add in flight elsewhere and %s", got, tc.name)
+			}
+		})
+	}
+}
+
+// The cordon is what lifts the hold, so the cordon has to wake the control
+// plane. Waiting for the steady-state pass leaves the drain refused meanwhile.
+func TestACordonOfTheRunnersWorkerWakesTheControlPlane(t *testing.T) {
+	cp := localControlPlane()
+	c := newClient(t, cp, kubeWorker(runnersWorker, true), kubeWorker(secondWorker, true), taskRunnerOn(runnersWorker))
+	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+
+	requests := r.nodeRequests(context.Background(), kubeWorker(runnersWorker, true))
+	if len(requests) != 1 || requests[0].NamespacedName != client.ObjectKeyFromObject(cp) {
+		t.Errorf("a cordon of the runner's worker wakes %v; want the ControlPlane the runner belongs to", requests)
+	}
+	if requests := r.nodeRequests(context.Background(), kubeWorker(secondWorker, true)); len(requests) != 0 {
+		t.Errorf("a cordon of a worker that carries nothing of the control plane wakes %v", requests)
+	}
+}
+
+// Regression: 2026-12-17-tasks-hold-own-drain — the runner evicted from one
+// worker being added was free to land on the next one in the queue, and be in
+// the way of that worker's drain in turn. It prefers a worker outside the
+// storage plane, and the preference is a fixed part of the template: a term that
+// followed the adds would roll the runner, which is what the hold is there to
+// prevent.
+func TestTheTaskRunnerPrefersAWorkerOutsideTheStoragePlane(t *testing.T) {
+	spec := tasksDeployment(localControlPlane()).Spec.Template.Spec
+	if spec.Affinity == nil || spec.Affinity.NodeAffinity == nil {
+		t.Fatal("the task runner has no node affinity, so it can land on a worker that is about to be drained " +
+			"for its own add")
+	}
+	affinity := spec.Affinity.NodeAffinity
+	if affinity.RequiredDuringSchedulingIgnoredDuringExecution != nil {
+		t.Error("the task runner requires a worker outside the storage plane; on a cluster where every worker " +
+			"is a storage worker it would never be scheduled")
+	}
+	found := false
+	for _, term := range affinity.PreferredDuringSchedulingIgnoredDuringExecution {
+		for _, expr := range term.Preference.MatchExpressions {
+			if expr.Key == "io.simplyblock.storagenodeset" && expr.Operator == corev1.NodeSelectorOpDoesNotExist {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Errorf("the task runner's node affinity is %+v; want a preference for workers without "+
+			"io.simplyblock.storagenodeset", affinity)
 	}
 }

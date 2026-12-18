@@ -457,19 +457,29 @@ func assertEvent(t *testing.T, rec *events.FakeRecorder, reason string) {
 // that was still rebalancing from the first. The cases below pin each link.
 // ---------------------------------------------------------------------------
 
-// movingMigration is a VolumeMigration the control plane has accepted and not finished.
-func movingMigration(name string, phase simplyblockv1alpha1.VolumeMigrationPhase) *simplyblockv1alpha1.VolumeMigration {
-	return &simplyblockv1alpha1.VolumeMigration{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: realignNamespace},
-		Status: simplyblockv1alpha1.VolumeMigrationStatus{
-			Phase:         phase,
-			MigrationUUID: "migration-uuid-" + name,
-			ClusterUUID:   realignClusterUUID,
+// movingMigration is a volume move the control plane has accepted and not
+// finished: a PersistentVolumeOps with action Migrate, which is how every
+// caller raises a move.
+func movingMigration(
+	name string, phase simplyblockv1alpha2.PersistentVolumeOpsPhase,
+) *simplyblockv1alpha2.PersistentVolumeOps {
+	return &simplyblockv1alpha2.PersistentVolumeOps{
+		ObjectMeta: metav1.ObjectMeta{Name: name},
+		Spec: simplyblockv1alpha2.PersistentVolumeOpsSpec{
+			Action:               simplyblockv1alpha2.PersistentVolumeOpsActionMigrate,
+			PersistentVolumeName: "pv-" + name,
+		},
+		Status: simplyblockv1alpha2.PersistentVolumeOpsStatus{
+			Phase: phase,
+			Migration: &simplyblockv1alpha2.MigrationStatus{
+				MigrationUUID: "migration-uuid-" + name,
+				ClusterUUID:   realignClusterUUID,
+			},
 		},
 	}
 }
 
-// newRealignFixtureWith wires the fixture with extra objects (VolumeMigrations) in the
+// newRealignFixtureWith wires the fixture with extra objects (volume moves) in the
 // fake client, so the in-flight lookup has something to find.
 // The realignment call always succeeds here; the failure paths are covered through
 // newRealignFixture, which takes a status.
@@ -486,7 +496,7 @@ func newRealignFixtureWith(
 		w.WriteHeader(http.StatusOK)
 	})
 
-	scheme := newTestScheme(t, simplyblockv1alpha1.AddToScheme, corev1.AddToScheme)
+	scheme := newTestScheme(t, corev1.AddToScheme)
 	objs := append([]client.Object{cr}, extra...)
 	cl := newTestClient(t, scheme,
 		[]client.Object{&simplyblockv1alpha2.StorageCluster{}}, objs...)
@@ -503,10 +513,13 @@ func newRealignFixtureWith(
 
 // The 02:13:31 link: a realignment that is otherwise due must not be requested while a
 // volume is still moving.
+//
+// Regression: GitHub #269. The check read only the retired VolumeMigration kind,
+// which nothing raises by default, so it never deferred for a PersistentVolumeOps move.
 func TestReconcileDataRealignment_DefersWhileVolumeIsMoving(t *testing.T) {
-	for _, phase := range []simplyblockv1alpha1.VolumeMigrationPhase{
-		simplyblockv1alpha1.VolumeMigrationPhaseValidating,
-		simplyblockv1alpha1.VolumeMigrationPhaseRunning,
+	for _, phase := range []simplyblockv1alpha2.PersistentVolumeOpsPhase{
+		simplyblockv1alpha2.PersistentVolumeOpsPhasePending,
+		simplyblockv1alpha2.PersistentVolumeOpsPhaseRunning,
 	} {
 		t.Run(string(phase), func(t *testing.T) {
 			f := newRealignFixtureWith(t,
@@ -531,8 +544,8 @@ func TestReconcileDataRealignment_DefersWhileVolumeIsMoving(t *testing.T) {
 // realignment runs, since it rejects migrations then — is not moving data and must not
 // hold realignment off, or the two would deadlock each other.
 func TestReconcileDataRealignment_UnacceptedMigrationDoesNotDefer(t *testing.T) {
-	deferring := movingMigration("mig-68", simplyblockv1alpha1.VolumeMigrationPhasePending)
-	deferring.Status.MigrationUUID = "" // never accepted
+	deferring := movingMigration("mig-68", simplyblockv1alpha2.PersistentVolumeOpsPhaseRunning)
+	deferring.Status.Migration.MigrationUUID = "" // never accepted
 
 	f := newRealignFixtureWith(t, realignTestCluster(1, 0, nil, false, nil), deferring)
 
@@ -543,14 +556,16 @@ func TestReconcileDataRealignment_UnacceptedMigrationDoesNotDefer(t *testing.T) 
 }
 
 func TestReconcileDataRealignment_TerminalAndForeignMigrationsDoNotDefer(t *testing.T) {
-	done := movingMigration("mig-66", simplyblockv1alpha1.VolumeMigrationPhaseCompleted)
-	failed := movingMigration("mig-36", simplyblockv1alpha1.VolumeMigrationPhaseFailed)
-	aborted := movingMigration("mig-26", simplyblockv1alpha1.VolumeMigrationPhaseAborted)
-	foreign := movingMigration("other-cluster", simplyblockv1alpha1.VolumeMigrationPhaseRunning)
-	foreign.Status.ClusterUUID = "some-other-cluster-uuid"
+	done := movingMigration("mig-66", simplyblockv1alpha2.PersistentVolumeOpsPhaseSucceeded)
+	failed := movingMigration("mig-36", simplyblockv1alpha2.PersistentVolumeOpsPhaseFailed)
+	aborted := movingMigration("mig-26", simplyblockv1alpha2.PersistentVolumeOpsPhaseAborted)
+	foreign := movingMigration("other-cluster", simplyblockv1alpha2.PersistentVolumeOpsPhaseRunning)
+	foreign.Status.Migration.ClusterUUID = "some-other-cluster-uuid"
+	other := movingMigration("not-a-move", simplyblockv1alpha2.PersistentVolumeOpsPhaseRunning)
+	other.Spec.Action = simplyblockv1alpha2.PersistentVolumeOpsActionJoinConsistencyGroup
 
 	f := newRealignFixtureWith(t,
-		realignTestCluster(1, 0, nil, false, nil), done, failed, aborted, foreign)
+		realignTestCluster(1, 0, nil, false, nil), done, failed, aborted, foreign, other)
 
 	f.r.reconcileDataRealignment(context.Background(), f.getCluster(t), realignClusterUUID)
 	if n := atomic.LoadInt32(f.calls); n != 1 {
@@ -563,7 +578,7 @@ func TestReconcileDataRealignment_TerminalAndForeignMigrationsDoNotDefer(t *test
 func TestReconcileDataRealignment_ForcedIgnoresMovingVolumes(t *testing.T) {
 	cr := realignTestCluster(0, 0, nil, true, nil)
 	f := newRealignFixtureWith(t, cr,
-		movingMigration("mig-67", simplyblockv1alpha1.VolumeMigrationPhaseRunning))
+		movingMigration("mig-67", simplyblockv1alpha2.PersistentVolumeOpsPhaseRunning))
 
 	f.r.reconcileDataRealignment(context.Background(), f.getCluster(t), realignClusterUUID)
 	if n := atomic.LoadInt32(f.calls); n != 1 {
@@ -608,7 +623,7 @@ func TestReconcileDataRealignment_LateMoveDoesNotStackOnRunningRealignment(t *te
 	// 02:23:32 state.
 	old := metav1.NewTime(time.Now().Add(-2 * defaultDataRealignmentInterval))
 	f := newRealignFixtureWith(t, realignTestCluster(4, 3, &old, false, nil),
-		movingMigration("mig-69", simplyblockv1alpha1.VolumeMigrationPhaseRunning))
+		movingMigration("mig-69", simplyblockv1alpha2.PersistentVolumeOpsPhaseRunning))
 
 	got := f.r.reconcileDataRealignment(context.Background(), f.getCluster(t), realignClusterUUID)
 	if n := atomic.LoadInt32(f.calls); n != 0 {
@@ -667,7 +682,7 @@ func TestReconcileDataRealignment_ReplayOfStackedRealignment(t *testing.T) {
 	ctx := context.Background()
 	// mig-67 is moving; one earlier move is already owed.
 	f := newRealignFixtureWith(t, realignTestCluster(1, 0, nil, false, nil),
-		movingMigration("mig-67", simplyblockv1alpha1.VolumeMigrationPhaseRunning))
+		movingMigration("mig-67", simplyblockv1alpha2.PersistentVolumeOpsPhaseRunning))
 	// 02:13:31 — due, but a volume is moving: deferred instead of sent.
 	f.r.reconcileDataRealignment(ctx, f.getCluster(t), realignClusterUUID)
 	if n := atomic.LoadInt32(f.calls); n != 0 {
@@ -679,13 +694,13 @@ func TestReconcileDataRealignment_ReplayOfStackedRealignment(t *testing.T) {
 		ctx, f.cl, realignNamespace, realignClusterUUID); err != nil {
 		t.Fatalf("record the move: %v", err)
 	}
-	done := &simplyblockv1alpha1.VolumeMigration{}
-	if err := f.cl.Get(ctx, types.NamespacedName{Namespace: realignNamespace, Name: "mig-67"}, done); err != nil {
+	done := &simplyblockv1alpha2.PersistentVolumeOps{}
+	if err := f.cl.Get(ctx, types.NamespacedName{Name: "mig-67"}, done); err != nil {
 		t.Fatalf("get mig-67: %v", err)
 	}
-	done.Status.Phase = simplyblockv1alpha1.VolumeMigrationPhaseCompleted
+	done.Status.Phase = simplyblockv1alpha2.PersistentVolumeOpsPhaseSucceeded
 	// Plain Update: the fixture registers the status subresource for StorageCluster
-	// only, so VolumeMigration status travels with the object.
+	// only, so PersistentVolumeOps status travels with the object.
 	if err := f.cl.Update(ctx, done); err != nil {
 		t.Fatalf("complete mig-67: %v", err)
 	}

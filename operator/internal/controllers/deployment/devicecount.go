@@ -130,7 +130,7 @@ func nodeDevices(node *simplyblockv1alpha2.StorageNode, journal int) (count devi
 	if resources := node.Status.Resources; resources != nil && resources.Devices != nil {
 		return deviceCount{n: int(resources.Devices.Total), exact: true}, true
 	}
-	names := node.Spec.Config.DeviceNames
+	names := node.Spec.Config.Devices()
 	if len(names) == 0 {
 		return deviceCount{}, false
 	}

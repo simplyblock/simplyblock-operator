@@ -14,47 +14,92 @@ import (
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 )
 
+// storageNodeGVR is the kind the pre-join request names its target by.
+var storageNodeGVR = schema.GroupVersionResource{
+	Group: "storage.simplyblock.io", Version: "v1alpha2", Resource: "storagenodes",
+}
+
+// storageNode is a StorageNode in the driver's namespace reporting a backend UUID.
+func storageNode(name, uuid string, remote bool) *unstructured.Unstructured {
+	node := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "storage.simplyblock.io/v1alpha2",
+		"kind":       "StorageNode",
+		"metadata":   map[string]any{"name": name, "namespace": "simplyblock"},
+		"status":     map[string]any{"uuid": uuid},
+	}}
+	if remote {
+		_ = unstructured.SetNestedField(node.Object, true, "spec", "stretched", "remote")
+	}
+	return node
+}
+
 func newFakeVolumeMigrations(objects ...runtime.Object) (*volumeMigrations, *dynamicfake.FakeDynamicClient) {
 	client := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
-		map[schema.GroupVersionResource]string{volumeMigrationGVR: "VolumeMigrationList"}, objects...)
+		map[schema.GroupVersionResource]string{
+			persistentVolumeOpsGVR: "PersistentVolumeOpsList",
+			storageNodeGVR:         "StorageNodeList",
+		}, objects...)
 	return &volumeMigrations{client: client, namespace: "simplyblock"}, client
 }
 
+// TestEnsureCreatesTheRequestOnceAndReportsItsPhase. The pre-join move is a
+// PersistentVolumeOps with action Migrate that names the StorageNode reporting
+// the group's node, since the operator no longer runs VolumeMigrations.
+//
+// Regression: GitHub #269.
 func TestEnsureCreatesTheRequestOnceAndReportsItsPhase(t *testing.T) {
-	m, client := newFakeVolumeMigrations()
+	m, client := newFakeVolumeMigrations(
+		storageNode("worker-2", "node-other", false), storageNode("worker-3", "node-pin", false))
 	phase, err := m.Ensure(context.Background(), "cg-join-v1", "pv-1", "node-pin")
 	if err != nil || phase != "" {
 		t.Fatalf("first Ensure: phase %q err %v", phase, err)
 	}
-	got, err := client.Resource(volumeMigrationGVR).Namespace("simplyblock").
-		Get(context.Background(), "cg-join-v1", metav1.GetOptions{})
+	got, err := client.Resource(persistentVolumeOpsGVR).Get(context.Background(), "cg-join-v1", metav1.GetOptions{})
 	if err != nil {
-		t.Fatalf("the VolumeMigration was not created: %v", err)
+		t.Fatalf("the PersistentVolumeOps was not created: %v", err)
 	}
-	pv, _, _ := unstructured.NestedString(got.Object, "spec", "pvName")
-	target, _, _ := unstructured.NestedString(got.Object, "spec", "targetNodeUUID")
-	if pv != "pv-1" || target != "node-pin" {
-		t.Fatalf("spec = %s -> %s, want pv-1 -> node-pin", pv, target)
+	pv, _, _ := unstructured.NestedString(got.Object, "spec", "persistentVolumeName")
+	action, _, _ := unstructured.NestedString(got.Object, "spec", "action")
+	nodeNamespace, _, _ := unstructured.NestedString(got.Object, "spec", "migrate", "targetNodeRef", "namespace")
+	nodeName, _, _ := unstructured.NestedString(got.Object, "spec", "migrate", "targetNodeRef", "name")
+	if pv != "pv-1" || action != "Migrate" || nodeNamespace != "simplyblock" || nodeName != "worker-3" {
+		t.Fatalf("spec = %s %s -> %s/%s, want Migrate pv-1 -> simplyblock/worker-3", action, pv, nodeNamespace, nodeName)
 	}
 	if got.GetLabels()[preJoinPurposeLabel] != "consistency-group-join" {
 		t.Fatalf("missing the purpose label: %v", got.GetLabels())
 	}
 
-	if err := unstructured.SetNestedField(got.Object, "Completed", "status", "phase"); err != nil {
+	if err := unstructured.SetNestedField(got.Object, "Succeeded", "status", "phase"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := client.Resource(volumeMigrationGVR).Namespace("simplyblock").
-		Update(context.Background(), got, metav1.UpdateOptions{}); err != nil {
+	ops := client.Resource(persistentVolumeOpsGVR)
+	if _, err := ops.Update(context.Background(), got, metav1.UpdateOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	phase, err = m.Ensure(context.Background(), "cg-join-v1", "pv-1", "other-node")
-	if err != nil || phase != "Completed" {
+	phase, err = m.Ensure(context.Background(), "cg-join-v1", "pv-1", "node-other")
+	if err != nil || phase != opsSucceeded {
 		t.Fatalf("second Ensure: phase %q err %v", phase, err)
 	}
-	again, _ := client.Resource(volumeMigrationGVR).Namespace("simplyblock").
-		Get(context.Background(), "cg-join-v1", metav1.GetOptions{})
-	if target, _, _ := unstructured.NestedString(again.Object, "spec", "targetNodeUUID"); target != "node-pin" {
-		t.Fatalf("an existing request must never be rewritten, target is now %s", target)
+	again, _ := ops.Get(context.Background(), "cg-join-v1", metav1.GetOptions{})
+	name, _, _ := unstructured.NestedString(again.Object, "spec", "migrate", "targetNodeRef", "name")
+	if name != "worker-3" {
+		t.Fatalf("an existing request must never be rewritten, target is now %s", name)
+	}
+}
+
+// TestEnsureRefusesANodeNoLocalStorageNodeReports. A node nothing reports, or
+// only the peer site of a stretched cluster reports, gets no request: the
+// operator would refuse it.
+func TestEnsureRefusesANodeNoLocalStorageNodeReports(t *testing.T) {
+	m, client := newFakeVolumeMigrations(storageNode("peer-1", "node-peer", true))
+	for _, uuid := range []string{"node-missing", "node-peer"} {
+		if _, err := m.Ensure(context.Background(), "cg-join-"+uuid, "pv-1", uuid); err == nil {
+			t.Errorf("Ensure toward %s: no error, want a refusal", uuid)
+		}
+		if _, err := client.Resource(persistentVolumeOpsGVR).Get(
+			context.Background(), "cg-join-"+uuid, metav1.GetOptions{}); err == nil {
+			t.Errorf("a request toward %s was created", uuid)
+		}
 	}
 }
 

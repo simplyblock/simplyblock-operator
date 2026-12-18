@@ -437,6 +437,7 @@
           "properties": {
             "redundancyMode": {
               "enum": [
+                "single",
                 "double",
                 "triple"
               ]

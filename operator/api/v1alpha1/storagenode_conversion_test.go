@@ -430,3 +430,39 @@ func TestStorageNodeDeviceSelectorsReachTheHubsFields(t *testing.T) {
 		t.Errorf("the selectors were stashed in annotations as well: %v", hub.Annotations)
 	}
 }
+
+// An empty device list names no device and an unset one takes every device.
+// This version's list cannot tell them apart, so the empty one is noted and
+// comes back empty, and the other two come back as they were.
+func TestStorageNodeDeviceListSurvivesTheTripDown(t *testing.T) {
+	for name, devices := range map[string]*[]string{
+		"unset":  nil,
+		"empty":  {},
+		"listed": {"0000:5e:00.0"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			hub := &v1alpha2.StorageNode{
+				ObjectMeta: metav1.ObjectMeta{Name: "n", Namespace: "sb"},
+				Spec: v1alpha2.StorageNodeSpec{
+					ClusterRef: testCluster,
+					Config:     v1alpha2.StorageNodeConfig{DeviceNames: devices},
+				},
+			}
+
+			var stored StorageNode
+			if err := stored.ConvertFrom(hub); err != nil {
+				t.Fatalf("ConvertFrom: %v", err)
+			}
+			var back v1alpha2.StorageNode
+			if err := stored.ConvertTo(&back); err != nil {
+				t.Fatalf("ConvertTo: %v", err)
+			}
+			if diff := cmp.Diff(devices, back.Spec.Config.DeviceNames); diff != "" {
+				t.Errorf("spec.config.deviceNames changed on the trip (-want +got):\n%s", diff)
+			}
+			if _, noted := back.Annotations[annoNodeNoDevices]; noted {
+				t.Error("the note about an empty list stayed on the hub object")
+			}
+		})
+	}
+}

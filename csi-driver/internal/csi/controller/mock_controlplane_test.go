@@ -36,6 +36,9 @@ type mockVolume struct {
 	// storage_node_id.
 	HostID string
 
+	// RestrictsHosts makes connect refuse a request without a host NQN.
+	RestrictsHosts bool
+
 	// ReplicationPolicyID is the policy this volume currently follows, ""
 	// when none. Set by a PUT carrying replication_policy_id (a string
 	// attaches, an explicit JSON null detaches; the key's absence, as an
@@ -539,7 +542,12 @@ func (m *mockSBCLI) handleFailback(w http.ResponseWriter, r *http.Request) {
 
 func (m *mockSBCLI) handleVolumeConnect(w http.ResponseWriter, r *http.Request) {
 	volumeID := r.PathValue("volumeID")
-	if m.lookupVolume(w, volumeID) == nil {
+	volume := m.lookupVolume(w, volumeID)
+	if volume == nil {
+		return
+	}
+	if volume.RestrictsHosts && r.URL.Query().Get("host_nqn") == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"detail": "--host-nqn is required"})
 		return
 	}
 	writeJSON(w, http.StatusOK, []map[string]any{{

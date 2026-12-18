@@ -35,16 +35,19 @@ type StorageBackupSpec struct {
 	// PVCRef identifies the PVC whose backing simplyblock volume should be snapshotted and backed up.
 	// Not required when SourceClusterUUID is set (imported backup).
 	// +optional
+	// +k8s:immutable
 	PVCRef *PersistentVolumeClaimRef `json:"pvcRef,omitempty"`
 	// +operator-sdk:csv:customresourcedefinitions:type=spec,displayName="Snapshot Name"
 	// SnapshotName optionally overrides the snapshot name the operator would otherwise choose.
 	// +optional
+	// +k8s:immutable
 	SnapshotName string `json:"snapshotName,omitempty"`
 	// +operator-sdk:csv:customresourcedefinitions:type=spec,displayName="Source Cluster UUID"
 	// SourceClusterUUID, when non-empty, marks this StorageBackup as imported from another cluster.
 	// The StorageBackup controller will not create snapshots or backups for imported resources.
-	// Set by the BackupImport controller; do not set manually.
+	// Set by the retired BackupImport controller; do not set manually.
 	// +optional
+	// +k8s:immutable
 	SourceClusterUUID string `json:"sourceClusterUUID,omitempty"`
 }
 

@@ -238,19 +238,24 @@ discovery:
   # What the run's probe pods tolerate, in the ordinary Kubernetes shape.
   #
   # A fleet that dedicates machines to storage taints them, and a run that
-  # tolerates nothing inspects nothing. They reach the draft as well, because the
-  # taints a probe had to tolerate are the taints the storage nodes have to live
-  # with, so this is also what the storage-node DaemonSet ends up tolerating:
+  # tolerates nothing inspects nothing: a worker with a NoSchedule or NoExecute
+  # taint none of these tolerates is left out, and the run's WorkerDeclined
+  # event names the taint. They reach the draft as well, because the taints a
+  # probe had to tolerate are the taints the storage nodes have to live with, so
+  # this is also what the storage-node DaemonSet ends up tolerating:
   #
   #   tolerations:
   #     - key: storage.simplyblock.io/dedicated
   #       operator: Equal
   #       value: "true"
   #       effect: NoSchedule
-  #     - key: node.kubernetes.io/unreachable
-  #       operator: Exists
-  #       effect: NoExecute
-  #       tolerationSeconds: 300
+  #
+  # Two kinds of taint need no entry. The control-plane taint is tolerated on
+  # control-plane nodes when enableControlPlaneNodes includes them. The taints
+  # Kubernetes sets for a node condition (node.kubernetes.io/not-ready,
+  # unreachable, memory-pressure, and the like) are not worth tolerating: the
+  # worker is left out until the condition clears, and an entry here would be
+  # copied onto every storage node.
   # -- Tolerations of the discovery probe pods. They are copied into the draft, so the storage nodes
   # tolerate the same taints.
   tolerations: []
@@ -264,8 +269,13 @@ discovery:
   # control-plane node. Left false, the run still includes them on a cluster whose
   # every node is a control-plane node that also carries the worker role, which
   # is how OpenShift labels a compact cluster.
-  # -- Lets the discovery run inspect Kubernetes control plane nodes. Implied when every node is a
-  # control-plane node that also carries the worker role.
+  #
+  # Including them tolerates the node-role.kubernetes.io/control-plane (or the
+  # older node-role.kubernetes.io/master) taint that kubeadm and most
+  # distributions put on them, and the draft carries that toleration to the
+  # storage nodes. Any other taint on them still needs an entry in tolerations.
+  # -- Lets the discovery run inspect Kubernetes control plane nodes, tolerating their control-plane
+  # taint. Implied when every node is a control-plane node that also carries the worker role.
   enableControlPlaneNodes: false
 
   # Scan each worker's logical block devices instead of its NVMe devices. It
@@ -733,7 +743,11 @@ controlplane:
     prerequisites:
       # -- Installs the FoundationDB CRDs when `apps.foundationdb.org/v1beta2` is not served.
       installFoundationDBCRDs: true
+      # With TLS on, it is also what lets the chart render on a cluster without
+      # cert-manager: the release then leaves every cert-manager object to the
+      # operator. With it off, such a cluster is refused at render time.
       # -- Installs cert-manager when `cert-manager.io/v1` is not served and TLS is issued by cert-manager.
+      # The chart renders without cert-manager only when this is on.
       installCertManager: true
       # -- Installs local-path-provisioner when no StorageClass uses `rancher.io/local-path` and
       # `controlplane.storageclass.name` is empty.
@@ -989,10 +1003,17 @@ controlplane:
     # -- Installs the FoundationDB CRDs. Turn it off only when the CRDs are installed separately.
     installCRDs: true
     # redundancyMode controls FDB coordinator count:
+    # "single" = 1 coordinator (a one-node cluster; tolerates no failure)
     # "double" = 3 coordinators (suitable for 3 workers, tolerates 1 failure)
     # "triple" = 5 coordinators (suitable for 5+ workers, tolerates 2 failures)
+    # It sets the count a fresh install starts with. A running control plane
+    # moves between them by editing spec.source.local.foundationDB.replicas on
+    # the ControlPlane (1, 3, or 5), or by changing this value and upgrading.
+    # An upgrade that leaves this value as it was keeps the count the
+    # ControlPlane has. A render that cannot read the cluster (`helm template`,
+    # GitOps tools) cannot see that count, and renders this value's.
     # -- `double` runs 3 FoundationDB coordinators and tolerates one failure. `triple` runs 5 and
-    # tolerates two.
+    # tolerates two. `single` runs 1, for a one-node cluster that grows later.
     redundancyMode: double
     # Which workers the database's own processes run on. Empty leaves them with
     # the rest of the control plane, wherever controlplane.nodeSelector put it.
@@ -1042,21 +1063,6 @@ controlplane:
       # beside the management API.
       # -- Adds the Prometheus scrape job and the Grafana dashboard for the FoundationDB exporter.
       enabled: true
-
-# How a volume's move is raised. The operator raises one when the rebalancer
-# moves a volume off a hot node, when a node is drained, and when a claim is
-# pinned to a node it is not on.
-#
-# The redesigned PersistentVolumeOps is the default and the registered
-# VolumeMigration is opt-in. Turn the registered kind back on for an upgrade,
-# and only for as long as the migrations already raised against it take to
-# drain: a rename and a scope change make a new CRD rather than a new version,
-# so an in-flight migration cannot be carried across and is left to finish on
-# the kind it started on.
-volumeMigration:
-  # -- Re-enables the legacy `VolumeMigration` kind instead of `PersistentVolumeOps`. Only needed while
-  # migrations raised against it drain after an upgrade.
-  legacy: false
 
 # The CSI link: the CSI node and controller pods dial the operator and hold the
 # connection open, so the operator can query a node's storage state without
@@ -1627,10 +1633,22 @@ tls:
   # registration, and volume record, so plaintext is a deployment's decision to
   # state rather than the one it reaches by leaving a value alone.
   #
-  # It requires cert-manager, the only issuer: the chart refuses to render where
-  # cert-manager.io/v1 is not served. A cluster without it sets this to false.
-  # -- Encrypts control plane traffic with TLS. The render fails when cert-manager is
-  # unavailable, so a cluster without it sets this to `false`.
+  # It requires cert-manager, the only issuer. Where cert-manager.io/v1 is not
+  # served, the standalone profile's operator installs it
+  # (controlplane.local.prerequisites.installCertManager) and then issues the
+  # certificates itself: the release renders no cert-manager object, and the
+  # operator's admission webhooks start on a self-signed certificate until a
+  # later `helm upgrade` or GitOps sync finds cert-manager served. Every other
+  # case refuses to render: installCertManager set to false, a profile with no
+  # control plane of its own, or a Control Center reading the control plane over
+  # mutual TLS, whose client certificate only this chart issues.
+  #
+  # `helm template` reads no cluster and sees cert-manager only when it is passed
+  # `--api-versions cert-manager.io/v1`; Argo CD passes the destination
+  # cluster's API versions the same way.
+  # -- Encrypts control plane traffic with TLS. Where cert-manager is unavailable, the render
+  # succeeds only when the operator installs it (`controlplane.local.prerequisites.installCertManager`
+  # with the `standalone` profile); otherwise install cert-manager or set this to `false`.
   enabled: true
 
   # Names a ClusterIssuer used to mint the chart's own CA Certificate.
@@ -1644,8 +1662,8 @@ tls:
     cluster-issuer: selfsigned
 
   # Mutual TLS (clients present and verify certificates). On by default, with
-  # tls.enabled: the chart issues a client certificate for each of the
-  # operator, the two CSI plugins, Prometheus, and FoundationDB's peers, so
+  # tls.enabled: a client certificate is issued for each of the operator, the
+  # two CSI plugins, Prometheus, and FoundationDB's peers, so
   # there is nothing left for a deployment to provision before it can be
   # required.
   # -- Requires client certificates (mutual TLS) and issues them for the operator, the CSI plugins,

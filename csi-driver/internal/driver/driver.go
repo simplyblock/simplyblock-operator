@@ -65,6 +65,7 @@ import (
 	"github.com/simplyblock/csi-driver/internal/csi/node"
 	"github.com/simplyblock/csi-driver/internal/csilink"
 	"github.com/simplyblock/csi-driver/internal/guardian"
+	"github.com/simplyblock/csi-driver/internal/keyrotation"
 	sbkube "github.com/simplyblock/csi-driver/internal/kubernetes"
 	"github.com/simplyblock/csi-driver/internal/reconnect"
 )
@@ -437,6 +438,7 @@ func startNodeServer(
 	}
 
 	go reconnect.MonitorConnection(markBroken(podGuardian), manager, cd.GetName(), nodeName)
+	go keyrotation.New().Run(context.Background())
 	go node.KeepLayoutsPrimed(context.Background(), cd.GetName(), node.NewLayoutReporter(kubeClient, nodeName))
 
 	go advertiseVDOCapability(kubeClient, nodeName)

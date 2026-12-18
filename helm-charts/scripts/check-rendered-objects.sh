@@ -14,12 +14,12 @@ fail=0
 
 # The capabilities a cluster-less render has to be told about.
 #
-# TLS is on by default and the chart refuses a cluster that does not serve
-# cert-manager's API, which is the right refusal at install time and an
-# impossible one here: `helm template` asks no cluster anything, so the guard
-# fires on every render. Stating the capability is what a renderer with a
-# cluster behind it does, and without it every profile below reads as a render
-# failure rather than as the objects it is meant to check.
+# TLS is on by default, and the chart refuses a cluster that does not serve
+# cert-manager's API unless the operator installs it, which only the standalone
+# profile's does. `helm template` asks no cluster anything, so without the
+# capability every other profile below reads as a render failure rather than as
+# the objects it is meant to check. Stating it is what a renderer with a cluster
+# behind it does.
 CAPABILITIES=(--api-versions cert-manager.io/v1)
 
 # Objects every profile renders, as `Kind/name`: the operator and what a CSI

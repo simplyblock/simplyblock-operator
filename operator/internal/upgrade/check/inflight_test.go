@@ -16,6 +16,7 @@ import (
 
 	simplyblockv1alpha1 "github.com/simplyblock/simplyblock-operator/api/v1alpha1"
 	"github.com/simplyblock/simplyblock-operator/internal/upgrade"
+	"github.com/simplyblock/simplyblock-operator/internal/upgrade/retired"
 )
 
 func nodeOpsIn(name string, phase simplyblockv1alpha1.StorageNodeOpsPhase) *simplyblockv1alpha1.StorageNodeOps {
@@ -26,8 +27,8 @@ func nodeOpsIn(name string, phase simplyblockv1alpha1.StorageNodeOpsPhase) *simp
 	return ops
 }
 
-func migrationAtPhase(name string, phase simplyblockv1alpha1.VolumeMigrationPhase) *simplyblockv1alpha1.VolumeMigration {
-	migration := &simplyblockv1alpha1.VolumeMigration{
+func migrationAtPhase(name string, phase retired.VolumeMigrationPhase) *retired.VolumeMigration {
+	migration := &retired.VolumeMigration{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "simplyblock"},
 	}
 	migration.Status.Phase = phase
@@ -60,8 +61,8 @@ func TestInFlight_AFinishedOperationIsFine(t *testing.T) {
 	scope := scopeOver(t,
 		nodeOpsIn("done", simplyblockv1alpha1.StorageNodeOpsPhaseSucceeded),
 		nodeOpsIn("broke", simplyblockv1alpha1.StorageNodeOpsPhaseFailed),
-		migrationAtPhase("moved", simplyblockv1alpha1.VolumeMigrationPhaseCompleted),
-		migrationAtPhase("stopped", simplyblockv1alpha1.VolumeMigrationPhaseAborted),
+		migrationAtPhase("moved", retired.VolumeMigrationPhaseCompleted),
+		migrationAtPhase("stopped", retired.VolumeMigrationPhaseAborted),
 	)
 
 	if findings := runCheck(t, InFlight(), IDOperationsInFlight, scope); len(findings) != 0 {
@@ -82,7 +83,7 @@ func TestInFlight_AnObjectWithNoPhaseYetRefuses(t *testing.T) {
 
 func TestInFlight_ADrainInProgressRefuses(t *testing.T) {
 	set := nodeSet("set-a", "cluster-a")
-	set.Status.DrainCoordination = []simplyblockv1alpha1.NodeDrainState{
+	set.Status.DrainCoordination = []retired.NodeDrainState{
 		{Hostname: "worker-1", Phase: "draining"},
 		{Hostname: "worker-2", Phase: "complete"},
 	}
@@ -102,7 +103,7 @@ func TestInFlight_TheDrainPhasesAreMatchedInTheirOwnSpelling(t *testing.T) {
 	// where the Ops kinds use title case. A terminal check that only knew one
 	// spelling would refuse on every finished drain.
 	set := nodeSet("set-a", "cluster-a")
-	set.Status.DrainCoordination = []simplyblockv1alpha1.NodeDrainState{
+	set.Status.DrainCoordination = []retired.NodeDrainState{
 		{Hostname: "worker-1", Phase: "complete"},
 		{Hostname: "worker-2", Phase: "failed"},
 	}

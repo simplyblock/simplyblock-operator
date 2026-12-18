@@ -60,17 +60,47 @@ spec:
       nothing during a dry run or a template render, which renders the value.
       */}}
       {{- $live := dict }}
-      {{- if and .Values.upgrade.enabled .Release.IsUpgrade }}
-      {{- $live = lookup "storage.simplyblock.io/v1alpha2" "ControlPlane" .Release.Namespace .Values.controlplane.name }}
+      {{- if .Release.IsUpgrade }}
+      {{- $live = lookup "storage.simplyblock.io/v1alpha2" "ControlPlane" .Release.Namespace .Values.controlplane.name | default dict }}
       {{- end }}
-      {{- $liveImage := dig "spec" "source" "local" "image" "" ($live | default dict) }}
+      {{- $liveImage := "" }}
+      {{- if .Values.upgrade.enabled }}
+      {{- $liveImage = dig "spec" "source" "local" "image" "" $live }}
+      {{- end }}
       image: {{ $liveImage | default (printf "%s:%s" .Values.image.simplyblock.repository .Values.image.simplyblock.tag) | quote }}
       imagePullPolicy: "{{ .Values.image.simplyblock.pullPolicy }}"
+      {{- /*
+      The chart states the redundancy mode and the operator states the
+      coordinator count, and the two have to agree: triple redundancy needs
+      five coordinators, double needs three, and single, which is what a
+      one-node cluster starts on, is one.
+
+      An upgrade keeps the count the live ControlPlane has unless this release
+      changed redundancyMode. The operator applies this object with force
+      whenever it changes, which is every chart version, and the operator
+      scales the database to whatever count it carries: rendering the mode's
+      count every time would undo a count changed on the ControlPlane, and
+      shrink a seed grown from one coordinator to three back to one. Whether
+      redundancyMode changed is read from the ControlPlane the previous release
+      rendered, which the bootstrap ConfigMap still holds while this one is
+      rendered. Without that record the live count is kept, which scales
+      nothing. lookup answers nothing during a dry run or a template render,
+      which renders the mode's count.
+      */}}
+      {{- $mode := .Values.controlplane.foundationdb.redundancyMode | default "double" }}
+      {{- $replicas := 3 }}
+      {{- if eq $mode "triple" }}{{ $replicas = 5 }}{{ else if eq $mode "single" }}{{ $replicas = 1 }}{{ end }}
+      {{- $liveReplicas := dig "spec" "source" "local" "foundationDB" "replicas" 0 $live | int }}
+      {{- if $liveReplicas }}
+      {{- $previous := lookup "v1" "ConfigMap" .Release.Namespace "simplyblock-bootstrap-objects" | default dict }}
+      {{- $previousControlPlane := dig "data" "controlplane.yaml" "" $previous | fromYaml }}
+      {{- $previousReplicas := dig "spec" "source" "local" "foundationDB" "replicas" 0 $previousControlPlane | int }}
+      {{- if or (not $previousReplicas) (eq $previousReplicas $replicas) }}
+      {{- $replicas = $liveReplicas }}
+      {{- end }}
+      {{- end }}
       foundationDB:
-        # The chart states the redundancy mode and the operator states the
-        # coordinator count, and the two have to agree: triple redundancy needs
-        # five coordinators and double needs three.
-        replicas: {{ if eq (.Values.controlplane.foundationdb.redundancyMode | default "double") "triple" }}5{{ else }}3{{ end }}
+        replicas: {{ $replicas }}
         {{- if .Values.controlplane.storageclass.name }}
         storageClassName: {{ .Values.controlplane.storageclass.name }}
         {{- end }}

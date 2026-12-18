@@ -289,3 +289,24 @@ func TestAWideStripeIsNotActivatedOverTooFewDomains(t *testing.T) {
 		t.Errorf("the hold emitted no %s; events: %+v", FailureDomainNotReady, rec.events)
 	}
 }
+
+// A cluster an activation left degraded is a cluster the activation brought
+// up: a single-node seed is reported degraded, with the reason, until its
+// third node has joined, and any cluster is while a node of it is down. The
+// operation is complete rather than waiting out its deadline on a cluster that
+// is serving.
+func TestAnActivationThatLeftTheClusterDegradedIsComplete(t *testing.T) {
+	api := clusterReadingAt(utils.ClusterStatusDegraded)
+	r := activationRig(t, api, &recorder{}, newTestOps(simplyblockv1alpha2.StorageClusterOpsActionActivate,
+		awaitingActivation(time.Minute, 2*time.Minute)))
+
+	ops, _ := reconcileOps(t, r, 3)
+	if api.activateCalls != 0 {
+		t.Errorf("the control plane was asked to activate %d times, want 0 on a degraded cluster",
+			api.activateCalls)
+	}
+	if ops.Status.Phase != simplyblockv1alpha2.StorageClusterOpsPhaseSucceeded {
+		t.Errorf("phase = %q, want Succeeded on a cluster the activation brought up degraded (message: %s)",
+			ops.Status.Phase, ops.Status.Message)
+	}
+}

@@ -30,10 +30,12 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/simplyblock/atlas/statemachine"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/deviceclaim"
 )
 
 // perform runs one step of one action and reports whether it has finished.
@@ -122,14 +124,28 @@ func (r *StorageNodeOpsReconciler) request(
 				"shut the node down first, or set spec.force",
 				ops.Spec.NodeRef, reading.Status)
 		}
+		// The devices the restart adds are listed on the node once it is back
+		// (await), not here: the control plane may still refuse them.
 		params, err := r.withDesiredImages(ctx, ops, RestartParams{
 			Force:          force,
 			ReattachVolume: boolValue(ops.Spec.ReattachVolume),
+			NewSsdPcie:     addedDevices(ops),
 		})
 		if err != nil {
 			return false, err
 		}
 		call = func() error {
+			if added := params.NewSsdPcie; len(added) > 0 {
+				node, err := r.node(ctx, ops)
+				if err != nil {
+					return err
+				}
+				if err := r.refuseClaimedDevices(ctx, node, node.Spec.WorkerNode,
+					deviceclaim.Listing(added), "the restart would add "+strings.Join(added, ", "),
+					"The restart was not issued. Delete the other cluster's node that claims them, or add other devices"); err != nil {
+					return err
+				}
+			}
 			return answered(r.API.RestartNode(ctx, clusterID, nodeID, params),
 				ActionDeferred, "the restart of node "+ops.Spec.NodeRef, "")
 		}
@@ -203,7 +219,33 @@ func (r *StorageNodeOpsReconciler) await(
 	if !ok {
 		return false, fatalf("action %s declares no completion condition", ops.Spec.Action)
 	}
-	return reading.Status == wanted, nil
+	if reading.Status != wanted {
+		return false, nil
+	}
+	// A restart back online took the devices it added: the control plane checks
+	// them before it stops the node, and drops a restart it refuses. Only now
+	// are they listed, so the node's pod configures them at its next start. A
+	// device listed before the call stayed on the list whatever the control
+	// plane made of it. Listing is idempotent, so a pass that crashed after it
+	// lists nothing new.
+	if ops.Spec.Action == simplyblockv1alpha2.StorageNodeOpsActionRestart {
+		if added := addedDevices(ops); len(added) > 0 {
+			node, err := r.node(ctx, ops)
+			if err != nil {
+				return false, err
+			}
+			if err := r.refuseClaimedDevices(ctx, node, node.Spec.WorkerNode, deviceclaim.Listing(added),
+				"node "+node.Name+" is back online with "+strings.Join(added, ", "),
+				"They are not listed in its spec.config.deviceNames, so its next start does not "+
+					"configure them. Delete the other cluster's node that claims them, then restart with them again"); err != nil {
+				return false, err
+			}
+		}
+		if err := r.listNodeDevices(ctx, ops, addedDevices(ops)); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
 // awaitDeparture is the first of a restart's two waits: the node has left

@@ -3,13 +3,12 @@
 
 // A drain's fan-out, and what carries it.
 //
-// The drain decides which volumes move where. Which kind carries a move is the
-// deployment's, and the difference between the two is not cosmetic: a namespaced
-// VolumeMigration can be owned by the operation that raised it, and a
-// cluster-scoped PersistentVolumeOps cannot — Kubernetes treats a namespaced
-// owner of a cluster-scoped object as unresolvable and garbage-collects the
-// dependent, which here would delete the migration mid-copy. The creator moves
-// into the spec instead, and the cascade becomes this controller's own.
+// The drain decides which volumes move where, and each move is a cluster-scoped
+// PersistentVolumeOps. A namespaced drain cannot own it: Kubernetes treats a
+// namespaced owner of a cluster-scoped object as unresolvable and
+// garbage-collects the dependent, which here would delete the migration
+// mid-copy. The creator moves into the spec instead, and the cascade becomes
+// this controller's own.
 //
 // design-storagenode.md §8.4 and design-persistentvolumeops.md §11.1.
 
@@ -25,7 +24,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	simplyblockv1alpha1 "github.com/simplyblock/simplyblock-operator/api/v1alpha1"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/testsupport"
 	vmigration "github.com/simplyblock/simplyblock-operator/internal/volumemigration"
@@ -84,7 +82,7 @@ func aFanOut(t *testing.T, mover func(client.Client, *runtime.Scheme) vmigration
 // UID, which is what separates one drain from a later drain of the same name.
 func TestTheFanOutRecordsItsCreatorWithoutOwningTheOperation(t *testing.T) {
 	r, apiClient := aFanOut(t, func(c client.Client, s *runtime.Scheme) vmigration.Mover {
-		return vmigration.NewMover(c, s, false)
+		return vmigration.NewMover(c, s)
 	})
 
 	err := r.createMigration(context.Background(), aRemoveOpsWithUID(),
@@ -123,67 +121,27 @@ func TestTheFanOutRecordsItsCreatorWithoutOwningTheOperation(t *testing.T) {
 	}
 }
 
-// TestTheLegacyFanOutIsStillOwnedByItsDrain. With the registered kind turned
-// back on, the move is namespaced and the owner reference is what cascades, as
-// it always did.
-func TestTheLegacyFanOutIsStillOwnedByItsDrain(t *testing.T) {
-	r, apiClient := aFanOut(t, func(c client.Client, s *runtime.Scheme) vmigration.Mover {
-		return vmigration.NewMover(c, s, true)
-	})
-
-	err := r.createMigration(context.Background(), aRemoveOpsWithUID(),
-		migrationName(aDrainedNodeID, "pv-1"), aDrainedNodeID,
-		managedVolume{PVName: "pv-1", VolumeUUID: "volume-uuid"}, aPeerNodeID)
-	if err != nil {
-		t.Fatalf("raising the move: %v", err)
-	}
-
-	var migrations simplyblockv1alpha1.VolumeMigrationList
-	if err := apiClient.List(context.Background(), &migrations); err != nil {
-		t.Fatal(err)
-	}
-	if len(migrations.Items) != 1 {
-		t.Fatalf("raised %d migrations, want 1", len(migrations.Items))
-	}
-	migration := migrations.Items[0]
-
-	if len(migration.OwnerReferences) != 1 || migration.OwnerReferences[0].UID != aDrainUID {
-		t.Errorf("owner references = %v, want the drain that raised it",
-			migration.OwnerReferences)
-	}
-	if migration.Spec.TargetNodeUUID != "peer-uuid" {
-		t.Errorf("target = %q, want the backend UUID the registered kind takes",
-			migration.Spec.TargetNodeUUID)
-	}
-}
-
 // TestTheFanOutIsFoundAgainByItsLabel, which is what makes the drain's progress
 // count and its cascade possible at all.
 func TestTheFanOutIsFoundAgainByItsLabel(t *testing.T) {
-	for name, legacy := range map[string]bool{"PersistentVolumeOps": false, "VolumeMigration": true} {
-		t.Run(name, func(t *testing.T) {
-			r, _ := aFanOut(t, func(c client.Client, s *runtime.Scheme) vmigration.Mover {
-				return vmigration.NewMover(c, s, legacy)
-			})
-			ops := aRemoveOpsWithUID()
+	r, _ := aFanOut(t, vmigration.NewMover)
+	ops := aRemoveOpsWithUID()
 
-			if err := r.createMigration(context.Background(), ops,
-				migrationName(aDrainedNodeID, "pv-1"), aDrainedNodeID,
-				managedVolume{PVName: "pv-1", VolumeUUID: "volume-uuid"}, aPeerNodeID); err != nil {
-				t.Fatal(err)
-			}
+	if err := r.createMigration(context.Background(), ops,
+		migrationName(aDrainedNodeID, "pv-1"), aDrainedNodeID,
+		managedVolume{PVName: "pv-1", VolumeUUID: "volume-uuid"}, aPeerNodeID); err != nil {
+		t.Fatal(err)
+	}
 
-			moves, err := r.migrationsOf(context.Background(), ops, aDrainedNodeID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(moves) != 1 {
-				t.Fatalf("found %d moves, want the one that was raised", len(moves))
-			}
-			if moves[0].PVName != "pv-1" {
-				t.Errorf("the move names volume %q", moves[0].PVName)
-			}
-		})
+	moves, err := r.migrationsOf(context.Background(), ops, aDrainedNodeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(moves) != 1 {
+		t.Fatalf("found %d moves, want the one that was raised", len(moves))
+	}
+	if moves[0].PVName != "pv-1" {
+		t.Errorf("the move names volume %q", moves[0].PVName)
 	}
 }
 

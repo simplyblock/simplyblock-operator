@@ -18,6 +18,7 @@ import (
 	atlaskube "github.com/simplyblock/atlas/kube"
 	simplyblockv1alpha1 "github.com/simplyblock/simplyblock-operator/api/v1alpha1"
 	"github.com/simplyblock/simplyblock-operator/internal/upgrade"
+	"github.com/simplyblock/simplyblock-operator/internal/upgrade/retired"
 )
 
 // Rule is one derived identifier: the formula, and what a cluster feeds it.
@@ -95,20 +96,20 @@ func pools(s *upgrade.Scope) []*simplyblockv1alpha1.StoragePool {
 	return upgrade.Typed[*simplyblockv1alpha1.StoragePool](s.Graph, poolGVK)
 }
 
-func nodeSets(s *upgrade.Scope) []*simplyblockv1alpha1.StorageNodeSet {
-	return upgrade.Typed[*simplyblockv1alpha1.StorageNodeSet](s.Graph, nodeSetGVK)
+func nodeSets(s *upgrade.Scope) []*retired.StorageNodeSet {
+	return upgrade.Typed[*retired.StorageNodeSet](s.Graph, nodeSetGVK)
 }
 
 func nodes(s *upgrade.Scope) []*simplyblockv1alpha1.StorageNode {
 	return upgrade.Typed[*simplyblockv1alpha1.StorageNode](s.Graph, nodeGVK)
 }
 
-func restores(s *upgrade.Scope) []*simplyblockv1alpha1.BackupRestore {
-	return upgrade.Typed[*simplyblockv1alpha1.BackupRestore](s.Graph, restoreGVK)
+func restores(s *upgrade.Scope) []*retired.BackupRestore {
+	return upgrade.Typed[*retired.BackupRestore](s.Graph, restoreGVK)
 }
 
-func imports(s *upgrade.Scope) []*simplyblockv1alpha1.BackupImport {
-	return upgrade.Typed[*simplyblockv1alpha1.BackupImport](s.Graph, importGVK)
+func imports(s *upgrade.Scope) []*retired.BackupImport {
+	return upgrade.Typed[*retired.BackupImport](s.Graph, importGVK)
 }
 
 // claims are the PersistentVolumeClaims, which live in the namespace of the
