@@ -37,22 +37,6 @@ func Operator() (string, error) {
 	return operator, nil
 }
 
-// SiblingOfOperator is repository at the operator's own registry and tag.
-//
-// It fails when Env is unset or names no tag, and the error says which, so a
-// caller can wrap it with what the image was for.
-func SiblingOfOperator(repository string) (string, error) {
-	operator := os.Getenv(Env)
-	if operator == "" {
-		return "", fmt.Errorf("%s is unset", Env)
-	}
-	sibling, err := Sibling(operator, repository)
-	if err != nil {
-		return "", fmt.Errorf("%s=%q cannot be turned into a %s image: %w", Env, operator, repository, err)
-	}
-	return sibling, nil
-}
-
 // Sibling rewrites a reference to name a different repository in the same
 // registry at the same tag.
 //
