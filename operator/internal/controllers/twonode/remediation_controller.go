@@ -70,6 +70,9 @@ type RemediationReconciler struct {
 func (r *RemediationReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	var rem simplyblockv1alpha2.StorageFenceRemediation
 	if err := r.Get(ctx, req.NamespacedName, &rem); err != nil {
+		if apierrors.IsNotFound(err) {
+			forgetRemediation(req.Name)
+		}
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	nodeName := rem.Annotations[AnnoRemediationNodeName]
@@ -81,6 +84,7 @@ func (r *RemediationReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		if err := r.removeTaint(ctx, &rem, nodeName); err != nil {
 			return ctrl.Result{}, err
 		}
+		forgetRemediation(rem.Name)
 		if controllerutil.RemoveFinalizer(&rem, RemediationFinalizer) {
 			return ctrl.Result{}, r.Update(ctx, &rem)
 		}
@@ -274,11 +278,14 @@ func (r *RemediationReconciler) writeStatus(
 	meta.SetStatusCondition(&st.Conditions, metav1.Condition{Type: simplyblockv1alpha2.RemediationConditionSucceeded,
 		Status: succeeded, Reason: reason, Message: msg, ObservedGeneration: rem.Generation})
 	if statusEqual(base.Status, rem.Status) {
+		// Nothing to write, but a restarted operator's gauges are empty.
+		recordRemediation(rem.Name, nodeName, phase)
 		return nil
 	}
 	if err := r.Status().Patch(ctx, rem, client.MergeFrom(base)); err != nil {
 		return err
 	}
+	recordRemediation(rem.Name, nodeName, phase)
 	r.emit(rem, nodeName, ev)
 	return nil
 }

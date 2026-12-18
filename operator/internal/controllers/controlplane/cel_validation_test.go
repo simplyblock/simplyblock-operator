@@ -475,3 +475,106 @@ func TestControlPlaneOpsCELFreezesTheWorker(t *testing.T) {
 		}
 	})
 }
+
+// A receiver names exactly one channel. None is a receiver that delivers
+// nowhere while looking configured, and two is a receiver whose AlertmanagerConfig
+// would carry an integration nobody can tell was meant.
+func TestControlPlaneCELChecksAlertReceivers(t *testing.T) {
+	apiClient := apiServer(t)
+	slack := &simplyblockv1alpha2.SlackAlertReceiver{
+		WebhookURL: simplyblockv1alpha2.AlertSecretKeyRef{Name: "slack-webhook", Key: "url"},
+	}
+	teams := &simplyblockv1alpha2.MSTeamsAlertReceiver{
+		WebhookURL: simplyblockv1alpha2.AlertSecretKeyRef{Name: "teams-webhook", Key: "url"},
+	}
+
+	for _, tc := range []struct {
+		name       string
+		receiver   simplyblockv1alpha2.AlertReceiver
+		wantReason string
+	}{
+		{name: "one channel", receiver: simplyblockv1alpha2.AlertReceiver{Name: "oncall", Slack: slack}},
+		{
+			name:     "named severities",
+			receiver: simplyblockv1alpha2.AlertReceiver{Name: "oncall", Severities: []string{"critical"}, MSTeams: teams},
+		},
+		{
+			name:       "no channel",
+			receiver:   simplyblockv1alpha2.AlertReceiver{Name: "oncall"},
+			wantReason: "exactly one of slack, msteams, email, pagerduty and webhook",
+		},
+		{
+			name:       "two channels",
+			receiver:   simplyblockv1alpha2.AlertReceiver{Name: "oncall", Slack: slack, MSTeams: teams},
+			wantReason: "exactly one of slack, msteams, email, pagerduty and webhook",
+		},
+		{
+			name:       "a severity no rule fires with",
+			receiver:   simplyblockv1alpha2.AlertReceiver{Name: "oncall", Severities: []string{"page"}, Slack: slack},
+			wantReason: "severities[0]",
+		},
+		{
+			name:       "a name that cannot name an object",
+			receiver:   simplyblockv1alpha2.AlertReceiver{Name: "On Call", Slack: slack},
+			wantReason: "name",
+		},
+		{
+			name: "a webhook Secret with no key",
+			receiver: simplyblockv1alpha2.AlertReceiver{Name: "oncall", Slack: &simplyblockv1alpha2.SlackAlertReceiver{
+				WebhookURL: simplyblockv1alpha2.AlertSecretKeyRef{Name: "slack-webhook"},
+			}},
+			wantReason: "webhookURL.key",
+		},
+		{
+			name: "a smarthost without a port",
+			receiver: simplyblockv1alpha2.AlertReceiver{Name: "mail", Email: &simplyblockv1alpha2.EmailAlertReceiver{
+				To: "a@example.com", From: "b@example.com", Smarthost: "smtp.example.com",
+			}},
+			wantReason: "smarthost",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cp := &simplyblockv1alpha2.ControlPlane{
+				ObjectMeta: metav1.ObjectMeta{Name: SingletonName, Namespace: freshNamespace(t, apiClient)},
+				Spec: simplyblockv1alpha2.ControlPlaneSpec{Source: simplyblockv1alpha2.ControlPlaneSource{
+					Local: &simplyblockv1alpha2.LocalControlPlane{
+						Image: testImage,
+						Alerting: &simplyblockv1alpha2.ControlPlaneAlerting{
+							Receivers: []simplyblockv1alpha2.AlertReceiver{tc.receiver},
+						},
+					},
+				}},
+			}
+			err := apiClient.Create(context.Background(), cp)
+			switch {
+			case tc.wantReason == "" && err != nil:
+				t.Fatalf("a legal receiver was denied: %v", err)
+			case tc.wantReason != "" && err == nil:
+				t.Fatal("the receiver was admitted")
+			case tc.wantReason != "" && !strings.Contains(err.Error(), tc.wantReason):
+				t.Errorf("denied with %q, want %q", err, tc.wantReason)
+			}
+		})
+	}
+}
+
+func TestControlPlaneCELRefusesTwoReceiversOfOneName(t *testing.T) {
+	apiClient := apiServer(t)
+	slack := &simplyblockv1alpha2.SlackAlertReceiver{
+		WebhookURL: simplyblockv1alpha2.AlertSecretKeyRef{Name: "slack-webhook", Key: "url"},
+	}
+	cp := &simplyblockv1alpha2.ControlPlane{
+		ObjectMeta: metav1.ObjectMeta{Name: SingletonName, Namespace: freshNamespace(t, apiClient)},
+		Spec: simplyblockv1alpha2.ControlPlaneSpec{Source: simplyblockv1alpha2.ControlPlaneSource{
+			Local: &simplyblockv1alpha2.LocalControlPlane{
+				Image: testImage,
+				Alerting: &simplyblockv1alpha2.ControlPlaneAlerting{Receivers: []simplyblockv1alpha2.AlertReceiver{
+					{Name: "oncall", Slack: slack}, {Name: "oncall", Slack: slack},
+				}},
+			},
+		}},
+	}
+	if err := apiClient.Create(context.Background(), cp); err == nil {
+		t.Error("two receivers named oncall were admitted, and they would write one AlertmanagerConfig")
+	}
+}

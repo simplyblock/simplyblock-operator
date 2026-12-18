@@ -46,6 +46,10 @@ const (
 	// ComponentPrometheus keeps the metrics the control plane pushes.
 	ComponentPrometheus = "simplyblock-prometheus"
 
+	// ComponentAlertmanager is the Alertmanager Prometheus sends its alerts to:
+	// its pods' app label, its Service, and its disruption budget.
+	ComponentAlertmanager = "simplyblock-alertmanager"
+
 	// ComponentFDBCluster is the FoundationDBCluster, whose readiness is that
 	// resource's own report rather than a replica count: a cluster at two of
 	// three coordinators is serving and a count cannot say so.

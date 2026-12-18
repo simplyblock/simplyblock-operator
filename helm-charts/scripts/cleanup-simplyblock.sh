@@ -172,8 +172,8 @@ for o in json.load(sys.stdin).get("items", []):
         fi
         nsarg=()
         [[ "$ns" != _ ]] && nsarg=(-n "$ns")
-        $KUBECTL delete "$kind" "$name" "${nsarg[@]}" --ignore-not-found --timeout=60s >/dev/null 2>&1 || \
-            warn "  Could not delete $kind $name ${nsarg[*]}"
+        $KUBECTL delete "$kind" "$name" ${nsarg[@]+"${nsarg[@]}"} --ignore-not-found --timeout=60s >/dev/null 2>&1 || \
+            warn "  Could not delete $kind $name ${nsarg[*]+${nsarg[*]}}"
     done
 }
 
@@ -568,9 +568,9 @@ fi
 # deletes, and step 5b keeps the prometheus-operator while these remain. The
 # StatefulSet and its Secrets are owned by the Prometheus resource and follow it.
 if $KUBECTL api-resources --api-group=monitoring.coreos.com -o name 2>/dev/null | grep -q '^prometheuses\.'; then
-    section "Removing the Prometheus resource, its monitors and its rules"
+    section "Removing the Prometheus and Alertmanager resources, their monitors, rules and configurations"
     # One kind at a time: an older prometheus-operator serves no ScrapeConfig.
-    for kind in prometheuses scrapeconfigs servicemonitors podmonitors prometheusrules; do
+    for kind in prometheuses alertmanagers alertmanagerconfigs scrapeconfigs servicemonitors podmonitors prometheusrules; do
         $KUBECTL delete "$kind.monitoring.coreos.com" --all -n "$NAMESPACE" \
             --ignore-not-found --timeout=60s >/dev/null 2>&1 || true
     done
@@ -837,9 +837,9 @@ PY
 while read -r kind ns name; do
     [[ -z "$kind" ]] && continue
     nsarg=(); [[ "$ns" != _ ]] && nsarg=(-n "$ns")
-    info "  Deleting $kind $name ${nsarg[*]}..."
-    $KUBECTL delete "$kind" "$name" "${nsarg[@]}" --ignore-not-found --timeout=60s >/dev/null 2>&1 || \
-        warn "  Could not delete $kind $name ${nsarg[*]}"
+    info "  Deleting $kind $name ${nsarg[*]+${nsarg[*]}}..."
+    $KUBECTL delete "$kind" "$name" ${nsarg[@]+"${nsarg[@]}"} --ignore-not-found --timeout=60s >/dev/null 2>&1 || \
+        warn "  Could not delete $kind $name ${nsarg[*]+${nsarg[*]}}"
 done <<< "$sweep"
 
 # ---------------------------------------------------------------------------

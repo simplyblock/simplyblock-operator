@@ -63,6 +63,150 @@ spec:
                               type: string
                           type: object
                           x-kubernetes-map-type: atomic
+                        alerting:
+                          properties:
+                            configSecretRef:
+                              properties:
+                                name:
+                                  default: ""
+                                  type: string
+                              type: object
+                              x-kubernetes-map-type: atomic
+                            receivers:
+                              items:
+                                properties:
+                                  email:
+                                    properties:
+                                      authPassword:
+                                        properties:
+                                          key:
+                                            minLength: 1
+                                            type: string
+                                          name:
+                                            minLength: 1
+                                            type: string
+                                        required:
+                                          - key
+                                          - name
+                                        type: object
+                                      authUsername:
+                                        type: string
+                                      from:
+                                        minLength: 1
+                                        type: string
+                                      requireTLS:
+                                        type: boolean
+                                      smarthost:
+                                        pattern: ^[^:\s]+:[0-9]+$
+                                        type: string
+                                      to:
+                                        minLength: 1
+                                        type: string
+                                    required:
+                                      - from
+                                      - smarthost
+                                      - to
+                                    type: object
+                                  msteams:
+                                    properties:
+                                      webhookURL:
+                                        properties:
+                                          key:
+                                            minLength: 1
+                                            type: string
+                                          name:
+                                            minLength: 1
+                                            type: string
+                                        required:
+                                          - key
+                                          - name
+                                        type: object
+                                    required:
+                                      - webhookURL
+                                    type: object
+                                  name:
+                                    maxLength: 40
+                                    minLength: 1
+                                    pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                                    type: string
+                                  pagerduty:
+                                    properties:
+                                      routingKey:
+                                        properties:
+                                          key:
+                                            minLength: 1
+                                            type: string
+                                          name:
+                                            minLength: 1
+                                            type: string
+                                        required:
+                                          - key
+                                          - name
+                                        type: object
+                                    required:
+                                      - routingKey
+                                    type: object
+                                  sendResolved:
+                                    type: boolean
+                                  severities:
+                                    items:
+                                      enum:
+                                        - critical
+                                        - warning
+                                      type: string
+                                    type: array
+                                    x-kubernetes-list-type: set
+                                  slack:
+                                    properties:
+                                      channel:
+                                        type: string
+                                      webhookURL:
+                                        properties:
+                                          key:
+                                            minLength: 1
+                                            type: string
+                                          name:
+                                            minLength: 1
+                                            type: string
+                                        required:
+                                          - key
+                                          - name
+                                        type: object
+                                    required:
+                                      - webhookURL
+                                    type: object
+                                  webhook:
+                                    properties:
+                                      url:
+                                        properties:
+                                          key:
+                                            minLength: 1
+                                            type: string
+                                          name:
+                                            minLength: 1
+                                            type: string
+                                        required:
+                                          - key
+                                          - name
+                                        type: object
+                                    required:
+                                      - url
+                                    type: object
+                                required:
+                                  - name
+                                type: object
+                                x-kubernetes-validations:
+                                  - message: a receiver sets exactly one of slack, msteams, email, pagerduty and webhook
+                                    rule: '[has(self.slack), has(self.msteams), has(self.email), has(self.pagerduty), has(self.webhook)].filter(x, x).size() == 1'
+                              maxItems: 16
+                              type: array
+                              x-kubernetes-list-map-keys:
+                                - name
+                              x-kubernetes-list-type: map
+                          type: object
+                          x-kubernetes-validations:
+                            - message: configSecretRef.name must not be empty
+                              rule: '!has(self.configSecretRef) || (has(self.configSecretRef.name) && size(self.configSecretRef.name) > 0)'
                         eksRoleARN:
                           pattern: ^arn:aws[a-zA-Z0-9-]*:iam::[0-9]{12}:role/.+$
                           type: string
