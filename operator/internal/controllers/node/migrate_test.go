@@ -807,6 +807,77 @@ func TestATargetRebootingIntoTheStoragePlaneIsWaitedOn(t *testing.T) {
 	}
 }
 
+// aNodeOfTheClusterOn is another node of the operation's cluster, on worker.
+func aNodeOfTheClusterOn(name, worker string) *simplyblockv1alpha2.StorageNode {
+	return &simplyblockv1alpha2.StorageNode{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: opsNamespace},
+		Spec:       simplyblockv1alpha2.StorageNodeSpec{ClusterRef: opsCluster, WorkerNode: worker},
+	}
+}
+
+// A worker that already hosts a node of the cluster carries the storage-plane
+// label too. Not Ready, it is down rather than rebooting into the storage
+// plane, and the operation ends instead of waiting out its deadline.
+func TestADownTargetThatHostsANodeOfTheClusterIsRefused(t *testing.T) {
+	target := aWorker(opsTarget, false)
+	target.Labels = map[string]string{atlaskube.LabelStorageNodeSet: opsCluster}
+	r, _ := anOpsWorld(t, aControlPlane(), target, aNodeOfTheClusterOn("a-peer", opsTarget))
+
+	_, err := performing(t, r, aRelocation(), stepPreparing)
+
+	var fatal *terminalStepError
+	if !errors.As(err, &fatal) || !strings.Contains(err.Error(), "a-peer") {
+		t.Errorf("err = %v, want the terminal kind naming the node the target hosts", err)
+	}
+}
+
+// A target whose name begins like the name of a worker of the cluster cannot be
+// told from that worker by the host name the control plane reports, so a node
+// that came back on the other one would be promoted onto it. It is refused
+// before anything is written to it, the worker the node leaves included.
+func TestATargetSharingAHostnameWithAWorkerOfTheClusterIsRefused(t *testing.T) {
+	for name, other := range map[string]string{
+		"the worker the node leaves": "",
+		"another worker":             "vm12.site-a",
+	} {
+		t.Run(name, func(t *testing.T) {
+			target := "vm12.site-b"
+			objects := []client.Object{aWorker(target, true)}
+			if other != "" {
+				objects = append(objects, aNodeOfTheClusterOn("a-peer", other))
+			}
+			r, c := anOpsWorld(t, aControlPlane(), objects...)
+			if other == "" {
+				var node simplyblockv1alpha2.StorageNode
+				key := client.ObjectKey{Namespace: opsNamespace, Name: opsNodeName}
+				if err := c.Get(context.Background(), key, &node); err != nil {
+					t.Fatal(err)
+				}
+				node.Spec.WorkerNode = "vm12.site-a"
+				if err := c.Update(context.Background(), &node); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ops := aRelocation()
+			ops.Spec.Migrate.TargetWorkerNode = target
+
+			_, err := performing(t, r, ops, stepPreparing)
+
+			var fatal *terminalStepError
+			if !errors.As(err, &fatal) || !strings.Contains(err.Error(), "vm12.site-a") {
+				t.Fatalf("err = %v, want the terminal kind naming vm12.site-a", err)
+			}
+			var worker corev1.Node
+			if err := c.Get(context.Background(), client.ObjectKey{Name: target}, &worker); err != nil {
+				t.Fatal(err)
+			}
+			if worker.Labels[atlaskube.LabelStorageNodeSet] != "" {
+				t.Errorf("the target was labeled into the storage plane before the refusal")
+			}
+		})
+	}
+}
+
 // A target whose agent cannot start is waited on with the container and the
 // kubelet's reason in the message: the step said "waiting on Preparing" for its
 // whole fifteen minutes while the agent's init container was in a crash loop.

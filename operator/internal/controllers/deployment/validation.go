@@ -23,6 +23,8 @@ package deployment
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -114,7 +116,7 @@ func (r *ClusterDeploymentConfigReconciler) validate(
 
 	if found := workersSharingAHostname(config); len(found) > 0 {
 		findings = append(findings, finding{
-			reason: WorkerNotFound,
+			reason: WorkersShareAHostname,
 			message: fmt.Sprintf(
 				"workers %s share the first label of their names, which is the name a "+
 					"worker's storage node API is published under, so the control plane "+
@@ -259,21 +261,12 @@ func workersSharingAHostname(config *simplyblockv1alpha2.ClusterDeploymentConfig
 		}
 	}
 	var shared []string
-	for _, label := range sortedKeys(toSet(byLabel)) {
+	for _, label := range slices.Sorted(maps.Keys(byLabel)) {
 		if len(byLabel[label]) > 1 {
 			shared = append(shared, strings.Join(sortedKeys(byLabel[label]), " and "))
 		}
 	}
 	return shared
-}
-
-// toSet is the keys of a map of sets, as a set.
-func toSet(sets map[string]map[string]struct{}) map[string]struct{} {
-	keys := make(map[string]struct{}, len(sets))
-	for key := range sets {
-		keys[key] = struct{}{}
-	}
-	return keys
 }
 
 // conflictingAttachments reports groups that attach their storage nodes through

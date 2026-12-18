@@ -47,6 +47,7 @@ import (
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/deviceclaim"
+	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
 // performMigrateStep runs one step of the relocation.
@@ -111,10 +112,36 @@ func (r *StorageNodeOpsReconciler) migratePrepare(
 		}
 		return false, fmt.Errorf("read target worker %s: %w", target, err)
 	}
+
+	workers, err := r.clusterWorkers(ctx, node)
+	if err != nil {
+		return false, err
+	}
+	// Where the node landed is read from the host name the control plane
+	// reports, when its management address is not one Kubernetes lists
+	// (onWorker), and that name is the first label of the worker's. A target
+	// sharing it with a worker of the cluster, the one the node leaves among
+	// them, is one this operation cannot tell from that worker: a node that
+	// came back on the other one would be promoted and re-pointed onto the
+	// target. The name is also the one the worker's storage node API is
+	// published under, so the control plane could not reach the right agent
+	// either.
+	if other := workerSharingAHostname(target, workers); other != "" {
+		return false, fatalf("target worker %s and worker %s of this cluster share the first "+
+			"label of their names, which is the name the control plane knows a host by: give the "+
+			"Kubernetes nodes names that differ before the first dot", target, other)
+	}
+
 	if !workerReady(&worker) {
 		// A target this operation has put into the storage plane is one that
 		// is being made ready, and on OpenShift that takes it through a reboot.
-		// Not being Ready there is the preparation, and it is waited on.
+		// Not being Ready there is the preparation, and it is waited on. A
+		// worker that already hosts a node of the cluster carries the label as
+		// well, and it is not being prepared: it is down.
+		if hosted := workers[target]; len(hosted) > 0 {
+			return false, fatalf("target worker %s is not Ready, and it already hosts node(s) %s "+
+				"of this cluster", target, strings.Join(hosted, ", "))
+		}
 		if worker.Labels[atlaskube.LabelStorageNodeSet] != node.Spec.ClusterRef {
 			return false, fatalf("target worker %s is not Ready", target)
 		}
@@ -249,6 +276,15 @@ func (r *StorageNodeOpsReconciler) migrateRelocate(
 
 // issueRelocation makes the restart aimed at the target, once per lease of the
 // step's claim.
+//
+// While the node stays offline, AwaitingNode comes back here once a lease (a
+// minute), and the restart is sent again, new_ssd_pcie included. That is safe
+// only because the control plane takes it as the same relocation: a retried
+// restart finds the journal it chose on the target and loads it rather than
+// choosing again, a drive is given its place in the cluster map once, under the
+// cluster's add lock, and a second promote is refused while one runs
+// (simplyblock/sbcli#1875). A control plane without those fixes must not be
+// sent a restart again.
 func (r *StorageNodeOpsReconciler) issueRelocation(
 	ctx context.Context,
 	ops *simplyblockv1alpha2.StorageNodeOps,
@@ -377,6 +413,43 @@ func onWorker(reading NodeReading, worker *corev1.Node) bool {
 		}
 	}
 	return false
+}
+
+// clusterWorkers maps each worker a node of the cluster is on, the node being
+// moved included, to the names of the nodes on it.
+func (r *StorageNodeOpsReconciler) clusterWorkers(
+	ctx context.Context, node *simplyblockv1alpha2.StorageNode,
+) (map[string][]string, error) {
+	var nodes simplyblockv1alpha2.StorageNodeList
+	if err := r.List(ctx, &nodes, client.InNamespace(node.Namespace)); err != nil {
+		return nil, fmt.Errorf("list the cluster's nodes: %w", err)
+	}
+	workers := map[string][]string{}
+	for i := range nodes.Items {
+		peer := &nodes.Items[i]
+		if peer.Spec.ClusterRef != node.Spec.ClusterRef || peer.Spec.WorkerNode == "" {
+			continue
+		}
+		workers[peer.Spec.WorkerNode] = append(workers[peer.Spec.WorkerNode], peer.Name)
+	}
+	return workers, nil
+}
+
+// workerSharingAHostname names a worker of workers, other than target, whose
+// name has target's first DNS label, or is empty when there is none.
+func workerSharingAHostname(target string, workers map[string][]string) string {
+	label := utils.NodeHostnameLabel(target)
+	others := make([]string, 0, len(workers))
+	for worker := range workers {
+		if worker != target && strings.EqualFold(utils.NodeHostnameLabel(worker), label) {
+			others = append(others, worker)
+		}
+	}
+	slices.Sort(others)
+	if len(others) == 0 {
+		return ""
+	}
+	return others[0]
 }
 
 // relocated reports whether the node is online on the target.
