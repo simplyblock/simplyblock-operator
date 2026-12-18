@@ -127,6 +127,40 @@ spec:
       - description: Where the control plane comes from. source.local installs it in this cluster from the given image.
         displayName: Source
         path: source
+      - description: Channels the install's alerts are delivered to. Each receiver sets exactly one of Slack, Microsoft Teams, email, PagerDuty and webhook, and reads its credential from a Secret in this namespace.
+        displayName: Alert Receivers
+        path: source.local.alerting.receivers
+      - description: Name of the receiver, lowercase letters, digits and dashes.
+        displayName: Name
+        path: source.local.alerting.receivers[0].name
+      - description: Severities delivered to this receiver, critical and warning. Empty delivers both.
+        displayName: Severities
+        path: source.local.alerting.receivers[0].severities
+      - description: Secret holding the Slack incoming webhook URL.
+        displayName: Slack Webhook Secret
+        path: source.local.alerting.receivers[0].slack.webhookURL.name
+        x-descriptors:
+        - 'urn:alm:descriptor:io.kubernetes:Secret'
+      - description: Secret holding the Microsoft Teams Workflows webhook URL.
+        displayName: Teams Webhook Secret
+        path: source.local.alerting.receivers[0].msteams.webhookURL.name
+        x-descriptors:
+        - 'urn:alm:descriptor:io.kubernetes:Secret'
+      - description: Secret holding the SMTP user's password.
+        displayName: SMTP Password Secret
+        path: source.local.alerting.receivers[0].email.authPassword.name
+        x-descriptors:
+        - 'urn:alm:descriptor:io.kubernetes:Secret'
+      - description: Secret holding the PagerDuty Events API v2 routing key.
+        displayName: PagerDuty Routing Key Secret
+        path: source.local.alerting.receivers[0].pagerduty.routingKey.name
+        x-descriptors:
+        - 'urn:alm:descriptor:io.kubernetes:Secret'
+      - description: Secret holding the webhook URL.
+        displayName: Webhook URL Secret
+        path: source.local.alerting.receivers[0].webhook.url.name
+        x-descriptors:
+        - 'urn:alm:descriptor:io.kubernetes:Secret'
       statusDescriptors:
       - description: Lifecycle phase of the control plane.
         displayName: Phase

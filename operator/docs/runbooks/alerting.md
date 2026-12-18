@@ -30,6 +30,7 @@ alerts are visible in the Alertmanager's UI and API, and nothing is sent.
 | Service `simplyblock-alertmanager`, port `web` (9093) | Where Prometheus sends alerts, and where the UI and API are reached |
 | PodDisruptionBudget `simplyblock-alertmanager`        | Lets a drain take one replica at a time                             |
 | Secret `simplyblock-alertmanager-config`              | The default configuration, unless your own Secret replaces it       |
+| AlertmanagerConfig `simplyblock-alerts-<name>`        | One per receiver named on the ControlPlane                          |
 
 The Alertmanager runs wherever the install's Prometheus runs. It uses the same
 node selector and tolerations as the control plane, and it is left out with
@@ -66,38 +67,124 @@ kubectl -n <namespace> port-forward svc/simplyblock-alertmanager 9093
 
 ## Adding a receiver
 
-There are two ways. Use one, not both.
+Name the channels on the ControlPlane, under
+`spec.source.local.alerting.receivers`. The operator writes one
+AlertmanagerConfig per receiver, `simplyblock-alerts-<name>`, and deletes it
+when the receiver is removed. Every receiver gets every alert of its
+severities, so two receivers both get an alert they both match, and the default
+grouping and inhibition still apply.
 
-### An AlertmanagerConfig: add receivers, keep the defaults
+Each receiver sets a `name`, optionally `severities` (`critical`, `warning`;
+both when absent) and `sendResolved` (true when absent), and exactly one
+channel:
 
-The prometheus-operator merges every AlertmanagerConfig in the control plane's
-namespace that carries the label `storage.simplyblock.io/alertmanager:
-simplyblock`. Each one's route is placed ahead of the default route, so the
-default grouping and inhibition still apply. For example, to send critical
-alerts to Slack:
+| Channel     | Fields                                                                                        | Credential (a Secret key) |
+|-------------|-----------------------------------------------------------------------------------------------|---------------------------|
+| `slack`     | `channel` (optional, overrides the webhook's own)                                             | `webhookURL`              |
+| `msteams`   | none; takes a Teams Workflows (Power Automate) webhook, not a retired Office 365 connector    | `webhookURL`              |
+| `email`     | `to`, `from`, `smarthost` (`host:port`), `authUsername`, `requireTLS` (true when absent)      | `authPassword` (optional) |
+| `pagerduty` | none; an Events API v2 integration                                                            | `routingKey`              |
+| `webhook`   | none; receives the Alertmanager's JSON payload                                                | `url`                     |
+
+The admission refuses a receiver with no channel or with two, two receivers of
+one name, and a severity no rule fires with.
+
+### With the operator chart
+
+Give the credential inline and the chart writes it into the Secret
+`simplyblock-alert-receiver-<name>`:
+
+```bash
+helm upgrade --install simplyblock simplyblock/simplyblock-operator -n simplyblock --reuse-values \
+  --set 'controlplane.alerting.receivers[0].name=oncall' \
+  --set 'controlplane.alerting.receivers[0].severities[0]=critical' \
+  --set 'controlplane.alerting.receivers[0].slack.channel=#storage-alerts' \
+  --set 'controlplane.alerting.receivers[0].slack.webhookURL=https://hooks.slack.com/services/...'
+```
+
+Or name a Secret you created, with `{name, key}` in place of the value:
+
+```yaml
+controlplane:
+  alerting:
+    receivers:
+    - name: teams
+      msteams:
+        webhookURL: {name: teams-webhook, key: url}
+```
+
+A receiver missing a required credential fails the render.
+
+### On the ControlPlane (OLM, or an install without the chart)
+
+Create the Secret, then add the receiver to the ControlPlane, in the OpenShift
+console's form or with `kubectl edit controlplane`:
+
+```bash
+kubectl -n simplyblock create secret generic teams-webhook \
+  --from-literal=url='https://prod-00.westeurope.logic.azure.com/workflows/...'
+```
+
+```yaml
+spec:
+  source:
+    local:
+      alerting:
+        receivers:
+        - name: teams
+          msteams:
+            webhookURL: {name: teams-webhook, key: url}
+        - name: mail
+          severities: [critical]
+          email:
+            to: storage-team@example.com
+            from: alerts@example.com
+            smarthost: smtp.example.com:587
+            authUsername: alerts
+            authPassword: {name: smtp, key: password}
+```
+
+### Checking a receiver
+
+The prometheus-operator merges a new receiver in within about a minute. When it
+cannot build a receiver's AlertmanagerConfig, for example because the Secret or
+key it names does not exist, it leaves that receiver out and the others
+deliver. The reason is in the prometheus-operator's log. To see what the
+Alertmanager runs:
+
+```bash
+kubectl -n simplyblock port-forward svc/simplyblock-alertmanager 9093
+# http://localhost:9093/#/status shows the merged configuration
+```
+
+### An AlertmanagerConfig of your own: a channel the receivers do not offer
+
+The receivers cover the common channels. For another one, such as Opsgenie,
+Telegram or Discord, write an AlertmanagerConfig. The prometheus-operator merges
+every AlertmanagerConfig in the control plane's namespace that carries the label
+`storage.simplyblock.io/alertmanager: simplyblock`, the same way it merges the
+receivers'. The operator leaves yours alone. For example:
 
 ```yaml
 apiVersion: monitoring.coreos.com/v1alpha1
 kind: AlertmanagerConfig
 metadata:
-  name: storage-oncall
+  name: storage-opsgenie
   namespace: simplyblock
   labels:
     storage.simplyblock.io/alertmanager: simplyblock
 spec:
   route:
-    receiver: oncall
+    receiver: opsgenie
     matchers:
     - name: severity
       value: critical
   receivers:
-  - name: oncall
-    slackConfigs:
-    - channel: "#storage-alerts"
-      sendResolved: true
-      apiURL:
-        name: slack-webhook   # a Secret in the same namespace
-        key: url
+  - name: opsgenie
+    opsgenieConfigs:
+    - apiKey:
+        name: opsgenie   # a Secret in the same namespace
+        key: api-key
 ```
 
 The Alertmanager does not add a namespace matcher to these routes. Several of
@@ -122,6 +209,8 @@ With the operator chart, set `controlplane.alerting.configSecret: my-alertmanage
 The Secret replaces the default configuration, including its grouping and
 inhibition rules, so copy those from `simplyblock-alertmanager-config` if you
 want to keep them.
+The receivers and labelled AlertmanagerConfigs are still merged into it, ahead
+of its own route.
 
 If the configuration is invalid, the prometheus-operator leaves the Alertmanager
 on the last one it accepted. The reason is in the Alertmanager resource's status

@@ -109,12 +109,21 @@ spec:
         secretRef:
           name: simplyblock-grafana-secrets
       {{- end }}
-      {{- with (.Values.controlplane.alerting | default dict).configSecret }}
-      # The Alertmanager's own configuration, which replaces the default that
-      # delivers alerts nowhere.
+      {{- $alerting := .Values.controlplane.alerting | default dict }}
+      {{- if or $alerting.configSecret $alerting.receivers }}
       alerting:
+        {{- with $alerting.configSecret }}
+        # The Alertmanager's own configuration, which replaces the default that
+        # delivers alerts nowhere.
         configSecretRef:
           name: {{ . | quote }}
+        {{- end }}
+        {{- if $alerting.receivers }}
+        # The channels alerts are delivered to. A credential given inline in
+        # the values is in a Secret the chart writes (_alerting.tpl), never here.
+        receivers:
+          {{- include "simplyblock.alerting.receivers" . | nindent 10 }}
+        {{- end }}
       {{- end }}
       {{- if .Values.controlplane.nodeSelector.create }}
       nodeSelector:

@@ -61,6 +61,11 @@ jobs:
           make -C operator yq
           helm-charts/scripts/test-observability-values.sh
 
+      - name: Alerting values
+        run: |
+          make -C operator yq
+          helm-charts/scripts/test-alerting-values.sh
+
       - name: Image values
         run: |
           make -C operator yq

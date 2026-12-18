@@ -459,11 +459,12 @@ type ControlPlaneObservability struct {
 
 // ControlPlaneAlerting is where the Alertmanager sends what Prometheus fires.
 //
-// Receivers come from one of two places. ConfigSecretRef replaces the whole
-// configuration. Without it, the operator writes a default configuration and
+// Receivers are the usual way: each one names a channel, and the operator
+// writes the AlertmanagerConfig that delivers to it. ConfigSecretRef replaces
+// the whole configuration instead. Either way, the prometheus-operator also
 // merges in every AlertmanagerConfig in this namespace labelled
-// storage.simplyblock.io/alertmanager=simplyblock, which is how a receiver is
-// added without taking over the routing.
+// storage.simplyblock.io/alertmanager=simplyblock, which is how a channel the
+// receivers do not offer is added.
 // +kubebuilder:validation:XValidation:rule="!has(self.configSecretRef) || (has(self.configSecretRef.name) && size(self.configSecretRef.name) > 0)",message="configSecretRef.name must not be empty"
 type ControlPlaneAlerting struct {
 	// ConfigSecretRef names a Secret in this namespace holding a complete
@@ -471,6 +472,123 @@ type ControlPlaneAlerting struct {
 	// the default configuration, including its grouping and inhibition rules.
 	// +optional
 	ConfigSecretRef *corev1.LocalObjectReference `json:"configSecretRef,omitempty"`
+
+	// Receivers are the channels the alerts are delivered to: Slack, Microsoft
+	// Teams, email, PagerDuty, or a webhook. Every receiver gets every alert of
+	// its severities, so two receivers both get an alert both match. Absent
+	// delivers nowhere unless an AlertmanagerConfig or ConfigSecretRef does.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	// +kubebuilder:validation:MaxItems=16
+	Receivers []AlertReceiver `json:"receivers,omitempty"`
+}
+
+// AlertReceiver is one channel alerts are delivered to. Exactly one of slack,
+// msteams, email, pagerduty and webhook is set. Credentials, webhook URLs
+// included, are read from Secrets in this namespace, never written here.
+// +kubebuilder:validation:XValidation:rule="[has(self.slack), has(self.msteams), has(self.email), has(self.pagerduty), has(self.webhook)].filter(x, x).size() == 1",message="a receiver sets exactly one of slack, msteams, email, pagerduty and webhook"
+type AlertReceiver struct {
+	// Name identifies the receiver. The operator names the receiver's
+	// AlertmanagerConfig simplyblock-alerts-<name>.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=40
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	Name string `json:"name"`
+
+	// Severities are the alert severities delivered to this receiver. Absent
+	// delivers both.
+	// +optional
+	// +listType=set
+	// +kubebuilder:validation:items:Enum=critical;warning
+	Severities []string `json:"severities,omitempty"`
+
+	// SendResolved also notifies when an alert stops firing. Absent sends it.
+	// +optional
+	SendResolved *bool `json:"sendResolved,omitempty"`
+
+	// Slack posts to a Slack channel through an incoming webhook.
+	// +optional
+	Slack *SlackAlertReceiver `json:"slack,omitempty"`
+
+	// MSTeams posts to a Microsoft Teams channel through a Workflows webhook
+	// (Power Automate), which takes adaptive cards. Office 365 connector
+	// webhooks, which Microsoft retired, are not supported.
+	// +optional
+	MSTeams *MSTeamsAlertReceiver `json:"msteams,omitempty"`
+
+	// Email sends mail through an SMTP server.
+	// +optional
+	Email *EmailAlertReceiver `json:"email,omitempty"`
+
+	// PagerDuty opens incidents through the Events API v2.
+	// +optional
+	PagerDuty *PagerDutyAlertReceiver `json:"pagerduty,omitempty"`
+
+	// Webhook posts the Alertmanager's JSON payload to a URL.
+	// +optional
+	Webhook *WebhookAlertReceiver `json:"webhook,omitempty"`
+}
+
+// AlertSecretKeyRef is one key of a Secret in the ControlPlane's namespace.
+type AlertSecretKeyRef struct {
+	// Name is the Secret's name.
+	// +kubebuilder:validation:MinLength=1
+	Name string `json:"name"`
+	// Key is the key in the Secret's data.
+	// +kubebuilder:validation:MinLength=1
+	Key string `json:"key"`
+}
+
+// SlackAlertReceiver is a Slack incoming webhook.
+type SlackAlertReceiver struct {
+	// WebhookURL is the Secret key holding the incoming webhook's URL.
+	WebhookURL AlertSecretKeyRef `json:"webhookURL"`
+	// Channel overrides the webhook's default channel, as #channel or @user.
+	// +optional
+	Channel string `json:"channel,omitempty"`
+}
+
+// MSTeamsAlertReceiver is a Microsoft Teams Workflows webhook.
+type MSTeamsAlertReceiver struct {
+	// WebhookURL is the Secret key holding the workflow's webhook URL.
+	WebhookURL AlertSecretKeyRef `json:"webhookURL"`
+}
+
+// EmailAlertReceiver is mail through an SMTP server.
+type EmailAlertReceiver struct {
+	// To is the address, or the comma-separated addresses, mail goes to.
+	// +kubebuilder:validation:MinLength=1
+	To string `json:"to"`
+	// From is the sender's address.
+	// +kubebuilder:validation:MinLength=1
+	From string `json:"from"`
+	// Smarthost is the SMTP server as host:port.
+	// +kubebuilder:validation:Pattern=`^[^:\s]+:[0-9]+$`
+	Smarthost string `json:"smarthost"`
+	// AuthUsername is the SMTP user. Absent sends without authenticating.
+	// +optional
+	AuthUsername string `json:"authUsername,omitempty"`
+	// AuthPassword is the Secret key holding the SMTP user's password.
+	// +optional
+	AuthPassword *AlertSecretKeyRef `json:"authPassword,omitempty"`
+	// RequireTLS refuses a server that does not offer STARTTLS. Absent requires it.
+	// +optional
+	RequireTLS *bool `json:"requireTLS,omitempty"`
+}
+
+// PagerDutyAlertReceiver is a PagerDuty Events API v2 integration.
+type PagerDutyAlertReceiver struct {
+	// RoutingKey is the Secret key holding the integration's routing key.
+	RoutingKey AlertSecretKeyRef `json:"routingKey"`
+}
+
+// WebhookAlertReceiver is any HTTP endpoint that takes the Alertmanager's
+// webhook payload.
+type WebhookAlertReceiver struct {
+	// URL is the Secret key holding the URL to post to. It is a Secret because
+	// such URLs commonly carry a token.
+	URL AlertSecretKeyRef `json:"url"`
 }
 
 // AlertmanagerConfigSecret is the Secret holding the Alertmanager's own
@@ -480,6 +598,14 @@ func (l *LocalControlPlane) AlertmanagerConfigSecret() string {
 		return ""
 	}
 	return l.Alerting.ConfigSecretRef.Name
+}
+
+// AlertReceivers are the receivers the operator writes AlertmanagerConfigs for.
+func (l *LocalControlPlane) AlertReceivers() []AlertReceiver {
+	if l == nil || l.Alerting == nil {
+		return nil
+	}
+	return l.Alerting.Receivers
 }
 
 // MonitoringEnabled reports whether the control plane is to provision the

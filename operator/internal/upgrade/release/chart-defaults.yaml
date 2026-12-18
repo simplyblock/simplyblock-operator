@@ -778,6 +778,31 @@ controlplane:
     # alerts to no receiver. Empty keeps the default; a receiver can then be added with an
     # AlertmanagerConfig labelled `storage.simplyblock.io/alertmanager: simplyblock`.
     configSecret: ""
+    # -- Channels the install's alerts are delivered to. Each receiver sets a `name` (lowercase
+    # letters, digits and dashes), optionally `severities` (`critical`, `warning`; default both)
+    # and `sendResolved` (default true), and exactly one of `slack`, `msteams`, `email`,
+    # `pagerduty`, `webhook`. A credential (`slack.webhookURL`, `msteams.webhookURL`,
+    # `email.authPassword`, `pagerduty.routingKey`, `webhook.url`) is either the value itself,
+    # which the chart writes into the Secret `simplyblock-alert-receiver-<name>`, or
+    # `{name: <secret>, key: <key>}` of a Secret you create. Teams takes a Workflows (Power
+    # Automate) webhook. Example:
+    #   receivers:
+    #   - name: oncall
+    #     severities: [critical]
+    #     slack:
+    #       channel: "#storage-alerts"
+    #       webhookURL: https://hooks.slack.com/services/...
+    #   - name: teams
+    #     msteams:
+    #       webhookURL: {name: teams-webhook, key: url}
+    #   - name: mail
+    #     email:
+    #       to: storage-team@example.com
+    #       from: alerts@example.com
+    #       smarthost: smtp.example.com:587
+    #       authUsername: alerts
+    #       authPassword: {name: smtp, key: password}
+    receivers: []
   observability:
     # -- Installs the observability stack, including the MongoDB and OpenSearch subcharts.
     enabled: false

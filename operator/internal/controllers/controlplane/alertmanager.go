@@ -12,12 +12,14 @@
 // leaves it out (prometheusGated), and on OpenShift it names the
 // prometheus-operator the operator installs (openShiftPrometheus).
 //
-// Receivers are the administrator's, in one of two forms
-// (ControlPlaneAlerting). spec.source.local.alerting.configSecretRef replaces
-// the whole configuration. Without it, the operator writes a default that
-// delivers nowhere, and the prometheus-operator merges in every
-// AlertmanagerConfig in the namespace labelled
-// storage.simplyblock.io/alertmanager=simplyblock.
+// Receivers are the administrator's (ControlPlaneAlerting).
+// spec.source.local.alerting.receivers names channels, which the operator
+// writes as AlertmanagerConfigs (alertmanager_receivers.go).
+// spec.source.local.alerting.configSecretRef replaces the whole configuration.
+// Without it, the operator writes a default that delivers nowhere. Either way
+// the prometheus-operator merges in every AlertmanagerConfig in the namespace
+// labelled storage.simplyblock.io/alertmanager=simplyblock, the receivers' and
+// any the administrator writes.
 
 package controlplane
 
@@ -163,7 +165,8 @@ func alertmanagerObjects(cp *simplyblockv1alpha2.ControlPlane) []client.Object {
 	if cp.Spec.Source.Local.AlertmanagerConfigSecret() == "" {
 		objects = append(objects, alertmanagerDefaultConfig(ns))
 	}
-	return append(objects, alertmanagerResource(cp), alertmanagerService(ns), alertmanagerDisruptionBudget(ns))
+	objects = append(objects, alertmanagerResource(cp), alertmanagerService(ns), alertmanagerDisruptionBudget(ns))
+	return append(objects, alertReceiverObjects(cp)...)
 }
 
 func alertmanagerDefaultConfig(namespace string) *corev1.Secret {
