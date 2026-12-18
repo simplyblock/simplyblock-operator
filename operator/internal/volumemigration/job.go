@@ -231,20 +231,18 @@ func JobPlacementOf(ctx context.Context, c client.Client, namespace, clusterUUID
 		return JobPlacement{}, fmt.Errorf("list StorageClusters: %w", err)
 	}
 
-	var settings *simplyblockv1alpha2.VolumeMigrationSettings
 	var placement JobPlacement
 	for _, cr := range clusters.Items {
 		if cr.Status.UUID != clusterUUID {
 			continue
 		}
-		settings = cr.Spec.VolumeMigrationSettings
 		if wl := cr.Spec.StorageNodes; wl != nil {
 			placement.Tolerations = wl.Tolerations
 		}
 		break
 	}
 
-	image, err := RebalancerImage(settings)
+	image, err := RebalancerImage()
 	if err != nil {
 		return JobPlacement{}, err
 	}

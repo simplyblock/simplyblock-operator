@@ -89,12 +89,10 @@ func (r *StorageNodeLatencyReconciler) Reconcile(ctx context.Context, req ctrl.R
 	if !ptr.BoolFromOrFalse(spec.EnableLatencyBenchmark) {
 		return ctrl.Result{}, nil
 	}
-	// The latency/baseline Jobs reuse the existing top-level rebalancer image
-	// (VolumeMigrationSettings.RebalancerImage); there is no separate image.
-	vms := volumemigration.GetConfig(clusterCR.Spec.VolumeMigrationSettings)
-	rebalancerImage := ptr.From(vms.RebalancerImage, "")
-	if rebalancerImage == "" {
-		log.Info("RebalancerImage not configured; latency benchmark disabled")
+	// The baseline Jobs run the rebalancer that ships in the operator's image.
+	rebalancerImage, err := volumemigration.RebalancerImage()
+	if err != nil {
+		log.Info("Latency benchmark disabled: the rebalancer image is unknown", "reason", err.Error())
 		return ctrl.Result{}, nil
 	}
 

@@ -36,12 +36,6 @@ type VolumeMigrationSettings struct {
 	// will not act on VolumeMigration resources for this cluster. Defaults to true.
 	// +optional
 	Enabled *bool `json:"enabled,omitempty"`
-	// RebalancerImage is the container image used for the volume-migration path
-	// validation Job and the rebalancer latency/baseline Jobs. Unset, they run the
-	// operator's own image. An image set here must carry the simplyblock-rebalancer
-	// binary, nvme-cli, and fio.
-	// +optional
-	RebalancerImage *string `json:"rebalancerImage,omitempty"`
 	// DataRealignment configures the periodic control-plane data realignment that
 	// runs after volumes have been moved. Realignment re-aligns the cluster's internal
 	// data structures to the current volume placement so fault-tolerance (FTT) and
@@ -182,7 +176,7 @@ type VolumeAutoPlacementSettings struct {
 	// +optional
 	PrometheusURL *string `json:"prometheusURL,omitempty"`
 	// LatencyBenchmarkEnabled enables fio-based NVMe-oF latency measurement via Kubernetes Jobs.
-	// Defaults to false; set to true once a RebalancerImage is configured.
+	// Defaults to false.
 	// +optional
 	LatencyBenchmarkEnabled *bool `json:"latencyBenchmarkEnabled,omitempty"`
 	// LatencyBenchmarkInterval is how often fio benchmark Jobs run against each storage node.

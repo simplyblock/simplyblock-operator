@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
-// The fields removed from the v1alpha2 API for having no reader, checked
-// against the generated CRDs: a field that comes back in a schema is a setting
+// The fields removed from the v1alpha2 API for having no reader or nothing left
+// to choose, checked against the generated CRDs: a field that comes back in a schema is a setting
 // the API accepts again and nothing acts on.
 
 package bases
@@ -29,6 +29,9 @@ func TestRemovedFieldsAreGoneFromTheSchema(t *testing.T) {
 		{"storage.simplyblock.io_clusterdeploymentconfigs.yaml", "spec.cluster.arbitration.leaseTtlMs"},
 		// Documented as a teardown deadline that nothing ever scheduled.
 		{"storage.simplyblock.io_testfailovers.yaml", "spec.ttlSeconds"},
+		// The rebalancer ships in the operator image and runs from the
+		// operator's own reference, so there is no separate image to pin.
+		{"storage.simplyblock.io_storageclusters.yaml", "spec.volumeMigrationSettings.rebalancerImage"},
 	}
 	for _, c := range cases {
 		raw, err := FS.ReadFile(c.crd)
