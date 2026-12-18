@@ -1045,6 +1045,7 @@ func readingFromDTO(dto subscriptions.NodeDTO) NodeReading {
 		SpdkProxyImage: dto.SpdkProxyImage,
 
 		LastSpdkTermination: dto.LastSpdkTermination,
+		CoreDumps:           dto.CoreDumps,
 	}
 }
 
