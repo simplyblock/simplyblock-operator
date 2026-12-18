@@ -87,6 +87,11 @@ type scriptedControlPlane struct {
 	// RemoveNode carried, by method.
 	forced map[string]bool
 
+	// floorLossAccepted keeps whether the last removal shutdown accepted the
+	// floor loss (ShutdownNodeForRemoval), which gets past floor as force does
+	// and past nothing else.
+	floorLossAccepted map[string]bool
+
 	// floor fails one of those calls by method name when it is sent without
 	// force, the way the control plane answers a call its resource floors
 	// refuse and its force flag gets past.
@@ -293,6 +298,22 @@ func (c *scriptedControlPlane) ShutdownNode(ctx context.Context, _, nodeID strin
 		return err
 	}
 	return c.belowFloor("ShutdownNode", force)
+}
+
+// ShutdownNodeForRemoval is recorded as ShutdownNode, the call it is on the
+// wire, unforced, with whether it accepted the floor loss.
+func (c *scriptedControlPlane) ShutdownNodeForRemoval(
+	ctx context.Context, _, nodeID string, acceptFloorLoss bool,
+) error {
+	c.recordForce("ShutdownNode", false)
+	if c.floorLossAccepted == nil {
+		c.floorLossAccepted = map[string]bool{}
+	}
+	c.floorLossAccepted["ShutdownNode"] = acceptFloorLoss
+	if err := c.record(ctx, "ShutdownNode", nodeID); err != nil {
+		return err
+	}
+	return c.belowFloor("ShutdownNode", acceptFloorLoss)
 }
 
 func (c *scriptedControlPlane) RestartNode(
