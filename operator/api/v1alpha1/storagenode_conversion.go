@@ -42,6 +42,7 @@
 package v1alpha1
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -81,6 +82,7 @@ const (
 	annoNodePhase      = "storage.simplyblock.io/conversion-status.phase"
 	annoNodeMessage    = "storage.simplyblock.io/conversion-status.message"
 	annoNodeObserved   = "storage.simplyblock.io/conversion-status.observedGeneration"
+	annoNodeNoDevices  = "storage.simplyblock.io/conversion-spec.config.deviceNames-empty"
 )
 
 // retiredNodeKeys are the annotations an operator with the old synchronous
@@ -124,7 +126,7 @@ func (src *StorageNode) ConvertTo(dstRaw conversion.Hub) error {
 			PcieDenyList:     overrides.PcieDenyList,
 			PcieModel:        overrides.PcieModel,
 			DriveSizeRange:   overrides.DriveSizeRange,
-			DeviceNames:      overrides.DeviceNames,
+			DeviceNames:      listedDevices(overrides.DeviceNames),
 			FailureDomain:    formatInt32(overrides.FailureDomain),
 			Expand:           overrides.Expand,
 		},
@@ -201,7 +203,7 @@ func (dst *StorageNode) ConvertFrom(srcRaw conversion.Hub) error {
 			PcieDenyList:             config.PcieDenyList,     //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
 			PcieModel:                config.PcieModel,        //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
 			DriveSizeRange:           config.DriveSizeRange,   //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
-			DeviceNames:              config.DeviceNames,
+			DeviceNames:              config.Devices(),
 			FailureDomain:            parseInt32(config.FailureDomain),
 			Expand:                   config.Expand,
 			UbuntuHost:               unstashRemovedBool(&dst.ObjectMeta, annoV1Alpha1NodeUbuntuHost),
@@ -318,6 +320,16 @@ func formatDeviceSummary(devices *v1alpha2.StorageNodeDevices) string {
 		strconv.FormatInt(int64(devices.Online), 10)
 }
 
+// listedDevices is this version's device list as the hub states it: unset when
+// it lists nothing, because this version has no way to state an empty list.
+func listedDevices(devices []string) *[]string {
+	if len(devices) == 0 {
+		return nil
+	}
+	listed := slices.Clone(devices)
+	return &listed
+}
+
 // stashNodeHubOnly writes every hub field this version has nowhere to put. A
 // field at its zero value writes no annotation, so a node that stated none of
 // them is not given metadata it never had.
@@ -338,6 +350,16 @@ func stashNodeHubOnly(meta *metav1.ObjectMeta, src *v1alpha2.StorageNode) error 
 		if err := stash(meta, field.key, field.value); err != nil {
 			return err
 		}
+	}
+
+	// An empty device list names no device, and this version's list cannot
+	// tell it from an unset one, which takes every device.
+	var none bool
+	if src.Spec.Config.DeviceNames != nil && len(*src.Spec.Config.DeviceNames) == 0 {
+		none = true
+	}
+	if err := stash(meta, annoNodeNoDevices, none); err != nil {
+		return err
 	}
 
 	// A failure domain that is a number survives the narrowing to an index and
@@ -400,6 +422,14 @@ func restoreNodeHubOnly(meta *metav1.ObjectMeta, dst *v1alpha2.StorageNode) erro
 		if err := unstash(meta, field.key, field.target); err != nil {
 			return err
 		}
+	}
+
+	var none bool
+	if err := unstash(meta, annoNodeNoDevices, &none); err != nil {
+		return err
+	}
+	if none && dst.Spec.Config.DeviceNames == nil {
+		dst.Spec.Config.SetDevices(nil)
 	}
 
 	if domain := unstashRemoved(meta, annoNodeSpecDomain); domain != "" {

@@ -581,6 +581,7 @@ webhooks:
     apiVersions:
     - v1alpha2
     operations:
+    - CREATE
     - DELETE
     resources:
     - storagenodeops

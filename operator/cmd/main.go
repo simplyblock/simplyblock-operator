@@ -1550,7 +1550,9 @@ func main() {
 		setupLog.Info("registered operatorops validating webhook")
 
 		mgr.GetWebhookServer().Register("/validate-storage-simplyblock-io-v1alpha2-storagenodeops",
-			&webhook.Admission{Handler: &internalwebhook.StorageNodeOpsValidator{}})
+			// The client reads the node, its cluster and the worker's nodes for
+			// the device checks on CREATE; without it they admit everything.
+			&webhook.Admission{Handler: &internalwebhook.StorageNodeOpsValidator{Client: mgr.GetClient()}})
 		setupLog.Info("registered storagenodeops validating webhook")
 
 		mgr.GetWebhookServer().Register("/validate-storage-simplyblock-io-v1alpha2-persistentvolumeops",
