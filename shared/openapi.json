@@ -657,7 +657,18 @@
         ],
         "responses": {
           "202": {
-            "description": "Successful Response"
+            "description": "The activation is queued as a task, or was queued already by an earlier request that is still open. The body is the task's id; Location is the task",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The activation would refuse: the cluster is active, it would grow by re-activation, or it is below a resource floor"
           },
           "422": {
             "description": "Validation Error",
@@ -2546,7 +2557,7 @@
             "description": "Successful Response"
           },
           "409": {
-            "description": "The promote did not finish: a device is still new or still removed; call again"
+            "description": "The promote did not finish: a device is still new or still removed, or another promote of the node is running; call again"
           },
           "422": {
             "description": "Validation Error",
@@ -13728,6 +13739,11 @@
             "title": "Multi Attach Preexport Standby",
             "default": false
           },
+          "multi_attach_standby_self_activation": {
+            "type": "boolean",
+            "title": "Multi Attach Standby Self Activation",
+            "default": false
+          },
           "secret": {
             "type": "string",
             "format": "password",
@@ -14135,6 +14151,11 @@
           "multi_attach_preexport_standby": {
             "type": "boolean",
             "title": "Multi Attach Preexport Standby",
+            "default": false
+          },
+          "multi_attach_standby_self_activation": {
+            "type": "boolean",
+            "title": "Multi Attach Standby Self Activation",
             "default": false
           },
           "is_single_node": {
@@ -20100,6 +20121,7 @@
               "group_backup_delete",
               "s3_backup_store_change",
               "cluster_expand",
+              "cluster_activate",
               "replication_final",
               "fdb_backup",
               "sync_promote",
