@@ -34,11 +34,14 @@ import (
 )
 
 var (
-	// maxSeenPathsMap caches the highest number of active NVMe-oF paths ever
-	// observed per NQN, so degradation is detected without querying the
-	// control plane on every cycle.
-	maxSeenPathsMap = make(map[string]int)
-	maxSeenMu       sync.Mutex
+	// expectedPathsMap caches, per NQN, how many NVMe-oF paths the subsystem
+	// should have, so degradation is detected without querying the control
+	// plane on every cycle. See resolveExpectedPathCount for how it is kept.
+	expectedPathsMap = make(map[string]expectedPaths)
+	expectedPathsMu  sync.Mutex
+
+	// clock is time.Now; tests replace it.
+	clock = time.Now
 
 	// nodeHostNQNMu guards nodeHostNQNVal, this process's cached result of
 	// NodeHostNQN.
@@ -341,21 +344,48 @@ func hasConnectingPath(paths []initiator.Path) bool {
 	return false
 }
 
-// resolveExpectedPathCount returns the expected number of NVMe-oF paths for the
-// given NQN. On first encounter it queries the API once to seed the cache so the
-// monitor works correctly even if started while a volume is already degraded.
-// Subsequent calls use the in-memory cache, which only grows upward.
-func resolveExpectedPathCount(subsystemNQN, clusterID, lvolID string, currentActive int, hostNQN string) int {
-	maxSeenMu.Lock()
-	cached, exists := maxSeenPathsMap[subsystemNQN]
-	if currentActive > cached {
-		cached = currentActive
-		maxSeenPathsMap[subsystemNQN] = cached
-	}
-	maxSeenMu.Unlock()
+// expectedPathsRefresh is how long a path count read from the control plane
+// is trusted before it is read again.
+const expectedPathsRefresh = 60 * time.Second
 
-	if exists {
-		return cached
+// expectedPaths is one NQN's cached path count and when the control plane last
+// answered for it.
+type expectedPaths struct {
+	count   int
+	fetched time.Time
+}
+
+// resolveExpectedPathCount returns the expected number of NVMe-oF paths for the
+// given NQN.
+//
+// The control plane's connection list is the truth, and it changes while a
+// volume stays attached: a volume created on a single-node seed cluster has one
+// path, and gains a secondary when the cluster grows and the volume is made
+// highly available. So the count is read from the control plane again once it
+// is older than expectedPathsRefresh. Between reads it only grows with the
+// paths seen active, which is what detects a lost path without a query on
+// every tick.
+//
+// A count that was only ever read once would leave such a volume on its seed
+// path for good: the kernel never connects the new secondary, and when the
+// seed node fails the volume has no path left (1p1k8 ladder, 2026-12-17).
+//
+// A failed read keeps the cached count and waits a full interval before the
+// next try, so an unreachable control plane is not asked on every tick.
+func resolveExpectedPathCount(subsystemNQN, clusterID, lvolID string, currentActive int, hostNQN string) int {
+	now := clock()
+
+	expectedPathsMu.Lock()
+	cached, exists := expectedPathsMap[subsystemNQN]
+	if currentActive > cached.count {
+		cached.count = currentActive
+		expectedPathsMap[subsystemNQN] = cached
+	}
+	fresh := exists && now.Sub(cached.fetched) < expectedPathsRefresh
+	expectedPathsMu.Unlock()
+
+	if fresh {
+		return cached.count
 	}
 
 	var conns []*controlplane.LvolConnectResp
@@ -364,19 +394,22 @@ func resolveExpectedPathCount(subsystemNQN, clusterID, lvolID string, currentAct
 		conns, qerr = c.LvolConnections(context.Background(), lvolID, hostNQN)
 		return qerr
 	})
+
+	expectedPathsMu.Lock()
+	defer expectedPathsMu.Unlock()
+	entry := expectedPathsMap[subsystemNQN]
+	entry.fetched = now
 	if err != nil {
 		klog.Warningf("resolveExpectedPathCount: fetch error for NQN %s: %v", subsystemNQN, err)
-		return cached
+	} else if len(conns) > 0 {
+		if len(conns) != entry.count && exists {
+			klog.Infof("resolveExpectedPathCount: NQN %s now expects %d paths (was %d)",
+				subsystemNQN, len(conns), entry.count)
+		}
+		entry.count = len(conns)
 	}
-
-	maxSeenMu.Lock()
-	if len(conns) > maxSeenPathsMap[subsystemNQN] {
-		maxSeenPathsMap[subsystemNQN] = len(conns)
-		cached = len(conns)
-	}
-	maxSeenMu.Unlock()
-
-	return cached
+	expectedPathsMap[subsystemNQN] = entry
+	return entry.count
 }
 
 func recoverPathsWithANA(clusterID, lvolID, devicePath string, activePaths []initiator.Path, hostNQN string) error {
@@ -401,11 +434,9 @@ func recoverPathsWithANA(clusterID, lvolID, devicePath string, activePaths []ini
 	}
 
 	subsystemNQN := expectedConns[0].Nqn
-	maxSeenMu.Lock()
-	if len(expectedConns) > maxSeenPathsMap[subsystemNQN] {
-		maxSeenPathsMap[subsystemNQN] = len(expectedConns)
-	}
-	maxSeenMu.Unlock()
+	expectedPathsMu.Lock()
+	expectedPathsMap[subsystemNQN] = expectedPaths{count: len(expectedConns), fetched: clock()}
+	expectedPathsMu.Unlock()
 
 	ctrlLossTmo := initiator.DefaultCtrlLossTmo
 

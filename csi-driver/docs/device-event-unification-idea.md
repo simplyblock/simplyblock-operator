@@ -37,7 +37,7 @@ Three independent places in this driver each maintain their own answer to
 - `internal/initiator/presence.go` — a map of `devicePath -> lvolID`, written
   on attach, diffed against a live sysfs scan to catch a device that
   disappeared.
-- `internal/reconnect` — `maxSeenPathsMap`, polling NVMe-oF subsystem health
+- `internal/reconnect` — `expectedPathsMap`, polling NVMe-oF subsystem health
   to decide a subsystem is short of its published redundancy.
 - The planned alias reconciler — re-reading `(nguid, devicePath)` per staged
   pNFS volume to decide the by-id alias is stale.
