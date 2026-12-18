@@ -278,20 +278,38 @@ EOF
 # The RHCOS 10 node image of the release being installed. The release payload
 # carries it beside the default RHCOS 9 image as rhel-coreos-10 (OpenShift 4.22
 # and 5.0); a release without it cannot run rhel10 workers.
-rhcos10_image() {
-  local release_image
+worker_os_image() {
+  local release_image tag image class want
   release_image="$(installer version | awk '/^release image/ {print $3}')"
   [[ -n "$release_image" ]] || die "could not read the release image of openshift-install"
-  "$(tools_dir)/oc" adm release info "$release_image" --image-for=rhel-coreos-10 -a "$PULL_SECRET_FILE" 2>/dev/null ||
-    die "release $(cat "$STATE_DIR/ocp-version") has no rhel-coreos-10 image; WORKER_OS=rhel10 needs OpenShift 4.22 or later"
+  case "$WORKER_OS" in
+    rhel10) want=rhel-10 ;;
+    rhel9) want=rhel-9 ;;
+  esac
+  # A stream's own tag where the payload has one, else the default stream,
+  # which is RHCOS 9 on 4.22 and on 5.0 alike, but only when its stream class
+  # says so: the default is not the same on every release.
+  for tag in "rhel-coreos-${want#rhel-}" rhel-coreos; do
+    image="$("$(tools_dir)/oc" adm release info "$release_image" --image-for="$tag" -a "$PULL_SECRET_FILE" 2>/dev/null)" ||
+      continue
+    class="$("$(tools_dir)/oc" image info --filter-by-os=linux/amd64 -a "$PULL_SECRET_FILE" -o json "$image" |
+      python3 -I -c 'import json, sys; print(json.load(sys.stdin)["config"]["config"]["Labels"].get("io.openshift.os.streamclass", ""))')"
+    if [[ "$class" == "$want" ]]; then
+      echo "$image"
+      return 0
+    fi
+  done
+  die "release $(cat "$STATE_DIR/ocp-version") has no $want RHCOS image for WORKER_OS=$WORKER_OS"
 }
 
 # The workers' operating system, written into the install manifests so the
 # workers boot into it and need no MachineConfig rollout later. Custom pools
 # such as simplyblock's storage pool inherit every worker MachineConfig.
 #
-# rhel10 sets osImageURL to the release's RHCOS 10 image; each worker rebases
-# onto it on its first boot.
+# Both set osImageURL to the release's RHCOS image of that stream, and each
+# worker rebases onto it on its first boot. The default stream differs between
+# releases (OpenShift 5.0 names RHCOS 10.2 its machine OS, 4.22 RHCOS 9.8), so
+# a worker OS left to the default would follow the release, not WORKER_OS.
 #
 # Transparent huge pages are off on rhel9. The RHEL 9 nvme_tcp driver sends a
 # multi-page buffer with one kernel_sendpage() call; over loopback, a fragment
@@ -304,11 +322,11 @@ rhcos10_image() {
 add_worker_os_manifests() {
   local image="$1"
   if [[ -n "$image" ]]; then
-    cat >"$INSTALL_DIR/openshift/99-worker-rhcos-10.yaml" <<EOF
+    cat >"$INSTALL_DIR/openshift/99-worker-os-image.yaml" <<EOF
 apiVersion: machineconfiguration.openshift.io/v1
 kind: MachineConfig
 metadata:
-  name: 99-worker-rhcos-10
+  name: 99-worker-os-image
   labels:
     machineconfiguration.openshift.io/role: worker
 spec:
@@ -361,8 +379,8 @@ cmd_create() {
   check_delegation
   [[ -x "$(tools_dir)/openshift-install" ]] || download_tools
   render_config
-  local os_image=""
-  [[ "$WORKER_OS" == rhel10 ]] && os_image="$(rhcos10_image)"
+  local os_image
+  os_image="$(worker_os_image)"
   echo "creating $CLUSTER_NAME.$BASE_DOMAIN: OpenShift $(cat "$STATE_DIR/ocp-version")," \
     "$CONTROL_PLANE_REPLICAS x $CONTROL_PLANE_TYPE control plane, $WORKER_REPLICAS x $WORKER_TYPE workers ($WORKER_OS," \
     "THP $([[ "$DISABLE_THP" == true ]] && echo off || echo default)," \
