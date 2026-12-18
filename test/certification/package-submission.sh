@@ -19,8 +19,8 @@
 # is not a submission run stops the packaging: a rehearsal, a lowered LUN stress
 # count, a failed exit, or Level 1 and Level 2 from different clusters.
 #
-# Red Hat's procedure runs the suite from registry.redhat.io/openshift4/
-# ose-tests-rhel9:v<minor> and asks for that image's identity. The runner takes
+# Red Hat's procedure runs the suite from registry.redhat.io/openshift<major>/
+# ose-tests-rhel9:v<minor> (openshift4/ for 4.x, openshift5/ for 5.x) and asks for that image's identity. The runner takes
 # the tests image from the cluster's release payload instead, which is the same
 # image: with PULL_SECRET_FILE set, tests-image.txt shows Red Hat's tag resolving
 # to the digest the run used.
@@ -30,7 +30,8 @@
 #                                             (default: results/ next to this script)
 #
 # Output: <results>/submission/<os>/{level1,level2}/, SUMMARY.md beside them,
-# and <results>/submission/simplyblock-<os>-level{1,2}.tar.gz.
+# and <results>/submission/simplyblock-ocp<minor>-<os>-level{1,2}.tar.gz, named
+# for the OpenShift minor version the runs certify.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -116,9 +117,10 @@ package_os() {
   cp "$level2"/{storage-checkup-config.yaml,run-info.txt,clusterversion.yaml,virtualization-csv.yaml,storageprofiles.yaml,checkup.log} "$dest/level2/"
 
   summarize "$os" "$main" "$multi" "$level2" "$perf" >"$dest/SUMMARY.md"
-  tar -czf "$OUT/simplyblock-$os-level1.tar.gz" -C "$dest" level1 SUMMARY.md
-  tar -czf "$OUT/simplyblock-$os-level2.tar.gz" -C "$dest" level2 SUMMARY.md
-  echo "$os: $dest, $OUT/simplyblock-$os-level1.tar.gz, $OUT/simplyblock-$os-level2.tar.gz"
+  local name="simplyblock-ocp$(cut -d. -f1,2 <<<"$version")-$os"
+  tar -czf "$OUT/$name-level1.tar.gz" -C "$dest" level1 SUMMARY.md
+  tar -czf "$OUT/$name-level2.tar.gz" -C "$dest" level2 SUMMARY.md
+  echo "$os: $dest, $OUT/$name-level1.tar.gz, $OUT/$name-level2.tar.gz"
 }
 
 # tests_image prints the identity of the tests image a Level 1 run used, and
@@ -129,8 +131,16 @@ tests_image() {
   local run="$1" image minor redhat oc
   image="$(field "$run" 'tests image')"
   minor="$(field "$run" OpenShift | cut -d. -f1,2)"
-  redhat="registry.redhat.io/openshift4/ose-tests-rhel9:v$minor"
+  # The tag follows the newest z-stream of the minor version, so it matches the
+  # run only when the cluster runs a release that carries the same tests image.
+  redhat="registry.redhat.io/openshift${minor%%.*}/ose-tests-rhel9:v$minor"
   echo "tests image of the run (the cluster's release payload): $image"
+  # A run made since the runner records the comparison carries it; it was
+  # taken when the tag pointed where it did during the run.
+  if [[ -n "$(field "$run" 'Red Hat image')" ]]; then
+    echo "Red Hat's tests image when the run started: $(field "$run" 'Red Hat image')"
+    return 0
+  fi
   oc="$(command -v oc || ls "$SCRIPT_DIR"/aws/bin/*/oc 2>/dev/null | head -n 1 || true)"
   if [[ -z "${PULL_SECRET_FILE:-}" || -z "$oc" ]]; then
     echo "$redhat: not resolved (run with PULL_SECRET_FILE to compare)"
@@ -269,7 +279,7 @@ for profile, run in profiles:
 print("\n### Environment notes\n")
 print("- Storage protocol: NVMe/TCP, the only one the driver serves. Architecture: x86_64.")
 print("- The tests image is the cluster's release payload `tests` image; `tests-image.txt` relates it to")
-print("  `registry.redhat.io/openshift4/ose-tests-rhel9`, which Red Hat's procedure runs.")
+print("  `registry.redhat.io/openshift%s/ose-tests-rhel9`, which Red Hat's procedure runs." % m.get("OpenShift", "4").split(".")[0])
 thp = m.get("THP", "")
 if thp.startswith("off"):
     print("- Transparent huge pages are off on the workers, the workaround for a RHEL 9 kernel defect in")

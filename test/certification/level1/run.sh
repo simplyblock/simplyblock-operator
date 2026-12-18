@@ -199,6 +199,29 @@ if [[ "$PROFILE" == performance ]]; then
 fi
 
 TESTS_IMAGE="${TESTS_IMAGE:-$(oc adm release info --image-for=tests)}"
+
+# Red Hat's procedure runs registry.redhat.io/openshift<major>/
+# ose-tests-rhel9:v<minor> and asks for its identity. Its tag follows the newest
+# z-stream, so whether it is the image this run uses is recorded now, with the
+# cluster's own pull secret, rather than looked up when the results are packaged.
+redhat_tests_image() {
+  local minor ref secret digest
+  minor="$(oc get clusterversion version -o jsonpath='{.status.desired.version}' | cut -d. -f1,2)"
+  ref="registry.redhat.io/openshift${minor%%.*}/ose-tests-rhel9:v$minor"
+  secret="$(mktemp)"
+  oc get secret pull-secret -n openshift-config -o jsonpath='{.data.\.dockerconfigjson}' | base64 -d >"$secret" 2>/dev/null
+  digest="$(oc image info --filter-by-os=linux/amd64 -a "$secret" -o json "$ref" 2>/dev/null |
+    python3 -I -c 'import json, sys; print(json.load(sys.stdin)["digest"])' 2>/dev/null || true)"
+  rm -f "$secret"
+  if [[ -z "$digest" ]]; then
+    echo "$ref (not resolved)"
+  elif [[ "$digest" == "${TESTS_IMAGE##*@}" ]]; then
+    echo "$ref@$digest, the image this run uses"
+  else
+    echo "$ref@$digest, not the image this run uses"
+  fi
+}
+REDHAT_TESTS_IMAGE="$(redhat_tests_image)"
 VERSION="$(oc get clusterversion version -o jsonpath='{.status.desired.version}')"
 
 RUN_DIR="${RESULTS_DIR:-$SCRIPT_DIR/results}/level1-$PROFILE-$(date -u +%Y%m%dT%H%M%SZ)"
@@ -220,6 +243,7 @@ fi
   echo "SMT:            $(worker_smt)"
   echo "simplyblock:    $(simplyblock_install)"
   echo "tests image:    $TESTS_IMAGE"
+  echo "Red Hat image:  $REDHAT_TESTS_IMAGE"
   echo "profile:        $PROFILE"
   echo "storage class:  $STORAGE_CLASS${IMMEDIATE_CLASS:+ (a copy of $CLASS_UNDER_TEST with Immediate binding)}"
   echo "snapshot class: $SNAPSHOT_CLASS"
@@ -244,6 +268,14 @@ cleanup() {
   if [[ -z "$KEEP_NAMESPACE" ]]; then
     oc delete namespace "$NAMESPACE" --ignore-not-found --wait=false >/dev/null || true
   fi
+  # openshift-tests removes its test namespaces as each test ends, so any left
+  # are from a run that was interrupted: the suite's tests (labeled
+  # e2e-framework), with claims and pods on the class under test, and the
+  # namespaces its monitors create. The next run would find them in its way.
+  {
+    oc get namespaces -l e2e-framework -o name
+    oc get namespaces -o name | grep -E '^namespace/e2e-(disruption-monitor|pod-network-disruption-test|service-lb-test)-'
+  } 2>/dev/null | xargs -r oc delete --wait=false >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
