@@ -16,10 +16,10 @@ func TestGetConfig(t *testing.T) {
 	// release other than the operator's own.
 	t.Run("nil settings yield the operator's release", func(t *testing.T) {
 		t.Setenv(operatorImageEnv, releaseOperatorImage)
-		t.Setenv(RebalancerImageEnvVar, "")
+		t.Setenv(retiredRebalancerImageEnv, "")
 		cfg := GetConfig(nil)
-		if got := ptr.From(cfg.RebalancerImage, ""); got != releaseRebalancerImage {
-			t.Errorf("RebalancerImage = %q, want %q", got, releaseRebalancerImage)
+		if got := ptr.From(cfg.RebalancerImage, ""); got != releaseOperatorImage {
+			t.Errorf("RebalancerImage = %q, want %q", got, releaseOperatorImage)
 		}
 	})
 
@@ -27,18 +27,19 @@ func TestGetConfig(t *testing.T) {
 	// as the rebalancer not being configured.
 	t.Run("nil settings with nothing naming an image leave it unset", func(t *testing.T) {
 		t.Setenv(operatorImageEnv, "")
-		t.Setenv(RebalancerImageEnvVar, "")
+		t.Setenv(retiredRebalancerImageEnv, "")
 		cfg := GetConfig(nil)
 		if got := ptr.From(cfg.RebalancerImage, ""); got != "" {
 			t.Errorf("RebalancerImage = %q, want it unset", got)
 		}
 	})
 
-	t.Run("nil settings pick up the environment override", func(t *testing.T) {
-		t.Setenv(RebalancerImageEnvVar, "registry.example.com/rebalancer:v9")
+	t.Run("nil settings ignore the retired deployment override", func(t *testing.T) {
+		t.Setenv(operatorImageEnv, releaseOperatorImage)
+		t.Setenv(retiredRebalancerImageEnv, "registry.example.com/rebalancer:v9")
 		cfg := GetConfig(nil)
-		if cfg.RebalancerImage == nil || *cfg.RebalancerImage != "registry.example.com/rebalancer:v9" {
-			t.Errorf("RebalancerImage = %v, want the override", cfg.RebalancerImage)
+		if got := ptr.From(cfg.RebalancerImage, ""); got != releaseOperatorImage {
+			t.Errorf("RebalancerImage = %q, want the operator's own %q", got, releaseOperatorImage)
 		}
 	})
 
@@ -47,13 +48,13 @@ func TestGetConfig(t *testing.T) {
 	// cluster ran different rebalancers depending on whether the block existed.
 	t.Run("settings without an image yield the operator's release and keep the rest", func(t *testing.T) {
 		t.Setenv(operatorImageEnv, releaseOperatorImage)
-		t.Setenv(RebalancerImageEnvVar, "")
+		t.Setenv(retiredRebalancerImageEnv, "")
 		spec := &simplyblockv1alpha2.VolumeMigrationSettings{
 			DataRealignment: &simplyblockv1alpha2.DataRealignmentSettings{MinMoves: ptr.To(int32(4))},
 		}
 		cfg := GetConfig(spec)
-		if got := ptr.From(cfg.RebalancerImage, ""); got != releaseRebalancerImage {
-			t.Errorf("RebalancerImage = %q, want %q", got, releaseRebalancerImage)
+		if got := ptr.From(cfg.RebalancerImage, ""); got != releaseOperatorImage {
+			t.Errorf("RebalancerImage = %q, want %q", got, releaseOperatorImage)
 		}
 		if cfg.DataRealignment == nil || ptr.From(cfg.DataRealignment.MinMoves, 0) != 4 {
 			t.Errorf("DataRealignment = %+v, want the minMoves it asked for", cfg.DataRealignment)
@@ -66,7 +67,7 @@ func TestGetConfig(t *testing.T) {
 	// A provided spec is returned as-is: the default must not overwrite what the
 	// StorageCluster asked for.
 	t.Run("provided settings are returned unchanged", func(t *testing.T) {
-		t.Setenv(RebalancerImageEnvVar, "registry.example.com/ignored:v9")
+		t.Setenv(retiredRebalancerImageEnv, "registry.example.com/ignored:v9")
 		spec := &simplyblockv1alpha2.VolumeMigrationSettings{
 			RebalancerImage: ptr.To("pinned:v1"),
 			DataRealignment: &simplyblockv1alpha2.DataRealignmentSettings{MinMoves: ptr.To(int32(4))},

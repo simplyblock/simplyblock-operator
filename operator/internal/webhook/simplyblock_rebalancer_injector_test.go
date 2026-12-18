@@ -326,7 +326,7 @@ func TestTheLatencyBenchmarkStaysOptIn(t *testing.T) {
 		{
 			name:      "enableLatencyBenchmark true",
 			placement: &simplyblockv1alpha2.VolumeAutoPlacementSettings{EnableLatencyBenchmark: ptr.To(true)},
-			wantImage: "quay.io/simplyblock-io/simplyblock-rebalancer:v26.4.0-beta2",
+			wantImage: "quay.io/simplyblock-io/simplyblock-operator:v26.4.0-beta2",
 		},
 	}
 	for _, tc := range cases {

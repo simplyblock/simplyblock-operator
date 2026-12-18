@@ -12,8 +12,8 @@
 # apart: the branch keeps following main, and no release leaves a pinned tag
 # behind for the next development install to pick up.
 #
-# Only these images are rewritten. The rebalancer and the CSI plugin take the
-# operator's tag when theirs is empty, and Chart.yaml is left alone because
+# Only these images are rewritten. The CSI plugin takes the operator's tag when
+# its own is empty, and the rebalancer ships in the operator image, and Chart.yaml is left alone because
 # `helm package` takes --version and --app-version. The Control Center image and
 # its mock are pushed under the release tag verbatim, so they cannot fall back to
 # the appVersion, which has no "v".

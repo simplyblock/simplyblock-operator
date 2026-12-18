@@ -37,8 +37,9 @@ type VolumeMigrationSettings struct {
 	// +optional
 	Enabled *bool `json:"enabled,omitempty"`
 	// RebalancerImage is the container image used for the volume-migration path
-	// validation Job and the rebalancer latency/baseline Jobs. The image must include
-	// nvme-cli (and, for rebalancing, fio + jq).
+	// validation Job and the rebalancer latency/baseline Jobs. Unset, they run the
+	// operator's own image. An image set here must carry the simplyblock-rebalancer
+	// binary, nvme-cli, and fio.
 	// +optional
 	RebalancerImage *string `json:"rebalancerImage,omitempty"`
 	// DataRealignment configures the periodic control-plane data realignment that

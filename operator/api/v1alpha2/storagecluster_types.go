@@ -395,8 +395,9 @@ type DataRealignmentSettings struct {
 // rebalance, and a device replacement are all performed by moving volumes.
 type VolumeMigrationSettings struct {
 	// RebalancerImage is the container image the migration path-validation Job
-	// and the rebalancer's latency and baseline Jobs run. It must carry
-	// nvme-cli, and for rebalancing also fio and jq.
+	// and the rebalancer's latency and baseline Jobs run. Unset, they run the
+	// operator's own image, which carries the simplyblock-rebalancer binary,
+	// nvme-cli, and fio. An image set here must carry the same three.
 	// +optional
 	// +k8s:immutable
 	// +simplyblock:advanced

@@ -9,11 +9,6 @@ IMG      ?= $(IMG_BASE):$(IMG_TAG)
 ECR_IMG_BASE ?= public.ecr.aws/simply-block/simplyblock-operator
 ECR_IMG      ?= $(ECR_IMG_BASE):$(IMG_TAG)
 
-# simplyblock-rebalancer image (built from Dockerfile.simplyblock-rebalancer)
-REBALANCER_IMG_BASE     ?= quay.io/simplyblock-io/simplyblock-rebalancer
-REBALANCER_IMG          ?= $(REBALANCER_IMG_BASE):$(IMG_TAG)
-ECR_REBALANCER_IMG_BASE ?= public.ecr.aws/simply-block/simplyblock-rebalancer
-ECR_REBALANCER_IMG      ?= $(ECR_REBALANCER_IMG_BASE):$(IMG_TAG)
 BUNDLE_IMG ?= quay.io/simplyblock-io/simplyblock-operator-bundle:$(VERSION)
 OPENSHIFT_VERSION ?= v4.19
 
@@ -39,13 +34,11 @@ OLM_SKIP_RANGE      ?= >=$(OLM_SKIP_RANGE_FROM) <$(VERSION)
 YQ_CSV_EXPR = .metadata.annotations.containerImage = strenv(OPERATOR_IMG) \
   | .spec.relatedImages = [{"name": "simplyblock-operator", "image": strenv(OPERATOR_IMG)}, \
     {"name": "simplyblock", "image": strenv(CLUSTER_IMG)}, \
-    {"name": "ultra-spdk", "image": strenv(SPDK_IMG)}, \
-    {"name": "simplyblock-rebalancer", "image": strenv(REBALANCER_IMG)}] \
+    {"name": "ultra-spdk", "image": strenv(SPDK_IMG)}] \
   | .spec.install.spec.deployments[0].spec.template.spec.containers[0].image = strenv(OPERATOR_IMG) \
   | (.spec.install.spec.deployments[0].spec.template.spec.containers[0].env[] | select(.name == "SB_NODEPROBE_IMAGE")).value = strenv(OPERATOR_IMG) \
   | (.spec.install.spec.deployments[0].spec.template.spec.containers[0].env[] | select(.name == "SB_OPERATOR_IMAGE")).value = strenv(OPERATOR_TAGGED_IMG) \
   | (.spec.install.spec.deployments[0].spec.template.spec.containers[0].env[] | select(.name == "SB_NUMA_PLUGIN_IMAGE")).value = strenv(NUMA_PLUGIN_IMG) \
-  | .spec.install.spec.deployments[0].spec.template.spec.containers[0].env += [{"name": "SIMPLYBLOCK_REBALANCER_IMAGE", "value": strenv(REBALANCER_IMG)}] \
   | .metadata.annotations."operatorframework.io/initialization-resource" |= (from_json | .spec.source.local.image = strenv(CLUSTER_IMG) | to_json(0)) \
   | .metadata.annotations."alm-examples" |= (from_json | (.[] | select(.kind == "ControlPlane") | .spec.source.local.image) = strenv(CLUSTER_IMG) | to_json)
 YQ_ANNOTATIONS_EXPR = .annotations."com.redhat.openshift.versions" = strenv(OPENSHIFT_VERSION)
@@ -301,28 +294,6 @@ docker-buildx-ecr: ## Build and push docker image to ECR public for cross-platfo
 	- $(CONTAINER_TOOL) buildx rm simplyblock-operator-builder
 	rm Dockerfile.cross
 
-.PHONY: docker-build-simplyblock-rebalancer
-docker-build-simplyblock-rebalancer: ## Build the simplyblock-rebalancer image.
-	$(CONTAINER_TOOL) build -t ${REBALANCER_IMG} -f Dockerfile.simplyblock-rebalancer ..
-
-.PHONY: docker-push-simplyblock-rebalancer
-docker-push-simplyblock-rebalancer: ## Push the simplyblock-rebalancer image.
-	$(CONTAINER_TOOL) push ${REBALANCER_IMG}
-
-.PHONY: docker-buildx-simplyblock-rebalancer
-docker-buildx-simplyblock-rebalancer: ## Build and push multi-arch simplyblock-rebalancer image to quay.io.
-	- $(CONTAINER_TOOL) buildx create --name simplyblock-operator-builder
-	$(CONTAINER_TOOL) buildx use simplyblock-operator-builder
-	$(CONTAINER_TOOL) buildx build --push --platform=$(PLATFORMS) --tag ${REBALANCER_IMG} -f Dockerfile.simplyblock-rebalancer ..
-	- $(CONTAINER_TOOL) buildx rm simplyblock-operator-builder
-
-.PHONY: docker-buildx-ecr-simplyblock-rebalancer
-docker-buildx-ecr-simplyblock-rebalancer: ## Build and push multi-arch simplyblock-rebalancer image to ECR.
-	- $(CONTAINER_TOOL) buildx create --name simplyblock-operator-builder
-	$(CONTAINER_TOOL) buildx use simplyblock-operator-builder
-	$(CONTAINER_TOOL) buildx build --push --platform=$(PLATFORMS) --tag ${ECR_REBALANCER_IMG} -f Dockerfile.simplyblock-rebalancer ..
-	- $(CONTAINER_TOOL) buildx rm simplyblock-operator-builder
-
 .PHONY: build-installer
 build-installer: manifests generate kustomize ## Generate a consolidated YAML with CRDs and deployment.
 	mkdir -p dist
@@ -390,12 +361,6 @@ bundle: yq kustomize verify-config-yaml verify-crd-kustomization ## Generate bun
 	  | grep -i "docker-content-digest" | awk '{print $$2}' | tr -d '\r\n'); \
 	test -n "$$SPDK_DIGEST" \
 	  || { echo "ERROR: could not fetch digest for $(SPDK_IMAGE_BASE):$(SPDK_IMAGE_TAG)"; exit 1; }; \
-	REBALANCER_DIGEST=$$(curl -sI \
-	  "https://quay.io/v2/simplyblock-io/simplyblock-rebalancer/manifests/$(IMG_TAG)" \
-	  -H "Accept: $(MANIFEST_ACCEPT)" \
-	  | grep -i "docker-content-digest" | awk '{print $$2}' | tr -d '\r\n'); \
-	test -n "$$REBALANCER_DIGEST" \
-	  || { echo "ERROR: could not fetch digest for $(REBALANCER_IMG_BASE):$(IMG_TAG) — is the image pushed?"; exit 1; }; \
 	NUMA_PLUGIN_DIGEST=$$(curl -sI \
 	  "https://quay.io/v2/simplyblock-io/numa-resource-plugin/manifests/$(NUMA_PLUGIN_IMAGE_TAG)" \
 	  -H "Accept: $(MANIFEST_ACCEPT)" \
@@ -408,7 +373,6 @@ bundle: yq kustomize verify-config-yaml verify-crd-kustomization ## Generate bun
 	OPERATOR_TAGGED_IMG="$(IMG_BASE):$(IMG_TAG)@$$OPERATOR_DIGEST" \
 	CLUSTER_IMG="$(CLUSTER_IMAGE_BASE):$(CLUSTER_IMAGE_TAG)@$$CLUSTER_DIGEST" \
 	SPDK_IMG="$(SPDK_IMAGE_BASE):$(SPDK_IMAGE_TAG)@$$SPDK_DIGEST" \
-	REBALANCER_IMG="$(REBALANCER_IMG_BASE)@$$REBALANCER_DIGEST" \
 	NUMA_PLUGIN_IMG="$(NUMA_PLUGIN_IMAGE_BASE):$(NUMA_PLUGIN_IMAGE_TAG)@$$NUMA_PLUGIN_DIGEST" \
 	"$(YQ)" e '$(YQ_CSV_EXPR)' -i bundle/manifests/simplyblock-operator.clusterserviceversion.yaml; \
 	OLM_SKIP_RANGE='$(OLM_SKIP_RANGE)' \
@@ -431,7 +395,6 @@ bundle-dev: yq kustomize ## Generate a bundle that references images by tag, for
 	OPERATOR_TAGGED_IMG="$(IMG_BASE):$(IMG_TAG)" \
 	CLUSTER_IMG="$(CLUSTER_IMAGE_BASE):$(CLUSTER_IMAGE_TAG)" \
 	SPDK_IMG="$(SPDK_IMAGE_BASE):$(SPDK_IMAGE_TAG)" \
-	REBALANCER_IMG="$(REBALANCER_IMG_BASE):$(IMG_TAG)" \
 	NUMA_PLUGIN_IMG="$(NUMA_PLUGIN_IMAGE_BASE):$(NUMA_PLUGIN_IMAGE_TAG)" \
 	"$(YQ)" e '$(YQ_CSV_EXPR)' -i bundle/manifests/simplyblock-operator.clusterserviceversion.yaml
 

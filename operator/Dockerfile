@@ -74,6 +74,16 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
     GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} \
     go build -o conversion-webhook ./cmd/conversion-webhook
 
+# The rebalancer ships in this image too, for the same reason as the probe: the
+# migration Jobs, the latency baseline Job, and the injected sidecar run the
+# image the operator names, which is its own, so the binary on a worker is
+# always the operator's release. CGO is off: it shells out to nvme-cli and fio
+# and does no crypto of its own.
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    --mount=type=cache,target=/go/pkg/mod \
+    CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} \
+    go build -o simplyblock-rebalancer ./cmd/simplyblock-rebalancer
+
 # Use Red Hat UBI10 minimal as runtime base (required for Red Hat certification).
 # ubi10-minimal includes glibc, which is required for CGO-linked binaries (BoringCrypto).
 FROM registry.access.redhat.com/ubi10/ubi-minimal:10.2@sha256:f0c7b9ae9914fcf183e7c36fc46864903c2d2caf3af327421913ae54b3d29e94
@@ -87,6 +97,26 @@ ARG RELEASE=1
 # Changes daily in CI, so the package update below is not served from cache forever.
 ARG CACHE_KEY
 RUN echo "cache key: ${CACHE_KEY}" && microdnf update -y && microdnf install -y iputils && microdnf clean all
+
+# fio and nvme-cli are what the rebalancer runs: nvme-cli connects and lists
+# the NVMe-oF paths, and fio measures them. UBI carries neither, so they come
+# from Oracle Linux 10, a rebuild of the same RHEL 10 sources, with signatures
+# checked against Oracle's key. Only its BaseOS and AppStream repositories are
+# enabled for this one transaction, so nothing UBI ships is replaced, and the
+# repository definitions are removed afterward: the image's own update above
+# and any later one draw from UBI alone.
+ARG TARGETARCH
+RUN arch=$([ "${TARGETARCH}" = "arm64" ] && echo aarch64 || echo x86_64) \
+    && rpm -i --nodeps "https://yum.oracle.com/repo/OracleLinux/OL10/baseos/latest/${arch}/getPackage/oraclelinux-release-el10-1.0-17.el10.${arch}.rpm" \
+    && curl -fsSL -o /etc/pki/rpm-gpg/RPM-GPG-KEY-oracle https://yum.oracle.com/RPM-GPG-KEY-oracle-ol10 \
+    && rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-oracle \
+    && microdnf install -y --nodocs --setopt=install_weak_deps=0 \
+         --disablerepo='*' --enablerepo='ubi-10-*' \
+         --enablerepo=ol10_baseos_latest --enablerepo=ol10_appstream \
+         fio nvme-cli \
+    && rpm -e oraclelinux-release-el10 \
+    && rm -f /etc/yum.repos.d/*ol10*.repo \
+    && microdnf clean all
 
 # Required labels for Red Hat certification (preflight check operator).
 LABEL name="simplyblock-operator" \
@@ -102,13 +132,17 @@ COPY --from=builder /workspace/manager .
 # On PATH, because the probe Job names it by name rather than by path.
 COPY --from=builder /workspace/simplyblock-nodeprobe /usr/local/bin/simplyblock-nodeprobe
 COPY --from=builder /workspace/conversion-webhook /usr/local/bin/conversion-webhook
+# On PATH, because every pod that runs it names it by name rather than by path.
+COPY --from=builder /workspace/simplyblock-rebalancer /usr/local/bin/simplyblock-rebalancer
 COPY LICENSE /licenses/LICENSE
 
-# The manager runs unprivileged as this user. The probe pod overrides it: it
-# runs as root because a container's device cgroup denies opening block devices
-# otherwise, and because the host's mount table is PID 1's and readable by the
-# user PID 1 runs as. See internal/nodeprobe/job.go for what that buys and what
-# bounds it.
+# The manager runs unprivileged as this user. The probe pod and every
+# rebalancer pod override it. The rebalancer runs privileged as root because it
+# connects NVMe-oF paths and opens raw block devices
+# (volumemigration.PrivilegedAsRoot). The probe runs as root because a
+# container's device cgroup denies opening block devices otherwise, and because
+# the host's mount table is PID 1's and readable by the user PID 1 runs as. See
+# internal/nodeprobe/job.go for what that buys and what bounds it.
 USER 65532:65532
 
 ENTRYPOINT ["/manager"]

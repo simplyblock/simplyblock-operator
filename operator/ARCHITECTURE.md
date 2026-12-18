@@ -19,7 +19,7 @@
 - `cmd/main.go`
   Starts the controller manager, health/ready probes, metrics endpoint, and registers all reconcilers. Determines the operator namespace from the in-cluster service-account namespace file (`/var/run/secrets/kubernetes.io/serviceaccount/namespace`) and restricts most watches/writes to that namespace. Registers the reconcilers of every CRD, plus the cluster-wide `NodeDrainCoordinator`.
 - `cmd/simplyblock-rebalancer/`
-  A standalone binary (built from its own `Dockerfile.simplyblock-rebalancer`, based on Red Hat UBI with `fio`, `nvme-cli`) that is decoupled from controller-runtime. It has three modes:
+  A standalone binary, decoupled from controller-runtime, that ships in the operator image beside `fio` and `nvme-cli` and runs from the operator's own image reference. It has three modes:
   - `--mode=baseline`: takes a trimmed-mean set of `fio` NVMe/TCP write-latency samples and writes a `{"p50_ns", "p99_ns"}` JSON result to a termination log (used by a per-node measurement Job).
   - `--mode=probe`: long-running Prometheus exporter that watches a ConfigMap-backed node config and exposes `simplyblock_node_fio_write_latency_p50_ns` / `_p99_ns` gauges (labeled by `cluster`/`node`) on `:9199` (default).
   - `--mode=validate-migration`: connects and validates NVMe-oF paths (from `VMIG_CONNECTIONS`) during a volume migration; run as a Job/container by the `PersistentVolumeOps` controller.
@@ -111,7 +111,7 @@ Most controllers project an explicit `running/success/failed` action workflow in
 - The Kustomize default overlay (`config/default`) enables the CRDs, RBAC, manager, and secure metrics service. The webhook (a `MutatingWebhookConfiguration` for the rebalancer sidecar injector, `simplyblock-rebalancer-injector.simplyblock.io`), the metrics `NetworkPolicy`, and the Prometheus `ServiceMonitor` are defined under `config/` but are disabled by default (and therefore absent from `dist/install.yaml`).
 - `make build-installer` renders the full manifest set into `dist/install.yaml`. The file is not committed; the release workflow renders it against the release's image and attaches it to the GitHub release.
 - Storage-node data-plane preparation is performed through a reconciled DaemonSet generated from the `StorageNodeSet` CR intent.
-- Multi-arch (amd64/arm64) images for the operator and the `simplyblock-rebalancer` are built via `docker-buildx` and pushed to DockerHub, ECR Public, and quay.io. The OLM bundle is generated via `make bundle`, published to quay.io, and attached to GitHub releases. Grype and Trivy vulnerability scanning (plus CycloneDX SBOM generation) run daily in CI (`security.yml`).
+- The multi-arch (amd64/arm64) operator image, which also carries `simplyblock-nodeprobe`, `conversion-webhook`, and `simplyblock-rebalancer`, is built via `docker-buildx` and pushed to Docker Hub, ECR Public, and quay.io. The OLM bundle is generated via `make bundle`, published to quay.io, and attached to GitHub releases. Grype and Trivy vulnerability scanning (plus CycloneDX SBOM generation) run daily in CI (`security.yml`).
 
 ## Current Architectural Characteristics
 - API-first orchestration: Kubernetes CRs are declarative frontends; actual storage operations are delegated to the external simplyblock API.
