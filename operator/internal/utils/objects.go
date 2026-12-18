@@ -41,35 +41,9 @@ type NodeStatusResponse struct {
 	SpdkProxyImage string `json:"spdk_proxy_image"`
 }
 
-type Lvol struct {
-	UUID        string `json:"id"`
-	Name        string `json:"name"`
-	DoReplicate bool   `json:"do_replicate"`
-	NQN         string `json:"nqn"`
-	Status      string `json:"status"`
-
-	RepInfo *ReplicationInfo `json:"rep_info,omitempty"`
-}
-
-type ReplicationInfo struct {
-	LastSnapshotUUID        string    `json:"last_snapshot_id,omitempty"`
-	LastReplicationTime     *FlexTime `json:"last_replication_time,omitempty"`
-	LastReplicationDuration string    `json:"last_replication_duration,omitempty"`
-	ReplicatedCount         int64     `json:"replicated_count,omitempty"`
-}
-
-type SnapshotTask struct {
-	UUID         string `json:"id"`
-	Status       string `json:"status"`
-	FunctionName string `json:"function_name"`
-	CreatedDT    string `json:"create_dt,omitempty"`
-}
-
 type lvolActiveSidesResponse struct {
 	Source bool `json:"from_source"`
 }
-
-var ErrLvolNotFound = errors.New("lvol not found")
 
 // ErrClusterNotFound is returned by cluster-lookup helpers when no
 // StorageCluster with the given name exists in the requested namespace.
@@ -593,110 +567,6 @@ func GetPoolByName(ctx context.Context, apiClient *webapi.Client, clusterUUID, n
 	return nil, nil
 }
 
-func GetPoolUUIDs(ctx context.Context, apiClient *webapi.Client, clusterUUID string) ([]string, error) {
-	log := logf.FromContext(ctx)
-	endpoint := fmt.Sprintf("/api/v2/clusters/%s/storage-pools/", clusterUUID)
-	body, status, err := apiClient.Do(ctx, http.MethodGet, endpoint, nil)
-	if err != nil || status >= 300 {
-		return nil, fmt.Errorf("failed to list pools, status %d: %v, body: %s", status, err, webapi.ErrorDetail(body))
-	}
-
-	log.Info("GetPoolUUIDs API call",
-		"endpoint", endpoint,
-		"status", status,
-		"response", string(body),
-	)
-
-	var pools []struct {
-		UUID string `json:"id"`
-		Name string `json:"name"`
-	}
-	if err := json.Unmarshal(body, &pools); err != nil {
-		return nil, fmt.Errorf("failed to unmarshal pools: %w", err)
-	}
-
-	uuids := make([]string, 0, len(pools))
-	for _, p := range pools {
-		uuids = append(uuids, p.UUID)
-	}
-	return uuids, nil
-}
-
-func GetLvols(ctx context.Context, apiClient *webapi.Client, clusterUUID, poolUUID string) ([]Lvol, error) {
-	log := logf.FromContext(ctx)
-	endpoint := fmt.Sprintf(
-		"/api/v2/clusters/%s/storage-pools/%s/volumes/",
-		clusterUUID,
-		poolUUID,
-	)
-	body, status, err := apiClient.Do(ctx, http.MethodGet, endpoint, nil)
-	if err != nil || status >= 300 {
-		return nil, fmt.Errorf("failed to list lvols for pool %s, status %d: %v, body: %s", poolUUID, status, err, webapi.ErrorDetail(body))
-	}
-
-	log.Info("GetLvols API call",
-		"endpoint", endpoint,
-		"status", status,
-		"response", string(body),
-	)
-
-	var lvols []Lvol
-	if err := json.Unmarshal(body, &lvols); err != nil {
-		return nil, fmt.Errorf("failed to unmarshal lvols: %w", err)
-	}
-
-	return lvols, nil
-}
-
-func GetLvol(
-	ctx context.Context,
-	apiClient *webapi.Client,
-	clusterUUID string,
-	poolUUID string,
-	lvolUUID string,
-) (*Lvol, error) {
-	log := logf.FromContext(ctx)
-
-	endpoint := fmt.Sprintf(
-		"/api/v2/clusters/%s/storage-pools/%s/volumes/%s",
-		clusterUUID,
-		poolUUID,
-		lvolUUID,
-	)
-
-	body, status, err := apiClient.Do(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return nil, fmt.Errorf(
-			"failed to get lvol %s for pool %s: %w",
-			lvolUUID, poolUUID, err,
-		)
-	}
-
-	if status == http.StatusNotFound {
-		return nil, fmt.Errorf("%w: lvol %s in pool %s", ErrLvolNotFound, lvolUUID, poolUUID)
-	}
-
-	if status >= 300 {
-		return nil, fmt.Errorf(
-			"failed to get lvol %s for pool %s, status %d: body: %s",
-			lvolUUID, poolUUID, status, webapi.ErrorDetail(body),
-		)
-	}
-
-	log.Info("GetLvol API call",
-		"endpoint", endpoint,
-		"status", status,
-		"response", string(body),
-	)
-
-	var lvol Lvol
-	if err := json.Unmarshal(body, &lvol); err != nil {
-		return nil, fmt.Errorf("failed to unmarshal lvol %s: %w", lvolUUID, err)
-	}
-
-	return &lvol, nil
-}
-
 func ShouldFailoverToRepCluster(
 	ctx context.Context,
 	apiClient *webapi.Client,
@@ -714,83 +584,6 @@ func ShouldFailoverToRepCluster(
 	}
 
 	return allUnreachable, nil
-}
-
-func GetSnapshotTasks(
-	ctx context.Context,
-	apiClient *webapi.Client,
-	clusterUUID string,
-	poolUUID string,
-	lvolUUID string,
-) ([]SnapshotTask, error) {
-
-	log := logf.FromContext(ctx)
-
-	endpoint := fmt.Sprintf(
-		"/api/v2/clusters/%s/storage-pools/%s/volumes/%s/list_replication_tasks/",
-		clusterUUID,
-		poolUUID,
-		lvolUUID,
-	)
-
-	body, status, err := apiClient.Do(
-		ctx,
-		http.MethodGet,
-		endpoint,
-		nil,
-	)
-
-	if err != nil || status >= 300 {
-		return nil, fmt.Errorf(
-			"failed to list snapshot tasks for lvol %s, status %d: %v, body: %s",
-			lvolUUID,
-			status,
-			err,
-			webapi.ErrorDetail(body),
-		)
-	}
-
-	log.Info("GetSnapshotTasks API call",
-		"endpoint", endpoint,
-		"status", status,
-		"response", string(body),
-	)
-
-	var tasks []SnapshotTask
-	if err := json.Unmarshal(body, &tasks); err != nil {
-		return nil, fmt.Errorf("failed to unmarshal snapshot tasks: %w", err)
-	}
-
-	return tasks, nil
-}
-
-func GetLastSnapshotTaskDoneStatus(
-	ctx context.Context,
-	apiClient *webapi.Client,
-	clusterUUID string,
-	poolUUID string,
-	lvolUUID string,
-) (bool, *SnapshotTask, error) {
-	tasks, err := GetSnapshotTasks(
-		ctx,
-		apiClient,
-		clusterUUID,
-		poolUUID,
-		lvolUUID,
-	)
-	if err != nil {
-		return false, nil, err
-	}
-
-	if len(tasks) == 0 {
-		return true, &SnapshotTask{
-			Status: "empty",
-		}, nil
-	}
-
-	lastTask := tasks[len(tasks)-1]
-	done := strings.EqualFold(lastTask.Status, TaskStateDone)
-	return done, &lastTask, nil
 }
 
 func GetReplicationActiveSides(

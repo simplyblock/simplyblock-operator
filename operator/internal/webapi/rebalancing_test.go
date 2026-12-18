@@ -13,6 +13,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/go-logr/logr/funcr"
+	logf "sigs.k8s.io/controller-runtime/pkg/log"
 )
 
 // testNQN carries the colons a real NQN has, which must survive path escaping.
@@ -438,5 +441,25 @@ func TestIsExistingMigrationConflict(t *testing.T) {
 				t.Fatalf("isExistingMigrationConflict(%d, %q) = %v, want %v", tc.status, tc.body, got, tc.want)
 			}
 		})
+	}
+}
+
+// Regression: #184 — CreateMigration logged the whole response at debug, the
+// operator's default level, with the target's NQNs and addresses in it.
+func TestCreateMigrationKeepsTheResponseBodyOutOfTheLog(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"id":"mig-1","secret":"s3cr3t"}`))
+	}))
+	defer srv.Close()
+
+	var out strings.Builder
+	ctx := logf.IntoContext(context.Background(), funcr.New(func(prefix, args string) {
+		out.WriteString(prefix + " " + args + "\n")
+	}, funcr.Options{Verbosity: 10}))
+	if _, err := NewClient(srv.URL).CreateMigration(ctx, "cluster-1", testNQN, "target-node"); err != nil {
+		t.Fatalf("CreateMigration: %v", err)
+	}
+	if strings.Contains(out.String(), "s3cr3t") || !strings.Contains(out.String(), "mig-1") {
+		t.Errorf("want the migration named and no response body in the log:\n%s", out.String())
 	}
 }

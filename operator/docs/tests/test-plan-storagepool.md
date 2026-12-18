@@ -53,17 +53,18 @@ File: `operator/internal/controllers/pool/assignment_test.go`
 
 File: `operator/internal/controllers/pool/storagepool_controller_test.go`
 
-| #     | Scenario                                                                        | Type     | Test                                           |
-|-------|---------------------------------------------------------------------------------|----------|------------------------------------------------|
-| U-07  | No `status.uuid`: the pool is created and the UUID recorded                     | Positive | TestCreatesThePoolAndRecordsItsUUID            |
-| U-08  | The claim is persisted before the `POST` is issued                              | Positive | TestTheClaimIsPersistedBeforeTheCreateIsIssued |
-| U-09  | A second reconciler at the same `resourceVersion`: 409, no second `POST`        | Negative | TestOnlyOneOfTwoReconcilersClaimsTheCreation   |
-| U-10  | The `POST` returns 5xx: retried, the UUID stays empty                           | Negative | —                                              |
-| U-11  | The `POST` returns 4xx: `PoolCreationFailed` with the body in the event         | Negative | TestReportsACreationRefusal                    |
-| U-12  | The cluster has no `status.uuid` yet: held with `ClusterNotReady`               | Negative | TestHoldsWhileTheClusterIsNotReady             |
-| U-13  | The cluster does not exist: held, not failed                                    | Negative | TestHoldsWhenTheClusterDoesNotExist            |
-| U-14  | `status.uuid` present: creation is not attempted again                          | Negative | TestDoesNotCreateAPoolThatAlreadyHasAUUID      |
-| U-116 | The capacity the control plane enforces is reported in `status.limits.capacity` | Positive | TestTheEnforcedCapacityIsReported              |
+| #     | Scenario                                                                        | Type       | Test                                            |
+|-------|---------------------------------------------------------------------------------|------------|-------------------------------------------------|
+| U-07  | No `status.uuid`: the pool is created and the UUID recorded                     | Positive   | TestCreatesThePoolAndRecordsItsUUID             |
+| U-08  | The claim is persisted before the `POST` is issued                              | Positive   | TestTheClaimIsPersistedBeforeTheCreateIsIssued  |
+| U-09  | A second reconciler at the same `resourceVersion`: 409, no second `POST`        | Negative   | TestOnlyOneOfTwoReconcilersClaimsTheCreation    |
+| U-10  | The `POST` returns 5xx: retried, the UUID stays empty                           | Negative   | —                                               |
+| U-11  | The `POST` returns 4xx: `PoolCreationFailed` with the body in the event         | Negative   | TestReportsACreationRefusal                     |
+| U-12  | The cluster has no `status.uuid` yet: held with `ClusterNotReady`               | Negative   | TestHoldsWhileTheClusterIsNotReady              |
+| U-13  | The cluster does not exist: held, not failed                                    | Negative   | TestHoldsWhenTheClusterDoesNotExist             |
+| U-14  | `status.uuid` present: creation is not attempted again                          | Negative   | TestDoesNotCreateAPoolThatAlreadyHasAUUID       |
+| U-116 | The capacity the control plane enforces is reported in `status.limits.capacity` | Positive   | TestTheEnforcedCapacityIsReported               |
+| U-138 | A refused or unreadable create answer stays out of the log (#184)               | Regression | TestPoolCreationKeepsTheResponseBodyOutOfTheLog |
 
 ### The StorageClass (design §5)
 

@@ -16,3 +16,7 @@ import "github.com/simplyblock/atlas/controlplane"
 // an error response, on one line and bounded, with a stack trace, an HTML page,
 // or a JSON document without a message left out.
 func ErrorDetail(body []byte) string { return controlplane.ErrorDetail(body) }
+
+// ResponseShape is controlplane.ResponseShape: a response's form, size, and
+// top-level keys, without its values, for logging one that cannot be parsed.
+func ResponseShape(body []byte) string { return controlplane.ResponseShape(body) }

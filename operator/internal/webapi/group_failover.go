@@ -140,7 +140,7 @@ func (c *Client) ResolveMemberVolumes(
 			return nil, fmt.Errorf("list volumes in pool %s: %w", pool.ID, verr)
 		}
 		if vstatus >= 300 {
-			return nil, fmt.Errorf("list volumes in pool %s: status %d: %s", pool.ID, vstatus, string(vbody))
+			return nil, fmt.Errorf("list volumes in pool %s: status %d: %s", pool.ID, vstatus, ErrorDetail(vbody))
 		}
 		var vols []memberVolumeDTO
 		if err := json.Unmarshal(vbody, &vols); err != nil {
