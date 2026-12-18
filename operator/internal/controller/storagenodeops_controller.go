@@ -378,8 +378,13 @@ func (r *StorageNodeOpsReconciler) migratePrepare(
 		}
 		return ctrl.Result{RequeueAfter: 10 * time.Second}, nil
 	}
-	if !isNodeReady(&node) {
-		return r.failOps(ctx, ops, fmt.Sprintf("target worker node %q is not Ready", target))
+	workers := append([]string{sn.Spec.WorkerNode}, sns.Spec.WorkerNodes...)
+	check := checkMigrateTarget(ops, sns, &node, workers, time.Now())
+	if check.fatal != "" {
+		return r.failOps(ctx, ops, check.fatal)
+	}
+	if check.wait != "" {
+		return r.migrateWaiting(ctx, ops, check.wait)
 	}
 
 	// Clone the source worker's per-node config onto the target before the
@@ -411,6 +416,23 @@ func (r *StorageNodeOpsReconciler) migratePrepare(
 			"labeled worker %s for storage plane of cluster %s", target, sns.Spec.ClusterName)
 		r.emitOnStorageNode(ctx, ops, corev1.EventTypeNormal, "TargetWorkerLabeled",
 			fmt.Sprintf("labeled worker %s for storage plane of cluster %s", target, sns.Spec.ClusterName))
+	}
+
+	// The restart is aimed at a host that can run the node. On OpenShift the
+	// label just set moves the target into the storage workers' machine-config
+	// pool, which rolls its configuration onto it and reboots it, and the agent
+	// pod below is Ready before that.
+	if node.Spec.Unschedulable {
+		return r.migrateWaiting(ctx, ops, fmt.Sprintf("waiting for target worker %s to be uncordoned", target))
+	}
+	configured, err := r.targetConfigured(ctx, sns, &node)
+	if err != nil {
+		log.Error(err, "migrate: failed to compare the target's machine configuration", "target", target)
+		return ctrl.Result{RequeueAfter: 10 * time.Second}, nil
+	}
+	if !configured {
+		return r.migrateWaiting(ctx, ops, fmt.Sprintf(
+			"waiting for target worker %s to take the machine configuration of the cluster's storage workers", target))
 	}
 
 	// Wait for the storage-node-api pod to be Running+Ready on the target.
@@ -524,14 +546,36 @@ func (r *StorageNodeOpsReconciler) migrateAwaitOnline(
 ) (ctrl.Result, error) {
 	log := logf.FromContext(ctx)
 
-	currentStatus, err := getNodeBackendStatus(ctx, apiClient, clusterUUID, nodeUUID)
+	placement, err := getNodePlacement(ctx, apiClient, clusterUUID, nodeUUID)
 	if err != nil {
 		log.Error(err, "migrate: failed to get node status during online poll")
 		return ctrl.Result{RequeueAfter: 10 * time.Second}, nil
 	}
-	if currentStatus != utils.NodeStatusOnline {
+	if placement.Status != utils.NodeStatusOnline {
 		return r.migrateWaiting(ctx, ops,
-			fmt.Sprintf("waiting for node %s to come online on worker %s (status %s)", nodeUUID, target, currentStatus))
+			fmt.Sprintf("waiting for node %s to come online on worker %s (status %s)", nodeUUID, target, placement.Status))
+	}
+
+	// Online is not enough: a restart that failed on the target leaves the
+	// control plane to bring the node back on the host it was on, and promoting
+	// it there and re-pointing the topology onto the target would report a
+	// relocation that did not happen and hand the worker the node still runs on
+	// to the release (GCP, 2026-12-15). The restart is not sent again: this
+	// control plane may choose and format the target's journal a second time on
+	// a repeated relocation. The node keeps running where it is, and the
+	// migration can be retried with a new operation.
+	var worker corev1.Node
+	if err := r.Get(ctx, types.NamespacedName{Name: target}, &worker); err != nil {
+		log.Error(err, "migrate: failed to read target worker", "target", target)
+		return ctrl.Result{RequeueAfter: 10 * time.Second}, nil
+	}
+	if !onWorker(placement, &worker) {
+		msg := fmt.Sprintf("node %s came back online, but not on worker %s (management address %s, host %s): "+
+			"the restart did not move it, and it is not promoted", nodeUUID, target,
+			placement.ManagementIP, placement.Hostname)
+		r.Recorder.Eventf(ops, nil, corev1.EventTypeWarning, "RelocationNotLanded", "RelocationNotLanded", "%s", msg)
+		r.emitOnStorageNode(ctx, ops, corev1.EventTypeWarning, "RelocationNotLanded", msg)
+		return r.failOps(ctx, ops, msg)
 	}
 
 	return r.advanceSubPhase(ctx, ops, simplyblockv1alpha1.StorageNodeOpsSubPhasePromoting)
