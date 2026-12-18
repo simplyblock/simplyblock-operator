@@ -207,7 +207,7 @@ func TestFindPoolForVolume(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			poolID, err := newTestClient(tc.transport).findPoolForVolume(context.Background(), testVolUUID)
+			poolID, _, err := newTestClient(tc.transport).findPoolForVolume(context.Background(), testVolUUID)
 
 			if tc.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
@@ -234,13 +234,13 @@ func TestFindPoolForVolumeNotFoundIsTyped(t *testing.T) {
 		{Name: testPool1Name, UUID: testPool1UUID},
 		{Name: testPool2Name, UUID: testPool2UUID},
 	}
-	_, err := newTestClient(newFindPoolTransport(twoPools, "", testVolUUID, nil)).
+	_, _, err := newTestClient(newFindPoolTransport(twoPools, "", testVolUUID, nil)).
 		findPoolForVolume(context.Background(), testVolUUID)
 	if !errors.Is(err, ErrVolumeNotFound) {
 		t.Fatalf("not in any pool: error = %v, want ErrVolumeNotFound", err)
 	}
 
-	_, err = newTestClient(newFindPoolTransport(twoPools, "", testVolUUID, map[string]bool{testPool1UUID: true})).
+	_, _, err = newTestClient(newFindPoolTransport(twoPools, "", testVolUUID, map[string]bool{testPool1UUID: true})).
 		findPoolForVolume(context.Background(), testVolUUID)
 	if err == nil || errors.Is(err, ErrVolumeNotFound) {
 		t.Fatalf("500 from a pool: error = %v, want a non-not-found error", err)
