@@ -20,6 +20,7 @@ import (
 
 	simplyblockv1alpha1 "github.com/simplyblock/simplyblock-operator/api/v1alpha1"
 	"github.com/simplyblock/simplyblock-operator/internal/upgrade"
+	"github.com/simplyblock/simplyblock-operator/internal/upgrade/retired"
 )
 
 // clusterWideScope builds a scope whose graph holds these objects, which is the
@@ -34,6 +35,9 @@ func clusterWideScope(t *testing.T, objects ...client.Object) *upgrade.Scope {
 	if err := simplyblockv1alpha1.AddToScheme(scheme); err != nil {
 		t.Fatalf("registering v1alpha1: %v", err)
 	}
+	if err := retired.AddToScheme(scheme); err != nil {
+		t.Fatalf("registering v1alpha1: %v", err)
+	}
 
 	c := upgrade.NewReadOnlyClient(fake.NewClientBuilder().WithScheme(scheme).Build())
 	scope := upgrade.NewScope(c, "simplyblock", upgrade.StagePreflight,
@@ -42,8 +46,8 @@ func clusterWideScope(t *testing.T, objects ...client.Object) *upgrade.Scope {
 	return scope
 }
 
-func migrationIn(namespace, name string) *simplyblockv1alpha1.VolumeMigration {
-	return &simplyblockv1alpha1.VolumeMigration{
+func migrationIn(namespace, name string) *retired.VolumeMigration {
+	return &retired.VolumeMigration{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
 	}
 }

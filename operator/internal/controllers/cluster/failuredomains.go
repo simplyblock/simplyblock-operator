@@ -23,7 +23,6 @@ import (
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	simplyblockv1alpha1 "github.com/simplyblock/simplyblock-operator/api/v1alpha1"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/erasurecoding"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
@@ -59,37 +58,6 @@ func FailureDomainHosts(
 		hostDomains[node.Spec.WorkerNode] = int32(domain)
 	}
 	return hostDomains, nil
-}
-
-// HostHasSurvivingSibling reports whether any storage node other than
-// excludeUUID is still reported at mgmtIP within clusterName.
-//
-// A multi-node host runs more than one storage node, all sharing one
-// management IP in FailureDomainHosts' per-host map, so a caller must not treat
-// the whole host as gone when only one of its nodes is being removed.
-//
-// It fails closed on a List error, reporting no confirmed sibling, so the
-// caller's default stays "assume the host disappears" rather than silently
-// skipping a real single-node removal.
-func HostHasSurvivingSibling(
-	ctx context.Context, c client.Client, namespace, clusterName, mgmtIP, excludeUUID string,
-) bool {
-	var sets simplyblockv1alpha1.StorageNodeSetList
-	if err := c.List(ctx, &sets, client.InNamespace(namespace)); err != nil {
-		return false
-	}
-	for _, set := range sets.Items {
-		if set.Spec.ClusterName != clusterName {
-			continue
-		}
-		for _, node := range set.Status.Nodes {
-			if node.MgmtIp == mgmtIP && node.UUID != excludeUUID &&
-				node.Status != utils.NodeStatusRemoved {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // RemovalBalanceViolation validates a set of post-removal per-domain host

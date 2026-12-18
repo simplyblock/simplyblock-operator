@@ -50,3 +50,16 @@ func (n *StorageNode) AddInFlight() bool {
 	}
 	return n.Status.UUID != "" && !n.AddFinished()
 }
+
+// AddUnfinished reports whether this node's worker is still on its way into the
+// storage plane: the node's add has not finished, whether or not anything is
+// working on it right now, and the node is not being deleted.
+//
+// It is wider than AddInFlight on purpose. A node queued for its slot, one
+// whose worker is away, and one that failed part of the way through all leave
+// a worker whose joining the storage plane (on OpenShift, its storage
+// MachineConfigPool, and the drain and reboot that come with it) can still be
+// under way. A node being deleted is leaving the plane instead.
+func (n *StorageNode) AddUnfinished() bool {
+	return n.DeletionTimestamp.IsZero() && !n.AddFinished()
+}

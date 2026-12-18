@@ -214,3 +214,54 @@ type errStaleDaemonSet struct{}
 func (errStaleDaemonSet) Error() string {
 	return "the object has been modified; please apply your changes to the latest version and try again"
 }
+
+// A pass whose cached list still holds a relocated node on the worker it left
+// does not put that worker back into the storage plane: the relocation has
+// released it, and nothing would release it again.
+func TestAWorkerANodeHasLeftIsNotEnrolledFromAStaleList(t *testing.T) {
+	cluster := aSizedCluster()
+	left := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "worker-1"}}
+	target := &corev1.Node{ObjectMeta: metav1.ObjectMeta{
+		Name: "worker-2", Labels: map[string]string{atlaskube.LabelStorageNodeSet: enrollCluster}}}
+	// The cache: the node as it was. The API server: the node re-pointed.
+	r := aWorkloadReconciler(t, left, target, cluster, aNodeOn("worker-1"))
+	moved := aNodeOn("worker-1")
+	moved.Spec.WorkerNode = "worker-2"
+	scheme := testsupport.NewScheme(t, corev1.AddToScheme)
+	r.Workload.Uncached = fake.NewClientBuilder().WithScheme(scheme).WithObjects(moved).Build()
+
+	if err := r.enrollWorkers(context.Background(), cluster,
+		[]simplyblockv1alpha2.StorageNode{*aNodeOn("worker-1")}); err != nil {
+		t.Fatalf("enroll: %v", err)
+	}
+
+	var worker corev1.Node
+	if err := r.Get(context.Background(), client.ObjectKey{Name: "worker-1"}, &worker); err != nil {
+		t.Fatalf("read the worker: %v", err)
+	}
+	if got := worker.Labels[atlaskube.LabelStorageNodeSet]; got != "" {
+		t.Errorf("the worker the node left is labeled %q again", got)
+	}
+}
+
+// A worker a node really is on is enrolled, as before.
+func TestAWorkerTheAPIServerPlacesANodeOnIsEnrolled(t *testing.T) {
+	cluster := aSizedCluster()
+	r := aWorkloadReconciler(t, &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "worker-1"}},
+		cluster, aNodeOn("worker-1"))
+	scheme := testsupport.NewScheme(t, corev1.AddToScheme)
+	r.Workload.Uncached = fake.NewClientBuilder().WithScheme(scheme).WithObjects(aNodeOn("worker-1")).Build()
+
+	if err := r.enrollWorkers(context.Background(), cluster,
+		[]simplyblockv1alpha2.StorageNode{*aNodeOn("worker-1")}); err != nil {
+		t.Fatalf("enroll: %v", err)
+	}
+
+	var worker corev1.Node
+	if err := r.Get(context.Background(), client.ObjectKey{Name: "worker-1"}, &worker); err != nil {
+		t.Fatalf("read the worker: %v", err)
+	}
+	if got := worker.Labels[atlaskube.LabelStorageNodeSet]; got != enrollCluster {
+		t.Errorf("the worker is labeled %q, want %q", got, enrollCluster)
+	}
+}

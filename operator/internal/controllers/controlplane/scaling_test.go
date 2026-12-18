@@ -165,7 +165,7 @@ func condition(t *testing.T, c client.Client, cp *simplyblockv1alpha2.ControlPla
 func TestAGrowOnASettledDatabaseIsHandedToTheFoundationDBOperator(t *testing.T) {
 	cp, c, r, recorder := aScalingWorld(t, 1, modeSingle, 3, 3)
 
-	if _, err := r.steadyState(context.Background(), cp, tasksHold{}); err != nil {
+	if _, err := r.steadyState(context.Background(), cp); err != nil {
 		t.Fatalf("steadyState: %v", err)
 	}
 
@@ -196,7 +196,7 @@ func TestAShrinkIsHeldWhileTheDatabaseIsNotFullyReplicated(t *testing.T) {
 		_ = unstructured.SetNestedField(obj.Object, false, "status", "health", "fullReplication")
 	})
 
-	if _, err := r.steadyState(ctx, cp, tasksHold{}); err != nil {
+	if _, err := r.steadyState(ctx, cp); err != nil {
 		t.Fatalf("steadyState: %v", err)
 	}
 
@@ -219,7 +219,7 @@ func TestAShrinkIsHeldWhileTheDatabaseIsNotFullyReplicated(t *testing.T) {
 	reportFDB(t, c, func(obj *unstructured.Unstructured) {
 		_ = unstructured.SetNestedField(obj.Object, true, "status", "health", "fullReplication")
 	})
-	if _, err := r.steadyState(ctx, cp, tasksHold{}); err != nil {
+	if _, err := r.steadyState(ctx, cp); err != nil {
 		t.Fatalf("steadyState: %v", err)
 	}
 	if processes, mode := appliedFDBSize(t, c); processes != 1 || mode != modeSingle {
@@ -236,7 +236,7 @@ func TestAReplicaChangeIsHeldWhileAHostMaintenanceWindowIsOpen(t *testing.T) {
 	window.Status.Phase = simplyblockv1alpha2.ControlPlaneOpsPhaseRunning
 	cp, c, r, _ := aScalingWorld(t, 3, modeDouble, 5, 5, window)
 
-	if _, err := r.steadyState(context.Background(), cp, tasksHold{}); err != nil {
+	if _, err := r.steadyState(context.Background(), cp); err != nil {
 		t.Fatalf("steadyState: %v", err)
 	}
 
@@ -265,7 +265,7 @@ func TestAHeldChangeLeavesThePodTemplatesAsTheyAre(t *testing.T) {
 	window.Status.Phase = simplyblockv1alpha2.ControlPlaneOpsPhaseRunning
 	cp, c, r, _ := aScalingWorld(t, 3, modeDouble, 1, 3, window)
 
-	if _, err := r.steadyState(context.Background(), cp, tasksHold{}); err != nil {
+	if _, err := r.steadyState(context.Background(), cp); err != nil {
 		t.Fatalf("steadyState: %v", err)
 	}
 
@@ -291,7 +291,7 @@ func TestAReplicaChangeIsHeldWhileAnOperationHoldsTheLock(t *testing.T) {
 		t.Fatalf("take the lock: %v", err)
 	}
 
-	if _, err := r.steadyState(context.Background(), cp, tasksHold{}); err != nil {
+	if _, err := r.steadyState(context.Background(), cp); err != nil {
 		t.Fatalf("steadyState: %v", err)
 	}
 
@@ -313,7 +313,7 @@ func TestAReplicaChangeIsHeldWhileAnOperationHoldsTheLock(t *testing.T) {
 func TestAGrowIsHeldUntilThereAreWorkersForEveryCoordinator(t *testing.T) {
 	cp, c, r, _ := aScalingWorld(t, 1, modeSingle, 3, 1)
 
-	if _, err := r.steadyState(context.Background(), cp, tasksHold{}); err != nil {
+	if _, err := r.steadyState(context.Background(), cp); err != nil {
 		t.Fatalf("steadyState: %v", err)
 	}
 
@@ -335,7 +335,7 @@ func TestAGrowIsHeldUntilThereAreWorkersForEveryCoordinator(t *testing.T) {
 func TestAShrinkIsNotHeldOnTheWorkerCount(t *testing.T) {
 	cp, c, r, _ := aScalingWorld(t, 3, modeDouble, 1, 1)
 
-	if _, err := r.steadyState(context.Background(), cp, tasksHold{}); err != nil {
+	if _, err := r.steadyState(context.Background(), cp); err != nil {
 		t.Fatalf("steadyState: %v", err)
 	}
 
@@ -354,7 +354,7 @@ func TestASecondChangeWaitsForTheFirstToFinish(t *testing.T) {
 		_ = unstructured.SetNestedField(obj.Object, int64(1), "status", "generations", "reconciled")
 	})
 
-	if _, err := r.steadyState(ctx, cp, tasksHold{}); err != nil {
+	if _, err := r.steadyState(ctx, cp); err != nil {
 		t.Fatalf("steadyState: %v", err)
 	}
 
@@ -372,7 +372,7 @@ func TestASecondChangeWaitsForTheFirstToFinish(t *testing.T) {
 func TestASettledDatabaseReportsScaled(t *testing.T) {
 	cp, c, r, recorder := aScalingWorld(t, 3, modeDouble, 3, 3)
 
-	if _, err := r.steadyState(context.Background(), cp, tasksHold{}); err != nil {
+	if _, err := r.steadyState(context.Background(), cp); err != nil {
 		t.Fatalf("steadyState: %v", err)
 	}
 
@@ -404,7 +404,7 @@ func TestFinishingAChangeIsAnnouncedOnce(t *testing.T) {
 	}
 
 	for range 2 {
-		if _, err := r.steadyState(context.Background(), cp, tasksHold{}); err != nil {
+		if _, err := r.steadyState(context.Background(), cp); err != nil {
 			t.Fatalf("steadyState: %v", err)
 		}
 	}
@@ -425,7 +425,7 @@ func TestAGrowIsNotFaultTolerantUntilTheDatabaseRunsIt(t *testing.T) {
 	ctx := context.Background()
 	pass := func() {
 		t.Helper()
-		if _, err := r.steadyState(ctx, cp, tasksHold{}); err != nil {
+		if _, err := r.steadyState(ctx, cp); err != nil {
 			t.Fatalf("steadyState: %v", err)
 		}
 	}
@@ -477,7 +477,7 @@ func TestAOneCoordinatorControlPlaneIsHonestAboutWhatItCannotSurvive(t *testing.
 		t.Fatalf("set one API replica: %v", err)
 	}
 
-	if _, err := r.steadyState(context.Background(), cp, tasksHold{}); err != nil {
+	if _, err := r.steadyState(context.Background(), cp); err != nil {
 		t.Fatalf("steadyState: %v", err)
 	}
 

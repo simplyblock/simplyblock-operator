@@ -31,8 +31,6 @@ spec:
             properties:
               clusterName:
                 type: string
-              subtasks:
-                type: boolean
               taskID:
                 type: string
             required:
@@ -45,14 +43,9 @@ spec:
                   properties:
                     canceled:
                       type: boolean
-                    parentTask:
-                      type: string
                     retried:
                       format: int32
                       type: integer
-                    startedAt:
-                      format: date-time
-                      type: string
                     taskResult:
                       type: string
                     taskStatus:

@@ -71,29 +71,6 @@ func serviceResources() corev1.ResourceRequirements {
 	}
 }
 
-// activationResources is the envelope of a container a cluster activation runs
-// in: the management API, where the activate request runs it today, and the
-// cluster-expand runner, which serves it as a task. An activation is the largest
-// thing the control plane does and grows with the cluster: on 16 storage nodes
-// it added between 1.1 and 1.3 GiB to the process it ran in, which reached
-// 1.8 GiB in a container limited to 2 GiB, and at a 500m limit it was throttled
-// for all of its two to three minutes. Killed there, it leaves the cluster
-// in_activation. The limits are that measurement with room for a cluster about
-// twice that size; the requests stay small, because the room is used for
-// minutes in a cluster's life.
-func activationResources(requestCPU, requestMemory string) corev1.ResourceRequirements {
-	return corev1.ResourceRequirements{
-		Requests: corev1.ResourceList{
-			corev1.ResourceCPU:    resource.MustParse(requestCPU),
-			corev1.ResourceMemory: resource.MustParse(requestMemory),
-		},
-		Limits: corev1.ResourceList{
-			corev1.ResourceCPU:    resource.MustParse("2"),
-			corev1.ResourceMemory: resource.MustParse("4Gi"),
-		},
-	}
-}
-
 // pingSecurityContext lets any group ping without sudo or CAP_NET_RAW. Despite
 // its name, the sysctl covers ICMPv6 as well. OpenShift's CRI-O and containerd
 // 2.0+ set it by default. containerd 1.x and upstream CRI-O do not.
@@ -166,15 +143,15 @@ func monitoringSecretEnv(managed *simplyblockv1alpha2.LocalControlPlane) []corev
 	}}
 }
 
-// clusterFileMount is how a container reaches FoundationDB. The ConfigMap behind
-// it is written by the FoundationDB operator and re-written when the
-// coordinators change, which is why the workloads that mount it are annotated
-// for restart on its change.
+// clusterFileMount is how a container reaches FoundationDB. The FoundationDB
+// operator rewrites the ConfigMap behind it when the coordinators move. A
+// running client follows the move without reading the file again, and the
+// directory mount, which the kubelet refreshes, gives a client process started
+// later the current file. No workload is restarted for the change.
 func clusterFileMount() corev1.VolumeMount {
 	return corev1.VolumeMount{
 		Name:      clusterFileVolume,
-		MountPath: clusterFilePath,
-		SubPath:   clusterFileSubURL,
+		MountPath: clusterFileDir,
 	}
 }
 
@@ -187,7 +164,7 @@ func clusterFileVolumeSource() corev1.Volume {
 			ConfigMap: &corev1.ConfigMapVolumeSource{
 				LocalObjectReference: corev1.LocalObjectReference{Name: clusterFileConfigMapName},
 				Items: []corev1.KeyToPath{
-					{Key: clusterFileKey, Path: clusterFileSubURL},
+					{Key: clusterFileKey, Path: clusterFileName},
 				},
 			},
 		},
@@ -213,8 +190,8 @@ type service struct {
 	// carry. Most of them need nothing.
 	extraEnv []corev1.EnvVar
 
-	// resources, when set, replaces serviceResources: for the one service whose
-	// work does not fit the shared envelope.
+	// resources, when set, replaces serviceResources: for a service whose work
+	// does not fit the shared envelope (the cluster activation).
 	resources *corev1.ResourceRequirements
 }
 
@@ -231,11 +208,6 @@ func (s service) container(
 	// tasks.
 	env = append(env, tlsEnv(local)...)
 
-	resources := serviceResources()
-	if s.resources != nil {
-		resources = *s.resources
-	}
-
 	return corev1.Container{
 		Name:            s.name,
 		Image:           image,
@@ -243,8 +215,17 @@ func (s service) container(
 		Command:         s.cmd(),
 		Env:             env,
 		VolumeMounts:    append([]corev1.VolumeMount{clusterFileMount()}, tlsMount(local)...),
-		Resources:       resources,
+		Resources:       s.containerResources(),
 	}
+}
+
+// containerResources is the service's own envelope when it has one, else the
+// shared one.
+func (s service) containerResources() corev1.ResourceRequirements {
+	if s.resources != nil {
+		return *s.resources
+	}
+	return serviceResources()
 }
 
 // cmd is the container's command: the binary when one is named, else the module.

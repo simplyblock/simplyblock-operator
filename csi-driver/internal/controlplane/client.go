@@ -117,6 +117,25 @@ type ClusterAPI interface {
 type StoragePool struct {
 	Name string `json:"name"`
 	UUID string `json:"id"`
+
+	// DHCHAPKeys is where the key pair a DHCHAP pool shares across its
+	// subsystems stands, null for a pool without DHCHAP and from a control plane
+	// that does not rotate keys. Read it through Keys.
+	DHCHAPKeys *PoolDHCHAPKeys `json:"dhchap_keys,omitempty"`
+}
+
+// PoolDHCHAPKeys is where a DHCHAP pool's shared key pair stands. Generation
+// counts the rotations of the pair, and RotationPending holds while a rotation
+// has not yet reached every storage node. The control plane also reports when
+// the pair last rotated and its rotation interval; the node needs neither.
+type PoolDHCHAPKeys struct {
+	Generation      int64 `json:"generation"`
+	RotationPending bool  `json:"rotation_pending"`
+}
+
+// Keys is the pool's key state, nil for a pool that has none to follow.
+func (p StoragePool) Keys() *PoolDHCHAPKeys {
+	return p.DHCHAPKeys
 }
 
 type LvolConnectResp struct {

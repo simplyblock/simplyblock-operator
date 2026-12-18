@@ -22,6 +22,7 @@ import (
 
 	simplyblockv1alpha1 "github.com/simplyblock/simplyblock-operator/api/v1alpha1"
 	"github.com/simplyblock/simplyblock-operator/internal/upgrade"
+	"github.com/simplyblock/simplyblock-operator/internal/upgrade/retired"
 )
 
 // scopeOver builds a scope whose graph holds these objects.
@@ -33,6 +34,9 @@ func scopeOver(t *testing.T, objects ...client.Object) *upgrade.Scope {
 		t.Fatalf("building the scheme: %v", err)
 	}
 	if err := simplyblockv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatalf("registering v1alpha1: %v", err)
+	}
+	if err := retired.AddToScheme(scheme); err != nil {
 		t.Fatalf("registering v1alpha1: %v", err)
 	}
 
@@ -60,10 +64,10 @@ func cluster() *simplyblockv1alpha1.StorageCluster {
 	}
 }
 
-func set(name, clusterName string) *simplyblockv1alpha1.StorageNodeSet {
-	return &simplyblockv1alpha1.StorageNodeSet{
+func set(name, clusterName string) *retired.StorageNodeSet {
+	return &retired.StorageNodeSet{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "simplyblock"},
-		Spec:       simplyblockv1alpha1.StorageNodeSetSpec{ClusterName: clusterName},
+		Spec:       retired.StorageNodeSetSpec{ClusterName: clusterName},
 	}
 }
 

@@ -38,7 +38,8 @@ atlas/
 │   ├── identify*.go        Identify Controller and Identify Namespace ioctls (Linux) + MNAN and AWUPF decoding
 │   ├── atomicity.go        PowerFailAtomicity (NSFEAT, NAWUPF, NABSPF, NABO, AWUPF), AtomicAt
 │   ├── disclaimed.go       AtomicityDisclaimed: controllers whose atomicity statement is not believed
-│   └── lbaformat.go        LBAFormat, ReadNamespaceFormats, ControllerNamespaceIDs, NSIDAll
+│   ├── lbaformat.go        LBAFormat, ReadNamespaceFormats, ControllerNamespaceIDs, NSIDAll
+│   └── test/               LoadSysfs: replay a captured sysfs snapshot (nvmeof/testdata/sysfs) for tests
 ├── nvmeof/                 NVMe-oF fabric connect/disconnect (TCP)
 │   ├── connector.go        Connector iface; Target, Targets + TargetOptions
 │   ├── fabrics.go          local impl: NewFabricsConnector (/dev/nvme-fabrics)
@@ -46,6 +47,7 @@ atlas/
 │   │                       WaitForPathsToServe: wait out a new path's namespace scan
 │   ├── reconcile.go        ReconcilePaths: make attached paths match the control plane + PathState
 │   ├── detach.go           DetachDevice: disconnect unless the subsystem is shared
+│   ├── dhchap.go           RefreshDHCHAPKeys: rekey attached controllers, one path at a time, after a pool key rotation
 │   └── multipath.go        the halves: ConnectPaths (ordered per-path connect) + PathResult
 ├── nqn/                    Build & parse simplyblock lvol NQNs
 │   └── default_host.go     DefaultHost: the node's nvme-cli default host NQN; NVMeHost
@@ -287,8 +289,8 @@ but still calls the control plane through its own `internal/controlplane/cluster
 
 #### Migrate a subsystem to another storage node
 
-The operator's `VolumeMigration` reconciler. A migration is created, observed by
-phase, then either continued past its pre-created checkpoint or canceled.
+The operator's `PersistentVolumeOps` reconciler, for action `Migrate`. A
+migration is created, observed by phase, then either continued past its pre-created checkpoint or canceled.
 
 **A migration is addressed by subsystem, not by volume.** One subsystem exports
 several volumes on a namespaced pool, so the volume is not the thing that moves:
@@ -357,10 +359,9 @@ the other shape does not carry rather than on whether a decode succeeds: both
 shapes decode as each other, and a group read as a volume's migration is a
 migration of volume "" with no snapshots, which reads as a finished one.
 
-_Today:_ `operator/internal/controller/volumemigration_controller.go` runs
-exactly this sequence against the operator's own `internal/webapi` client, and
-already addresses migrations by cluster and subsystem NQN, which is what these
-calls take.
+_Today:_ `operator/internal/controllers/volume/steps.go` runs exactly this
+sequence through the control-plane client, and addresses migrations by cluster
+and subsystem NQN, which is what these calls take.
 
 #### Choose or validate a placement target
 
@@ -525,9 +526,10 @@ mgr.GetFieldIndexer().IndexField(ctx,
     })
 ```
 
-_Today:_ `operator/internal/controller/volumemigration_controller.go` and
-`operator/internal/autoplacement/logical_volume_selector.go` hold an
-`atlaskube.Resolver` backed by `NewLiveResolver`.
+_Today:_ `operator/internal/autoplacement/logical_volume_selector.go` holds an
+`atlaskube.Resolver`, which `operator/internal/controller/volumerebalancer_controller.go`
+backs with `NewLiveResolver`, and `csi-driver/internal/csi/controller/striped_freeze.go`
+builds one the same way.
 
 #### Answer "where is this volume attached?"
 
@@ -585,11 +587,11 @@ if props.IsMultiNamespace() { // max_namespace_per_subsys > 1
 }
 ```
 
-An unresolvable StorageClass is treated as single-namespace and logged in both
-consumers, because one unreadable class must not stall a migration.
+An unresolvable StorageClass is treated as single-namespace and logged,
+because one unreadable class must not stall a migration.
 
-_Today:_ `volumemigration_controller.go:isMultiNamespaceMigration` and the
-rebalancer's namespaced-set collection in `logical_volume_selector.go`.
+_Today:_ the rebalancer's namespaced-set collection in
+`operator/internal/autoplacement/logical_volume_selector.go`.
 
 #### Respect a pinned volume
 
@@ -1085,6 +1087,36 @@ for _, c := range state.Stale {
 `connector.IsConnected(ctx, nqn)` is the cheap coarse check ("any live
 controller at all") for callers that only need to know whether the subsystem is
 attached, e.g., before deciding to clean up.
+
+#### Follow a DHCHAP key rotation
+
+Once a rotation has switched the target to a new key pair, a controller
+attached under the old pair fails its next authentication, a reconnect
+included. Rekey the controllers in place, from the connect string the control
+plane answers for the host they present, rather than reconnecting them. Do it
+only after the target serves the new pair: a controller given a key the target
+does not accept yet loses its path.
+
+```go
+rekeyed, err := nvmeof.RefreshDHCHAPKeys(ctx, store.SubsystemResolver, conn.NQN, nvmeof.DHCHAPKeys{
+    HostNQN:    hostNQN, // only controllers presenting it are touched
+    Secret:     conn.Endpoints[0].DHCHAPSecret,
+    CtrlSecret: conn.Endpoints[0].DHCHAPCtrlSecret,
+})
+```
+
+It writes `dhchap_secret` and `dhchap_ctrl_secret` under one controller at a
+time, skips a key the controller already holds and a controller connected
+without DHCHAP, and names no secret in its error. A rekey takes its path down
+for a moment, so it writes nothing while any path of the subsystem is not
+`live` (`ErrPathNotLive`), waits for each rekeyed controller to stay `live`
+before the next, and stops at one that does not come back
+(`ErrRekeyedPathDown`). `nvmeof.Rekeyer` sets that pacing. `nvmeof.HoldsDHCHAPSecret(ctrl)` answers which
+controllers authenticate at all without handing the caller the secret.
+
+*Today:* the CSI node plugin's `internal/keyrotation` watches each pool's
+`dhchap_keys` and calls it for the pool's attached subsystems once the
+rotation has reached every storage node.
 
 #### Find the other devices of one volume
 

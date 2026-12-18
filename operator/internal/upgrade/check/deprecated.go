@@ -22,6 +22,7 @@ import (
 
 	simplyblockv1alpha1 "github.com/simplyblock/simplyblock-operator/api/v1alpha1"
 	"github.com/simplyblock/simplyblock-operator/internal/upgrade"
+	"github.com/simplyblock/simplyblock-operator/internal/upgrade/retired"
 )
 
 // IDDeprecatedFields is the check's identity.
@@ -35,7 +36,7 @@ func DeprecatedFields() upgrade.Check {
 		RunIn:   everyStage,
 		Fn: func(_ context.Context, s *upgrade.Scope) (upgrade.Findings, error) {
 			nodes := upgrade.Typed[*simplyblockv1alpha1.StorageNode](s.Graph, gvkOf("StorageNode"))
-			sets := upgrade.Typed[*simplyblockv1alpha1.StorageNodeSet](s.Graph, gvkOf("StorageNodeSet"))
+			sets := upgrade.Typed[*retired.StorageNodeSet](s.Graph, gvkOf("StorageNodeSet"))
 			s.Report.Work(len(nodes) + len(sets))
 
 			var findings upgrade.Findings

@@ -4,6 +4,7 @@
 package volume
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -40,5 +41,50 @@ func TestJobNameFitsALabel(t *testing.T) {
 	}
 	if strings.Contains(name, "--") || strings.HasSuffix(name, "-") {
 		t.Fatalf("Job name %q is not a clean label", name)
+	}
+}
+
+// Job names are Kubernetes object names, so a node name that is long, upper-case or
+// dotted must still produce a valid DNS-1123 label — and two different nodes must
+// never collide, or the second node's validation would silently reuse the first's Job.
+func TestNodeSuffix(t *testing.T) {
+	label := regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
+
+	cases := []string{
+		"worker-1",
+		"vm04.simplyblock4.localdomain",
+		"WORKER-UPPER.example.com",
+		"ip-10-0-1-23.eu-central-1.compute.internal",
+		strings.Repeat("very-long-node-name", 10),
+		"node_with_underscores",
+		"1.2.3.4",
+		"",
+	}
+	seen := map[string]string{}
+	for _, node := range cases {
+		t.Run(node, func(t *testing.T) {
+			suffix := nodeSuffix(node)
+			if !label.MatchString(suffix) {
+				t.Errorf("nodeSuffix(%q) = %q, which is not a valid DNS-1123 label", node, suffix)
+			}
+			full := jobName(modeValidate, "mig-gke2", "f999cfea-7007-4a30-9dd0-f47ed155d00d", node)
+			if len(full) > 63 {
+				t.Errorf("job name %q is %d chars, over the 63-char label limit", full, len(full))
+			}
+			if other, dup := seen[suffix]; dup {
+				t.Errorf("nodeSuffix(%q) collides with nodeSuffix(%q) = %q", node, other, suffix)
+			}
+			seen[suffix] = node
+		})
+	}
+
+	// Same node, same suffix: the Job is recreated under the same name across
+	// reconciles rather than piling up duplicates.
+	if a, b := nodeSuffix("worker-1"), nodeSuffix("worker-1"); a != b {
+		t.Errorf("nodeSuffix is not deterministic: %q vs %q", a, b)
+	}
+	// Hosts that share a short name but differ in domain must not collide.
+	if a, b := nodeSuffix("vm04.dc1.example.com"), nodeSuffix("vm04.dc2.example.com"); a == b {
+		t.Errorf("nodeSuffix collides for different FQDNs with the same host part: %q", a)
 	}
 }

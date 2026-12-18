@@ -90,7 +90,7 @@ func TestAGrowthDocumentIsHeldToTheDomainFloorOnlyInFailureDomainMode(t *testing
 	existing := func(name, worker, domain string) *simplyblockv1alpha2.StorageNode {
 		node := aNode(name, worker).(*simplyblockv1alpha2.StorageNode)
 		node.Spec.Config.FailureDomain = domain
-		node.Spec.Config.DeviceNames = []string{"0000:5e:00.0"}
+		node.Spec.Config.SetDevices([]string{"0000:5e:00.0"})
 		return node
 	}
 	growth := aDocument(func(c *simplyblockv1alpha2.ClusterDeploymentConfig) {

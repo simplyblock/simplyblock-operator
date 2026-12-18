@@ -29,7 +29,7 @@ func assertRoomForAnActivation(t *testing.T, c corev1.Container) {
 	}
 }
 
-// U-662
+// U-671
 func TestTheManagementAPIHasRoomForAnActivation(t *testing.T) {
 	c := webAPIDeployment(aLocalControlPlane(simplyblockv1alpha2.ControlPlaneTLS{})).Spec.Template.Spec.Containers[0]
 	assertRoomForAnActivation(t, c)
@@ -38,7 +38,7 @@ func TestTheManagementAPIHasRoomForAnActivation(t *testing.T) {
 	}
 }
 
-// U-663
+// U-672
 func TestResourcesInTheSpecStillReplaceTheManagementAPIDefault(t *testing.T) {
 	cp := aLocalControlPlane(simplyblockv1alpha2.ControlPlaneTLS{})
 	cp.Spec.Source.Local.Resources = corev1.ResourceRequirements{
@@ -50,27 +50,5 @@ func TestResourcesInTheSpecStillReplaceTheManagementAPIDefault(t *testing.T) {
 	}
 	if _, set := c.Resources.Limits[corev1.ResourceCPU]; set {
 		t.Error("a CPU limit was added to resources the spec states in full")
-	}
-}
-
-// U-664
-func TestOnlyTheRunnerServingActivationsLeavesTheSharedEnvelope(t *testing.T) {
-	shared := serviceResources()
-	var found bool
-	for _, c := range tasksDeployment(aLocalControlPlane(simplyblockv1alpha2.ControlPlaneTLS{})).Spec.Template.Spec.Containers {
-		if c.Name == "tasks-runner-cluster-expand" {
-			found = true
-			assertRoomForAnActivation(t, c)
-			if got, want := c.Resources.Requests[corev1.ResourceMemory], shared.Requests[corev1.ResourceMemory]; got.Cmp(want) != 0 {
-				t.Errorf("%s: memory request %s, want the shared %s", c.Name, got.String(), want.String())
-			}
-			continue
-		}
-		if got, want := c.Resources.Limits[corev1.ResourceMemory], shared.Limits[corev1.ResourceMemory]; got.Cmp(want) != 0 {
-			t.Errorf("%s: memory limit %s, want the shared %s", c.Name, got.String(), want.String())
-		}
-	}
-	if !found {
-		t.Fatal("no tasks-runner-cluster-expand container in the tasks Deployment")
 	}
 }

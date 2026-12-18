@@ -84,8 +84,8 @@ func (j *joinOperations) Ensure(ctx context.Context, name, pvName, groupName str
 }
 
 // joinOperationEnabled reads SPDKCSI_CG_JOIN_OPERATION, on unless it says off.
-// Off, the watcher joins directly and requests the pre-join VolumeMigration as
-// it did before the operation existed.
+// Off, the watcher joins directly and requests the pre-join Migrate operation
+// when the volume is off the group's node.
 func joinOperationEnabled() bool {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("SPDKCSI_CG_JOIN_OPERATION"))) {
 	case "0", "false", "no", "off":

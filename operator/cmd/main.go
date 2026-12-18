@@ -218,14 +218,6 @@ func main() {
 	flag.StringVar(&metricsCertKey, "metrics-cert-key", "tls.key", "The name of the metrics server key file.")
 	flag.BoolVar(&enableHTTP2, "enable-http2", false,
 		"If set, HTTP/2 will be enabled for the metrics and webhook servers")
-	var legacyVolumeMigration bool
-	flag.BoolVar(&legacyVolumeMigration, "legacy-volume-migration", false,
-		"Move volumes as the registered VolumeMigration kind rather than as "+
-			"PersistentVolumeOps. Off by default: the redesigned kind is what this API group "+
-			"documents, and the registered one is kept for one release so that an upgrade can "+
-			"turn it back on while migrations raised against it drain. A rename and a scope "+
-			"change make a new CRD rather than a new version, so an in-flight migration cannot "+
-			"be carried across.")
 	var csiLinkEnabled bool
 	var csiLinkAddr, csiLinkCertPath, csiLinkCertName, csiLinkCertKey, csiLinkAudience string
 	var csiLinkClientCAFile string
@@ -1024,34 +1016,8 @@ func main() {
 		setupLog.Error(err, "unable to create controller", "controller", "StorageBackupOps")
 		os.Exit(1)
 	}
-	if err := (&backupcontrollers.BackupRestoreReconciler{
-		Client:   mgr.GetClient(),
-		Scheme:   mgr.GetScheme(),
-		Recorder: mgr.GetEventRecorder("backuprestore-controller"),
-	}).SetupWithManager(ctrlMgr); err != nil {
-		setupLog.Error(err, "unable to create controller", "controller", "BackupRestore")
-		os.Exit(1)
-	}
-	if err := (&backupcontrollers.BackupPolicyReconciler{
-		Client:   mgr.GetClient(),
-		Scheme:   mgr.GetScheme(),
-		Recorder: mgr.GetEventRecorder("backuppolicy-controller"),
-	}).SetupWithManager(ctrlMgr); err != nil {
-		setupLog.Error(err, "unable to create controller", "controller", "BackupPolicy")
-		os.Exit(1)
-	}
-	if err := (&backupcontrollers.BackupImportReconciler{
-		Client:   mgr.GetClient(),
-		Scheme:   mgr.GetScheme(),
-		Recorder: mgr.GetEventRecorder("backupimport-controller"),
-	}).SetupWithManager(ctrlMgr); err != nil {
-		setupLog.Error(err, "unable to create controller", "controller", "BackupImport")
-		os.Exit(1)
-	}
-	// The kind a volume move is raised as, decided once and handed to all three
-	// controllers that raise one. None of them has any business knowing which.
-	volumeMover := volumemigration.NewMover(
-		mgr.GetClient(), mgr.GetScheme(), legacyVolumeMigration)
+	// One mover, handed to all three controllers that raise a volume move.
+	volumeMover := volumemigration.NewMover(mgr.GetClient(), mgr.GetScheme())
 
 	// The volume band. It shares the backup band's control-plane client because
 	// there is one control plane and one endpoint; what differs is which of its
@@ -1074,22 +1040,6 @@ func main() {
 	}).SetupWithManager(ctrlMgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "PersistentVolumeOps")
 		os.Exit(1)
-	}
-	// The registered kind's reconciler runs only where the registered kind is
-	// what raises moves. Registering it regardless would cost nothing while
-	// nothing creates one, and would quietly become the thing that reconciles a
-	// VolumeMigration somebody applied by hand against an operator that is
-	// otherwise driving the redesigned kind.
-	if legacyVolumeMigration {
-		if err := (&volumecontrollers.VolumeMigrationReconciler{
-			Client:   mgr.GetClient(),
-			Scheme:   mgr.GetScheme(),
-			Recorder: mgr.GetEventRecorder("volumemigration-controller"),
-		}).SetupWithManager(ctrlMgr); err != nil {
-			setupLog.Error(err, "unable to create controller", "controller", "VolumeMigration")
-			os.Exit(1)
-		}
-		setupLog.Info("volume moves are raised as the registered VolumeMigration kind")
 	}
 	if err := (&controller.PersistentVolumeClaimReconciler{
 		Client:   mgr.GetClient(),
@@ -1600,7 +1550,9 @@ func main() {
 		setupLog.Info("registered operatorops validating webhook")
 
 		mgr.GetWebhookServer().Register("/validate-storage-simplyblock-io-v1alpha2-storagenodeops",
-			&webhook.Admission{Handler: &internalwebhook.StorageNodeOpsValidator{}})
+			// The client reads the node, its cluster and the worker's nodes for
+			// the device checks on CREATE; without it they admit everything.
+			&webhook.Admission{Handler: &internalwebhook.StorageNodeOpsValidator{Client: mgr.GetClient()}})
 		setupLog.Info("registered storagenodeops validating webhook")
 
 		mgr.GetWebhookServer().Register("/validate-storage-simplyblock-io-v1alpha2-persistentvolumeops",
@@ -1645,12 +1597,6 @@ func main() {
 			&webhook.Admission{Handler: &internalwebhook.VolumeGroupSnapshotOpsValidator{Client: mgr.GetClient()}})
 		setupLog.Info("registered volumegroupsnapshotops validating webhook")
 
-		mgr.GetWebhookServer().Register("/validate-storage-simplyblock-io-v1alpha1-volumemigration",
-			&webhook.Admission{Handler: &internalwebhook.VolumeMigrationValidator{
-				Client:    mgr.GetClient(),
-				APIClient: webapi.NewClient(),
-			}})
-		setupLog.Info("registered volumemigration validating webhook")
 	}()
 
 	// The aggregated metrics API: LogicalVolumeMetrics served from the volume

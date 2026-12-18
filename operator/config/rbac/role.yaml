@@ -71,12 +71,6 @@ rules:
   - watch
 - apiGroups:
   - ""
-  resources:
-  - pods/log
-  verbs:
-  - get
-- apiGroups:
-  - ""
   - events.k8s.io
   resources:
   - events
@@ -448,37 +442,9 @@ rules:
 - apiGroups:
   - storage.simplyblock.io
   resources:
-  - backupimports
-  - backuppolicies
-  - backuprestores
-  - controlplaneops
-  - controlplanes
-  - nfsexports
-  - operatorops
-  - persistentvolumeops
-  - replicationops
-  - replicationpairs
-  - replicationpolicies
-  - replicationslots
-  - simplyblockdrivers
-  - storagebackupops
-  - storagebackuppolicies
-  - storagebackups
-  - storageclusterops
-  - storageclusters
-  - storagedeviceops
-  - storagedevices
-  - storagenodeops
-  - storagenodes
-  - storagepoolops
-  - storagepools
-  - storagesitedeployments
-  - tasks
-  - testfailovers
-  - volumemigrations
+  - clusterdeploymentconfigs
   verbs:
   - create
-  - delete
   - get
   - list
   - patch
@@ -487,9 +453,6 @@ rules:
 - apiGroups:
   - storage.simplyblock.io
   resources:
-  - backupimports/finalizers
-  - backuppolicies/finalizers
-  - backuprestores/finalizers
   - clusterdeploymentconfigs/finalizers
   - controlplaneops/finalizers
   - controlplanes/finalizers
@@ -516,15 +479,11 @@ rules:
   - storagesitedeployments/finalizers
   - tasks/finalizers
   - testfailovers/finalizers
-  - volumemigrations/finalizers
   verbs:
   - update
 - apiGroups:
   - storage.simplyblock.io
   resources:
-  - backupimports/status
-  - backuppolicies/status
-  - backuprestores/status
   - clusterdeploymentconfigs/status
   - controlplaneops/status
   - controlplanes/status
@@ -549,7 +508,6 @@ rules:
   - storagegroupbackups/status
   - storagenodeops/status
   - storagenodes/status
-  - storagenodesets/status
   - storagepoolops/status
   - storagepools/status
   - storagesitedeployments/status
@@ -557,7 +515,6 @@ rules:
   - testfailovers/status
   - volumegroupreplicationops/status
   - volumegroupsnapshotops/status
-  - volumemigrations/status
   verbs:
   - get
   - patch
@@ -565,9 +522,33 @@ rules:
 - apiGroups:
   - storage.simplyblock.io
   resources:
-  - clusterdeploymentconfigs
+  - controlplaneops
+  - controlplanes
+  - nfsexports
+  - operatorops
+  - persistentvolumeops
+  - replicationops
+  - replicationpairs
+  - replicationpolicies
+  - replicationslots
+  - simplyblockdrivers
+  - storagebackupops
+  - storagebackuppolicies
+  - storagebackups
+  - storageclusterops
+  - storageclusters
+  - storagedeviceops
+  - storagedevices
+  - storagenodeops
+  - storagenodes
+  - storagepoolops
+  - storagepools
+  - storagesitedeployments
+  - tasks
+  - testfailovers
   verbs:
   - create
+  - delete
   - get
   - list
   - patch
@@ -590,7 +571,6 @@ rules:
   resources:
   - storagefenceremediationtemplates
   - storagegroupbackups
-  - storagenodesets
   - volumegroupreplicationops
   - volumegroupsnapshotops
   verbs:
