@@ -75,12 +75,15 @@ copy of the class under test with `Immediate` binding, which the script creates
 without the default-class annotations and the operator's labels, and removes
 when it exits.
 
-Both manifests declare volume limits, which the driver reports from the
-SimplyblockDriver's `maxAttachedVolumesPerWorker`. The script refuses to start
-when a worker reports no limit, since the suite's check of every CSINode would
-fail. The AWS install sets it (`MAX_ATTACHED_VOLUMES_PER_WORKER`, default 256);
-the suite's volume-limit test attaches that many volumes to one pod on one
-worker and expects one more to be refused.
+Volume limits are not declared yet. The driver reports the
+SimplyblockDriver's `maxAttachedVolumesPerWorker`, which the AWS install sets
+(`MAX_ATTACHED_VOLUMES_PER_WORKER`, default 256), but the suite's volume-limit
+test attaches that many volumes to one pod on one worker at once, and the node
+plugin's connects time out waiting for the kernel, which creates NVMe-oF
+controllers one at a time. Once the node plugin handles that, both manifests
+declare `volumeLimits: true` again; the script then refuses to start while a
+worker reports no limit, since the suite's check of every CSINode would fail.
+The limit is not lowered to fit the test.
 
 The LUN stress test provisions 260 volumes at once, which Red Hat recommends
 for a submission. On a cluster that cannot hold that many, a rehearsal can lower
