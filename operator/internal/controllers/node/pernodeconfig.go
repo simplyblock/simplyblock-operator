@@ -24,6 +24,7 @@ package node
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -73,11 +74,19 @@ func (w *Workload) ReconcileConfig(
 				"set spec.maxSubsystemCount and spec.vcpuCount", cluster.Name)
 	}
 
+	// Every node gets its entry, an empty device list included. An empty list
+	// renders as an empty filter, which takes every eligible device, and that
+	// is what it means wherever a node uses local devices: such a list was
+	// stored before the field told empty from unset, and admission takes a new
+	// one only on an array-journal cluster
+	// (simplyblockv1alpha2.EmptyDeviceListNamesNoDevice). There the render
+	// hands the node no device at all. So no node's list can be unrenderable,
+	// and no node's list stops the pass that writes every other worker's entry
+	// and enrolls the workers.
 	data := map[string]string{}
 	for i := range nodes {
 		data[nodes[i].Spec.WorkerNode] = renderNodeConfig(cluster, &nodes[i])
 	}
-
 	return w.applyConfigMap(ctx, cluster, data)
 }
 
@@ -204,7 +213,7 @@ func renderNodeConfig(
 	fmt.Fprintf(&entry, "MAX_SUBSYS_COUNT=%s\n", ptr.StringOrDefault(cluster.Spec.MaxSubsystemCount, ""))
 	fmt.Fprintf(&entry, "MAX_HUGE_PAGES_SIZE=%s\n", utils.ShellQuote(config.Sizing.MinHugePagesSize))
 	fmt.Fprintf(&entry, "VCPU_COUNT=%s\n", ptr.StringOrDefault(config.Sizing.VCPUCount, ""))
-	addresses, names := splitDeviceNames(config.DeviceNames)
+	addresses, names := splitDeviceNames(config.Devices())
 	// The PCI addresses among the device names and the deprecated allow list
 	// are one allow list. The controller folds the allow list into the device
 	// names, and until it has, neither may silently drop the other.
@@ -328,29 +337,54 @@ func splitDeviceNames(devices []string) (addresses, names []string) {
 	return addresses, names
 }
 
-// mergeAllowedIntoEntry rewrites one entry's PCI_ALLOWED to include the addresses
-// a migration is binding on the target host.
+// mergeAllowedIntoEntry rewrites one entry's device lists to include the devices
+// a migration is binding on the target host: a PCI address joins PCI_ALLOWED and
+// a device path joins BLK_NAMES, the variable renderNodeConfig writes that
+// spelling to. A path in the PCI allow list binds nothing, and the target would
+// start without the drive.
+//
+// An entry the render marked array-only (a multi-attach node whose journal is a
+// LUN on the array) gets no names: the render hands that node no device, and
+// the control plane creates its LUNs itself.
 //
 // It edits the rendered text rather than re-rendering from the node, because the
 // node's spec.config.deviceNames has not been rewritten yet: that happens after
 // the promote, and this runs before the relocation.
 func mergeAllowedIntoEntry(entry string, added []string) string {
+	addresses, names := splitDeviceNames(added)
+	entry = mergeIntoEntryList(entry, "PCI_ALLOWED", addresses)
+	if slices.Contains(strings.Split(entry, "\n"), "LBLK_ARRAY_ONLY=true") {
+		return entry
+	}
+	return mergeIntoEntryList(entry, "BLK_NAMES", names)
+}
+
+// mergeIntoEntryList adds devices to one comma-separated list of an entry.
+//
+// A list that is empty, or absent from an entry that predates it, is no filter:
+// the configure is passed no --pci-allowed or --blk-names and takes every
+// eligible device, the added ones among them. Writing them into it would turn
+// "every device" into "these devices" and leave the node one drive, so it is
+// left as it is.
+func mergeIntoEntryList(entry, variable string, added []string) string {
 	if len(added) == 0 {
 		return entry
 	}
+	prefix := variable + "="
 	lines := strings.Split(entry, "\n")
 	for i, line := range lines {
-		if !strings.HasPrefix(line, "PCI_ALLOWED=") {
+		if !strings.HasPrefix(line, prefix) {
 			continue
 		}
-		existing := parseShellList(strings.TrimPrefix(line, "PCI_ALLOWED="))
+		existing := parseShellList(strings.TrimPrefix(line, prefix))
+		if len(existing) == 0 {
+			return entry
+		}
 		merged := mergePCIAddresses(existing, added)
-		lines[i] = "PCI_ALLOWED=" + utils.ShellQuote(strings.Join(merged, ","))
+		lines[i] = prefix + utils.ShellQuote(strings.Join(merged, ","))
 		return strings.Join(lines, "\n")
 	}
-	// The entry predates the field. Appending it is what a node whose allow list
-	// was empty needs, and the init container reads the last assignment.
-	return entry + "PCI_ALLOWED=" + utils.ShellQuote(strings.Join(added, ",")) + "\n"
+	return entry
 }
 
 // parseShellList reads back a comma-separated value this file wrote, stripping the

@@ -22,6 +22,11 @@ const (
 	// while it is still a draft, rather than after somebody approved it.
 	WorkerNotFound = "WorkerNotFound"
 
+	// WorkersShareAHostname is two workers of the document whose names begin
+	// with the same DNS label, the name a worker's storage node API is
+	// published under.
+	WorkersShareAHostname = "WorkersShareAHostname"
+
 	// NoManagementInterface is a group that names no interface for the storage
 	// nodes to bind their management address to.
 	NoManagementInterface = "NoManagementInterface"

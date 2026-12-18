@@ -1023,10 +1023,12 @@ terminal transition, as every action does.
 
 - **The `StorageNode` controller** raises its own window on the same cordon.
   §5.10 states how the two coexist, and neither reads the other.
-- **The ControlPlane entity reconciler** restamps the FoundationDB consumers
-  when the cluster-file ConfigMap changes (`clusterfile.go`). A coordinator move
-  therefore rolls the management API pods. §14 Q2 holds whether a planned move
-  should.
+- **The ControlPlane entity reconciler** mounts the cluster file into the
+  FoundationDB consumers as a directory, which the kubelet refreshes when the
+  ConfigMap changes, and restarts none of them for the change
+  ([#466](https://github.com/simplyblock/simplyblock-operator/issues/466)). A
+  running client follows a coordinator move on its own, so a move the window
+  makes rolls no management API pod.
 - **The upstream FoundationDB operator** sees a coordinator set it did not
   choose and keeps or reverts it by the rules P0-1 and P0-2 state. It sees the
   evicted pod as a missing process and recreates it, and past its
@@ -1253,7 +1255,6 @@ FoundationDB entry in `evictionTargets`, which §5.10 relies on.
 | #   | Question                                                                                                                                                                                                                                                                                                                                                                                                               | Owner              |
 |-----|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------|
 | 1   | **Maintenance mode length:** the window sets it to the `AwaitingHost` deadline of four hours, which is the storage node's as well. A host that is drained for a replacement rather than a reboot leaves data under-replicated for that long before data distribution reacts. Whether the length should be shorter and refreshed by `AwaitingHost` on each pass depends on how long a replacement takes in the field    | Operator team      |
-| 2   | **The restamp on a planned move:** the cluster-file hash annotation rolls every FoundationDB consumer when the coordinators change ([#466](https://github.com/simplyblock/simplyblock-operator/issues/466)). A move the operator itself made is a case the restamp could skip, since a running client follows a coordinator change on its own. Whether it should is #466's                                             | Operator team      |
 | 3   | **Control-plane transactions through a recovery:** whether `sbcli` retries `commit_unknown_result` and `not_committed` through the recovery the move and the eviction each cause. The window's claim that commits continue rests on the client doing so                                                                                                                                                                | Control plane team |
 | 4   | **A FoundationDB host with no window at all:** a worker cordoned while the control plane is `Unavailable` cannot run a Job against the database. The design raises the window and lets the commands fail (§10), which is the drain-never-refused rule applied. Whether the raise should be skipped instead, so the record does not say a window ran when nothing could                                                 | Operator team      |
 | 5   | **The zone takeover:** a later window's `maintenance on` ends the earlier window's protection while its processes may still be returning (§5.7). Whether `EnteringMaintenance` should instead wait a bounded time for the earlier zone to clear depends on how long a replacement's processes take to report, against the fifteen minutes a drain may be held                                                          | Operator team      |

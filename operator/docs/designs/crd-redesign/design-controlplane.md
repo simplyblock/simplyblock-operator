@@ -591,10 +591,13 @@ the extra coordinators; going down it configures the lower redundancy first,
 marks the excess process groups, excludes them and elects the coordinators off
 them in the same pass, and removes a process group only once its data has moved
 and it holds no coordinator, so the last coordinator is never removed. A
-coordinator move rewrites the cluster-file ConfigMap, which restamps the
-workloads that mount it (§4.3). A control plane of one coordinator and one
-management API replica is a valid installed state, which is what a one-node
-cluster has before it grows and after it shrinks back.
+coordinator move rewrites the cluster-file ConfigMap, which the kubelet
+refreshes in every workload that mounts it as a directory. None of them is
+restarted for it: a running client follows the move on its own
+([#466](https://github.com/simplyblock/simplyblock-operator/issues/466)). A
+control plane of one coordinator and one management API replica is a valid
+installed state, which is what a one-node cluster has before it grows and after
+it shrinks back.
 
 **The operator decides only whether to hand the change over.** The scale
 decision runs before the apply of every steady-state pass, and a change it

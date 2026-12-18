@@ -30,6 +30,7 @@ import (
 	"github.com/simplyblock/simplyblock-operator/internal/upgrade/check"
 	"github.com/simplyblock/simplyblock-operator/internal/upgrade/derive"
 	"github.com/simplyblock/simplyblock-operator/internal/upgrade/discover"
+	"github.com/simplyblock/simplyblock-operator/internal/upgrade/retired"
 	"github.com/simplyblock/simplyblock-operator/internal/upgrade/spine"
 )
 
@@ -44,12 +45,12 @@ func brokenCluster() []client.Object {
 			ObjectMeta: metav1.ObjectMeta{Name: "cluster-a", Namespace: "simplyblock"},
 		},
 		// Over the 63 bytes the node-set label leaves.
-		&simplyblockv1alpha1.StorageNodeSet{
+		&retired.StorageNodeSet{
 			ObjectMeta: metav1.ObjectMeta{
 				Name:      "production-storage-nodes-eu-central-1-primary-rack-14-socket-01a",
 				Namespace: "simplyblock",
 			},
-			Spec: simplyblockv1alpha1.StorageNodeSetSpec{ClusterName: "cluster-a"},
+			Spec: retired.StorageNodeSetSpec{ClusterName: "cluster-a"},
 		},
 		// Two pools whose names concatenate to one StorageClass name.
 		&simplyblockv1alpha1.StoragePool{
@@ -61,27 +62,27 @@ func brokenCluster() []client.Object {
 			Spec:       simplyblockv1alpha1.StoragePoolSpec{ClusterName: "prod"},
 		},
 		// Two sets of one cluster, which collapse once the cluster is the parent.
-		&simplyblockv1alpha1.StorageNodeSet{
+		&retired.StorageNodeSet{
 			ObjectMeta: metav1.ObjectMeta{Name: "set-a", Namespace: "simplyblock"},
-			Spec:       simplyblockv1alpha1.StorageNodeSetSpec{ClusterName: "cluster-a"},
+			Spec:       retired.StorageNodeSetSpec{ClusterName: "cluster-a"},
 		},
-		&simplyblockv1alpha1.StorageNodeSet{
+		&retired.StorageNodeSet{
 			ObjectMeta: metav1.ObjectMeta{Name: "set-b", Namespace: "simplyblock"},
-			Spec:       simplyblockv1alpha1.StorageNodeSetSpec{ClusterName: "cluster-a"},
+			Spec:       retired.StorageNodeSetSpec{ClusterName: "cluster-a"},
 		},
 		// A second namespace holding a same-named set. The label a set claims
 		// workers with lands on a Node, which has no namespace, so both sets
 		// claim the same machines.
-		&simplyblockv1alpha1.StorageNodeSet{
+		&retired.StorageNodeSet{
 			ObjectMeta: metav1.ObjectMeta{Name: "set-a", Namespace: "team-a"},
-			Spec:       simplyblockv1alpha1.StorageNodeSetSpec{ClusterName: "cluster-a"},
+			Spec:       retired.StorageNodeSetSpec{ClusterName: "cluster-a"},
 		},
 		// Two VolumeMigrations of one name, which §16.2 absorbs into a
 		// cluster-scoped kind that has no namespace to keep them apart.
-		&simplyblockv1alpha1.VolumeMigration{
+		&retired.VolumeMigration{
 			ObjectMeta: metav1.ObjectMeta{Name: "migrate-pv-1", Namespace: "simplyblock"},
 		},
-		&simplyblockv1alpha1.VolumeMigration{
+		&retired.VolumeMigration{
 			ObjectMeta: metav1.ObjectMeta{Name: "migrate-pv-1", Namespace: "team-a"},
 		},
 	}
@@ -96,6 +97,9 @@ func preflight(t *testing.T, opts upgrade.Options, objects ...client.Object) upg
 		t.Fatalf("building the scheme: %v", err)
 	}
 	if err := simplyblockv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatalf("registering v1alpha1: %v", err)
+	}
+	if err := retired.AddToScheme(scheme); err != nil {
 		t.Fatalf("registering v1alpha1: %v", err)
 	}
 	// §16.4 reads VolumeSnapshotContent, and the shipped catalog discovers it.
@@ -157,9 +161,9 @@ func TestCatalog_AHealthyClusterPassesCleanly(t *testing.T) {
 			ObjectMeta: metav1.ObjectMeta{Name: "gold", Namespace: "simplyblock"},
 			Spec:       simplyblockv1alpha1.StoragePoolSpec{ClusterName: "cluster-a"},
 		},
-		&simplyblockv1alpha1.StorageNodeSet{
+		&retired.StorageNodeSet{
 			ObjectMeta: metav1.ObjectMeta{Name: "set-a", Namespace: "simplyblock"},
-			Spec:       simplyblockv1alpha1.StorageNodeSetSpec{ClusterName: "cluster-a"},
+			Spec:       retired.StorageNodeSetSpec{ClusterName: "cluster-a"},
 		},
 	}
 

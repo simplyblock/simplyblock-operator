@@ -219,8 +219,8 @@ A group lives exactly as long as its members. Removing the last member deletes t
 > `docs/consistency-group-colocation.md`. In short: the control plane refuses a
 > migration that would split a group and migrates a group's whole scope (every
 > subsystem holding a member) through `.../consistency-groups/{g}/migration`;
-> the CSI watcher turns a join refused for placement into a VolumeMigration to
-> the pin and joins afterwards; the rebalancer skips group members; namespace
+> the CSI watcher turns a join refused for placement into a Migrate
+> PersistentVolumeOps to the pin and joins afterward; the rebalancer skips group members; namespace
 > moves and the node's dm-linear indirection are behind flags.
 
 
@@ -380,8 +380,8 @@ If a member's snapshot in some generation is gone (pruned, or its volume hard-de
 > `docs/consistency-group-colocation.md`. In short: the control plane refuses a
 > migration that would split a group and migrates a group's whole scope (every
 > subsystem holding a member) through `.../consistency-groups/{g}/migration`;
-> the CSI watcher turns a join refused for placement into a VolumeMigration to
-> the pin and joins afterwards; the rebalancer skips group members; namespace
+> the CSI watcher turns a join refused for placement into a Migrate
+> PersistentVolumeOps to the pin and joins afterward; the rebalancer skips group members; namespace
 > moves and the node's dm-linear indirection are behind flags.
 
 

@@ -7,22 +7,30 @@
 // The runner drives a node add as one long call. A pod replaced in the middle of
 // it abandons the add after the node's SPDK pod has been started and before the
 // control plane has recorded the node, and the add is started again from the
-// beginning. Two things replace the pod without anybody asking for it: the
-// cluster-file stamp, which rolls every workload mounting the file each time the
-// FoundationDB coordinators move, and a node drain, which evicts it. A
-// MachineConfig rollout does both to every worker in turn, so an add running
-// through one was restarted once per worker (OpenShift, 2026-11-25: five
-// restarts in twenty-one minutes, and the deployment outlived its deadline).
+// beginning. A node drain replaces the pod without anybody asking for it, and a
+// MachineConfig rollout drains every worker in turn, so an add running through
+// one was restarted once per worker (OpenShift, 2026-11-25: five restarts in
+// twenty-one minutes, and the deployment outlived its deadline). Each of those
+// drains also moved a FoundationDB coordinator, which rolled the runner as well
+// until the cluster file was mounted as a directory (clusterFileMount).
 //
-// While an add is in flight the stamp the runner already carries is kept, and
-// its PodDisruptionBudget allows no disruption. Both are released when the add
-// has settled.
+// While an add is in flight the runner's PodDisruptionBudget allows no
+// disruption. It is released when the add has settled.
 //
 // A hold that only an add can end is a drain refused for as long as adds keep
 // coming, and a fleet's adds follow one another without a gap. So the hold runs
 // in turns: tasksHoldLimit held, then tasksHoldRelease open, for as long as an
 // add is in flight. A drain waits one turn at most, and the add it interrupts
 // in the open window is retried.
+//
+// One drain is let through at once: the drain of the worker the runner sits on,
+// when that worker is still on its way into the storage plane. Joining it is
+// part of adding its node (on OpenShift, the storage MachineConfigPool drains
+// and reboots it), and the other adds wait for the pool behind it. A hold kept
+// there is a deadlock that only its turn ends, and the next add in flight
+// starts the next turn. Evicting the runner then costs one add that is retried,
+// and the runner prefers a worker outside the storage plane when it comes back
+// (tasksDeployment), so it does not land in the way of the next join.
 
 package controlplane
 
@@ -82,6 +90,9 @@ type tasksHold struct {
 	// into is how long the run has lasted. Both are for what the pass reports.
 	node string
 	into time.Duration
+	// lifted is the worker the runner sits on when the hold is off for its
+	// drain alone (runnerOnJoiningWorker), and "" otherwise.
+	lifted string
 }
 
 // tasksHoldNow reads whether a node add is in flight and which turn of the hold
@@ -115,7 +126,67 @@ func (r *ControlPlaneReconciler) tasksHoldNow(ctx context.Context, namespace str
 		since = now
 	}
 	into := now.Sub(since)
-	return tasksHold{since: &since, held: heldAt(into), node: node, into: into}, nil
+	hold := tasksHold{since: &since, held: heldAt(into), node: node, into: into}
+	if !hold.held {
+		return hold, nil
+	}
+	// The run of adds goes on, and so does its count: only this turn's refusal
+	// is given up, so a runner that lands elsewhere is held in the same turn.
+	if hold.lifted, err = r.runnerOnJoiningWorker(ctx, namespace); err != nil {
+		return tasksHold{}, err
+	}
+	hold.held = hold.lifted == ""
+	return hold, nil
+}
+
+// runnerOnJoiningWorker names the worker a task runner pod in the namespace
+// sits on, when that worker is cordoned and still on its way into the storage
+// plane (StorageNode.AddUnfinished), and returns "" otherwise.
+//
+// Both halves are needed, and together they cannot describe a worker the adds
+// do not touch. A cordon alone is any drain, and refusing those is what the hold
+// is for. A worker still being added that is not cordoned is not being drained,
+// and the budget there protects the runner from an eviction that is not part
+// of the add. The cordon comes first in every drain, the machine-config
+// operator's included, so the budget is open before the eviction is asked for.
+//
+// A pod that is not scheduled, or whose worker the API server does not have,
+// is on no worker being drained, and the hold stays as it was.
+func (r *ControlPlaneReconciler) runnerOnJoiningWorker(ctx context.Context, namespace string) (string, error) {
+	var pods corev1.PodList
+	if err := r.List(ctx, &pods, client.InNamespace(namespace),
+		client.MatchingLabels{appLabel: ComponentTasks}); err != nil {
+		return "", err
+	}
+	var nodes *simplyblockv1alpha2.StorageNodeList
+	for i := range pods.Items {
+		worker := pods.Items[i].Spec.NodeName
+		if worker == "" {
+			continue
+		}
+		var object corev1.Node
+		if err := r.Get(ctx, client.ObjectKey{Name: worker}, &object); err != nil {
+			if client.IgnoreNotFound(err) != nil {
+				return "", err
+			}
+			continue
+		}
+		if !object.Spec.Unschedulable {
+			continue
+		}
+		if nodes == nil {
+			nodes = &simplyblockv1alpha2.StorageNodeList{}
+			if err := r.List(ctx, nodes); err != nil {
+				return "", err
+			}
+		}
+		for j := range nodes.Items {
+			if nodes.Items[j].Spec.WorkerNode == worker && nodes.Items[j].AddUnfinished() {
+				return worker, nil
+			}
+		}
+	}
+	return "", nil
 }
 
 // heldAt reports whether the hold is on, that long into a run of adds. A time
@@ -127,9 +198,8 @@ func heldAt(into time.Duration) bool {
 	return into%(tasksHoldLimit+tasksHoldRelease) < tasksHoldLimit
 }
 
-// applyTasksBudget works out the hold for this pass, writes the task runner's
-// budget from it by itself, and returns it for the rest of the pass to use.
-// Reconcile calls it ahead of everything else a pass applies. Releasing the hold
+// applyTasksBudget works out the hold for this pass and writes the task
+// runner's budget from it by itself. Reconcile calls it ahead of everything else a pass applies. Releasing the hold
 // must not depend on the rest of the pass going through: a budget left at no
 // disruption by a pass that failed further on is a drain refused with nothing
 // counting its turn.
@@ -138,10 +208,10 @@ func heldAt(into time.Duration) bool {
 // pass, which the event recorder folds into one event with a count.
 func (r *ControlPlaneReconciler) applyTasksBudget(
 	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane,
-) (tasksHold, error) {
+) error {
 	hold, err := r.tasksHoldNow(ctx, cp.Namespace)
 	if err != nil {
-		return tasksHold{}, err
+		return err
 	}
 	if hold.into >= tasksHoldRunReport {
 		r.emit(cp, corev1.EventTypeWarning, NodeAddsRunningLong, fmt.Sprintf(
@@ -150,7 +220,13 @@ func (r *ControlPlaneReconciler) applyTasksBudget(
 			hold.since.UTC().Format(time.RFC3339), hold.node,
 			tasksHoldLimit, tasksHoldLimit+tasksHoldRelease))
 	}
-	return hold, applyOne(ctx, r.Client, cp, r.Scheme, tasksDisruptionBudget(cp.Namespace, hold))
+	if hold.lifted != "" {
+		r.emit(cp, corev1.EventTypeNormal, NodeAddHoldLifted, fmt.Sprintf(
+			"The task runner is on worker %s, which is being drained while it is still being added "+
+				"as a storage node, so it is not held there; StorageNode %s is being added, and an add "+
+				"interrupted by the eviction is retried", hold.lifted, hold.node))
+	}
+	return applyOne(ctx, r.Client, cp, r.Scheme, tasksDisruptionBudget(cp.Namespace, hold))
 }
 
 // nodeAddInFlight names a storage node the control plane is adding

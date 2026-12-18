@@ -45,8 +45,19 @@ func TestRemovedFieldsAreGoneFromTheSchema(t *testing.T) {
 	}
 }
 
+// parse reads a CRD file into the generic shape schemaField walks.
+func parse(t *testing.T, raw []byte) map[string]any {
+	t.Helper()
+	var crd map[string]any
+	if err := yaml.Unmarshal(raw, &crd); err != nil {
+		t.Fatal(err)
+	}
+	return crd
+}
+
 // schemaField returns the schema of the dotted path in a version of the CRD, or
-// nil when the path is not there.
+// nil when the path is not there. A segment ending in [] steps into the items
+// of an array.
 func schemaField(t *testing.T, crd map[string]any, version, path string) any {
 	t.Helper()
 	versions, _ := dig(crd, "spec", "versions").([]any)
@@ -56,7 +67,11 @@ func schemaField(t *testing.T, crd map[string]any, version, path string) any {
 		}
 		node := dig(v, "schema", "openAPIV3Schema")
 		for _, segment := range strings.Split(path, ".") {
-			node = dig(node, "properties", segment)
+			name, array := strings.CutSuffix(segment, "[]")
+			node = dig(node, "properties", name)
+			if array {
+				node = dig(node, "items")
+			}
 			if node == nil {
 				return nil
 			}

@@ -170,13 +170,8 @@ func (r *ControlPlaneReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	// the rest of the pass runs into (taskshold.go). Everything below can return
 	// early: the NUMA plugin, a missing prerequisite, and the host maintenance
 	// that runs exactly while a worker is being drained.
-	//
-	// The hold is worked out here once and handed down, so the budget and the
-	// cluster-file stamp of one pass are decided on the same reading of the
-	// nodes and of the clock.
-	var hold tasksHold
 	if isLocal(&cp) {
-		if hold, err = r.applyTasksBudget(ctx, &cp); err != nil {
+		if err := r.applyTasksBudget(ctx, &cp); err != nil {
 			return ctrl.Result{}, err
 		}
 	}
@@ -189,7 +184,7 @@ func (r *ControlPlaneReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	case isManaged(&cp):
 		return r.reconcileManaged(ctx, &cp)
 	case isLocal(&cp):
-		return r.reconcileLocal(ctx, &cp, hold)
+		return r.reconcileLocal(ctx, &cp)
 	default:
 		// The API's CEL rule refuses this at admission, so reaching it means an
 		// object written before the rule shipped or one a conversion produced.
@@ -240,7 +235,6 @@ func (r *ControlPlaneReconciler) reconcileManaged(
 // settles into.
 func (r *ControlPlaneReconciler) reconcileLocal(
 	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane,
-	hold tasksHold,
 ) (ctrl.Result, error) {
 	// The add-ons the install depends on are detected before the first step.
 	// Missing ones are installed where allowed, and the install holds until the
@@ -265,15 +259,14 @@ func (r *ControlPlaneReconciler) reconcileLocal(
 
 	if cp.Status.Phase != simplyblockv1alpha2.ControlPlanePhaseInstalling &&
 		cp.Status.Phase != "" {
-		return r.steadyState(ctx, cp, hold)
+		return r.steadyState(ctx, cp)
 	}
-	return r.install(ctx, cp, hold)
+	return r.install(ctx, cp)
 }
 
 // install advances the installation machine by at most one step.
 func (r *ControlPlaneReconciler) install(
 	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane,
-	hold tasksHold,
 ) (ctrl.Result, error) {
 	machine, err := statemachine.NewFromSnapshot(ctx, installGraph(),
 		statemachine.FromKube[installStep](cp.Status.Step))
@@ -308,7 +301,7 @@ func (r *ControlPlaneReconciler) install(
 		r.emit(cp, corev1.EventTypeWarning, StepDeadlineExceeded, overdue)
 	}
 
-	done, held, err := r.performInstallStep(ctx, cp, current, hold)
+	done, held, err := r.performInstallStep(ctx, cp, current)
 	var failure *installFailure
 	if errorsAs(err, &failure) {
 		// The install stops here. No requeue is scheduled because nothing a
@@ -341,7 +334,7 @@ func (r *ControlPlaneReconciler) install(
 	if !ok {
 		// AwaitingAPI is the last install step, and finishing it is what makes
 		// the control plane Available. Steady state records the step Installed.
-		return r.steadyState(ctx, cp, hold)
+		return r.steadyState(ctx, cp)
 	}
 	if err := machine.TransitionTo(ctx, next); err != nil {
 		return ctrl.Result{}, fmt.Errorf("enter step %s: %w", next, err)
@@ -357,7 +350,6 @@ func (r *ControlPlaneReconciler) install(
 // dependency rather than the operator.
 func (r *ControlPlaneReconciler) performInstallStep(
 	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane, current installStep,
-	hold tasksHold,
 ) (done bool, held string, err error) {
 	switch current {
 	case stepApplyingFoundationDB:
@@ -381,11 +373,7 @@ func (r *ControlPlaneReconciler) performInstallStep(
 		return r.buildIndices(ctx, cp)
 
 	case stepApplyingAPI:
-		objects, err := r.managementAPIStamped(ctx, cp, hold)
-		if err != nil {
-			return false, "", err
-		}
-		return true, "", applyAll(ctx, r.Client, cp, r.Scheme, objects)
+		return true, "", r.applyManagementAPI(ctx, cp)
 
 	case stepAwaitingAPI:
 		access, err := localAccess(cp)
@@ -410,7 +398,6 @@ func (r *ControlPlaneReconciler) performInstallStep(
 // that way, and it is why no operation exists for checking the install (§6).
 func (r *ControlPlaneReconciler) steadyState(
 	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane,
-	hold tasksHold,
 ) (ctrl.Result, error) {
 	// The database's size is decided before anything is applied, because the
 	// apply is what hands a change to the FoundationDB operator and a held
@@ -419,7 +406,7 @@ func (r *ControlPlaneReconciler) steadyState(
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	if err := r.applySized(ctx, cp, hold, scale.apply); err != nil {
+	if err := r.applySized(ctx, cp, scale.apply); err != nil {
 		return ctrl.Result{}, err
 	}
 	r.announceScale(cp, scale)
@@ -459,33 +446,27 @@ func (r *ControlPlaneReconciler) steadyState(
 // which is the re-apply steady state performs. The order is the installation's,
 // because the dependencies between the objects do not change once they exist.
 func (r *ControlPlaneReconciler) applyEverything(
-	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane, hold tasksHold,
+	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane,
 ) error {
-	return r.applySized(ctx, cp, hold, coordinatorCount(foundationDBSpecOf(cp)))
+	return r.applySized(ctx, cp, coordinatorCount(foundationDBSpecOf(cp)))
 }
 
 // applySized is applyEverything with the database at the coordinator count the
 // scale decision allows, which differs from the spec's while a change is held.
 func (r *ControlPlaneReconciler) applySized(
-	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane, hold tasksHold, processes int64,
+	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane, processes int64,
 ) error {
-	api, err := r.managementAPIStamped(ctx, cp, hold)
-	if err != nil {
-		return err
-	}
 	// The spread is sized by the same count as the cluster: a held change
 	// reaches neither the process counts nor the pod templates.
 	spread, err := decideFDBSpread(ctx, r.Client, cp, processes)
 	if err != nil {
 		return err
 	}
-	for _, set := range [][]client.Object{
-		sizedFoundationDBObjects(cp, spread, processes),
-		api,
-	} {
-		if err := applyAll(ctx, r.Client, cp, r.Scheme, set); err != nil {
-			return err
-		}
+	if err := applyAll(ctx, r.Client, cp, r.Scheme, sizedFoundationDBObjects(cp, spread, processes)); err != nil {
+		return err
+	}
+	if err := r.applyManagementAPI(ctx, cp); err != nil {
+		return err
 	}
 	if err := r.removeObjectStore(ctx, cp.Namespace); err != nil {
 		return err
@@ -854,9 +835,6 @@ func errorsAs[T error](err error, target *T) bool {
 // its completion advances the installation rather than the retry interval doing
 // it.
 //
-// The cluster-file ConfigMap is watched too, so a coordinator move restamps the
-// workloads that mount it.
-//
 // The ControlPlane's own watch is filtered to generation changes. Every probe
 // stamps status.lastChecked, and an unfiltered watch turns that write into
 // another reconcile, which probes and stamps again.
@@ -869,10 +847,6 @@ func (r *ControlPlaneReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Owns(&appsv1.StatefulSet{}).
 		Owns(&appsv1.DaemonSet{}).
 		Owns(&batchv1.Job{}).
-		Watches(&corev1.ConfigMap{}, handler.EnqueueRequestsFromMapFunc(r.clusterFileRequests),
-			builder.WithPredicates(predicate.NewPredicateFuncs(func(o client.Object) bool {
-				return o.GetName() == clusterFileConfigMapName
-			}))).
 		// A Node's cordon, uncordon, or deletion reaches the control plane whose
 		// FoundationDB pods it carries (controlplane_hostmaintenance.go).
 		Watches(&corev1.Node{}, handler.EnqueueRequestsFromMapFunc(r.nodeRequests)).

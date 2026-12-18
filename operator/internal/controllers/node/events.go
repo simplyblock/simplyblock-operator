@@ -115,6 +115,15 @@ const (
 	// and that the operation is running on.
 	AbortRefused = "AbortRefused"
 
+	// TargetNotPrepared says a relocation is holding its restart until the
+	// worker it is aimed at can run the node: Ready, not cordoned, and on the
+	// machine configuration of the cluster's storage workers.
+	TargetNotPrepared = "TargetNotPrepared"
+
+	// RelocationNotLanded says the node of a relocation is not on the target:
+	// its restart failed, or something else brought it back where it was.
+	RelocationNotLanded = "RelocationNotLanded"
+
 	// StepDeadlineExceeded distinguishes an operation still working from one
 	// that stopped, which is the distinction status.message cannot express.
 	StepDeadlineExceeded = "StepDeadlineExceeded"

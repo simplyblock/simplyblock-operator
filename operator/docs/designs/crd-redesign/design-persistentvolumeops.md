@@ -803,15 +803,16 @@ step machine it would restore into did not exist when it started. Letting them
 finish before the CRDs change is the only handling that does not risk leaving a
 path connected with nothing tracking it.
 
-**Which is why the two kinds coexist rather than one replacing the other.**
-`--legacy-volume-migration` decides which kind the three controllers that move
-volumes — the auto-rebalancer, a node drain, and the pinned-volume controller —
-raise a move as, and the registered kind's reconciler is registered only when it
-is on. An upgrade turns it on for as long as the migrations already raised
-against that kind take to finish, and turns it off again. Nothing creates one of
-each for a volume, and only the redesigned kind takes the lock of §6, which is
-the cost of running both: two kinds cannot exclude one another through a lock
-only one of them has.
+**The two kinds coexisted for one release, and no longer do.**
+`--legacy-volume-migration` decided which kind the three controllers that move
+volumes (the auto-rebalancer, a node drain, and the pinned-volume controller)
+raised a move as, so that an upgrade could let the migrations already raised
+against the registered kind finish. GitHub #269 removed the flag, the
+registered kind's reconciler, and its CRD: every move is a
+`PersistentVolumeOps`, and the rebalancer's in-flight check that defers a data
+realignment reads them. The upgrade tool's `release-no-retired-objects` check
+refuses an upgrade while a `VolumeMigration` is still running, since nothing
+would drive it afterward.
 
 ---
 

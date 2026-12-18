@@ -1975,6 +1975,19 @@ with one version accomplishes nothing and can still conflict with the operator.
 The implementation keeps this separate from §16, and both separate from the
 conversion of §6.
 
+**Implementation.** The rewrite is the `rewrite-storage-versions` step of the
+`migrate` stage, in the `Rewriting` phase
+(`internal/upgrade/steps/rewrite.go`). Its subjects are the CRDs listed in
+`config/crd/converted-kinds.txt`. It lists each kind at its storage version
+through an unstructured client, writes every object back with up to five
+conflict retries against a fresh read, paces the writes at ten per second, and
+only then sets `.status.storedVersions` to the storage version alone. A CRD
+whose storage version is not the one the tool ships is refused rather than
+rewritten. The release upgrade's `release-no-v1alpha1-storage` check refuses an
+upgrade while a converted kind still lists `v1alpha1` in its stored versions,
+and the CRD apply of the release upgrade then drops the version, because the
+installed CRDs no longer declare it.
+
 ---
 
 ## 25. Failure Handling

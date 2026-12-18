@@ -343,6 +343,43 @@ cluster is not (§3.4). One field still carries both spellings, because a node's
 devices are one set however each of them was reached and the cluster is what says
 which spelling that set is written in.
 
+**Unset and empty are two statements, so the field is a pointer.** Unset is no
+filter: the configure is passed no `--pci-allowed` or `--blk-names` and takes
+every eligible device of the worker (as narrowed by the deprecated filters). A
+device a restart or a migration adds is among them already, so the operator
+leaves an unset list unset; listing the device would narrow the node to it and
+lose the rest at its next pod start. An empty list names no device, which the
+configure cannot be told, because an empty filter is no filter: admission takes
+it only on a multi-attach cluster whose journals are LUNs on the array, where a
+node uses no local device. A non-empty list is exactly those devices.
+
+**An empty list stored before the pointer keeps its old meaning.** The CRD and
+the webhook used to admit an explicit `deviceNames: []` from any YAML client, and
+it rendered as an empty filter: every device. Go decodes it as a non-nil empty
+slice, and `spec.config` is operator-only on update, so nobody can rewrite it.
+Everywhere a node uses local devices, an empty list is therefore read as unset:
+the per-node configuration renders it as every device, the claim is every device
+of the worker, and a restart or a migration adding a device leaves it as it is.
+The meaning is a function of the node and its cluster
+(`EmptyDeviceListNamesNoDevice`), so every reader of the list takes the cluster,
+and the device claims read the cluster of any other node whose list is empty. On
+an array-journal cluster the old operator rendered an empty list exactly as an
+unset one, handing the node no device, so "no device" is what it did there
+already and those nodes need nothing.
+
+**A device is claimed by one cluster on a worker.** A node claims the devices of
+its list and of the deprecated `pcieAllowList`, every device of the worker when
+it lists neither, and nothing when its list is empty on an array-journal cluster
+(every device elsewhere, see above). A StorageNode create, a
+Migrate onto a worker and a Restart adding devices are refused when a node of
+another cluster on the worker claims one of the devices, and the StorageNodeOps
+controller asks again right before it commits them (before the restart, before
+the list, and in Migrate's Preparing step), because a node created on the
+worker after the operation was admitted passed its own check while the devices
+were not listed yet. A check and a write across objects cannot exclude that race
+outright; Dynamic Resource Allocation, which allocates a device to one claim
+atomically, is the mechanism that would.
+
 **A generated deployment writes the persistent path, not the kernel one.** Both
 are device paths and the field takes either, but they answer different questions.
 `/dev/sdb` names whichever disk the kernel found second this boot: on the QEMU
@@ -629,6 +666,8 @@ compares the node's sizing against the cluster it is joining and rejects a misma
 | `config.sizing.vcpuCount`                                  | It differs from the cluster's stamp value                                 |
 | `config.sizing.minHugePagesSize`                           | It differs from the cluster's stamp value, an unset value included        |
 | `config.deviceNames`                                       | An entry is of a class other than the cluster's `spec.deviceClass`        |
+| `config.deviceNames`                                       | It is an empty list and the cluster's journals are not LUNs on the array  |
+| `config.deviceNames`, `config.pcieAllowList`               | A node of another cluster on the worker claims one of the devices         |
 | `config.pcieAllowList`, `config.pcieDenyList`, `pcieModel` | Any of them is set and the cluster's `spec.deviceClass` is `LogicalBlock` |
 
 **The device rows are the cluster's layout reaching down one level.** An entry is
@@ -1553,6 +1592,15 @@ node included, and nothing of any other unit is, neither a device nor a node.
 The unit is the failure domain where a domain is the unit and the worker
 everywhere else, so this holds on a cluster counted by worker too.
 
+**A relocation of a node that is down is admitted the same way.** The node of a
+host that died is what degrades its cluster, and the relocation is what brings
+it back: held until the cluster was `active`, it waited on the very thing it was
+there to repair. A `Migrate` whose own node is not `online` is admitted to a
+`degraded` cluster on the two readings above, its own failure domain or its own
+unit being all that is impaired, so the nodes of one failure domain that is down
+are relocated together. A `Migrate` of a node that is still serving takes a node
+out of a cluster that is already degraded, and is held.
+
 Two statuses are not read as a node that is down. A node that is `in_creation`
 has a record in the control plane and holds no chunk yet, so it does not
 account for a degraded cluster. A node that is `removed_failed` stays so for
@@ -2048,8 +2096,8 @@ which is the same primitive a host maintenance uses (§10) aimed somewhere else.
 | Step           | Side effect on entry                                                              | Complete when                          |
 |----------------|-----------------------------------------------------------------------------------|----------------------------------------|
 | `Preparing`    | Clone the node's config onto the target, label the target into the storage plane  | The target's pod is `Ready` and in DNS |
-| `Relocating`   | `POST /storage-nodes/{node}/restart` with the target's `node_address` and `force` | The node has left `online`             |
-| `AwaitingNode` | None                                                                              | The node is `online` again             |
+| `Relocating`   | `POST /storage-nodes/{node}/restart` with the target's `node_address` and `force` | The restart is issued, node not online |
+| `AwaitingNode` | The restart again, if the node is offline or online somewhere else                | The node is `online` on the target     |
 | `Promoting`    | `POST /storage-nodes/{node}/promote`, then re-point the Kubernetes topology       | The topology re-point has been applied |
 
 **`Preparing` blocks on DNS, not on readiness.** The control plane resolves
@@ -2060,16 +2108,29 @@ alone leaves a window in which the restart is issued against a name that does no
 yet exist. The check reads the EndpointSlice through an uncached reader for the
 reason in §5.4.
 
-**The relocation restart is forced by default.** A migration relocates a node that
-is still online, and the control plane rejects a non-forced restart of a node that
-is not already offline. `spec.force` is honored when it is set explicitly, which is
-the one place a default of true is the right one.
+**The relocation restart is forced by default.** A migration may relocate a node
+that is still online, and the control plane rejects a non-forced restart of a node
+that is not already offline. `spec.force` is honored when it is set explicitly,
+which is the one place a default of true is the right one.
+
+**The node does not have to be online.** The node of a host that died is
+`offline` before the relocation begins, and it is the node a relocation is most
+needed for. `Relocating` therefore completes on two things and not one: this
+operation has issued the restart, which the step's claim records, and the node is
+not `online`. A node that is not `online` read alone as a restart under way was
+never restarted onto the target, and the operation waited in `AwaitingNode` for a
+node nothing was bringing back until its deadline failed it. A node that is
+`in_restart` or `in_shutdown` before the restart is issued is somebody else's
+transition: the control plane refuses a second driver without saying so, and that
+restart ends on the host the node was on, so the step waits for it and issues
+nothing. The cluster gate admits such a relocation to the cluster its own node
+degraded (§7.1).
 
 **`Relocating` and `AwaitingNode` are two steps because one would race.** The
 restart is asynchronous, so a node that is still reporting `online` immediately
 after the call may be reporting the state from before it. `Relocating` completes
-when the node has left `online`, which is the observation that the restart has
-actually started, and `AwaitingNode` completes when it is back. Collapsing them
+when the node is not `online` after the call, which is the observation that the
+restart has actually started, and `AwaitingNode` completes when it is back. Collapsing them
 means `/promote` can be issued while the restart's own node writes are still in
 flight, and the relocated devices are left stuck in `new`.
 
@@ -2082,6 +2143,31 @@ guarded: `Promoting` re-reads the node and its devices before issuing, so a
 promote that would race is refused there. §16, Q4 is whether the control plane
 should expose a restart generation that would make the observation positive
 instead.
+
+**`Preparing` holds until the target can run the node.** The agent pod being
+`Ready` and in DNS says the restart can be delivered, and nothing about the host
+it lands on. On OpenShift the label moves the target into the storage workers'
+machine-config pool, which rolls its configuration onto the worker and reboots
+it, minutes after the pod first reported `Ready`. A restart sent in between
+finds no isolated cores and fails. The step therefore also waits for the target
+to be `Ready`, not cordoned, and settled on the machine configuration that the
+workers already hosting a node of the cluster run, read from the annotations the
+machine-config daemon keeps on each `Node`. A worker with no such annotations is
+not on OpenShift and is not waited on. A target that is not `Ready` is refused
+before it has been labeled and waited on after, because the reboot is the
+preparation.
+
+**`AwaitingNode` completes on where the node is, and not only on its status.** A
+relocation restart that fails leaves the node `offline`, and the control plane's
+own restart of an offline node brings it back where its record says it is, which
+is the host it was on. Read as the relocation finishing, that node was promoted
+and re-pointed to a worker it was never on, and the worker it ran on lost its
+storage-plane labels and its agent with them. The step completes when the node is
+`online` and the control plane places it on the target: its management address is
+one of the worker's addresses, or its hostname is the worker's name. A node that
+is `offline`, or `online` anywhere else, has not been relocated, and the restart
+is made again, once per lease of the step's claim. `Promoting` asks the same
+question before it issues, and does not promote a node that is not on the target.
 
 **`Promoting` is the step with no way back.** The promote activates the target
 host's devices, fails and migrates the origin host's, starts a rebalance, and

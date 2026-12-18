@@ -21,6 +21,7 @@ import (
 
 	simplyblockv1alpha1 "github.com/simplyblock/simplyblock-operator/api/v1alpha1"
 	"github.com/simplyblock/simplyblock-operator/internal/upgrade"
+	"github.com/simplyblock/simplyblock-operator/internal/upgrade/retired"
 )
 
 // The identities of the discoverers, so a kind that reads another's objects
@@ -83,7 +84,7 @@ func SimplyblockKinds() []upgrade.Discoverer {
 		Kind{
 			RuleID:  IDStorageNodeSets,
 			Summary: "reads the StorageNodeSet objects §16.1 retires, and the per-node configuration they are the source of truth for",
-			List:    &simplyblockv1alpha1.StorageNodeSetList{},
+			List:    &retired.StorageNodeSetList{},
 			Needs:   []upgrade.ID{IDStorageClusters},
 		},
 		Kind{
@@ -117,22 +118,22 @@ func SimplyblockKinds() []upgrade.Discoverer {
 		Kind{
 			RuleID:  IDBackupPolicies,
 			Summary: "reads the BackupPolicy objects §16.2 copies to StorageBackupPolicy",
-			List:    &simplyblockv1alpha1.BackupPolicyList{},
+			List:    &retired.BackupPolicyList{},
 		},
 		Kind{
 			RuleID:  IDBackupRestores,
 			Summary: "reads the BackupRestore objects §16.2 absorbs into StorageBackupOps",
-			List:    &simplyblockv1alpha1.BackupRestoreList{},
+			List:    &retired.BackupRestoreList{},
 		},
 		Kind{
 			RuleID:  IDBackupImports,
 			Summary: "reads the BackupImport objects §16.2 retires",
-			List:    &simplyblockv1alpha1.BackupImportList{},
+			List:    &retired.BackupImportList{},
 		},
 		Kind{
 			RuleID:  IDVolumeMigrations,
 			Summary: "reads the VolumeMigration objects §16.2 absorbs into the cluster-scoped PersistentVolumeOps",
-			List:    &simplyblockv1alpha1.VolumeMigrationList{},
+			List:    &retired.VolumeMigrationList{},
 		},
 	}
 }

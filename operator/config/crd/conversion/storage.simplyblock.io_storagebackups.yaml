@@ -62,13 +62,29 @@ spec:
                   required:
                     - name
                   type: object
+                  x-kubernetes-validations:
+                    - message: field is immutable
+                      rule: self == oldSelf
                 snapshotName:
                   type: string
+                  x-kubernetes-validations:
+                    - message: field is immutable
+                      rule: self == oldSelf
                 sourceClusterUUID:
                   type: string
+                  x-kubernetes-validations:
+                    - message: field is immutable
+                      rule: self == oldSelf
               required:
                 - clusterName
               type: object
+              x-kubernetes-validations:
+                - message: field pvcRef is immutable once set
+                  rule: '!has(oldSelf.pvcRef) || has(self.pvcRef)'
+                - message: field snapshotName is immutable once set
+                  rule: '!has(oldSelf.snapshotName) || has(self.snapshotName)'
+                - message: field sourceClusterUUID is immutable once set
+                  rule: '!has(oldSelf.sourceClusterUUID) || has(self.sourceClusterUUID)'
             status:
               properties:
                 allowedHosts:
