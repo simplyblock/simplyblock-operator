@@ -748,14 +748,19 @@ type StorageNodeTermination struct {
 const (
 	CoreAnalysisAnalyzed = "Analyzed"
 	CoreAnalysisFailed   = "Failed"
+	// CoreAnalysisMissing is a crash that left no core the launcher could
+	// read: the host's core_pattern keeps it out of the SPDK container's
+	// reach, or none came.
+	CoreAnalysisMissing = "Missing"
 )
 
 // StorageNodeCoreAnalysis is what gdb read from a crashed SPDK's core. The SPDK
 // launcher runs gdb in the SPDK container as the process ends, with the
 // binary that crashed (design-spdk-termination-capture.md §9.3).
 type StorageNodeCoreAnalysis struct {
-	// State is Analyzed when gdb read a stack, Failed when it read none.
-	// +kubebuilder:validation:Enum=Analyzed;Failed
+	// State is Analyzed when gdb read a stack, Failed when it read none, and
+	// Missing when the crash left no core to read.
+	// +kubebuilder:validation:Enum=Analyzed;Failed;Missing
 	State string `json:"state"`
 
 	// Signal is the signal the process died of, as gdb read it from the core.
@@ -771,7 +776,8 @@ type StorageNodeCoreAnalysis struct {
 	// +optional
 	Output string `json:"output,omitempty"`
 
-	// Message says why nothing was read from the core, for a Failed analysis.
+	// Message says why nothing was read from the core, for a Failed
+	// analysis, and why there is no core, for a Missing one.
 	// +optional
 	Message string `json:"message,omitempty"`
 }

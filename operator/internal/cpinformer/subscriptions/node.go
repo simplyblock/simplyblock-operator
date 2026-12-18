@@ -59,6 +59,28 @@ type NodeDTO struct {
 	// LastSpdkTermination is the latest end of the node's SPDK process, nil when
 	// none was recorded or the control plane does not report it.
 	LastSpdkTermination *SpdkTermination `json:"last_spdk_termination,omitempty"`
+	// CoreDumps says whether a crash of the node's SPDK leaves a core its host
+	// keeps, nil when the control plane does not report it.
+	CoreDumps *CoreDumps `json:"core_dumps,omitempty"`
+}
+
+// CoreDumps is what the SPDK launcher found of the host's core_pattern when
+// SPDK started: whether a crash's core is kept, where, and why not
+// (operator#1218).
+type CoreDumps struct {
+	Capturable bool `json:"capturable"`
+	// Code is Captured, or why not: PipedElsewhere, HandlerUnreadable,
+	// DirectoryMissing, PatternUnpredictable, PatternUnreadable, LimitZero.
+	Code   string `json:"code"`
+	Reason string `json:"reason"`
+	// CorePattern is the host's kernel.core_pattern.
+	CorePattern string `json:"core_pattern"`
+	// Kind is pipe, path or cwd: where the pattern sends a core.
+	Kind      string `json:"kind"`
+	CoreLimit string `json:"core_limit"`
+	// Location is where the host keeps the cores, "" when it keeps none.
+	Location  string `json:"location"`
+	CheckedAt string `json:"checked_at"`
 }
 
 // SpdkTermination is one end of a node's SPDK process as the control plane
@@ -86,7 +108,8 @@ type SpdkTermination struct {
 
 // CoreAnalysis is what the SPDK launcher's gdb read from a crash's core.
 type CoreAnalysis struct {
-	// State is "analyzed" or "failed".
+	// State is "analyzed", "failed", or "missing" for a crash that left no
+	// core the launcher could read.
 	State string `json:"state"`
 	// Signal is the signal the process died of, such as SIGSEGV.
 	Signal string `json:"signal"`
@@ -94,7 +117,8 @@ type CoreAnalysis struct {
 	Frames []string `json:"frames"`
 	// File is the full gdb output on the worker.
 	File string `json:"file"`
-	// Message says why nothing was read, for a failed analysis.
+	// Message says why nothing was read, for a failed analysis, and why there
+	// is no core, for a missing one.
 	Message string `json:"message"`
 }
 
