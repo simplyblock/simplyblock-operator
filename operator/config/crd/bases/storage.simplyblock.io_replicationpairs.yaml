@@ -79,6 +79,8 @@ spec:
             x-kubernetes-validations:
             - message: field targetPoolUUID is immutable once set
               rule: '!has(oldSelf.targetPoolUUID) || has(self.targetPoolUUID)'
+            - message: targetPoolUUID is fixed when the pair is created
+              rule: has(oldSelf.targetPoolUUID) == has(self.targetPoolUUID)
           status:
             properties:
               activeOpsRef:
