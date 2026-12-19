@@ -23,6 +23,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 	"sigs.k8s.io/yaml"
 
+	simplyblockv1alpha1 "github.com/simplyblock/simplyblock-operator/api/v1alpha1"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 )
 
@@ -38,6 +39,9 @@ func ruleServer(t *testing.T) client.Client {
 	ruleEnvOnce.Do(func() {
 		scheme := runtime.NewScheme()
 		if ruleEnvErr = simplyblockv1alpha2.AddToScheme(scheme); ruleEnvErr != nil {
+			return
+		}
+		if ruleEnvErr = simplyblockv1alpha1.AddToScheme(scheme); ruleEnvErr != nil {
 			return
 		}
 		env := &envtest.Environment{
@@ -438,4 +442,47 @@ func TestTheDeploymentConfigSchemaCarriesNoUpdateRuleButApproval(t *testing.T) {
 	for _, v := range versions {
 		walk(dig(v, "schema", "openAPIV3Schema"), "")
 	}
+}
+
+// A backend replication policy keeps the target it was created with: the
+// control plane has no call that moves it, and the replication classes name
+// the policy's ID, so recreating it is no way out either. A pairRef that
+// changed would leave the policy replicating toward the old pair's target.
+func TestReplicationPolicyUpdateRules(t *testing.T) {
+	policy := func() *simplyblockv1alpha1.ReplicationPolicy {
+		return &simplyblockv1alpha1.ReplicationPolicy{Spec: simplyblockv1alpha1.ReplicationPolicySpec{PairRef: "pair-a"}}
+	}
+	withSpec := func(f func(*simplyblockv1alpha1.ReplicationPolicySpec)) func(client.Object) {
+		return func(o client.Object) { f(&o.(*simplyblockv1alpha1.ReplicationPolicy).Spec) }
+	}
+	runTransitions(t, []transition{
+		{
+			name:   "moving the policy to another pair",
+			create: policy(),
+			mutate: withSpec(func(s *simplyblockv1alpha1.ReplicationPolicySpec) { s.PairRef = "pair-b" }),
+			denied: "pairRef is immutable",
+		},
+		{
+			name:   "changing the interval",
+			create: policy(),
+			mutate: withSpec(func(s *simplyblockv1alpha1.ReplicationPolicySpec) { s.Interval = "10m" }),
+		},
+	})
+}
+
+func TestReplicationPairUpdateRules(t *testing.T) {
+	const poolA, poolB = "11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"
+	pair := func(pool string) *simplyblockv1alpha1.ReplicationPair {
+		return &simplyblockv1alpha1.ReplicationPair{Spec: simplyblockv1alpha1.ReplicationPairSpec{
+			SourceCluster: "sb-a", TargetCluster: "33333333-3333-3333-3333-333333333333", TargetPoolUUID: pool,
+		}}
+	}
+	withPool := func(pool string) func(client.Object) {
+		return func(o client.Object) { o.(*simplyblockv1alpha1.ReplicationPair).Spec.TargetPoolUUID = pool }
+	}
+	runTransitions(t, []transition{
+		{name: "moving the copies to another pool", create: pair(poolA), mutate: withPool(poolB), denied: "targetPoolUUID is immutable"},
+		{name: "dropping the pool", create: pair(poolA), mutate: withPool(""), denied: "targetPoolUUID"},
+		{name: "naming a pool on a pair created without one", create: pair(""), mutate: withPool(poolA), denied: "targetPoolUUID"},
+	})
 }
