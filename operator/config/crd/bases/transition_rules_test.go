@@ -481,8 +481,16 @@ func TestReplicationPairUpdateRules(t *testing.T) {
 		return func(o client.Object) { o.(*simplyblockv1alpha1.ReplicationPair).Spec.TargetPoolUUID = pool }
 	}
 	runTransitions(t, []transition{
-		{name: "moving the copies to another pool", create: pair(poolA), mutate: withPool(poolB), denied: "field is immutable"},
+		{
+			name:   "moving the copies to another pool",
+			create: pair(poolA), mutate: withPool(poolB),
+			denied: "field is immutable",
+		},
 		{name: "dropping the pool", create: pair(poolA), mutate: withPool(""), denied: "targetPoolUUID"},
-		{name: "naming a pool on a pair created without one", create: pair(""), mutate: withPool(poolA), denied: "targetPoolUUID"},
+		{
+			name:   "naming a pool on a pair created without one",
+			create: pair(""), mutate: withPool(poolA),
+			denied: "targetPoolUUID",
+		},
 	})
 }
