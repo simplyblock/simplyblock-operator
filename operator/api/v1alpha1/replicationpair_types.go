@@ -29,6 +29,18 @@ type ReplicationPairSpec struct {
 	// Unset: TargetCluster is in this site's control plane, as before.
 	// +optional
 	Peer *ReplicationPeer `json:"peer,omitempty"`
+
+	// TargetPoolUUID is the backend UUID of the pool in TargetCluster that the
+	// copies land in. Pairs toward the same target cluster with different
+	// pools each get their own backend target, so each tenant's copies stay
+	// in its own pool. A UUID rather than a name, because a peer control
+	// plane's pools cannot be looked up by name from this site.
+	// Unset: the target cluster chooses, normally its first active pool.
+	// It cannot change once set.
+	// +kubebuilder:validation:Pattern=`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`
+	// +optional
+	// +k8s:immutable
+	TargetPoolUUID string `json:"targetPoolUUID,omitempty"`
 }
 
 // ReplicationPeer is the control plane that manages a pair's target cluster.
