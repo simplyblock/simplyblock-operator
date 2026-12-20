@@ -125,7 +125,7 @@ func TestThePluginArgsCarryTheKeyStore(t *testing.T) {
 }
 
 // U-174.
-func TestThePluginReadsOnlyTheKEKSecret(t *testing.T) {
+func TestThePluginReadsOnlyTheKeySecrets(t *testing.T) {
 	var secretRules []string
 	rules := append(localStorageRole(testNamespace).Rules, localStorageClusterRole().Rules...)
 	for _, r := range rules {
@@ -133,8 +133,28 @@ func TestThePluginReadsOnlyTheKEKSecret(t *testing.T) {
 			secretRules = append(secretRules, strings.Join(r.Verbs, ",")+" "+strings.Join(r.ResourceNames, ","))
 		}
 	}
-	want := []string{"get " + localStorageKEKSecret}
+	want := []string{"get " + localStorageKEKSecret + "," + localStorageRecoverySecret}
 	if !slices.Equal(secretRules, want) {
 		t.Fatalf("rules on secrets %q, want %q", secretRules, want)
+	}
+}
+
+// U-201: the plugin is told the recovery key when one is configured, and the
+// recovery Secret's name always.
+func TestThePluginArgsCarryTheRecoveryKey(t *testing.T) {
+	withKey := encryptedControlPlane()
+	withKey.Spec.Source.Local.LocalStorage.Encryption.RecoveryKey = "AAAA"
+	plain := containerNamed(t, storageDaemonSetFor(t, encryptedControlPlane()), localStoragePluginContainer).Args
+	keyed := containerNamed(t, storageDaemonSetFor(t, withKey), localStoragePluginContainer).Args
+
+	secret := "--recovery-secret=" + localStorageRecoverySecret
+	if !slices.Contains(plain, secret) || !slices.Contains(keyed, secret) {
+		t.Fatalf("args %q and %q, want %s in both", plain, keyed, secret)
+	}
+	if !slices.Contains(keyed, "--recovery-key=AAAA") {
+		t.Fatalf("args %q lack --recovery-key=AAAA", keyed)
+	}
+	if slices.ContainsFunc(plain, func(a string) bool { return strings.HasPrefix(a, "--recovery-key") }) {
+		t.Fatalf("args %q carry a recovery key none was configured", plain)
 	}
 }

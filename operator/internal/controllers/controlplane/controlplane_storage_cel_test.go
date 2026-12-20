@@ -14,6 +14,7 @@ package controlplane
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -143,6 +144,53 @@ func TestControlPlaneCELValidatesTheKeyStore(t *testing.T) {
 			got, _, _ := unstructured.NestedString(cp.Object, "spec", "source", "local", "localStorage", "encryption", "keyStore")
 			if got != "Secret" {
 				t.Fatalf("keyStore read back as %q: the schema pruned the field", got)
+			}
+		})
+	}
+}
+
+// I-18: recoveryKey admits base64 up to 4096 characters and nothing else.
+func TestControlPlaneCELValidatesTheRecoveryKey(t *testing.T) {
+	apiClient := apiServer(t)
+
+	for _, tc := range []struct {
+		name       string
+		key        string
+		wantDenied bool
+	}{
+		{name: "base64", key: "QUJDRA=="},
+		{name: "not base64", key: "not base64!", wantDenied: true},
+		{name: "too long", key: strings.Repeat("A", 4100), wantDenied: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			namespace := freshNamespace(t, apiClient)
+			cp := &unstructured.Unstructured{Object: map[string]any{
+				"metadata": map[string]any{"name": SingletonName, "namespace": namespace},
+				"spec": map[string]any{"source": map[string]any{"local": map[string]any{
+					"image": string(testImage),
+					"localStorage": map[string]any{"encryption": map[string]any{
+						"keyStore": "Secret", "recoveryKey": tc.key,
+					}},
+				}}},
+			}}
+			cp.SetGroupVersionKind(schema.GroupVersionKind{
+				Group: simplyblockv1alpha2.GroupVersion.Group, Version: simplyblockv1alpha2.GroupVersion.Version,
+				Kind: "ControlPlane",
+			})
+			err := apiClient.Create(context.Background(), cp)
+			switch {
+			case tc.wantDenied && err == nil:
+				t.Fatal("admitted")
+			case !tc.wantDenied && err != nil:
+				t.Fatalf("refused: %v", err)
+			}
+			if tc.wantDenied {
+				return
+			}
+			got, _, _ := unstructured.NestedString(cp.Object,
+				"spec", "source", "local", "localStorage", "encryption", "recoveryKey")
+			if got != tc.key {
+				t.Fatalf("recoveryKey read back as %q: the schema pruned the field", got)
 			}
 		})
 	}

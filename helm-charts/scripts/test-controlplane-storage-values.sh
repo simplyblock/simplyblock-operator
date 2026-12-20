@@ -4,7 +4,7 @@
 
 # Behavioral test for controlplane.localStorage: the chart renders the
 # ControlPlane into the bootstrap ConfigMap, and the reserve and the volume
-# encryption have to reach it. Scenarios U-97 and U-175 of
+# encryption have to reach it. Scenarios U-97, U-175, and U-202 of
 # operator/docs/tests/test-plan-controlplane-storage.md.
 #
 # Zero is a legal reserve, so the case that matters beside the default is an
@@ -51,6 +51,18 @@ got="$(localStorage encryption)"
 
 got="$(localStorage encryption.keyStore --set controlplane.localStorage.encryption.keyStore=Secret)"
 [[ "$got" == "Secret" ]] || fail "keyStore Secret renders $got"
+
+got="$(localStorage encryption.recoveryKey --set controlplane.localStorage.encryption.keyStore=Secret \
+  --set controlplane.localStorage.encryption.recoveryKey=QUJDRA==)"
+[[ "$got" == "QUJDRA==" ]] || fail "recoveryKey QUJDRA== renders $got"
+
+got="$(localStorage encryption.recoveryKey --set controlplane.localStorage.encryption.keyStore=Secret)"
+[[ "$got" == "unset" ]] || fail "an unset recoveryKey renders $got"
+
+if helm template sb "$CHART" --namespace simplyblock --api-versions cert-manager.io/v1 \
+  --set controlplane.localStorage.encryption.recoveryKey=QUJDRA== >/dev/null 2>&1; then
+  fail "a recoveryKey without a keyStore rendered"
+fi
 
 if ((failures > 0)); then
   echo "$failures controlplane.localStorage case(s) failed"

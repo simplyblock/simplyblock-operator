@@ -337,6 +337,10 @@ spec:
                                   enum:
                                     - Secret
                                   type: string
+                                recoveryKey:
+                                  maxLength: 4096
+                                  pattern: ^[A-Za-z0-9+/]+={0,2}$
+                                  type: string
                               required:
                                 - keyStore
                               type: object

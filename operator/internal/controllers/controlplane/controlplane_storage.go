@@ -50,6 +50,11 @@ const (
 	// volumes (§6.10).
 	localStorageKEKSecret = "simplyblock-controlplane-storage-kek"
 
+	// localStorageRecoverySecret is where an administrator puts the private
+	// recovery key during a recovery (design §5.9.4). The operator never
+	// creates or reads it.
+	localStorageRecoverySecret = "simplyblock-controlplane-storage-recovery"
+
 	localStoragePluginContainer = "controlplane-storage"
 	localStorageRoot            = "/var/lib/simplyblock/controlplane-storage"
 	localStorageEntrypoint      = "/app/controlplane-storage"
@@ -140,9 +145,10 @@ func localStorageRole(namespace string) *rbacv1.Role {
 				Verbs: []string{"get", "list", "watch", "create", "update", "patch", "delete"}},
 			{APIGroups: []string{""}, Resources: []string{"pods"}, Verbs: []string{"get"}},
 			{APIGroups: []string{"apps"}, Resources: []string{"daemonsets"}, Verbs: []string{"get"}},
-			// The key store reads the one Secret of §6.10, and no other.
+			// The key store reads the KEK Secret of §6.10, and a recovery the
+			// private recovery key of §5.9.4. No other Secret.
 			{APIGroups: []string{""}, Resources: []string{"secrets"}, Verbs: []string{"get"},
-				ResourceNames: []string{localStorageKEKSecret}},
+				ResourceNames: []string{localStorageKEKSecret, localStorageRecoverySecret}},
 		},
 	}
 }
@@ -336,6 +342,9 @@ func localStoragePlugin(cp *simplyblockv1alpha2.ControlPlane, ref string) corev1
 			// Always set, so volumes encrypted before encryption was turned
 			// off still stage (§4.6).
 			"--kek-secret=" + localStorageKEKSecret,
+			// Always set, so a lost KEK can be recovered whatever the field
+			// says now (§5.9.4).
+			"--recovery-secret=" + localStorageRecoverySecret,
 		},
 		Env:             []corev1.EnvVar{nodeNameEnv()},
 		SecurityContext: &corev1.SecurityContext{Privileged: ptr.To(true)},
@@ -351,6 +360,9 @@ func localStoragePlugin(cp *simplyblockv1alpha2.ControlPlane, ref string) corev1
 	}
 	if ls := cp.Spec.Source.Local.LocalStorage; ls != nil && ls.Encryption != nil {
 		plugin.Args = append(plugin.Args, "--key-store="+string(ls.Encryption.KeyStore))
+		if key := ls.Encryption.RecoveryKey; key != "" {
+			plugin.Args = append(plugin.Args, "--recovery-key="+key)
+		}
 	}
 	return plugin
 }

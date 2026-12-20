@@ -1054,6 +1054,12 @@ controlplane:
       # unencrypted. Encrypted volumes need loop devices and dm_crypt on the
       # node, and the API server should encrypt Secrets at rest.
       keyStore: ""
+      # -- The public half of a recovery key, in base64, as
+      # `controlplane-storage recovery keygen` prints it. Every volume key is
+      # also sealed under it, so a volume whose key-encryption key is lost is
+      # recovered with the private half, which stays outside the cluster.
+      # Needs keyStore. Empty adds no recovery copies and keeps existing ones.
+      recoveryKey: ""
 
   foundationdb:
     # Whether the chart applies the FoundationDB CRDs it carries. They are the

@@ -645,6 +645,16 @@ type ControlPlaneLocalStorageEncryption struct {
 	// Secrets in etcd.
 	// +kubebuilder:validation:Required
 	KeyStore ControlPlaneKeyStore `json:"keyStore"`
+
+	// RecoveryKey is the public half of a recovery key, in base64, as
+	// "controlplane-storage recovery keygen" prints it. Every volume key is
+	// also wrapped under it, so a volume whose key-encryption key is lost is
+	// recovered with the private half. Removing it keeps the copies that
+	// exist, and replacing it replaces them.
+	// +kubebuilder:validation:MaxLength=4096
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9+/]+={0,2}$`
+	// +optional
+	RecoveryKey string `json:"recoveryKey,omitempty"`
 }
 
 // DefaultReservePercent is ReservePercent when it is unset: the kubelet's
