@@ -150,6 +150,12 @@ func (d *Driver) volumeKey(ctx context.Context, m volumeMeta) ([]byte, error) {
 			m.Name, m.Encryption.KeyStore, d.cfg.NodeID)
 	}
 	key, err := ks.Key(ctx, m.Name, *m.Encryption)
+	if status.Code(err) == codes.FailedPrecondition {
+		// The newest KEK was removed or reverted: an older wrap still opens.
+		if previous, _ := previousKey(ctx, ks, m); previous != nil {
+			key, err = previous, nil
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -159,6 +165,20 @@ func (d *Driver) volumeKey(ctx context.Context, m volumeMeta) ([]byte, error) {
 			"volume %s is encrypted and %s cannot load dm_crypt: %v", m.Name, d.cfg.NodeID, status.Convert(err).Message())
 	}
 	return key, nil
+}
+
+// previousKey unwraps the volume key from the first of the volume's previous
+// wraps that opens, and returns the ID of the KEK it opened under. It returns
+// nil when none opens.
+func previousKey(ctx context.Context, ks KeyStore, m volumeMeta) ([]byte, string) {
+	for _, w := range m.Previous {
+		key, err := ks.Key(ctx, m.Name, w)
+		if err == nil {
+			return key, w.KeyID
+		}
+		klog.V(2).Infof("the previous wrap of volume %s under %s does not open: %v", m.Name, w.KeyID, err)
+	}
+	return nil, ""
 }
 
 // closeMapping closes a volume's mapping when one is open.

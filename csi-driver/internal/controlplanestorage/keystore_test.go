@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The Secret key store against a scripted Secret source. Scenarios U-163 to
-// U-169 of test-plan-controlplane-storage.md.
+// U-169, U-179, U-199, U-200, and U-207 of test-plan-controlplane-storage.md.
 
 package controlplanestorage
 
@@ -264,3 +264,26 @@ func TestSecretKeyStoreWrapsAnOutsideKey(t *testing.T) {
 
 // volumeKey is a volume key a test wraps.
 func volumeKey() []byte { return bytes.Repeat([]byte{0x5a, 0xa5}, 32) }
+
+// U-207.
+func TestSecretKeyStoreHoldsOnlyTheKEKsOfItsSecret(t *testing.T) {
+	ks, src := newSecretStore(map[string][]byte{kekV1: kekOf(1)})
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name    string
+		wrapped WrappedKey
+		want    bool
+	}{
+		{"a KEK in the Secret", WrappedKey{KeyStore: SecretKeyStoreName, KeyID: kekV1}, true},
+		{"a KEK not in the Secret", WrappedKey{KeyStore: SecretKeyStoreName, KeyID: kekV2}, false},
+		{"another store's key", WrappedKey{KeyStore: fakeStore, KeyID: kekV1}, false},
+	} {
+		if got, err := ks.Holds(ctx, tc.wrapped); err != nil || got != tc.want {
+			t.Errorf("%s: Holds = %v, %v, want %v", tc.name, got, err, tc.want)
+		}
+	}
+	src.err = errors.New("connection refused")
+	if _, err := ks.Holds(ctx, WrappedKey{KeyStore: SecretKeyStoreName, KeyID: kekV1}); err == nil {
+		t.Error("Holds answered without the Secret")
+	}
+}

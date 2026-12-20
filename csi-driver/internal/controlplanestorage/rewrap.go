@@ -13,9 +13,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"k8s.io/klog"
 
 	"github.com/simplyblock/csi-driver/internal/recoverykey"
 )
@@ -96,20 +98,31 @@ func (d *Driver) rewrapOne(ctx context.Context, name string, secret *recoverySec
 
 	var key []byte
 	defer func() { clear(key) }()
-	recovered := false
+	recovered, from := false, ""
 	wrapped, changed, err := ks.Rewrap(ctx, name, *m.Encryption)
-	if status.Code(err) == codes.FailedPrecondition && m.Recovery != nil {
-		if key, err = d.recoverKey(ctx, name, m, err, secret); err != nil {
-			return false, err
+	if status.Code(err) == codes.FailedPrecondition {
+		cause := err
+		if key, from = previousKey(ctx, ks, m); key == nil && m.Recovery != nil {
+			if key, err = d.recoverKey(ctx, name, m, cause, secret); err != nil {
+				return false, err
+			}
+			recovered = true
 		}
-		if wrapped, err = ks.Wrap(ctx, name, key); err != nil {
-			return false, err
+		if key != nil {
+			if wrapped, err = ks.Wrap(ctx, name, key); err != nil {
+				return false, err
+			}
+			changed = true
 		}
-		changed, recovered = true, true
 	}
 	if err != nil {
 		return false, err
 	}
+	previous, err := keptWraps(ctx, ks, m, wrapped)
+	if err != nil {
+		return false, err
+	}
+	pruned := !slices.EqualFunc(previous, m.Previous, sameKEK)
 
 	r := d.deps.Recovery
 	reseal := r != nil && (m.Recovery == nil || m.Recovery.KeyID != r.ID())
@@ -125,24 +138,52 @@ func (d *Driver) rewrapOne(ctx context.Context, name string, secret *recoverySec
 		}
 		m.Recovery = &sealed
 	}
-	if !changed && !reseal {
+	if !changed && !reseal && !pruned {
 		return false, nil
 	}
-	m.Encryption = &wrapped
+	m.Encryption, m.Previous = &wrapped, previous
 	if err := d.writeMeta(m); err != nil {
 		return false, err
 	}
-	if d.deps.Event != nil {
-		if recovered {
-			d.deps.Event(recoveredReason, fmt.Sprintf(
-				"Recovered the key of control-plane volume %s from its recovery copy, now wrapped under key-encryption key %s",
-				name, wrapped.KeyID))
-		} else {
-			d.deps.Event(rewrappedReason, rewrappedMessage(name, wrapped, m.Recovery))
-		}
+	switch {
+	case d.deps.Event == nil:
+	case recovered:
+		d.deps.Event(recoveredReason, fmt.Sprintf(
+			"Recovered the key of control-plane volume %s from its recovery copy, now wrapped under key-encryption key %s",
+			name, wrapped.KeyID))
+	case changed || reseal:
+		d.deps.Event(rewrappedReason, rewrappedMessage(name, wrapped, m.Recovery, from))
+	default:
+		klog.Infof("dropped the wraps of volume %s under key-encryption keys its store no longer holds", name)
 	}
 	return true, nil
 }
+
+// keptWraps returns the volume's wraps other than current whose KEK the
+// store still holds, newest first: the wrap current replaces, then the
+// previous ones. A wrap is dropped only once the store answers that its KEK
+// is gone, never on an error.
+func keptWraps(ctx context.Context, ks KeyStore, m volumeMeta, current WrappedKey) ([]WrappedKey, error) {
+	seen := []WrappedKey{current}
+	var kept []WrappedKey
+	for _, w := range append([]WrappedKey{*m.Encryption}, m.Previous...) {
+		if slices.ContainsFunc(seen, func(s WrappedKey) bool { return sameKEK(s, w) }) {
+			continue
+		}
+		seen = append(seen, w)
+		held, err := ks.Holds(ctx, w)
+		if err != nil {
+			return nil, err
+		}
+		if held {
+			kept = append(kept, w)
+		}
+	}
+	return kept, nil
+}
+
+// sameKEK reports whether two wraps are under the same key-encryption key.
+func sameKEK(a, b WrappedKey) bool { return a.KeyStore == b.KeyStore && a.KeyID == b.KeyID }
 
 // recoverKey opens a volume's recovery copy with the private key of the
 // recovery Secret. cause is why its key store could not produce the key.
@@ -160,8 +201,11 @@ func (d *Driver) recoverKey(
 	return recoverykey.Open(private, name, *m.Recovery)
 }
 
-func rewrappedMessage(name string, wrapped WrappedKey, recovery *recoverykey.Wrap) string {
+func rewrappedMessage(name string, wrapped WrappedKey, recovery *recoverykey.Wrap, from string) string {
 	msg := fmt.Sprintf("Wrapped the key of control-plane volume %s under key-encryption key %s", name, wrapped.KeyID)
+	if from != "" {
+		msg += ", opened from its previous wrap under " + from + " because its newest key-encryption key is gone,"
+	}
 	if recovery != nil {
 		msg += " and recovery key " + recovery.KeyID
 	}

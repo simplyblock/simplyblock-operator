@@ -43,6 +43,10 @@ type volumeMeta struct {
 	// Encryption is the wrapped volume key of an encrypted volume, and nil
 	// for a volume stored in plain form (design §5.9).
 	Encryption *WrappedKey `json:"encryption,omitempty"`
+	// Previous holds the volume key wrapped under older key-encryption keys
+	// that its store still holds, newest first, so that removing or reverting
+	// the newest one leaves a working wrap (design §5.9.5).
+	Previous []WrappedKey `json:"previousEncryption,omitempty"`
 	// Recovery is the volume key sealed under the recovery key, when one was
 	// configured (design §5.9.4).
 	Recovery *recoverykey.Wrap `json:"recovery,omitempty"`

@@ -107,6 +107,8 @@ func (k fakeKeyStore) Rewrap(_ context.Context, _ string, w WrappedKey) (Wrapped
 	return w, false, k.err
 }
 
+func (k fakeKeyStore) Holds(context.Context, WrappedKey) (bool, error) { return true, k.err }
+
 func reversed(b []byte) []byte {
 	r := slices.Clone(b)
 	slices.Reverse(r)

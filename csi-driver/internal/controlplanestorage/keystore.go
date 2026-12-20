@@ -68,6 +68,9 @@ type KeyStore interface {
 	// Rewrap returns the volume key wrapped under the store's newest
 	// key-encryption key, and false when it already is.
 	Rewrap(ctx context.Context, volume string, wrapped WrappedKey) (WrappedKey, bool, error)
+	// Holds reports whether the store still holds the key-encryption key a
+	// volume key is wrapped under.
+	Holds(ctx context.Context, wrapped WrappedKey) (bool, error)
 }
 
 // SecretKeyStore wraps volume keys with AES-256-GCM under the KEKs of one
@@ -134,6 +137,20 @@ func (s *SecretKeyStore) Rewrap(ctx context.Context, volume string, wrapped Wrap
 	defer clear(key)
 	rewrapped, err := seal(keks, id, volume, key)
 	return rewrapped, err == nil, err
+}
+
+// Holds reads the Secret and reports whether it holds the KEK the key is
+// wrapped under.
+func (s *SecretKeyStore) Holds(ctx context.Context, wrapped WrappedKey) (bool, error) {
+	if wrapped.KeyStore != SecretKeyStoreName {
+		return false, nil
+	}
+	keks, err := s.load(ctx)
+	if err != nil {
+		return false, err
+	}
+	_, ok := keks[wrapped.KeyID]
+	return ok, nil
 }
 
 // newest is the ID of the KEK with the highest version, the larger ID when two

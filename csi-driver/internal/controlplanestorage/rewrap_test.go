@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The rewrap pass against the harness of volume_test.go, the Secret key store
-// over a scripted Secret, and real recovery keys. Scenarios U-189 to U-198 of
-// test-plan-controlplane-storage.md.
+// over a scripted Secret, and real recovery keys. Scenarios U-189 to U-198 and
+// U-204 to U-206 of test-plan-controlplane-storage.md.
 
 package controlplanestorage
 
@@ -90,15 +90,15 @@ func (h *rewrapHarness) metaBytes(t *testing.T) []byte {
 	return b
 }
 
-// formatted is the key the named volume was formatted with.
-func (h *rewrapHarness) formatted(t *testing.T, name string) []byte {
+// formatted is the key pvc-a was formatted with.
+func (h *rewrapHarness) formatted(t *testing.T) []byte {
 	t.Helper()
 	for _, f := range h.crypt.formats {
-		if strings.Contains(f.device, name) {
+		if strings.Contains(f.device, "pvc-a") {
 			return f.key
 		}
 	}
-	t.Fatalf("%s was never formatted", name)
+	t.Fatal("pvc-a was never formatted")
 	return nil
 }
 
@@ -130,7 +130,7 @@ func TestRewrapMovesAVolumeToTheNewestKEK(t *testing.T) {
 	if id := h.meta(t, "pvc-a").Encryption.KeyID; id != kekV2 {
 		t.Fatalf("wrapped under %s, want %s", id, kekV2)
 	}
-	h.opensTo(t, "pvc-a", h.formatted(t, "pvc-a"))
+	h.opensTo(t, "pvc-a", h.formatted(t))
 	if !hasEvent(h.events, rewrappedReason, "pvc-a") {
 		t.Fatalf("events %v lack %s for pvc-a", h.events, rewrappedReason)
 	}
@@ -160,7 +160,7 @@ func TestRewrapLeavesACurrentVolumeAlone(t *testing.T) {
 func TestRewrapSealsUnderTheConfiguredRecoveryKey(t *testing.T) {
 	h := newRewrapHarness(t)
 	h.create(t, createReq("pvc-a", gib))
-	key := h.formatted(t, "pvc-a")
+	key := h.formatted(t)
 
 	p1, r1 := recoveryPair(t)
 	h.d.deps.Recovery = r1
@@ -215,7 +215,7 @@ func TestRewrapRecoversAVolumeWhoseKEKIsLost(t *testing.T) {
 	if id := h.meta(t, "pvc-a").Encryption.KeyID; id != kekV2 {
 		t.Fatalf("wrapped under %s, want %s", id, kekV2)
 	}
-	h.opensTo(t, "pvc-a", h.formatted(t, "pvc-a"))
+	h.opensTo(t, "pvc-a", h.formatted(t))
 	if !hasEvent(h.events, recoveredReason, "pvc-a") {
 		t.Fatalf("events %v lack %s for pvc-a", h.events, recoveredReason)
 	}
@@ -306,5 +306,109 @@ func TestRewrapLeavesAPlainVolumeAlone(t *testing.T) {
 	}
 	if !bytes.Equal(h.metaBytes(t), before) {
 		t.Fatal("a plain volume's metadata was rewritten")
+	}
+}
+
+// kekV3 is the third key-encryption key of the rotation tests.
+const kekV3 = "3-5d0a6f12"
+
+// previousIDs lists the KEK IDs of a volume's previous wraps in file order.
+func previousIDs(m volumeMeta) []string {
+	ids := make([]string, 0, len(m.Previous))
+	for _, w := range m.Previous {
+		ids = append(ids, w.KeyID)
+	}
+	return ids
+}
+
+// U-204: each rotation keeps the wrap it replaces, newest first, and every
+// kept wrap opens to the volume key.
+func TestRewrapKeepsThePreviousWraps(t *testing.T) {
+	h := newRewrapHarness(t)
+	h.create(t, createReq("pvc-a", gib))
+	key := h.formatted(t)
+	h.src.data[kekV2] = kekOf(2)
+	h.rewrap(t)
+	h.src.data[kekV3] = kekOf(3)
+	h.rewrap(t)
+
+	m := h.meta(t, "pvc-a")
+	if m.Encryption.KeyID != kekV3 || !slices.Equal(previousIDs(m), []string{kekV2, kekV1}) {
+		t.Fatalf("wrapped under %s with previous %v, want %s with [%s %s]",
+			m.Encryption.KeyID, previousIDs(m), kekV3, kekV2, kekV1)
+	}
+	for _, w := range m.Previous {
+		got, err := h.ks.Key(context.Background(), "pvc-a", w)
+		if err != nil || !bytes.Equal(got, key) {
+			t.Fatalf("the previous wrap under %s opens to another key (%v)", w.KeyID, err)
+		}
+	}
+}
+
+// U-205: with the newest KEK removed from the Secret, the volume still stages
+// through its previous wrap, and the pass wraps it under the newest KEK left
+// without reading the recovery Secret.
+func TestARemovedNewestKEKFallsBackToThePreviousWrap(t *testing.T) {
+	h := newRewrapHarness(t)
+	_, r := recoveryPair(t)
+	h.d.deps.Recovery = r
+	h.create(t, createReq("pvc-a", gib))
+	key := h.formatted(t)
+	h.src.data[kekV2] = kekOf(2)
+	h.rewrap(t)
+	// A GitOps revert takes the new KEK out of the Secret again.
+	delete(h.src.data, kekV2)
+	ctx := context.Background()
+	if _, err := h.ks.load(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := h.d.volumeKey(ctx, h.meta(t, "pvc-a"))
+	if err != nil || !bytes.Equal(got, key) {
+		t.Fatalf("staging after the revert: %v", err)
+	}
+	h.events = nil
+	if changed := h.rewrap(t); !slices.Equal(changed, []string{"pvc-a"}) {
+		t.Fatalf("rewrapped %v, want pvc-a", changed)
+	}
+	m := h.meta(t, "pvc-a")
+	if m.Encryption.KeyID != kekV1 || len(m.Previous) != 0 {
+		t.Fatalf("wrapped under %s with previous %v, want %s with none", m.Encryption.KeyID, previousIDs(m), kekV1)
+	}
+	h.opensTo(t, "pvc-a", key)
+	if h.privateReads != 0 {
+		t.Fatalf("read the recovery Secret %d times", h.privateReads)
+	}
+	if !hasEvent(h.events, rewrappedReason, "pvc-a") {
+		t.Fatalf("events %v lack %s for pvc-a", h.events, rewrappedReason)
+	}
+}
+
+// U-206: a previous wrap is dropped once its KEK leaves the Secret, the
+// current wrap stays as it is, and no event is emitted.
+func TestRewrapDropsAPreviousWrapWhoseKEKIsGone(t *testing.T) {
+	h := newRewrapHarness(t)
+	h.create(t, createReq("pvc-a", gib))
+	h.src.data[kekV2] = kekOf(2)
+	h.rewrap(t)
+	current := h.meta(t, "pvc-a").Encryption
+	delete(h.src.data, kekV1)
+	h.events = nil
+
+	if changed := h.rewrap(t); !slices.Equal(changed, []string{"pvc-a"}) {
+		t.Fatalf("rewrote %v, want pvc-a", changed)
+	}
+	m := h.meta(t, "pvc-a")
+	if len(m.Previous) != 0 {
+		t.Fatalf("kept the previous wraps %v", previousIDs(m))
+	}
+	if m.Encryption.KeyID != current.KeyID || !bytes.Equal(m.Encryption.Wrapped, current.Wrapped) {
+		t.Fatal("the current wrap changed")
+	}
+	if len(h.events) != 0 {
+		t.Fatalf("emitted %v", h.events)
+	}
+	if changed := h.rewrap(t); len(changed) != 0 {
+		t.Fatalf("the next pass rewrote %v", changed)
 	}
 }
