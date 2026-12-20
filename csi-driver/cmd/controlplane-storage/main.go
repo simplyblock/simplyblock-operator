@@ -36,17 +36,13 @@ import (
 
 	"github.com/simplyblock/csi-driver/internal/controlplanestorage"
 	csicommon "github.com/simplyblock/csi-driver/internal/csi/common"
+	"github.com/simplyblock/csi-driver/internal/recoverykey"
 )
 
 // version is set at build time through the linker flag -X main.version.
 var version = "dev"
 
 func main() {
-	// The recovery commands run outside the cluster (design §5.9.4).
-	if len(os.Args) > 1 && os.Args[1] == "recovery" {
-		os.Exit(recovery(os.Args[2:], os.Stdout, os.Stderr))
-	}
-
 	cfg := controlplanestorage.Config{Version: version}
 	endpoint := flag.String("endpoint", "unix:///csi/csi.sock", "CSI endpoint")
 	flag.StringVar(&cfg.NodeID, "node-id", "", "This node's name, its topology value and identity")
@@ -75,10 +71,10 @@ func main() {
 		klog.Errorf("invalid configuration: %v", err)
 		os.Exit(2)
 	}
-	var recoveryPublic *controlplanestorage.RecoveryKey
+	var recoveryPublic *recoverykey.PublicKey
 	if *recoveryKey != "" {
 		var err error
-		if recoveryPublic, err = controlplanestorage.ParseRecoveryKey(*recoveryKey); err != nil {
+		if recoveryPublic, err = recoverykey.Parse(*recoveryKey); err != nil {
 			klog.Errorf("invalid --recovery-key: %v", err)
 			os.Exit(2)
 		}

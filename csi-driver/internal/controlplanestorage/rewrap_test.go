@@ -15,7 +15,24 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/simplyblock/csi-driver/internal/recoverykey"
 )
+
+// recoveryPair generates a recovery key and returns its private half as the
+// key file holds it and its parsed public half.
+func recoveryPair(t *testing.T) ([]byte, *recoverykey.PublicKey) {
+	t.Helper()
+	private, public, _, err := recoverykey.Generate()
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	r, err := recoverykey.Parse(public)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	return []byte(private), r
+}
 
 type rewrapHarness struct {
 	*harness
@@ -152,7 +169,7 @@ func TestRewrapSealsUnderTheConfiguredRecoveryKey(t *testing.T) {
 	if m.Recovery == nil || m.Recovery.KeyID != r1.ID() {
 		t.Fatalf("recovery copy %+v, want one under %s", m.Recovery, r1.ID())
 	}
-	if got, err := OpenRecovery(p1, "pvc-a", *m.Recovery); err != nil || !bytes.Equal(got, key) {
+	if got, err := recoverykey.Open(p1, "pvc-a", *m.Recovery); err != nil || !bytes.Equal(got, key) {
 		t.Fatalf("the added copy opens to another key (%v)", err)
 	}
 
@@ -163,7 +180,7 @@ func TestRewrapSealsUnderTheConfiguredRecoveryKey(t *testing.T) {
 	if m.Recovery == nil || m.Recovery.KeyID != r2.ID() {
 		t.Fatalf("recovery copy %+v, want it replaced by one under %s", m.Recovery, r2.ID())
 	}
-	if got, err := OpenRecovery(p2, "pvc-a", *m.Recovery); err != nil || !bytes.Equal(got, key) {
+	if got, err := recoverykey.Open(p2, "pvc-a", *m.Recovery); err != nil || !bytes.Equal(got, key) {
 		t.Fatalf("the replacing copy opens to another key (%v)", err)
 	}
 }

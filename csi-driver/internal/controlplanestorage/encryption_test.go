@@ -26,6 +26,7 @@ import (
 	"k8s.io/mount-utils"
 
 	"github.com/simplyblock/atlas/luks"
+	"github.com/simplyblock/csi-driver/internal/recoverykey"
 )
 
 const fakeStore = "Fake"
@@ -563,7 +564,7 @@ func TestCreateVolumeRecordsARecoveryCopy(t *testing.T) {
 	if m.Recovery == nil || m.Recovery.KeyID != public.ID() {
 		t.Fatalf("recovery copy %+v, want one under %s", m.Recovery, public.ID())
 	}
-	key, err := OpenRecovery(private, "pvc-a", *m.Recovery)
+	key, err := recoverykey.Open(private, "pvc-a", *m.Recovery)
 	if err != nil || !bytes.Equal(key, c.formats[0].key) {
 		t.Fatalf("the recovery copy opens to another key (%v)", err)
 	}

@@ -23,6 +23,7 @@ import (
 	"k8s.io/mount-utils"
 
 	"github.com/simplyblock/atlas/blockdev"
+	"github.com/simplyblock/csi-driver/internal/recoverykey"
 )
 
 const (
@@ -115,7 +116,7 @@ type Deps struct {
 	KeyStores []KeyStore
 	// Recovery is the recovery key every new volume key is also sealed under,
 	// or nil (design §5.9.4).
-	Recovery *RecoveryKey
+	Recovery *recoverykey.PublicKey
 	// RecoveryPrivateKey reads the private recovery key from the recovery
 	// Secret, and returns nil without an error when the Secret does not exist.
 	RecoveryPrivateKey func(ctx context.Context) ([]byte, error)

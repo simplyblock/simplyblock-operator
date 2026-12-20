@@ -1,12 +1,14 @@
 // SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
-// The recovery key of encrypted volumes (design-controlplane-storage.md
-// §5.9.4): a second wrap of every volume key under a public key whose private
-// half the cluster does not hold, so a lost key-encryption key loses no
-// volume.
-
-package controlplanestorage
+// Package recoverykey is the recovery key of encrypted control-plane volumes
+// (design-controlplane-storage.md §5.9.4): a second wrap of every volume key,
+// with HPKE under an MLKEM768-X25519 public key whose private half the cluster
+// does not hold, so a lost key-encryption key loses no volume.
+//
+// It imports the standard library only, because simplyblock-recovery, the
+// tool an administrator runs outside the cluster, is built from it alone.
+package recoverykey
 
 import (
 	"bytes"
@@ -34,23 +36,24 @@ func recoveryKEM() hpke.KEM   { return hpke.MLKEM768X25519() }
 func recoveryKDF() hpke.KDF   { return hpke.HKDFSHA256() }
 func recoveryAEAD() hpke.AEAD { return hpke.AES256GCM() }
 
-// RecoveryWrap is a volume key sealed under a recovery key.
-type RecoveryWrap struct {
+// Wrap is a volume key sealed under a recovery key, as a volume's metadata
+// file records it.
+type Wrap struct {
 	// KeyID names the recovery key the copy is sealed under.
 	KeyID string `json:"keyID"`
 	// Wrapped is the HPKE encapsulated key followed by the ciphertext.
 	Wrapped []byte `json:"wrappedKey"`
 }
 
-// RecoveryKey is the public half of a recovery key.
-type RecoveryKey struct {
+// PublicKey is the public half of a recovery key.
+type PublicKey struct {
 	id  string
 	pub hpke.PublicKey
 }
 
-// ParseRecoveryKey parses a public recovery key from its base64 form, as
-// GenerateRecoveryKey prints it.
-func ParseRecoveryKey(s string) (*RecoveryKey, error) {
+// Parse parses a public recovery key from its base64 form, as Generate
+// returns it.
+func Parse(s string) (*PublicKey, error) {
 	raw, err := base64.StdEncoding.DecodeString(s)
 	if err != nil {
 		return nil, fmt.Errorf("the recovery key is not base64: %w", err)
@@ -63,7 +66,12 @@ func ParseRecoveryKey(s string) (*RecoveryKey, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the recovery key is no MLKEM768-X25519 public key: %w", err)
 	}
-	return &RecoveryKey{id: recoveryID(raw), pub: pub}, nil
+	// A key can parse and still seal nothing, such as one whose X25519 half
+	// is a low-order point, which would fail every encrypted CreateVolume.
+	if _, err := hpke.Seal(pub, recoveryKDF(), recoveryAEAD(), info(""), nil); err != nil {
+		return nil, fmt.Errorf("the recovery key cannot seal: %w", err)
+	}
+	return &PublicKey{id: recoveryID(raw), pub: pub}, nil
 }
 
 // recoveryID is the first eight bytes of the SHA-256 of a public key, in
@@ -74,15 +82,15 @@ func recoveryID(pub []byte) string {
 }
 
 // ID names the recovery key in a volume's metadata.
-func (r *RecoveryKey) ID() string { return r.id }
+func (r *PublicKey) ID() string { return r.id }
 
 // Seal seals the volume key of the named volume under the recovery key.
-func (r *RecoveryKey) Seal(volume string, key []byte) (RecoveryWrap, error) {
+func (r *PublicKey) Seal(volume string, key []byte) (Wrap, error) {
 	wrapped, err := hpke.Seal(r.pub, recoveryKDF(), recoveryAEAD(), info(volume), key)
 	if err != nil {
-		return RecoveryWrap{}, fmt.Errorf("seal the key of %s under recovery key %s: %w", volume, r.id, err)
+		return Wrap{}, fmt.Errorf("seal the key of %s under recovery key %s: %w", volume, r.id, err)
 	}
-	return RecoveryWrap{KeyID: r.id, Wrapped: wrapped}, nil
+	return Wrap{KeyID: r.id, Wrapped: wrapped}, nil
 }
 
 // info binds a recovery copy to its volume.
@@ -90,10 +98,10 @@ func info(volume string) []byte {
 	return append([]byte(recoveryInfo+"\x00"), volume...)
 }
 
-// GenerateRecoveryKey returns a new recovery key: its private half as the key
+// Generate returns a new recovery key: its private half as the key
 // file holds it, its public half as the ControlPlane takes it, both in
 // base64, and its ID.
-func GenerateRecoveryKey() (private, public, id string, err error) {
+func Generate() (private, public, id string, err error) {
 	k, err := recoveryKEM().GenerateKey()
 	if err != nil {
 		return "", "", "", err
@@ -106,13 +114,14 @@ func GenerateRecoveryKey() (private, public, id string, err error) {
 	return base64.StdEncoding.EncodeToString(seed), base64.StdEncoding.EncodeToString(pub), recoveryID(pub), nil
 }
 
-// OpenRecovery opens the recovery copy of the named volume with the private
+// Open opens the recovery copy of the named volume with the private
 // key, given as the key file holds it.
-func OpenRecovery(private []byte, volume string, w RecoveryWrap) ([]byte, error) {
+func Open(private []byte, volume string, w Wrap) ([]byte, error) {
 	seed, err := base64.StdEncoding.DecodeString(string(bytes.TrimSpace(private)))
 	if err != nil {
 		return nil, fmt.Errorf("the private recovery key is not base64: %w", err)
 	}
+	defer clear(seed)
 	k, err := recoveryKEM().NewPrivateKey(seed)
 	if err != nil {
 		return nil, fmt.Errorf("the private recovery key is no MLKEM768-X25519 key: %w", err)
@@ -128,15 +137,21 @@ func OpenRecovery(private []byte, volume string, w RecoveryWrap) ([]byte, error)
 	return key, nil
 }
 
-// RecoverVolumeKey opens the recovery copy a volume's metadata file holds,
-// for a node whose cluster is gone.
-func RecoverVolumeKey(private, metadata []byte) ([]byte, error) {
-	var m volumeMeta
-	if err := json.Unmarshal(metadata, &m); err != nil {
+// metadata is the part of a volume's metadata file a recovery reads.
+type metadata struct {
+	Name     string `json:"name"`
+	Recovery *Wrap  `json:"recovery,omitempty"`
+}
+
+// Recover opens the recovery copy a volume's metadata file holds, for a node
+// whose cluster is gone.
+func Recover(private, metadataFile []byte) ([]byte, error) {
+	var m metadata
+	if err := json.Unmarshal(metadataFile, &m); err != nil {
 		return nil, fmt.Errorf("read the metadata file: %w", err)
 	}
 	if m.Recovery == nil {
 		return nil, errors.New("the metadata file of " + m.Name + " holds no recovery copy")
 	}
-	return OpenRecovery(private, m.Name, *m.Recovery)
+	return Open(private, m.Name, *m.Recovery)
 }

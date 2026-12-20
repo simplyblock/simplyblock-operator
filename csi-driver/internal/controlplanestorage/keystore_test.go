@@ -261,3 +261,6 @@ func TestSecretKeyStoreWrapsAnOutsideKey(t *testing.T) {
 		t.Fatal("a key wrapped for pvc-a opened as pvc-b")
 	}
 }
+
+// volumeKey is a volume key a test wraps.
+func volumeKey() []byte { return bytes.Repeat([]byte{0x5a, 0xa5}, 32) }

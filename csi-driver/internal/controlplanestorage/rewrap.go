@@ -16,6 +16,8 @@ import (
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+
+	"github.com/simplyblock/csi-driver/internal/recoverykey"
 )
 
 const (
@@ -155,10 +157,10 @@ func (d *Driver) recoverKey(
 		return nil, fmt.Errorf("%w, and no recovery Secret holds the private recovery key %s",
 			cause, m.Recovery.KeyID)
 	}
-	return OpenRecovery(private, name, *m.Recovery)
+	return recoverykey.Open(private, name, *m.Recovery)
 }
 
-func rewrappedMessage(name string, wrapped WrappedKey, recovery *RecoveryWrap) string {
+func rewrappedMessage(name string, wrapped WrappedKey, recovery *recoverykey.Wrap) string {
 	msg := fmt.Sprintf("Wrapped the key of control-plane volume %s under key-encryption key %s", name, wrapped.KeyID)
 	if recovery != nil {
 		msg += " and recovery key " + recovery.KeyID

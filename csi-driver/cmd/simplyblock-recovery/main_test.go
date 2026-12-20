@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
-// The recovery commands end to end, against files in a temporary directory.
+// simplyblock-recovery's commands end to end, against files in a temporary
+// directory.
 // Scenario U-203 of test-plan-controlplane-storage.md.
 
 package main
@@ -14,7 +15,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simplyblock/csi-driver/internal/controlplanestorage"
+	"github.com/simplyblock/csi-driver/internal/recoverykey"
 )
 
 // U-203: keygen writes a private key only its owner reads and prints the
@@ -24,7 +25,7 @@ func TestRecoveryCommands(t *testing.T) {
 	dir := t.TempDir()
 	keyFile := filepath.Join(dir, "recovery.key")
 	var out, errOut bytes.Buffer
-	if code := recovery([]string{"keygen", "--out", keyFile}, &out, &errOut); code != 0 {
+	if code := run([]string{"keygen", "--out", keyFile}, &out, &errOut); code != 0 {
 		t.Fatalf("keygen exited %d: %s", code, errOut.String())
 	}
 	st, err := os.Stat(keyFile)
@@ -41,7 +42,7 @@ func TestRecoveryCommands(t *testing.T) {
 			id = v
 		}
 	}
-	r, err := controlplanestorage.ParseRecoveryKey(public)
+	r, err := recoverykey.Parse(public)
 	if err != nil || r.ID() != id {
 		t.Fatalf("printed public key %q, id %q: %v", public, id, err)
 	}
@@ -57,13 +58,13 @@ func TestRecoveryCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	out.Reset()
-	if code := recovery([]string{"key", "--private-key", keyFile, metaFile}, &out, &errOut); code != 0 {
+	if code := run([]string{"key", "--private-key", keyFile, metaFile}, &out, &errOut); code != 0 {
 		t.Fatalf("key exited %d: %s", code, errOut.String())
 	}
 	if !bytes.Equal(out.Bytes(), key) {
 		t.Fatalf("key printed %d bytes, want the 64-byte volume key alone", out.Len())
 	}
-	if code := recovery([]string{"key", metaFile}, &out, &errOut); code == 0 {
+	if code := run([]string{"key", metaFile}, &out, &errOut); code == 0 {
 		t.Fatal("key without --private-key succeeded")
 	}
 }
