@@ -58,6 +58,10 @@ func (r *ControlPlaneReconciler) applyLocalStorage(ctx context.Context, cp *simp
 	if err != nil {
 		return err
 	}
+	// The key exists before the plugin that encrypts with it is applied.
+	if err := ensureLocalStorageKEK(ctx, r.Client, cp); err != nil {
+		return err
+	}
 	if err := applyAllUnowned(ctx, r.Client, r.Scheme, objects); err != nil {
 		return err
 	}

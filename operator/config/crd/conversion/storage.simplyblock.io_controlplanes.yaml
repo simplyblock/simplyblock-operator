@@ -331,6 +331,15 @@ spec:
                           type: string
                         localStorage:
                           properties:
+                            encryption:
+                              properties:
+                                keyStore:
+                                  enum:
+                                    - Secret
+                                  type: string
+                              required:
+                                - keyStore
+                              type: object
                             reservePercent:
                               default: 15
                               format: int32

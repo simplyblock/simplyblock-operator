@@ -1041,6 +1041,15 @@ controlplane:
     # the operator chooses where the platform provides no block-storage driver.
     # The default is the kubelet's default eviction threshold plus five points.
     reservePercent: 15
+    encryption:
+      # -- Where the key-encryption key of encrypted control-plane volumes is
+      # kept. Secret encrypts every volume of simplyblock-controlplane-storage
+      # created from then on, under a key in the Secret
+      # simplyblock-controlplane-storage-kek, which the operator creates and
+      # never deletes: back it up with the namespace. Empty leaves new volumes
+      # unencrypted. Encrypted volumes need loop devices and dm_crypt on the
+      # node, and the API server should encrypt Secrets at rest.
+      keyStore: ""
 
   foundationdb:
     # Whether the chart applies the FoundationDB CRDs it carries. They are the

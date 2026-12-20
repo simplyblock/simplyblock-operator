@@ -615,6 +615,36 @@ type ControlPlaneLocalStorage struct {
 	// +kubebuilder:default=15
 	// +optional
 	ReservePercent *int32 `json:"reservePercent,omitempty"`
+
+	// Encryption encrypts the volumes of simplyblock-controlplane-storage
+	// created from then on with LUKS2, each under its own key wrapped by a
+	// key-encryption key. Unset leaves new volumes unencrypted. A change
+	// never converts an existing volume, and an encrypted volume stays
+	// readable after the block is removed.
+	// +optional
+	Encryption *ControlPlaneLocalStorageEncryption `json:"encryption,omitempty"`
+}
+
+// ControlPlaneKeyStore is where the key-encryption key of the control plane's
+// encrypted volumes is kept.
+// +kubebuilder:validation:Enum=Secret
+type ControlPlaneKeyStore string
+
+const (
+	// ControlPlaneKeyStoreSecret keeps the key-encryption key in the Secret
+	// simplyblock-controlplane-storage-kek in the control plane's namespace,
+	// which the operator creates and never deletes.
+	ControlPlaneKeyStoreSecret ControlPlaneKeyStore = "Secret"
+)
+
+// ControlPlaneLocalStorageEncryption configures the encryption of the control
+// plane's volumes.
+type ControlPlaneLocalStorageEncryption struct {
+	// KeyStore keeps the key-encryption key. Secret is the only store. The
+	// Secret is protected at rest only as far as the API server encrypts
+	// Secrets in etcd.
+	// +kubebuilder:validation:Required
+	KeyStore ControlPlaneKeyStore `json:"keyStore"`
 }
 
 // DefaultReservePercent is ReservePercent when it is unset: the kubelet's

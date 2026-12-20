@@ -10,6 +10,8 @@ package controlplane
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"maps"
 	"slices"
@@ -43,6 +45,10 @@ const (
 	localStorageName = "simplyblock-controlplane-storage"
 	// localStorageSCCBinding binds the plugin to the privileged SCC (§7.2).
 	localStorageSCCBinding = "simplyblock-controlplane-storage-scc-privileged"
+
+	// localStorageKEKSecret holds the key-encryption keys of encrypted
+	// volumes (§6.10).
+	localStorageKEKSecret = "simplyblock-controlplane-storage-kek"
 
 	localStoragePluginContainer = "controlplane-storage"
 	localStorageRoot            = "/var/lib/simplyblock/controlplane-storage"
@@ -134,6 +140,9 @@ func localStorageRole(namespace string) *rbacv1.Role {
 				Verbs: []string{"get", "list", "watch", "create", "update", "patch", "delete"}},
 			{APIGroups: []string{""}, Resources: []string{"pods"}, Verbs: []string{"get"}},
 			{APIGroups: []string{"apps"}, Resources: []string{"daemonsets"}, Verbs: []string{"get"}},
+			// The key store reads the one Secret of §6.10, and no other.
+			{APIGroups: []string{""}, Resources: []string{"secrets"}, Verbs: []string{"get"},
+				ResourceNames: []string{localStorageKEKSecret}},
 		},
 	}
 }
@@ -311,7 +320,7 @@ func localStorageDaemonSet(cp *simplyblockv1alpha2.ControlPlane, volumeNodes []s
 func localStoragePlugin(cp *simplyblockv1alpha2.ControlPlane, ref string) corev1.Container {
 	reserve := cp.Spec.Source.Local.LocalStorage.ReservePercentOrDefault()
 	bidirectional := ptr.To(corev1.MountPropagationBidirectional)
-	return corev1.Container{
+	plugin := corev1.Container{
 		Name:  localStoragePluginContainer,
 		Image: ref,
 		// The operator's tag is a moving one on a development build, so the
@@ -324,6 +333,9 @@ func localStoragePlugin(cp *simplyblockv1alpha2.ControlPlane, ref string) corev1
 			"--root=" + localStorageRoot,
 			"--allowed-namespace=" + cp.Namespace,
 			"--reserve-percent=" + strconv.Itoa(int(reserve)),
+			// Always set, so volumes encrypted before encryption was turned
+			// off still stage (§4.6).
+			"--kek-secret=" + localStorageKEKSecret,
 		},
 		Env:             []corev1.EnvVar{nodeNameEnv()},
 		SecurityContext: &corev1.SecurityContext{Privileged: ptr.To(true)},
@@ -337,6 +349,10 @@ func localStoragePlugin(cp *simplyblockv1alpha2.ControlPlane, ref string) corev1
 			{Name: "root", MountPath: localStorageRoot},
 		},
 	}
+	if ls := cp.Spec.Source.Local.LocalStorage; ls != nil && ls.Encryption != nil {
+		plugin.Args = append(plugin.Args, "--key-store="+string(ls.Encryption.KeyStore))
+	}
+	return plugin
 }
 
 // localStorageProvisioner runs the provisioner on every node, for the claims
@@ -441,4 +457,44 @@ func fieldEnv(name, path string) corev1.EnvVar {
 	return corev1.EnvVar{Name: name, ValueFrom: &corev1.EnvVarSource{
 		FieldRef: &corev1.ObjectFieldSelector{FieldPath: path},
 	}}
+}
+
+// ensureLocalStorageKEK creates the Secret holding the key-encryption key of
+// encrypted volumes when encryption is configured and the Secret does not
+// exist (§6.10). It never changes or deletes one that exists, and gives it no
+// owner, because every encrypted volume needs the key for as long as it
+// exists, whatever happens to the ControlPlane or its encryption block.
+func ensureLocalStorageKEK(ctx context.Context, c client.Client, cp *simplyblockv1alpha2.ControlPlane) error {
+	ls := cp.Spec.Source.Local.LocalStorage
+	if ls == nil || ls.Encryption == nil || ls.Encryption.KeyStore != simplyblockv1alpha2.ControlPlaneKeyStoreSecret {
+		return nil
+	}
+	var existing corev1.Secret
+	err := c.Get(ctx, client.ObjectKey{Namespace: cp.Namespace, Name: localStorageKEKSecret}, &existing)
+	if err == nil {
+		return nil
+	}
+	if !apierrors.IsNotFound(err) {
+		return fmt.Errorf("reading the key-encryption key Secret %s: %w", localStorageKEKSecret, err)
+	}
+	kek := make([]byte, 32)
+	suffix := make([]byte, 4)
+	if _, err := rand.Read(kek); err != nil {
+		return fmt.Errorf("drawing a key-encryption key: %w", err)
+	}
+	if _, err := rand.Read(suffix); err != nil {
+		return fmt.Errorf("drawing a key-encryption key ID: %w", err)
+	}
+	// The ID's random part tells this key apart from one created again under
+	// version 1 after the Secret was lost (design §5.9.3).
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: localStorageKEKSecret, Namespace: cp.Namespace},
+		Type:       corev1.SecretTypeOpaque,
+		Data:       map[string][]byte{"1-" + hex.EncodeToString(suffix): kek},
+	}
+	markManaged(secret)
+	if err := c.Create(ctx, secret); err != nil && !apierrors.IsAlreadyExists(err) {
+		return fmt.Errorf("creating the key-encryption key Secret %s: %w", localStorageKEKSecret, err)
+	}
+	return nil
 }

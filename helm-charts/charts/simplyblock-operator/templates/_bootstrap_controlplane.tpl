@@ -124,6 +124,12 @@ spec:
       localStorage:
         {{- /* default would read 0, a legal reserve, as unset. */}}
         reservePercent: {{ if kindIs "invalid" .reservePercent }}15{{ else }}{{ .reservePercent | int }}{{ end }}
+        {{- with .encryption }}{{ with .keyStore }}
+        # Volumes created from now on are encrypted, under a key-encryption
+        # key kept in this store.
+        encryption:
+          keyStore: {{ . | quote }}
+        {{- end }}{{ end }}
       {{- end }}
       # The chart states both halves explicitly rather than leaving the CR's
       # defaults to decide. The CR defaults to serving TLS, and the chart's

@@ -103,3 +103,47 @@ func TestControlPlaneCELBoundsTheReserve(t *testing.T) {
 		})
 	}
 }
+
+// I-17: keyStore is required inside encryption and admits Secret only.
+func TestControlPlaneCELValidatesTheKeyStore(t *testing.T) {
+	apiClient := apiServer(t)
+
+	for _, tc := range []struct {
+		name       string
+		encryption map[string]any
+		wantDenied bool
+	}{
+		{name: "Secret", encryption: map[string]any{"keyStore": "Secret"}},
+		{name: "no keyStore", encryption: map[string]any{}, wantDenied: true},
+		{name: "Vault", encryption: map[string]any{"keyStore": "Vault"}, wantDenied: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			namespace := freshNamespace(t, apiClient)
+			cp := &unstructured.Unstructured{Object: map[string]any{
+				"metadata": map[string]any{"name": SingletonName, "namespace": namespace},
+				"spec": map[string]any{"source": map[string]any{"local": map[string]any{
+					"image":        string(testImage),
+					"localStorage": map[string]any{"encryption": tc.encryption},
+				}}},
+			}}
+			cp.SetGroupVersionKind(schema.GroupVersionKind{
+				Group: simplyblockv1alpha2.GroupVersion.Group, Version: simplyblockv1alpha2.GroupVersion.Version,
+				Kind: "ControlPlane",
+			})
+			err := apiClient.Create(context.Background(), cp)
+			switch {
+			case tc.wantDenied && err == nil:
+				t.Fatalf("encryption %v was admitted", tc.encryption)
+			case !tc.wantDenied && err != nil:
+				t.Fatalf("encryption %v was refused: %v", tc.encryption, err)
+			}
+			if tc.wantDenied {
+				return
+			}
+			got, _, _ := unstructured.NestedString(cp.Object, "spec", "source", "local", "localStorage", "encryption", "keyStore")
+			if got != "Secret" {
+				t.Fatalf("keyStore read back as %q: the schema pruned the field", got)
+			}
+		})
+	}
+}
