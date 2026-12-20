@@ -212,7 +212,7 @@ The volume encryption of §5.9, and where its key-encryption key is kept:
 Encryption *ControlPlaneLocalStorageEncryption `json:"encryption,omitempty"`
 ```
 
-`keyStore` is required, with `Secret` its only value. A later key store adds a value and a sibling block for its settings, so the presence of the block, and not a boolean, turns encryption on. `recoveryKey` is optional and holds the public half of the recovery key of §5.9.4, in base64, as `controlplane-storage recovery keygen` prints it. Its schema admits base64 of at most 4096 characters, and the plugin refuses to start with a value that is not a public key of the suite §5.9.4 names. The full types are in Appendix A.
+`keyStore` is required, with `Secret` its only value. A later key store adds a value and a sibling block for its settings, so the presence of the block, and not a boolean, turns encryption on. `recoveryKey` is optional and holds the public half of the recovery key of §5.9.4, in base64, as `simplyblock-recovery keygen` prints it. Its schema admits exactly the 1624 base64 characters of a public key, as does the chart. The plugin refuses to start with a value that is not a public key of the suite §5.9.4 names, or one it cannot seal under, such as a key whose X25519 half is a low-order point. The full types are in Appendix A.
 
 The field is mutable and applies to the volumes created from then on, like `reservePercent`. Each volume records whether it is encrypted and under which key in its metadata file (§5.9.1), so a change never converts a volume, and an encrypted volume stays readable after the block is removed: the plugin reads the key-encryption key whenever a volume names it, whatever the field says. The chart renders the block from `controlplane.localStorage.encryption.keyStore` and `.recoveryKey`, both unset by default, in `_bootstrap_controlplane.tpl`, and fails to render a recovery key without a key store. Removing `recoveryKey` stops recovery copies being added and keeps the existing ones, and replacing it replaces them (§5.9.5).
 
@@ -242,7 +242,7 @@ The binary takes the flags below, all set by the operator:
 | `--recovery-key`      | `spec.source.local.localStorage.encryption.recoveryKey`, or empty | The public recovery key volume keys are also wrapped under (§5.9.4) |
 | `--recovery-secret`   | `simplyblock-controlplane-storage-recovery`                       | The Secret a recovery's private key is put in (§5.9.4)              |
 
-The same binary carries two commands an administrator runs outside the cluster. `controlplane-storage recovery keygen --out <file>` writes a new private recovery key to the file with mode 0600 and prints its public key and ID. `controlplane-storage recovery key --private-key <file> <metadata file>` prints the volume key of one volume to standard output, for `cryptsetup open --key-file -` on a node whose cluster is gone (§5.9.4).
+The recovery key of §5.9.4 has a tool of its own, `simplyblock-recovery`, built from `csi-driver/cmd/simplyblock-recovery` for Linux, macOS, Windows, and FreeBSD on `amd64` and `arm64` and attached to every release with SHA-256 checksums, as `simplyblock-upgrade` is. An administrator generates the key on a workstation and opens a volume on a node whose cluster is gone, where neither the image nor a container runtime can be assumed. `simplyblock-recovery keygen --out <file>` writes a new private recovery key to the file with mode 0600, refusing an existing file, and prints its public key and ID. `simplyblock-recovery key --private-key <file> <metadata file>` prints the volume key of one volume to standard output, for `cryptsetup open --key-file -`. The HPKE code is `csi-driver/internal/recoverykey`, which the plugin imports too, and which imports the standard library only. `make -C csi-driver build-recovery` refuses a build of the tool that imports anything else, so it stays a small static binary.
 
 ### 5.2 Identity and Topology
 
@@ -472,9 +472,11 @@ A KEK that is lost is recovered in the cluster:
 1. The reconciler has created a new KEK Secret (§6.10), so new volumes provision again, and each existing volume reports its key ID as missing.
 2. The administrator creates the Secret `simplyblock-controlplane-storage-recovery` in the control plane's namespace, with the private key file as its `privateKey` entry.
 3. Each node's next rewrap pass opens the recovery copy of every volume whose KEK is missing, wraps the key under the newest KEK, and writes the metadata file. `ControlPlaneVolumeKeyRecovered` lands on the node's `Node` object for each volume, and the kubelet's next retry stages it.
-4. Once every node has reported its volumes, the administrator deletes the recovery Secret.
+4. Once every node has reported its volumes, the administrator deletes the recovery Secret, generates a new recovery key, and sets it as `recoveryKey`. The next pass seals every volume under the new key and replaces the old copies.
 
-The plugin reads the recovery Secret at most once per pass, and only in a pass that finds a volume to recover. It holds the private key for that pass only, and a Secret it cannot read fails that volume with `Unavailable`. On a node whose cluster is gone, `controlplane-storage recovery key` opens the recovery copy from the metadata file and prints the volume key, which `cryptsetup open --key-file -` reads, so the volume is readable with the node's disk and the private key alone.
+The private key was readable in the cluster during the recovery, by anyone who may read Secrets in the namespace and in etcd and its backups, and it opens every copy sealed under it, on every disk that holds one. Replacing it is what keeps a disk that leaves the cluster later unreadable to that key.
+
+The plugin reads the recovery Secret at most once per pass, and only in a pass that finds a volume to recover. It holds the private key for that pass only, and a Secret it cannot read fails that volume with `Unavailable`. On a node whose cluster is gone, `simplyblock-recovery key` opens the recovery copy from the metadata file and prints the volume key, which `cryptsetup open --key-file -` reads, so the volume is readable with the node's disk and the private key alone.
 
 #### 5.9.5 Rewrapping
 
@@ -484,7 +486,7 @@ Each plugin runs a rewrap pass over the encrypted volumes under its root after e
 - When that store cannot produce the key from what it holds (`FailedPrecondition`: a key ID the Secret lacks, or a wrap that does not open) and the volume has a recovery copy, it recovers the key as §5.9.4 describes.
 - When `--recovery-key` is set and the volume's copy is absent or under another recovery key, it seals the key under the configured one.
 
-A volume whose wrap changed gets its metadata file written atomically, as §5.5 writes it, and `ControlPlaneVolumeKeyRewrapped` on the `Node`. The LUKS2 header and the data are untouched, because the volume key, the LUKS2 passphrase, does not change, so a volume is rewrapped while it is mounted. A crash between the two writes of the metadata file leaves either the old wrap or the new one, and both open while the Secret still holds both KEKs.
+A volume whose wrap changed gets its metadata file written atomically, as §5.5 writes it, and `ControlPlaneVolumeKeyRewrapped` on the `Node`. The LUKS2 header and the data are untouched, because the volume key, the LUKS2 passphrase, does not change, so a volume is rewrapped while it is mounted. The metadata file is written to a temporary file, synced, renamed over the old one, and the directory is synced before the event is emitted. A crash leaves either the old wrap or the new one, and both open while the Secret still holds both KEKs. An event therefore reports a wrap that a power loss cannot undo.
 
 A pass leaves the recovery copy of a volume in place when `--recovery-key` is unset, so removing the recovery key from the ControlPlane never removes a way back. A failure to rewrap one volume is logged and does not stop the pass, and the next pass tries again.
 
@@ -655,6 +657,8 @@ The KEK protects every encrypted volume of the control plane, so losing the Secr
 
 Rotation adds an entry with the next version and eight random hexadecimal digits, which new volumes are wrapped under from then on. The rewrap pass of §5.9.5 moves every existing volume to it within one sweep interval of each node seeing the entry. The old entry can be removed once no volume names it any more (Open Question 2). The reconciler never rotates on its own.
 
+Because the pass moves every volume to the newest entry, that entry must stay. Removing it, or reverting the Secret to a version without it, leaves every volume wrapped under a key that no longer exists, and only the recovery key brings them back. A backup of the Secret taken before a rotation stops being enough once the pass has run.
+
 The recovery Secret, `simplyblock-controlplane-storage-recovery`, is the administrator's: the reconciler never creates, reads, or deletes it, and it exists only during a recovery (§5.9.4).
 
 ---
@@ -674,6 +678,8 @@ The plugin's ServiceAccount is bound to `system:openshift:scc:privileged` by a R
 ### 7.3 RBAC
 
 The plugin's ServiceAccount carries what a distributed external-provisioner needs and nothing else. The plugin's own sweep (§5.8) lists PVs and claims and creates its event with the same grants. A ClusterRole grants `get`, `list`, `watch`, and `update` on `persistentvolumeclaims`, because a claim a node refused for capacity is sent back to the scheduler by removing its selected-node annotation. It grants `get`, `list`, and `watch` on `storageclasses`, `nodes`, and `csinodes`, `get`, `list`, `watch`, `create`, `patch`, and `delete` on `persistentvolumes`, and `create` and `patch` on `events`. A Role in the control plane's namespace grants `get`, `list`, `watch`, `create`, `update`, `patch`, and `delete` on `csistoragecapacities`, and `get` on `pods` and `daemonsets` to resolve the capacity owner. The same Role grants `get` on `secrets` restricted by `resourceNames` to `simplyblock-controlplane-storage-kek`, the Secret the key store of §5.9.3 reads, and `simplyblock-controlplane-storage-recovery`, the Secret a recovery puts the private key in (§5.9.4). The plugin cannot list, watch, or write any Secret. The registrar needs no Kubernetes permission.
+
+Whoever may update the ControlPlane controls `recoveryKey`, and within one pass every volume key is sealed under the public key that writer chose, replacing the copies under the previous one. That grants nothing the writer lacks already, because the same writer chooses the plugin's image, but it makes the ControlPlane part of the key's custody. `ControlPlaneVolumeKeyRewrapped` names the recovery key's ID on every volume it reseals.
 
 The operator gains `get`, `create`, and `patch` on `validatingadmissionpolicies` and `validatingadmissionpolicybindings`, which it applies and never reads back or removes, `get`, `list`, `watch`, `patch`, and `delete` on `persistentvolumes` for the orphan removal of §6.8, `get`, `list`, and `watch` on `csistoragecapacities` for `AwaitingStorage`, and `create` on `secrets` for the KEK (§6.10), which other controllers of the operator already hold. It already manages `csidrivers` for the CSI driver, and it writes the plugin's DaemonSet with the namespaced DaemonSet writes it holds in its own namespace.
 
@@ -770,10 +776,11 @@ An administrator who wants an existing install on the new class changes the clas
 
 ## 12. Open Questions
 
-| #   | Question                                                                                                                                                                                                                    | Owner         |
-|-----|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------|
-| 1   | **Moving an existing install to the new class.** Whether a `ControlPlaneOps` action that switches the class, replaces FoundationDB's process groups, and rebuilds the Prometheus StatefulSet is wanted                      | Operator team |
-| 2   | **Retiring a KEK.** How an administrator learns that no volume on any node names an old KEK any more, so its entry can be removed: a per-node report of the key IDs in use, or a ControlPlane status field aggregating them | Operator team |
+| #   | Question                                                                                                                                                                                                                                     | Owner         |
+|-----|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------|
+| 1   | **Moving an existing install to the new class.** Whether a `ControlPlaneOps` action that switches the class, replaces FoundationDB's process groups, and rebuilds the Prometheus StatefulSet is wanted                                       | Operator team |
+| 2   | **Retiring a KEK.** How an administrator learns that no volume on any node names an old KEK any more, so its entry can be removed: a per-node report of the key IDs in use, or a ControlPlane status field aggregating them                  | Operator team |
+| 3   | **Rewrapping without losing the old wrap.** Whether the pass keeps a volume's previous wrap beside the new one until the old KEK is removed, so that removing or reverting the newest entry (§6.10) loses no volume without the recovery key | Operator team |
 
 ---
 
@@ -893,7 +900,7 @@ type ControlPlaneLocalStorageEncryption struct {
 	KeyStore ControlPlaneKeyStore `json:"keyStore"`
 
 	// RecoveryKey is the public half of a recovery key, in base64, as
-	// "controlplane-storage recovery keygen" prints it. Every volume key is
+	// "simplyblock-recovery keygen" prints it. Every volume key is
 	// also wrapped under it, so a volume whose key-encryption key is lost is
 	// recovered with the private half. Removing it keeps the copies that
 	// exist, and replacing it replaces them.

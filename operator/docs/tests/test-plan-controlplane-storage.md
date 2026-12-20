@@ -312,31 +312,31 @@ File: `csi-driver/internal/controlplanestorage/keystore_test.go`
 
 File: `operator/internal/controllers/controlplane/controlplane_storage_test.go`, and a `helm template` render of the chart
 
-| #     | Scenario                                                                                                                                                                            | Type       | Test                                                      |
-|-------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------|-----------------------------------------------------------|
-| U-170 | With `keyStore: Secret`, the reconciler creates `simplyblock-controlplane-storage-kek` with one 32-byte entry whose ID is `1-` and eight hexadecimal digits, and the storage labels | Positive   | `TestTheKEKSecretIsCreatedOnce`                           |
-| U-171 | An existing KEK Secret is never changed, whatever it holds                                                                                                                          | Negative   | `TestTheKEKSecretIsCreatedOnce`                           |
-| U-172 | Without `encryption`, no KEK Secret is created                                                                                                                                      | Negative   | `TestNoKEKSecretWithoutEncryption`                        |
-| U-173 | The plugin's arguments carry `--key-store=Secret` with encryption and no `--key-store` without it, and `--kek-secret` in both cases                                                 | Positive   | `TestThePluginArgsCarryTheKeyStore`                       |
-| U-174 | The plugin's Role grants `get` on `secrets` for the KEK Secret's and the recovery Secret's names only, and no other verb on any Secret                                              | Positive   | `TestThePluginReadsOnlyTheKeySecrets`                     |
-| U-175 | The chart renders `controlplane.localStorage.encryption.keyStore` into the ControlPlane, and renders no `encryption` block when it is unset                                         | Positive   | `helm-charts/scripts/test-controlplane-storage-values.sh` |
-| U-181 | The KEK Secret does not carry `storage.simplyblock.io/managed-by`, which marks an object the operator may delete                                                                    | Regression | `TestTheKEKSecretIsCreatedOnce`                           |
-| U-201 | The plugin gets `--recovery-secret` always and `--recovery-key` only when `recoveryKey` is set                                                                                      | Positive   | `TestThePluginArgsCarryTheRecoveryKey`                    |
-| U-202 | The chart renders `controlplane.localStorage.encryption.recoveryKey`, renders none when it is unset, and fails to render it without a `keyStore`                                    | Positive   | `helm-charts/scripts/test-controlplane-storage-values.sh` |
+| #     | Scenario                                                                                                                                                                                   | Type       | Test                                                      |
+|-------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------|-----------------------------------------------------------|
+| U-170 | With `keyStore: Secret`, the reconciler creates `simplyblock-controlplane-storage-kek` with one 32-byte entry whose ID is `1-` and eight hexadecimal digits, and the storage labels        | Positive   | `TestTheKEKSecretIsCreatedOnce`                           |
+| U-171 | An existing KEK Secret is never changed, whatever it holds                                                                                                                                 | Negative   | `TestTheKEKSecretIsCreatedOnce`                           |
+| U-172 | Without `encryption`, no KEK Secret is created                                                                                                                                             | Negative   | `TestNoKEKSecretWithoutEncryption`                        |
+| U-173 | The plugin's arguments carry `--key-store=Secret` with encryption and no `--key-store` without it, and `--kek-secret` in both cases                                                        | Positive   | `TestThePluginArgsCarryTheKeyStore`                       |
+| U-174 | The plugin's Role grants `get` on `secrets` for the KEK Secret's and the recovery Secret's names only, and no other verb on any Secret                                                     | Positive   | `TestThePluginReadsOnlyTheKeySecrets`                     |
+| U-175 | The chart renders `controlplane.localStorage.encryption.keyStore` into the ControlPlane, and renders no `encryption` block when it is unset                                                | Positive   | `helm-charts/scripts/test-controlplane-storage-values.sh` |
+| U-181 | The KEK Secret does not carry `storage.simplyblock.io/managed-by`, which marks an object the operator may delete                                                                           | Regression | `TestTheKEKSecretIsCreatedOnce`                           |
+| U-201 | The plugin gets `--recovery-secret` always and `--recovery-key` only when `recoveryKey` is set                                                                                             | Positive   | `TestThePluginArgsCarryTheRecoveryKey`                    |
+| U-202 | The chart renders `controlplane.localStorage.encryption.recoveryKey`, renders none when it is unset, and fails to render it without a `keyStore` or at another length than 1624 characters | Positive   | `helm-charts/scripts/test-controlplane-storage-values.sh` |
 ---
 
 ### Recovery Key (design §5.9.4)
 
-`csi-driver/internal/controlplanestorage/recovery_test.go` and `csi-driver/cmd/controlplane-storage/recovery_test.go`, with real HPKE keys.
+`csi-driver/internal/recoverykey/recoverykey_test.go` and `csi-driver/cmd/simplyblock-recovery/main_test.go`, with real HPKE keys.
 
-| #     | Scenario                                                                                                                                                                                               | Type     | Test                                           |
-|-------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------------------------------------------------|
-| U-184 | A generated key's public half parses, is 1216 bytes, and has the ID of its SHA-256 prefix, and a sealed copy opens with its private half to the sealed key                                             | Positive | `TestRecoveryKeyRoundTrip`                     |
-| U-185 | A copy sealed for one volume does not open as another, and does not open with another private key                                                                                                      | Negative | `TestARecoveryCopyOpensForItsVolumeAndKeyOnly` |
-| U-186 | An empty value, a value that is not base64, and a public key of the wrong length are refused                                                                                                           | Negative | `TestParseRecoveryKeyRefusesWhatIsNoKey`       |
-| U-187 | The volume key is recovered from a metadata file and the private key                                                                                                                                   | Positive | `TestRecoverVolumeKeyFromAMetadataFile`        |
-| U-188 | Recovering with another private key, or from a metadata file without a recovery copy, fails                                                                                                            | Negative | `TestRecoverVolumeKeyFromAMetadataFile`        |
-| U-203 | `recovery keygen` writes a key file of mode 0600 and prints the public key and its ID, `recovery key` prints the 64-byte volume key and nothing else, and `recovery key` without `--private-key` fails | Positive | `TestRecoveryCommands`                         |
+| #     | Scenario                                                                                                                                                                                                              | Type     | Test                                           |
+|-------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------------------------------------------------|
+| U-184 | A generated key's public half parses, is 1216 bytes, and has the ID of its SHA-256 prefix, and a sealed copy opens with its private half to the sealed key                                                            | Positive | `TestRecoveryKeyRoundTrip`                     |
+| U-185 | A copy sealed for one volume does not open as another, and does not open with another private key                                                                                                                     | Negative | `TestARecoveryCopyOpensForItsVolumeAndKeyOnly` |
+| U-186 | An empty value, a value that is not base64, a public key of the wrong length, and one whose X25519 half is a low-order point, which parses but seals nothing, are refused                                             | Negative | `TestParseRefusesWhatIsNoKey`                  |
+| U-187 | The volume key is recovered from a metadata file and the private key                                                                                                                                                  | Positive | `TestRecoverFromAMetadataFile`                 |
+| U-188 | Recovering with another private key, or from a metadata file without a recovery copy, fails                                                                                                                           | Negative | `TestRecoverFromAMetadataFile`                 |
+| U-203 | `simplyblock-recovery keygen` writes a key file of mode 0600 and prints the public key and its ID, `simplyblock-recovery key` prints the 64-byte volume key and nothing else, and `key` without `--private-key` fails | Positive | `TestRecoveryCommands`                         |
 
 ### Rewrap Pass (design §5.9.5)
 
@@ -440,7 +440,7 @@ The ControlPlane reconcile loop runs against `envtest`, whose API server enforce
 | #    | Scenario                                                                                                                                      | Type     | Test                                         |
 |------|-----------------------------------------------------------------------------------------------------------------------------------------------|----------|----------------------------------------------|
 | I-17 | `encryption.keyStore: Secret` is admitted, and an `encryption` block without `keyStore` or with any other value is rejected by the API server | Negative | `TestControlPlaneCELValidatesTheKeyStore`    |
-| I-18 | `encryption.recoveryKey` admits base64, and rejects a value that is not base64 or longer than 4096 characters                                 | Negative | `TestControlPlaneCELValidatesTheRecoveryKey` |
+| I-18 | `encryption.recoveryKey` admits exactly 1624 base64 characters, and rejects shorter base64, a longer value, and one that is not base64        | Negative | `TestControlPlaneCELValidatesTheRecoveryKey` |
 ---
 
 ## 4. E2E Tests
