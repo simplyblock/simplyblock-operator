@@ -34,7 +34,7 @@ const selinuxContext = "system_u:object_r:container_file_t:s0"
 //
 // Any failed step chooses Directory, logged with the step's name.
 func (d *Driver) chooseBacking(ctx context.Context) Backing {
-	if err := d.ensureLoopModule(ctx); err != nil {
+	if err := d.ensureModule(ctx, "loop"); err != nil {
 		klog.Warningf("no loop devices on %s (%v), so the volume is a directory whose size is not enforced",
 			d.cfg.NodeID, err)
 		return BackingDirectory
@@ -47,21 +47,22 @@ func (d *Driver) chooseBacking(ctx context.Context) Backing {
 	return BackingLoopFile
 }
 
-// ensureLoopModule loads the loop module where it is not loaded yet.
-func (d *Driver) ensureLoopModule(ctx context.Context) error {
-	module := filepath.Join(d.deps.Sys, "module", "loop")
+// ensureModule loads a kernel module where it is not loaded yet, obeying the
+// host's modprobe configuration.
+func (d *Driver) ensureModule(ctx context.Context, name string) error {
+	module := filepath.Join(d.deps.Sys, "module", name)
 	if _, err := os.Stat(module); err == nil {
 		return nil
 	}
-	args := []string{"loop"}
+	args := []string{name}
 	if conf := filepath.Join(d.deps.HostEtc, "modprobe.d"); isDir(conf) {
-		args = []string{"-C", conf, "loop"}
+		args = []string{"-C", conf, name}
 	}
 	if err := d.run(ctx, "modprobe", args...); err != nil {
-		return status.Errorf(codes.Unavailable, "load the loop module: %v", status.Convert(err).Message())
+		return status.Errorf(codes.Unavailable, "load the %s module: %v", name, status.Convert(err).Message())
 	}
 	if _, err := os.Stat(module); err != nil {
-		return status.Errorf(codes.Unavailable, "modprobe loop succeeded and %s is still absent", module)
+		return status.Errorf(codes.Unavailable, "modprobe %s succeeded and %s is still absent", name, module)
 	}
 	return nil
 }

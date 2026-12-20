@@ -173,6 +173,8 @@ func TestValidateRequiresTheNodeRootAndNamespace(t *testing.T) {
 		"--node-id":           {Root: "/r", AllowedNamespace: "ns"},
 		"--root":              {NodeID: "n", AllowedNamespace: "ns"},
 		"--allowed-namespace": {NodeID: "n", Root: "/r"},
+		// Secret is the only key store the plugin runs (design §5.9.3).
+		"--key-store": {NodeID: "n", Root: "/r", AllowedNamespace: "ns", KeyStore: "Vault"},
 	} {
 		if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), name) {
 			t.Errorf("without %s: Validate = %v", name, err)

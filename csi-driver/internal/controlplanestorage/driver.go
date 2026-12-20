@@ -48,6 +48,9 @@ type Config struct {
 	// ReservePercent is the share of the filesystem holding Root that volumes
 	// never take.
 	ReservePercent int
+	// KeyStore names the key store new volumes are encrypted with, and is
+	// empty when they are not encrypted (design §5.9).
+	KeyStore string
 }
 
 // Validate refuses a configuration the driver cannot serve with, naming the
@@ -62,6 +65,8 @@ func (c Config) Validate() error {
 		return fmt.Errorf("--allowed-namespace is required")
 	case c.ReservePercent < 0 || c.ReservePercent >= 100:
 		return fmt.Errorf("--reserve-percent is %d, and has to be at least 0 and below 100", c.ReservePercent)
+	case c.KeyStore != "" && c.KeyStore != SecretKeyStoreName:
+		return fmt.Errorf("--key-store is %q, and has to be empty or %s", c.KeyStore, SecretKeyStoreName)
 	}
 	return nil
 }
@@ -103,6 +108,11 @@ type Deps struct {
 	PersistentVolumeClaims func(context.Context) ([]corev1.PersistentVolumeClaim, error)
 	// Event records an event on this node's Node object.
 	Event func(reason, message string)
+	// Crypt formats, opens, and closes LUKS2 containers.
+	Crypt Crypt
+	// KeyStores are the key stores the plugin runs. A volume's metadata names
+	// the one that wrapped its key.
+	KeyStores []KeyStore
 }
 
 // Driver serves the identity, controller, and node services for one node.

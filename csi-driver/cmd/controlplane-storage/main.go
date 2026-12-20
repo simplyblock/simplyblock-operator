@@ -31,6 +31,7 @@ import (
 
 	"github.com/simplyblock/atlas/blockdev"
 	"github.com/simplyblock/atlas/loopdev"
+	"github.com/simplyblock/atlas/luks"
 
 	"github.com/simplyblock/csi-driver/internal/controlplanestorage"
 	csicommon "github.com/simplyblock/csi-driver/internal/csi/common"
@@ -49,6 +50,10 @@ func main() {
 		"The only namespace whose claims CreateVolume accepts")
 	flag.IntVar(&cfg.ReservePercent, "reserve-percent", 15,
 		"Share of the filesystem holding --root that volumes never take, in percent")
+	flag.StringVar(&cfg.KeyStore, "key-store", "",
+		"The key store new volumes are encrypted with: Secret, or empty for no encryption")
+	kekSecret := flag.String("kek-secret", "simplyblock-controlplane-storage-kek",
+		"The Secret in --allowed-namespace holding the key-encryption keys")
 
 	klog.InitFlags(nil)
 	if err := flag.Set("logtostderr", "true"); err != nil {
@@ -69,6 +74,7 @@ func main() {
 		Run:     blockdev.Exec,
 		Loops:   controlplanestorage.HostLoops(loopdev.New()),
 		Mounter: mount.New(""),
+		Crypt:   luks.New(),
 	}
 	kube, err := kubeClient()
 	if err != nil {
@@ -91,10 +97,22 @@ func main() {
 			return list.Items, nil
 		}
 		deps.Event = nodeEvents(kube, cfg.NodeID)
+		// The store runs whatever --key-store says, so a volume encrypted
+		// before encryption was turned off still stages (design §4.6).
+		secrets := kube.CoreV1().Secrets(cfg.AllowedNamespace)
+		deps.KeyStores = []controlplanestorage.KeyStore{controlplanestorage.NewSecretKeyStore(
+			func(ctx context.Context) (map[string][]byte, error) {
+				s, err := secrets.Get(ctx, *kekSecret, metav1.GetOptions{})
+				if err != nil {
+					return nil, err
+				}
+				return s.Data, nil
+			})}
 	}
 	d := controlplanestorage.New(cfg, deps)
-	klog.Infof("%s %s serving node %s from %s, reserve %d%%, claims from namespace %s",
-		controlplanestorage.DriverName, version, cfg.NodeID, cfg.Root, cfg.ReservePercent, cfg.AllowedNamespace)
+	klog.Infof("%s %s serving node %s from %s, reserve %d%%, claims from namespace %s, key store %q",
+		controlplanestorage.DriverName, version, cfg.NodeID, cfg.Root, cfg.ReservePercent, cfg.AllowedNamespace,
+		cfg.KeyStore)
 
 	server := csicommon.NewNonBlockingGRPCServer()
 	server.Start(*endpoint, d.Identity(), d.Controller(), d.Node())

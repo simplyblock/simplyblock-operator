@@ -59,7 +59,11 @@ RUN echo "cache key: ${CACHE_KEY}" && dnf update -y  --nogpgcheck
 # export from this container. The host needs no NFS service of its own: the
 # metadata server runs in a guest, and a SCSI layout's device is resolved by
 # the kernel, without blkmapd.
-RUN dnf install -y nvme-cli nfs-utils iscsi-initiator-utils e2fsprogs xfsprogs lvm2 util-linux kmod wget sudo rpm --nogpgcheck && \
+#
+# cryptsetup formats and opens the LUKS2 containers of encrypted control-plane
+# volumes (/app/controlplane-storage), in this container against the host's
+# /dev.
+RUN dnf install -y nvme-cli nfs-utils iscsi-initiator-utils e2fsprogs xfsprogs lvm2 cryptsetup util-linux kmod wget sudo rpm --nogpgcheck && \
     dnf clean all
 
 # vdo provides vdoformat, which lvcreate --type vdo invokes internally to

@@ -21,6 +21,8 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"k8s.io/klog"
+
+	"github.com/simplyblock/atlas/luks"
 )
 
 const (
@@ -125,12 +127,28 @@ func (s *ControllerServer) CreateVolume(
 	if err := d.removeData(name); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
-	if err := d.admit(size); err != nil {
+	ks, err := d.newVolumeKeyStore()
+	if err != nil {
+		return nil, err
+	}
+	need := size
+	if ks != nil {
+		need += luks.HeaderBytes
+	}
+	if err := d.admit(need); err != nil {
 		return nil, err
 	}
 
 	m := volumeMeta{Name: name, Size: size, Backing: d.chooseBacking(ctx)}
-	if err := d.createData(ctx, m); err != nil {
+	if ks != nil {
+		if err := d.requireEncryptionSupport(ctx, m.Backing); err != nil {
+			return nil, err
+		}
+		err = d.createEncrypted(ctx, ks, &m)
+	} else {
+		err = d.createData(ctx, m)
+	}
+	if err != nil {
 		_ = d.removeData(name)
 		return nil, err
 	}
@@ -238,8 +256,18 @@ func (d *Driver) attachedImage(name string) (string, bool, error) {
 
 // removeVolume removes a volume's data and then its metadata, so an
 // interrupted removal leaves metadata a retry finds, never data nothing
-// describes. The caller holds d.mu.
+// describes. An encrypted image's header is zeroed first, so its key is gone
+// before its blocks are freed (design §5.9.1). The caller holds d.mu.
 func (d *Driver) removeVolume(name string) error {
+	m, found, err := d.readMeta(name)
+	if err != nil {
+		return err
+	}
+	if found && m.Encryption != nil {
+		if err := zeroHeader(d.imagePath(name)); err != nil {
+			return err
+		}
+	}
 	if err := d.removeData(name); err != nil {
 		return err
 	}

@@ -38,6 +38,9 @@ type volumeMeta struct {
 	Name    string  `json:"name"`
 	Size    int64   `json:"size"`
 	Backing Backing `json:"backing"`
+	// Encryption is the wrapped volume key of an encrypted volume, and nil
+	// for a volume stored in plain form (design §5.9).
+	Encryption *WrappedKey `json:"encryption,omitempty"`
 }
 
 func (d *Driver) metaPath(name string) string {

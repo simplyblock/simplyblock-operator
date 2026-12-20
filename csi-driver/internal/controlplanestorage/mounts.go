@@ -57,10 +57,11 @@ func (d *Driver) backingOf(name string, volumeContext map[string]string) (Backin
 	return m.Backing, nil
 }
 
-// NodeStageVolume attaches a loop file and mounts it at the staging path. A
-// directory volume has nothing to stage.
+// NodeStageVolume attaches a loop file and mounts it at the staging path,
+// through its dm-crypt mapping when it is encrypted. A directory volume has
+// nothing to stage.
 func (s *NodeServer) NodeStageVolume(
-	_ context.Context, req *csi.NodeStageVolumeRequest,
+	ctx context.Context, req *csi.NodeStageVolumeRequest,
 ) (*csi.NodeStageVolumeResponse, error) {
 	d := s.d
 	name, staging := req.GetVolumeId(), req.GetStagingTargetPath()
@@ -86,6 +87,16 @@ func (s *NodeServer) NodeStageVolume(
 	img := d.imagePath(name)
 	if _, err := os.Stat(img); err != nil {
 		return nil, status.Errorf(codes.NotFound, "volume %s has no image on %s: %v", name, d.cfg.NodeID, err)
+	}
+	// The key is unwrapped before anything is attached, so a key store that
+	// cannot answer leaves nothing behind.
+	m, _, err := d.readMeta(name)
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	key, err := d.stagingKey(ctx, m)
+	if err != nil {
+		return nil, err
 	}
 	if err := os.MkdirAll(staging, 0o750); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
@@ -113,20 +124,37 @@ func (s *NodeServer) NodeStageVolume(
 			klog.Warningf("release %s after staging %s: %v", device, name, err)
 		}
 	}()
-	flags := req.GetVolumeCapability().GetMount().GetMountFlags()
-	if err := d.deps.Mounter.Mount(device, staging, "ext4", flags); err != nil {
-		return nil, status.Errorf(codes.Internal, "mount %s at %s: %v", device, staging, err)
+	source := device
+	if m.Encryption != nil {
+		mapping := mapperName(name)
+		if key != nil {
+			if err := d.deps.Crypt.Open(ctx, device, mapping, key); err != nil {
+				return nil, status.Errorf(codes.Internal, "open %s: %v", mapping, status.Convert(err).Message())
+			}
+		}
+		source = d.deps.Crypt.MapperPath(mapping)
 	}
-	klog.Infof("staged volume %s from %s at %s", name, device, staging)
+	flags := req.GetVolumeCapability().GetMount().GetMountFlags()
+	if err := d.deps.Mounter.Mount(source, staging, "ext4", flags); err != nil {
+		return nil, status.Errorf(codes.Internal, "mount %s at %s: %v", source, staging, err)
+	}
+	klog.Infof("staged volume %s from %s at %s", name, source, staging)
 	return &csi.NodeStageVolumeResponse{}, nil
 }
 
-// NodeUnstageVolume unmounts the staging path, which detaches the loop device
-// through autoclear.
+// NodeUnstageVolume unmounts the staging path and closes an encrypted
+// volume's mapping, which detaches the loop device through autoclear.
 func (s *NodeServer) NodeUnstageVolume(
-	_ context.Context, req *csi.NodeUnstageVolumeRequest,
+	ctx context.Context, req *csi.NodeUnstageVolumeRequest,
 ) (*csi.NodeUnstageVolumeResponse, error) {
+	name := req.GetVolumeId()
+	if err := validName(name); err != nil {
+		return nil, err
+	}
 	if err := s.d.unmount(req.GetStagingTargetPath()); err != nil {
+		return nil, err
+	}
+	if err := s.d.closeMapping(ctx, name); err != nil {
 		return nil, err
 	}
 	return &csi.NodeUnstageVolumeResponse{}, nil

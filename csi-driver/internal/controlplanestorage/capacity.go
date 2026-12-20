@@ -64,18 +64,18 @@ func (d *Driver) available() (int64, error) {
 	return max(0, free-reserve-promised), nil
 }
 
-// unallocated is how much of a LoopFile volume's size its image does not
-// occupy. An image not there, between the metadata and the fallocate, is
-// promised in full.
+// unallocated is how many bytes of a LoopFile volume's image size (its size,
+// plus the header of an encrypted volume) the image does not occupy. An image
+// not there, between the metadata and the fallocate, is promised in full.
 func (d *Driver) unallocated(m volumeMeta) (int64, error) {
 	allocated, err := d.deps.FS.Allocated(d.imagePath(m.Name))
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		return m.Size, nil
+		return imageSize(m), nil
 	case err != nil:
 		return 0, fmt.Errorf("read the allocation of %s: %w", m.Name, err)
 	}
-	return max(0, m.Size-allocated), nil
+	return max(0, imageSize(m)-allocated), nil
 }
 
 // admit refuses a request the node cannot fit with ResourceExhausted, which
