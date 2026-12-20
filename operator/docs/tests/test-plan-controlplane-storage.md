@@ -14,7 +14,7 @@ Scenario IDs are permanent: `U-` unit (no cluster: pure functions, a temporary r
 
 The design is a draft and nothing of it is implemented, so every row but those pinned to existing tests is uncovered.
 
-**Selected axes:** storage-cluster topology as the number of nodes eligible for the control plane (1, 3, at least 5, and asymmetric free space), namespace scope (the control plane's namespace, any other, the plugin's own, and namespace deletion), object scale (0, 1, and several volumes per node), lifecycle (reboot, plugin restart, operator restart, node deletion, and upgrade), actor (scheduler, kubelet, a user creating a claim, and an administrator editing the class), backing (`LoopFile`, `Directory`), and platform (vanilla Kubernetes or Talos, OpenShift, Amazon EKS, Google GKE, Azure AKS, Oracle OKE, and OpenShift on AWS).
+**Selected axes:** storage-cluster topology as the number of nodes eligible for the control plane (1, 3, at least 5, and asymmetric free space), namespace scope (the control plane's namespace, any other, the plugin's own, and namespace deletion), object scale (0, 1, and several volumes per node), lifecycle (reboot, plugin restart, operator restart, node deletion, and upgrade), actor (scheduler, kubelet, a user creating a claim, and an administrator editing the class), backing (`LoopFile`, `Directory`), encryption (none, the `Secret` key store, a rotated KEK, and a lost KEK), and platform (vanilla Kubernetes or Talos, OpenShift, Amazon EKS, Google GKE, Azure AKS, Oracle OKE, and OpenShift on AWS).
 
 **Excluded axes:** StorageCluster count, because the driver and the class serve the one control plane of a Kubernetes cluster and read no StorageCluster. Cross-cluster, because nothing in the design spans Kubernetes clusters. Failure domains, because the driver places nothing: FoundationDB's fault domain is the hostname, and the scheduler and fdb-kubernetes-operator decide placement as they do today. Component version skew beyond one row (E-09), because the plugin's image is derived from the operator's and the two roll together.
 
@@ -263,6 +263,54 @@ File: `csi-driver/internal/controlplanestorage/sweep_test.go`
 | U-146 | A volume with no PV whose claim (the UID its name carries) still exists is kept, and one whose claim is gone is deleted                               | Negative   | `TestTheSweepKeepsAVolumeWhoseClaimExists`      |
 | U-147 | A repeated `CreateVolume` for an existing volume restarts its grace period, so a sweep right after it deletes nothing                                 | Regression | `TestARepeatedCreateRestartsTheGracePeriod`     |
 | U-148 | The claim list fails: no volume is deleted and the sweep returns the error                                                                            | Negative   | `TestTheSweepDeletesNothingWithoutTheClaimList` |
+
+### Encrypted Volumes (design §5.4, §5.9.1, §5.9.2)
+
+File: `csi-driver/internal/controlplanestorage/encryption_test.go`
+
+| #     | Scenario                                                                                                                                                                                                                                                                                                                                          | Type     | Test                                               |
+|-------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|----------------------------------------------------|
+| U-149 | With `--key-store Secret`, `CreateVolume` allocates the size plus 16 MiB, runs `luksFormat` with `aes-xts-plain64`, a 512-bit key, PBKDF2 at 1000 iterations, and offset 32768 with the 64-byte volume key on standard input, runs `mkfs.ext4` on the mapping, closes it, and writes metadata whose wrapped key unwraps to the key formatted with | Positive | `TestCreateVolumeEncryptsWithAKeyStore`            |
+| U-150 | Without `--key-store`, `CreateVolume` runs no `cryptsetup` and the metadata carries no encryption                                                                                                                                                                                                                                                 | Negative | `TestCreateVolumeWithoutAKeyStoreRunsNoCryptsetup` |
+| U-151 | Encryption on a node without loop devices: `FailedPrecondition`, and no image, directory, or metadata exists                                                                                                                                                                                                                                      | Negative | `TestEncryptionRefusesANodeWithoutLoopDevices`     |
+| U-152 | Encryption with `/sys/module/dm_crypt` absent and `modprobe dm_crypt` failing: `FailedPrecondition` naming `dm_crypt`, and nothing is created                                                                                                                                                                                                     | Negative | `TestEncryptionRefusesANodeWithoutDMCrypt`         |
+| U-153 | `luksFormat` fails: `Internal` with its output, and neither the image nor metadata remains                                                                                                                                                                                                                                                        | Negative | `TestAFailedLuksFormatLeavesNoVolume`              |
+| U-154 | `NodeStageVolume` of an encrypted volume attaches the image, opens `controlplane-storage-<volume>` with the unwrapped key on standard input, and mounts the mapping at the staging path                                                                                                                                                           | Positive | `TestStageOpensTheMappingAndMountsIt`              |
+| U-155 | The mapping is already open: no `cryptsetup open` runs, and the mapping is mounted                                                                                                                                                                                                                                                                | Boundary | `TestStageUsesAnOpenMapping`                       |
+| U-156 | The key store cannot read its Secret: `Unavailable`, no mapping is opened, and nothing is mounted                                                                                                                                                                                                                                                 | Negative | `TestStageWithoutTheKeyIsUnavailable`              |
+| U-157 | The metadata names a key store the plugin does not run: `FailedPrecondition` naming it                                                                                                                                                                                                                                                            | Negative | `TestStageRefusesAnUnknownKeyStore`                |
+| U-158 | `NodeUnstageVolume` unmounts and then closes an open mapping. A repeated call, with nothing mounted and no mapping, succeeds and runs nothing                                                                                                                                                                                                     | Positive | `TestUnstageClosesTheMapping`                      |
+| U-159 | `DeleteVolume` of an encrypted volume zeroes the image's first 16 MiB before removing it, as a hard link to the image shows, then removes the metadata                                                                                                                                                                                            | Positive | `TestDeleteZeroesTheHeaderBeforeRemoving`          |
+| U-160 | `DeleteVolume` of an encrypted volume whose image is attached: `FailedPrecondition`, and the header is intact                                                                                                                                                                                                                                     | Negative | `TestDeleteRefusesAnOpenEncryptedVolume`           |
+| U-161 | An encrypted volume's 16 MiB header counts against capacity: a request that fits only without the header is refused with `ResourceExhausted`                                                                                                                                                                                                      | Boundary | `TestTheHeaderCountsAgainstCapacity`               |
+| U-162 | The sweep zeroes an encrypted volume's header before removing it                                                                                                                                                                                                                                                                                  | Positive | `TestTheSweepZeroesTheHeader`                      |
+
+### Key Store (design §5.9.3)
+
+File: `csi-driver/internal/controlplanestorage/keystore_test.go`
+
+| #     | Scenario                                                                                                                                           | Type     | Test                                         |
+|-------|----------------------------------------------------------------------------------------------------------------------------------------------------|----------|----------------------------------------------|
+| U-163 | `NewKey` returns 64 bytes and a wrapped key naming the store and the KEK's ID, and `Key` unwraps it to the same bytes                              | Positive | `TestSecretKeyStoreRoundTrip`                |
+| U-164 | A wrapped key presented for another volume's name is refused                                                                                       | Negative | `TestSecretKeyStoreBindsTheKeyToItsVolume`   |
+| U-165 | With KEKs of versions 1 and 2, `NewKey` wraps under version 2, and a key wrapped under version 1 still unwraps                                     | Positive | `TestSecretKeyStoreWrapsUnderTheNewestKEK`   |
+| U-166 | A key ID the cached Secret lacks makes the store read the Secret once more, and still missing, `Key` fails with `FailedPrecondition` naming the ID | Negative | `TestSecretKeyStoreRereadsForAnUnknownKeyID` |
+| U-167 | After the first read, `Key` succeeds while the Secret cannot be read                                                                               | Positive | `TestSecretKeyStoreServesFromMemory`         |
+| U-168 | A missing Secret, an empty one, a KEK that is not 32 bytes, or an ID without a version: `NewKey` fails and returns no key                          | Negative | `TestSecretKeyStoreRefusesABadSecret`        |
+| U-169 | A wrapped key whose ciphertext was altered by one bit is refused                                                                                   | Negative | `TestSecretKeyStoreRefusesATamperedKey`      |
+
+### Key-Encryption Key (design §4.6, §6.10, §7.3)
+
+File: `operator/internal/controllers/controlplane/controlplane_storage_test.go`, and a `helm template` render of the chart
+
+| #     | Scenario                                                                                                                                                                            | Type     | Test                                                      |
+|-------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|-----------------------------------------------------------|
+| U-170 | With `keyStore: Secret`, the reconciler creates `simplyblock-controlplane-storage-kek` with one 32-byte entry whose ID is `1-` and eight hexadecimal digits, and the storage labels | Positive | `TestTheKEKSecretIsCreatedOnce`                           |
+| U-171 | An existing KEK Secret is never changed, whatever it holds                                                                                                                          | Negative | `TestTheKEKSecretIsCreatedOnce`                           |
+| U-172 | Without `encryption`, no KEK Secret is created                                                                                                                                      | Negative | `TestNoKEKSecretWithoutEncryption`                        |
+| U-173 | The plugin's arguments carry `--key-store=Secret` with encryption and no `--key-store` without it, and `--kek-secret` in both cases                                                 | Positive | `TestThePluginArgsCarryTheKeyStore`                       |
+| U-174 | The plugin's Role grants `get` on `secrets` for the KEK Secret's name only, and no other verb on any Secret                                                                         | Positive | `TestThePluginReadsOnlyTheKEKSecret`                      |
+| U-175 | The chart renders `controlplane.localStorage.encryption.keyStore` into the ControlPlane, and renders no `encryption` block when it is unset                                         | Positive | `helm-charts/scripts/test-controlplane-storage-values.sh` |
 ---
 
 ## 2. `atlas-lib` Unit Tests
@@ -290,6 +338,17 @@ File: `atlas-lib/inventory/environment_test.go`
 | L-07 | `providerID` prefixes `aws://`, `gce://`, `azure://`, and `oci://` give the providers `aws`, `gce`, `azure`, and `oci` | Positive | `TestDetectEnvironmentReadsTheProviderFromTheProviderID`    |
 | L-08 | No node carries a `providerID`, or the prefix is unknown: no provider                                                  | Negative | `TestDetectEnvironmentHasNoProviderWithoutAKnownProviderID` |
 | L-09 | Two nodes name different providers: no provider. One node without a `providerID` beside others naming `aws`: `aws`     | Boundary | `TestDetectEnvironmentNeedsEveryNodeToNameTheSameProvider`  |
+
+### LUKS2 (design §5.1, §5.9.2)
+
+File: `atlas-lib/luks/luks_test.go`
+
+| #    | Scenario                                                                                                                                             | Type     | Test                                    |
+|------|------------------------------------------------------------------------------------------------------------------------------------------------------|----------|-----------------------------------------|
+| L-10 | `Format` runs `cryptsetup luksFormat` with the design's cipher, key size, PBKDF, and offset, and passes the key on standard input and in no argument | Positive | `TestFormatPassesTheKeyOnStandardInput` |
+| L-11 | `Open` runs `cryptsetup open --type luks2 --disable-keyring` with the key on standard input and `DM_DISABLE_UDEV=1` in its environment               | Positive | `TestOpenDisablesTheKeyringAndUdev`     |
+| L-12 | `IsOpen` reports a mapping by its node under the mapper directory, and `Close` of a mapping that is not open runs nothing                            | Boundary | `TestCloseOfAMappingNotOpenRunsNothing` |
+| L-13 | A nonzero exit returns an error carrying `cryptsetup`'s output                                                                                       | Negative | `TestAFailedCryptsetupReturnsItsOutput` |
 ---
 
 ## 3. Integration Tests
@@ -332,6 +391,12 @@ The ControlPlane reconcile loop runs against `envtest`, whose API server enforce
 | #    | Scenario                                                                           | Type     | Test                                  |
 |------|------------------------------------------------------------------------------------|----------|---------------------------------------|
 | I-16 | `reservePercent` of 0 and 90 is admitted, 91 and -1 are rejected by the API server | Boundary | `TestControlPlaneCELBoundsTheReserve` |
+
+### Encryption Validation (design §4.6)
+
+| #    | Scenario                                                                                                                                      | Type     | Test                                      |
+|------|-----------------------------------------------------------------------------------------------------------------------------------------------|----------|-------------------------------------------|
+| I-17 | `encryption.keyStore: Secret` is admitted, and an `encryption` block without `keyStore` or with any other value is rejected by the API server | Negative | `TestControlPlaneCELValidatesTheKeyStore` |
 ---
 
 ## 4. E2E Tests
@@ -378,6 +443,13 @@ Run against a live cluster with the operator installed from this branch. Data-pa
 | #    | Scenario                                                                                                                                                                                                                                                                      | Type     | Test |
 |------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
 | E-15 | A node holding a FoundationDB volume is deleted and joins again under its name with its root filesystem: within one sweep after its plugin starts, the volume's files are gone, `ControlPlaneVolumeLeftoverDeleted` is on the `Node`, and its `CSIStorageCapacity` grows back | Positive | —    |
+
+### Encrypted Volumes (design §5.9, §6.10)
+
+| #    | Scenario                                                                                                                                                                                                                     | Type     | Test |
+|------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|------|
+| E-16 | Fresh install with `keyStore: Secret`: every claim binds, each image passes `cryptsetup isLuks`, a FoundationDB value written through the pod is absent from the image's bytes, and after a node reboot the value reads back | Positive | —    |
+| E-17 | The plugin restarts while its Role grants no `get` on the KEK Secret: a FoundationDB pod on that node stays `ContainerCreating` with `Unavailable`, and starts once the grant is back                                        | Negative | —    |
 ---
 
 ## 5. Manual Scenarios and Test Concepts
@@ -431,15 +503,16 @@ Run against a live cluster with the operator installed from this branch. Data-pa
 
 ## 6. Axis Coverage
 
-| Axis                            | Values covered                                                                               | IDs                                                                                          | Not covered                                         |
-|---------------------------------|----------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------|-----------------------------------------------------|
-| Eligible node count             | 1, 3, at least 5, asymmetric free space                                                      | E-07, E-01, E-08, E-06                                                                       | —                                                   |
-| Namespace scope                 | control plane's, another, uninstall                                                          | U-20, U-131, I-05, I-06, I-11, E-14                                                          | —                                                   |
-| Object scale (volumes per node) | 0, 1, several                                                                                | U-03, U-61, U-62, U-63, U-02, E-07                                                           | 100 or more volumes, which the design never creates |
-| Lifecycle                       | reboot, plugin restart, operator restart, node deletion, node rejoining, upgrade, power loss | E-03, U-31, I-04, E-04, E-15, E-09, M-03                                                     | plugin restart during `CreateVolume`                |
-| Actor                           | scheduler, kubelet, user claim, administrator edit                                           | E-06, U-30, I-05, U-58                                                                       | —                                                   |
-| Backing                         | `LoopFile`, `Directory`, change between calls, module loaded by the plugin, module refused   | U-15, U-16, U-14, U-99, U-100, E-13, M-02                                                    | `Directory` on OpenShift, automated (M-01)          |
-| Platform                        | vanilla or Talos, OpenShift on bare metal, AWS, and Google Cloud, EKS, GKE, AKS, OKE         | E-01, U-55, U-60, I-12, M-01, U-44, U-76, U-77, U-78, U-104, U-105, U-106, U-107, E-11, E-12 | AKS and OKE end to end, OpenShift on Azure          |
+| Axis                            | Values covered                                                                               | IDs                                                                                          | Not covered                                                       |
+|---------------------------------|----------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------|-------------------------------------------------------------------|
+| Eligible node count             | 1, 3, at least 5, asymmetric free space                                                      | E-07, E-01, E-08, E-06                                                                       | —                                                                 |
+| Namespace scope                 | control plane's, another, uninstall                                                          | U-20, U-131, I-05, I-06, I-11, E-14                                                          | —                                                                 |
+| Object scale (volumes per node) | 0, 1, several                                                                                | U-03, U-61, U-62, U-63, U-02, E-07                                                           | 100 or more volumes, which the design never creates               |
+| Lifecycle                       | reboot, plugin restart, operator restart, node deletion, node rejoining, upgrade, power loss | E-03, U-31, I-04, E-04, E-15, E-09, M-03                                                     | plugin restart during `CreateVolume`                              |
+| Actor                           | scheduler, kubelet, user claim, administrator edit                                           | E-06, U-30, I-05, U-58                                                                       | —                                                                 |
+| Backing                         | `LoopFile`, `Directory`, change between calls, module loaded by the plugin, module refused   | U-15, U-16, U-14, U-99, U-100, E-13, M-02                                                    | `Directory` on OpenShift, automated (M-01)                        |
+| Platform                        | vanilla or Talos, OpenShift on bare metal, AWS, and Google Cloud, EKS, GKE, AKS, OKE         | E-01, U-55, U-60, I-12, M-01, U-44, U-76, U-77, U-78, U-104, U-105, U-106, U-107, E-11, E-12 | AKS and OKE end to end, OpenShift on Azure                        |
+| Encryption                      | none, `Secret` key store, rotated KEK, lost KEK, KEK unreadable                              | U-150, U-149, U-165, U-166, U-156, E-16, E-17                                                | a key management service, which the design leaves out (design §2) |
 
 ---
 
@@ -447,10 +520,10 @@ Run against a live cluster with the operator installed from this branch. Data-pa
 
 | Class       | Scenarios | Covered | Not covered              |
 |-------------|-----------|---------|--------------------------|
-| Unit (`U-`) | 143       | 143     | none                     |
-| Unit (`L-`) | 9         | 9       | none                     |
-| Integration | 15        | 15      | none                     |
-| E2E         | 14        | 0       | E-01 … E-09, E-11 … E-15 |
+| Unit (`U-`) | 170       | 170     | none                     |
+| Unit (`L-`) | 13        | 13      | none                     |
+| Integration | 16        | 16      | none                     |
+| E2E         | 16        | 0       | E-01 … E-09, E-11 … E-17 |
 | Manual      | 4         | 0       | M-01 … M-04              |
 
 U-79 is superseded and counted in neither column's work, and U-55, U-114, U-118, I-07, and E-10 are withdrawn. U-44 and U-45 are covered for the behavior that exists today: the gp3 choice on EKS and the absent class field. Their new halves (the driver not being applied, and nothing recorded on an existing install) need assertions added to those tests.
@@ -462,7 +535,7 @@ U-79 is superseded and counted in neither column's work, and U-55, U-114, U-118,
 | #                        | Gap                                                                   | Reason                                                                                  |
 |--------------------------|-----------------------------------------------------------------------|-----------------------------------------------------------------------------------------|
 | U-44, U-45               | The new halves of the two rows (driver not applied, nothing recorded) | Not implemented. The existing tests cover the behavior that exists today                |
-| E-01 … E-09, E-11 … E-15 | Live cluster                                                          | Not implemented yet                                                                     |
+| E-01 … E-09, E-11 … E-17 | Live cluster                                                          | Not implemented yet                                                                     |
 | M-01                     | SELinux relabeling of a directory volume                              | Needs an OpenShift node with loop devices removed                                       |
 | M-02                     | Directory fallback end to end                                         | Needs a node whose `loop` module can be blocked, which the e2e clusters cannot do today |
 | M-03                     | Full power loss                                                       | Needs power control over every node                                                     |

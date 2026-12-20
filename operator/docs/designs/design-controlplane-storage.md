@@ -7,7 +7,7 @@
 
 **Status:** Accepted  
 **Author:** Christoph Engelbert (noctarius)  
-**Date:** 2026-12-15 (last updated 2026-12-17)  
+**Date:** 2026-12-15 (last updated 2026-12-20)  
 **Test Plan:** [`tests/test-plan-controlplane-storage.md`](../tests/test-plan-controlplane-storage.md)  
 **Work Plan:** [`tasks/work-plan-controlplane-storage.md`](../tasks/work-plan-controlplane-storage.md)
 
@@ -22,8 +22,10 @@
 | P0-3 | external-provisioner supports distributed provisioning (`--node-deployment`) and capacity tracking (`--enable-capacity`) | Ecosystem  | Provisioning (§5.5)                                               | Available in v5.1.0, the release the operator already pins                                         |
 | P0-4 | fdb-kubernetes-operator replaces a process group whose PVC spec differs from the cluster's claim template                | Ecosystem  | Resizing without volume expansion (§5.7)                          | Available: v2.13.0, `processGroupNeedsRemovalForPVC` in `internal/replacements/replacements.go`    |
 | P0-5 | On OpenShift, the operator's ServiceAccount may use the `privileged` SCC                                                 | Kubernetes | Binding the plugin to the SCC (§7.2)                              | Required of the deployer, and already stated in the ClusterServiceVersion's install notes          |
+| P0-6 | The node kernel provides `dm_crypt` (built in or loadable)                                                               | Node OS    | Encrypted volumes (§5.9)                                          | Detected on each node in `CreateVolume`, loading the module the way `loop` is loaded (§5.9.2)      |
+| P0-7 | The API server encrypts Secrets at rest in etcd                                                                          | Kubernetes | Protection of the key-encryption key (§6.10)                      | Required of the deployer where volumes are encrypted. Not detected                                 |
 
-Without P0-1 the class cannot be reserved and the scheduler places control-plane pods without knowing whether a node has room, so the design does not ship below 1.30. Without P0-2 a node falls back to directory backing (§5.3.2): volumes provision and work, and their size is not enforced. P0-3 and P0-4 are present in the versions the operator already deploys. Without P0-5 the plugin's pods are refused admission on OpenShift and the install holds with an event naming the missing grant.
+Without P0-1 the class cannot be reserved and the scheduler places control-plane pods without knowing whether a node has room, so the design does not ship below 1.30. Without P0-2 a node falls back to directory backing (§5.3.2): volumes provision and work, and their size is not enforced. P0-3 and P0-4 are present in the versions the operator already deploys. Without P0-5 the plugin's pods are refused admission on OpenShift and the install holds with an event naming the missing grant. Without P0-6 a node refuses encrypted volumes, and the claim is placed on another node or stays `Pending`. Without P0-7 the key-encryption key is stored in etcd in plain form, and encryption then protects against a stolen node disk only, not against a reader of etcd or of its backups.
 
 ---
 
@@ -86,6 +88,7 @@ local-path-provisioner hands out directories without a size limit, so one contro
 - Deleting the ControlPlane never removes the driver while its volumes are mounted, and an uninstall with the chart's cleanup script completes without manual help.
 - A node without loop devices still provisions, and the unbounded volumes it holds are visible on the ControlPlane.
 - A PV whose node no longer exists is removed rather than retried forever.
+- When encryption is configured, a volume's data on the node's disk is unreadable without the key-encryption key, and a deleted volume's data stays unreadable even with it.
 
 ### Non-Goals
 
@@ -95,6 +98,9 @@ local-path-provisioner hands out directories without a size limit, so one contro
 - **Snapshots, clones, and raw block volumes.** Nothing in the control plane uses them.
 - **Moving existing installs off local-path, topolvm, or another class.** §11.
 - **Replacing a platform's block storage.** Where the platform provides a block-storage CSI driver (§6.6), its class is used, because its volumes survive the loss of their node and spare the database a reseed.
+- **A key management service.** The key-encryption key is kept in a Secret (§6.10). A key store backed by HashiCorp Vault or a KMIP appliance is a second implementation of the interface in §5.9.3, outside this design. The control plane's own KMS settings (`StorageCluster.spec.kms`) cannot serve it: sbcli alone talks to that KMS, sbcli needs FoundationDB, and FoundationDB needs these volumes opened first.
+- **Integrity protection.** dm-crypt in XTS mode detects no tampering with the ciphertext. LUKS2's authenticated modes cost write throughput and space, and the threat this design meets is a disk read outside the cluster, not one rewritten in place.
+- **Encrypting directory volumes.** A directory has no block device to encrypt, and fscrypt is not available on XFS, the root filesystem of RHCOS.
 - **A dedicated disk.** The control plane may run on workers that never become storage nodes, and its database exists before any storage device is chosen, so the root filesystem is the only space every node is known to have.
 
 ---
@@ -193,6 +199,21 @@ ReservePercent *int32 `json:"reservePercent,omitempty"`
 
 The field is mutable. A change rolls the plugin's DaemonSet with the new `--reserve-percent`, and applies to the capacity published and the volumes created from then on. A volume that already exists keeps its size, so a raised reserve can leave a node below it until a volume is deleted, and that node then offers no capacity. The chart renders the field from `controlplane.localStorage.reservePercent`, default `15`, in `_bootstrap_controlplane.tpl`, next to `controlplane.storageclass.name`.
 
+### 4.6 `spec.source.local.localStorage.encryption`
+
+The volume encryption of §5.9, and where its key-encryption key is kept:
+
+```go
+// Encryption encrypts the volumes of simplyblock-controlplane-storage created
+// from then on. Unset leaves new volumes unencrypted.
+// +optional
+Encryption *ControlPlaneLocalStorageEncryption `json:"encryption,omitempty"`
+```
+
+`keyStore` is the block's one field and is required, with `Secret` its only value. A later key store adds a value and a sibling block for its settings, so the presence of the block, and not a boolean, turns encryption on. The full types are in Appendix A.
+
+The field is mutable and applies to the volumes created from then on, like `reservePercent`. Each volume records whether it is encrypted and under which key in its metadata file (§5.9.1), so a change never converts a volume, and an encrypted volume stays readable after the block is removed: the plugin reads the key-encryption key whenever a volume names it, whatever the field says. The chart renders the block from `controlplane.localStorage.encryption.keyStore`, unset by default, in `_bootstrap_controlplane.tpl`.
+
 No other CRD changes.
 
 ---
@@ -201,9 +222,9 @@ No other CRD changes.
 
 ### 5.1 Binary and Image
 
-The driver is `csi-driver/cmd/controlplane-storage/`, a binary of its own in the CSI driver's module, and its services live in `csi-driver/internal/controlplanestorage/`. The `spdkcsi` image builds it next to `spdkcsi` and installs it as `/app/controlplane-storage`. The image already carries `e2fsprogs` and `util-linux`. The operator runs it with that entrypoint, from the image `ownimage.Sibling` derives for the CSI driver (`operator/internal/controllers/driver/image.go`), so the plugin follows the operator's release.
+The driver is `csi-driver/cmd/controlplane-storage/`, a binary of its own in the CSI driver's module, and its services live in `csi-driver/internal/controlplanestorage/`. The `spdkcsi` image builds it next to `spdkcsi` and installs it as `/app/controlplane-storage`. The image already carries `e2fsprogs` and `util-linux`, and carries `cryptsetup` for encrypted volumes (§5.9). The operator runs it with that entrypoint, from the image `ownimage.Sibling` derives for the CSI driver (`operator/internal/controllers/driver/image.go`), so the plugin follows the operator's release.
 
-The loop-device primitives (attach a file with direct I/O and autoclear, find the device attached to a file, detach, and probe `/dev/loop-control`) are a new public package, `atlas-lib/loopdev`. They are node-level primitives with no Kubernetes shape, which `atlas-lib` exists for.
+The loop-device primitives (attach a file with direct I/O and autoclear, find the device attached to a file, detach, and probe `/dev/loop-control`) are a new public package, `atlas-lib/loopdev`. They are node-level primitives with no Kubernetes shape, which `atlas-lib` exists for. The LUKS2 primitives of §5.9 (format a device, open it as a mapping, close the mapping, and report whether one is open) are a second package, `atlas-lib/luks`, for the same reason.
 
 The binary takes the flags below, all set by the operator:
 
@@ -214,6 +235,8 @@ The binary takes the flags below, all set by the operator:
 | `--root`              | `/var/lib/simplyblock/controlplane-storage`                    | Where volumes live, inside the container and on the host  |
 | `--allowed-namespace` | the ControlPlane's namespace                                   | The only namespace `CreateVolume` accepts (§6.5)          |
 | `--reserve-percent`   | `spec.source.local.localStorage.reservePercent`, 15 when unset | Free space kept on the filesystem holding `--root` (§5.4) |
+| `--key-store`         | `spec.source.local.localStorage.encryption.keyStore`, or empty | The key store new volumes are encrypted with (§5.9)       |
+| `--kek-secret`        | `simplyblock-controlplane-storage-kek`                         | The Secret holding the key-encryption key (§6.10)         |
 
 ### 5.2 Identity and Topology
 
@@ -262,7 +285,7 @@ promised  = Σ requested size of every Directory volume on the node
 available = max(0, free − reserve − promised)
 ```
 
-`free` is what `statfs` reports to an unprivileged user (`f_bavail`). A loop file's space is allocated when it is created, so it is already missing from `free` and is not counted again. A trim through the volume's mount punches holes in the image, and `fstrim.timer` trims every mounted filesystem, so the bytes an image does not occupy (its size less `st_blocks` × 512) stay promised: the volume can fill them again at any time. A directory volume's requested size is counted in full even though its data also reduces `free`, so the count is conservative and never optimistic.
+An encrypted volume's image is its requested size plus the 16 MiB LUKS2 header (§5.9), and that larger size is what the formula and the capacity check count for it. `free` is what `statfs` reports to an unprivileged user (`f_bavail`). A loop file's space is allocated when it is created, so it is already missing from `free` and is not counted again. A trim through the volume's mount punches holes in the image, and `fstrim.timer` trims every mounted filesystem, so the bytes an image does not occupy (its size less `st_blocks` × 512) stay promised: the volume can fill them again at any time. A directory volume's requested size is counted in full even though its data also reduces `free`, so the count is conservative and never optimistic.
 
 `GetCapacity` returns `available` as both `available_capacity` and `maximum_volume_size`, and the provisioner publishes it as one `CSIStorageCapacity` object per node and StorageClass, which the scheduler consults for a `WaitForFirstConsumer` claim. `CreateVolume` repeats the computation under a node-wide mutex and refuses a request larger than `available` with `ResourceExhausted`, so two creates racing on one node cannot both pass a check that only one of them fits. A request exactly equal to `available` is accepted.
 
@@ -283,6 +306,8 @@ A node that runs a FoundationDB log process, a FoundationDB storage process, and
 | `NodeGetVolumeStats`  | `statfs` of the mounted filesystem                                                              | `statfs` of the filesystem, with the directory's usage from a walk bounded to once a minute |
 
 **Idempotency.** The volume ID is the name the provisioner passes, the PV name (`pvc-<uid>`). A repeated `CreateVolume` for a name whose metadata file exists with the same size returns the existing volume, and one with a different size fails with `AlreadyExists`. A `CreateVolume` interrupted between `fallocate` and the metadata file leaves an image without metadata, which the next attempt for that name removes and starts again. The metadata file is written to a temporary name and renamed, so it is either absent or complete. A `DeleteVolume` for a volume that does not exist succeeds. Every Node call checks the current mount state before acting.
+
+An encrypted volume adds the LUKS2 steps of §5.9.1 to `CreateVolume`, `NodeStageVolume`, `NodeUnstageVolume`, and `DeleteVolume`.
 
 **Size.** The volume's size is the request's `required_bytes`, rounded up to a 4 KiB multiple. A request without `required_bytes` fails with `InvalidArgument`, because the reserve is checked against the size the claim asked for.
 
@@ -334,6 +359,86 @@ The plugin sweeps its root when it starts and every ten minutes after. A sweep l
 A volume whose PV names another node is deleted as well. Volume names are PV names, and a replacement process always gets a new claim and so a new name, so the copy on this node is not the data that PV refers to.
 
 Each deletion is logged with the volume's name and emits a `ControlPlaneVolumeLeftoverDeleted` event on the node's `Node` object (§9). A volume image without a metadata file is not swept: that is an interrupted `CreateVolume`, which its retry cleans up (§5.5).
+
+### 5.9 Encryption
+
+With `--key-store` set, every volume `CreateVolume` creates is a LUKS2 container inside its loop file, and the filesystem lives on the dm-crypt mapping. Three keys are involved:
+
+| Key                       | What it is                                                          | Where it is kept                                                         |
+|---------------------------|---------------------------------------------------------------------|--------------------------------------------------------------------------|
+| Data-encryption key (DEK) | The key dm-crypt encrypts the volume's blocks with, chosen by LUKS2 | The LUKS2 keyslot at the front of the image, wrapped by the volume key   |
+| Volume key                | 64 random bytes per volume, the LUKS2 passphrase                    | The volume's metadata file, wrapped by the key-encryption key            |
+| Key-encryption key (KEK)  | One key for every volume of the control plane                       | The key store: the Secret `simplyblock-controlplane-storage-kek` (§6.10) |
+
+The cipher is `aes-xts-plain64` with a 512-bit key, which is two AES-256 keys, and the volume key is wrapped with AES-256-GCM. Both are symmetric, so a quantum computer's search advantage halves their strength and leaves 128 bits. The asymmetric cryptography that quantum computers break appears only in the TLS connection the plugin reads the Secret over.
+
+The volume key is a random 64-byte string and not a password, so the keyslot is derived with PBKDF2 at its minimum of 1000 iterations. A memory-hard function such as Argon2id would add nothing against a key with no structure, and would allocate up to a gigabyte in the plugin's container on every open.
+
+#### 5.9.1 Lifecycle
+
+`CreateVolume` allocates the image at the requested size plus 16 MiB and asks the key store for a new volume key (§5.9.3). It formats the image with `cryptsetup luksFormat --type luks2 --cipher aes-xts-plain64 --key-size 512 --pbkdf pbkdf2 --pbkdf-force-iterations 1000 --offset 32768`, which fixes the header at 16 MiB. It then attaches the image, opens the mapping, runs `mkfs.ext4` on the mapping, closes it, and writes the metadata file with the wrapped volume key:
+
+```json
+{
+  "name": "pvc-6f1c2d4e-8b3a-4f57-9e1d-0c2b7a5d9e31",
+  "size": 10737418240,
+  "backing": "LoopFile",
+  "encryption": {
+    "keyStore": "Secret",
+    "keyID": "1-9f3c2a7d",
+    "wrappedKey": "<base64 of the AES-256-GCM nonce and ciphertext>"
+  }
+}
+```
+
+The metadata file is written last, as it is for every volume, so a create interrupted before it leaves an image that the retry removes and formats again under a new volume key (§5.5).
+
+`NodeStageVolume` attaches the image as §5.3.1 describes, unwraps the volume key through the key store the metadata file names, and opens the mapping `controlplane-storage-<volume>` with `cryptsetup open --type luks2`. It mounts `/dev/mapper/controlplane-storage-<volume>` at the staging path. A mapping already open is used as it is, so a repeated call opens nothing. The mapping holds the loop device open, so autoclear detaches the device only once the mapping is closed.
+
+`NodeUnstageVolume` unmounts the staging path and closes the mapping when it is open, which detaches the loop device.
+
+`DeleteVolume` and the sweep (§5.8) refuse an image attached to a loop device, as for any volume, which covers an open mapping. Before the image is removed, its first 16 MiB are overwritten with zeros and synced, which destroys both copies of the LUKS2 header and its keyslots. The DEK then exists nowhere, so blocks of the image that the filesystem holding `--root` has not reused yet stay unreadable to whoever holds the KEK and the disk. The metadata file, with the wrapped volume key, is removed after the image.
+
+#### 5.9.2 Requirements on the Node
+
+An encrypted volume needs a loop device and dm-crypt. `CreateVolume` loads `dm_crypt` the way §5.3.3 loads `loop`, checking `/sys/module/dm_crypt` before and after `modprobe`. When either is missing, `CreateVolume` fails with `FailedPrecondition` naming the cause, and never falls back to a directory: a directory volume would hold the data in plain form on a cluster that asked for it encrypted.
+
+The plugin runs `cryptsetup` in its container against the host's `/dev`, with `DM_DISABLE_UDEV=1` so libdevmapper creates the mapping's node itself rather than waiting for a udev that does not run in the container. `cryptsetup open` passes `--disable-keyring`, so the DEK is handed to dm-crypt directly rather than through the kernel keyring, which a container's keyring namespace may not reach. The volume key is passed to `cryptsetup` on standard input (`--key-file -`), never in an argument or a file.
+
+#### 5.9.3 Key Store
+
+The driver reaches the KEK through one interface, so a key management service is a second implementation and not a change to the volume lifecycle:
+
+```go
+// WrappedKey is a volume key as its key store wrapped it.
+type WrappedKey struct {
+	// KeyStore names the store that wrapped the key, which is the store that
+	// unwraps it.
+	KeyStore string `json:"keyStore"`
+	// KeyID names the key-encryption key inside that store.
+	KeyID string `json:"keyID"`
+	// Wrapped is the store's ciphertext.
+	Wrapped []byte `json:"wrappedKey"`
+}
+
+// KeyStore creates and returns the keys of encrypted volumes.
+type KeyStore interface {
+	// Name is the value of --key-store that selects the store.
+	Name() string
+	// NewKey returns a new volume key for the named volume, and the same key
+	// wrapped for the metadata file.
+	NewKey(ctx context.Context, volume string) (key []byte, wrapped WrappedKey, err error)
+	// Key unwraps the volume key of the named volume. A key wrapped for
+	// another volume is refused.
+	Key(ctx context.Context, volume string, wrapped WrappedKey) ([]byte, error)
+}
+```
+
+`NewKey` generating the key is what a key management service provides as one call (Vault Transit's `datakey`, AWS KMS's `GenerateDataKey`), and binding the wrapped key to the volume's name is the associated data of an AEAD wrap, which both offer. A volume's metadata file names its store, so volumes of different stores are served side by side, and changing `--key-store` affects new volumes only.
+
+The `Secret` store reads the Secret `--kek-secret` in `--allowed-namespace`. Each entry of its `data` is one KEK of 32 bytes, keyed by its ID: a decimal version, a hyphen, and eight random hexadecimal digits (`1-9f3c2a7d`). The random part tells a KEK apart from one created again under the same version after the Secret was lost, so a volume wrapped under the lost key reports its key as missing rather than failing to decrypt. `NewKey` draws 64 bytes from `crypto/rand` and seals them with AES-256-GCM under the KEK with the highest version, with a random 96-bit nonce and the volume's name as associated data, and records that KEK's ID. `Key` opens the ciphertext with the version the key ID names. The store keeps the Secret's data in memory once read, and reads the Secret again only for a key ID it does not hold, so volumes stage while the API server is unreachable as long as the plugin has read the Secret once since it started.
+
+A volume key that cannot be unwrapped fails `NodeStageVolume`: `Unavailable` when the Secret cannot be read, which the kubelet retries, and `FailedPrecondition` when the metadata names a store the plugin does not run or a key ID the Secret does not hold, or when the ciphertext does not open.
 
 ---
 
@@ -494,6 +599,14 @@ As for every install step, an expired deadline emits `StepDeadlineExceeded` and 
 
 An install interrupted by an operator upgrade, recorded at `ApplyingFoundationDB` with no `FoundationDBCluster` applied and no class chosen, is moved back to `ApplyingStorage`, the way an unrecognized step is moved to the initial one today. Its database does not exist yet, so the class can still be chosen.
 
+### 6.10 The Key-Encryption Key
+
+While `spec.source.local.localStorage.encryption.keyStore` is `Secret`, the reconciler creates the Secret `simplyblock-controlplane-storage-kek` in the ControlPlane's namespace when it does not exist, with one entry holding 32 bytes from `crypto/rand` under an ID of version 1 (§5.9.3). It never updates or deletes the Secret, and gives it no owner reference, so neither removing the `encryption` block nor deleting the ControlPlane removes the key that existing volumes need. The Secret carries the labels of §6.7. It is created before the DaemonSet is applied, so the plugin never starts encrypting without a key to read.
+
+The KEK protects every encrypted volume of the control plane, so losing the Secret loses every FoundationDB replica at once. It belongs in the cluster's backup with the rest of the control plane's namespace, and a restore has to bring it back before the plugin stages a volume. Its own protection at rest is etcd's encryption of Secrets (P0-7).
+
+Rotation adds an entry with the next version, which new volumes are wrapped under, while existing volumes keep naming the version they were wrapped with. Rewrapping existing volumes under the new version and removing the old one is not part of this design.
+
 ---
 
 ## 7. Security and RBAC
@@ -510,32 +623,35 @@ The plugin's ServiceAccount is bound to `system:openshift:scc:privileged` by a R
 
 ### 7.3 RBAC
 
-The plugin's ServiceAccount carries what a distributed external-provisioner needs and nothing else. The plugin's own sweep (§5.8) lists PVs and claims and creates its event with the same grants. A ClusterRole grants `get`, `list`, `watch`, and `update` on `persistentvolumeclaims`, because a claim a node refused for capacity is sent back to the scheduler by removing its selected-node annotation. It grants `get`, `list`, and `watch` on `storageclasses`, `nodes`, and `csinodes`, `get`, `list`, `watch`, `create`, `patch`, and `delete` on `persistentvolumes`, and `create` and `patch` on `events`. A Role in the control plane's namespace grants `get`, `list`, `watch`, `create`, `update`, `patch`, and `delete` on `csistoragecapacities`, and `get` on `pods` and `daemonsets` to resolve the capacity owner. The registrar needs no Kubernetes permission.
+The plugin's ServiceAccount carries what a distributed external-provisioner needs and nothing else. The plugin's own sweep (§5.8) lists PVs and claims and creates its event with the same grants. A ClusterRole grants `get`, `list`, `watch`, and `update` on `persistentvolumeclaims`, because a claim a node refused for capacity is sent back to the scheduler by removing its selected-node annotation. It grants `get`, `list`, and `watch` on `storageclasses`, `nodes`, and `csinodes`, `get`, `list`, `watch`, `create`, `patch`, and `delete` on `persistentvolumes`, and `create` and `patch` on `events`. A Role in the control plane's namespace grants `get`, `list`, `watch`, `create`, `update`, `patch`, and `delete` on `csistoragecapacities`, and `get` on `pods` and `daemonsets` to resolve the capacity owner. The same Role grants `get` on `secrets` restricted by `resourceNames` to `simplyblock-controlplane-storage-kek`, the one Secret the key store of §5.9.3 reads. The plugin cannot list, watch, or write any Secret. The registrar needs no Kubernetes permission.
 
-The operator gains `get`, `create`, and `patch` on `validatingadmissionpolicies` and `validatingadmissionpolicybindings`, which it applies and never reads back or removes, `get`, `list`, `watch`, `patch`, and `delete` on `persistentvolumes` for the orphan removal of §6.8, and `get`, `list`, and `watch` on `csistoragecapacities` for `AwaitingStorage`. It already manages `csidrivers` for the CSI driver, and it writes the plugin's DaemonSet with the namespaced DaemonSet writes it holds in its own namespace.
+The operator gains `get`, `create`, and `patch` on `validatingadmissionpolicies` and `validatingadmissionpolicybindings`, which it applies and never reads back or removes, `get`, `list`, `watch`, `patch`, and `delete` on `persistentvolumes` for the orphan removal of §6.8, `get`, `list`, and `watch` on `csistoragecapacities` for `AwaitingStorage`, and `create` on `secrets` for the KEK (§6.10), which other controllers of the operator already hold. It already manages `csidrivers` for the CSI driver, and it writes the plugin's DaemonSet with the namespaced DaemonSet writes it holds in its own namespace.
 
 ---
 
 ## 8. Failure Modes
 
-| Failure                                                      | Detection                                                                                                   | Behavior                                                                                                                                     |
-|--------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------|
-| Node has no loop devices                                     | The probe in `CreateVolume` fails                                                                           | Directory backing. `ControlPlaneVolumeUnbounded` event, the node listed in `status.localStorage.unboundedNodes`                              |
-| Node lost loop devices after a `LoopFile` volume was created | `NodeStageVolume` cannot attach                                                                             | `FailedPrecondition`, the pod stays `ContainerCreating`. fdb-kubernetes-operator replaces the process group after its failure detection time |
-| Request larger than the node's available capacity            | `CreateVolume` capacity check                                                                               | `ResourceExhausted`, the provisioner's `ProvisioningFailed` event on the PVC, and the scheduler picks another node on its next attempt       |
-| No eligible node has capacity                                | Every node's `CSIStorageCapacity` is below the request                                                      | The pod stays `Pending` with the scheduler's insufficient-capacity message. Nothing is provisioned                                           |
-| Claim from another namespace                                 | The admission policy, else the namespace check in `CreateVolume`                                            | Rejected at creation with the policy's message. If the policy is missing, `PermissionDenied` and `ProvisioningFailed` on the PVC             |
-| Plugin not running on a node with control-plane volumes      | DaemonSet `numberReady` below `desiredNumberScheduled`, or a volume-holding node without a ready plugin pod | Running pods keep their mounts. A pod starting or stopping there waits. `ControlPlaneStorageUnavailable` event, component Degraded           |
-| Plugin restarts mid-`NodeStageVolume`                        | The kubelet retries the call                                                                                | The retry finds the attached device or the existing mount and completes                                                                      |
-| `CreateVolume` interrupted between allocation and metadata   | Image present, metadata absent                                                                              | The retry removes the image and creates the volume again                                                                                     |
-| Node deleted while holding volumes                           | No `Node` object for a PV's affinity                                                                        | Pods are recreated elsewhere with new claims. The released PVs are removed by the operator (§6.8), `ControlPlaneVolumeOrphanRemoved` event   |
-| Deleted node rejoins under its name, volumes on disk         | The plugin's sweep finds metadata files no PV on this node or claim describes                               | Each volume older than ten minutes and in no mount is deleted (§5.8), `ControlPlaneVolumeLeftoverDeleted` event on the `Node`                |
-| Root filesystem fills from outside the driver                | `available` drops to zero                                                                                   | Loop-file volumes are unaffected, their space being allocated. New volumes are refused. A directory volume's writes fail with `ENOSPC`       |
-| Plugin namespace deleted by hand                             | DaemonSet gone                                                                                              | The operator recreates the namespace and its objects on the next pass. Teardown on the nodes waits until the plugin is back                  |
-| OpenShift without the `privileged` SCC for the operator      | Creating the RoleBinding is forbidden                                                                       | The install step fails with the API server's message, `ControlPlaneStorageUnavailable` event, and requeue                                    |
-| The install holds in `AwaitingStorage`                       | `status.message` and `AwaitingDependency` events                                                            | No FoundationDB object is applied until the plugin serves. `StepDeadlineExceeded` after 15 minutes, and the step keeps being performed       |
-| An allowlisted environment without a class of its driver     | No such StorageClass during `ApplyingStorage`                                                               | `simplyblock-controlplane-storage` is chosen and installed                                                                                   |
-| Existing install depends on local-path and it is gone        | No StorageClass of `rancher.io/local-path` while a claim template names no class                            | New claims bind to whatever default class exists or stay `Pending`. `LocalPathProvisionerMissing` event. The operator does not reinstall it  |
+| Failure                                                            | Detection                                                                                                   | Behavior                                                                                                                                                    |
+|--------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Node has no loop devices                                           | The probe in `CreateVolume` fails                                                                           | Directory backing. `ControlPlaneVolumeUnbounded` event, the node listed in `status.localStorage.unboundedNodes`                                             |
+| Node lost loop devices after a `LoopFile` volume was created       | `NodeStageVolume` cannot attach                                                                             | `FailedPrecondition`, the pod stays `ContainerCreating`. fdb-kubernetes-operator replaces the process group after its failure detection time                |
+| Request larger than the node's available capacity                  | `CreateVolume` capacity check                                                                               | `ResourceExhausted`, the provisioner's `ProvisioningFailed` event on the PVC, and the scheduler picks another node on its next attempt                      |
+| No eligible node has capacity                                      | Every node's `CSIStorageCapacity` is below the request                                                      | The pod stays `Pending` with the scheduler's insufficient-capacity message. Nothing is provisioned                                                          |
+| Claim from another namespace                                       | The admission policy, else the namespace check in `CreateVolume`                                            | Rejected at creation with the policy's message. If the policy is missing, `PermissionDenied` and `ProvisioningFailed` on the PVC                            |
+| Plugin not running on a node with control-plane volumes            | DaemonSet `numberReady` below `desiredNumberScheduled`, or a volume-holding node without a ready plugin pod | Running pods keep their mounts. A pod starting or stopping there waits. `ControlPlaneStorageUnavailable` event, component Degraded                          |
+| Plugin restarts mid-`NodeStageVolume`                              | The kubelet retries the call                                                                                | The retry finds the attached device or the existing mount and completes                                                                                     |
+| `CreateVolume` interrupted between allocation and metadata         | Image present, metadata absent                                                                              | The retry removes the image and creates the volume again                                                                                                    |
+| Node deleted while holding volumes                                 | No `Node` object for a PV's affinity                                                                        | Pods are recreated elsewhere with new claims. The released PVs are removed by the operator (§6.8), `ControlPlaneVolumeOrphanRemoved` event                  |
+| Deleted node rejoins under its name, volumes on disk               | The plugin's sweep finds metadata files no PV on this node or claim describes                               | Each volume older than ten minutes and in no mount is deleted (§5.8), `ControlPlaneVolumeLeftoverDeleted` event on the `Node`                               |
+| Encryption configured on a node without loop devices or `dm_crypt` | The checks in `CreateVolume` (§5.9.2)                                                                       | `FailedPrecondition` naming the cause and `ProvisioningFailed` on the PVC. No directory volume is created                                                   |
+| The KEK Secret cannot be read when a volume stages                 | `NodeStageVolume` fails to unwrap the volume key                                                            | `Unavailable`, the pod stays `ContainerCreating`, and the kubelet retries. A plugin that read the Secret since it started stages from memory                |
+| The KEK Secret is deleted                                          | `NodeStageVolume` finds no KEK with the volume's key ID                                                     | No encrypted volume stages again until the Secret is restored from backup (§6.10). The operator creates a new KEK, under which only new volumes are wrapped |
+| Root filesystem fills from outside the driver                      | `available` drops to zero                                                                                   | Loop-file volumes are unaffected, their space being allocated. New volumes are refused. A directory volume's writes fail with `ENOSPC`                      |
+| Plugin namespace deleted by hand                                   | DaemonSet gone                                                                                              | The operator recreates the namespace and its objects on the next pass. Teardown on the nodes waits until the plugin is back                                 |
+| OpenShift without the `privileged` SCC for the operator            | Creating the RoleBinding is forbidden                                                                       | The install step fails with the API server's message, `ControlPlaneStorageUnavailable` event, and requeue                                                   |
+| The install holds in `AwaitingStorage`                             | `status.message` and `AwaitingDependency` events                                                            | No FoundationDB object is applied until the plugin serves. `StepDeadlineExceeded` after 15 minutes, and the step keeps being performed                      |
+| An allowlisted environment without a class of its driver           | No such StorageClass during `ApplyingStorage`                                                               | `simplyblock-controlplane-storage` is chosen and installed                                                                                                  |
+| Existing install depends on local-path and it is gone              | No StorageClass of `rancher.io/local-path` while a claim template names no class                            | New claims bind to whatever default class exists or stay `Pending`. `LocalPathProvisionerMissing` event. The operator does not reinstall it                 |
 
 ---
 
@@ -690,6 +806,36 @@ type ControlPlaneLocalStorage struct {
 	// +kubebuilder:default=15
 	// +optional
 	ReservePercent *int32 `json:"reservePercent,omitempty"`
+
+	// Encryption encrypts the volumes of simplyblock-controlplane-storage
+	// created from then on with LUKS2, each under its own key wrapped by a
+	// key-encryption key. Unset leaves new volumes unencrypted. A change
+	// never converts an existing volume, and an encrypted volume stays
+	// readable after the block is removed.
+	// +optional
+	Encryption *ControlPlaneLocalStorageEncryption `json:"encryption,omitempty"`
+}
+
+// ControlPlaneKeyStore is where the key-encryption key of the control plane's
+// encrypted volumes is kept.
+// +kubebuilder:validation:Enum=Secret
+type ControlPlaneKeyStore string
+
+const (
+	// ControlPlaneKeyStoreSecret keeps the key-encryption key in the Secret
+	// simplyblock-controlplane-storage-kek in the control plane's namespace,
+	// which the operator creates and never deletes.
+	ControlPlaneKeyStoreSecret ControlPlaneKeyStore = "Secret"
+)
+
+// ControlPlaneLocalStorageEncryption configures the encryption of the control
+// plane's volumes.
+type ControlPlaneLocalStorageEncryption struct {
+	// KeyStore keeps the key-encryption key. Secret is the only store. The
+	// Secret is protected at rest only as far as the API server encrypts
+	// Secrets in etcd.
+	// +kubebuilder:validation:Required
+	KeyStore ControlPlaneKeyStore `json:"keyStore"`
 }
 
 // ControlPlaneLocalStorageStatus is the state of the control plane's volumes on
