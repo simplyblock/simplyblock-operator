@@ -128,6 +128,9 @@ spec:
         {{- if and .recoveryKey (not .keyStore) }}
         {{- fail "controlplane.localStorage.encryption.recoveryKey needs controlplane.localStorage.encryption.keyStore" }}
         {{- end }}
+        {{- if and .recoveryKey (ne (len .recoveryKey) 1624) }}
+        {{- fail "controlplane.localStorage.encryption.recoveryKey is the 1624 characters that simplyblock-recovery keygen prints" }}
+        {{- end }}
         {{- if .keyStore }}
         # Volumes created from now on are encrypted, under a key-encryption
         # key kept in this store.

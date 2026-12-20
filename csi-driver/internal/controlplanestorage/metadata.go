@@ -14,6 +14,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/simplyblock/csi-driver/internal/recoverykey"
 )
 
 // Backing is how a volume is stored on the node.
@@ -43,7 +45,7 @@ type volumeMeta struct {
 	Encryption *WrappedKey `json:"encryption,omitempty"`
 	// Recovery is the volume key sealed under the recovery key, when one was
 	// configured (design §5.9.4).
-	Recovery *RecoveryWrap `json:"recovery,omitempty"`
+	Recovery *recoverykey.Wrap `json:"recovery,omitempty"`
 }
 
 func (d *Driver) metaPath(name string) string {
@@ -76,7 +78,23 @@ func (d *Driver) writeMeta(m volumeMeta) error {
 	if err := os.Rename(tmp.Name(), d.metaPath(m.Name)); err != nil {
 		return fmt.Errorf("write metadata of %s: %w", m.Name, err)
 	}
-	return nil
+	// The rename is durable only once the directory is synced. The rewrap
+	// pass reports a new wrap after this returns, and an administrator
+	// removes a key on that report (design §5.9.5).
+	return syncDir(d.cfg.Root)
+}
+
+// syncDir fsyncs a directory, making the renames inside it durable.
+func syncDir(dir string) error {
+	f, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return fmt.Errorf("sync %s: %w", dir, err)
+	}
+	return f.Close()
 }
 
 // readMeta reads one volume's metadata. A volume without a metadata file is

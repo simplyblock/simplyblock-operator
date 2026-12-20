@@ -149,7 +149,8 @@ func TestControlPlaneCELValidatesTheKeyStore(t *testing.T) {
 	}
 }
 
-// I-18: recoveryKey admits base64 up to 4096 characters and nothing else.
+// I-18: recoveryKey admits base64 of exactly the 1624 characters of a
+// public key, and nothing else.
 func TestControlPlaneCELValidatesTheRecoveryKey(t *testing.T) {
 	apiClient := apiServer(t)
 
@@ -158,9 +159,10 @@ func TestControlPlaneCELValidatesTheRecoveryKey(t *testing.T) {
 		key        string
 		wantDenied bool
 	}{
-		{name: "base64", key: "QUJDRA=="},
-		{name: "not base64", key: "not base64!", wantDenied: true},
-		{name: "too long", key: strings.Repeat("A", 4100), wantDenied: true},
+		{name: "a public key's length", key: strings.Repeat("A", 1622) + "=="},
+		{name: "short base64", key: "QUJDRA==", wantDenied: true},
+		{name: "not base64", key: strings.Repeat("!", 1622) + "==", wantDenied: true},
+		{name: "too long", key: strings.Repeat("A", 1626) + "==", wantDenied: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			namespace := freshNamespace(t, apiClient)

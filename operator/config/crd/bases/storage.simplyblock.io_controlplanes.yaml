@@ -292,8 +292,9 @@ spec:
                                     - Secret
                                   type: string
                                 recoveryKey:
-                                  maxLength: 4096
-                                  pattern: ^[A-Za-z0-9+/]+={0,2}$
+                                  maxLength: 1624
+                                  minLength: 1624
+                                  pattern: ^[A-Za-z0-9+/]+==$
                                   type: string
                               required:
                                 - keyStore

@@ -52,9 +52,11 @@ got="$(localStorage encryption)"
 got="$(localStorage encryption.keyStore --set controlplane.localStorage.encryption.keyStore=Secret)"
 [[ "$got" == "Secret" ]] || fail "keyStore Secret renders $got"
 
+# A public key's length: 1624 base64 characters.
+KEY="$(printf 'A%.0s' {1..1622})=="
 got="$(localStorage encryption.recoveryKey --set controlplane.localStorage.encryption.keyStore=Secret \
-  --set controlplane.localStorage.encryption.recoveryKey=QUJDRA==)"
-[[ "$got" == "QUJDRA==" ]] || fail "recoveryKey QUJDRA== renders $got"
+  --set controlplane.localStorage.encryption.recoveryKey="$KEY")"
+[[ "$got" == "$KEY" ]] || fail "a 1624-character recoveryKey renders $got"
 
 got="$(localStorage encryption.recoveryKey --set controlplane.localStorage.encryption.keyStore=Secret)"
 [[ "$got" == "unset" ]] || fail "an unset recoveryKey renders $got"
@@ -62,6 +64,12 @@ got="$(localStorage encryption.recoveryKey --set controlplane.localStorage.encry
 if helm template sb "$CHART" --namespace simplyblock --api-versions cert-manager.io/v1 \
   --set controlplane.localStorage.encryption.recoveryKey=QUJDRA== >/dev/null 2>&1; then
   fail "a recoveryKey without a keyStore rendered"
+fi
+
+if helm template sb "$CHART" --namespace simplyblock --api-versions cert-manager.io/v1 \
+  --set controlplane.localStorage.encryption.keyStore=Secret \
+  --set controlplane.localStorage.encryption.recoveryKey=QUJDRA== >/dev/null 2>&1; then
+  fail "a recoveryKey shorter than a public key rendered"
 fi
 
 if ((failures > 0)); then
