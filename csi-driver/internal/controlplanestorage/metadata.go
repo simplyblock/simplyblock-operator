@@ -88,8 +88,9 @@ func (d *Driver) writeMeta(m volumeMeta) error {
 	return syncDir(d.cfg.Root)
 }
 
-// syncDir fsyncs a directory, making the renames inside it durable.
-func syncDir(dir string) error {
+// syncDir fsyncs a directory, making the renames inside it durable. Tests
+// replace it to fail after a rename.
+var syncDir = func(dir string) error {
 	f, err := os.Open(dir)
 	if err != nil {
 		return err

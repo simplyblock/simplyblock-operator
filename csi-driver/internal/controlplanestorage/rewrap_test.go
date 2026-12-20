@@ -3,7 +3,7 @@
 
 // The rewrap pass against the harness of volume_test.go, the Secret key store
 // over a scripted Secret, and real recovery keys. Scenarios U-189 to U-198 and
-// U-204 to U-206 of test-plan-controlplane-storage.md.
+// U-204 to U-206 and U-208 of test-plan-controlplane-storage.md.
 
 package controlplanestorage
 
@@ -410,5 +410,27 @@ func TestRewrapDropsAPreviousWrapWhoseKEKIsGone(t *testing.T) {
 	}
 	if changed := h.rewrap(t); len(changed) != 0 {
 		t.Fatalf("the next pass rewrote %v", changed)
+	}
+}
+
+// U-208: a create whose directory sync fails after the rename leaves no
+// metadata file, so the retry creates the volume again instead of reporting
+// one whose data the failed create removed.
+func TestACreateWhoseMetadataSyncFailsIsCreatedAgain(t *testing.T) {
+	h := newRewrapHarness(t)
+	sync := syncDir
+	syncDir = func(string) error { return errors.New("input/output error") }
+	_, err := h.d.Controller().CreateVolume(context.Background(), createReq("pvc-a", gib))
+	syncDir = sync
+	if err == nil {
+		t.Fatal("CreateVolume succeeded although the metadata was not synced")
+	}
+	if exists(h.d.metaPath("pvc-a")) {
+		t.Fatal("the failed create left its metadata file")
+	}
+	formats := len(h.crypt.formats)
+	h.create(t, createReq("pvc-a", gib))
+	if len(h.crypt.formats) != formats+1 || !exists(h.d.imagePath("pvc-a")) {
+		t.Fatal("the retry did not create the volume again")
 	}
 }

@@ -157,6 +157,9 @@ func (s *ControllerServer) CreateVolume(
 		return nil, err
 	}
 	if err := d.writeMeta(m); err != nil {
+		// The rename may have succeeded before the directory sync failed, and
+		// a metadata file without its data would answer the retry.
+		_ = os.Remove(d.metaPath(name))
 		_ = d.removeData(name)
 		return nil, status.Error(codes.Internal, err.Error())
 	}
