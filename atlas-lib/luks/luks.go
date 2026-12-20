@@ -77,16 +77,17 @@ func Exec(ctx context.Context, stdin []byte, env []string, name string, args ...
 type LUKS struct {
 	run       Runner
 	mapperDir string
+	sys       string
 }
 
-// New returns a LUKS that runs cryptsetup on the host and finds mappings
-// under /dev/mapper.
-func New() *LUKS { return NewWithRunner(Exec, "/dev/mapper") }
+// New returns a LUKS that runs cryptsetup on the host, names mappings under
+// /dev/mapper, and asks /sys which are active.
+func New() *LUKS { return NewWithRunner(Exec, "/dev/mapper", "/sys") }
 
-// NewWithRunner returns a LUKS that runs commands through run and finds
-// mappings under mapperDir.
-func NewWithRunner(run Runner, mapperDir string) *LUKS {
-	return &LUKS{run: run, mapperDir: mapperDir}
+// NewWithRunner returns a LUKS that runs commands through run, names
+// mappings under mapperDir, and reads active mappings below sys.
+func NewWithRunner(run Runner, mapperDir, sys string) *LUKS {
+	return &LUKS{run: run, mapperDir: mapperDir, sys: sys}
 }
 
 // Format writes a LUKS2 header to device, a block device or an image file,
@@ -115,16 +116,27 @@ func (l *LUKS) Close(ctx context.Context, name string) error {
 	return l.cryptsetup(ctx, nil, "close", name)
 }
 
-// IsOpen reports whether the mapping name exists.
+// IsOpen reports whether device-mapper has the mapping name active, read from
+// /sys/block/dm-N/dm/name. A node left under the mapper directory without an
+// active mapping behind it is not an open mapping.
 func (l *LUKS) IsOpen(name string) (bool, error) {
-	_, err := os.Lstat(l.MapperPath(name))
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
+	files, err := filepath.Glob(filepath.Join(l.sys, "block", "dm-*", "dm", "name"))
 	if err != nil {
-		return false, fmt.Errorf("check mapping %s: %w", name, err)
+		return false, fmt.Errorf("list device-mapper devices: %w", err)
 	}
-	return true, nil
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if errors.Is(err, os.ErrNotExist) {
+			continue // removed since the listing
+		}
+		if err != nil {
+			return false, fmt.Errorf("check mapping %s: %w", name, err)
+		}
+		if strings.TrimSpace(string(b)) == name {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // MapperPath is the node of the mapping name.

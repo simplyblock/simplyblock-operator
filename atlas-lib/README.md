@@ -188,7 +188,7 @@ atlas/
 │   ├── loopdev.go          Manager.Attach/Find/Detach/Probe, Device (held open until mounted), ErrNoLoopDevices
 │   └── kernel_linux.go     the loop ioctls; kernel_other.go reports no loop devices off Linux
 ├── luks/                   Format a LUKS2 container, open and close its dm-crypt mapping, through cryptsetup
-│   └── luks.go             LUKS.Format/Open/Close/IsOpen, HeaderBytes; keys go on standard input only
+│   └── luks.go             LUKS.Format/Open/Close, IsOpen from /sys/block/dm-*/dm/name, HeaderBytes; keys on stdin only
 ├── freeze/                 Hold a device-mapper device suspended under a token, with a deadline
 │   ├── freeze.go           Holds: Freeze/Thaw/Recover, records on disk; a striped volume's snapshot freeze
 │   └── freezerpc/          FreezeService: served by the CSI node plugin, relayed by the operator

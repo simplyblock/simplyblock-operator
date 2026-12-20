@@ -48,7 +48,7 @@ func argsContainKey(args []string) bool {
 // L-10.
 func TestFormatPassesTheKeyOnStandardInput(t *testing.T) {
 	r := &recorder{}
-	l := NewWithRunner(r.run, t.TempDir())
+	l := NewWithRunner(r.run, t.TempDir(), t.TempDir())
 	if err := l.Format(context.Background(), "/var/lib/x/pvc-1.img", key); err != nil {
 		t.Fatalf("Format: %v", err)
 	}
@@ -77,7 +77,7 @@ func TestFormatPassesTheKeyOnStandardInput(t *testing.T) {
 // L-11.
 func TestOpenDisablesTheKeyringAndUdev(t *testing.T) {
 	r := &recorder{}
-	l := NewWithRunner(r.run, t.TempDir())
+	l := NewWithRunner(r.run, t.TempDir(), t.TempDir())
 	if err := l.Open(context.Background(), "/dev/loop3", "controlplane-storage-pvc-1", key); err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -95,11 +95,24 @@ func TestOpenDisablesTheKeyringAndUdev(t *testing.T) {
 	}
 }
 
+// active records the mapping name as device-mapper reports an active one,
+// under /sys/block/dm-N/dm/name.
+func active(t *testing.T, sys, dm, name string) {
+	t.Helper()
+	dir := filepath.Join(sys, "block", dm, "dm")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "name"), []byte(name+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // L-12.
 func TestCloseOfAMappingNotOpenRunsNothing(t *testing.T) {
 	r := &recorder{}
-	dir := t.TempDir()
-	l := NewWithRunner(r.run, dir)
+	dir, sys := t.TempDir(), t.TempDir()
+	l := NewWithRunner(r.run, dir, sys)
 	ctx := context.Background()
 
 	open, err := l.IsOpen("m")
@@ -113,9 +126,8 @@ func TestCloseOfAMappingNotOpenRunsNothing(t *testing.T) {
 		t.Fatalf("Close of a mapping not open ran %v", r.calls)
 	}
 
-	if err := os.WriteFile(filepath.Join(dir, "m"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	active(t, sys, "dm-0", "other")
+	active(t, sys, "dm-3", "m")
 	if open, err := l.IsOpen("m"); err != nil || !open {
 		t.Fatalf("IsOpen of a present mapping = %v, %v", open, err)
 	}
@@ -136,12 +148,29 @@ func TestCloseOfAMappingNotOpenRunsNothing(t *testing.T) {
 // L-13.
 func TestAFailedCryptsetupReturnsItsOutput(t *testing.T) {
 	r := &recorder{out: []byte("Device /dev/loop3 is not a valid LUKS device.\n"), code: 1}
-	l := NewWithRunner(r.run, t.TempDir())
+	l := NewWithRunner(r.run, t.TempDir(), t.TempDir())
 	err := l.Open(context.Background(), "/dev/loop3", "m", key)
 	if err == nil || !strings.Contains(err.Error(), "not a valid LUKS device") {
 		t.Fatalf("Open = %v, want an error carrying cryptsetup's output", err)
 	}
 	if strings.Contains(err.Error(), string(key)) {
 		t.Fatal("the error carries the key")
+	}
+}
+
+// L-14: a node left under the mapper directory without an active mapping
+// is not an open mapping, so Close runs nothing.
+func TestALeftoverMapperNodeIsNotAnOpenMapping(t *testing.T) {
+	r := &recorder{}
+	dir := t.TempDir()
+	l := NewWithRunner(r.run, dir, t.TempDir())
+	if err := os.WriteFile(filepath.Join(dir, "m"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if open, err := l.IsOpen("m"); err != nil || open {
+		t.Fatalf("IsOpen of a node without an active mapping = %v, %v, want false", open, err)
+	}
+	if err := l.Close(context.Background(), "m"); err != nil || len(r.calls) != 0 {
+		t.Fatalf("Close = %v after %v, want nothing run", err, r.calls)
 	}
 }
