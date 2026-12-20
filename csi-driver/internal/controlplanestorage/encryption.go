@@ -104,7 +104,9 @@ func (d *Driver) createEncrypted(ctx context.Context, ks KeyStore, m *volumeMeta
 		return status.Errorf(codes.Internal, "open %s: %v", img, status.Convert(err).Message())
 	}
 	mkfsErr := d.run(ctx, "mkfs.ext4", "-q", "-F", "-m", "0", "-E", "nodiscard", d.deps.Crypt.MapperPath(name))
-	if err := d.deps.Crypt.Close(ctx, name); err != nil {
+	// The mapping is closed even when the call was canceled during mkfs,
+	// because nothing else would close it.
+	if err := d.deps.Crypt.Close(context.WithoutCancel(ctx), name); err != nil {
 		return status.Errorf(codes.Internal, "close %s: %v", name, err)
 	}
 	return mkfsErr
@@ -139,7 +141,16 @@ func (d *Driver) volumeKey(ctx context.Context, m volumeMeta) ([]byte, error) {
 			"volume %s is encrypted under key store %q, which the plugin on %s does not run",
 			m.Name, m.Encryption.KeyStore, d.cfg.NodeID)
 	}
-	return ks.Key(ctx, m.Name, *m.Encryption)
+	key, err := ks.Key(ctx, m.Name, *m.Encryption)
+	if err != nil {
+		return nil, err
+	}
+	// After a reboot nothing may have loaded dm_crypt yet.
+	if err := d.ensureModule(ctx, "dm_crypt"); err != nil {
+		return nil, status.Errorf(codes.FailedPrecondition,
+			"volume %s is encrypted and %s cannot load dm_crypt: %v", m.Name, d.cfg.NodeID, status.Convert(err).Message())
+	}
+	return key, nil
 }
 
 // closeMapping closes a volume's mapping when one is open.

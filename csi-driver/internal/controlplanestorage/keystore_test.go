@@ -198,3 +198,26 @@ func TestSecretKeyStoreRefusesATamperedKey(t *testing.T) {
 		t.Fatalf("Key of a tampered key = %v, want FailedPrecondition", err)
 	}
 }
+
+// U-179: an entry that is not a KEK beside a valid one is skipped, and the
+// valid one still serves.
+func TestSecretKeyStoreSkipsAMalformedEntry(t *testing.T) {
+	ks, _ := newSecretStore(map[string][]byte{
+		kekV1: kekOf(1), "notes": []byte("rotated by hand"), "2-0b44e1c9": kekOf(2)[:16],
+	})
+	ctx := context.Background()
+	key, wrapped, err := ks.NewKey(ctx, "pvc-a")
+	if err != nil {
+		t.Fatalf("NewKey beside malformed entries: %v", err)
+	}
+	if wrapped.KeyID != kekV1 {
+		t.Fatalf("wrapped under %s, want the one valid KEK %s", wrapped.KeyID, kekV1)
+	}
+	if got, err := ks.Key(ctx, "pvc-a", wrapped); err != nil || !bytes.Equal(got, key) {
+		t.Fatalf("Key: %v", err)
+	}
+	wrapped.KeyID = "2-0b44e1c9"
+	if _, err := ks.Key(ctx, "pvc-a", wrapped); codeOf(err) != codes.FailedPrecondition {
+		t.Fatalf("Key under the malformed entry = %v, want FailedPrecondition", err)
+	}
+}

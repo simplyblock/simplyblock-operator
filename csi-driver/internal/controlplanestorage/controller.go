@@ -13,6 +13,8 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/wrapperspb"
+
+	"github.com/simplyblock/atlas/luks"
 )
 
 // ControllerServer serves the CSI controller service.
@@ -52,9 +54,14 @@ func (s *ControllerServer) GetCapacity(
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
+	largest := avail
+	// A new encrypted volume also takes its LUKS2 header (design §5.4).
+	if s.d.cfg.KeyStore != "" {
+		largest = max(0, avail-luks.HeaderBytes)
+	}
 	return &csi.GetCapacityResponse{
 		AvailableCapacity: avail,
-		MaximumVolumeSize: wrapperspb.Int64(avail),
+		MaximumVolumeSize: wrapperspb.Int64(largest),
 	}, nil
 }
 

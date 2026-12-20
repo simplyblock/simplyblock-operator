@@ -136,6 +136,14 @@ func (s *NodeServer) NodeStageVolume(
 	}
 	flags := req.GetVolumeCapability().GetMount().GetMountFlags()
 	if err := d.deps.Mounter.Mount(source, staging, "ext4", flags); err != nil {
+		// A mapping this call opened holds the loop device, which autoclear
+		// then never detaches, and the kubelet calls no unstage after a
+		// failed stage. It is closed here or never.
+		if key != nil {
+			if cerr := d.closeMapping(context.WithoutCancel(ctx), name); cerr != nil {
+				klog.Warningf("close %s after its mount failed: %v", mapperName(name), cerr)
+			}
+		}
 		return nil, status.Errorf(codes.Internal, "mount %s at %s: %v", source, staging, err)
 	}
 	klog.Infof("staged volume %s from %s at %s", name, source, staging)

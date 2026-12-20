@@ -19,6 +19,7 @@ import (
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"k8s.io/klog"
 )
 
 const (
@@ -162,23 +163,27 @@ func (s *SecretKeyStore) load(ctx context.Context) (map[string][]byte, error) {
 	if err != nil {
 		return nil, status.Errorf(codes.Unavailable, "read the key-encryption key Secret: %v", err)
 	}
-	if len(data) == 0 {
-		return nil, status.Error(codes.FailedPrecondition, "the key-encryption key Secret holds no key")
-	}
+	// An entry that is not a KEK is skipped rather than refused, so one bad
+	// entry added by hand cannot stop every volume from staging.
+	keks := map[string][]byte{}
 	for id, kek := range data {
-		if !kekID.MatchString(id) {
-			return nil, status.Errorf(codes.FailedPrecondition,
-				"the key-encryption key Secret holds %q, which is no <version>-<8 hex digits> ID", id)
+		switch {
+		case !kekID.MatchString(id):
+			klog.Warningf("the key-encryption key Secret holds %q, "+
+				"which is no <version>-<8 hex digits> ID, and it is ignored", id)
+		case len(kek) != kekBytes:
+			klog.Warningf("the key-encryption key %s is %d bytes, not %d, and it is ignored", id, len(kek), kekBytes)
+		default:
+			keks[id] = kek
 		}
-		if len(kek) != kekBytes {
-			return nil, status.Errorf(codes.FailedPrecondition,
-				"the key-encryption key %s is %d bytes, not %d", id, len(kek), kekBytes)
-		}
+	}
+	if len(keks) == 0 {
+		return nil, status.Error(codes.FailedPrecondition, "the key-encryption key Secret holds no valid key")
 	}
 	s.mu.Lock()
-	s.keks = data
+	s.keks = keks
 	s.mu.Unlock()
-	return data, nil
+	return keks, nil
 }
 
 func gcm(kek []byte) (cipher.AEAD, error) {

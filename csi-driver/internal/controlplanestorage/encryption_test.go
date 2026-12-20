@@ -11,6 +11,7 @@ package controlplanestorage
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -50,11 +51,18 @@ func (c *fakeCrypt) Format(_ context.Context, device string, key []byte) error {
 
 func (c *fakeCrypt) Open(_ context.Context, device, name string, key []byte) error {
 	c.opens = append(c.opens, cryptCall{device: device, name: name, key: slices.Clone(key)})
+	if c.open[name] {
+		return errors.New("Device " + name + " already exists.")
+	}
 	c.open[name] = true
 	return nil
 }
 
-func (c *fakeCrypt) Close(_ context.Context, name string) error {
+func (c *fakeCrypt) Close(ctx context.Context, name string) error {
+	// cryptsetup does not start under a canceled context.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if c.open[name] {
 		c.closes = append(c.closes, name)
 		delete(c.open, name)
@@ -443,5 +451,90 @@ func TestTheSweepZeroesTheHeader(t *testing.T) {
 	}
 	if zero, _ := headerState(t, link); !zero {
 		t.Fatal("the sweep removed an encrypted image without zeroing its header")
+	}
+}
+
+// U-176: a create interrupted with its mapping open (the plugin died during
+// mkfs, or the call was canceled) is completed by the retry, which closes
+// the mapping before it starts again.
+func TestARetriedCreateClosesTheMappingItLeftOpen(t *testing.T) {
+	t.Run("plugin died", func(t *testing.T) {
+		h := newHarness(t, 100*gib)
+		c := h.encrypt(t, &fakeKeyStore{})
+		// What the dead attempt left: an image, no metadata, the mapping open.
+		if err := os.WriteFile(h.d.imagePath("pvc-a"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c.open[mapper] = true
+		h.create(t, createReq("pvc-a", gib))
+		if c.open[mapper] || len(c.closes) != 2 {
+			t.Fatalf("closes %v, open %v, want the leftover closed before the new create", c.closes, c.open)
+		}
+	})
+	t.Run("call canceled during mkfs", func(t *testing.T) {
+		h := newHarness(t, 100*gib)
+		c := h.encrypt(t, &fakeKeyStore{})
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		h.run.hook["mkfs.ext4"] = cancel
+		_, _ = h.d.Controller().CreateVolume(ctx, createReq("pvc-a", gib))
+		if c.open[mapper] {
+			t.Fatal("a canceled create left its mapping open")
+		}
+	})
+}
+
+// failingMounter fails every mount.
+type failingMounter struct{ *mount.FakeMounter }
+
+func (failingMounter) Mount(string, string, string, []string) error {
+	return errors.New("mount: wrong fs type, bad option, bad superblock")
+}
+
+// U-177: a stage that opened the mapping and then failed to mount closes it
+// again, so the loop device detaches and the volume can be deleted.
+func TestAFailedStageMountClosesTheMapping(t *testing.T) {
+	n, c := encNodeHarness(t, &fakeKeyStore{})
+	n.d.deps.Mounter = failingMounter{n.mounter}
+	if err := n.stage(BackingLoopFile); err == nil {
+		t.Fatal("stage succeeded with a failing mount")
+	}
+	if len(c.opens) != 1 || c.open[mapper] {
+		t.Fatalf("opens %d, still open %v, want the mapping opened and closed again", len(c.opens), c.open[mapper])
+	}
+}
+
+// U-178: staging after a reboot loads dm_crypt when it is not loaded.
+func TestStageLoadsDMCrypt(t *testing.T) {
+	n, c := encNodeHarness(t, &fakeKeyStore{})
+	module := filepath.Join(n.sys, "module", "dm_crypt")
+	if err := os.RemoveAll(module); err != nil {
+		t.Fatal(err)
+	}
+	n.run.hook["modprobe"] = func() { _ = os.MkdirAll(module, 0o755) }
+	if err := n.stage(BackingLoopFile); err != nil {
+		t.Fatalf("stage: %v", err)
+	}
+	if n.run.count("modprobe") != 1 || len(c.opens) != 1 {
+		t.Fatalf("%d modprobe calls and %d opens, want dm_crypt loaded before the open",
+			n.run.count("modprobe"), len(c.opens))
+	}
+}
+
+// U-180: with encryption on, the largest volume a node offers leaves room
+// for the header, so the scheduler never places a claim CreateVolume refuses.
+func TestGetCapacityLeavesRoomForTheHeader(t *testing.T) {
+	h := newHarness(t, 10*gib)
+	h.encrypt(t, &fakeKeyStore{})
+	resp, err := h.d.Controller().GetCapacity(context.Background(), &csi.GetCapacityRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := resp.GetMaximumVolumeSize().GetValue(); got != 10*gib-luks.HeaderBytes {
+		t.Fatalf("maximum volume size %d, want %d", got, 10*gib-luks.HeaderBytes)
+	}
+	if _, err := h.d.Controller().CreateVolume(context.Background(),
+		createReq("pvc-a", resp.GetMaximumVolumeSize().GetValue())); err != nil {
+		t.Fatalf("a volume of the maximum size was refused: %v", err)
 	}
 }

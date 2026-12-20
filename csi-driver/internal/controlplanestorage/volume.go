@@ -123,7 +123,11 @@ func (s *ControllerServer) CreateVolume(
 		return d.volumeResponse(m), nil
 	}
 	// Data without metadata is what a create interrupted before its metadata
-	// leaves behind. It was never handed out, so it is started again.
+	// leaves behind, possibly with its mapping still open. It was never
+	// handed out, so it is started again.
+	if err := d.closeMapping(context.WithoutCancel(ctx), name); err != nil {
+		return nil, err
+	}
 	if err := d.removeData(name); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
