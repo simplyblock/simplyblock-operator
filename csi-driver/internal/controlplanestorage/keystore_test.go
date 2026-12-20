@@ -267,7 +267,7 @@ func volumeKey() []byte { return bytes.Repeat([]byte{0x5a, 0xa5}, 32) }
 
 // U-207.
 func TestSecretKeyStoreHoldsOnlyTheKEKsOfItsSecret(t *testing.T) {
-	ks, src := newSecretStore(map[string][]byte{kekV1: kekOf(1)})
+	ks, src := newSecretStore(map[string][]byte{kekV1: kekOf(1), "2-0000000x": kekOf(2)})
 	ctx := context.Background()
 	for _, tc := range []struct {
 		name    string
@@ -276,7 +276,8 @@ func TestSecretKeyStoreHoldsOnlyTheKEKsOfItsSecret(t *testing.T) {
 	}{
 		{"a KEK in the Secret", WrappedKey{KeyStore: SecretKeyStoreName, KeyID: kekV1}, true},
 		{"a KEK not in the Secret", WrappedKey{KeyStore: SecretKeyStoreName, KeyID: kekV2}, false},
-		{"another store's key", WrappedKey{KeyStore: fakeStore, KeyID: kekV1}, false},
+		{"a malformed entry, which may be repaired", WrappedKey{KeyStore: SecretKeyStoreName, KeyID: "2-0000000x"}, true},
+		{"another store's key, which this store cannot judge", WrappedKey{KeyStore: fakeStore, KeyID: kekV1}, true},
 	} {
 		if got, err := ks.Holds(ctx, tc.wrapped); err != nil || got != tc.want {
 			t.Errorf("%s: Holds = %v, %v, want %v", tc.name, got, err, tc.want)

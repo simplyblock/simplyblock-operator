@@ -203,11 +203,11 @@ func (d *Driver) recoverKey(
 
 func rewrappedMessage(name string, wrapped WrappedKey, recovery *recoverykey.Wrap, from string) string {
 	msg := fmt.Sprintf("Wrapped the key of control-plane volume %s under key-encryption key %s", name, wrapped.KeyID)
-	if from != "" {
-		msg += ", opened from its previous wrap under " + from + " because its newest key-encryption key is gone,"
-	}
 	if recovery != nil {
 		msg += " and recovery key " + recovery.KeyID
+	}
+	if from != "" {
+		msg += ". Its key-encryption key was gone, and the key was opened from its previous wrap under " + from
 	}
 	return msg
 }

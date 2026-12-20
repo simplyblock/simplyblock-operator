@@ -139,17 +139,18 @@ func (s *SecretKeyStore) Rewrap(ctx context.Context, volume string, wrapped Wrap
 	return rewrapped, err == nil, err
 }
 
-// Holds reads the Secret and reports whether it holds the KEK the key is
-// wrapped under.
+// Holds reads the Secret and reports whether it has an entry under the key ID
+// of the wrap, valid or not: an entry that does not load may be repaired. A
+// wrap of another store is reported as held, because this one cannot judge it.
 func (s *SecretKeyStore) Holds(ctx context.Context, wrapped WrappedKey) (bool, error) {
 	if wrapped.KeyStore != SecretKeyStoreName {
-		return false, nil
+		return true, nil
 	}
-	keks, err := s.load(ctx)
+	data, err := s.read(ctx)
 	if err != nil {
-		return false, err
+		return false, status.Errorf(codes.Unavailable, "read the key-encryption key Secret: %v", err)
 	}
-	_, ok := keks[wrapped.KeyID]
+	_, ok := data[wrapped.KeyID]
 	return ok, nil
 }
 

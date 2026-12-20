@@ -106,6 +106,7 @@ func printKey(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
+	defer clear(private)
 	meta, err := os.ReadFile(fs.Arg(0))
 	if err != nil {
 		return err
@@ -114,6 +115,7 @@ func printKey(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
+	defer clear(key)
 	_, err = stdout.Write(key)
 	return err
 }

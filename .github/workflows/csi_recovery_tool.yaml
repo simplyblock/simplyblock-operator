@@ -24,6 +24,7 @@ on:
       - "csi-driver/cmd/simplyblock-recovery/**"
       - "csi-driver/internal/recoverykey/**"
       - "csi-driver/go.mod"
+      - "csi-driver/go.sum"
       - "csi-driver/Makefile"
       - ".github/workflows/csi_recovery_tool.yaml"
   workflow_call:
@@ -55,6 +56,18 @@ jobs:
         goarch: [amd64, arm64]
 
     steps:
+      # A dispatched run skips the release's own check, and the version names
+      # the checkout and reaches the build's linker flags.
+      - name: Check the version is a release tag
+        if: inputs.version != ''
+        env:
+          RELEASE_TAG: ${{ inputs.version }}
+        run: |
+          if ! [[ "$RELEASE_TAG" =~ ^v[0-9][0-9A-Za-z.-]{0,127}$ ]]; then
+            echo "::error::The version is not a release tag such as v1.2.3."
+            exit 1
+          fi
+
       - name: Checkout repository
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
