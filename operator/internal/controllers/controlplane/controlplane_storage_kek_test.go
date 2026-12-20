@@ -69,7 +69,13 @@ func TestTheKEKSecretIsCreatedOnce(t *testing.T) {
 			t.Fatal("the KEK is all zeros")
 		}
 	}
-	if !mayDelete(s) {
+	// U-181: the Secret carries the storage driver's labels, and not the
+	// label that marks an object as the operator's to delete.
+	if mayDelete(s) {
+		t.Fatalf("labels %v mark the KEK Secret as the operator's to delete", s.Labels)
+	}
+	if s.Labels["app.kubernetes.io/part-of"] != localStorageName ||
+		s.Labels["app.kubernetes.io/managed-by"] != "simplyblock-operator" {
 		t.Fatalf("labels %v lack the storage labels", s.Labels)
 	}
 	if len(s.OwnerReferences) != 0 {

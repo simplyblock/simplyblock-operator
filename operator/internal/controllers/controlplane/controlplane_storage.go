@@ -487,12 +487,19 @@ func ensureLocalStorageKEK(ctx context.Context, c client.Client, cp *simplyblock
 	}
 	// The ID's random part tells this key apart from one created again under
 	// version 1 after the Secret was lost (design §5.9.3).
+	// It does not carry storage.simplyblock.io/managed-by, which marks an
+	// object the operator may delete.
 	secret := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: localStorageKEKSecret, Namespace: cp.Namespace},
-		Type:       corev1.SecretTypeOpaque,
-		Data:       map[string][]byte{"1-" + hex.EncodeToString(suffix): kek},
+		ObjectMeta: metav1.ObjectMeta{
+			Name: localStorageKEKSecret, Namespace: cp.Namespace,
+			Labels: map[string]string{
+				"app.kubernetes.io/managed-by": "simplyblock-operator",
+				"app.kubernetes.io/part-of":    localStorageName,
+			},
+		},
+		Type: corev1.SecretTypeOpaque,
+		Data: map[string][]byte{"1-" + hex.EncodeToString(suffix): kek},
 	}
-	markManaged(secret)
 	if err := c.Create(ctx, secret); err != nil && !apierrors.IsAlreadyExists(err) {
 		return fmt.Errorf("creating the key-encryption key Secret %s: %w", localStorageKEKSecret, err)
 	}
