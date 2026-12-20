@@ -1,0 +1,147 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
+// Tests of the cryptsetup calls, against a recording runner and a temporary
+// mapper directory, so no device is touched.
+
+package luks
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+type call struct {
+	stdin []byte
+	env   []string
+	name  string
+	args  []string
+}
+
+type recorder struct {
+	calls []call
+	out   []byte
+	code  int
+}
+
+func (r *recorder) run(_ context.Context, stdin []byte, env []string, name string, args ...string) ([]byte, int, error) {
+	r.calls = append(r.calls, call{stdin: slices.Clone(stdin), env: env, name: name, args: args})
+	return r.out, r.code, nil
+}
+
+var key = bytes.Repeat([]byte{0xa5}, 64)
+
+func argsContainKey(args []string) bool {
+	for _, a := range args {
+		if strings.Contains(a, string(key)) {
+			return true
+		}
+	}
+	return false
+}
+
+// L-10.
+func TestFormatPassesTheKeyOnStandardInput(t *testing.T) {
+	r := &recorder{}
+	l := NewWithRunner(r.run, t.TempDir())
+	if err := l.Format(context.Background(), "/var/lib/x/pvc-1.img", key); err != nil {
+		t.Fatalf("Format: %v", err)
+	}
+	if len(r.calls) != 1 {
+		t.Fatalf("%d calls, want 1", len(r.calls))
+	}
+	c := r.calls[0]
+	want := []string{"luksFormat", "--batch-mode", "--type", "luks2",
+		"--cipher", "aes-xts-plain64", "--key-size", "512", "--hash", "sha256",
+		"--pbkdf", "pbkdf2", "--pbkdf-force-iterations", "1000",
+		"--offset", "32768", "--key-file", "-", "/var/lib/x/pvc-1.img"}
+	if c.name != "cryptsetup" || !slices.Equal(c.args, want) {
+		t.Fatalf("ran %s %q, want cryptsetup %q", c.name, c.args, want)
+	}
+	if !bytes.Equal(c.stdin, key) {
+		t.Fatalf("standard input is %x, want the key", c.stdin)
+	}
+	if argsContainKey(c.args) {
+		t.Fatal("the key appears in an argument")
+	}
+	if HeaderBytes != 32768*512 {
+		t.Fatalf("HeaderBytes is %d, want the offset in bytes", HeaderBytes)
+	}
+}
+
+// L-11.
+func TestOpenDisablesTheKeyringAndUdev(t *testing.T) {
+	r := &recorder{}
+	l := NewWithRunner(r.run, t.TempDir())
+	if err := l.Open(context.Background(), "/dev/loop3", "controlplane-storage-pvc-1", key); err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	c := r.calls[0]
+	want := []string{"open", "--type", "luks2", "--disable-keyring", "--key-file", "-",
+		"/dev/loop3", "controlplane-storage-pvc-1"}
+	if !slices.Equal(c.args, want) {
+		t.Fatalf("args %q, want %q", c.args, want)
+	}
+	if !bytes.Equal(c.stdin, key) || argsContainKey(c.args) {
+		t.Fatal("the key is not passed on standard input alone")
+	}
+	if !slices.Contains(c.env, "DM_DISABLE_UDEV=1") {
+		t.Fatalf("environment %q lacks DM_DISABLE_UDEV=1", c.env)
+	}
+}
+
+// L-12.
+func TestCloseOfAMappingNotOpenRunsNothing(t *testing.T) {
+	r := &recorder{}
+	dir := t.TempDir()
+	l := NewWithRunner(r.run, dir)
+	ctx := context.Background()
+
+	open, err := l.IsOpen("m")
+	if err != nil || open {
+		t.Fatalf("IsOpen of a missing mapping = %v, %v", open, err)
+	}
+	if err := l.Close(ctx, "m"); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if len(r.calls) != 0 {
+		t.Fatalf("Close of a mapping not open ran %v", r.calls)
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "m"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if open, err := l.IsOpen("m"); err != nil || !open {
+		t.Fatalf("IsOpen of a present mapping = %v, %v", open, err)
+	}
+	if got := l.MapperPath("m"); got != filepath.Join(dir, "m") {
+		t.Fatalf("MapperPath = %s", got)
+	}
+	if err := l.Close(ctx, "m"); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if len(r.calls) != 1 || !slices.Equal(r.calls[0].args, []string{"close", "m"}) {
+		t.Fatalf("Close ran %v, want cryptsetup close m", r.calls)
+	}
+	if !slices.Contains(r.calls[0].env, "DM_DISABLE_UDEV=1") {
+		t.Fatalf("close environment %q lacks DM_DISABLE_UDEV=1", r.calls[0].env)
+	}
+}
+
+// L-13.
+func TestAFailedCryptsetupReturnsItsOutput(t *testing.T) {
+	r := &recorder{out: []byte("Device /dev/loop3 is not a valid LUKS device.\n"), code: 1}
+	l := NewWithRunner(r.run, t.TempDir())
+	err := l.Open(context.Background(), "/dev/loop3", "m", key)
+	if err == nil || !strings.Contains(err.Error(), "not a valid LUKS device") {
+		t.Fatalf("Open = %v, want an error carrying cryptsetup's output", err)
+	}
+	if strings.Contains(err.Error(), string(key)) {
+		t.Fatal("the error carries the key")
+	}
+}
