@@ -221,3 +221,43 @@ func TestSecretKeyStoreSkipsAMalformedEntry(t *testing.T) {
 		t.Fatalf("Key under the malformed entry = %v, want FailedPrecondition", err)
 	}
 }
+
+// U-199: Rewrap moves a key under the newest KEK, and reports an unchanged
+// key once it is there.
+func TestSecretKeyStoreRewrapsUnderTheNewestKEK(t *testing.T) {
+	ks, src := newSecretStore(map[string][]byte{kekV1: kekOf(1)})
+	ctx := context.Background()
+	key, w1, err := ks.NewKey(ctx, "pvc-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src.data[kekV2] = kekOf(2)
+	w2, changed, err := ks.Rewrap(ctx, "pvc-a", w1)
+	if err != nil || !changed || w2.KeyID != kekV2 {
+		t.Fatalf("Rewrap = %s, %v, %v, want a change to %s", w2.KeyID, changed, err, kekV2)
+	}
+	if got, err := ks.Key(ctx, "pvc-a", w2); err != nil || !bytes.Equal(got, key) {
+		t.Fatalf("the rewrapped key opens to another key (%v)", err)
+	}
+	w3, changed, err := ks.Rewrap(ctx, "pvc-a", w2)
+	if err != nil || changed || !bytes.Equal(w3.Wrapped, w2.Wrapped) {
+		t.Fatalf("a second Rewrap changed %v (%v)", changed, err)
+	}
+}
+
+// U-200: Wrap wraps a key the store did not create under the newest KEK,
+// bound to its volume.
+func TestSecretKeyStoreWrapsAnOutsideKey(t *testing.T) {
+	ks, _ := newSecretStore(map[string][]byte{kekV1: kekOf(1), kekV2: kekOf(2)})
+	ctx := context.Background()
+	w, err := ks.Wrap(ctx, "pvc-a", volumeKey())
+	if err != nil || w.KeyID != kekV2 {
+		t.Fatalf("Wrap = %s, %v, want %s", w.KeyID, err, kekV2)
+	}
+	if got, err := ks.Key(ctx, "pvc-a", w); err != nil || !bytes.Equal(got, volumeKey()) {
+		t.Fatalf("Key = %v, want the wrapped key", err)
+	}
+	if _, err := ks.Key(ctx, "pvc-b", w); err == nil {
+		t.Fatal("a key wrapped for pvc-a opened as pvc-b")
+	}
+}

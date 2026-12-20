@@ -82,7 +82,15 @@ func (d *Driver) createEncrypted(ctx context.Context, ks KeyStore, m *volumeMeta
 	if err != nil {
 		return err
 	}
+	defer clear(key)
 	m.Encryption = &wrapped
+	if r := d.deps.Recovery; r != nil {
+		sealed, err := r.Seal(m.Name, key)
+		if err != nil {
+			return status.Error(codes.Internal, err.Error())
+		}
+		m.Recovery = &sealed
+	}
 	img := d.imagePath(m.Name)
 	if err := d.run(ctx, "fallocate", "-l", strconv.FormatInt(imageSize(*m), 10), img); err != nil {
 		return err

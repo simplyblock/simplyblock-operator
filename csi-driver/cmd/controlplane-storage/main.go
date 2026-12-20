@@ -19,6 +19,7 @@ import (
 	"os"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
@@ -41,6 +42,11 @@ import (
 var version = "dev"
 
 func main() {
+	// The recovery commands run outside the cluster (design §5.9.4).
+	if len(os.Args) > 1 && os.Args[1] == "recovery" {
+		os.Exit(recovery(os.Args[2:], os.Stdout, os.Stderr))
+	}
+
 	cfg := controlplanestorage.Config{Version: version}
 	endpoint := flag.String("endpoint", "unix:///csi/csi.sock", "CSI endpoint")
 	flag.StringVar(&cfg.NodeID, "node-id", "", "This node's name, its topology value and identity")
@@ -54,6 +60,10 @@ func main() {
 		"The key store new volumes are encrypted with: Secret, or empty for no encryption")
 	kekSecret := flag.String("kek-secret", "simplyblock-controlplane-storage-kek",
 		"The Secret in --allowed-namespace holding the key-encryption keys")
+	recoveryKey := flag.String("recovery-key", "",
+		"The public recovery key, in base64, every volume key is also sealed under, or empty")
+	recoverySecret := flag.String("recovery-secret", "simplyblock-controlplane-storage-recovery",
+		"The Secret in --allowed-namespace a recovery puts the private recovery key in")
 
 	klog.InitFlags(nil)
 	if err := flag.Set("logtostderr", "true"); err != nil {
@@ -65,16 +75,25 @@ func main() {
 		klog.Errorf("invalid configuration: %v", err)
 		os.Exit(2)
 	}
+	var recoveryPublic *controlplanestorage.RecoveryKey
+	if *recoveryKey != "" {
+		var err error
+		if recoveryPublic, err = controlplanestorage.ParseRecoveryKey(*recoveryKey); err != nil {
+			klog.Errorf("invalid --recovery-key: %v", err)
+			os.Exit(2)
+		}
+	}
 	if err := os.MkdirAll(cfg.Root, 0o700); err != nil {
 		klog.Exitf("create %s: %v", cfg.Root, err)
 	}
 
 	deps := controlplanestorage.Deps{
-		FS:      controlplanestorage.HostFS{},
-		Run:     blockdev.Exec,
-		Loops:   controlplanestorage.HostLoops(loopdev.New()),
-		Mounter: mount.New(""),
-		Crypt:   luks.New(),
+		FS:       controlplanestorage.HostFS{},
+		Run:      blockdev.Exec,
+		Loops:    controlplanestorage.HostLoops(loopdev.New()),
+		Mounter:  mount.New(""),
+		Crypt:    luks.New(),
+		Recovery: recoveryPublic,
 	}
 	kube, err := kubeClient()
 	if err != nil {
@@ -108,11 +127,25 @@ func main() {
 				}
 				return s.Data, nil
 			})}
+		deps.RecoveryPrivateKey = func(ctx context.Context) ([]byte, error) {
+			s, err := secrets.Get(ctx, *recoverySecret, metav1.GetOptions{})
+			if apierrors.IsNotFound(err) {
+				return nil, nil
+			}
+			if err != nil {
+				return nil, err
+			}
+			return s.Data["privateKey"], nil
+		}
 	}
 	d := controlplanestorage.New(cfg, deps)
-	klog.Infof("%s %s serving node %s from %s, reserve %d%%, claims from namespace %s, key store %q",
+	recoveryID := ""
+	if recoveryPublic != nil {
+		recoveryID = recoveryPublic.ID()
+	}
+	klog.Infof("%s %s serving node %s from %s, reserve %d%%, claims from namespace %s, key store %q, recovery key %q",
 		controlplanestorage.DriverName, version, cfg.NodeID, cfg.Root, cfg.ReservePercent, cfg.AllowedNamespace,
-		cfg.KeyStore)
+		cfg.KeyStore, recoveryID)
 
 	server := csicommon.NewNonBlockingGRPCServer()
 	server.Start(*endpoint, d.Identity(), d.Controller(), d.Node())

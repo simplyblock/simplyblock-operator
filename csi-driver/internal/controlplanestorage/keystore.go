@@ -62,6 +62,12 @@ type KeyStore interface {
 	// Key unwraps the volume key of the named volume. A key wrapped for
 	// another volume is refused.
 	Key(ctx context.Context, volume string, wrapped WrappedKey) ([]byte, error)
+	// Wrap wraps a volume key the store did not create, recovered from its
+	// recovery copy, under the store's newest key-encryption key.
+	Wrap(ctx context.Context, volume string, key []byte) (WrappedKey, error)
+	// Rewrap returns the volume key wrapped under the store's newest
+	// key-encryption key, and false when it already is.
+	Rewrap(ctx context.Context, volume string, wrapped WrappedKey) (WrappedKey, bool, error)
 }
 
 // SecretKeyStore wraps volume keys with AES-256-GCM under the KEKs of one
@@ -89,6 +95,50 @@ func (s *SecretKeyStore) NewKey(ctx context.Context, volume string) ([]byte, Wra
 	if err != nil {
 		return nil, WrappedKey{}, err
 	}
+	key := make([]byte, volumeKeyBytes)
+	if _, err := rand.Read(key); err != nil {
+		return nil, WrappedKey{}, status.Errorf(codes.Internal, "draw a volume key: %v", err)
+	}
+	wrapped, err := seal(keks, newest(keks), volume, key)
+	if err != nil {
+		return nil, WrappedKey{}, err
+	}
+	return key, wrapped, nil
+}
+
+// Wrap reads the Secret and wraps a key under the KEK with the highest
+// version.
+func (s *SecretKeyStore) Wrap(ctx context.Context, volume string, key []byte) (WrappedKey, error) {
+	keks, err := s.load(ctx)
+	if err != nil {
+		return WrappedKey{}, err
+	}
+	return seal(keks, newest(keks), volume, key)
+}
+
+// Rewrap reads the Secret and, when the key is wrapped under another KEK than
+// the one with the highest version, opens it and wraps it under that one.
+func (s *SecretKeyStore) Rewrap(ctx context.Context, volume string, wrapped WrappedKey) (WrappedKey, bool, error) {
+	keks, err := s.load(ctx)
+	if err != nil {
+		return WrappedKey{}, false, err
+	}
+	id := newest(keks)
+	if wrapped.KeyStore == SecretKeyStoreName && wrapped.KeyID == id {
+		return wrapped, false, nil
+	}
+	key, err := s.Key(ctx, volume, wrapped)
+	if err != nil {
+		return WrappedKey{}, false, err
+	}
+	defer clear(key)
+	rewrapped, err := seal(keks, id, volume, key)
+	return rewrapped, err == nil, err
+}
+
+// newest is the ID of the KEK with the highest version, the larger ID when two
+// share a version.
+func newest(keks map[string][]byte) string {
 	id, version := "", 0
 	for candidate := range keks {
 		v, _ := strconv.Atoi(kekID.FindStringSubmatch(candidate)[1])
@@ -96,19 +146,21 @@ func (s *SecretKeyStore) NewKey(ctx context.Context, volume string) ([]byte, Wra
 			id, version = candidate, v
 		}
 	}
-	key := make([]byte, volumeKeyBytes)
-	if _, err := rand.Read(key); err != nil {
-		return nil, WrappedKey{}, status.Errorf(codes.Internal, "draw a volume key: %v", err)
-	}
+	return id
+}
+
+// seal wraps key with AES-256-GCM under the KEK id, with a random nonce and
+// the volume's name as associated data.
+func seal(keks map[string][]byte, id, volume string, key []byte) (WrappedKey, error) {
 	aead, err := gcm(keks[id])
 	if err != nil {
-		return nil, WrappedKey{}, err
+		return WrappedKey{}, err
 	}
 	nonce := make([]byte, aead.NonceSize())
 	if _, err := rand.Read(nonce); err != nil {
-		return nil, WrappedKey{}, status.Errorf(codes.Internal, "draw a nonce: %v", err)
+		return WrappedKey{}, status.Errorf(codes.Internal, "draw a nonce: %v", err)
 	}
-	return key, WrappedKey{
+	return WrappedKey{
 		KeyStore: SecretKeyStoreName,
 		KeyID:    id,
 		Wrapped:  aead.Seal(nonce, nonce, key, []byte(volume)),

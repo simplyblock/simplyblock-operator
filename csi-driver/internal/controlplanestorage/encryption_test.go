@@ -95,6 +95,17 @@ func (k fakeKeyStore) Key(_ context.Context, _ string, w WrappedKey) ([]byte, er
 	return reversed(w.Wrapped), nil
 }
 
+func (k fakeKeyStore) Wrap(_ context.Context, _ string, key []byte) (WrappedKey, error) {
+	if k.err != nil {
+		return WrappedKey{}, k.err
+	}
+	return WrappedKey{KeyStore: fakeStore, KeyID: "1-00000001", Wrapped: reversed(key)}, nil
+}
+
+func (k fakeKeyStore) Rewrap(_ context.Context, _ string, w WrappedKey) (WrappedKey, bool, error) {
+	return w, false, k.err
+}
+
 func reversed(b []byte) []byte {
 	r := slices.Clone(b)
 	slices.Reverse(r)
@@ -536,5 +547,34 @@ func TestGetCapacityLeavesRoomForTheHeader(t *testing.T) {
 	if _, err := h.d.Controller().CreateVolume(context.Background(),
 		createReq("pvc-a", resp.GetMaximumVolumeSize().GetValue())); err != nil {
 		t.Fatalf("a volume of the maximum size was refused: %v", err)
+	}
+}
+
+// U-182: with a recovery key configured, CreateVolume records a recovery copy
+// under that key, which the private half opens to the key the volume was
+// formatted with.
+func TestCreateVolumeRecordsARecoveryCopy(t *testing.T) {
+	h := newHarness(t, 100*gib)
+	c := h.encrypt(t, &fakeKeyStore{})
+	private, public := recoveryPair(t)
+	h.d.deps.Recovery = public
+	h.create(t, createReq("pvc-a", gib))
+	m := readMetaOf(t, h.d)
+	if m.Recovery == nil || m.Recovery.KeyID != public.ID() {
+		t.Fatalf("recovery copy %+v, want one under %s", m.Recovery, public.ID())
+	}
+	key, err := OpenRecovery(private, "pvc-a", *m.Recovery)
+	if err != nil || !bytes.Equal(key, c.formats[0].key) {
+		t.Fatalf("the recovery copy opens to another key (%v)", err)
+	}
+}
+
+// U-183: without a recovery key, CreateVolume records no recovery copy.
+func TestCreateVolumeWithoutARecoveryKeyRecordsNoCopy(t *testing.T) {
+	h := newHarness(t, 100*gib)
+	h.encrypt(t, &fakeKeyStore{})
+	h.create(t, createReq("pvc-a", gib))
+	if m := readMetaOf(t, h.d); m.Recovery != nil {
+		t.Fatalf("recovery copy %+v without a recovery key", m.Recovery)
 	}
 }

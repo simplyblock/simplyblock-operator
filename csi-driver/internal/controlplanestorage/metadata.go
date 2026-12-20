@@ -41,6 +41,9 @@ type volumeMeta struct {
 	// Encryption is the wrapped volume key of an encrypted volume, and nil
 	// for a volume stored in plain form (design §5.9).
 	Encryption *WrappedKey `json:"encryption,omitempty"`
+	// Recovery is the volume key sealed under the recovery key, when one was
+	// configured (design §5.9.4).
+	Recovery *RecoveryWrap `json:"recovery,omitempty"`
 }
 
 func (d *Driver) metaPath(name string) string {

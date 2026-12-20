@@ -48,13 +48,19 @@ func leftoverMessage(name string) string {
 	return fmt.Sprintf("Deleted control-plane volume %s, which no PersistentVolume on this node describes", name)
 }
 
-// RunSweeps sweeps at once and then every interval until ctx is done. A
-// failed sweep is logged and the next one tries again.
+// RunSweeps sweeps and runs the rewrap pass (design §5.9.5) at once and then
+// every interval until ctx is done. A failed pass is logged and the next one
+// tries again.
 func (d *Driver) RunSweeps(ctx context.Context, interval time.Duration) {
 	for {
 		sweepCtx, cancel := context.WithTimeout(ctx, sweepTimeout)
 		if _, err := d.Sweep(sweepCtx); err != nil {
 			klog.Errorf("sweep of %s: %v", d.cfg.Root, err)
+		}
+		cancel()
+		rewrapCtx, cancel := context.WithTimeout(ctx, sweepTimeout)
+		if _, err := d.Rewrap(rewrapCtx); err != nil {
+			klog.Errorf("rewrap of %s: %v", d.cfg.Root, err)
 		}
 		cancel()
 		select {
