@@ -181,11 +181,6 @@ func TestClientSetClusterBackupConfigSendsTheLocation(t *testing.T) {
 	}
 }
 
-// The control plane answers 202 when the request starts a backup store change
-// (a first store, or a different one) and 204 when it changes nothing (the
-// cluster's own store, or the change already in progress). A caller that sends
-// its desired store on every pass reads the difference as "this pass started
-// it", and reports the change once rather than on every pass.
 // A store behind a private CA: the bundle travels as the PEM text, and a store
 // without one sends no ca_bundle key, so an older control plane is not handed
 // a field it would refuse.
@@ -230,6 +225,11 @@ func TestClientSetClusterBackupConfigSendsTheCABundle(t *testing.T) {
 	}
 }
 
+// The control plane answers 202 when the request starts a backup store change
+// (a first store, or a different one) and 204 when it changes nothing (the
+// cluster's own store, or the change already in progress). A caller that sends
+// its desired store on every pass reads the difference as "this pass started
+// it," and reports the change once rather than on every pass.
 func TestClientSetClusterBackupConfigReportsWhetherItStartedAChange(t *testing.T) {
 	for _, tc := range []struct {
 		status  int

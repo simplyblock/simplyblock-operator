@@ -76,7 +76,7 @@ func TestRecordBackupConfigSendsAndReportsOnSuccess(t *testing.T) {
 }
 
 // Every pass sends spec.backup, and every pass after the one that set it is
-// answered "nothing changed". That is no news, so it is no event.
+// answered "nothing changed." That is no news, so it is no event.
 func TestRecordBackupConfigTheSameStoreAgainIsSilent(t *testing.T) {
 	api := &fakeControlPlane{
 		cluster: func(string) (atlascp.Cluster, error) {
@@ -116,8 +116,14 @@ func TestRecordBackupConfigReportsAStartedMoveOnce(t *testing.T) {
 	if rec.typeFor(BackupStoreChangeStarted) != "Normal" {
 		t.Fatalf("BackupStoreChangeStarted type = %q, want Normal", rec.typeFor(BackupStoreChangeStarted))
 	}
-	if note := rec.noteFor(BackupStoreChangeStarted); !strings.Contains(note, "backups") {
+	note := rec.noteFor(BackupStoreChangeStarted)
+	if !strings.Contains(note, "backups") {
 		t.Errorf("BackupStoreChangeStarted note = %q, want it to name the new bucket", note)
+	}
+	// A new CA or new keys for the same bucket are a store change too, and
+	// nothing is copied for one.
+	if strings.Contains(note, "are copied there") {
+		t.Errorf("BackupStoreChangeStarted note = %q claims a copy for every change", note)
 	}
 	if rec.has(BackupConfigured) {
 		t.Error("a store move was reported as a first store")
@@ -228,8 +234,8 @@ func withBackupCA(secret string) func(*simplyblockv1alpha2.StorageCluster) {
 	}
 }
 
-func caSecret(name string, data map[string][]byte) *corev1.Secret {
-	return &corev1.Secret{ObjectMeta: objectMeta(name), Data: data}
+func caSecret(data map[string][]byte) *corev1.Secret {
+	return &corev1.Secret{ObjectMeta: objectMeta("s3-ca"), Data: data}
 }
 
 // A store behind a private CA: the PEM in the referenced Secret's ca.crt is
@@ -247,7 +253,7 @@ func TestRecordBackupConfigSendsTheCABundle(t *testing.T) {
 	rec := &recorder{}
 	r := newClusterReconciler(t, api, rec,
 		newTestCluster(withBackupCA("s3-ca")),
-		caSecret("s3-ca", map[string][]byte{"ca.crt": bundle}))
+		caSecret(map[string][]byte{"ca.crt": bundle}))
 
 	reconcileCluster(t, r, 1)
 
@@ -288,8 +294,13 @@ func TestRecordBackupConfigUnusableCASecretIsReportedAsWarning(t *testing.T) {
 		want   string
 	}{
 		{name: "missing", want: `"s3-ca"`},
-		{name: "no ca.crt", secret: caSecret("s3-ca", map[string][]byte{"tls.crt": []byte("x")}), want: "ca.crt"},
-		{name: "not PEM", secret: caSecret("s3-ca", map[string][]byte{"ca.crt": []byte("not a certificate")}), want: "ca.crt"},
+		{name: "no ca.crt", secret: caSecret(map[string][]byte{"tls.crt": []byte("x")}), want: "ca.crt"},
+		{name: "not PEM", secret: caSecret(map[string][]byte{"ca.crt": []byte("not a certificate")}), want: "ca.crt"},
+		// The control plane rejects a bundle with any block it cannot parse,
+		// so a good certificate in front of a bad one is no excuse.
+		{name: "one bad block", secret: caSecret(map[string][]byte{"ca.crt": append(
+			mustTestCA(t), []byte("-----BEGIN CERTIFICATE-----\nbm90IGEgY2VydA==\n-----END CERTIFICATE-----\n")...)}),
+			want: "ca.crt"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sends := 0
@@ -312,8 +323,12 @@ func TestRecordBackupConfigUnusableCASecretIsReportedAsWarning(t *testing.T) {
 			if rec.typeFor(BackupCredentialsError) != corev1.EventTypeWarning {
 				t.Fatalf("BackupCredentialsError type = %q, want Warning", rec.typeFor(BackupCredentialsError))
 			}
-			if note := rec.noteFor(BackupCredentialsError); !strings.Contains(note, tc.want) {
+			note := rec.noteFor(BackupCredentialsError)
+			if !strings.Contains(note, tc.want) {
 				t.Errorf("BackupCredentialsError note = %q, want it to name %s", note, tc.want)
+			}
+			if strings.Contains(note, "credentials") {
+				t.Errorf("BackupCredentialsError note = %q blames the credentials for the CA", note)
 			}
 			if sends != 0 {
 				t.Errorf("the control plane was sent %d configs, want none", sends)

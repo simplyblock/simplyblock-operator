@@ -132,6 +132,8 @@ spec:
                       rule: '!(has(self.credentialsSecretRef) && has(self.credentials))'
                     - message: caBundleSecretRef requires an https endpoint
                       rule: '!has(self.caBundleSecretRef) || url(self.endpoint).getScheme() == ''https'''
+                    - message: caBundleSecretRef.name is required
+                      rule: '!has(self.caBundleSecretRef) || (has(self.caBundleSecretRef.name) && size(self.caBundleSecretRef.name) > 0)'
                 clientDataIfname:
                   type: string
                   x-kubernetes-validations:

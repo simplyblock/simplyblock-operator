@@ -149,6 +149,19 @@ func TestBackupStoreCABundleNeedsHTTPS(t *testing.T) {
 	}
 }
 
+func TestBackupStoreCABundleNeedsASecretName(t *testing.T) {
+	apiClient := apiServer(t)
+	store := &simplyblockv1alpha2.BackupStoreSpec{
+		Endpoint:          "https://s3.internal.example:9000",
+		Bucket:            "backups",
+		CABundleSecretRef: &corev1.LocalObjectReference{},
+		Credentials: &simplyblockv1alpha2.BackupCredentials{
+			Source: simplyblockv1alpha2.BackupCredentialsSourceProviderChain,
+		},
+	}
+	wantRejected(t, create(t, apiClient, clusterWithBackup(store)), "caBundleSecretRef.name is required")
+}
+
 // TestStorageClusterBackupCannotBeClearedOnceSet pins spec.backup's one CEL
 // rule: a cluster created without a store gains one by acquiring the field,
 // which is the once-set transition this is for, and the field can then never

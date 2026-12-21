@@ -21,7 +21,9 @@ package cluster
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"time"
@@ -1196,7 +1198,7 @@ func (r *StorageClusterReconciler) creationParams(
 	if err != nil {
 		r.Recorder.Eventf(cluster, nil, corev1.EventTypeWarning,
 			BackupCredentialsError, BackupCredentialsError,
-			"The backup credentials could not be resolved: %v", err)
+			"The backup configuration could not be resolved: %v", err)
 		return atlascp.CreateClusterParams{}, err
 	}
 
@@ -1360,10 +1362,30 @@ func (r *StorageClusterReconciler) backupCABundle(
 	if !ok {
 		return "", fmt.Errorf("secret %q has no %s", ref.Name, backupCABundleKey)
 	}
-	if _, err := atlascp.ParseCABundle(bundle); err != nil {
+	if err := everyCertificateParses(bundle); err != nil {
 		return "", fmt.Errorf("secret %q %s: %w", ref.Name, backupCABundleKey, err)
 	}
 	return string(bundle), nil
+}
+
+// everyCertificateParses is stricter than x509.CertPool, which skips a block it
+// cannot parse: the control plane refuses a bundle with any such block.
+func everyCertificateParses(bundle []byte) error {
+	if _, err := atlascp.ParseCABundle(bundle); err != nil {
+		return err
+	}
+	for rest := bundle; ; {
+		var block *pem.Block
+		if block, rest = pem.Decode(rest); block == nil {
+			return nil
+		}
+		if block.Type != "CERTIFICATE" {
+			continue
+		}
+		if _, err := x509.ParseCertificate(block.Bytes); err != nil {
+			return fmt.Errorf("a certificate in the bundle does not parse: %w", err)
+		}
+	}
 }
 
 // recordBackupConfig sends spec.backup to the control plane on every pass.
@@ -1376,7 +1398,7 @@ func (r *StorageClusterReconciler) backupCABundle(
 // BackupConfigured, an edited one on a cluster that already has a store as
 // BackupStoreChangeStarted, the control plane then moving the store in the
 // background (status.tasks shows the move). A control plane that predates
-// moves answers a first store as "nothing changed", which reading -- taken
+// moves answers a first store as "nothing changed," which reading -- taken
 // before the send -- tells apart: the cluster had no store, so this send set
 // it.
 //
@@ -1396,7 +1418,7 @@ func (r *StorageClusterReconciler) recordBackupConfig(
 	if err != nil {
 		r.Recorder.Eventf(cluster, nil, corev1.EventTypeWarning,
 			BackupCredentialsError, BackupCredentialsError,
-			"The backup credentials could not be resolved: %v", err)
+			"The backup configuration could not be resolved: %v", err)
 		return
 	}
 	if backup == nil {
@@ -1414,8 +1436,8 @@ func (r *StorageClusterReconciler) recordBackupConfig(
 	switch {
 	case started && reading.BackupConfigured:
 		r.Recorder.Eventf(cluster, nil, corev1.EventTypeNormal, BackupStoreChangeStarted, BackupStoreChangeStarted,
-			"moving the backup store to bucket %s: the objects of the old bucket are copied there, and "+
-				"backups, restores, and deletes wait until the move ends; the old bucket is left as it is",
+			"changing the backup store to bucket %s: backups, restores, and deletes wait until the "+
+				"change ends; objects are copied only when the bucket changes, and the old bucket is left as it is",
 			backup.BucketName)
 	case started || !reading.BackupConfigured:
 		r.Recorder.Eventf(cluster, nil, corev1.EventTypeNormal, BackupConfigured, BackupConfigured,
