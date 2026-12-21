@@ -7,7 +7,7 @@
 
 **Mutation.** 256 GiB RAM, 200 GiB already in huge pages, 40 GiB available
 
-**Expected.** **Contested.** `minHugePagesSize: 200G` and no arithmetic against the 40 GiB left. See §14, gap G-16
+**Expected.** **Contested.** `minHugePagesSize: 200Gi` and no arithmetic against the 40 GiB left. See §14, gap G-16
 
 **Harness.** `CM`
 

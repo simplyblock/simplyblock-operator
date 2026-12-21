@@ -7,7 +7,7 @@ metadata:
   name: discovered-discover-size-03
 spec:
   cluster:
-    minHugePagesSize: 256G
+    minHugePagesSize: 256Gi
     name: discovered-discover-size-03-cluster
     vcpuCount: 19
   nodeSets:

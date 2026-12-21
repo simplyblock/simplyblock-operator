@@ -12,6 +12,7 @@ package webhook
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	admissionv1 "k8s.io/api/admission/v1"
@@ -174,6 +175,76 @@ func TestUpdatingTheOnlyClusterIsAdmitted(t *testing.T) {
 
 	if !response.Allowed {
 		t.Fatalf("an update to the only cluster of a namespace was refused: %s",
+			response.Result.Message)
+	}
+}
+
+// minHugePagesSize is immutable, so a value that is not a size has to be refused
+// when the cluster is created: afterwards it can only be deleted.
+func TestACreateWithAHugePagesSizeThatIsNotASizeIsRefused(t *testing.T) {
+	scheme := newClusterScheme(t)
+	validator := &StorageClusterValidator{
+		Client:  fake.NewClientBuilder().WithScheme(scheme).Build(),
+		Decoder: admission.NewDecoder(scheme),
+	}
+
+	for _, size := range []string{"16", "16G", "16Gi"} {
+		cluster := clusterAt("cluster1", "first")
+		cluster.Spec.MinHugePagesSize = size
+		response := validator.Handle(context.Background(),
+			clusterRequest(t, admissionv1.Create, cluster))
+		if !response.Allowed {
+			t.Errorf("minHugePagesSize %q was refused: %s", size, response.Result.Message)
+		}
+	}
+
+	cluster := clusterAt("cluster1", "first")
+	cluster.Spec.MinHugePagesSize = notASize
+	response := validator.Handle(context.Background(),
+		clusterRequest(t, admissionv1.Create, cluster))
+	if response.Allowed {
+		t.Fatal("a cluster whose minHugePagesSize is not a size was admitted")
+	}
+	if !strings.Contains(response.Result.Message, `spec.minHugePagesSize is "16 gigs"`) {
+		t.Errorf("the refusal does not name the field and its value: %s", response.Result.Message)
+	}
+}
+
+// notASize is a minHugePagesSize somebody might write and nothing reads as one.
+const notASize = "16 gigs"
+
+// The field cannot change once it is set, and a cluster created without it can
+// still be given one. That update is the value's one chance too, so it is
+// checked like a create. A value the cluster already carries is not: refusing
+// it would refuse every other edit of a cluster admitted before the check.
+func TestAnUpdateThatFirstStatesAHugePagesSizeIsChecked(t *testing.T) {
+	scheme := newClusterScheme(t)
+	validator := &StorageClusterValidator{
+		Client:  fake.NewClientBuilder().WithScheme(scheme).Build(),
+		Decoder: admission.NewDecoder(scheme),
+	}
+	update := func(was, stated string) admission.Response {
+		old, cluster := clusterAt("cluster1", "first"), clusterAt("cluster1", "first")
+		old.Spec.MinHugePagesSize, cluster.Spec.MinHugePagesSize = was, stated
+		encoded, err := json.Marshal(old)
+		if err != nil {
+			t.Fatalf("encode the old cluster: %v", err)
+		}
+		request := clusterRequest(t, admissionv1.Update, cluster)
+		request.OldObject = runtime.RawExtension{Raw: encoded}
+		return validator.Handle(context.Background(), request)
+	}
+
+	if response := update("", notASize); response.Allowed {
+		t.Error("an update that first states a value that is not a size was admitted")
+	} else if !strings.Contains(response.Result.Message, "spec.minHugePagesSize") {
+		t.Errorf("the refusal does not name the field: %s", response.Result.Message)
+	}
+	if response := update("", "32Gi"); !response.Allowed {
+		t.Errorf("an update that first states 32Gi was refused: %s", response.Result.Message)
+	}
+	if response := update(notASize, notASize); !response.Allowed {
+		t.Errorf("an edit of a cluster that already carries the value was refused: %s",
 			response.Result.Message)
 	}
 }

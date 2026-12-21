@@ -7,7 +7,7 @@ metadata:
   name: discovered-discover-size-16
 spec:
   cluster:
-    minHugePagesSize: 200G
+    minHugePagesSize: 200Gi
     name: discovered-discover-size-16-cluster
   nodeSets:
   - groups:

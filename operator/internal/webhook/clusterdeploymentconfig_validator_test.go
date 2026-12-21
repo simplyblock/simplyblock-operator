@@ -492,3 +492,30 @@ func TestApprovingASuperclusterChecksTheStripePerMember(t *testing.T) {
 	short.Spec.NodeSets = append(short.Spec.NodeSets, lone)
 	mustDeny(t, approve(t, existing, short), "lone")
 }
+
+// The document's minHugePagesSize is copied into the StorageCluster it creates,
+// which is refused with a value that is not a size. Approval is the last moment
+// the document can still be corrected, so it is refused there, for the cluster's
+// own value and for a node set's override alike.
+func TestApprovingIsRefusedWhenAHugePagesSizeIsNotASize(t *testing.T) {
+	workers := []client.Object{testWorker("worker-1")}
+
+	sized := testConfig()
+	sized.Spec.Cluster.MinHugePagesSize = "16Gi"
+	mustAllow(t, approve(t, workers, sized))
+
+	wrong := testConfig()
+	wrong.Spec.Cluster.MinHugePagesSize = notASize
+	mustDeny(t, approve(t, workers, wrong), `spec.cluster.minHugePagesSize is "16 gigs"`)
+
+	override := testConfig()
+	override.Spec.NodeSets[0].Cluster = &simplyblockv1alpha2.NodeSetClusterOverrides{
+		MinHugePagesSize: "lots",
+	}
+	mustDeny(t, approve(t, workers, override), "node set rack-b", `minHugePagesSize is "lots"`)
+
+	// A draft is still admitted on its structure alone.
+	draft := testConfig()
+	draft.Spec.Cluster.MinHugePagesSize = notASize
+	mustAllow(t, review(t, nil, admissionv1.Create, nil, draft))
+}

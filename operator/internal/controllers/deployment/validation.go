@@ -86,6 +86,14 @@ func (r *ClusterDeploymentConfigReconciler) validate(
 		})
 	}
 
+	// One finding for all of them: an event is raised once per reason, and a
+	// second value that is not a size would otherwise go unreported.
+	if sizes := HugePagesSizeProblems(config); len(sizes) > 0 {
+		findings = append(findings, finding{
+			reason: InvalidHugePagesSize, message: strings.Join(sizes, "; "),
+		})
+	}
+
 	if found := r.groupsWithoutDevices(config); len(found) > 0 {
 		findings = append(findings, finding{
 			reason: DeviceNotFound,
@@ -651,4 +659,28 @@ func groupsWithNetworkAttachments(config *simplyblockv1alpha2.ClusterDeploymentC
 		}
 	}
 	return attached
+}
+
+// HugePagesSizeProblems reports every minHugePagesSize of the document that does
+// not read as a size: the cluster's own, and each node set's override.
+//
+// Admission and the controller's validation both read it. The field is copied
+// into the StorageCluster the document creates, which is refused with such a
+// value, and by then the document is approved and cannot be corrected.
+func HugePagesSizeProblems(config *simplyblockv1alpha2.ClusterDeploymentConfig) []string {
+	var problems []string
+	if template := config.Spec.Cluster; template != nil && template.MinHugePagesSize != "" {
+		if _, err := utils.ParseHugePagesSize(template.MinHugePagesSize); err != nil {
+			problems = append(problems, fmt.Sprintf("spec.cluster.%v", err))
+		}
+	}
+	for _, set := range config.Spec.NodeSets {
+		if set.Cluster == nil || set.Cluster.MinHugePagesSize == "" {
+			continue
+		}
+		if _, err := utils.ParseHugePagesSize(set.Cluster.MinHugePagesSize); err != nil {
+			problems = append(problems, fmt.Sprintf("node set %s: cluster.%v", set.Name, err))
+		}
+	}
+	return problems
 }

@@ -22,6 +22,11 @@ const (
 	// while it is still a draft, rather than after somebody approved it.
 	WorkerNotFound = "WorkerNotFound"
 
+	// InvalidHugePagesSize is a minHugePagesSize that does not read as a size.
+	// The StorageCluster the document creates would be refused with it, after
+	// the approval that made the document immutable.
+	InvalidHugePagesSize = "InvalidHugePagesSize"
+
 	// WorkersShareAHostname is two workers of the document whose names begin
 	// with the same DNS label, the name a worker's storage node API is
 	// published under.
