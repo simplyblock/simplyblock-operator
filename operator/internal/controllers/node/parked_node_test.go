@@ -53,10 +53,10 @@ func (c *scriptedControlPlane) refusedServing(at time.Time) *scriptedControlPlan
 	return c
 }
 
-// aRelocationStartedAgo is a relocation that began the given time ago.
-func aRelocationStartedAgo(ago time.Duration) *simplyblockv1alpha2.StorageNodeOps {
+// aStartedRelocation is a relocation that began five minutes ago.
+func aStartedRelocation() *simplyblockv1alpha2.StorageNodeOps {
 	ops := aRelocation()
-	started := metav1.NewTime(time.Now().Add(-ago))
+	started := metav1.NewTime(time.Now().Add(-5 * time.Minute))
 	ops.Status.StartedAt = &started
 	return ops
 }
@@ -69,7 +69,7 @@ func TestARelocationRefusedForGoodFailsWithTheReason(t *testing.T) {
 	api := aControlPlane().refused(at(time.Now().Add(-time.Minute)))
 	r, _ := anOpsWorld(t, api, aWorker(opsTarget, true))
 
-	done, err := performing(t, r, aRelocationStartedAgo(5*time.Minute), stepAwaitingNode)
+	done, err := performing(t, r, aStartedRelocation(), stepAwaitingNode)
 
 	var fatal *terminalStepError
 	if done || !errors.As(err, &fatal) {
@@ -93,7 +93,7 @@ func TestARefusedRelocationOfAServingNodeFailsWithTheReason(t *testing.T) {
 			api := aControlPlane().refusedServing(time.Now().Add(-time.Minute))
 			r, _ := anOpsWorld(t, api, aWorker(opsTarget, true))
 
-			done, err := performing(t, r, aRelocationStartedAgo(5*time.Minute), at)
+			done, err := performing(t, r, aStartedRelocation(), at)
 
 			var fatal *terminalStepError
 			if done || !errors.As(err, &fatal) || !strings.Contains(fatal.Error(), tooFewCPUs) {
@@ -112,7 +112,7 @@ func TestAnOlderRefusalOfAServingNodeDoesNotStopItsRelocation(t *testing.T) {
 	api := aControlPlane().refusedServing(time.Now().Add(-time.Hour))
 	r, _ := anOpsWorld(t, api, aWorker(opsTarget, true))
 
-	if _, err := performing(t, r, aRelocationStartedAgo(5*time.Minute), stepRelocating); err != nil {
+	if _, err := performing(t, r, aStartedRelocation(), stepRelocating); err != nil {
 		t.Fatalf("err = %v, want the relocation made", err)
 	}
 	if asked := api.asked("RestartNode"); asked != 1 {
@@ -127,7 +127,7 @@ func TestARefusalFromBeforeTheRelocationDoesNotEndIt(t *testing.T) {
 	api := aControlPlane().refused(at(time.Now().Add(-time.Hour)))
 	r, _ := anOpsWorld(t, api, aWorker(opsTarget, true))
 
-	done, err := performing(t, r, aRelocationStartedAgo(5*time.Minute), stepAwaitingNode)
+	done, err := performing(t, r, aStartedRelocation(), stepAwaitingNode)
 
 	if done || !blockedOn(err, RelocationNotLanded) {
 		t.Fatalf("done = %v, err = %v, want the step waiting on %s", done, err, RelocationNotLanded)
@@ -147,7 +147,7 @@ func TestAnUndatedRefusalDoesNotEndTheRelocation(t *testing.T) {
 	api := aControlPlane().refused(nil)
 	r, _ := anOpsWorld(t, api, aWorker(opsTarget, true))
 
-	done, err := performing(t, r, aRelocationStartedAgo(5*time.Minute), stepAwaitingNode)
+	done, err := performing(t, r, aStartedRelocation(), stepAwaitingNode)
 
 	if done || !blockedOn(err, RelocationNotLanded) {
 		t.Fatalf("done = %v, err = %v, want the step waiting on %s", done, err, RelocationNotLanded)
