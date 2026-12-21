@@ -151,7 +151,7 @@ func TestTheCertificateNamesThePeerAddress(t *testing.T) {
 	cp := peeredControlPlane(simplyblockv1alpha2.ControlPlanePeerAPI{AdvertisedAddress: "dr.site-a.example.com:443"})
 	c := newClient(t, cp, loadBalancerAt("203.0.113.7", ""))
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
-	if err := r.applyEverything(context.Background(), cp, tasksHold{}); err != nil {
+	if err := r.applyEverything(context.Background(), cp); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
 
@@ -184,7 +184,7 @@ func TestRemovingPeerAPIRemovesTheService(t *testing.T) {
 	}}
 	c := newClient(t, cp, ours)
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
-	if err := r.applyEverything(context.Background(), cp, tasksHold{}); err != nil {
+	if err := r.applyEverything(context.Background(), cp); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
 	err := c.Get(context.Background(), client.ObjectKey{Namespace: testNamespace, Name: PeerServiceName}, &corev1.Service{})
@@ -206,7 +206,7 @@ func TestAPeerServiceTheOperatorDidNotCreateIsLeftAlone(t *testing.T) {
 		}
 		c := newClient(t, cp, obj)
 		r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
-		if err := r.applyEverything(context.Background(), cp, tasksHold{}); err != nil {
+		if err := r.applyEverything(context.Background(), cp); err != nil {
 			t.Fatalf("apply: %v", err)
 		}
 		fresh := obj.DeepCopyObject().(client.Object)
@@ -269,7 +269,7 @@ func TestTheAPITrustsEveryPeerCAAndItsOwn(t *testing.T) {
 		peerPair("apps", "no-ca", "peer-plain"), peerSecret("apps", "peer-plain", ""),
 	)
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
-	if err := r.applyEverything(ctx, cp, tasksHold{}); err != nil {
+	if err := r.applyEverything(ctx, cp); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
 
@@ -302,7 +302,7 @@ func TestTheAPITrustsEveryPeerCAAndItsOwn(t *testing.T) {
 	if err := c.Delete(ctx, peerPair("apps", "to-c", "peer-c")); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.applyEverything(ctx, cp, tasksHold{}); err != nil {
+	if err := r.applyEverything(ctx, cp); err != nil {
 		t.Fatalf("second apply: %v", err)
 	}
 	if d, _ := webAPIContainer(t, c); d.Spec.Template.Annotations[peerTrustHashAnnotation] == first {
@@ -324,7 +324,7 @@ func TestNoPeerTrustWithoutPeersOrWithoutMutualTLS(t *testing.T) {
 	} {
 		c := newClient(t, append([]client.Object{tc.cp, servingSecret()}, tc.objects...)...)
 		r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
-		if err := r.applyEverything(ctx, tc.cp, tasksHold{}); err != nil {
+		if err := r.applyEverything(ctx, tc.cp); err != nil {
 			t.Fatalf("%s: apply: %v", name, err)
 		}
 		err := c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: PeerTrustSecret}, &corev1.Secret{})

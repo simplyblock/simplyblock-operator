@@ -471,7 +471,8 @@ func (r *ControlPlaneReconciler) applySized(
 	if err := applyAll(ctx, r.Client, cp, r.Scheme, sizedFoundationDBObjects(cp, spread, processes)); err != nil {
 		return err
 	}
-	if err := r.applyManagementAPI(ctx, cp); err != nil {
+	api, err := r.applyManagementAPIObjects(ctx, cp)
+	if err != nil {
 		return err
 	}
 	if err := r.removePeerObjects(ctx, cp, api); err != nil {

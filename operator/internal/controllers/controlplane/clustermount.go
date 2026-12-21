@@ -35,28 +35,37 @@ import (
 // applyManagementAPI applies the management API's objects, after handing any
 // old cluster-file mount on the live Deployments among them over to the apply.
 func (r *ControlPlaneReconciler) applyManagementAPI(ctx context.Context, cp *simplyblockv1alpha2.ControlPlane) error {
+	_, err := r.applyManagementAPIObjects(ctx, cp)
+	return err
+}
+
+// applyManagementAPIObjects is applyManagementAPI, returning the objects it
+// applied.
+func (r *ControlPlaneReconciler) applyManagementAPIObjects(
+	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane,
+) ([]client.Object, error) {
 	objects := managementAPIObjects(cp)
 	if r.OpenShift {
 		objects = openShiftPrometheus(cp, objects)
 	}
 	objects, err := r.prometheusGated(ctx, cp, objects)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := r.namePeerAddress(ctx, cp, objects); err != nil {
-		return err
+		return nil, err
 	}
 	if objects, err = r.trustPeers(ctx, cp, objects); err != nil {
-		return err
+		return nil, err
 	}
 	for _, obj := range objects {
 		if d, ok := obj.(*appsv1.Deployment); ok {
 			if err := r.handOverSubPathClusterFileMounts(ctx, client.ObjectKeyFromObject(d)); err != nil {
-				return err
+				return nil, err
 			}
 		}
 	}
-	return applyAll(ctx, r.Client, cp, r.Scheme, objects)
+	return objects, applyAll(ctx, r.Client, cp, r.Scheme, objects)
 }
 
 // handOverSubPathClusterFileMounts moves every other field manager's claim on a
