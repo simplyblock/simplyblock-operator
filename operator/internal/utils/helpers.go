@@ -120,7 +120,7 @@ func ParseSize(input string, mode string, assumeUnit string, strict bool) *int64
 		if err != nil {
 			return nil
 		}
-		return ptr.To(n * int64Pow(base, exp))
+		return scaled(n, base, exp)
 	}
 
 	re := regexp.MustCompile(`^(?P<size>[0-9]+)\s*(?P<unit>\w+)?$`)
@@ -129,7 +129,11 @@ func ParseSize(input string, mode string, assumeUnit string, strict bool) *int64
 		return nil
 	}
 
-	sizeVal, _ := strconv.ParseInt(m[re.SubexpIndex("size")], 10, 64)
+	sizeVal, err := strconv.ParseInt(m[re.SubexpIndex("size")], 10, 64)
+	if err != nil {
+		// More digits than an int64 holds.
+		return nil
+	}
 	unit := m[re.SubexpIndex("unit")]
 	if unit == "" {
 		unit = assumeUnit
@@ -140,7 +144,23 @@ func ParseSize(input string, mode string, assumeUnit string, strict bool) *int64
 		return nil
 	}
 
-	return ptr.To(sizeVal * int64Pow(base, exp))
+	return scaled(sizeVal, base, exp)
+}
+
+// scaled is n × base^exp, or nil when that does not fit an int64. A product that
+// wrapped would be a size nobody wrote: 137438953472G reads as about 8 EB.
+func scaled(n int64, base, exp int) *int64 {
+	unit := int64(1)
+	for i := 0; i < exp; i++ {
+		if unit > math.MaxInt64/int64(base) {
+			return nil
+		}
+		unit *= int64(base)
+	}
+	if n > math.MaxInt64/unit || n < math.MinInt64/unit {
+		return nil
+	}
+	return ptr.To(n * unit)
 }
 
 // ParseHugePagesSize reads a minHugePagesSize as bytes. A bare number is
@@ -165,14 +185,6 @@ func ternary(cond bool, a, b string) string {
 		return a
 	}
 	return b
-}
-
-func int64Pow(base, exp int) int64 {
-	result := int64(1)
-	for i := 0; i < exp; i++ {
-		result *= int64(base)
-	}
-	return result
 }
 
 func HumanBytes(size int64, mode string) string {

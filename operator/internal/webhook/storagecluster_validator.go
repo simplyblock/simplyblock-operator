@@ -111,21 +111,42 @@ func (v *StorageClusterValidator) Handle(
 	}
 	switch req.Operation {
 	case admissionv1.Create:
-		// Checked on create alone: the field is immutable, so an update cannot
-		// bring a new value, and refusing one would lock a cluster admitted
-		// before this check out of every other edit.
-		if raw := cluster.Spec.MinHugePagesSize; raw != "" {
-			if _, err := utils.ParseHugePagesSize(raw); err != nil {
-				return admission.Denied(fmt.Sprintf("spec.%v", err))
-			}
+		if denial := hugePagesSizeDenial("", cluster.Spec.MinHugePagesSize); denial != "" {
+			return admission.Denied(denial)
 		}
 		if cluster.Spec.SuperclusterRef != "" {
 			return v.admitMembership(ctx, &cluster)
 		}
 	case admissionv1.Update:
+		var old simplyblockv1alpha2.StorageCluster
+		if len(req.OldObject.Raw) > 0 {
+			if err := v.Decoder.DecodeRaw(req.OldObject, &old); err != nil {
+				return admission.Errored(http.StatusBadRequest, err)
+			}
+		}
+		if denial := hugePagesSizeDenial(
+			old.Spec.MinHugePagesSize, cluster.Spec.MinHugePagesSize); denial != "" {
+			return admission.Denied(denial)
+		}
 		return v.admitBackupConfigChange(ctx, req, &cluster)
 	}
 	return admission.Allowed("")
+}
+
+// hugePagesSizeDenial refuses a minHugePagesSize that does not read as a size,
+// when the request is what states it: a create, or an update of a cluster that
+// had none. The field cannot change once set, so that is the last moment the
+// value can be corrected. A value the cluster already carries is left alone:
+// refusing it would lock a cluster admitted before this check out of every
+// other edit.
+func hugePagesSizeDenial(was, stated string) string {
+	if stated == "" || stated == was {
+		return ""
+	}
+	if _, err := utils.ParseHugePagesSize(stated); err != nil {
+		return fmt.Sprintf("spec.%v", err)
+	}
+	return ""
 }
 
 // admitMembership refuses a member whose superclusterRef names no supercluster

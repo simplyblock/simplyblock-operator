@@ -148,3 +148,28 @@ func TestParseHugePagesSizeRefusesWhatIsNotASize(t *testing.T) {
 		}
 	}
 }
+
+// A size too large for an int64 is not a size. Multiplied out regardless, it
+// wraps into some other number, and a floor nobody wrote is sent: a byte count
+// written where gigabytes are read, 137438953472, came out as about 8 EB.
+func TestASizeThatDoesNotFitIsRefused(t *testing.T) {
+	for _, raw := range []string{
+		"137438953472", "18446744074", "17179869184", "100000000000",
+		"1Z", "16E", "8Ei", "99999999999999999999",
+	} {
+		if got, err := ParseHugePagesSize(raw); err == nil {
+			t.Errorf("%q was read as %d bytes, want an error", raw, got)
+		}
+	}
+	if got := ParseSize("9223372036854775808", "si/iec", "", false); got != nil {
+		t.Errorf("a number past an int64 was read as %d", *got)
+	}
+
+	// The largest sizes that do fit are still read.
+	if got := ParseSize("8E", "si/iec", "", false); got == nil || *got != 8_000_000_000_000_000_000 {
+		t.Errorf("8E was read as %v, want 8000000000000000000", got)
+	}
+	if got := ParseSize("7Ei", "si/iec", "", false); got == nil || *got != 7<<60 {
+		t.Errorf("7Ei was read as %v, want %d", got, int64(7)<<60)
+	}
+}

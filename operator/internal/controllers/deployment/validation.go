@@ -86,8 +86,12 @@ func (r *ClusterDeploymentConfigReconciler) validate(
 		})
 	}
 
-	for _, message := range HugePagesSizeProblems(config) {
-		findings = append(findings, finding{reason: InvalidHugePagesSize, message: message})
+	// One finding for all of them: an event is raised once per reason, and a
+	// second value that is not a size would otherwise go unreported.
+	if sizes := HugePagesSizeProblems(config); len(sizes) > 0 {
+		findings = append(findings, finding{
+			reason: InvalidHugePagesSize, message: strings.Join(sizes, "; "),
+		})
 	}
 
 	if found := r.groupsWithoutDevices(config); len(found) > 0 {

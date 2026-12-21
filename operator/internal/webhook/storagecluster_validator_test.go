@@ -212,3 +212,39 @@ func TestACreateWithAHugePagesSizeThatIsNotASizeIsRefused(t *testing.T) {
 
 // notASize is a minHugePagesSize somebody might write and nothing reads as one.
 const notASize = "16 gigs"
+
+// The field cannot change once it is set, and a cluster created without it can
+// still be given one. That update is the value's one chance too, so it is
+// checked like a create. A value the cluster already carries is not: refusing
+// it would refuse every other edit of a cluster admitted before the check.
+func TestAnUpdateThatFirstStatesAHugePagesSizeIsChecked(t *testing.T) {
+	scheme := newClusterScheme(t)
+	validator := &StorageClusterValidator{
+		Client:  fake.NewClientBuilder().WithScheme(scheme).Build(),
+		Decoder: admission.NewDecoder(scheme),
+	}
+	update := func(was, stated string) admission.Response {
+		old, cluster := clusterAt("cluster1", "first"), clusterAt("cluster1", "first")
+		old.Spec.MinHugePagesSize, cluster.Spec.MinHugePagesSize = was, stated
+		encoded, err := json.Marshal(old)
+		if err != nil {
+			t.Fatalf("encode the old cluster: %v", err)
+		}
+		request := clusterRequest(t, admissionv1.Update, cluster)
+		request.OldObject = runtime.RawExtension{Raw: encoded}
+		return validator.Handle(context.Background(), request)
+	}
+
+	if response := update("", notASize); response.Allowed {
+		t.Error("an update that first states a value that is not a size was admitted")
+	} else if !strings.Contains(response.Result.Message, "spec.minHugePagesSize") {
+		t.Errorf("the refusal does not name the field: %s", response.Result.Message)
+	}
+	if response := update("", "32Gi"); !response.Allowed {
+		t.Errorf("an update that first states 32Gi was refused: %s", response.Result.Message)
+	}
+	if response := update(notASize, notASize); !response.Allowed {
+		t.Errorf("an edit of a cluster that already carries the value was refused: %s",
+			response.Result.Message)
+	}
+}
