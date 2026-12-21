@@ -370,20 +370,21 @@ File: `operator/internal/controllers/controlplane/controlplane_storage_test.go`,
 | U-210 | A wrapped key presented for another volume is refused with `FailedPrecondition`                                                                                                                                                                        | Negative | `TestKMIPRefusesAKeyWrappedForAnotherVolume`     |
 | U-211 | With two active keys under the Name, the later activation date is the newest: `NewKey` and `Wrap` use it, `Rewrap` moves a key under the older one to it, and reports a key under it unchanged                                                         | Positive | `TestKMIPRotatesToTheLatestActivatedKey`         |
 | U-212 | No active key with the Name fails `NewKey` with `FailedPrecondition` naming it, and an unreachable server fails `NewKey`, `Key`, and `Holds` with `Unavailable`                                                                                        | Negative | `TestKMIPFailsWithoutKeyOrServer`                |
-| U-213 | `Holds` answers true for an active, deactivated, or compromised key and false for a destroyed or missing one, and `Key` under a destroyed key fails with `FailedPrecondition`                                                                          | Boundary | `TestKMIPHoldsUntilTheKeyIsDestroyed`            |
+| U-213 | `Holds` answers true for an active, deactivated, or compromised key and for one the server does not find, false for a destroyed one, and `Key` under a destroyed key fails with `FailedPrecondition`                                                   | Boundary | `TestKMIPHoldsUntilTheKeyIsDestroyed`            |
 | U-214 | The store presents the client certificate of the credentials directory and trusts its `ca.crt`, a certificate renewed in the directory is presented on the next connection, and a server refusing the certificate fails the call with `Unavailable`    | Positive | `TestKMIPAuthenticatesWithTheMountedCredentials` |
 | U-215 | Against a server offering `X25519MLKEM768`, both key-exchange settings negotiate it and no event is emitted                                                                                                                                            | Positive | `TestKMIPNegotiatesAPostQuantumKeyExchange`      |
 | U-216 | Against a server offering X25519 only, `PostQuantumPreferred` connects and emits `ControlPlaneKMSKeyExchangeClassical` once, and `PostQuantumRequired` fails with `Unavailable`                                                                        | Negative | `TestKMIPClassicalKeyExchange`                   |
 | U-217 | The driver accepts `--key-store` naming a store it runs, `Secret` or `KMIP`, and refuses one it does not run                                                                                                                                           | Negative | `TestKeyStoreFlagNamesARunningStore`             |
+| U-220 | A server that refuses a `Decrypt` of a destroyed or deactivated key with `PermissionDenied` fails `Key` with `FailedPrecondition`, and one that refuses an active key the same way fails it with `Unavailable`                                         | Negative | `TestKMIPRefusalOfAnInactiveKeyFallsBack`        |
 
 ### KMIP Configuration (design §4.6, §6.10)
 
-`operator/internal/controllers/controlplane/install_storage_test.go` for the plugin, and `helm-charts/scripts/test-controlplane-storage-values.sh` for the chart.
+`operator/internal/controllers/controlplane/controlplane_storage_kek_test.go` for the plugin, and `helm-charts/scripts/test-controlplane-storage-values.sh` for the chart.
 
 | #     | Scenario                                                                                                                                                                                                                                                                                      | Type     | Test                                                      |
 |-------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------|-----------------------------------------------------------|
 | U-218 | With `encryption.kmip` set, also while `keyStore` is `Secret`, the plugin gets `--kmip-endpoint`, `--kmip-key-name`, `--kmip-credentials`, and `--kmip-key-exchange`, and the credentials Secret mounted at `/etc/simplyblock/kmip`, read-only with mode 0400. Without `kmip` it gets neither | Positive | `TestThePluginMountsTheKMIPCredentials`                   |
-| U-219 | The chart renders `controlplane.localStorage.encryption.kmip`, and fails to render a `KMIP` key store without `kmip.endpoint` or `kmip.credentialsSecretRef`, or a `kmip` block without a key store                                                                                           | Positive | `helm-charts/scripts/test-controlplane-storage-values.sh` |
+| U-219 | The chart renders `controlplane.localStorage.encryption.kmip`, and fails to render a `kmip` block lacking `kmip.endpoint` or `kmip.credentialsSecretRef`, with either key store, or a `kmip` block without a key store                                                                        | Positive | `helm-charts/scripts/test-controlplane-storage-values.sh` |
 
 ## 2. `atlas-lib` Unit Tests
 
@@ -598,7 +599,7 @@ Run against a live cluster with the operator installed from this branch. Data-pa
 
 | Class       | Scenarios | Covered | Not covered              |
 |-------------|-----------|---------|--------------------------|
-| Unit (`U-`) | 214       | 214     | none                     |
+| Unit (`U-`) | 215       | 215     | none                     |
 | Unit (`L-`) | 14        | 14      | none                     |
 | Integration | 18        | 18      | none                     |
 | E2E         | 19        | 0       | E-01 … E-09, E-11 … E-20 |
