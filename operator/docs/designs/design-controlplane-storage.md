@@ -7,7 +7,7 @@
 
 **Status:** Accepted  
 **Author:** Christoph Engelbert (noctarius)  
-**Date:** 2026-12-15 (last updated 2026-12-20)  
+**Date:** 2026-12-15 (last updated 2026-12-21)  
 **Test Plan:** [`tests/test-plan-controlplane-storage.md`](../tests/test-plan-controlplane-storage.md)  
 **Work Plan:** [`tasks/work-plan-controlplane-storage.md`](../tasks/work-plan-controlplane-storage.md)
 
@@ -89,6 +89,7 @@ local-path-provisioner hands out directories without a size limit, so one contro
 - A node without loop devices still provisions, and the unbounded volumes it holds are visible on the ControlPlane.
 - A PV whose node no longer exists is removed rather than retried forever.
 - When encryption is configured, a volume's data on the node's disk is unreadable without the key-encryption key, and a deleted volume's data stays unreadable even with it.
+- When the KMIP key store is configured, the key-encryption key never leaves the key management server, and a connection to it can be required to use a post-quantum key exchange.
 - When a recovery key is configured, an encrypted volume whose key-encryption key is lost is recovered with a private key that never has to be in the cluster before then.
 - Every encrypted volume's key ends up wrapped under the newest key-encryption key and the configured recovery key, without a restart and while the volume is mounted.
 
@@ -100,7 +101,8 @@ local-path-provisioner hands out directories without a size limit, so one contro
 - **Snapshots, clones, and raw block volumes.** Nothing in the control plane uses them.
 - **Moving existing installs off local-path, topolvm, or another class.** §11.
 - **Replacing a platform's block storage.** Where the platform provides a block-storage CSI driver (§6.6), its class is used, because its volumes survive the loss of their node and spare the database a reseed.
-- **A key management service.** The key-encryption key is kept in a Secret (§6.10). A key store backed by HashiCorp Vault or a KMIP appliance is a second implementation of the interface in §5.9.3, outside this design. The control plane's own KMS settings (`StorageCluster.spec.kms`) cannot serve it: sbcli alone talks to that KMS, sbcli needs FoundationDB, and FoundationDB needs these volumes opened first.
+- **Key management services other than KMIP.** The key store of §5.9.6 speaks KMIP, which HashiCorp Vault Enterprise serves with its Advanced Data Protection module, as do hardware and cloud key managers. Vault Transit, OpenBao, and the cloud providers' own APIs are not served. OpenBao ships no KMIP server yet. The KMIP store has settings of its own rather than using `StorageCluster.spec.kms`, because sbcli alone talks to that KMS, sbcli needs FoundationDB, and FoundationDB needs these volumes opened first. Both may name the same server.
+- **Moving volumes between key stores.** A changed `keyStore` applies to new volumes, and the rewrap pass (§5.9.5) rewraps a volume within the store that wrapped it.
 - **Integrity protection.** dm-crypt in XTS mode detects no tampering with the ciphertext. LUKS2's authenticated modes cost write throughput and space, and the threat this design meets is a disk read outside the cluster, not one rewritten in place.
 - **Encrypting directory volumes.** A directory has no block device to encrypt, and fscrypt is not available on XFS, the root filesystem of RHCOS.
 - **A dedicated disk.** The control plane may run on workers that never become storage nodes, and its database exists before any storage device is chosen, so the root filesystem is the only space every node is known to have.
@@ -212,9 +214,9 @@ The volume encryption of §5.9, and where its key-encryption key is kept:
 Encryption *ControlPlaneLocalStorageEncryption `json:"encryption,omitempty"`
 ```
 
-`keyStore` is required, with `Secret` its only value. A later key store adds a value and a sibling block for its settings, so the presence of the block, and not a boolean, turns encryption on. `recoveryKey` is optional and holds the public half of the recovery key of §5.9.4, in base64, as `simplyblock-recovery keygen` prints it. Its schema admits exactly the 1624 base64 characters of a public key, as does the chart. The plugin refuses to start with a value that is not a public key of the suite §5.9.4 names, or one it cannot seal under, such as a key whose X25519 half is a low-order point. The full types are in Appendix A.
+`keyStore` is required, with the values `Secret` (§6.10) and `KMIP` (§5.9.6). `kmip` holds the KMIP store's settings: `endpoint`, the server's `host:port`; `keyName`, the KMIP Name of the key-encryption key, `simplyblock-controlplane-storage` when unset; `credentialsSecretRef`, a Secret in the control plane's namespace holding the client certificate as `tls.crt` and `tls.key` and, optionally, the server's CA as `ca.crt`; and `keyExchange`, `PostQuantumPreferred` when unset or `PostQuantumRequired`. A CEL rule requires `kmip` while `keyStore` is `KMIP`. `kmip` may stay set while `keyStore` is `Secret`, so volumes encrypted under the KMIP store keep staging after new volumes go back to the Secret store. The presence of the block, and not a boolean, turns encryption on. `recoveryKey` is optional and holds the public half of the recovery key of §5.9.4, in base64, as `simplyblock-recovery keygen` prints it. Its schema admits exactly the 1624 base64 characters of a public key, as does the chart. The plugin refuses to start with a value that is not a public key of the suite §5.9.4 names, or one it cannot seal under, such as a key whose X25519 half is a low-order point. The full types are in Appendix A.
 
-The field is mutable and applies to the volumes created from then on, like `reservePercent`. Each volume records whether it is encrypted and under which key in its metadata file (§5.9.1), so a change never converts a volume, and an encrypted volume stays readable after the block is removed: the plugin reads the key-encryption key whenever a volume names it, whatever the field says. The chart renders the block from `controlplane.localStorage.encryption.keyStore` and `.recoveryKey`, both unset by default, in `_bootstrap_controlplane.tpl`, and fails to render a recovery key without a key store. Removing `recoveryKey` stops recovery copies being added and keeps the existing ones, and replacing it replaces them (§5.9.5).
+The field is mutable and applies to the volumes created from then on, like `reservePercent`. Each volume records whether it is encrypted and under which key in its metadata file (§5.9.1), so a change never converts a volume, and an encrypted volume stays readable after the block is removed: the plugin reads the key-encryption key whenever a volume names it, whatever the field says. The chart renders the block from `controlplane.localStorage.encryption.keyStore`, `.recoveryKey`, and `.kmip`, all unset by default, in `_bootstrap_controlplane.tpl`, and fails to render a recovery key or a `kmip` block without a key store, and a `KMIP` key store without `kmip.endpoint` and `kmip.credentialsSecretRef`. Removing `kmip` while volumes are wrapped by the KMIP store leaves them unable to stage until it is restored, because its settings exist nowhere else. Removing `recoveryKey` stops recovery copies being added and keeps the existing ones, and replacing it replaces them (§5.9.5).
 
 No other CRD changes.
 
@@ -230,17 +232,21 @@ The loop-device primitives (attach a file with direct I/O and autoclear, find th
 
 The binary takes the flags below, all set by the operator:
 
-| Flag                  | Value set by the operator                                         | Meaning                                                             |
-|-----------------------|-------------------------------------------------------------------|---------------------------------------------------------------------|
-| `--endpoint`          | `unix:///csi/csi.sock`                                            | The CSI socket                                                      |
-| `--node-id`           | the node name, from the downward API                              | Topology value and the node's identity                              |
-| `--root`              | `/var/lib/simplyblock/controlplane-storage`                       | Where volumes live, inside the container and on the host            |
-| `--allowed-namespace` | the ControlPlane's namespace                                      | The only namespace `CreateVolume` accepts (§6.5)                    |
-| `--reserve-percent`   | `spec.source.local.localStorage.reservePercent`, 15 when unset    | Free space kept on the filesystem holding `--root` (§5.4)           |
-| `--key-store`         | `spec.source.local.localStorage.encryption.keyStore`, or empty    | The key store new volumes are encrypted with (§5.9)                 |
-| `--kek-secret`        | `simplyblock-controlplane-storage-kek`                            | The Secret holding the key-encryption key (§6.10)                   |
-| `--recovery-key`      | `spec.source.local.localStorage.encryption.recoveryKey`, or empty | The public recovery key volume keys are also wrapped under (§5.9.4) |
-| `--recovery-secret`   | `simplyblock-controlplane-storage-recovery`                       | The Secret a recovery's private key is put in (§5.9.4)              |
+| Flag                  | Value set by the operator                                           | Meaning                                                             |
+|-----------------------|---------------------------------------------------------------------|---------------------------------------------------------------------|
+| `--endpoint`          | `unix:///csi/csi.sock`                                              | The CSI socket                                                      |
+| `--node-id`           | the node name, from the downward API                                | Topology value and the node's identity                              |
+| `--root`              | `/var/lib/simplyblock/controlplane-storage`                         | Where volumes live, inside the container and on the host            |
+| `--allowed-namespace` | the ControlPlane's namespace                                        | The only namespace `CreateVolume` accepts (§6.5)                    |
+| `--reserve-percent`   | `spec.source.local.localStorage.reservePercent`, 15 when unset      | Free space kept on the filesystem holding `--root` (§5.4)           |
+| `--key-store`         | `spec.source.local.localStorage.encryption.keyStore`, or empty      | The key store new volumes are encrypted with (§5.9)                 |
+| `--kek-secret`        | `simplyblock-controlplane-storage-kek`                              | The Secret holding the key-encryption key (§6.10)                   |
+| `--recovery-key`      | `spec.source.local.localStorage.encryption.recoveryKey`, or empty   | The public recovery key volume keys are also wrapped under (§5.9.4) |
+| `--recovery-secret`   | `simplyblock-controlplane-storage-recovery`                         | The Secret a recovery's private key is put in (§5.9.4)              |
+| `--kmip-endpoint`     | `spec.source.local.localStorage.encryption.kmip.endpoint`, or empty | The KMIP server, which runs the KMIP store when set (§5.9.6)        |
+| `--kmip-key-name`     | `kmip.keyName`                                                      | The KMIP Name of the key-encryption key (§5.9.6)                    |
+| `--kmip-credentials`  | `/etc/simplyblock/kmip`, the mounted `kmip.credentialsSecretRef`    | The directory holding `tls.crt`, `tls.key`, and `ca.crt`            |
+| `--kmip-key-exchange` | `kmip.keyExchange`                                                  | Whether a classical TLS key exchange with the server is refused     |
 
 The recovery key of §5.9.4 has a tool of its own, `simplyblock-recovery`, built from `csi-driver/cmd/simplyblock-recovery` for Linux, macOS, Windows, and FreeBSD on `amd64` and `arm64` and attached to every release with SHA-256 checksums, as `simplyblock-upgrade` is. An administrator generates the key on a workstation and opens a volume on a node whose cluster is gone, where neither the image nor a container runtime can be assumed. `simplyblock-recovery keygen --out <file>` writes a new private recovery key to the file with mode 0600, refusing an existing file, and prints its public key and ID. `simplyblock-recovery key --private-key <file> <metadata file>` prints the volume key of one volume to standard output, for `cryptsetup open --key-file -`. The HPKE code is `csi-driver/internal/recoverykey`, which the plugin imports too, and which imports the standard library only. `make -C csi-driver build-recovery` refuses a build of the tool that imports anything else, so it stays a small static binary.
 
@@ -370,14 +376,14 @@ Each deletion is logged with the volume's name and emits a `ControlPlaneVolumeLe
 
 With `--key-store` set, every volume `CreateVolume` creates is a LUKS2 container inside its loop file, and the filesystem lives on the dm-crypt mapping. Four keys are involved:
 
-| Key                       | What it is                                                          | Where it is kept                                                          |
-|---------------------------|---------------------------------------------------------------------|---------------------------------------------------------------------------|
-| Data-encryption key (DEK) | The key dm-crypt encrypts the volume's blocks with, chosen by LUKS2 | The LUKS2 keyslot at the front of the image, wrapped by the volume key    |
-| Volume key                | 64 random bytes per volume, the LUKS2 passphrase                    | The volume's metadata file, wrapped by the key-encryption key             |
-| Key-encryption key (KEK)  | One key for every volume of the control plane                       | The key store: the Secret `simplyblock-controlplane-storage-kek` (§6.10)  |
-| Recovery key              | An ML-KEM-768 and X25519 key pair, optional                         | The public half in the ControlPlane, the private half outside the cluster |
+| Key                       | What it is                                                          | Where it is kept                                                                                   |
+|---------------------------|---------------------------------------------------------------------|----------------------------------------------------------------------------------------------------|
+| Data-encryption key (DEK) | The key dm-crypt encrypts the volume's blocks with, chosen by LUKS2 | The LUKS2 keyslot at the front of the image, wrapped by the volume key                             |
+| Volume key                | 64 random bytes per volume, the LUKS2 passphrase                    | The volume's metadata file, wrapped by the key-encryption key                                      |
+| Key-encryption key (KEK)  | One key for every volume of the control plane                       | The key store: the Secret `simplyblock-controlplane-storage-kek` (§6.10) or a KMIP server (§5.9.6) |
+| Recovery key              | An ML-KEM-768 and X25519 key pair, optional                         | The public half in the ControlPlane, the private half outside the cluster                          |
 
-The cipher is `aes-xts-plain64` with a 512-bit key, which is two AES-256 keys, and the volume key is wrapped with AES-256-GCM. Both are symmetric, so a quantum computer's search advantage halves their strength and leaves 128 bits. The recovery copy is wrapped with a hybrid of ML-KEM-768, which is built to resist a quantum computer, and X25519, so it stays secure as long as either holds. Outside the recovery copy, the asymmetric cryptography that quantum computers break appears only in the TLS connection the plugin reads the Secret over.
+The cipher is `aes-xts-plain64` with a 512-bit key, which is two AES-256 keys, and the volume key is wrapped with AES-256-GCM. Both are symmetric, so a quantum computer's search advantage halves their strength and leaves 128 bits. The recovery copy is wrapped with a hybrid of ML-KEM-768, which is built to resist a quantum computer, and X25519, so it stays secure as long as either holds. Outside the recovery copy, the asymmetric cryptography that quantum computers break appears only in the TLS connections the plugin reads the Secret or reaches the KMIP server over, and §5.9.6 covers the key exchange of the second.
 
 The volume key is a random 64-byte string and not a password, so the keyslot is derived with PBKDF2 at its minimum of 1000 iterations. A memory-hard function such as Argon2id would add nothing against a key with no structure, and would allocate up to a gigabyte in the plugin's container on every open.
 
@@ -501,6 +507,22 @@ A volume whose wraps changed gets its metadata file written atomically, as §5.5
 
 A pass leaves the recovery copy of a volume in place when `--recovery-key` is unset, so removing the recovery key from the ControlPlane never removes a way back. A failure to rewrap one volume is logged and does not stop the pass, and the next pass tries again.
 
+
+#### 5.9.6 KMIP Key Store
+
+The `KMIP` store keeps the KEK in a key management server that speaks KMIP 1.4, through `github.com/ovh/kmip-go`, pinned to one version because its releases before 1.0 change its API. The KEK is an AES-256 symmetric key the administrator creates on the server with the Name `--kmip-key-name` and activates, and the server never hands it out: every wrap and unwrap is a KMIP `Encrypt` or `Decrypt` the server performs. The operator never creates, rotates, or destroys it, because it holds no credentials for the server.
+
+The store's newest KEK is found with `Locate` by Name, object type `SymmetricKey`, and state `Active`. When more than one key carries the Name, as during a rotation that left the previous key active, the one with the latest `Activation Date` is the newest, and the larger unique identifier breaks a tie. A rotation is a KMIP `ReKey` on the server, or a new key with the same Name activated, and the rewrap pass of §5.9.5 moves every volume to it as it does for the Secret store. No active key with the Name fails `CreateVolume` with `FailedPrecondition` naming the Name.
+
+`Wrap` sends the server an `Encrypt` under the newest key's unique identifier, with AES in GCM mode, a 16-byte tag, and a random 12-byte nonce the plugin draws. The plaintext is the volume's name, prefixed with its length as two bytes, followed by the 64-byte volume key, and `Key` refuses a decrypted plaintext that names another volume. The name sits in the plaintext rather than in GCM's additional authenticated data because servers differ in whether they accept the latter, while every server that offers GCM authenticates the plaintext. The metadata file records the key store `KMIP`, the unique identifier as the key ID, and the nonce, the tag, and the ciphertext in the wrapped key: a version byte, then the nonce and the tag each prefixed by its length in one byte, then the ciphertext. A server that returns the tag inside the ciphertext instead of separately is served too, because the tag's length is then zero and `Decrypt` gets the ciphertext as the server returned it. `Rewrap` is a `Decrypt` followed by an `Encrypt` under the newest key, because KMIP has no operation that does both.
+
+`Holds` reads the key's `State` with `GetAttributes`, and answers that the store no longer holds it only when the server reports the key as not found, `Destroyed`, or `Destroyed Compromised`. A `Deactivated` or `Compromised` key still decrypts in KMIP, so the previous wraps under it are kept. A server result of not found or of a key in a state that cannot decrypt fails `Key` with `FailedPrecondition`, which sends the rewrap pass to the previous wraps and the recovery copy. Any other failure, and a server that cannot be reached, is `Unavailable`, so the kubelet retries and the rewrap pass drops nothing.
+
+The plugin connects on first use, not at start, so it starts and serves volumes of the Secret store while the server is unreachable, and the library reconnects a broken connection on the next request. Mutual TLS authenticates both sides. The client certificate and key are read from `--kmip-credentials` on every handshake, so a renewed certificate the kubelet writes into the mounted Secret is used without a restart. `ca.crt`, when present, replaces the system's trusted roots and is read when the plugin connects for the first time. A changed CA therefore needs the plugin restarted.
+
+A recording of that connection made today reveals the volume keys to whoever breaks its key exchange later, because `Encrypt` carries the key to the server and `Decrypt` carries it back. The plugin offers the hybrid group `X25519MLKEM768` first in TLS 1.3, as Go does by default, and records the group the server chose. With `--kmip-key-exchange=PostQuantumPreferred` a server that chooses a classical group is still used, and the plugin emits `ControlPlaneKMSKeyExchangeClassical` on its `Node` once per process. With `PostQuantumRequired` the plugin offers `X25519MLKEM768` alone, requires TLS 1.3, and refuses a handshake that ends with another group, which fails the call with `Unavailable` and a message naming the group. The certificates stay classical, because forging one requires breaking it during the handshake and not later.
+
+The KMIP server is a dependency of every encrypted volume's staging. After a full power loss the control plane's database starts only once the server answers, so the server must not run on these volumes or on simplyblock's, and a server outside the cluster is what this store is for. Vault Enterprise implements KMIP 1.4 with `Encrypt` and `Decrypt` since 1.11. Each server the store is used with is tested with it, because the library is developed against one vendor's server and KMIP servers differ in the optional parts of the protocol.
 ---
 
 ## 6. Deployment by the Operator
@@ -668,6 +690,8 @@ The KEK protects every encrypted volume of the control plane, so losing the Secr
 
 Rotation adds an entry with the next version and eight random hexadecimal digits, which new volumes are wrapped under from then on. The rewrap pass of §5.9.5 moves every existing volume to it within one sweep interval of each node seeing the entry. Each volume keeps its wrap under the old entry in `previousEncryption`, so removing the new entry again, or reverting the Secret to a version without it, loses no volume: each stages through its previous wrap, and the next pass wraps it under the newest entry left. The old entry can be removed once no volume's `encryption` names it any more (Open Question 2), and the next pass drops the previous wraps under it. Once the old entry is removed, a backup of the Secret taken before the rotation is no longer enough. The reconciler never rotates on its own.
 
+With the `KMIP` store the KEK is the administrator's, on the server, and the reconciler creates no Secret for it. It mounts `kmip.credentialsSecretRef` into the plugin at `/etc/simplyblock/kmip`, read-only and with mode 0400, and never reads it itself. A missing credentials Secret keeps the plugin's pods from starting, which `AwaitingStorage` reports.
+
 The recovery Secret, `simplyblock-controlplane-storage-recovery`, is the administrator's: the reconciler never creates, reads, or deletes it, and it exists only during a recovery (§5.9.4).
 
 ---
@@ -686,7 +710,7 @@ The plugin's ServiceAccount is bound to `system:openshift:scc:privileged` by a R
 
 ### 7.3 RBAC
 
-The plugin's ServiceAccount carries what a distributed external-provisioner needs and nothing else. The plugin's own sweep (§5.8) lists PVs and claims and creates its event with the same grants. A ClusterRole grants `get`, `list`, `watch`, and `update` on `persistentvolumeclaims`, because a claim a node refused for capacity is sent back to the scheduler by removing its selected-node annotation. It grants `get`, `list`, and `watch` on `storageclasses`, `nodes`, and `csinodes`, `get`, `list`, `watch`, `create`, `patch`, and `delete` on `persistentvolumes`, and `create` and `patch` on `events`. A Role in the control plane's namespace grants `get`, `list`, `watch`, `create`, `update`, `patch`, and `delete` on `csistoragecapacities`, and `get` on `pods` and `daemonsets` to resolve the capacity owner. The same Role grants `get` on `secrets` restricted by `resourceNames` to `simplyblock-controlplane-storage-kek`, the Secret the key store of §5.9.3 reads, and `simplyblock-controlplane-storage-recovery`, the Secret a recovery puts the private key in (§5.9.4). The plugin cannot list, watch, or write any Secret. The registrar needs no Kubernetes permission.
+The plugin's ServiceAccount carries what a distributed external-provisioner needs and nothing else. The plugin's own sweep (§5.8) lists PVs and claims and creates its event with the same grants. A ClusterRole grants `get`, `list`, `watch`, and `update` on `persistentvolumeclaims`, because a claim a node refused for capacity is sent back to the scheduler by removing its selected-node annotation. It grants `get`, `list`, and `watch` on `storageclasses`, `nodes`, and `csinodes`, `get`, `list`, `watch`, `create`, `patch`, and `delete` on `persistentvolumes`, and `create` and `patch` on `events`. A Role in the control plane's namespace grants `get`, `list`, `watch`, `create`, `update`, `patch`, and `delete` on `csistoragecapacities`, and `get` on `pods` and `daemonsets` to resolve the capacity owner. The same Role grants `get` on `secrets` restricted by `resourceNames` to `simplyblock-controlplane-storage-kek`, the Secret the key store of §5.9.3 reads, and `simplyblock-controlplane-storage-recovery`, the Secret a recovery puts the private key in (§5.9.4). The plugin cannot list, watch, or write any Secret. The KMIP credentials reach it as a volume the kubelet mounts, so they need no grant. The registrar needs no Kubernetes permission.
 
 Whoever may update the ControlPlane controls `recoveryKey`, and within one pass every volume key is sealed under the public key that writer chose, replacing the copies under the previous one. That grants nothing the writer lacks already, because the same writer chooses the plugin's image, but it makes the ControlPlane part of the key's custody. `ControlPlaneVolumeKeyRewrapped` names the recovery key's ID on every volume it reseals.
 
@@ -713,6 +737,11 @@ The operator gains `get`, `create`, and `patch` on `validatingadmissionpolicies`
 | The KEK Secret is deleted                                                       | `NodeStageVolume` cannot read the Secret, and once the operator created a new one, finds no KEK with the volume's key ID | `Unavailable` while it is missing, then `FailedPrecondition` naming the key ID. No encrypted volume stages again until the backed-up entries are merged into the Secret (§6.10) or the recovery of §5.9.4 runs. Only new volumes are wrapped under the new KEK |
 | The newest KEK entry is removed, or the Secret reverted to a version without it | `NodeStageVolume` and the rewrap pass find no KEK with the key ID of a volume's `encryption`                             | Each volume stages through its previous wrap, and the next pass wraps it under the newest entry left with `ControlPlaneVolumeKeyRewrapped`. Only a volume created under the removed entry has no previous wrap and needs the recovery of §5.9.4                |
 | The KEK is lost and no recovery copy or backup exists                           | The rewrap pass finds the volume's KEK missing and no recovery copy                                                      | The volume stays unreadable and is logged on every pass. fdb-kubernetes-operator replaces its process group after its failure detection time, and the database reseeds from the other replicas                                                                 |
+| The KMIP server cannot be reached                                               | `NodeStageVolume`, `CreateVolume`, or the rewrap pass fails to connect                                                   | `Unavailable`, which the kubelet and the provisioner retry. Volumes of the Secret store are unaffected, and the rewrap pass drops no previous wrap                                                                                                             |
+| No active key on the KMIP server carries `kmip.keyName`                         | `Locate` returns no key                                                                                                  | `CreateVolume` of an encrypted volume fails with `FailedPrecondition` naming the Name. Existing volumes stage under the keys their metadata names                                                                                                              |
+| A volume's KMIP key is destroyed                                                | `Decrypt` reports the key missing or destroyed                                                                           | Each volume stages through a previous wrap that still opens, else the rewrap pass recovers it as §5.9.4 describes, else it does not stage                                                                                                                      |
+| The KMIP server chooses a classical key exchange                                | The group the handshake ended with                                                                                       | `PostQuantumPreferred`: used, with `ControlPlaneKMSKeyExchangeClassical` on the `Node`. `PostQuantumRequired`: the handshake fails and every call is `Unavailable`                                                                                             |
+| `kmip.credentialsSecretRef` names no Secret                                     | The plugin's pods cannot mount it                                                                                        | The DaemonSet does not become ready, and `AwaitingStorage` holds with the pods' reason                                                                                                                                                                         |
 | A rewrap pass cannot write a metadata file                                      | The write fails                                                                                                          | Logged, the volume keeps its previous wrap, which still opens, and the next pass tries again                                                                                                                                                                   |
 | Root filesystem fills from outside the driver                                   | `available` drops to zero                                                                                                | Loop-file volumes are unaffected, their space being allocated. New volumes are refused. A directory volume's writes fail with `ENOSPC`                                                                                                                         |
 | Plugin namespace deleted by hand                                                | DaemonSet gone                                                                                                           | The operator recreates the namespace and its objects on the next pass. Teardown on the nodes waits until the plugin is back                                                                                                                                    |
@@ -725,22 +754,23 @@ The operator gains `get`, `create`, and `patch` on `validatingadmissionpolicies`
 
 ## 9. Observability
 
-The ControlPlane reconciler emits events and exports `simplyblock_controlplane_*` metrics, and reports each component in `status.components`. The events and metrics below are additions to that surface. The two new install steps report through the existing `AwaitingDependency` and `StepDeadlineExceeded` events and the existing `simplyblock_controlplane_install_step_duration_seconds` histogram, labeled with the step. The driver exports no metrics, and emits three events, from its sweep (§5.8) and its rewrap pass (§5.9.5). The provisioner sidecar's own `ProvisioningFailed` and `ProvisioningSucceeded` events on the PVC are upstream behavior and unchanged.
+The ControlPlane reconciler emits events and exports `simplyblock_controlplane_*` metrics, and reports each component in `status.components`. The events and metrics below are additions to that surface. The two new install steps report through the existing `AwaitingDependency` and `StepDeadlineExceeded` events and the existing `simplyblock_controlplane_install_step_duration_seconds` histogram, labeled with the step. The driver exports no metrics, and emits four events, from its sweep (§5.8), its rewrap pass (§5.9.5), and its KMIP connection (§5.9.6). The provisioner sidecar's own `ProvisioningFailed` and `ProvisioningSucceeded` events on the PVC are upstream behavior and unchanged.
 
 ### Kubernetes Events
 
 Events land on the `ControlPlane`. It is the object a user owns and looks at for the control plane's health, and it outlives the claims and pods, which fdb-kubernetes-operator and the prometheus-operator create and replace. The exceptions are the plugin's events, which land on its node's `Node` object: the plugin reads no `ControlPlane`, and a volume is a file on that node.
 
-| Event                                                                                                            | Type      | Reason                              |
-|------------------------------------------------------------------------------------------------------------------|-----------|-------------------------------------|
-| A control-plane volume was provisioned without a size limit, because its node provides no loop devices           | `Warning` | `ControlPlaneVolumeUnbounded`       |
-| A node holding control-plane volumes has no ready storage plugin, so pods there cannot start or stop             | `Warning` | `ControlPlaneStorageUnavailable`    |
-| A released control-plane volume's node no longer exists, so its PV was removed                                   | `Normal`  | `ControlPlaneVolumeOrphanRemoved`   |
-| A node's plugin deleted a volume under its root that no PV on that node describes (§5.8)                         | `Normal`  | `ControlPlaneVolumeLeftoverDeleted` |
-| A node's plugin wrapped a volume's key under the newest KEK or the configured recovery key (§5.9.5)              | `Normal`  | `ControlPlaneVolumeKeyRewrapped`    |
-| A node's plugin recovered a volume's key from its recovery copy after its KEK was lost (§5.9.4)                  | `Normal`  | `ControlPlaneVolumeKeyRecovered`    |
-| The control plane's claims name no class and no local-path-provisioner exists to serve them                      | `Warning` | `LocalPathProvisionerMissing`       |
-| No PersistentVolume uses local-path-provisioner any more, so the operator stopped upgrading the one it installed | `Normal`  | `LocalPathProvisionerReleased`      |
+| Event                                                                                                                    | Type      | Reason                                |
+|--------------------------------------------------------------------------------------------------------------------------|-----------|---------------------------------------|
+| A control-plane volume was provisioned without a size limit, because its node provides no loop devices                   | `Warning` | `ControlPlaneVolumeUnbounded`         |
+| A node holding control-plane volumes has no ready storage plugin, so pods there cannot start or stop                     | `Warning` | `ControlPlaneStorageUnavailable`      |
+| A released control-plane volume's node no longer exists, so its PV was removed                                           | `Normal`  | `ControlPlaneVolumeOrphanRemoved`     |
+| A node's plugin deleted a volume under its root that no PV on that node describes (§5.8)                                 | `Normal`  | `ControlPlaneVolumeLeftoverDeleted`   |
+| A node's plugin wrapped a volume's key under the newest KEK or the configured recovery key (§5.9.5)                      | `Normal`  | `ControlPlaneVolumeKeyRewrapped`      |
+| A node's plugin recovered a volume's key from its recovery copy after its KEK was lost (§5.9.4)                          | `Normal`  | `ControlPlaneVolumeKeyRecovered`      |
+| A node's plugin connected to the KMIP server with a classical key exchange, which `PostQuantumPreferred` allows (§5.9.6) | `Warning` | `ControlPlaneKMSKeyExchangeClassical` |
+| The control plane's claims name no class and no local-path-provisioner exists to serve them                              | `Warning` | `LocalPathProvisionerMissing`         |
+| No PersistentVolume uses local-path-provisioner any more, so the operator stopped upgrading the one it installed         | `Normal`  | `LocalPathProvisionerReleased`        |
 
 `ControlPlaneVolumeUnbounded` is emitted once per PV the first time a reconciler process observes it, so an operator restart repeats it once and a steady state is quiet.
 
@@ -889,7 +919,7 @@ type ControlPlaneLocalStorage struct {
 
 // ControlPlaneKeyStore is where the key-encryption key of the control plane's
 // encrypted volumes is kept.
-// +kubebuilder:validation:Enum=Secret
+// +kubebuilder:validation:Enum=Secret;KMIP
 type ControlPlaneKeyStore string
 
 const (
@@ -897,24 +927,84 @@ const (
 	// simplyblock-controlplane-storage-kek in the control plane's namespace,
 	// which the operator creates and never deletes.
 	ControlPlaneKeyStoreSecret ControlPlaneKeyStore = "Secret"
+	// ControlPlaneKeyStoreKMIP keeps the key-encryption key on a KMIP server,
+	// which wraps and unwraps every volume key itself.
+	ControlPlaneKeyStoreKMIP ControlPlaneKeyStore = "KMIP"
 )
+
+// ControlPlaneKMIPKeyExchange is how the plugin's TLS connection to the KMIP
+// server may agree on its keys.
+// +kubebuilder:validation:Enum=PostQuantumPreferred;PostQuantumRequired
+type ControlPlaneKMIPKeyExchange string
+
+const (
+	// ControlPlaneKMIPKeyExchangePostQuantumPreferred offers the hybrid
+	// X25519MLKEM768 group first and accepts a classical one, with a warning
+	// event.
+	ControlPlaneKMIPKeyExchangePostQuantumPreferred ControlPlaneKMIPKeyExchange = "PostQuantumPreferred"
+	// ControlPlaneKMIPKeyExchangePostQuantumRequired offers X25519MLKEM768
+	// alone over TLS 1.3 and refuses a server that does not choose it.
+	ControlPlaneKMIPKeyExchangePostQuantumRequired ControlPlaneKMIPKeyExchange = "PostQuantumRequired"
+)
+
+// ControlPlaneKMIPKeyStore configures the KMIP key store.
+type ControlPlaneKMIPKeyStore struct {
+	// Endpoint is the KMIP server, host:port, for example
+	// kmip.example.com:5696.
+	// +kubebuilder:validation:Pattern=`^[a-zA-Z0-9.-]+:[0-9]{1,5}$`
+	// +kubebuilder:validation:Required
+	Endpoint string `json:"endpoint"`
+
+	// KeyName is the KMIP Name of the key-encryption key: an active AES-256
+	// key the administrator creates on the server, and rotates by rekeying
+	// it. The operator never creates it.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=255
+	// +kubebuilder:default=simplyblock-controlplane-storage
+	// +optional
+	KeyName string `json:"keyName,omitempty"`
+
+	// CredentialsSecretRef names a Secret in this namespace holding the
+	// plugin's client certificate as tls.crt and tls.key, and optionally the
+	// server's CA as ca.crt. A renewed certificate is used without a restart.
+	// +kubebuilder:validation:XValidation:rule="size(self.name) > 0",message="credentialsSecretRef needs the name of a Secret"
+	// +kubebuilder:validation:Required
+	CredentialsSecretRef corev1.LocalObjectReference `json:"credentialsSecretRef"`
+
+	// KeyExchange is whether a classical TLS key exchange with the server is
+	// accepted. The volume keys cross that connection, so a recording of it
+	// is readable once its key exchange is broken.
+	// +kubebuilder:default=PostQuantumPreferred
+	// +optional
+	KeyExchange ControlPlaneKMIPKeyExchange `json:"keyExchange,omitempty"`
+}
 
 // ControlPlaneLocalStorageEncryption configures the encryption of the control
 // plane's volumes.
+// +kubebuilder:validation:XValidation:rule="self.keyStore != 'KMIP' || has(self.kmip)",message="keyStore KMIP needs the kmip block"
 type ControlPlaneLocalStorageEncryption struct {
-	// KeyStore keeps the key-encryption key. Secret is the only store. The
-	// Secret is protected at rest only as far as the API server encrypts
-	// Secrets in etcd.
+	// KeyStore keeps the key-encryption key of the volumes created from
+	// then on. Secret keeps it in a Secret, which is protected at rest only
+	// as far as the API server encrypts Secrets in etcd. KMIP keeps it on the
+	// KMIP server kmip names.
 	// +kubebuilder:validation:Required
 	KeyStore ControlPlaneKeyStore `json:"keyStore"`
+
+	// KMIP configures the KMIP key store. Required while keyStore is KMIP,
+	// and kept while volumes it wrapped exist, because they cannot stage
+	// without it.
+	// +optional
+	KMIP *ControlPlaneKMIPKeyStore `json:"kmip,omitempty"`
 
 	// RecoveryKey is the public half of a recovery key, in base64, as
 	// "simplyblock-recovery keygen" prints it. Every volume key is
 	// also wrapped under it, so a volume whose key-encryption key is lost is
 	// recovered with the private half. Removing it keeps the copies that
 	// exist, and replacing it replaces them.
-	// +kubebuilder:validation:MaxLength=4096
-	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9+/]+={0,2}$`
+	// It is the 1216 bytes of an MLKEM768-X25519 public key, 1624 characters.
+	// +kubebuilder:validation:MinLength=1624
+	// +kubebuilder:validation:MaxLength=1624
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9+/]+==$`
 	// +optional
 	RecoveryKey string `json:"recoveryKey,omitempty"`
 }
