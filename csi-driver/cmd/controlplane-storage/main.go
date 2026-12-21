@@ -35,6 +35,7 @@ import (
 	"github.com/simplyblock/atlas/luks"
 
 	"github.com/simplyblock/csi-driver/internal/controlplanestorage"
+	"github.com/simplyblock/csi-driver/internal/controlplanestorage/kmipstore"
 	csicommon "github.com/simplyblock/csi-driver/internal/csi/common"
 	"github.com/simplyblock/csi-driver/internal/recoverykey"
 )
@@ -60,6 +61,14 @@ func main() {
 		"The public recovery key, in base64, every volume key is also sealed under, or empty")
 	recoverySecret := flag.String("recovery-secret", "simplyblock-controlplane-storage-recovery",
 		"The Secret in --allowed-namespace a recovery puts the private recovery key in")
+	kmipEndpoint := flag.String("kmip-endpoint", "",
+		"The KMIP server, host:port, that runs the KMIP key store, or empty")
+	kmipKeyName := flag.String("kmip-key-name", "simplyblock-controlplane-storage",
+		"The KMIP Name of the key-encryption key on the KMIP server")
+	kmipCredentials := flag.String("kmip-credentials", "/etc/simplyblock/kmip",
+		"The directory holding the KMIP client certificate as tls.crt and tls.key, and the server's CA as ca.crt")
+	kmipKeyExchange := flag.String("kmip-key-exchange", string(kmipstore.PostQuantumPreferred),
+		"PostQuantumPreferred, or PostQuantumRequired to refuse a classical TLS key exchange with the KMIP server")
 
 	klog.InitFlags(nil)
 	if err := flag.Set("logtostderr", "true"); err != nil {
@@ -67,7 +76,17 @@ func main() {
 	}
 	flag.Parse()
 
+	// The Secret store always runs, so volumes it wrapped stage whatever
+	// --key-store says now (design §4.6).
+	running := []string{controlplanestorage.SecretKeyStoreName}
+	if *kmipEndpoint != "" {
+		running = append(running, kmipstore.Name)
+	}
 	if err := cfg.Validate(); err != nil {
+		klog.Errorf("invalid configuration: %v", err)
+		os.Exit(2)
+	}
+	if err := cfg.ValidateKeyStore(running...); err != nil {
 		klog.Errorf("invalid configuration: %v", err)
 		os.Exit(2)
 	}
@@ -91,6 +110,7 @@ func main() {
 		Crypt:    luks.New(),
 		Recovery: recoveryPublic,
 	}
+	var events func(eventType string) func(reason, message string)
 	kube, err := kubeClient()
 	if err != nil {
 		// The volumes are served without the API server. Only the sweep of
@@ -111,7 +131,8 @@ func main() {
 			}
 			return list.Items, nil
 		}
-		deps.Event = nodeEvents(kube, cfg.NodeID)
+		events = nodeEvents(kube, cfg.NodeID)
+		deps.Event = events(corev1.EventTypeNormal)
 		// The store runs whatever --key-store says, so a volume encrypted
 		// before encryption was turned off still stages (design §4.6).
 		secrets := kube.CoreV1().Secrets(cfg.AllowedNamespace)
@@ -133,6 +154,23 @@ func main() {
 			}
 			return s.Data["privateKey"], nil
 		}
+	}
+	if *kmipEndpoint != "" {
+		kmipCfg := kmipstore.Config{
+			Endpoint:    *kmipEndpoint,
+			KeyName:     *kmipKeyName,
+			Credentials: *kmipCredentials,
+			KeyExchange: kmipstore.KeyExchange(*kmipKeyExchange),
+		}
+		if events != nil {
+			kmipCfg.Event = events(corev1.EventTypeWarning)
+		}
+		store, err := kmipstore.New(kmipCfg)
+		if err != nil {
+			klog.Errorf("invalid KMIP key store: %v", err)
+			os.Exit(2)
+		}
+		deps.KeyStores = append(deps.KeyStores, store)
 	}
 	d := controlplanestorage.New(cfg, deps)
 	recoveryID := ""
@@ -161,14 +199,17 @@ func kubeClient() (kubernetes.Interface, error) {
 }
 
 // nodeEvents records events on the node's Node object, the way the kubelet
-// does: the reference carries the node's name as its UID.
-func nodeEvents(kube kubernetes.Interface, node string) func(reason, message string) {
+// does: the reference carries the node's name as its UID. It returns an
+// emitter per event type, all through one recorder.
+func nodeEvents(kube kubernetes.Interface, node string) func(eventType string) func(reason, message string) {
 	broadcaster := record.NewBroadcaster()
 	broadcaster.StartRecordingToSink(&typedcorev1.EventSinkImpl{Interface: kube.CoreV1().Events("")})
 	recorder := broadcaster.NewRecorder(scheme.Scheme,
 		corev1.EventSource{Component: controlplanestorage.DriverName, Host: node})
 	ref := &corev1.ObjectReference{Kind: "Node", Name: node, UID: types.UID(node)}
-	return func(reason, message string) {
-		recorder.Event(ref, corev1.EventTypeNormal, reason, message)
+	return func(eventType string) func(reason, message string) {
+		return func(reason, message string) {
+			recorder.Event(ref, eventType, reason, message)
+		}
 	}
 }

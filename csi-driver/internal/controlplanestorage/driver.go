@@ -16,6 +16,8 @@ package controlplanestorage
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -66,10 +68,17 @@ func (c Config) Validate() error {
 		return fmt.Errorf("--allowed-namespace is required")
 	case c.ReservePercent < 0 || c.ReservePercent >= 100:
 		return fmt.Errorf("--reserve-percent is %d, and has to be at least 0 and below 100", c.ReservePercent)
-	case c.KeyStore != "" && c.KeyStore != SecretKeyStoreName:
-		return fmt.Errorf("--key-store is %q, and has to be empty or %s", c.KeyStore, SecretKeyStoreName)
 	}
 	return nil
+}
+
+// ValidateKeyStore checks that --key-store is empty or names one of the
+// stores the plugin runs.
+func (c Config) ValidateKeyStore(running ...string) error {
+	if c.KeyStore == "" || slices.Contains(running, c.KeyStore) {
+		return nil
+	}
+	return fmt.Errorf("--key-store is %q, and the plugin runs only %s", c.KeyStore, strings.Join(running, " and "))
 }
 
 // Loops is the part of atlas-lib/loopdev the driver uses, so tests replace it.

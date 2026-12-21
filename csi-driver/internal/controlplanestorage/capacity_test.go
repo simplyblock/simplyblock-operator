@@ -173,11 +173,32 @@ func TestValidateRequiresTheNodeRootAndNamespace(t *testing.T) {
 		"--node-id":           {Root: "/r", AllowedNamespace: "ns"},
 		"--root":              {NodeID: "n", AllowedNamespace: "ns"},
 		"--allowed-namespace": {NodeID: "n", Root: "/r"},
-		// Secret is the only key store the plugin runs (design §5.9.3).
-		"--key-store": {NodeID: "n", Root: "/r", AllowedNamespace: "ns", KeyStore: "Vault"},
 	} {
 		if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), name) {
 			t.Errorf("without %s: Validate = %v", name, err)
+		}
+	}
+}
+
+// U-217: --key-store names a store the plugin runs, which the flags decide.
+func TestKeyStoreFlagNamesARunningStore(t *testing.T) {
+	for _, tc := range []struct {
+		keyStore string
+		running  []string
+		wantErr  bool
+	}{
+		{"", []string{SecretKeyStoreName}, false},
+		{SecretKeyStoreName, []string{SecretKeyStoreName}, false},
+		{"KMIP", []string{SecretKeyStoreName, "KMIP"}, false},
+		{"KMIP", []string{SecretKeyStoreName}, true},
+		{"Vault", []string{SecretKeyStoreName, "KMIP"}, true},
+	} {
+		err := Config{KeyStore: tc.keyStore}.ValidateKeyStore(tc.running...)
+		if tc.wantErr != (err != nil) {
+			t.Errorf("--key-store=%q with %v: %v, want error %v", tc.keyStore, tc.running, err, tc.wantErr)
+		}
+		if err != nil && !strings.Contains(err.Error(), "--key-store") {
+			t.Errorf("%v does not name the flag", err)
 		}
 	}
 }
