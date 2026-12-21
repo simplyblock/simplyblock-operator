@@ -248,7 +248,7 @@ func (p *pki) issue(t *testing.T, cn string, server bool) (certPEM, keyPEM []byt
 	}
 	if server {
 		tpl.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}
-		tpl.IPAddresses = []net.IP{net.IPv4(127, 0, 0, 1)}
+		tpl.IPAddresses = []net.IP{net.IPv4(127, 0, 0, 1), net.IPv6loopback}
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tpl, p.cert, key.Public(), p.key)
 	if err != nil {
@@ -278,6 +278,12 @@ func writeCredentials(t *testing.T, dir string, p, ca *pki, cn string) {
 // certificates of p, and offering curves (Go's defaults when nil).
 func startServer(t *testing.T, p *pki, kms *fakeKMS, curves []tls.CurveID) string {
 	t.Helper()
+	return startServerOn(t, "127.0.0.1:0", p, kms, curves)
+}
+
+// startServerOn is startServer listening on addr.
+func startServerOn(t *testing.T, addr string, p *pki, kms *fakeKMS, curves []tls.CurveID) string {
+	t.Helper()
 	certPEM, keyPEM := p.issue(t, "kmip", true)
 	cert, err := tls.X509KeyPair(certPEM, keyPEM)
 	if err != nil {
@@ -285,7 +291,7 @@ func startServer(t *testing.T, p *pki, kms *fakeKMS, curves []tls.CurveID) strin
 	}
 	pool := x509.NewCertPool()
 	pool.AddCert(p.cert)
-	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{
+	ln, err := tls.Listen("tcp", addr, &tls.Config{
 		Certificates:     []tls.Certificate{cert},
 		ClientCAs:        pool,
 		ClientAuth:       tls.RequireAndVerifyClientCert,
@@ -585,4 +591,39 @@ func TestKMIPRefusalOfAnInactiveKeyFallsBack(t *testing.T) {
 	r.kms.denyAll = true
 	_, err = r.store.Key(ctx, "pvc-a", wrapped)
 	wantCode(t, "Key under an active key the server refuses", err, codes.Unavailable)
+}
+
+// U-221: the endpoint is a host name or an address with a port from 1 to
+// 65535, an IPv6 address in brackets, and the store reaches a server at one.
+func TestKMIPEndpointIsHostAndPort(t *testing.T) {
+	dir := t.TempDir()
+	for endpoint, valid := range map[string]bool{
+		"kmip.example.com:5696":  true,
+		"192.0.2.10:65535":       true,
+		"[2001:db8::1]:1":        true,
+		"kmip.example.com":       false,
+		"kmip.example.com:0":     false,
+		"kmip.example.com:65536": false,
+		"kmip.example.com:port":  false,
+		"2001:db8::1:5696":       false,
+		":5696":                  false,
+	} {
+		_, err := New(Config{Endpoint: endpoint, KeyName: keyName, Credentials: dir})
+		if valid != (err == nil) {
+			t.Errorf("New with endpoint %q: %v, want valid %v", endpoint, err, valid)
+		}
+	}
+
+	r := &rig{kms: newKMS(), pki: newPKI(t), dir: t.TempDir()}
+	r.kms.add("k1", keyName, kmip.StateActive, time.Now())
+	probe, err := net.Listen("tcp", "[::1]:0")
+	if err != nil {
+		t.Skipf("no IPv6 loopback: %v", err)
+	}
+	_ = probe.Close()
+	addr := startServerOn(t, "[::1]:0", r.pki, r.kms, nil)
+	writeCredentials(t, r.dir, r.pki, r.pki, "plugin-1")
+	if _, _, err := r.connect(t, addr, PostQuantumPreferred).NewKey(context.Background(), "pvc-a"); err != nil {
+		t.Fatalf("NewKey against %s: %v", addr, err)
+	}
 }

@@ -16,8 +16,10 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -102,6 +104,9 @@ func New(cfg Config) (*Store, error) {
 	case cfg.Credentials == "":
 		return nil, errors.New("the KMIP key store needs a credentials directory")
 	}
+	if err := checkEndpoint(cfg.Endpoint); err != nil {
+		return nil, err
+	}
 	switch cfg.KeyExchange {
 	case "":
 		cfg.KeyExchange = PostQuantumPreferred
@@ -111,6 +116,22 @@ func New(cfg Config) (*Store, error) {
 			cfg.KeyExchange, PostQuantumPreferred, PostQuantumRequired)
 	}
 	return &Store{cfg: cfg}, nil
+}
+
+// checkEndpoint accepts host:port with a port from 1 to 65535, an IPv6
+// address in brackets.
+func checkEndpoint(endpoint string) error {
+	host, port, err := net.SplitHostPort(endpoint)
+	if err != nil {
+		return fmt.Errorf("the KMIP endpoint %q is not host:port: %w", endpoint, err)
+	}
+	if host == "" {
+		return fmt.Errorf("the KMIP endpoint %q names no host", endpoint)
+	}
+	if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 || port[0] == '0' {
+		return fmt.Errorf("the KMIP endpoint %q has the port %q, and the port is 1 to 65535", endpoint, port)
+	}
+	return nil
 }
 
 // Name returns the store's name.
