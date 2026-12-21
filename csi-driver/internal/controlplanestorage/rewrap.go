@@ -207,7 +207,8 @@ func rewrappedMessage(name string, wrapped WrappedKey, recovery *recoverykey.Wra
 		msg += " and recovery key " + recovery.KeyID
 	}
 	if from != "" {
-		msg += ". Its key-encryption key was gone, and the key was opened from its previous wrap under " + from
+		msg += ". Its wrap under the current key-encryption key did not open, because that key is gone " +
+			"or no longer active, and the key was opened from its previous wrap under " + from
 	}
 	return msg
 }
