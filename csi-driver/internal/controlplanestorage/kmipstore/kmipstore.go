@@ -317,8 +317,9 @@ func (s *Store) newest(ctx context.Context) (string, error) {
 
 // laterID orders unique identifiers for the tie-break: the longer is later,
 // then the lexically larger. Servers that count their objects, as PyKMIP
-// does, then order 10 after 9, and identifiers of one length, such as
-// UUIDs, keep their lexical order.
+// does, then order 10 after 9. Identifiers of one length, such as UUIDs,
+// keep their lexical order, which says nothing about their age but makes
+// every node choose the same key.
 func laterID(a, b string) bool {
 	if len(a) != len(b) {
 		return len(a) > len(b)

@@ -385,6 +385,9 @@ func TestARemovedNewestKEKFallsBackToThePreviousWrap(t *testing.T) {
 	// A KMIP key can be deactivated rather than gone, so the event says
 	// only that the current wrap did not open.
 	for _, e := range h.events {
+		if !strings.HasPrefix(e, rewrappedReason) || !strings.Contains(e, "pvc-a") {
+			continue
+		}
 		if strings.Contains(e, "was gone") || !strings.Contains(e, "did not open") {
 			t.Fatalf("event %q claims the KEK was gone, want that its wrap did not open", e)
 		}
