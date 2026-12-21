@@ -194,6 +194,12 @@ func (v *ClusterDeploymentConfigValidator) checkApproval(
 		})
 	}
 
+	for _, message := range deployment.HugePagesSizeProblems(config) {
+		problems = append(problems, problem{
+			reason: deployment.InvalidHugePagesSize, message: message,
+		})
+	}
+
 	// What the document says about erasure coding, against the deployment it
 	// describes. It is the one check here that nothing downstream repeats: the
 	// control plane validates the scheme on the cluster create, which lands after

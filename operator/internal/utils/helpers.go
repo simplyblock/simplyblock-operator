@@ -143,6 +143,23 @@ func ParseSize(input string, mode string, assumeUnit string, strict bool) *int64
 	return ptr.To(sizeVal * int64Pow(base, exp))
 }
 
+// ParseHugePagesSize reads a minHugePagesSize as bytes. A bare number is
+// gigabytes, as the field documents; a unit is decimal (16G is 16 × 10⁹) unless
+// it says binary (16Gi is 16 × 2³⁰).
+//
+// It returns an error rather than ParseSize's nil, because every caller either
+// refuses the value or sends it: a nil that became "unset" on the way to the
+// control plane would have the node size itself and nothing say the stated
+// floor was dropped.
+func ParseHugePagesSize(raw string) (int64, error) {
+	size := ParseSize(raw, "si/iec", "G", false)
+	if size == nil || *size <= 0 {
+		return 0, fmt.Errorf("minHugePagesSize is %q, which is not a size. Write a number of "+
+			"gigabytes, optionally with a decimal or binary unit such as 16G or 16Gi", raw)
+	}
+	return *size, nil
+}
+
 func ternary(cond bool, a, b string) string {
 	if cond {
 		return a

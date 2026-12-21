@@ -40,6 +40,7 @@ import (
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	clustercontroller "github.com/simplyblock/simplyblock-operator/internal/controllers/cluster"
+	"github.com/simplyblock/simplyblock-operator/internal/utils"
 	"github.com/simplyblock/simplyblock-operator/internal/webapi"
 )
 
@@ -110,6 +111,14 @@ func (v *StorageClusterValidator) Handle(
 	}
 	switch req.Operation {
 	case admissionv1.Create:
+		// Checked on create alone: the field is immutable, so an update cannot
+		// bring a new value, and refusing one would lock a cluster admitted
+		// before this check out of every other edit.
+		if raw := cluster.Spec.MinHugePagesSize; raw != "" {
+			if _, err := utils.ParseHugePagesSize(raw); err != nil {
+				return admission.Denied(fmt.Sprintf("spec.%v", err))
+			}
+		}
 		if cluster.Spec.SuperclusterRef != "" {
 			return v.admitMembership(ctx, &cluster)
 		}

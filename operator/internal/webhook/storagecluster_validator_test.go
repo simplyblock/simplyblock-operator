@@ -12,6 +12,7 @@ package webhook
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	admissionv1 "k8s.io/api/admission/v1"
@@ -175,5 +176,36 @@ func TestUpdatingTheOnlyClusterIsAdmitted(t *testing.T) {
 	if !response.Allowed {
 		t.Fatalf("an update to the only cluster of a namespace was refused: %s",
 			response.Result.Message)
+	}
+}
+
+// minHugePagesSize is immutable, so a value that is not a size has to be refused
+// when the cluster is created: afterwards it can only be deleted.
+func TestACreateWithAHugePagesSizeThatIsNotASizeIsRefused(t *testing.T) {
+	scheme := newClusterScheme(t)
+	validator := &StorageClusterValidator{
+		Client:  fake.NewClientBuilder().WithScheme(scheme).Build(),
+		Decoder: admission.NewDecoder(scheme),
+	}
+
+	for _, size := range []string{"16", "16G", "16Gi"} {
+		cluster := clusterAt("cluster1", "first")
+		cluster.Spec.MinHugePagesSize = size
+		response := validator.Handle(context.Background(),
+			clusterRequest(t, admissionv1.Create, cluster))
+		if !response.Allowed {
+			t.Errorf("minHugePagesSize %q was refused: %s", size, response.Result.Message)
+		}
+	}
+
+	cluster := clusterAt("cluster1", "first")
+	cluster.Spec.MinHugePagesSize = "16 gigs"
+	response := validator.Handle(context.Background(),
+		clusterRequest(t, admissionv1.Create, cluster))
+	if response.Allowed {
+		t.Fatal("a cluster whose minHugePagesSize is not a size was admitted")
+	}
+	if !strings.Contains(response.Result.Message, `spec.minHugePagesSize is "16 gigs"`) {
+		t.Errorf("the refusal does not name the field and its value: %s", response.Result.Message)
 	}
 }

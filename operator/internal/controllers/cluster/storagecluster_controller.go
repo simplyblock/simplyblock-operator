@@ -1210,12 +1210,19 @@ func (r *StorageClusterReconciler) creationParams(
 	}
 
 	// minHugePagesSize is optional: left unset, the control plane computes the
-	// minimum itself and the omitempty tag drops the key. Only a value the user
-	// supplied has to parse, because parsing the empty string yields nil and
-	// would otherwise fail every cluster that omits the field.
+	// minimum itself and the omitempty tag drops the key. A value the user
+	// supplied has to parse: sent as unset, the nodes would size themselves and
+	// nothing would say the stated floor was dropped. Admission refuses such a
+	// value; this covers a cluster admitted before it did.
 	var hugePages *int64
 	if raw := cluster.Spec.MinHugePagesSize; raw != "" {
-		hugePages = utils.ParseSize(raw, "si/iec", "", false)
+		size, err := utils.ParseHugePagesSize(raw)
+		if err != nil {
+			r.Recorder.Eventf(cluster, nil, corev1.EventTypeWarning,
+				InvalidConfig, InvalidConfig, "spec.%v", err)
+			return atlascp.CreateClusterParams{}, fmt.Errorf("spec.%w", err)
+		}
+		hugePages = &size
 	}
 
 	return atlascp.CreateClusterParams{

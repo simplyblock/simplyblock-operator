@@ -831,8 +831,10 @@ func hugePagesFor(plan Plan) (string, string) {
 			"minHugePagesSize is unset, because the smallest reservation in the fleet (%s on "+
 				"%s) is under a gigabyte", humanBytes(smallest), smallestWorker)
 	}
-	return fmt.Sprintf("%dG", gigabytes), fmt.Sprintf(
-		"minHugePagesSize is %dG, the huge pages free on the memory node chosen on %s, which "+
+	// Gi and not G: the count is in binary gigabytes, and the cluster reads a
+	// bare G as decimal, which would state a floor about 7% under what was read.
+	return fmt.Sprintf("%dGi", gigabytes), fmt.Sprintf(
+		"minHugePagesSize is %dGi, the huge pages free on the memory node chosen on %s, which "+
 			"is the smallest of the fleet", gigabytes, smallestWorker)
 }
 

@@ -4,6 +4,8 @@
 package utils
 
 import (
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/simplyblock/atlas/ptr"
@@ -106,5 +108,43 @@ func TestParseSizeAndHumanBytes(t *testing.T) {
 	}
 	if *got != 20_000_000_000 {
 		t.Fatalf("ParseSize got %v want 20000000000", *got)
+	}
+}
+
+// A minHugePagesSize is bytes on the wire, and its unit decides how many: a bare
+// number is gigabytes, G is decimal, Gi is binary.
+func TestParseHugePagesSize(t *testing.T) {
+	for raw, want := range map[string]int64{
+		"16":    16_000_000_000,
+		"16G":   16_000_000_000,
+		"16Gi":  16 << 30,
+		"16GiB": 16 << 30,
+		"1T":    1_000_000_000_000,
+		" 8G ":  8_000_000_000,
+	} {
+		got, err := ParseHugePagesSize(raw)
+		if err != nil {
+			t.Errorf("%q was refused: %v", raw, err)
+			continue
+		}
+		if got != want {
+			t.Errorf("%q is %d bytes, want %d", raw, got, want)
+		}
+	}
+}
+
+// A value that is not a size is an error, and the error names the value. It is
+// never read as unset: the node would size itself and the stated floor would be
+// dropped without a word.
+func TestParseHugePagesSizeRefusesWhatIsNotASize(t *testing.T) {
+	for _, raw := range []string{"", "0", "0G", "16 gigs", "sixteen", "16X", "1.5G", "-1G"} {
+		got, err := ParseHugePagesSize(raw)
+		if err == nil {
+			t.Errorf("%q was read as %d bytes, want an error", raw, got)
+			continue
+		}
+		if !strings.Contains(err.Error(), strconv.Quote(raw)) {
+			t.Errorf("the error for %q does not name the value: %v", raw, err)
+		}
 	}
 }
