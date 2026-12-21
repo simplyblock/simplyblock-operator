@@ -472,11 +472,6 @@ discovery:
     #   name: production-draft
     name: ""
 
-    # State that this is an edge deployment, which differs from a datacenter one
-    # in topology and scale rather than in kind. Left out, the draft says nothing
-    # about it.
-    # edgeCluster: true
-
     # Images the draft pins, as full repository:tag references, carried by the
     # discovery run into the draft's spec.images and from there onto every
     # StorageNode. Empty leaves each to its own default, which is the pairing

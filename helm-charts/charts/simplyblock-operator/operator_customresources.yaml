@@ -36,7 +36,6 @@ spec:
   # the kubelet, CPU-topology, and host flags on every node the document produces,
   # after which nothing reads it again.
   environment: OpenShift
-  # edgeCluster: false
 
   # The cluster to create. Omit this block and set clusterRef instead to grow a
   # cluster that already exists, which is how a rack is added.

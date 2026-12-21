@@ -6234,7 +6234,6 @@ const TO_K8S = {
         parityChunks: c.distr_npcs
       },
       enableFailureDomains: !!c.failure_domain_enabled,
-      edgeCluster: c.location_type === "edge",
       version: c.cluster_version,
       // status-side: the operator release
       enableFileStorage: !!(c.file_storage || {}).enabled,
