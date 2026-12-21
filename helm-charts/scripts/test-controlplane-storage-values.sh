@@ -97,12 +97,16 @@ got="$(localStorage encryption.kmip.endpoint --set controlplane.localStorage.enc
 got="$(localStorage encryption.kmip --set controlplane.localStorage.encryption.keyStore=Secret)"
 [[ "$got" == "unset" ]] || fail "an unset kmip renders $got"
 
-for missing in endpoint credentialsSecretRef.name; do
-  if helm template sb "$CHART" --namespace simplyblock --api-versions cert-manager.io/v1 \
-    --set controlplane.localStorage.encryption.keyStore=KMIP "${KMIP[@]}" \
-    --set controlplane.localStorage.encryption.kmip.$missing= >/dev/null 2>&1; then
-    fail "keyStore KMIP without kmip.$missing rendered"
-  fi
+# A kmip block lacking either field renders a ControlPlane the API server
+# refuses, whichever store new volumes use.
+for store in KMIP Secret; do
+  for missing in endpoint credentialsSecretRef.name; do
+    if helm template sb "$CHART" --namespace simplyblock --api-versions cert-manager.io/v1 \
+      --set controlplane.localStorage.encryption.keyStore=$store "${KMIP[@]}" \
+      --set controlplane.localStorage.encryption.kmip.$missing= >/dev/null 2>&1; then
+      fail "keyStore $store with a kmip block without kmip.$missing rendered"
+    fi
+  done
 done
 
 if helm template sb "$CHART" --namespace simplyblock --api-versions cert-manager.io/v1 "${KMIP[@]}" >/dev/null 2>&1; then

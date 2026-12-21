@@ -137,8 +137,11 @@ spec:
         {{- if and $hasKMIP (not .keyStore) }}
         {{- fail "controlplane.localStorage.encryption.kmip needs controlplane.localStorage.encryption.keyStore" }}
         {{- end }}
-        {{- if and (eq (.keyStore | toString) "KMIP") (not (and $kmip.endpoint $kmipSecret)) }}
+        {{- if and (eq (.keyStore | toString) "KMIP") (not $hasKMIP) }}
         {{- fail "controlplane.localStorage.encryption.keyStore KMIP needs kmip.endpoint and kmip.credentialsSecretRef.name" }}
+        {{- end }}
+        {{- if and $hasKMIP (not (and $kmip.endpoint $kmipSecret)) }}
+        {{- fail "controlplane.localStorage.encryption.kmip needs both kmip.endpoint and kmip.credentialsSecretRef.name" }}
         {{- end }}
         {{- if .keyStore }}
         # Volumes created from now on are encrypted, under a key-encryption
