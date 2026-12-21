@@ -16,6 +16,7 @@ package subscriptions
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"sigs.k8s.io/controller-runtime/pkg/event"
 
@@ -59,6 +60,12 @@ type NodeDTO struct {
 	// LastSpdkTermination is the latest end of the node's SPDK process, nil when
 	// none was recorded or the control plane does not report it.
 	LastSpdkTermination *SpdkTermination `json:"last_spdk_termination,omitempty"`
+	// RestartRefused is why the node's last restart was refused for good,
+	// empty when it was not or the control plane does not report it.
+	// RestartRefusedAt is when; nil with a refusal from a control plane that
+	// reports the reason alone.
+	RestartRefused   string     `json:"restart_refused"`
+	RestartRefusedAt *time.Time `json:"restart_refused_at,omitempty"`
 }
 
 // SpdkTermination is one end of a node's SPDK process as the control plane

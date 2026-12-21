@@ -35,6 +35,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -506,13 +507,89 @@ func (r *StorageNodeOpsReconciler) migrateAwaitNode(
 	if reading.Status != nodeStatusOnline && reading.Status != nodeStatusOffline {
 		return false, nil
 	}
+	// A restart the control plane refused for good is not made again: the
+	// target cannot run the node, and the node stays offline until someone
+	// acts. Made again once a lease, it was refused again each time until the
+	// step's deadline, and the operation failed 45 minutes later with
+	// nothing to say why (k3s lab, 2026-12-20).
+	if reading.Status == nodeStatusOffline && refusedDuring(reading, ops) {
+		return false, fatalf(
+			"the control plane refused to restart node %s on worker %s: %s; the node stays "+
+				"offline until it is restarted where it was or migrated to a worker that can run it",
+			ops.Spec.NodeRef, target, reading.RestartRefused)
+	}
 	if err := r.issueRelocation(ctx, ops, node, target, clusterID, nodeID); err != nil {
 		return false, err
 	}
+	earlier := ""
+	if reading.RestartRefused != "" {
+		earlier = fmt.Sprintf("; an earlier restart of it was refused: %s", reading.RestartRefused)
+	}
 	return false, blockedf(RelocationNotLanded,
 		"node %s is %s and not on worker %s (the control plane places it at %s, %s); "+
-			"the relocation restart is made again",
-		ops.Spec.NodeRef, reading.Status, target, reading.ManagementIP, reading.Hostname)
+			"the relocation restart is made again%s",
+		ops.Spec.NodeRef, reading.Status, target, reading.ManagementIP, reading.Hostname, earlier)
+}
+
+// refusedDuring reports a refusal of a restart made after the operation began,
+// which is the operation's own: a node parked by a refusal is restarted by
+// nothing but a caller, so no restart of the control plane's own stands
+// between. A refusal from before is one the relocation restart has not
+// answered yet, and the node keeps it until it comes back online. Without the
+// time of the refusal the two cannot be told apart, and the operation goes on
+// as it did before the control plane reported refusals.
+func refusedDuring(reading NodeReading, ops *simplyblockv1alpha2.StorageNodeOps) bool {
+	if reading.RestartRefused == "" || reading.RestartRefusedAt == nil || ops.Status.StartedAt == nil {
+		return false
+	}
+	return !reading.RestartRefusedAt.Before(ops.Status.StartedAt.Time)
+}
+
+// relocationStopped reports a Migrate waiting on a node that is offline with
+// no relocation restart on its way, which is an AwaitingNode an abort can stop.
+//
+// AwaitingNode declares no abort because the restart it watches is carried out
+// whether or not this operation is. A node that reads offline a lease after the
+// last restart was made has none being carried out: the control plane takes
+// the restart's claim, and the node reads in_restart, as it starts. Left
+// unabortable, such an operation could only run into its deadline, holding
+// the node's lock for 45 minutes after the person who started it had given
+// up on it (k3s lab, 2026-12-20). A restart made within the lease may still
+// be on its way, and the abort is refused, as before; the next pass asks again
+// before the restart is made again.
+func (r *StorageNodeOpsReconciler) relocationStopped(
+	ctx context.Context, ops *simplyblockv1alpha2.StorageNodeOps, current step,
+) (bool, error) {
+	if ops.Spec.Action != simplyblockv1alpha2.StorageNodeOpsActionMigrate || current != stepAwaitingNode {
+		return false, nil
+	}
+	last, known := lastRelocationRestart(ops)
+	if !known || time.Since(last) < claimLease {
+		return false, nil
+	}
+	clusterID, nodeID, err := r.target(ctx, ops)
+	if err != nil {
+		return false, err
+	}
+	reading, err := r.nodeReading(ctx, clusterID, nodeID)
+	if err != nil {
+		return false, err
+	}
+	return reading.Status == nodeStatusOffline, nil
+}
+
+// lastRelocationRestart is when AwaitingNode last made the relocation restart:
+// its claim's, once the step has made one, and otherwise the step's entry,
+// which follows Relocating's. The entry is read off the step's deadline.
+func lastRelocationRestart(ops *simplyblockv1alpha2.StorageNodeOps) (time.Time, bool) {
+	stored := ops.Status.Step
+	if claim := stored.Claim; claim != nil && claim.State == stored.State {
+		return claim.LeaseUntil.Add(-claimLease), true
+	}
+	if stored.Deadline == nil {
+		return time.Time{}, false
+	}
+	return stored.Deadline.Add(-nodeRestartDeadline), true
 }
 
 // migratePromote activates the relocated node and then re-points the Kubernetes

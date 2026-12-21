@@ -29,6 +29,7 @@ import (
 	"fmt"
 	"net/http"
 	"sync"
+	"time"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/controlplane"
@@ -92,6 +93,16 @@ type NodeReading struct {
 	// LastSpdkTermination is the latest end of the node's SPDK process, nil when
 	// none was recorded or the control plane does not report it.
 	LastSpdkTermination *subscriptions.SpdkTermination `json:"last_spdk_termination,omitempty"`
+
+	// RestartRefused is why the node's last restart was refused for good: the
+	// host cannot run it, or what it was asked cannot be done. The node is
+	// left offline and nothing restarts it by itself. Empty when it was not
+	// refused, and from a control plane that does not report it.
+	// RestartRefusedAt is when, which tells the refusal of a restart this
+	// operation made from one that was already on the node; nil from a control
+	// plane that reports the reason alone.
+	RestartRefused   string     `json:"restart_refused"`
+	RestartRefusedAt *time.Time `json:"restart_refused_at,omitempty"`
 }
 
 // The lifecycle values the control plane reports, in its own spelling. They are
