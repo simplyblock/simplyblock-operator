@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -172,5 +173,34 @@ func TestALeftoverMapperNodeIsNotAnOpenMapping(t *testing.T) {
 	}
 	if err := l.Close(context.Background(), "m"); err != nil || len(r.calls) != 0 {
 		t.Fatalf("Close = %v after %v, want nothing run", err, r.calls)
+	}
+}
+
+// L-15: a device-mapper device the kernel is deleting answers EINVAL to a
+// read of its name. It is not the mapping asked for, so IsOpen skips it,
+// as it skips one removed since the listing, and still finds the mapping.
+func TestADeviceBeingDeletedIsSkipped(t *testing.T) {
+	sys := t.TempDir()
+	for dev, name := range map[string]string{"dm-0": "temporary-cryptsetup-1", "dm-1": "m"} {
+		dir := filepath.Join(sys, "block", dev, "dm")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "name"), []byte(name+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l := NewWithRunner((&recorder{}).run, t.TempDir(), sys)
+	l.readFile = func(path string) ([]byte, error) {
+		if strings.Contains(path, "dm-0") {
+			return nil, &os.PathError{Op: "read", Path: path, Err: syscall.EINVAL}
+		}
+		return os.ReadFile(path)
+	}
+	if open, err := l.IsOpen("m"); err != nil || !open {
+		t.Fatalf("IsOpen beside a device being deleted = %v, %v, want true", open, err)
+	}
+	if open, err := l.IsOpen("other"); err != nil || open {
+		t.Fatalf("IsOpen of a missing mapping beside a device being deleted = %v, %v, want false", open, err)
 	}
 }

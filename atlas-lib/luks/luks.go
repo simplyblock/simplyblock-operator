@@ -32,6 +32,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 )
 
 const (
@@ -78,6 +79,9 @@ type LUKS struct {
 	run       Runner
 	mapperDir string
 	sys       string
+	// readFile reads a sysfs attribute, os.ReadFile unless a test replaces
+	// it with one that fails the way the kernel does.
+	readFile func(string) ([]byte, error)
 }
 
 // New returns a LUKS that runs cryptsetup on the host, names mappings under
@@ -87,7 +91,7 @@ func New() *LUKS { return NewWithRunner(Exec, "/dev/mapper", "/sys") }
 // NewWithRunner returns a LUKS that runs commands through run, names
 // mappings under mapperDir, and reads active mappings below sys.
 func NewWithRunner(run Runner, mapperDir, sys string) *LUKS {
-	return &LUKS{run: run, mapperDir: mapperDir, sys: sys}
+	return &LUKS{run: run, mapperDir: mapperDir, sys: sys, readFile: os.ReadFile}
 }
 
 // Format writes a LUKS2 header to device, a block device or an image file,
@@ -125,9 +129,12 @@ func (l *LUKS) IsOpen(name string) (bool, error) {
 		return false, fmt.Errorf("list device-mapper devices: %w", err)
 	}
 	for _, f := range files {
-		b, err := os.ReadFile(f)
-		if errors.Is(err, os.ErrNotExist) {
-			continue // removed since the listing
+		b, err := l.readFile(f)
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.EINVAL) {
+			// Removed since the listing, or being deleted: the kernel answers
+			// EINVAL for a device it is freeing, such as the temporary mapping
+			// cryptsetup opens to unlock a keyslot. Neither is an open mapping.
+			continue
 		}
 		if err != nil {
 			return false, fmt.Errorf("check mapping %s: %w", name, err)

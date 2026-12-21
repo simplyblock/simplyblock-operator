@@ -417,13 +417,14 @@ File: `atlas-lib/inventory/environment_test.go`
 
 File: `atlas-lib/luks/luks_test.go`
 
-| #    | Scenario                                                                                                                                             | Type       | Test                                        |
-|------|------------------------------------------------------------------------------------------------------------------------------------------------------|------------|---------------------------------------------|
-| L-10 | `Format` runs `cryptsetup luksFormat` with the design's cipher, key size, PBKDF, and offset, and passes the key on standard input and in no argument | Positive   | `TestFormatPassesTheKeyOnStandardInput`     |
-| L-11 | `Open` runs `cryptsetup open --type luks2 --disable-keyring` with the key on standard input and `DM_DISABLE_UDEV=1` in its environment               | Positive   | `TestOpenDisablesTheKeyringAndUdev`         |
-| L-12 | `IsOpen` reports a mapping that `/sys/block/dm-*/dm/name` names, and `Close` of a mapping that is not open runs nothing                              | Boundary   | `TestCloseOfAMappingNotOpenRunsNothing`     |
-| L-13 | A nonzero exit returns an error carrying `cryptsetup`'s output                                                                                       | Negative   | `TestAFailedCryptsetupReturnsItsOutput`     |
-| L-14 | A node under the mapper directory with no active mapping of that name in `/sys/block/dm-*/dm/name` is not open, and `Close` runs nothing             | Regression | `TestALeftoverMapperNodeIsNotAnOpenMapping` |
+| #    | Scenario                                                                                                                                                                        | Type       | Test                                        |
+|------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------|---------------------------------------------|
+| L-10 | `Format` runs `cryptsetup luksFormat` with the design's cipher, key size, PBKDF, and offset, and passes the key on standard input and in no argument                            | Positive   | `TestFormatPassesTheKeyOnStandardInput`     |
+| L-11 | `Open` runs `cryptsetup open --type luks2 --disable-keyring` with the key on standard input and `DM_DISABLE_UDEV=1` in its environment                                          | Positive   | `TestOpenDisablesTheKeyringAndUdev`         |
+| L-12 | `IsOpen` reports a mapping that `/sys/block/dm-*/dm/name` names, and `Close` of a mapping that is not open runs nothing                                                         | Boundary   | `TestCloseOfAMappingNotOpenRunsNothing`     |
+| L-13 | A nonzero exit returns an error carrying `cryptsetup`'s output                                                                                                                  | Negative   | `TestAFailedCryptsetupReturnsItsOutput`     |
+| L-14 | A node under the mapper directory with no active mapping of that name in `/sys/block/dm-*/dm/name` is not open, and `Close` runs nothing                                        | Regression | `TestALeftoverMapperNodeIsNotAnOpenMapping` |
+| L-15 | A device-mapper device the kernel is deleting, whose name reads EINVAL, is skipped: `IsOpen` still finds the mapping asked for beside it, and reports a missing one as not open | Regression | `TestADeviceBeingDeletedIsSkipped`          |
 ---
 
 ## 3. Integration Tests
@@ -601,7 +602,7 @@ Run against a live cluster with the operator installed from this branch. Data-pa
 | Class       | Scenarios | Covered | Not covered              |
 |-------------|-----------|---------|--------------------------|
 | Unit (`U-`) | 216       | 216     | none                     |
-| Unit (`L-`) | 14        | 14      | none                     |
+| Unit (`L-`) | 15        | 15      | none                     |
 | Integration | 18        | 18      | none                     |
 | E2E         | 19        | 0       | E-01 … E-09, E-11 … E-20 |
 | Manual      | 4         | 0       | M-01 … M-04              |
